@@ -8059,6 +8059,26 @@ field, no union gains a case, and no existing member or function changes its sig
 **Certified by** the Phase 2887 cases in `src/Fuaran.UI.Tests/HatchesTests.fs` (both forms named by the report, and
 replacement of either form by the other for the same key).
 
+### Phase 2886 — a node re-rendered by its own reader keeps its error boundary (no public-surface change; no behaviour change)
+
+**Class: no public-surface change.** No type, member, function or emitted byte moves, and no behaviour changes: the
+phase certifies the behaviour the renderer already had.
+
+- **What is pinned.** Under `renderStateReactive`, a node that fails when a write re-renders it is routed as it was on
+  the first render: inside an `ErrorBoundary` it shows the boundary's fallback, and outside any boundary it shows the
+  per-node placeholder while its siblings stay live. It holds because no reader boundary is placed inside an
+  `ErrorBoundary`'s child (the walk subscribes the `ErrorBoundary` node to the child's reads instead), so a write
+  re-renders the boundary node, whose synchronous catch sees the throw. The rule was already in place; it is now
+  covered on a mounted tree, and removing it fails the two `ErrorBoundary` cases.
+- **A DOM-mount `Custom` node is not reachable under `renderStateReactive`.** That entry renders with the diagnostic
+  runtime, which has no renderer registry, so a `Custom` node there shows the unregistered placeholder on every render.
+  The DOM-mount failure route reads the same context flag and fallback stack that the cases above exercise.
+
+**What a consumer must do.** Nothing.
+
+**Certified by** `tests/fable-render/ReaderBoundaryRenderTests.fs`: first render and re-render, inside and outside an
+`ErrorBoundary`, beside a control write that re-renders the reader.
+
 ---
 
 ## 0.109.1 (RELEASED — tagged v0.109.1 at 7de58a21, 2026-11-27) — the slot opened after v0.109.0 was released, by the handler-strip fix and the embedded renderer's re-sync, whose change is a fix

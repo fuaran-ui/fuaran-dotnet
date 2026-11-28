@@ -34,7 +34,8 @@ let main _ =
                 [ FableRender.SubtreeMemoTests.tests
                   FableRender.RawSinkPropTests.tests
                   FableRender.CustomWrapperTests.tests
-                  FableRender.DomMountTests.tests ]
+                  FableRender.DomMountTests.tests
+                  FableRender.ReaderBoundaryRenderTests.tests ]
         )
 
     publish verdict

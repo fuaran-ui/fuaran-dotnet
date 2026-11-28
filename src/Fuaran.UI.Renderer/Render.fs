@@ -2322,6 +2322,11 @@ let private placeBoundary (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : Render
         | Some entering when obj.ReferenceEquals(entering, box node) ->
             enteringNode <- None
             None
+        // Load-bearing: a boundary placed here would render after the enclosing
+        // `ErrorBoundary`'s synchronous catch, so its node's failure would show the
+        // per-node placeholder instead of the fallback. The walk subscribes the
+        // `ErrorBoundary` node to its child's reads, so a write re-renders the
+        // boundary node itself (Phase 2886; `tests/fable-render/ReaderBoundaryRenderTests.fs`).
         | _ when ctx.InErrorBoundary -> None
         | _ ->
             match identityGet frame.Boundaries (box node) with
