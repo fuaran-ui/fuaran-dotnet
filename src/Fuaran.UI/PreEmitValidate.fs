@@ -6889,12 +6889,18 @@ let private validateLocated
             // checks are AST-walk concerns and live in the validator
             // (FUARAN056 / FUARAN057 / FUARAN058).
             walk spec.Body
-        | NodeKind.FragmentRef _ -> ()
+        // A fragment reference's slot arguments are part of the document that
+        // carries them (§8.1, Phase 2858): their ids share its one id space and
+        // every rule judges them. The referenced BODY is the boundary, and it
+        // is not held here.
+        | NodeKind.FragmentRef _ ->
+            NodeChildren.children (set [ NodeChildren.Position.Argument ]) n
+            |> List.iter walk
         // Mount (§4o) is an opaque isolation boundary — the guest interior is
         // a separate scope with its own id space, produced host-side by the
         // guest loader, so it is not walked into the host tree's NodeId
-        // uniqueness check (same posture as FragmentRef). The mount node's own
-        // id was already recorded via `recordNodeId n.Id`.
+        // uniqueness check. The mount node's own id was already recorded via
+        // `recordNodeId n.Id`.
         | NodeKind.Mount _ -> ()
 
         // The state alternatives (`state.onEmpty`, `state.onLoading`) are
@@ -6928,7 +6934,7 @@ let private validateLocated
     // The cross-tree rules, in report order. Each finding is raised by a fact,
     // and the fact's holder is the occurrence that raised it (§27.8.2): a node
     // the walk visited, so the finding is located there. A fact held where the
-    // walk does not go (a slot argument's tree) locates nothing.
+    // walk does not go (a `Mount` input's tree) locates nothing.
     let holderOf (fact: objnull) : obj option =
         match fact with
         | null -> None
@@ -7208,7 +7214,7 @@ let findingOf (d: PreEmitDefect) : Finding<string option> =
 /// rule judged from a fact is at the occurrence holding the fact: two nodes
 /// sharing an id are two occurrences, and the one that raised it is the one
 /// named. Nothing is looked up by id. `None` where no visited occurrence raised
-/// it (a fact held inside a slot argument's tree), or where the occurrence that
+/// it (a fact held inside a `Mount` input's tree), or where the occurrence that
 /// raised it is not the node the finding names.
 let private occurrenceOf (walked: Walked) (i: int) (d: PreEmitDefect) : string option =
     match walked.RaisedBy.TryGetValue i with

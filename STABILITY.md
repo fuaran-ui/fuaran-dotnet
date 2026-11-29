@@ -8097,6 +8097,20 @@ phase certifies the behaviour the renderer already had.
   `src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs` ("a builder that replaces a member drops the kept members
   under it").
 
+### Phase 2858 — a fragment reference's slot arguments are validated in the document's one id space (breaking in behaviour)
+
+**Class: breaking in behaviour, no public-surface change.** Package `Fuaran.UI`. `PreEmitValidate` now walks the tree
+a `FragmentRef` passes as each slot argument (`args.<name>.tree`), in key order, with every rule, as WIRE_FORMAT §8.1
+rules (one id space; the operator's ruling of 2026-11-29). It walked none of them, so an id held by a slot argument
+and by another node of the document, or by two slot arguments, raised nothing, and nor did a defect inside an
+argument. Both are now reported, located at the argument's tree (`$….kind.args.<name>.tree`), and a cross-tree
+finding judged from a fact inside an argument is now located there rather than carrying no path. A tree that passed
+before can therefore fail. A `Mount`'s `inputs` are not walked; §8.1 leaves them unstated. No type, signature or
+defect case moves. Pre-1.0 a minor may break, and the slot is already in the breaking class (Phase 2514), so this
+rides 0.110.0 and no `<Version>` moves. Pinned by the corpus `validate` family's
+`validate-duplicate-id-between-the-document-and-a-slot-argument`, `validate-duplicate-id-between-two-slot-arguments`
+and `validate-switch-empty-statekey-in-a-slot-argument` (`src/Fuaran.UI.JsonDecode.Tests/EmittedFamilyTests.fs`).
+
 ---
 
 ## 0.109.1 (RELEASED — tagged v0.109.1 at 7de58a21, 2026-11-27) — the slot opened after v0.109.0 was released, by the handler-strip fix and the embedded renderer's re-sync, whose change is a fix
