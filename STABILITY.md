@@ -7813,6 +7813,41 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.110.1 — the slot opened after v0.110.0 was released (DRAFT — untagged), by Phase 2893 (an undeclared member is kept at every position of the node fixtures), whose change is a patch
+
+**Class: patch** (behavioural; no public signature changes). `v0.110.0` is tagged, so nothing rides it. The version
+ledger cut `<Version>` to 0.110.1 for this slot: a patch takes the next patch number.
+
+### Phase 2893 — an undeclared member is kept inside a style object, at every hand-decoded position, and in a `FragmentDecl` body (patch)
+
+Packages `Fuaran.UI.Ops` and `Fuaran.UI.OpStream.Abstractions` (decision D47; WIRE_FORMAT §15.8, ruled 2026-11-29).
+
+- **Decode.** A member is now kept on a `Binding` or `TextSource` case in a form-field or filter `value`, a `Static`
+  option, source or suggestion row and its label, an `I18n` argument written as a binding, and a `Range` or
+  `DateTimeRange` value. The column codec's `Transform` and `Expr` keep its rule (§15.8's hosted slot).
+- **Re-encode.** `CanonicalJson.encodeNode` and `encodeOpKept` write a kept member whose enclosing record the generated
+  encoding omits at its default, with the record: a `style` holding only kept members, or one a `PatchStyle` returned to
+  its default, is written. A `FragmentDecl` body's node keeps its own members, which were decoded and not written back.
+- **`WireShapes` (generated).** Its tables gain an entry per generic union instance whose argument holds objects
+  (`Binding[List(Record SelectOption)]`, `Binding[List(Record MapMarker)]`), and a `hosted` member whose `wire` names
+  a type carries that type's shape. The `Shape` type and every signature are unchanged.
+- **Apply.** Unchanged: `UpdateStyle` and `PatchStyle` already followed the ruling; the new `kept-member` vectors pin it.
+
+A document with no undeclared member re-encodes byte-for-byte as before.
+
+### Phase 2902 — the published schema forbids `exportable`'s near misses, as the decoder already did (patch)
+
+Package `Fuaran.UI.Ops` (`SchemaGen`; WIRE_FORMAT §3.1, the `DataGrid` near-miss table).
+
+- **Schema.** `GridSpec` gains `not: { required: [...] }` for `export`, `exportable_csv` and `downloadable`. The decoder
+  has refused all three by name since Phase 1125, while the generated `schema.json` accepted them, so a document the
+  schema passed was refused at decode. The two artefacts now agree.
+- **Decode.** Unchanged. What changed is that the specification's table lists the three spellings and every roster host
+  refuses them (`WRONG_TYPE` at `$.kind.<name>`, naming `exportable`); `reject/reject-nearmiss-grid-export`,
+  `-exportable-csv` and `-downloadable` pin it.
+
+No signature changes. A grid that does not carry one of the three names validates and decodes exactly as before.
+
 ## 0.110.0 — the slot opened after v0.109.1 was released (DRAFT — untagged), by Phase 2513 (a `Custom` renderer may be a DOM mount), whose change is additive, and advanced to the breaking class by Phase 2514 (the client renderer leaves Feliz), which Phase 2880 (a member a kind does not declare is kept on re-encode) rides
 
 **Class: breaking** (Phase 2514; additive until it). `v0.109.1` is tagged, so nothing rides it. The version ledger cut

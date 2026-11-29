@@ -15,7 +15,9 @@ module Fuaran.UI.OpStream.Tests.KeptMemberCorpusTests
 // Beside the corpus: a property test per op family — apply then encode keeps every
 // entry not under a member the op writes — over every `ops/` fixture that applies to a
 // `nodes/` fixture carrying a kept member in every object it declares, and a test that a
-// kept member does not pass a gate that refuses it declared.
+// kept member does not pass a gate that refuses it declared. Phase 2893 adds the every-position
+// test: an undeclared member on every object of every `nodes/` fixture is kept, outside the
+// exceptions §15.8 states.
 
 open System.IO
 open System.Text.Json
@@ -542,6 +544,178 @@ let private builderTests =
                   "a child node holds its own"
           } ]
 
+// ─── Phase 2893: every position of the corpus's node fixtures keeps its member ──
+//
+// WIRE_FORMAT §15.8, ruled 2026-11-28 and 2026-11-29. For every object of every `nodes/`
+// fixture, one undeclared member is placed on it (A: the fixture as it stands) and, where the
+// object is not the root, on the object reduced to its minimal form (B: `{}`, or its `$type`
+// alone, the form the encoder omits at a default). Each decode either refuses (an enumerated
+// refusal: the `Print` arm, an open map whose entry is ill-typed) or re-encodes with the member
+// exactly once. The exceptions are the ones §15.8 states:
+//   - the hosted slot: a `Transform` binding and an `Expr` binding, pipeline stages and
+//     expressions included, decoded by the column codec that owns them (§3.6.26);
+//   - in B only, an object at a position the declared-member table carries as a payload (a
+//     `hosted` member carried as `json`): the host codec's own minimal form is not a default
+//     of a declared shape, so B does not apply there (A does).
+
+/// The probe member.
+let private probe = "zzProbe"
+
+/// A step of a path inside a JSON document.
+type private Step =
+    | K of string
+    | I of int
+
+/// Every object of a JSON document, by its path of member names and indices, the root first.
+let rec private objectsOf (path: Step list) (node: JsonNode | null) : (Step list * JsonObject) list =
+    match node with
+    | :? JsonObject as o ->
+        (List.rev path, o)
+        :: [ for KeyValue(k, child) in List.ofSeq o do
+                 yield! objectsOf (K k :: path) child ]
+    | :? JsonArray as a ->
+        [ for i in 0 .. a.Count - 1 do
+              yield! objectsOf (I i :: path) a.[i] ]
+    | _ -> []
+
+let private parseDoc (text: string) : JsonNode =
+    JsonNode.Parse(text, documentOptions = JsonDocumentOptions(MaxDepth = 1024))
+    |> nonNull
+
+let private at (root: JsonNode) (path: Step list) : JsonNode =
+    path
+    |> List.fold
+        (fun (n: JsonNode) seg ->
+            match seg with
+            | K k -> n.AsObject().[k] |> nonNull
+            | I i -> n.AsArray().[i] |> nonNull)
+        root
+
+let private tagOf (n: JsonNode) : string option =
+    match n with
+    | :? JsonObject as o ->
+        match o.["$type"] with
+        | null -> None
+        | t when t.GetValueKind() = JsonValueKind.String -> Some(t.GetValue<string>())
+        | _ -> None
+    | _ -> None
+
+/// Whether the object at `path` lies in the hosted slot (§3.6.26): inside, or being, a
+/// `Transform` or `Expr` binding case.
+let private inHostedSlot (root: JsonNode) (path: Step list) =
+    [ 0 .. path.Length ]
+    |> List.exists (fun n ->
+        match tagOf (at root (List.truncate n path)) with
+        | Some "Transform"
+        | Some "Expr" -> true
+        | _ -> false)
+
+/// Whether the object at `path` sits under a member the declared-member table carries as a
+/// payload: a walk of `WireShapes` from the node envelope meets `Leaf` before the object.
+let private underPayload (root: JsonNode) (path: Step list) =
+    let table (s: WireShapes.Shape) (n: JsonNode) =
+        match s with
+        | WireShapes.Shape.Node -> Some WireShapes.node
+        | WireShapes.Shape.Kind -> tagOf n |> Option.bind (fun t -> Map.tryFind t WireShapes.kinds)
+        | WireShapes.Shape.Record r -> Map.tryFind r WireShapes.records
+        | WireShapes.Shape.Union u ->
+            Map.tryFind u WireShapes.unions
+            |> Option.bind (fun cases -> tagOf n |> Option.bind (fun t -> Map.tryFind t cases))
+        | _ -> None
+
+    let rec go (s: WireShapes.Shape) (n: JsonNode) (rest: Step list) =
+        match rest, s with
+        | [], _ -> false
+        | _, WireShapes.Shape.Leaf -> true
+        | I i :: tail, WireShapes.Shape.List item -> go item (n.AsArray().[i] |> nonNull) tail
+        | K k :: tail, WireShapes.Shape.Map entry -> go entry (n.AsObject().[k] |> nonNull) tail
+        | K k :: tail, _ ->
+            match table s n |> Option.bind (List.tryFind (fun (m, _) -> m = k)) with
+            | Some(_, child) -> go child (n.AsObject().[k] |> nonNull) tail
+            // A member no table names: a lenient spelling, read by a hand decoder.
+            | None -> false
+        | _ -> false
+
+    go WireShapes.Shape.Node root path
+
+let private options = JsonSerializerOptions(MaxDepth = 1024)
+
+/// The document with the object at `path` replaced by `f` of a copy of it.
+let private replacing (text: string) (path: Step list) (f: JsonObject -> JsonObject) : string =
+    let root = parseDoc text
+    let replacement = f ((at root path).DeepClone().AsObject())
+
+    match path with
+    | [] -> replacement.ToJsonString options
+    | _ ->
+        let parent = at root (List.take (path.Length - 1) path)
+
+        match List.last path with
+        | K k -> parent.AsObject().[k] <- replacement
+        | I i -> parent.AsArray().[i] <- replacement
+
+        root.ToJsonString options
+
+let private withProbe (o: JsonObject) : JsonObject =
+    o.[probe] <- JsonValue.Create 1
+    o
+
+let private minimal (o: JsonObject) : JsonObject =
+    let m = JsonObject()
+
+    match o.["$type"] with
+    | null -> ()
+    | t -> m.["$type"] <- t.DeepClone()
+
+    m
+
+/// How a probed document came back: `None` when refused, else how many probe members its
+/// re-encoding holds.
+let private probed (text: string) : int option =
+    match JsonDecode.decodeNodeObj text with
+    | Error _ -> None
+    | Ok n ->
+        let out = CanonicalJson.encodeNode n
+        let written = "\"" + probe + "\":1"
+        Some((out.Length - out.Replace(written, "").Length) / written.Length)
+
+/// Every position of every node fixture that does not keep its probe member, outside the
+/// exceptions above, as `fixture variant path`.
+let internal droppedPositions (root: string) : string list =
+    [ for file in Directory.GetFiles(Path.Combine(root, "nodes"), "*.json") |> Array.sort do
+          let text = File.ReadAllText(file).TrimEnd('\n')
+          let doc = parseDoc text
+          let name = Path.GetFileNameWithoutExtension file
+
+          for path, _ in objectsOf [] doc do
+              let where =
+                  path
+                  |> List.map (function
+                      | K k -> k
+                      | I i -> string i)
+                  |> String.concat "."
+
+              if not (inHostedSlot doc path) then
+                  match probed (replacing text path withProbe) with
+                  | Some n when n <> 1 -> yield $"{name} A {where}"
+                  | _ -> ()
+
+                  if not path.IsEmpty && not (underPayload doc path) then
+                      match JsonDecode.decodeNodeObj (replacing text path minimal) with
+                      | Error _ -> ()
+                      | Ok _ ->
+                          match probed (replacing text path (minimal >> withProbe)) with
+                          | Some n when n <> 1 -> yield $"{name} B {where}"
+                          | _ -> () ]
+
+let private everyPositionTests =
+    testList
+        "every position of the node fixtures keeps an undeclared member (Phase 2893)"
+        [ test "every object of every nodes/ fixture keeps its member, outside the 15.8 exceptions" {
+              let dropped = droppedPositions (requireCorpus ())
+              Expect.equal dropped [] "positions that drop an undeclared member and match no 15.8 exception"
+          } ]
+
 [<Tests>]
 let tests =
-    testList "Phase 2880 kept members" [ corpusTests; propertyTests; gateTests; builderTests ]
+    testList "Phase 2880 kept members" [ corpusTests; propertyTests; gateTests; builderTests; everyPositionTests ]
