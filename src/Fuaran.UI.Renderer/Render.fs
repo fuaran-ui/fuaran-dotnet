@@ -6346,14 +6346,21 @@ let private stateReactiveComponent
         {| sources: BindingResolver.BindingSources
            dispatch: 'Msg -> unit
            prepared: PreparedTree<'Msg>
-           boundaries: obj |})
+           boundaries: obj
+           configure: RenderContext<'Msg> -> RenderContext<'Msg> |})
     : RenderedElement =
     let frame =
         { Boundaries = props.boundaries
           Sources = liveSourcesOf props.prepared props.sources }
 
+    // Phase 2899 — the host's transform is applied to the context `ofPrepared`
+    // builds, and the frame's live Sources are laid AFTER it, so no transform
+    // can detach the surface from the stores it re-renders on. This is the only
+    // context the reactive path builds: a reader boundary keeps this one and
+    // rebuilds only its Sources (`readerBoundary`), so what the host supplied
+    // reaches every reader re-render.
     let ctx =
-        { RenderContext.ofPrepared props.prepared props.sources props.dispatch with
+        { props.configure (RenderContext.ofPrepared props.prepared props.sources props.dispatch) with
             Sources = frame.Sources() }
 
     let savedFrame = activeFrame
@@ -6379,11 +6386,21 @@ let prepareReactive (node: Node<'Msg>) : PreparedTree<'Msg> * ReaderBoundary<'Ms
       Fragments = FragmentExpansion.registryOf FragmentId node facts.Fragments },
     ReaderBoundaries.plan facts.Keys readers
 
-/// GP-13 opt-in entry point: render `node` so a write to a key it reads
-/// re-renders the nodes that read it, and nothing else (Phase 2530; before it,
-/// the whole surface). Default callers keep `renderWithSources` (no behaviour
-/// change). See the section header for the adoption + cross-pipeline notes.
-let renderStateReactive
+/// Phase 2899 — `renderStateReactive` under the host's context: `configure` is
+/// applied to the context the surface would otherwise render under (the
+/// convenience defaults of `RenderContext.ofPrepared`), so a host supplies its
+/// runtime, telemetry sink, action sink, policy or any other field with `with`:
+/// `renderStateReactiveWith (fun ctx -> { ctx with Runtime = runtime; TelemetrySink = Some sink })`.
+///
+/// What the host supplies reaches every render of the surface, a reader
+/// boundary's re-render included, and on .NET (SSR) the single render too. The
+/// one field a transform cannot set is `Sources`: the surface's live sources are
+/// laid over the transform's result, because they are what a store write
+/// re-renders against. The transform runs once per host render; values it
+/// supplies should be ones the host holds, not ones it builds per call, so a
+/// reader boundary whose inputs did not move is not re-rendered by a host render.
+let renderStateReactiveWith
+    (configure: RenderContext<'Msg> -> RenderContext<'Msg>)
     (sources: BindingResolver.BindingSources)
     (dispatch: 'Msg -> unit)
     (node: Node<'Msg>)
@@ -6399,12 +6416,32 @@ let renderStateReactive
             {| sources = sources
                dispatch = dispatch
                prepared = prepared
-               boundaries = identityTableOf boundaries |})
+               boundaries = identityTableOf boundaries
+               configure = configure |})
 #else
     // .NET / SSR: no React runtime to subscribe to — render once with the live
-    // snapshot merged. Reactivity is a browser concern.
-    renderWithSources (withLiveState sources) dispatch node
+    // snapshot merged, under the host's transform, the Sources laid after it as
+    // the browser path lays them.
+    let ctx = RenderContext.create (withLiveState sources) dispatch node
+
+    render
+        { configure ctx with
+            Sources = ctx.Sources }
+        node
 #endif
+
+/// GP-13 opt-in entry point: render `node` so a write to a key it reads
+/// re-renders the nodes that read it, and nothing else (Phase 2530; before it,
+/// the whole surface). Default callers keep `renderWithSources` (no behaviour
+/// change). See the section header for the adoption + cross-pipeline notes.
+/// Every context axis is at its convenience default; a host that supplies one
+/// calls `renderStateReactiveWith` (Phase 2899).
+let renderStateReactive
+    (sources: BindingResolver.BindingSources)
+    (dispatch: 'Msg -> unit)
+    (node: Node<'Msg>)
+    : RenderedElement =
+    renderStateReactiveWith id sources dispatch node
 
 // ─── Theme mounting ────────────────────────────────────────────────────────
 //

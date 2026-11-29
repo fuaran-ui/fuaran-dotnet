@@ -292,4 +292,182 @@ let tests =
                       Runtime = runtime }
 
               Expect.isTrue (holds (Render.render ctx node) (Rendered.ofReact element)) "the registered element itself" ]
+
+// ============================================================================
+//  Phase 2899 — a `Custom` node under `renderStateReactiveWith`, with the
+//  host's runtime and telemetry sink.
+//
+//  The plain reactive entry renders under the diagnostic runtime, whose
+//  registry is empty, so a registered renderer could not render under it at
+//  all. Each case below renders through the host's own runtime and sink on the
+//  first render AND on a reader re-render: the node's presence is bound to a
+//  state key, so a write re-renders its reader (its own boundary, or the
+//  enclosing `ErrorBoundary` node, which Phase 2886 makes the reader of its
+//  child's reads), and that re-render is where a widget first mounts.
+//
+//  Each re-render claim has its control: the node is absent before the write.
+// ============================================================================
+
+let private showKey = "phase-2899.show"
+
+/// `node`, present while `showKey` reads true.
+let private shownBy (node: Node<obj>) : Node<obj> =
+    { node with
+        Visible = Some(Binding.State(showKey, None)) }
+
+/// A host rendering one reactive surface through its own runtime and sink,
+/// each commit synchronous.
+type private ReactiveHost(register: MutableRuntime -> unit, tree: Node<obj>, shown: bool) =
+    let runtime = MutableRuntime()
+    let failures = Failures()
+    let container = newContainer ()
+    let root = createRoot container
+    do register runtime
+    do StateStore.reset ()
+    do StateStore.set showKey (box shown)
+
+    do
+        flushSync (fun () ->
+            rootRender
+                root
+                (Render.renderStateReactiveWith
+                    (fun ctx ->
+                        { ctx with
+                            Runtime = runtime
+                            TelemetrySink = Some(failures :> IFuaranTelemetrySink) })
+                    BindingResolver.empty
+                    ignore
+                    tree))
+
+    member _.Failures = failures.All
+
+    member _.Show() : unit =
+        flushSync (fun () -> StateStore.set showKey (box true))
+
+    member _.Text: string = (unbox<Browser.Types.HTMLElement> container).textContent
+
+    member _.Has(selector: string) : bool =
+        not (isNull ((unbox<Browser.Types.HTMLElement> container).querySelector selector))
+
+    member _.Close() : unit =
+        flushSync (fun () -> rootUnmount root)
+        removeContainer container
+        StateStore.reset ()
+
+let private reactively
+    (register: MutableRuntime -> unit)
+    (tree: Node<obj>)
+    (shown: bool)
+    (body: ReactiveHost -> unit)
+    : unit =
+    let host = ReactiveHost(register, tree, shown)
+
+    try
+        body host
+    finally
+        host.Close()
+
+let private dialMount (mount: CustomDomMount) (runtime: MutableRuntime) : unit =
+    runtime.Registry.RegisterDomMount("widgets", "dial", mount)
+
+let private cardElement () : ReactElement =
+    Html.span [ prop.className "react-form"; prop.text "react" ]
+
+let private cardRenderer (runtime: MutableRuntime) : unit =
+    runtime.Registry.RegisterReact("widgets", "card", (fun _ -> cardElement ()))
+
+let private cardNode () : Node<obj> =
+    Fuaran.custom "card" "widgets" "card" Map.empty None []
+
+let private onlyFailure (host: ReactiveHost) (source: RenderFailureSource) : unit =
+    match host.Failures with
+    | [ failure ] ->
+        Expect.equal failure.NodeId "dial" "reported against the Custom node"
+        Expect.equal failure.CaughtBy source "by the route that caught it"
+        Expect.isTrue (failure.ErrorMessage.Contains "the widget could not start") "with the widget's own message"
+    | other -> failtest (sprintf "expected one failure in the host's sink, got %d" other.Length)
+
+let reactiveTests =
+    testList
+        "Phase 2899 — a Custom node under renderStateReactiveWith"
+        [ testCase "a DOM mount renders through the host's runtime on the first render"
+          <| fun () ->
+              let log = ResizeArray()
+
+              reactively (dialMount (dial log)) (shownBy (dialNode "pressure")) true (fun host ->
+                  Expect.isTrue (host.Has ".dial-face") "the widget, not the unregistered placeholder"
+                  Expect.equal (seq log) [ "mount, element held ''" ] "one mount")
+
+          testCase "a DOM mount first shown by a reader re-render mounts through the host's runtime"
+          <| fun () ->
+              let log = ResizeArray()
+
+              reactively (dialMount (dial log)) (shownBy (dialNode "pressure")) false (fun host ->
+                  Expect.isFalse (host.Has ".dial-face") "control: absent before the write"
+                  host.Show()
+                  Expect.isTrue (host.Has ".dial-face") "the reader's re-render reached the host's registry"
+                  Expect.equal (seq log) [ "mount, element held ''" ] "one mount")
+
+          testCase "a React-form renderer renders through the host's runtime, first render and re-render"
+          <| fun () ->
+              reactively cardRenderer (cardNode ()) true (fun host ->
+                  Expect.isTrue (host.Has ".react-form") "on the first render")
+
+              reactively cardRenderer (shownBy (cardNode ())) false (fun host ->
+                  Expect.isFalse (host.Has ".react-form") "control: absent before the write"
+                  host.Show()
+                  Expect.isTrue (host.Has ".react-form") "on the reader's re-render")
+
+          testCase "a mount that throws reaches the host's telemetry sink, first render and re-render"
+          <| fun () ->
+              reactively
+                  (dialMount (throwingIn "mount" (ResizeArray())))
+                  (shownBy (dialNode "pressure"))
+                  true
+                  (fun host ->
+                      Expect.isTrue (host.Has "[data-fuaran-render-failed]") "the failure placeholder"
+                      onlyFailure host RenderFailureSource.PerNodeGuard)
+
+              reactively
+                  (dialMount (throwingIn "mount" (ResizeArray())))
+                  (shownBy (dialNode "pressure"))
+                  false
+                  (fun host ->
+                      Expect.equal host.Failures [] "control: nothing reported before the write"
+                      host.Show()
+                      Expect.isTrue (host.Has "[data-fuaran-render-failed]") "the failure placeholder"
+                      onlyFailure host RenderFailureSource.PerNodeGuard)
+
+          testCase "control: under an ErrorBoundary, a mount that succeeds on a reader re-render shows the widget"
+          <| fun () ->
+              reactively (dialMount (dial (ResizeArray()))) (guarded (shownBy (dialNode "pressure"))) false (fun host ->
+                  Expect.isFalse (host.Has ".dial-face") "absent before the write"
+                  host.Show()
+                  Expect.isTrue (host.Has ".dial-face") "the widget"
+                  Expect.isFalse (host.Text.Contains "unavailable") "not the boundary's fallback"
+                  Expect.equal host.Failures [] "nothing reported")
+
+          testCase "under an ErrorBoundary, a mount that throws on the first render shows the fallback"
+          <| fun () ->
+              reactively
+                  (dialMount (throwingIn "mount" (ResizeArray())))
+                  (guarded (shownBy (dialNode "pressure")))
+                  true
+                  (fun host ->
+                      Expect.isTrue (host.Text.Contains "the dial is unavailable") "the boundary's fallback"
+                      Expect.isFalse (host.Has "[data-fuaran-render-failed]") "not the per-node placeholder"
+                      onlyFailure host RenderFailureSource.ErrorBoundary)
+
+          testCase "under an ErrorBoundary, a mount that throws on a reader re-render shows the fallback"
+          <| fun () ->
+              reactively
+                  (dialMount (throwingIn "mount" (ResizeArray())))
+                  (guarded (shownBy (dialNode "pressure")))
+                  false
+                  (fun host ->
+                      Expect.isFalse (host.Text.Contains "unavailable") "control: no fallback before the write"
+                      host.Show()
+                      Expect.isTrue (host.Text.Contains "the dial is unavailable") "the boundary's fallback"
+                      Expect.isFalse (host.Has "[data-fuaran-render-failed]") "not the per-node placeholder"
+                      onlyFailure host RenderFailureSource.ErrorBoundary) ]
 #endif

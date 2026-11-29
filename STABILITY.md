@@ -7880,6 +7880,33 @@ DOM: an unregistered renderer and a strict refusal, each with and without an `On
 `SSR parity — a Custom node's failure routes (Phase 2897)` list in `src/Fuaran.UI.Renderer.Server.Tests/SsrParityTests.fs`
 (the server half, in bytes against goldens, with the algorithm verdict and its control).
 
+### Phase 2899 — `renderStateReactiveWith`: the reactive entry under the host's context (additive)
+
+**Class: additive.** Package `Fuaran.UI.Renderer`. One new member; no record gains a field, no union gains a case, and
+no existing member changes signature.
+
+- **New in `Fuaran.UI.Renderer.Render`.** `renderStateReactiveWith (configure: RenderContext<'Msg> ->
+  RenderContext<'Msg>) sources dispatch node`. `configure` is applied to the context the reactive surface would
+  otherwise render under (`RenderContext.ofPrepared`'s convenience defaults), so a host supplies its runtime,
+  telemetry sink, action sink, policy or any other field with `with`. What it supplies reaches every render of the
+  surface: the first render, every reader boundary's re-render (a boundary keeps the surface's context and rebuilds
+  only its `Sources`), and on .NET the single SSR render.
+- **`Sources` is the one field a transform cannot set.** The surface's live sources are laid over the transform's
+  result on both pipelines, because they are what a store write re-renders against.
+- **`renderStateReactive` is `renderStateReactiveWith id`**, its signature and behaviour unchanged. Before this entry
+  the reactive path pinned the diagnostic runtime, no telemetry or action sink and `RenderPolicy.defaults`, so a
+  registered `Custom` renderer rendered as the unregistered placeholder under it and its render failures reached no
+  sink.
+
+**What a consumer must do.** Nothing. A host rendering a reactive surface through `render` to reach its own runtime
+can call `renderStateReactiveWith` instead and keep the reader re-renders.
+
+**Certified by** the `Phase 2899` lists in `tests/fable-render/DomMountTests.fs` (a DOM mount and a React-form renderer
+through the host's registry on a first render and a reader re-render; a throwing mount reaching the host's sink; inside
+an `ErrorBoundary`, the fallback on both renders), `tests/fable-render/ReaderBoundaryRenderTests.fs` (a reader
+re-render's failure reaching the host's sink, by the route that caught it), and `src/Fuaran.UI.Tests/StateReactiveTests.fs`
+(the .NET render: the transform's input, the host's runtime and sink, and the live `Sources` laid after it).
+
 ## 0.110.0 — the slot opened after v0.109.1 was released (DRAFT — untagged), by Phase 2513 (a `Custom` renderer may be a DOM mount), whose change is additive, and advanced to the breaking class by Phase 2514 (the client renderer leaves Feliz), which Phase 2880 (a member a kind does not declare is kept on re-encode) rides
 
 **Class: breaking** (Phase 2514; additive until it). `v0.109.1` is tagged, so nothing rides it. The version ledger cut

@@ -35,7 +35,9 @@ let main _ =
                   FableRender.RawSinkPropTests.tests
                   FableRender.CustomWrapperTests.tests
                   FableRender.DomMountTests.tests
-                  FableRender.ReaderBoundaryRenderTests.tests ]
+                  FableRender.DomMountTests.reactiveTests
+                  FableRender.ReaderBoundaryRenderTests.tests
+                  FableRender.ReaderBoundaryRenderTests.hostContextTests ]
         )
 
     publish verdict
