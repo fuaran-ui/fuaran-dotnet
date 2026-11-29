@@ -248,6 +248,34 @@ let all: RejectFixture list =
         IsOp = false
         Description =
           "grid 'behaviour' record — charter option O1-C, rejected by design: three optional sibling fields, not a nested record (Phase 860 charter / 863)" }
+      // Phase 2902 — the export affordance's near misses (Phase 1125), refused
+      // by this host since 1125 and by every roster host since 2902. Each is a
+      // spelling an emitter reaches for; a tolerated one renders a grid whose
+      // export declaration did nothing.
+      { Id = "reject-nearmiss-grid-export"
+        Json =
+          """{"id":"x","kind":{"$type":"DataGrid","columns":[],"export":true,"source":{"$type":"Static","value":[]}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.export"
+        IsOp = false
+        Description =
+          "grid 'export' — the spelling an emitter reaches for; the affordance is the boolean exportable, and a silently ignored export:true is the fake-affordance shape (Phase 1125 / 2902)" }
+      { Id = "reject-nearmiss-grid-exportable-csv"
+        Json =
+          """{"id":"x","kind":{"$type":"DataGrid","columns":[],"exportable_csv":true,"source":{"$type":"Static","value":[]}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.exportable_csv"
+        IsOp = false
+        Description =
+          "grid 'exportable_csv' — names a file format, which the specification deliberately leaves to the renderer; the flag names the affordance only (Phase 1125 / 2902)" }
+      { Id = "reject-nearmiss-grid-downloadable"
+        Json =
+          """{"id":"x","kind":{"$type":"DataGrid","columns":[],"downloadable":true,"source":{"$type":"Static","value":[]}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.downloadable"
+        IsOp = false
+        Description =
+          "grid 'downloadable' — a synonym reached for in place of exportable; refused rather than aliased, so one declaration has one spelling (Phase 1125 / 2902)" }
       { Id = "reject-wrongtype-grid-page-size-zero"
         Json =
           """{"id":"x","kind":{"$type":"DataGrid","columns":[],"pageSize":0,"pageStateKey":"p","source":{"$type":"Static","value":[]}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""

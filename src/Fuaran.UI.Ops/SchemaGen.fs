@@ -1816,7 +1816,12 @@ let private defs: (string * J) list =
             "sortable"
             "onEdit"
             "behaviour"
-            "behavior" ]
+            "behavior"
+            // Phase 2902 — the export affordance's near misses (Phase 1125),
+            // which the decoder refused while this schema accepted them.
+            "export"
+            "exportable_csv"
+            "downloadable" ]
       <| record
           [ "columns"; "source" ]
           [ "columns", arrayOf (ref "ColumnErased")

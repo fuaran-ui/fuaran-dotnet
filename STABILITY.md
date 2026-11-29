@@ -7835,6 +7835,19 @@ Packages `Fuaran.UI.Ops` and `Fuaran.UI.OpStream.Abstractions` (decision D47; WI
 
 A document with no undeclared member re-encodes byte-for-byte as before.
 
+### Phase 2902 — the published schema forbids `exportable`'s near misses, as the decoder already did (patch)
+
+Package `Fuaran.UI.Ops` (`SchemaGen`; WIRE_FORMAT §3.1, the `DataGrid` near-miss table).
+
+- **Schema.** `GridSpec` gains `not: { required: [...] }` for `export`, `exportable_csv` and `downloadable`. The decoder
+  has refused all three by name since Phase 1125, while the generated `schema.json` accepted them, so a document the
+  schema passed was refused at decode. The two artefacts now agree.
+- **Decode.** Unchanged. What changed is that the specification's table lists the three spellings and every roster host
+  refuses them (`WRONG_TYPE` at `$.kind.<name>`, naming `exportable`); `reject/reject-nearmiss-grid-export`,
+  `-exportable-csv` and `-downloadable` pin it.
+
+No signature changes. A grid that does not carry one of the three names validates and decodes exactly as before.
+
 ## 0.110.0 — the slot opened after v0.109.1 was released (DRAFT — untagged), by Phase 2513 (a `Custom` renderer may be a DOM mount), whose change is additive, and advanced to the breaking class by Phase 2514 (the client renderer leaves Feliz), which Phase 2880 (a member a kind does not declare is kept on re-encode) rides
 
 **Class: breaking** (Phase 2514; additive until it). `v0.109.1` is tagged, so nothing rides it. The version ledger cut
