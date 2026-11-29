@@ -7835,6 +7835,51 @@ Packages `Fuaran.UI.Ops` and `Fuaran.UI.OpStream.Abstractions` (decision D47; WI
 
 A document with no undeclared member re-encodes byte-for-byte as before.
 
+### Phase 2897 — server and client agree on a `Custom` node's failure routes (additive; client markup changes)
+
+**Class: additive**, which advances this slot past patch: pre-1.0 an additive change takes the next minor, so the version
+ledger's cut takes `<Version>` to 0.111.0 for it; this entry is written ahead of that act, under the heading the
+slot already has. Packages `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Renderer` and `Fuaran.UI.Renderer.Server`. New
+members only; no record gains a field, no union gains a case, and no existing member changes signature.
+
+- **New in `Fuaran.UI.Renderer.RenderParity`.** `customPlaceholderAttributes moduleId componentId` and
+  `customPlaceholderText`, the placeholder for an unregistered renderer; `customStrictRefusalAttributes moduleId
+  componentId` and `customStrictRefusalText`, the element a refused content hash renders; and the literals
+  `CustomModuleAttribute` (`data-fuaran-custom-module`) and `CustomComponentAttribute`
+  (`data-fuaran-custom-component`). Both renderers emit from them.
+- **Emitted markup changes on the client, in two failure cases.** An unregistered `Custom` renderer now renders
+  `<div class="fuaran-kind-custom-placeholder fuaran-custom-<moduleId>-<componentId>">` carrying
+  `data-fuaran-custom-module` and `data-fuaran-custom-component`, with the text `[fuaran:custom <module>.<component>]`,
+  in place of the `fuaran-custom-placeholder` `div` with `fuaran-custom-label` and `fuaran-custom-props` children. A
+  strict mismatch, or a hash an enforcing floor cannot verify, on a node with no `OnError` slot now renders
+  `<div class="fuaran-custom-hash-mismatch fuaran-custom-<moduleId>-<componentId>"
+  data-fuaran-custom-hash-mismatch="strict">` with the text `[fuaran:custom <module>.<component> — content-hash
+  mismatch (StrictReplay)]`, in place of that placeholder. Both are the server's markup, byte for byte, so a page
+  hydrating server markup keeps them.
+- **An unregistered renderer is the placeholder whatever the node declares, on the client too.** A node whose renderer
+  is not registered and which declares a content hash the empty registry cannot verify used to be refused on the
+  client, rendering its `OnError` slot when it declared one. It now renders the placeholder, as the server always has:
+  with no registered body there is nothing to refuse. A REGISTERED renderer's refusal still renders the `OnError` slot
+  when the node declares one; the server, which has no slot to call, emits the refusal element there.
+- **The server's hash verdict is `CustomHash.classifyForRender`'s.** The server compared the stored digest to the
+  declared `Hash` itself. It now reads the stored digest back as a `SHA256` `ContentHash` and classifies it as the
+  client does, so a node naming another algorithm over the registered digest is a mismatch on both tiers, where the
+  server verified it. Every other verdict is unchanged.
+- **The client's exposed-ids warning** says `node wrapper '<id>' not found in DOM` where it said `Custom wrapper`.
+- **What does not change.** A registered `Custom` renderer's body, wrapped or bare, on both tiers. The server's
+  markup for both failure routes, and the carded degradation (Phase 1108), which the server alone renders. The decode-
+  error placeholder. The reference stylesheet keeps its rules for both placeholder classes, which other tiers emit,
+  and the vocabulary fingerprint does not move. No wire byte moves and no kind is added.
+
+**What a consumer must do.** Nothing, unless it selects the client's unregistered-`Custom` placeholder by
+`.fuaran-custom-placeholder`, `.fuaran-custom-label` or `.fuaran-custom-props`, or by its `Custom m.c` / `props:` text;
+select it by `.fuaran-kind-custom-placeholder` and the two data attributes instead.
+
+**Certified by** the `Phase 2897` list in `tests/fable-render/CustomWrapperTests.fs` (the client half, on a mounted
+DOM: an unregistered renderer and a strict refusal, each with and without an `OnError` slot) and the
+`SSR parity — a Custom node's failure routes (Phase 2897)` list in `src/Fuaran.UI.Renderer.Server.Tests/SsrParityTests.fs`
+(the server half, in bytes against goldens, with the algorithm verdict and its control).
+
 ## 0.110.0 — the slot opened after v0.109.1 was released (DRAFT — untagged), by Phase 2513 (a `Custom` renderer may be a DOM mount), whose change is additive, and advanced to the breaking class by Phase 2514 (the client renderer leaves Feliz), which Phase 2880 (a member a kind does not declare is kept on re-encode) rides
 
 **Class: breaking** (Phase 2514; additive until it). `v0.109.1` is tagged, so nothing rides it. The version ledger cut
