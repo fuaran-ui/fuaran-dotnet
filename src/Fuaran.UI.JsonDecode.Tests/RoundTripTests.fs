@@ -138,8 +138,8 @@ let private envelopeCase (e: Corpus.FixtureEntry) : Test =
                 Expect.equal code (Option.defaultValue "" e.ExpectedErrorCode) "reject code matches the manifest"
 
                 Expect.isTrue
-                    (path.StartsWith(Option.defaultValue "$" e.ExpectedPath))
-                    "reject path starts with the manifest prefix"
+                    (ExpectedPath.extends path (Option.defaultValue "$" e.ExpectedPath))
+                    "reject path extends the manifest path at a segment boundary"
             | Ok _ -> failtest "expected a Foreign refusal; negotiate accepted the artifact")
 
 [<Tests>]

@@ -50,8 +50,8 @@ let private rejectCase (e: Corpus.FixtureEntry) : Test =
             Expect.equal err.Code (Option.defaultValue "" e.ExpectedErrorCode) "reject code matches the manifest"
 
             Expect.isTrue
-                (err.Path.StartsWith(Option.defaultValue "$" e.ExpectedPath))
-                "reject path starts with the manifest prefix"
+                (ExpectedPath.extends err.Path (Option.defaultValue "$" e.ExpectedPath))
+                "reject path extends the manifest path at a segment boundary"
         | Ok _ -> failtest "expected a refusal; decode accepted the artifact")
 
 let private answerCase (e: Corpus.FixtureEntry) : Test =
@@ -66,8 +66,8 @@ let private answerCase (e: Corpus.FixtureEntry) : Test =
             Expect.equal err.Code (Option.defaultValue "" e.ExpectedErrorCode) "refusal code matches the manifest"
 
             Expect.isTrue
-                (err.Path.StartsWith(Option.defaultValue "$" e.ExpectedPath))
-                "refusal path starts with the manifest prefix"
+                (ExpectedPath.extends err.Path (Option.defaultValue "$" e.ExpectedPath))
+                "refusal path extends the manifest path at a segment boundary"
         | _, Ok() -> failtest "expected an answer-conformance refusal; validation accepted it")
 
 [<Tests>]
