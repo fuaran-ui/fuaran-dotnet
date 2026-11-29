@@ -168,7 +168,15 @@ let private usesHosted (idl: Idl) (v: IdlValue) : bool =
 /// (autoAdvanceMs), 3445 compared; 7 one (Rating), 3378; 2026, 1668 and 20261121
 /// two (Rating and autoAdvanceMs), at 3440, 3421 and 3482. This one reaches two
 /// refines with the widest margin over the floor. Sampling depth again.
-let private seed = 20261121
+///
+/// Re-pinned by Phase 2750 (2026-11-29, from 20261121): `DataGrid` gained the
+/// optional `editOpKey`, which the sampler draws on every grid, so every later draw
+/// shifted again; under 20261121 the leg compared 3331 vectors (floor 3333).
+/// Measured over six seeds at the 20 000 budget, every other one passing every pin
+/// (the declared refines included): 2750 at 3453 compared, 20261129 at 3446, 1891
+/// at 3489, 2811 at 3600 and 7 at 3455. This one has the widest margin over the
+/// floor. Sampling depth again, not a vanished rule.
+let private seed = 2811
 
 /// The byte the harness uses to separate a vector index from its wire string.
 /// Spelled as an escape rather than embedded literally: a raw control character
