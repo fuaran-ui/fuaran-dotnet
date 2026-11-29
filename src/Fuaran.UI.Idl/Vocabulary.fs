@@ -3269,6 +3269,13 @@ let visKinds: IdlKind list =
             // Phase 863 — the DECLARED edit destination: the State key an edited
             // cell's whole updated rows value is committed to.
             opt "editStateKey" TStr
+            // Phase 2750 — the edit RECORD: the State key to which the renderer
+            // writes each committed cell edit as the `GridEdit` payload (WIRE_FORMAT,
+            // "Edits as column ops"), beside the whole-rows write to `editStateKey`,
+            // which does not change. Written only where the edit destination is the
+            // grid's own `State` source. Not `-StateKey`, on the `transferInKey`
+            // ruling below: the grid writes this key and never reads it.
+            opt "editOpKey" TStr
             // Phase 934 — declarative row reorder. Omit-when-false, matching its
             // nearest sibling `editable` rather than being an optional bool: for an
             // affordance flag "not stated" and "explicitly off" are the same state, so
@@ -4428,6 +4435,8 @@ let private docs: (string * string) list =
       "The initial row order, applied while the sort state key holds nothing; once the reader sorts, the state wins. Valid with or without `sortStateKey`."
       "kind-field:DataGrid.editStateKey",
       "The State key an edited cell's whole updated rows value is committed to. Absent writes back to the grid's own `source` when it is a direct `Binding.State`, and is display-only otherwise."
+      "kind-field:DataGrid.editOpKey",
+      "The State key to which each committed cell edit is written as its `GridEdit` payload, beside the whole-rows write. Written only where the edit destination is the grid's own `State` source. Omitted when absent."
       "kind-field:DataGrid.reorderable",
       "Let the reader reorder rows by dragging; the reordered rows commit to `editStateKey`. Omitted on the wire at `false`."
       "kind-field:DataGrid.transferInKey",

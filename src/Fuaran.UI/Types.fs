@@ -2036,6 +2036,13 @@ and GridSpecOf<'row, 'Msg> =
         /// key). Erases to `DataGridSpec.RowTotal`; omitted on the wire when
         /// absent. Appended, for the same reason.
         RowTotal: Binding<int> option
+        /// Phase 2750 — the edit RECORD: the State key to which the renderer
+        /// writes each committed cell edit as its `GridEdit` payload, beside the
+        /// whole-rows write, which does not change. Written only where the edit
+        /// destination is the grid's own `State` source. Erases to
+        /// `DataGridSpec.EditOpKey`; omitted on the wire when absent. APPENDED, last,
+        /// because the C# veneer constructs this record positionally.
+        EditOpKey: string option
     }
 
 /// §4k Q3.2 — Column carries a typed `Kind`, not a nullable `OnEdit`.

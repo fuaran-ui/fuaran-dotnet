@@ -6703,3 +6703,87 @@ let validateOptionsTests =
                   (List.contains "FUARAN112" (codes (PreEmitValidate.validateWithPolicy policy tree)))
                   "a policy alone is not bound for the wire"
           } ]
+
+// ─── Phase 2750 fixtures ─ FUARAN176 / FUARAN177, the edit record ──────────
+
+let private recordGrid
+    (editable: bool)
+    (source: Binding<Row seq>)
+    (editStateKey: string option)
+    (editOpKey: string option)
+    : Node<Msg> =
+    { Id = "ledger"
+      Kind =
+        NodeKind.DataGrid(
+            { Defaults.dataGrid with
+                Source = source
+                Editable = editable
+                RowKeyField = Some "id"
+                Columns =
+                    [ { Defaults.columnErased with
+                          Label = "Qty"
+                          Field = Some "qty" } ]
+                EditStateKey = editStateKey
+                EditOpKey = editOpKey }
+        )
+      Accessibility = None
+      Fallback = None
+      ExtraAttributes = None
+      KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
+      Motion = None
+      State = None
+      Style = None
+      Tooltip = None
+      Visible = None }
+
+let private recordCodes (tree: Node<Msg>) : string list =
+    match PreEmitValidate.validate tree with
+    | Ok() -> []
+    | Error ds ->
+        ds
+        |> List.choose (function
+            | PreEmitDefect.EditRecordOverwritesRows _
+            | PreEmitDefect.DeadEditRecord _ as d ->
+                let code, _, _ = PreEmitValidate.describe d
+                Some code
+            | _ -> None)
+
+[<Tests>]
+let editRecordTests =
+    let orders: Binding<Row seq> = Binding.State("orders", None)
+
+    testList
+        "PreEmitValidate — FUARAN176 / FUARAN177, the edit record (Phase 2750)"
+        [ test "a record beside the grid's own State source is silent (the go-red baseline)" {
+              Expect.isEmpty (recordCodes (recordGrid true orders None (Some "orders.edits"))) "floor destination"
+
+              Expect.isEmpty
+                  (recordCodes (recordGrid true orders (Some "orders") (Some "orders.edits")))
+                  "an editStateKey naming the source"
+
+              Expect.isEmpty (recordCodes (recordGrid true orders None None)) "no record declared"
+          }
+
+          test "FUARAN176: a record key naming the edit destination is an Error" {
+              Expect.equal (recordCodes (recordGrid true orders None (Some "orders"))) [ "FUARAN176" ] "the source key"
+
+              let d = PreEmitDefect.EditRecordOverwritesRows("ledger", "orders")
+              let _, severity, _ = PreEmitValidate.describe d
+              Expect.equal severity Fuaran.Core.Severity.Error "an Error"
+          }
+
+          test "FUARAN177: no destination, or a destination that is not the grid's own source" {
+              Expect.equal (recordCodes (recordGrid false orders None (Some "e"))) [ "FUARAN177" ] "not editable"
+
+              Expect.equal
+                  (recordCodes (recordGrid true orders (Some "elsewhere") (Some "e")))
+                  [ "FUARAN177" ]
+                  "an editStateKey naming another key"
+
+              Expect.equal
+                  (recordCodes (
+                      recordGrid true (Binding.Query("orders", (fun _ -> Seq.empty), None)) (Some "dest") (Some "e")
+                  ))
+                  [ "FUARAN177" ]
+                  "a Query source"
+          } ]

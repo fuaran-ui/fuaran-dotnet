@@ -7981,6 +7981,15 @@ let private decodeGridSpec (path: string) (j: Json) : Result<GridSpec<obj>, Deco
             | None -> Ok None
             | Some eJ -> requireString (path + ".editStateKey") eJ |> Result.map Some
 
+        // Phase 2750 — the edit record key. A per-object codec judges no relation
+        // between siblings, so whether it names the destination, or whether the
+        // destination is the grid's own `State` source, is pre-emit validation's
+        // (FUARAN-allocated Error and Warning), exactly as `transferInKey` is.
+        let editOpKeyR =
+            match tryField fields "editOpKey" with
+            | None -> Ok None
+            | Some eJ -> requireString (path + ".editOpKey") eJ |> Result.map Some
+
         let pageStateKeyR =
             match tryField fields "pageStateKey" with
             | None -> Ok None
@@ -8060,42 +8069,45 @@ let private decodeGridSpec (path: string) (j: Json) : Result<GridSpec<obj>, Deco
             // the limit an F# tuple pattern stays readable at. The order is the
             // declaration order, so the FIRST wrong-typed flag is the one
             // reported, matching the generated arm exactly.
-            reorderableR
-            |> Result.bind (fun reorderable ->
-                transferInKeyR
-                |> Result.bind (fun transferInKey ->
-                    transferOutKeyR
-                    |> Result.bind (fun transferOutKey ->
-                        keepRowsTogetherR
-                        |> Result.bind (fun keepRowsTogether ->
-                            repeatHeaderR
-                            |> Result.bind (fun repeatHeader ->
-                                exportableR
-                                |> Result.bind (fun exportable ->
-                                    windowStateKeyR
-                                    |> Result.bind (fun windowStateKey ->
-                                        rowTotalR
-                                        |> Result.map (fun rowTotal ->
-                                            { Source = source
-                                              RowKey = rowKey
-                                              RowKeyField = rowKeyField
-                                              SortStateKey = sortStateKey
-                                              PageSize = pageSize
-                                              PageStateKey = pageStateKey
-                                              DefaultSort = defaultSort
-                                              EditStateKey = editStateKey
-                                              Columns = columns
-                                              OnRowClick = onRowClick
-                                              Editable = editable
-                                              Reorderable = reorderable
-                                              TransferInKey = transferInKey
-                                              TransferOutKey = transferOutKey
-                                              KeepRowsTogether = keepRowsTogether
-                                              RepeatHeader = repeatHeader
-                                              Exportable = exportable
-                                              WindowStateKey = windowStateKey
-                                              RowTotal = rowTotal
-                                              StaticRows = staticRows }))))))))
+            editOpKeyR
+            |> Result.bind (fun editOpKey ->
+                reorderableR
+                |> Result.bind (fun reorderable ->
+                    transferInKeyR
+                    |> Result.bind (fun transferInKey ->
+                        transferOutKeyR
+                        |> Result.bind (fun transferOutKey ->
+                            keepRowsTogetherR
+                            |> Result.bind (fun keepRowsTogether ->
+                                repeatHeaderR
+                                |> Result.bind (fun repeatHeader ->
+                                    exportableR
+                                    |> Result.bind (fun exportable ->
+                                        windowStateKeyR
+                                        |> Result.bind (fun windowStateKey ->
+                                            rowTotalR
+                                            |> Result.map (fun rowTotal ->
+                                                { Source = source
+                                                  RowKey = rowKey
+                                                  RowKeyField = rowKeyField
+                                                  SortStateKey = sortStateKey
+                                                  PageSize = pageSize
+                                                  PageStateKey = pageStateKey
+                                                  DefaultSort = defaultSort
+                                                  EditStateKey = editStateKey
+                                                  Columns = columns
+                                                  OnRowClick = onRowClick
+                                                  Editable = editable
+                                                  EditOpKey = editOpKey
+                                                  Reorderable = reorderable
+                                                  TransferInKey = transferInKey
+                                                  TransferOutKey = transferOutKey
+                                                  KeepRowsTogether = keepRowsTogether
+                                                  RepeatHeader = repeatHeader
+                                                  Exportable = exportable
+                                                  WindowStateKey = windowStateKey
+                                                  RowTotal = rowTotal
+                                                  StaticRows = staticRows })))))))))
         | Error e, _, _, _, _, _, _, _, _, _, _, _
         | _, Error e, _, _, _, _, _, _, _, _, _, _
         | _, _, Error e, _, _, _, _, _, _, _, _, _

@@ -698,6 +698,20 @@ let private liveValueToTable (v: obj) : Result<Fuaran.Core.Table, string> =
             Error(sprintf "Transform live source resolved to a 'ref' source ('%s'), which is not host-resolved" name)
         | Error e -> Error("Transform live source: " + Fuaran.Core.ColumnCodec.errorString e)
 
+/// Phase 2750 — the TABLE a grid's own `State` source holds, which is what a
+/// declared grid's edit record addresses (`GridEdit.ofCellEdit`). A slot holding
+/// a prepared version (a host's edit log writes one) is that version; any other
+/// value is the grid's resolved rows, in source order, read as data by the rule
+/// a live `Transform` source uses — so the op's row is the row's index there.
+let tableOfGridSource
+    (sources: BindingSources)
+    (key: string)
+    (resolvedRows: Row list)
+    : Result<Fuaran.Core.Table, string> =
+    match Map.tryFind key sources.State with
+    | Some(:? Fuaran.Compute.Prepared as version) -> Ok(Fuaran.Compute.DataFrame.toTable version)
+    | _ -> liveValueToTable (box (Seq.ofList resolvedRows))
+
 /// A Transform-path message reworded for an `Expr` binding: the shared
 /// evaluation's messages say "Transform", and an author looking at an `Expr`
 /// binding has no Transform to look for.

@@ -1149,6 +1149,28 @@ chart '{nodeId}' declares sortBy on a temporal x axis — a temporal axis places
 node '{nodeId}' carries '{path}', a member its shape does not declare — it is kept on re-encode and never read here (WIRE_FORMAT 15.8); drop it, or check the spelling against the declared members (Phase 2880)
 ```
 
+#### `FUARAN176` — Error
+
+`EditRecordOverwritesRows` (Phase 2750)
+
+```text
+grid '{nodeId}' declares editOpKey '{key}', which is its own edit destination — the edit record would replace the rows every reader of that key reads. Name a different State key for the record (Phase 2750)
+```
+
+#### `FUARAN177` — Warning
+
+`DeadEditRecord.NoDestination` (Phase 2750)
+
+```text
+grid '{nodeId}' declares editOpKey '{key}' but has no edit destination — it is not editable, or it declares no editStateKey over a source that is not a direct State binding — so no cell edit is committed and no record is written. Make the grid editable over its own State source, or drop editOpKey (Phase 2750)
+```
+
+`DeadEditRecord.DestinationNotOwnSource` (Phase 2750)
+
+```text
+grid '{nodeId}' declares editOpKey '{key}' but edits into a key that is not its own State source — the record's op addresses the table the destination holds, which this grid does not read, so no record is written. Source the grid on the State key it edits, or drop editOpKey (Phase 2750)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

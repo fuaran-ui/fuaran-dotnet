@@ -2373,6 +2373,7 @@ module Fuaran =
               PageStateKey = spec.PageStateKey
               DefaultSort = spec.DefaultSort
               EditStateKey = spec.EditStateKey
+              EditOpKey = spec.EditOpKey
               // Phase 934's `reorderable` gained its typed-facade slot in Phase
               // 1646 — the §11-step-6 follow-up that shipped with 934 — so it
               // passes through rather than being pinned off.

@@ -8277,6 +8277,33 @@ let gridDeclaredEdit: Node<obj> =
         ))
         None
 
+/// Phase 2750 — the edit RECORD: `editOpKey` names the State key each committed
+/// cell edit is written to as its `GridEdit` payload, beside the whole-rows write.
+/// The grid edits into its OWN `State` source (the Phase 663 floor, no
+/// `editStateKey`), the one shape a record is written for: the op addresses the
+/// table that key holds. The record itself is a STATE value a gesture writes,
+/// not a member of any node, so it is not in this fixture; `grid-edit/` pins it.
+/// The twin without the member is every other editable grid in the corpus,
+/// unchanged byte for byte.
+[<NodeFixture "Visualisation/Grid (Phase 2750 — declared edit record: editOpKey beside the grid's own State source)">]
+let gridEditRecord: Node<obj> =
+    let col (label: string) (field: string) : ColumnErased<obj> =
+        { Defaults.columnErased with
+            Label = label
+            Field = Some field }
+
+    node
+        "grid-edit-record"
+        (NodeKind.DataGrid(
+            { Defaults.dataGrid with
+                EditOpKey = Some "plan.edits"
+                Source = Binding.State("plan", Some(Seq.ofList planRows))
+                RowKeyField = Some "month"
+                Columns = [ col "Month" "month"; col "Revenue" "revenue" ]
+                Editable = true }
+        ))
+        None
+
 /// Phase 934 — declarative row reorder: `reorderable` (omit-when-false, as
 /// `editable`) asks the renderer for its drag + keyboard row-move affordance,
 /// and the moved rows commit as the WHOLE updated rows value to the same

@@ -2347,6 +2347,18 @@ let all: RejectFixture list =
         IsOp = false
         Description =
           "DataGrid transferOutKey is a boolean — the releasing side names a KEY, never declares a flag; there is deliberately no boolean spelling of \"this grid may release rows\", because a release with no key names no counterpart and would be an affordance with nowhere to go (Phase 1123)" }
+      // Phase 2750 — the edit record key names a State key, never a flag: a
+      // boolean "record my edits" would name nowhere for the record to go (the
+      // `exportable` row's rule — a boolean is admissible only for a behaviour
+      // that writes no state).
+      { Id = "reject-wrongtype-grid-edit-op-key"
+        Json =
+          """{"id":"x","kind":{"$type":"DataGrid","columns":[{"field":"qty","format":{"$type":"None"},"kind":{"$type":"Numeric"},"label":"Qty","width":{"$type":"Auto"}}],"editOpKey":true,"editable":true,"rowKeyField":"id","source":{"$type":"State","key":"orders"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.editOpKey"
+        IsOp = false
+        Description =
+          "DataGrid editOpKey is a boolean — the slot names the State key each committed cell edit is written to as its GridEdit record, so it is a key name and never a flag; a flag would name nowhere for the record to go (Phase 2750)" }
       { Id = "reject-wrongtype-clipboard-payload"
         Json =
           """{"id":"x","kind":{"$type":"Button","label":"Copy","onClick":{"$type":"WriteToClipboard","text":42},"variant":"Primary"}}"""

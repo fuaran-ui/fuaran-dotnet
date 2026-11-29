@@ -40,6 +40,8 @@
          Transform site bound to it. Before BindingResolver.fs, its consumer. -->
     <Compile Include="PreparedSources.fs" />
     <Compile Include="BindingResolver.fs" />
+    <!-- Phase 2750 — the GridEdit payload (moved from the server-driven tier) and the edit record a declared grid writes. -->
+    <Compile Include="GridEdit.fs" />
     <Compile Include="RatingModel.fs" />
     <Compile Include="TokensModel.fs" />
     <Compile Include="SubmitPayload.fs" />
@@ -100,5 +102,7 @@
          Propagation (dependency map + reverse-reachability closure). FSharp.Core
          only and Fable-clean; it ships its sources under fable/. -->
     <PackageReference Include="Fuaran.Core.Propagation" />
+    <!-- Phase 2750 — the columnar op codec and apply the edit record is built and checked with. FSharp.Core only, Fable-clean; ships its sources under fable/. -->
+    <PackageReference Include="Fuaran.Compute.ColumnOps" />
   </ItemGroup>
 </Project>
