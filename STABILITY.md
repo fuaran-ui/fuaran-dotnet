@@ -7816,7 +7816,7 @@ document that declares no ceiling is exactly the control it was.
 ## 0.110.1 — the slot opened after v0.110.0 was released (DRAFT — untagged), by Phase 2893 (an undeclared member is kept at every position of the node fixtures), whose change is a patch
 
 **Class: patch** (behavioural; no public signature changes). `v0.110.0` is tagged, so nothing rides it. The version
-ledger's cut moves `<Version>` to 0.110.1 for this slot; this entry is written ahead of that act.
+ledger cut `<Version>` to 0.110.1 for this slot: a patch takes the next patch number.
 
 ### Phase 2893 — an undeclared member is kept inside a style object, at every hand-decoded position, and in a `FragmentDecl` body (patch)
 
