@@ -941,6 +941,11 @@ let generatedLayerTests =
                     "reject-nearmiss-column-readonly.json"
                     "reject-nearmiss-grid-behaviour-record.json"
                     "reject-nearmiss-grid-current-page.json"
+                    // Phase 2902 — the export affordance's near misses: a well-typed boolean
+                    // member the generated decoder reads, refused by name by the policy decoder.
+                    "reject-nearmiss-grid-downloadable.json"
+                    "reject-nearmiss-grid-export.json"
+                    "reject-nearmiss-grid-exportable-csv.json"
                     "reject-nearmiss-grid-sortable.json"
                     "reject-switch-case-match-and-when.json"
                     "reject-switch-case-neither.json"
