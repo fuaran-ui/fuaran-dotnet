@@ -16,7 +16,7 @@
          (Phase 709), and the IDL gains contracts and the Document space (Phase 644). Placement still rides
          the capability at 0.45.0. FuaranCoreComputeVersion and FuaranProgramVersion stay: both producers'
          current releases floor Core below 0.45.0, which this pin lifts. -->
-    <FuaranCorePackagesVersion>0.45.0</FuaranCorePackagesVersion>
+    <FuaranCorePackagesVersion>0.46.0</FuaranCorePackagesVersion>
     <!-- The SECOND producer. From 0.33.0 the compute layer - Fuaran.Core.DataFrame,
          Fuaran.Core.Column.Ops and Fuaran.Core.DataFrame.Conformance - ships from its own
          repository, Fuaran-Core/fuaran-core-compute, under its ORIGINAL package ids and

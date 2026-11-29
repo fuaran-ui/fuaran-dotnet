@@ -123,7 +123,7 @@ let private switchProjection: KindProjection =
 
         Some
             [ field "autoAdvanceMs" TInt Optional
-              field "cases" (TList(TRecord "SwitchCase")) Required
+              field "cases" (TList(TRecord("SwitchCase", []))) Required
               // Phase 2640 — the default branch is a keyed ARM, as the wire declaration says.
               { field "default" TNode Required with
                   Keyed = true }

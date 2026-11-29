@@ -761,7 +761,7 @@ let private binding =
                               Format = None
                               Refusal = HostedRefusal.Sentence }
                     ))
-                opt "params" (TList(TRecord "TransformParam")) ]
+                opt "params" (TList(TRecord("TransformParam", []))) ]
             Annotations = Annotations.Empty
             Hosted = None }
           // Fuaran-UI Phase 1534 — scalar logic over bound values. `Transform`'s
@@ -796,12 +796,12 @@ let private binding =
                           Wire = None
                           Format = None
                           Refusal = HostedRefusal.Sentence })
-                opt "params" (TList(TRecord "TransformParam")) ]
+                opt "params" (TList(TRecord("TransformParam", []))) ]
             Annotations = Annotations.Empty
             Hosted = None }
           // Host-registered capability value. Same wire shape as `Action.Invoke`.
           { Tag = "Invoke"
-            Fields = [ req "capabilityId" TStr; req "args" (TList(TRecord "InvokeArg")) ]
+            Fields = [ req "capabilityId" TStr; req "args" (TList(TRecord("InvokeArg", []))) ]
             Annotations = Annotations.Empty
             Hosted = None } ]
       Annotations = Annotations.Empty
@@ -932,7 +932,7 @@ let private action =
                   InProcessOnly = true }
             Hosted = None }
           { Tag = "Invoke"
-            Fields = [ req "capabilityId" TStr; req "args" (TList(TRecord "InvokeArg")) ]
+            Fields = [ req "capabilityId" TStr; req "args" (TList(TRecord("InvokeArg", []))) ]
             Annotations = Annotations.Empty
             Hosted = None }
           // Phase 1117 — `ReadFileBody` is the SMALL-PAYLOAD path, and this is
@@ -1340,7 +1340,7 @@ let private formFieldKind =
             Hosted = None }
           { Tag = "Choice"
             Fields =
-              [ req "options" (TUnion("Binding", [ TList(TRecord "SelectOption") ]))
+              [ req "options" (TUnion("Binding", [ TList(TRecord("SelectOption", [])) ]))
                 opt "value" (fieldValue TStr "dStr" "JStr")
                 opt "onChange" (fieldChange "string | null") ]
             Annotations = Annotations.Empty
@@ -1390,7 +1390,7 @@ let private formFieldKind =
             Hosted = None }
           { Tag = "SegmentedChoice"
             Fields =
-              [ req "options" (TUnion("Binding", [ TList(TRecord "SelectOption") ]))
+              [ req "options" (TUnion("Binding", [ TList(TRecord("SelectOption", [])) ]))
                 opt "value" (fieldValue TStr "dStr" "JStr")
                 opt "onChange" (fieldChange "string | null")
                 omit "orientation" (TEnum "Orientation") (VEnum "Horizontal") ]
@@ -1462,7 +1462,7 @@ let private formFieldKind =
             Fields =
               [ omit "allowFreeText" TBool (VBool false)
                 opt "onChange" (fieldChange "string | null")
-                req "options" (TUnion("Binding", [ TList(TRecord "SelectOption") ]))
+                req "options" (TUnion("Binding", [ TList(TRecord("SelectOption", [])) ]))
                 opt "value" (fieldValue TStr "dStr" "JStr") ]
             Annotations = Annotations.Empty
             Hosted = None }
@@ -1630,7 +1630,7 @@ let private formFieldKind =
             Fields =
               [ omit "allowFreeText" TBool (VBool true)
                 opt "onChange" (fieldChange "string[]")
-                opt "suggestions" (TUnion("Binding", [ TList(TRecord "SelectOption") ]))
+                opt "suggestions" (TUnion("Binding", [ TList(TRecord("SelectOption", [])) ]))
                 opt "value" (fieldValue (TList TStr) "(dList dStr)" "(fun __l -> JArr(List.map JStr __l))") ]
             Annotations = Annotations.Empty
             Hosted = None } ]
@@ -1765,7 +1765,7 @@ let private cellKindErased =
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "ButtonGroup"
-            Fields = [ req "buttons" (TList(TRecord "ButtonGroupItem")) ]
+            Fields = [ req "buttons" (TList(TRecord("ButtonGroupItem", []))) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "Link"
@@ -1965,7 +1965,8 @@ let private invokeArgRecord =
     { Name = "InvokeArg"
       Fields = [ req "addr" TStr; req "value" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 2517 — the AFFORDANCE a field-bearing node declares: how an agent-initiated
 /// instruction may address it, over and above what `Operability.derive` reads off the
@@ -1980,19 +1981,21 @@ let private affordanceAliasRecord =
     { Name = "AffordanceAlias"
       Fields = [ req "alias" TStr; req "value" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 let private affordanceRecord =
     { Name = "Affordance"
       Fields =
         [ omit "patterns" (TList TStr) (VList [])
           omit "readPatterns" (TList TStr) (VList [])
-          omit "aliases" (TList(TRecord "AffordanceAlias")) (VList [])
+          omit "aliases" (TList(TRecord("AffordanceAlias", []))) (VList [])
           opt "description" TStr
           omit "clearable" TBool (VBool false)
           omit "neverControllable" TBool (VBool false) ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// An option in a `Select` / `Choice` / `SegmentedChoice` payload (Fuaran-UI 0.2.x
 /// typed-Static: the choice `source` / `options` carry a real `SelectOption` list).
@@ -2002,7 +2005,8 @@ let private selectOptionRecord =
     { Name = "SelectOption"
       Fields = [ req "label" (TUnion("TextSource", [])); req "value" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 2571 — a named group of a `Select`'s options (WIRE_FORMAT §3.6.30). The
 /// grouping lives on the `Select` spec and names options by `value`, never on
@@ -2012,7 +2016,8 @@ let private selectOptionGroupRecord =
     { Name = "SelectOptionGroup"
       Fields = [ req "label" TStr; req "values" (TList TStr) ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// A `Map.source` marker (Fuaran-UI 0.2.x typed-Static: the map source carries a real
 /// marker list instead of the opaque sentinel).
@@ -2024,7 +2029,8 @@ let private mapMarkerRecord =
           req "latitude" TFloat
           req "longitude" TFloat ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Sort direction on a static table's declared initial order — closed, and
 /// lower-case on the wire (Fuaran-UI Phase 801). Case↔wire mapping for the same
@@ -2045,7 +2051,8 @@ let private defaultSortRecord =
     { Name = "DefaultSort"
       Fields = [ req "column" TInt; req "direction" (TEnum "SortDirection") ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// A `DataGrid.staticRows` payload — the header/row grid a legacy `Table` decode-upgrades
 /// into (Fuaran-UI Phase 393: `Table` retired, becomes a static `DataGrid`). Cells are
@@ -2065,13 +2072,14 @@ let private defaultSortRecord =
 let private staticRowsRecord =
     { Name = "StaticRows"
       Fields =
-        [ omit "citations" (TList(TRecord "TableCitation")) (VList [])
-          opt "defaultSort" (TRecord "DefaultSort")
+        [ omit "citations" (TList(TRecord("TableCitation", []))) (VList [])
+          opt "defaultSort" (TRecord("DefaultSort", []))
           req "headers" (TList(TUnion("TextSource", [])))
           req "rows" (TList(TList(TUnion("TextSource", []))))
           opt "sortable" TBool ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// The comparison operand of a cross-field `FieldRule` (Fuaran-UI Phase 864).
 ///
@@ -2090,7 +2098,8 @@ let private compareRuleRecord =
     { Name = "CompareRule"
       Fields = [ req "against" (TUnion("Binding", [ TJson ])); req "op" (TEnum "CompareOp") ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// A `FormField`'s declared constraint (Fuaran-UI Phase 864) — the accepted SET,
 /// where `FormFieldKind` names the CONTROL. Every slot is `Optional`, so a form
@@ -2109,14 +2118,15 @@ let private compareRuleRecord =
 let private fieldRuleRecord =
     { Name = "FieldRule"
       Fields =
-        [ opt "compare" (TRecord "CompareRule")
+        [ opt "compare" (TRecord("CompareRule", []))
           opt "format" (TEnum "TextFormat")
           opt "maxLength" TInt
           opt "message" (TUnion("TextSource", []))
           opt "minLength" TInt
           opt "pattern" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 864 adds one OPTIONAL `rule` slot. `required` stays where it is: it is
 /// the pre-existing degenerate rule, and moving it under `rule` would be a
@@ -2129,12 +2139,13 @@ let private formFieldRecord =
           req "label" (TUnion("TextSource", []))
           omit "required" TBool (VBool false)
           opt "help" (TUnion("TextSource", []))
-          opt "rule" (TRecord "FieldRule")
+          opt "rule" (TRecord("FieldRule", []))
           // Phase 2517 — appended, absent-at-`None`: every form written before it
           // encodes to the bytes it always did. WIRE_FORMAT §31.
-          opt "affordance" (TRecord "Affordance") ]
+          opt "affordance" (TRecord("Affordance", [])) ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 let private filterSpecRecord =
     { Name = "FilterSpec"
@@ -2143,7 +2154,8 @@ let private filterSpecRecord =
           req "label" (TUnion("TextSource", []))
           req "name" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// One `Binding.Transform` parameter — binds a pipeline `ColExpr.Param` name to a
 /// scalar binding source. `from` instantiates `Binding` at `JVal` (the typed
@@ -2152,7 +2164,8 @@ let private transformParamRecord =
     { Name = "TransformParam"
       Fields = [ req "from" (TUnion("Binding", [ TJson ])); req "name" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// The `{max, min}` payload of a `Range` control's value — the wire shape of the
 /// hand-written tier's `(min, max)` float pair (the IDL has no tuple type; the
@@ -2161,7 +2174,8 @@ let private rangePairRecord =
     { Name = "RangePair"
       Fields = [ req "max" TFloat; req "min" TFloat ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// The `{from, to}` payload of a `DateTimeRange` control's value (Fuaran-UI
 /// Phase 725; renamed from `DateRangePair` by Phase 1811) — the ordered
@@ -2173,7 +2187,8 @@ let private dateTimeRangePairRecord =
     { Name = "DateTimeRangePair"
       Fields = [ req "from" TStr; req "to" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 let private tabHeaderRecord =
     { Name = "TabHeader"
@@ -2182,7 +2197,8 @@ let private tabHeaderRecord =
           opt "icon" TStr
           opt "disabled" (TUnion("Binding", [ TBool ])) ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Fuaran-UI Phase 2472 — one further comparison on a `Metric`: a figure measured
 /// against a second (or third) period at once — yesterday against the same weekday
@@ -2210,7 +2226,8 @@ let private metricComparisonRecord =
           omit "format" (TUnion("CellFormat", [])) (VUnion("None", []))
           omit "polarity" (TEnum "TrendPolarity") (VEnum "HigherIsBetter") ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 2591 — one figure a `Markdown` text cites. `name` is what the text's `cite:<name>`
 /// link destination says; `reference` is the same opaque value `Fact.reference` carries
@@ -2225,7 +2242,8 @@ let private markdownCitationRecord =
           req "name" TStr
           req "reference" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 2592 — one cell of a static table that cites its figure. `row` and `column` are
 /// zero-based coordinates into `StaticRows.rows`, so the cell's text stays exactly as `rows`
@@ -2241,7 +2259,8 @@ let private tableCitationRecord =
           req "reference" TStr
           req "row" TInt ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// A `DataGrid` column, row-erased. Fuaran-UI Phase 425: `value` (the projection
 /// closure) and `field` (the declarative row-property name) are SIBLING optional
@@ -2277,7 +2296,8 @@ let private columnErasedRecord =
                   "(fun _ -> Fuaran.UI.HostPrelude.CellValue.Empty)")
           omit "width" (TUnion("ColumnWidth", [])) (VUnion("Auto", [])) ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// One button of a `CellKindErased.ButtonGroup` (`onClick` is a closure over the row).
 let private buttonGroupItemRecord =
@@ -2286,7 +2306,8 @@ let private buttonGroupItemRecord =
         [ req "label" (TUnion("TextSource", []))
           opt "onClick" (handlerOf "Map<string, obj>" "unknown") ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// A `Custom` node's content-identity envelope (`strictness` is a bare-string DU).
 let private contentHashRecord =
@@ -2296,7 +2317,8 @@ let private contentHashRecord =
           req "hash" TStr
           req "strictness" (TEnum "HashStrictness") ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 1080 — one candidate source of a responsive `Image`. `width` is the
 /// intrinsic pixel width of THIS candidate (the `w` descriptor a browser picks
@@ -2318,7 +2340,8 @@ let private srcSetEntryRecord =
     { Name = "SrcSetEntry"
       Fields = [ req "src" (TUnion("Binding", [ TStr ])); req "width" TInt ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 1110 — one timed-text track of a `Media` node. The list-of-records shape
 /// follows the `SrcSetEntry` precedent above, and for the same reason: a repeated
@@ -2358,7 +2381,8 @@ let private trackEntryRecord =
           req "src" (TUnion("Binding", [ TStr ]))
           req "srcLang" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 1120 — one row of a `Tree`, and the vocabulary's first SELF-REFERENTIAL
 /// record: `children` is a list of the record being declared. The IDL's record
@@ -2397,12 +2421,13 @@ let private trackEntryRecord =
 let private treeItemRecord =
     { Name = "TreeItem"
       Fields =
-        [ omit "children" (TList(TRecord "TreeItem")) (VList [])
+        [ omit "children" (TList(TRecord("TreeItem", []))) (VList [])
           opt "icon" TStr
           req "id" TStr
           req "label" (TUnion("TextSource", [])) ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// A `FragmentDecl`'s two-axis effect class (omitted on the wire when pure +
 /// deterministic — since Phase 1670 that is the KIND'S OMIT-AT-DEFAULT rather
@@ -2413,7 +2438,8 @@ let private effectClassRecord =
         [ req "determinism" (TEnum "DeterminismSource")
           req "hostEffect" (TEnum "HostEffect") ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 // ─── Type aliases for the field shapes (readability) ───────────────────────
 
@@ -2459,7 +2485,8 @@ let private semanticStyleRecord =
           omit "voice" (TEnum "FontVoice") (VEnum "Default")
           omit "weight" (TEnum "StyleWeight") (VEnum "Standard") ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 2291 — the `PatchStyle` payload. The same six members as
 /// `SemanticStyle`, each OPTIONAL with no default: absence means "leave this
@@ -2477,7 +2504,8 @@ let private styleDeltaRecord =
           opt "voice" (TEnum "FontVoice")
           opt "weight" (TEnum "StyleWeight") ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// `{ "onEmpty"?: Node, "onError"?: "<closure>", "onLoading"?: Node }`.
 /// `onError` is the `ErrorPayload -> Node` callback — unobservable, so the
@@ -2497,7 +2525,8 @@ let private stateBehaviourRecord =
                   "(fun _ -> Unchecked.defaultof<Node<obj>>)")
           opt "onLoading" TNode ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// `aria-live` politeness — closed, and lower-case on the wire. Phase 707: the
 /// lower-case half of the old "doesn't fit `TEnum`" excuse is gone, so this is a
@@ -2546,7 +2575,8 @@ let private accessibilityRecord =
                     Refusal = HostedRefusal.Sentence })
           opt "speak" TS ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 // ─── Display kinds (flat `$type`-discriminated) ────────────────────────────
 
@@ -2573,7 +2603,7 @@ let displayKinds: IdlKind list =
         // destination (WIRE_FORMAT.md §3.6.32). Omitted when empty, so a `Markdown` with
         // nothing to cite is byte-unchanged.
         Fields =
-          [ omit "citations" (TList(TRecord "MarkdownCitation")) (VList [])
+          [ omit "citations" (TList(TRecord("MarkdownCitation", []))) (VList [])
             req "text" TS ] }
       // Phase 2536 — running text with no parse: the words exactly as written,
       // escaped into one inline container (the `CodeBlock` precedent), so it is
@@ -2622,7 +2652,7 @@ let displayKinds: IdlKind list =
         Annotations = Annotations.Empty
         Fields =
           [ opt "expandedStateKey" TStr
-            req "items" (TList(TRecord "TreeItem"))
+            req "items" (TList(TRecord("TreeItem", [])))
             opt "onSelect" (handlerOf "string" "string")
             opt "selectionStateKey" TStr ] }
       // Phase 1077 — the three presentation slots. Every one is
@@ -2668,7 +2698,7 @@ let displayKinds: IdlKind list =
             omit "fit" (TEnum "ImageFit") (VEnum "Natural")
             omit "aspectRatio" (TEnum "ImageAspect") (VEnum "Natural")
             omit "loading" (TEnum "ImageLoading") (VEnum "Eager")
-            omit "srcSet" (TList(TRecord "SrcSetEntry")) (VList [])
+            omit "srcSet" (TList(TRecord("SrcSetEntry", []))) (VList [])
             omit "expandable" TBool (VBool false)
             opt "caption" TS ] }
       // Phase 1076 — `Media`: the playback surface. ONE kind carrying a
@@ -2719,7 +2749,7 @@ let displayKinds: IdlKind list =
             req "label" TS
             omit "loop" TBool (VBool false)
             req "src" (bindingOf TStr)
-            omit "tracks" (TList(TRecord "TrackEntry")) (VList [])
+            omit "tracks" (TList(TRecord("TrackEntry", []))) (VList [])
             opt "transcript" TS ] }
       // Phase 1111 — `Embed`: a third-party document rendered inside a
       // maximally-sandboxed browsing context. A genuinely new kind rather than a
@@ -2820,7 +2850,7 @@ let displayKinds: IdlKind list =
             omit "trendPolarity" (TEnum "TrendPolarity") (VEnum "HigherIsBetter")
             // Phase 2472 — further comparisons, each its own trend line. Omitted
             // when empty, so every existing document keeps its bytes.
-            omit "comparisons" (TList(TRecord "MetricComparison")) (VList [])
+            omit "comparisons" (TList(TRecord("MetricComparison", []))) (VList [])
             opt "icon" icon
             opt "subtext" TS ] }
       { Tag = "LabelValueRow"
@@ -2888,9 +2918,9 @@ let displayKinds: IdlKind list =
         Fields =
           [ opt "description" TS
             req "shapes" (TList(TUnion("Shape", [])))
-            req "style" (TRecord "DrawStyle")
+            req "style" (TRecord("DrawStyle", []))
             opt "title" TS
-            req "viewBox" (TRecord "ViewBox") ] } ]
+            req "viewBox" (TRecord("ViewBox", [])) ] } ]
 
 // ─── Layout kinds (child-bearing; `children : Node list` recurses via TNode) ─
 //
@@ -3015,7 +3045,7 @@ let layoutKinds: IdlKind list =
             // Phase 671 step 2 — also caught by the direct diff: present in
             // `controls-closure`, absent from the IDL, so it was silently dropped.
             opt "onSelectTag" (handlerOf "string" "string")
-            opt "tabHeaders" (TList(TRecord "TabHeader"))
+            opt "tabHeaders" (TList(TRecord("TabHeader", [])))
             opt "tabTags" (TList TStr)
             opt "activeTag" (bindingOf TStr) ] }
       { Tag = "Stepper"
@@ -3054,7 +3084,7 @@ let inputKinds: IdlKind list =
             hostOnly "tooltip" "TextSource option" "None"
             opt "disabled" (bindingOf TBool)
             // Phase 2517 — appended, absent-at-`None`. WIRE_FORMAT §31.
-            opt "affordance" (TRecord "Affordance") ] }
+            opt "affordance" (TRecord("Affordance", [])) ] }
       { Tag = "Select"
         Category = "Input"
         Annotations = Annotations.Empty
@@ -3068,7 +3098,7 @@ let inputKinds: IdlKind list =
             // `controls-closure` and absent from the IDL until the direct
             // byte-diff found it silently dropped.
             opt "onChangeMulti" (handlerOf "string list" "string[]")
-            req "source" (bindingOf (TList(TRecord "SelectOption")))
+            req "source" (bindingOf (TList(TRecord("SelectOption", []))))
             // Phase 1962 — `value` is the SINGLE-select binding: required when
             // `multiple` is not `true`, absent when it is (a multi-select carries
             // `values`). The IDL's per-field optionality cannot say "required
@@ -3088,10 +3118,10 @@ let inputKinds: IdlKind list =
             omit "multiple" TBool (VBool false)
             opt "values" (bindingOf (TList TStr))
             // Phase 2517 — appended, absent-at-`None`. WIRE_FORMAT §31.
-            opt "affordance" (TRecord "Affordance")
+            opt "affordance" (TRecord("Affordance", []))
             // Phase 2571 — appended, omit-at-default (absent and `[]` are one
             // fact: no grouping). WIRE_FORMAT §3.6.30.
-            omit "groups" (TList(TRecord "SelectOptionGroup")) (VList []) ] }
+            omit "groups" (TList(TRecord("SelectOptionGroup", []))) (VList []) ] }
       { Tag = "FileUpload"
         Category = "Input"
         Annotations = Annotations.Empty
@@ -3191,14 +3221,14 @@ let inputKinds: IdlKind list =
         Category = "Input"
         Annotations = Annotations.Empty
         Fields =
-          [ req "fields" (TList(TRecord "FormField"))
+          [ req "fields" (TList(TRecord("FormField", [])))
             req "onSubmit" (TUnion("Action", []))
             req "submitLabel" (TUnion("TextSource", []))
             opt "disabled" (bindingOf TBool) ] }
       { Tag = "Filters"
         Category = "Input"
         Annotations = Annotations.Empty
-        Fields = [ req "items" (TList(TRecord "FilterSpec")) ] } ]
+        Fields = [ req "items" (TList(TRecord("FilterSpec", []))) ] } ]
 
 // ─── Visualisation kinds (data-bound; erased-row grid + chart/table/map) ────
 //
@@ -3221,7 +3251,7 @@ let visKinds: IdlKind list =
         // Phase 425 — `rowKey` (closure) + `rowKeyField` (declarative) are
         // sibling optional slots, mirroring the column-level `value` / `field`.
         Fields =
-          [ req "columns" (TList(TRecord "ColumnErased"))
+          [ req "columns" (TList(TRecord("ColumnErased", [])))
             omit "editable" TBool (VBool false)
             opt "rowKey" (projOf "Map<string, obj>" "string" "(row: unknown) => string" "(fun _ -> \"\")")
             opt "rowKeyField" TStr
@@ -3235,7 +3265,7 @@ let visKinds: IdlKind list =
             opt "pageStateKey" TStr
             // Phase 861 — the bound path's declared INITIAL order, reusing the same
             // `DefaultSort` record and field name `staticRows` carries (Phase 801).
-            opt "defaultSort" (TRecord "DefaultSort")
+            opt "defaultSort" (TRecord("DefaultSort", []))
             // Phase 863 — the DECLARED edit destination: the State key an edited
             // cell's whole updated rows value is committed to.
             opt "editStateKey" TStr
@@ -3349,7 +3379,7 @@ let visKinds: IdlKind list =
                           Format = None
                           Refusal = HostedRefusal.Sentence }
                 ))
-            opt "staticRows" (TRecord "StaticRows")
+            opt "staticRows" (TRecord("StaticRows", []))
             opt "onRowClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Chart"
         Category = "Visualisation"
@@ -3427,9 +3457,9 @@ let visKinds: IdlKind list =
             // default and OMITS on the wire, so every pre-2654 fixture is
             // byte-unchanged; which kinds admit each is the validator's
             // (FUARAN172-FUARAN174).
-            opt "interval" (TRecord "ChartInterval")
+            opt "interval" (TRecord("ChartInterval", []))
             opt "sizeField" TStr
-            opt "sortBy" (TRecord "ChartSort")
+            opt "sortBy" (TRecord("ChartSort", []))
             opt "pathField" TStr
             opt "onPointClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Map"
@@ -3439,7 +3469,7 @@ let visKinds: IdlKind list =
         Fields =
           [ req "centreLatitude" TFloat
             req "centreLongitude" TFloat
-            req "source" (bindingOf (TList(TRecord "MapMarker")))
+            req "source" (bindingOf (TList(TRecord("MapMarker", []))))
             req "zoom" TInt
             opt "onMarkerClick" (handlerOf "MapMarker" "MapMarker") ] } ]
 
@@ -3467,7 +3497,8 @@ let private drawPoint =
     { Name = "DrawPoint"
       Fields = [ req "x" TFloat; req "y" TFloat ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 let private viewBoxRecord =
     { Name = "ViewBox"
@@ -3477,7 +3508,8 @@ let private viewBoxRecord =
           req "minY" TFloat
           req "width" TFloat ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Every field optional — an empty `{}` is a legitimate style (see `drawing-empty`).
 let private drawStyle =
@@ -3504,7 +3536,8 @@ let private drawStyle =
           // same literal / bound / formatted vocabulary every other label does.
           opt "tip" TS ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 let private curveCommand =
     { Name = "CurveCommand"
@@ -3514,22 +3547,24 @@ let private curveCommand =
         // names (`point` / `endpoint`), which is what the first cut of this
         // modelled and why `drawing-1` failed to decode. Read the wire.
         [ { Tag = "MoveTo"
-            Fields = [ req "to" (TRecord "DrawPoint") ]
+            Fields = [ req "to" (TRecord("DrawPoint", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "LineTo"
-            Fields = [ req "to" (TRecord "DrawPoint") ]
+            Fields = [ req "to" (TRecord("DrawPoint", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "CubicTo"
             Fields =
-              [ req "control1" (TRecord "DrawPoint")
-                req "control2" (TRecord "DrawPoint")
-                req "to" (TRecord "DrawPoint") ]
+              [ req "control1" (TRecord("DrawPoint", []))
+                req "control2" (TRecord("DrawPoint", []))
+                req "to" (TRecord("DrawPoint", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "QuadraticTo"
-            Fields = [ req "control" (TRecord "DrawPoint"); req "to" (TRecord "DrawPoint") ]
+            Fields =
+              [ req "control" (TRecord("DrawPoint", []))
+                req "to" (TRecord("DrawPoint", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "Close"
@@ -3548,7 +3583,7 @@ let private shape =
         [ { Tag = "Group"
             Fields =
               [ req "children" (TList(TUnion("Shape", [])))
-                req "style" (TRecord "DrawStyle") ]
+                req "style" (TRecord("DrawStyle", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           // Case-field order matches the hand-written positional order (the
@@ -3560,7 +3595,7 @@ let private shape =
                 req "width" TFloat
                 req "height" TFloat
                 opt "cornerRadius" TFloat
-                req "style" (TRecord "DrawStyle") ]
+                req "style" (TRecord("DrawStyle", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "Line"
@@ -3569,21 +3604,25 @@ let private shape =
                 req "y1" TFloat
                 req "x2" TFloat
                 req "y2" TFloat
-                req "style" (TRecord "DrawStyle") ]
+                req "style" (TRecord("DrawStyle", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "Polyline"
-            Fields = [ req "points" (TList(TRecord "DrawPoint")); req "style" (TRecord "DrawStyle") ]
+            Fields =
+              [ req "points" (TList(TRecord("DrawPoint", [])))
+                req "style" (TRecord("DrawStyle", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "Polygon"
-            Fields = [ req "points" (TList(TRecord "DrawPoint")); req "style" (TRecord "DrawStyle") ]
+            Fields =
+              [ req "points" (TList(TRecord("DrawPoint", [])))
+                req "style" (TRecord("DrawStyle", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "Curve"
             Fields =
               [ req "commands" (TList(TUnion("CurveCommand", [])))
-                req "style" (TRecord "DrawStyle") ]
+                req "style" (TRecord("DrawStyle", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "Circle"
@@ -3591,7 +3630,7 @@ let private shape =
               [ req "cx" TFloat
                 req "cy" TFloat
                 req "r" TFloat
-                req "style" (TRecord "DrawStyle") ]
+                req "style" (TRecord("DrawStyle", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "Ellipse"
@@ -3600,7 +3639,7 @@ let private shape =
                 req "cy" TFloat
                 req "rx" TFloat
                 req "ry" TFloat
-                req "style" (TRecord "DrawStyle") ]
+                req "style" (TRecord("DrawStyle", [])) ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "Label"
@@ -3608,7 +3647,7 @@ let private shape =
               [ req "x" TFloat
                 req "y" TFloat
                 req "text" TS
-                req "style" (TRecord "DrawStyle") ]
+                req "style" (TRecord("DrawStyle", [])) ]
             Annotations = Annotations.Empty
             Hosted = None } ]
       Annotations = Annotations.Empty
@@ -3767,7 +3806,8 @@ let private chartIntervalRecord =
     { Name = "ChartInterval"
       Fields = [ req "low" TStr; req "high" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 2654 (D39) — a chart's declared row ORDER: the column whose numeric
 /// value orders the rows before layout, and the direction. The direction reuses
@@ -3777,7 +3817,8 @@ let private chartSortRecord =
     { Name = "ChartSort"
       Fields = [ req "field" TStr; req "direction" (TEnum "SortDirection") ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 679 — a `Switch` case: the match string plus the node it selects. The
 /// tier holds this as a `(string * Node) tuple list`, which the IDL has no type
@@ -3794,7 +3835,8 @@ let private switchCase =
     { Name = "SwitchCase"
       Fields = [ req "child" TNode; opt "match" TStr; opt "when" (bindingOf TBool) ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 /// Phase 679 — `Mount`'s guest channel. `messageShape` rides only on `TwoWay`
 /// in practice but is optional in the shape, not conditional on direction.
@@ -3802,7 +3844,8 @@ let private guestChannel =
     { Name = "GuestChannel"
       Fields = [ req "direction" (TEnum "ChannelDirection"); opt "messageShape" TStr ]
       Annotations = Annotations.Empty
-      Inline = false }
+      Inline = false
+      Params = [] }
 
 let private channelDirection =
     Declare.enumOf "ChannelDirection" [ "OutOnly"; "TwoWay" ]
@@ -3818,7 +3861,7 @@ let metaKinds: IdlKind list =
             // — `TJson`, not `TOpaque`: the hand encoder emits real values, and the
             // generated record must be constructible with them.
             req "props" (TMap TJson)
-            opt "contentHash" (TRecord "ContentHash")
+            opt "contentHash" (TRecord("ContentHash", []))
             opt "exposedNodeIds" (TList TStr) ] }
       { Tag = "ErrorBoundary"
         Category = "Meta"
@@ -3857,7 +3900,7 @@ let metaKinds: IdlKind list =
             omit "holes" (TList(TUnion("HoleDecl", []))) (VList [])
             omit
                 "effect"
-                (TRecord "EffectClass")
+                (TRecord("EffectClass", []))
                 (VRecord [ "determinism", VEnum "Deterministic"; "hostEffect", VEnum "Pure" ]) ] }
       { Tag = "FragmentRef"
         Category = "Meta"
@@ -3913,7 +3956,7 @@ let metaKinds: IdlKind list =
         Annotations = Annotations.Empty
         Fields =
           [ opt "autoAdvanceMs" TInt
-            req "cases" (TList(TRecord "SwitchCase"))
+            req "cases" (TList(TRecord("SwitchCase", [])))
             keyedNode "default"
             opt "on" (bindingOf TStr)
             opt "stateKey" TStr ] }
@@ -3924,7 +3967,7 @@ let metaKinds: IdlKind list =
         Annotations = Annotations.Empty
         Fields =
           [ req "capabilities" (TList TStr)
-            req "channel" (TRecord "GuestChannel")
+            req "channel" (TRecord("GuestChannel", []))
             opt "inputs" (TMap(TUnion("FragmentArg", [])))
             opt "onBubble" (handlerOf "obj" "unknown")
             req "scopeId" TStr ] } ]
@@ -3998,19 +4041,19 @@ let private treeOps: IdlKind list =
       { Tag = "UpdateState"
         Category = "op"
         Annotations = Annotations.Empty
-        Fields = [ req "state" (TRecord "StateBehaviour"); req "target" TStr ] }
+        Fields = [ req "state" (TRecord("StateBehaviour", [])); req "target" TStr ] }
       { Tag = "UpdateStyle"
         Category = "op"
         Annotations = Annotations.Empty
-        Fields = [ req "style" (TRecord "SemanticStyle"); req "target" TStr ] }
+        Fields = [ req "style" (TRecord("SemanticStyle", [])); req "target" TStr ] }
       { Tag = "PatchStyle"
         Category = "op"
         Annotations = Annotations.Empty
-        Fields = [ req "style" (TRecord "StyleDelta"); req "target" TStr ] }
+        Fields = [ req "style" (TRecord("StyleDelta", [])); req "target" TStr ] }
       { Tag = "UpdateAccessibility"
         Category = "op"
         Annotations = Annotations.Empty
-        Fields = [ req "accessibility" (TRecord "Accessibility"); req "target" TStr ] }
+        Fields = [ req "accessibility" (TRecord("Accessibility", [])); req "target" TStr ] }
       // The one optional op field: an absent `tooltip` is the edit that clears it.
       { Tag = "UpdateTooltip"
         Category = "op"
@@ -4142,7 +4185,7 @@ let private declared: Idl =
       // (§3.1: "omitted when empty"), and because an all-default `Some` is a shape the
       // encoder should never be handed rather than one it must silently absorb.
       NodeFields =
-        [ opt "accessibility" (TRecord "Accessibility")
+        [ opt "accessibility" (TRecord("Accessibility", []))
           // `WIRE_FORMAT.md` §9 — consumer-authored, deliberately NOT AI-visible, and
           // never emitted. They are on the node because the generated type has to be
           // able to hold everything the authoring type holds (Phase 694), not because
@@ -4174,8 +4217,8 @@ let private declared: Idl =
           // the canonical encoder writes its entries back at their paths.
           hostOnly "keptMembers" "Fuaran.UI.HostPrelude.KeptMembers" "Fuaran.UI.HostPrelude.KeptMembers.empty"
           hostOnly "motion" "Motion option" "None"
-          opt "state" (TRecord "StateBehaviour")
-          opt "style" (TRecord "SemanticStyle")
+          opt "state" (TRecord("StateBehaviour", []))
+          opt "style" (TRecord("SemanticStyle", []))
           // Fuaran-UI Phase 1112 — the node-level tooltip trait: a supplementary
           // HINT about the node this envelope wraps, omitted when `None`.
           //

@@ -303,7 +303,7 @@ let tests =
               let probeField =
                   { (List.head (List.head idl.Kinds).Fields) with
                       Name = "probeRows"
-                      Type = TList(TRecord "StaticRows") }
+                      Type = TList(TRecord("StaticRows", [])) }
 
               refused
                   "undeclared structured field"
