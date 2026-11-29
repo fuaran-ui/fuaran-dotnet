@@ -597,6 +597,7 @@ let grid<'row, 'Msg> : GridSpecOf<'row, 'Msg> =
       PageSize = Option.None
       PageStateKey = Option.None
       EditStateKey = Option.None
+      EditOpKey = Option.None
       // Phase 1473 — the print-break declarations. Both off by default: the
       // pre-1473 wire, byte-for-byte, and a screen rendering that is unchanged.
       KeepRowsTogether = false
@@ -639,6 +640,7 @@ let dataGrid<'Msg> : DataGridSpec<'Msg> =
       PageSize = Option.None
       PageStateKey = Option.None
       EditStateKey = Option.None
+      EditOpKey = Option.None
       KeepRowsTogether = false
       RepeatHeader = false
       TransferOutKey = Option.None

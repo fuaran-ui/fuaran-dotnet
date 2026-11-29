@@ -164,7 +164,11 @@ public static partial class Fuaran
                 // for the same reason. `null` is the F# `None` for both: no
                 // window key and no total, the pre-1892 grid byte for byte.
                 Fs.OptStr(options.WindowStateKey),
-                options.RowTotal is { } rt ? Fs.Some(rt.Inner) : Fs.None<FsGen.Binding<int>>())));
+                options.RowTotal is { } rt ? Fs.Some(rt.Inner) : Fs.None<FsGen.Binding<int>>(),
+                // Phase 2750 — the edit record key, appended last for the same
+                // reason. `null` is the F# `None`: no record is written, the
+                // pre-2750 grid byte for byte.
+                Fs.OptStr(options.EditOpKey))));
 }
 
 /// <summary>A data-grid column. Accessors read the PROJECTED row (fuaran#665 —
@@ -471,6 +475,14 @@ public sealed record DataGridOptions<TRow>
     /// say where its edits land.
     /// </summary>
     public string? EditStateKey { get; init; }
+
+    /// <summary>
+    /// The edit RECORD key (Phase 2750): the State key to which each committed cell
+    /// edit is written as its <c>GridEdit</c> payload, beside the whole-rows write to
+    /// <see cref="EditStateKey"/>, which does not change. Written only where the edit
+    /// destination is the grid's own state source. <c>null</c> writes no record.
+    /// </summary>
+    public string? EditOpKey { get; init; }
 
     /// <summary>
     /// A ROW is one thing (Phase 1473): when the rendering is paged, no row is

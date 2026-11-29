@@ -1523,6 +1523,76 @@ let dateRangeInputHandlers
 /// every row IS the map, statically.
 let private updateRowField (row: Row) (field: string) (newValue: obj) : Row = Map.add field newValue row
 
+/// Phase 863 / 2750 — the ONE construction of a data-bound grid's cell commit,
+/// module-level so a suite can drive the closure an editable cell carries (the
+/// Phase 1141 harness rule: a rendered element is opaque on .NET, the closure
+/// it carries is not).
+///
+/// `rows` is the grid's SORTED set and `rowOffset` lifts the page- and
+/// window-relative index the cell loop hands back into it (Phases 862, 1892).
+/// The whole updated rows value goes to `dest` exactly as it always has.
+///
+/// THE EDIT RECORD (Phase 2750). A grid declaring `editOpKey` also writes each
+/// committed cell edit as its `GridEdit` payload to that key, beside the
+/// whole-rows write, which does not change. Only where the destination is the
+/// grid's own `State` source (`GridEdit.recordKey`): the op addresses the table
+/// that key holds, so its row is the edited row's index in `resolvedRows`, the
+/// rows before the sort, the page and the window. The op is applied with the
+/// substrate first, and a refusal — a non-finite entry, a cell the column's type
+/// does not admit — makes NEITHER write, so the key and any history built from
+/// the records cannot disagree. The record goes first, through the gate a
+/// tree-originated `Action.SetState` crosses: the transfer record's route
+/// (Phase 1123), and how a state write reaches a server-driven session. A grid
+/// without the member takes the unchanged path, byte for byte.
+let gridCellCommit
+    (ctx: RenderContext<'Msg>)
+    (spec: DataGridSpec<'Msg>)
+    (resolvedRows: Row list)
+    (rows: Row list)
+    (rowOffset: int)
+    (dest: Binding<Row seq>)
+    : int -> string -> CellValue -> unit =
+    let recordKey = GridEdit.recordKey spec.EditOpKey spec.EditStateKey spec.Source
+
+    fun (rowIndex: int) (field: string) (entry: CellValue) ->
+        let absolute = rowOffset + rowIndex
+
+        let newValue: obj =
+            match entry with
+            | CellValue.Numeric f -> box f
+            | CellValue.Text s -> box s
+            | other -> box other
+
+        let writeRows () =
+            let newRows =
+                rows
+                |> List.mapi (fun i row ->
+                    if i = absolute then
+                        updateRowField row field newValue
+                    else
+                        row)
+
+            writeBackTo ctx dest (Some(box (Seq.ofList newRows)))
+
+        match recordKey, dest with
+        | Some opKey, Binding.State(key, _) ->
+            let record =
+                List.tryItem absolute rows
+                |> Option.bind (fun edited ->
+                    resolvedRows |> List.tryFindIndex (fun r -> obj.ReferenceEquals(r, edited)))
+                |> Option.map (fun sourceRow ->
+                    BindingResolver.tableOfGridSource ctx.Sources key resolvedRows
+                    |> Result.bind (fun table ->
+                        GridEdit.ofCellEdit key spec.RowKeyField table sourceRow field entry
+                        |> Result.mapError GridEdit.refusalString))
+
+            match record with
+            | Some(Ok edit) ->
+                runSynthesisedAction ctx (Action.SetState(opKey, Some(GridEdit.encodeJson edit), None))
+                writeRows ()
+            | _ -> ()
+        | _ -> writeRows ()
+
 // ─── Custom bounded-escape verification ────────────────────────────────────
 //
 // `NodeKind.Custom` is the language's principled escape hatch. It carries
@@ -4638,21 +4708,10 @@ and private renderGrid
                 // and that line is the ruling. A host whose renderer emits inert
                 // HTML obtains this destination out of band from its own core,
                 // not by reading it back out of its own markup.
-                let editCommit: (int -> string -> obj -> unit) option =
+                //
+                let editCommit: (int -> string -> CellValue -> unit) option =
                     GridModel.editDestination spec.Editable spec.EditStateKey spec.Source
-                    |> Option.map (fun dest ->
-                        fun (rowIndex: int) (field: string) (newValue: obj) ->
-                            let absolute = rowOffset + rowIndex
-
-                            let newRows =
-                                rows
-                                |> List.mapi (fun i row ->
-                                    if i = absolute then
-                                        updateRowField row field newValue
-                                    else
-                                        row)
-
-                            writeBackTo ctx dest (Some(box (Seq.ofList newRows))))
+                    |> Option.map (gridCellCommit ctx spec resolvedRows rows rowOffset)
 
                 // Phase 1126 — STRUCTURED PASTE. The same destination, the same
                 // gate, the same whole-rows write-back as a single-cell edit:
@@ -5272,9 +5331,8 @@ and private renderGrid
                                                                 _ ->
                                                                   Some(fun cv ->
                                                                       match cv with
-                                                                      | CellValue.Numeric f ->
-                                                                          ec rowIndex field (box f)
-                                                                      | CellValue.Text s -> ec rowIndex field (box s)
+                                                                      | CellValue.Numeric _
+                                                                      | CellValue.Text _ -> ec rowIndex field cv
                                                                       | _ -> ())
                                                               | _ -> None
 

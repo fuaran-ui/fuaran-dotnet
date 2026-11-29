@@ -8111,6 +8111,39 @@ rides 0.110.0 and no `<Version>` moves. Pinned by the corpus `validate` family's
 `validate-duplicate-id-between-the-document-and-a-slot-argument`, `validate-duplicate-id-between-two-slot-arguments`
 and `validate-switch-empty-statekey-in-a-slot-argument` (`src/Fuaran.UI.JsonDecode.Tests/EmittedFamilyTests.fs`).
 
+### Phase 2750 — a declared grid edit is written as its `GridEdit` record (breaking)
+
+**Class: breaking** (a record gains a field, a type moves namespace). Packages `Fuaran.UI`, `Fuaran.UI.Ops`,
+`Fuaran.UI.Renderer.Core`, `Fuaran.UI.Renderer`, `Fuaran.UI.ServerDriven`, `Fuaran.UI.CSharp`,
+`Fuaran.UI.VisualBasic`. Rides this slot, which is already at the breaking class.
+
+- **Wire.** `DataGrid` gains `editOpKey` (`string`, optional, omitted when absent): the State key to which each
+  committed cell edit is written as its `GridEdit` payload, beside the whole-rows write, which does not change. A
+  grid without it is byte-for-byte what it was. An older decoder ignores the member (WIRE_FORMAT §2 rule 2), so no
+  profile step is owed. The charter ruling is the Grid-behaviour cluster's `editOpKey` row in `docs/VOCABULARY.md`.
+- **Breaking: `DataGridSpec` gains `EditOpKey: string option`**, and the typed facade's `GridSpecOf` gains it LAST
+  (the C# veneer constructs that record positionally). A full-literal construction of either record no longer
+  compiles; `Defaults.dataGrid` / `Defaults.grid` carry `EditOpKey = None`.
+- **Breaking: `GridEdit` moved** from `Fuaran.UI.ServerDriven` (`LiveTransform.fs`) to `Fuaran.UI.Renderer`
+  (`Fuaran.UI.Renderer.Core`, `GridEdit.fs`), unchanged in shape and bytes, so both renderers reach the codec the
+  server-driven edit log reads. A consumer that names `GridEdit` adds `open Fuaran.UI.Renderer`; the package graph is
+  unchanged for a consumer of `Fuaran.UI.ServerDriven`, which references `Fuaran.UI.Renderer.Core`.
+- **New.** `GridEdit.recordKey`, `GridEdit.cellOfEntry`, `GridEdit.ofCellEdit`, `GridEdit.Refusal` and
+  `GridEdit.refusalString` (the record and its one-verdict rule); `BindingResolver.tableOfGridSource`;
+  `Render.gridCellCommit` (the one construction of a grid's cell commit, module-level so a suite can drive it);
+  `LiveTransform.applyRecord` (the server-driven edit log takes a record without diffing). `Fuaran.UI.Renderer.Core`
+  now references `Fuaran.Compute.ColumnOps`, already pinned centrally. The C# options gain `EditOpKey`; the VB
+  dialect gains `edit-op-key`.
+- **Validator.** `FUARAN176` (Error): `editOpKey` names the grid's own edit destination. `FUARAN177` (Warning):
+  `editOpKey` on a grid with no destination, or whose destination is not its own `State` source; no record is
+  written there.
+- **Behaviour.** Under `editOpKey`, a typed cell edit is applied to the table the destination holds first; a
+  non-finite entry or a cell the column's type does not admit writes neither the record nor the rows. A block paste,
+  a reorder and a transfer end write no record. A grid without the member commits exactly as before.
+
+**What a consumer must do.** Add `EditOpKey = None` to a full-literal `DataGridSpec` or `GridSpecOf`, and
+`open Fuaran.UI.Renderer` where `GridEdit` is named.
+
 ---
 
 ## 0.109.1 (RELEASED — tagged v0.109.1 at 7de58a21, 2026-11-27) — the slot opened after v0.109.0 was released, by the handler-strip fix and the embedded renderer's re-sync, whose change is a fix
