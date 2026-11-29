@@ -114,7 +114,7 @@ let private dialMount: CustomDomMount =
 let private hasChild (selector: string) (element: Browser.Types.Element) : bool =
     not (isNull (element.querySelector selector))
 
-let tests =
+let private wrapperTests =
     testList
         "Phase 2885 — a Custom node's wrapper agrees with the server's"
         [ testCase "declared exposed ids wrap the body in the shared wrapper"
@@ -164,4 +164,109 @@ let tests =
                       "the DOM-mount form takes the same wrapper"
 
                   Expect.isTrue (hasChild ".dial-face" body) "and the widget mounts inside it") ]
+
+// ============================================================================
+//  Phase 2897 — a `Custom` node's two failure routes, on a mounted tree.
+//
+//  An unregistered renderer and a strict content-hash refusal render no body.
+//  The server emits a placeholder naming the node's module and component, and a
+//  refusal element carrying the strict marker; the client emitted a bare
+//  labelled `div` for both, so a page hydrating the server's markup threw it
+//  away. `RenderParity` now plans both elements for both renderers; the
+//  server's half is pinned in the server suite's `SsrParityTests`.
+//
+//  Each route is taken with and without an `OnError` slot. The slot is the
+//  client's seam for a REFUSAL only: an unregistered renderer is the
+//  placeholder whatever the node declares, as it is on the server.
+// ============================================================================
+
+/// The server's placeholder for an unregistered `widgets.gauge`, as sorted
+/// attribute pairs, and its label.
+let private placeholderGolden =
+    [ "class", "fuaran-kind-custom-placeholder fuaran-custom-widgets-gauge"
+      "data-fuaran-custom-component", "gauge"
+      "data-fuaran-custom-module", "widgets" ],
+    "[fuaran:custom widgets.gauge]"
+
+/// The server's refusal element for a strict mismatch on `widgets.gauge`.
+let private strictRefusalGolden =
+    [ "class", "fuaran-custom-hash-mismatch fuaran-custom-widgets-gauge"
+      "data-fuaran-custom-hash-mismatch", "strict" ],
+    "[fuaran:custom widgets.gauge — content-hash mismatch (StrictReplay)]"
+
+let private strict (h: string) : ContentHash =
+    { Algorithm = "SHA256"
+      Hash = h
+      Strictness = HashStrictness.StrictReplay }
+
+/// The node's `OnError` slot, which renders a node of its own in place of a
+/// refused body.
+let private withOnError (node: Node<obj>) : Node<obj> =
+    node
+    |> Node.onError (fun e -> Fuaran.markdown (node.Id + "-refused") ("refused: " + e.Message))
+
+let private expectElement
+    (golden: (string * string) list * string)
+    (what: string)
+    (element: Browser.Types.Element)
+    : unit =
+    let attrs, text = golden
+    Expect.equal (attributesOf element) attrs (sprintf "the %s's attributes are the server's" what)
+    Expect.equal element.textContent text "and so is its text"
+
+let private failureRouteTests =
+    testList
+        "Phase 2897 — a Custom node's failure routes agree with the server's"
+        [ testCase "the goldens are the shared plans, which the server emits"
+          <| fun () ->
+              let plan attrs text = List.sort attrs, text
+
+              Expect.equal
+                  (plan
+                      (RenderParity.customPlaceholderAttributes "widgets" "gauge")
+                      (RenderParity.customPlaceholderText "widgets" "gauge"))
+                  placeholderGolden
+                  "the placeholder plan"
+
+              Expect.equal
+                  (plan
+                      (RenderParity.customStrictRefusalAttributes "widgets" "gauge")
+                      (RenderParity.customStrictRefusalText "widgets" "gauge"))
+                  strictRefusalGolden
+                  "the refusal plan"
+
+          testCase "an unregistered renderer renders the server's placeholder"
+          <| fun () -> withBody (MutableRuntime()) (gauge "u1" None []) (expectElement placeholderGolden "placeholder")
+
+          testCase "an unregistered renderer is the placeholder, not the OnError slot, whatever its node declares"
+          <| fun () ->
+              // A declared hash the empty registry cannot verify classifies as
+              // `Unverifiable` under the shipped floor; only a REGISTERED body is
+              // refused, so the slot is not reached.
+              withBody
+                  (MutableRuntime())
+                  (withOnError (gauge "u2" (Some(strict "declared")) []))
+                  (expectElement placeholderGolden "placeholder")
+
+          testCase "a strict hash refusal renders the server's refusal element"
+          <| fun () ->
+              withBody (reactRuntime (Some(strict "registered"))) (gauge "s1" (Some(strict "declared")) []) (fun body ->
+                  expectElement strictRefusalGolden "refusal element" body
+                  Expect.isFalse (hasChild ".gauge-face" body) "and the refused renderer does not render")
+
+          testCase "a strict hash refusal with an OnError slot renders the slot, the client's seam"
+          <| fun () ->
+              let node = withOnError (gauge "s2" (Some(strict "declared")) [])
+
+              withBody (reactRuntime (Some(strict "registered"))) node (fun body ->
+                  Expect.equal
+                      (body.getAttribute "data-fuaran-node-id")
+                      "s2-refused"
+                      "the slot's node is the node wrapper's child"
+
+                  Expect.isFalse
+                      (body.hasAttribute "data-fuaran-custom-hash-mismatch")
+                      "and no refusal element is emitted beside it") ]
+
+let tests = testList "Custom" [ wrapperTests; failureRouteTests ]
 #endif

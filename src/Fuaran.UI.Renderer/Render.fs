@@ -1603,7 +1603,8 @@ let gridCellCommit
 //   1. Hash check (synchronous, pre-dispatch). Compare the tree's declared
 //      `ContentHash` against the registered renderer's hash. `Match` →
 //      render normally; `MismatchAdvisory` → warn + render; `MismatchStrict`
-//      → warn + route through `OnError`; `NoTreeHash` → silent (trees
+//      → warn + route through `OnError`, else the server's refusal element
+//      (`RenderParity.customStrictRefusalAttributes`); `NoTreeHash` → silent (trees
 //      that haven't opted into hashing); `RegistryNoHash` → warn + render
 //      (tree declared a hash but the registry has none).
 //
@@ -1681,7 +1682,7 @@ let private scheduleExposedNodeIdsVerification
 
                 if isNull wrapper then
                     runtime.Warn(
-                        sprintf "Exposed-NodeIds verification: Custom wrapper '%s' not found in DOM." parentNodeId
+                        sprintf "Exposed-NodeIds verification: node wrapper '%s' not found in DOM." parentNodeId
                     )
                 else
                     let descendants = wrapper.querySelectorAll "[data-fuaran-node-id]"
@@ -3407,18 +3408,16 @@ let rec private renderKind
         // the scoped members gets the unregistered placeholder — fail closed;
         // "unimplemented" is a kind of unregistered.
 
-        let renderPlaceholder () : RenderedElement =
-            let propKeys = props |> Map.toList |> List.map fst |> String.concat ", "
+        // Phase 2897 — the two elements a node that renders no body emits are
+        // `RenderParity`'s plans, the server's markup, so a hydrating client
+        // keeps the server's placeholder and refusal rather than replacing them.
+        let planned (attrs: (string * string) list) (text: string) : RenderedElement =
+            Html.div (Emit.attrs attrs @ [ prop.text text ])
 
-            Html.div
-                [ prop.className "fuaran-custom-placeholder"
-                  prop.children
-                      [ Html.div
-                            [ prop.className Css.Class.CustomLabel
-                              prop.text (sprintf "Custom %s.%s" moduleId componentId) ]
-                        Html.div
-                            [ prop.className Css.Class.CustomProps
-                              prop.text (sprintf "props: %s" propKeys) ] ] ]
+        let renderPlaceholder () : RenderedElement =
+            planned
+                (RenderParity.customPlaceholderAttributes moduleId componentId)
+                (RenderParity.customPlaceholderText moduleId componentId)
 
         let registryProbe =
             ctx.Runtime.TryGetCustomRendererInScope(ctx.Policy.Scope, moduleId, componentId)
@@ -3490,8 +3489,8 @@ let rec private renderKind
                 | None -> renderPlaceholder ()
 
         /// Refuse the node: warn, then route through `OnError` when the consumer
-        /// supplied one, else the labelled placeholder so the failure stays
-        /// visible rather than becoming a blank box.
+        /// supplied one, else the refusal element the server emits, so the
+        /// failure stays visible rather than becoming a blank box.
         let refuse (reason: string) : RenderedElement =
             ctx.Runtime.Warn(formatHashMismatchPayload moduleId componentId contentHash registryHash)
 
@@ -3503,7 +3502,10 @@ let rec private renderKind
                       CorrelationId = correlationId (parentNodeId + "|custom-hash") }
 
                 render ctx (onErr payload)
-            | None -> renderPlaceholder ()
+            | None ->
+                planned
+                    (RenderParity.customStrictRefusalAttributes moduleId componentId)
+                    (RenderParity.customStrictRefusalText moduleId componentId)
 
         let renderedElement =
             match outcome with
@@ -3520,6 +3522,13 @@ let rec private renderKind
                 // payload (closest existing ErrorKind for a renderer-side
                 // failure that didn't cross the wire).
                 refuse "the registered renderer's hash differs from the declared ContentHash (StrictReplay)"
+            // Phase 2897 — an unregistered renderer is the placeholder whatever
+            // the node declares, as on the server, which looks the renderer up
+            // before it reaches a verdict: with no registered body there is
+            // nothing to refuse, so neither the refusal element nor the `OnError`
+            // slot is reached. The runtime's render-only `TryRenderCustomInScope`
+            // is not consulted on this route either, so it runs no host code.
+            | CustomHashOutcome.Unverifiable when Option.isNone registryProbe -> renderPlaceholder ()
             // Phase 783 — under an enforcing host floor, a hash that cannot be
             // verified is a refusal. Omitting the hash was the cheapest bypass:
             // `NoTreeHash` shared a branch with `Match` and rendered silently.

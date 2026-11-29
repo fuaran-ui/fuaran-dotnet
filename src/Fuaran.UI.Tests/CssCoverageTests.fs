@@ -229,8 +229,35 @@ let private scannedClasses () : Set<string> =
         |> Seq.filter classTokenShape.IsMatch)
     |> Set.ofSeq
 
+// ─── Source (3): classes retained for the other tiers (Phase 2897) ─────────
+//
+//  The reference sheet is ONE vocabulary every host tier ships byte-identical,
+//  so a class stays in it while any tier emits it, not only while these
+//  renderers do. Phase 2897 moved both F# renderers' unregistered-`Custom`
+//  placeholder onto `fuaran-kind-custom-placeholder`; the TypeScript tier (the
+//  bundle `Fuaran.UI.Renderer.Web` embeds among them) and the Rust tier still
+//  emit `fuaran-custom-placeholder`, and the sheet keeps its rule for them. Left
+//  out of the enumeration, the class would read as having left the vocabulary,
+//  and the fingerprint every tier copy is stamped with would move while every
+//  tier still emits what it emitted. It leaves once, when the last tier stops
+//  and its rule goes with it.
+//
+//  Declared rather than inferred, and falsifiable both ways: an entry these
+//  renderers emit again is redundant and fails, and so does one the sheet no
+//  longer styles.
+
+type private RetainedClass = { Token: string; Why: string }
+
+let private retainedForOtherTiers: RetainedClass list =
+    [ { Token = "fuaran-custom-placeholder"
+        Why =
+          "the unregistered-Custom placeholder of the TypeScript and Rust tiers; the F# renderers emit fuaran-kind-custom-placeholder" } ]
+
 let private emittedClasses () : Set<string> =
-    Set.union (projectedClasses ()) (scannedClasses ())
+    Set.unionMany
+        [ projectedClasses ()
+          scannedClasses ()
+          retainedForOtherTiers |> List.map _.Token |> Set.ofList ]
 
 /// Phase 2070 — the `Css.Class.*` constants in core's `Css.fs`, by name: the
 /// fixed class strings both renderers emit, defined once and referenced by
@@ -716,6 +743,37 @@ let tests =
                   (sprintf
                       "CoveredBy absence(s) whose covering class has no rule either: %s — the class is unstyled and so is its stated cover, which makes the exemption false rather than deliberate."
                       (String.Join(", ", broken |> List.map (fun (cls, covering) -> sprintf "%s -> %s" cls covering))))
+          }
+
+          // Phase 2897 — the two falsifiers of a retained class.
+          test "every class retained for the other tiers is one these renderers no longer emit" {
+              let scanned = scannedClasses ()
+
+              let redundant =
+                  retainedForOtherTiers
+                  |> List.filter (fun r -> scanned.Contains r.Token)
+                  |> List.map _.Token
+
+              Expect.isEmpty
+                  redundant
+                  (sprintf
+                      "retained class(es) the F# renderers emit again: %s — the scan enumerates them, so the entry is redundant. Remove it."
+                      (String.Join(", ", redundant)))
+          }
+
+          test "every class retained for the other tiers is still styled" {
+              let styled = styledClasses ()
+
+              let unstyled =
+                  retainedForOtherTiers
+                  |> List.filter (fun r -> not (styled.Contains r.Token))
+                  |> List.map _.Token
+
+              Expect.isEmpty
+                  unstyled
+                  (sprintf
+                      "retained class(es) the reference sheet no longer styles: %s — the rule left with the last tier that emitted it, so the class has left the vocabulary. Remove the entry and re-pin the fingerprint."
+                      (String.Join(", ", unstyled)))
           }
 
           // Phase 433. Two links in one place, because they fail for different
