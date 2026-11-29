@@ -10,6 +10,43 @@ consequence.
 
 ---
 
+## 2026-11-29 — D47: the style ops, the hand-decoded positions, the hosted slot and a re-spelled object, for a kept member
+
+**Decided (Phase 2893, ruled 2026-11-29; it extends D45 and D46).** Four rulings on where D45's kept member is kept,
+and the three choices this host made to keep it there.
+
+1. **The style ops.** `UpdateStyle` writes the declared member `style`, so it replaces the kept members under `style`
+   with those its value brings. `PatchStyle` writes declared members inside `style`, so the node's kept style members
+   stay, also when the patch returns every declared member to its default; a member its payload carries undeclared
+   stays on the op (the op re-encodes it) and applying the op moves it onto no node. **Rejected:** merging the
+   payload's kept members into the node's style, which moves a member off the object it was read from.
+2. **The hand-decoded positions are ordinary positions.** An object that a host's own codec decodes against a closed
+   table is kept like any other, though `idl.json` types its member `hosted`: a `Binding` or `TextSource` case in a
+   form-field or filter `value` (and a `Local` binding's `flushOn`, `codec` and `initialFrom`), an `I18n` argument
+   written as a binding, the `Static` option, source and suggestion rows and their labels, and a `Range` or
+   `DateTimeRange` value, bare or bound. **Rejected:** treating every `hosted` member as a hosted slot, which would
+   let a host drop a member on a UI-owned object because of how one host's generator spells its codec.
+3. **The hosted slot is the column codec's whole `Transform` and every expression.** The pipeline and every stage in
+   it, the columnar source and schema, the `Expr` binding's expression and every `Expr` node and cell value are
+   decoded by the column codec that owns them, and keep its rule. No UI host changes there; keeping inside them is
+   that codec's change, with its vectors.
+4. **A re-spelled object is the same object.** A bare `Grid` layout canonicalised to `Auto` keeps its undeclared
+   member on the `Auto`.
+
+**This host's choices.** (a) The declared-member table (D46) walks a `hosted` member whose `wire` names a type as that
+type, and a generic union applied to an argument that holds objects (a `Binding` of `SelectOption` or `MapMarker`
+rows) as its own entry, named by the union and the argument; the generated `Shape` type, `idl.json` and
+`Generated.fs` are unchanged. (b) The three `hosted` positions `idl.json` carries as `json` and this host's codec
+reads against closed tables (`Range.value`, `DateTimeRange.value`, a `TextSource.I18n` argument) are named in one
+private table beside the decoder's walk. **Rejected:** typing them in `idl.json`, a vocabulary change beyond this
+ruling. (c) The re-encode writes a kept member whose enclosing record the generated encoding omitted at its default,
+creating the record at its ordinal place; an absent union case is not created, since it has no default spelling.
+
+**Consequence.** WIRE_FORMAT §15.8 names all four rulings. The corpus pins the style rows, the two style ops and a
+`FragmentDecl` body (whose node this host had not written its kept members back to) in `kept-member/`; the
+hand-decoded positions and `Grid` to `Auto` are pinned on this host and the Go host by the every-position test over
+the `nodes/` fixtures, and join the corpus when every host keeps them.
+
 ## 2026-11-28 — D46: what a member is declared on is read from a table generated from `idl.json`, and an op's kept members ride beside it
 
 **Decided (Phase 2880, building D45).** Two choices the build of D45 needed and the design did not name.

@@ -52,7 +52,7 @@ let kinds: Map<string, (string * Shape) list> =
             "LabelValueRow", [ "$type", Shape.Leaf; "emphasis", Shape.Leaf; "format", Shape.Union "CellFormat"; "help", Shape.Union "TextSource"; "label", Shape.Union "TextSource"; "value", Shape.Union "Binding" ]
             "Link", [ "$type", Shape.Leaf; "download", Shape.Leaf; "href", Shape.Union "Binding"; "label", Shape.Union "TextSource"; "protection", Shape.Leaf; "rel", Shape.Leaf; "target", Shape.Leaf ]
             "List", [ "$type", Shape.Leaf; "items", Shape.List(Shape.Union "TextSource"); "ordered", Shape.Leaf ]
-            "Map", [ "$type", Shape.Leaf; "centreLatitude", Shape.Leaf; "centreLongitude", Shape.Leaf; "onMarkerClick", Shape.Leaf; "source", Shape.Union "Binding"; "zoom", Shape.Leaf ]
+            "Map", [ "$type", Shape.Leaf; "centreLatitude", Shape.Leaf; "centreLongitude", Shape.Leaf; "onMarkerClick", Shape.Leaf; "source", Shape.Union "Binding[List(Record MapMarker)]"; "zoom", Shape.Leaf ]
             "Markdown", [ "$type", Shape.Leaf; "citations", Shape.List(Shape.Record "MarkdownCitation"); "text", Shape.Union "TextSource" ]
             "Math", [ "$type", Shape.Leaf; "display", Shape.Leaf; "source", Shape.Leaf ]
             "Media", [ "$type", Shape.Leaf; "controls", Shape.Leaf; "kind", Shape.Union "MediaKind"; "label", Shape.Union "TextSource"; "loop", Shape.Leaf; "src", Shape.Union "Binding"; "tracks", Shape.List(Shape.Record "TrackEntry"); "transcript", Shape.Union "TextSource" ]
@@ -61,7 +61,7 @@ let kinds: Map<string, (string * Shape) list> =
             "Mount", [ "$type", Shape.Leaf; "capabilities", Shape.List(Shape.Leaf); "channel", Shape.Record "GuestChannel"; "inputs", Shape.Map(Shape.Union "FragmentArg"); "onBubble", Shape.Leaf; "scopeId", Shape.Leaf ]
             "Progress", [ "$type", Shape.Leaf; "caveat", Shape.Union "TextSource"; "fraction", Shape.Union "Binding"; "indeterminate", Shape.Leaf; "label", Shape.Union "TextSource"; "tone", Shape.Leaf ]
             "ScrollArea", [ "$type", Shape.Leaf; "children", Shape.List(Shape.Node); "maxHeight", Shape.Leaf; "maxWidth", Shape.Leaf; "orientation", Shape.Leaf ]
-            "Select", [ "$type", Shape.Leaf; "affordance", Shape.Record "Affordance"; "disabled", Shape.Union "Binding"; "groups", Shape.List(Shape.Record "SelectOptionGroup"); "label", Shape.Union "TextSource"; "multiple", Shape.Leaf; "onChange", Shape.Leaf; "onChangeMulti", Shape.Leaf; "placeholder", Shape.Union "TextSource"; "source", Shape.Union "Binding"; "value", Shape.Union "Binding"; "values", Shape.Union "Binding" ]
+            "Select", [ "$type", Shape.Leaf; "affordance", Shape.Record "Affordance"; "disabled", Shape.Union "Binding"; "groups", Shape.List(Shape.Record "SelectOptionGroup"); "label", Shape.Union "TextSource"; "multiple", Shape.Leaf; "onChange", Shape.Leaf; "onChangeMulti", Shape.Leaf; "placeholder", Shape.Union "TextSource"; "source", Shape.Union "Binding[List(Record SelectOption)]"; "value", Shape.Union "Binding"; "values", Shape.Union "Binding" ]
             "Skeleton", [ "$type", Shape.Leaf; "rows", Shape.Leaf ]
             "Sparkline", [ "$type", Shape.Leaf; "source", Shape.Union "Binding" ]
             "SplitPanel", [ "$type", Shape.Leaf; "children", Shape.List(Shape.Node); "weight", Shape.Leaf ]
@@ -137,7 +137,8 @@ let ops: Map<string, (string * Shape) list> =
             "UpdateTooltip", [ "$type", Shape.Leaf; "target", Shape.Leaf; "tooltip", Shape.Union "TextSource" ]
         ]
 
-/// Each union's cases, by `$type`, and each case's wire members.
+/// Each union's cases, by `$type`, and each case's wire members. A generic union applied to
+/// an argument that holds objects is its own entry, named by the union and that argument.
 let unions: Map<string, Map<string, (string * Shape) list>> =
     Map.ofList
         [
@@ -176,6 +177,40 @@ let unions: Map<string, Map<string, (string * Shape) list>> =
                     "Selection", [ "$type", Shape.Leaf; "accessor", Shape.Leaf; "defaultValue", Shape.Leaf; "field", Shape.Leaf; "nodeId", Shape.Leaf ]
                     "State", [ "$type", Shape.Leaf; "defaultValue", Shape.Leaf; "key", Shape.Leaf ]
                     "Static", [ "$type", Shape.Leaf; "value", Shape.Leaf ]
+                    "Transform", [ "$type", Shape.Leaf; "params", Shape.List(Shape.Record "TransformParam"); "pipeline", Shape.List(Shape.Leaf); "source", Shape.Leaf ]
+                ]
+            "Binding[List(Record MapMarker)]",
+            Map.ofList
+                [
+                    "Computed", [ "$type", Shape.Leaf; "fn", Shape.Leaf ]
+                    "Expr", [ "$type", Shape.Leaf; "expr", Shape.Leaf; "params", Shape.List(Shape.Record "TransformParam") ]
+                    "Filter", [ "$type", Shape.Leaf; "defaultValue", Shape.List(Shape.Record "MapMarker"); "name", Shape.Leaf ]
+                    "Format", [ "$type", Shape.Leaf; "format", Shape.Union "Format"; "locale", Shape.Union "LocaleSource"; "source", Shape.Union "Binding" ]
+                    "I18n", [ "$type", Shape.Leaf; "args", Shape.Map(Shape.Union "Binding"); "key", Shape.Leaf ]
+                    "Invoke", [ "$type", Shape.Leaf; "args", Shape.List(Shape.Record "InvokeArg"); "capabilityId", Shape.Leaf ]
+                    "Local", [ "$type", Shape.Leaf; "codec", Shape.Union "Format"; "commitTo", Shape.Leaf; "flushOn", Shape.Union "LocalFlushTrigger"; "format", Shape.Leaf; "initialFrom", Shape.Union "Binding[List(Record MapMarker)]"; "onCommit", Shape.Leaf; "parse", Shape.Leaf ]
+                    "Now", [ "$type", Shape.Leaf; "accessor", Shape.Leaf; "grain", Shape.Leaf ]
+                    "Query", [ "$type", Shape.Leaf; "accessor", Shape.Leaf; "dependsOn", Shape.List(Shape.Leaf); "name", Shape.Leaf ]
+                    "Selection", [ "$type", Shape.Leaf; "accessor", Shape.Leaf; "defaultValue", Shape.List(Shape.Record "MapMarker"); "field", Shape.Leaf; "nodeId", Shape.Leaf ]
+                    "State", [ "$type", Shape.Leaf; "defaultValue", Shape.List(Shape.Record "MapMarker"); "key", Shape.Leaf ]
+                    "Static", [ "$type", Shape.Leaf; "value", Shape.List(Shape.Record "MapMarker") ]
+                    "Transform", [ "$type", Shape.Leaf; "params", Shape.List(Shape.Record "TransformParam"); "pipeline", Shape.List(Shape.Leaf); "source", Shape.Leaf ]
+                ]
+            "Binding[List(Record SelectOption)]",
+            Map.ofList
+                [
+                    "Computed", [ "$type", Shape.Leaf; "fn", Shape.Leaf ]
+                    "Expr", [ "$type", Shape.Leaf; "expr", Shape.Leaf; "params", Shape.List(Shape.Record "TransformParam") ]
+                    "Filter", [ "$type", Shape.Leaf; "defaultValue", Shape.List(Shape.Record "SelectOption"); "name", Shape.Leaf ]
+                    "Format", [ "$type", Shape.Leaf; "format", Shape.Union "Format"; "locale", Shape.Union "LocaleSource"; "source", Shape.Union "Binding" ]
+                    "I18n", [ "$type", Shape.Leaf; "args", Shape.Map(Shape.Union "Binding"); "key", Shape.Leaf ]
+                    "Invoke", [ "$type", Shape.Leaf; "args", Shape.List(Shape.Record "InvokeArg"); "capabilityId", Shape.Leaf ]
+                    "Local", [ "$type", Shape.Leaf; "codec", Shape.Union "Format"; "commitTo", Shape.Leaf; "flushOn", Shape.Union "LocalFlushTrigger"; "format", Shape.Leaf; "initialFrom", Shape.Union "Binding[List(Record SelectOption)]"; "onCommit", Shape.Leaf; "parse", Shape.Leaf ]
+                    "Now", [ "$type", Shape.Leaf; "accessor", Shape.Leaf; "grain", Shape.Leaf ]
+                    "Query", [ "$type", Shape.Leaf; "accessor", Shape.Leaf; "dependsOn", Shape.List(Shape.Leaf); "name", Shape.Leaf ]
+                    "Selection", [ "$type", Shape.Leaf; "accessor", Shape.Leaf; "defaultValue", Shape.List(Shape.Record "SelectOption"); "field", Shape.Leaf; "nodeId", Shape.Leaf ]
+                    "State", [ "$type", Shape.Leaf; "defaultValue", Shape.List(Shape.Record "SelectOption"); "key", Shape.Leaf ]
+                    "Static", [ "$type", Shape.Leaf; "value", Shape.List(Shape.Record "SelectOption") ]
                     "Transform", [ "$type", Shape.Leaf; "params", Shape.List(Shape.Record "TransformParam"); "pipeline", Shape.List(Shape.Leaf); "source", Shape.Leaf ]
                 ]
             "BoxLayout",
@@ -266,21 +301,21 @@ let unions: Map<string, Map<string, (string * Shape) list>> =
             "FormFieldKind",
             Map.ofList
                 [
-                    "Checkbox", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Leaf ]
-                    "Choice", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "options", Shape.Union "Binding"; "value", Shape.Leaf ]
-                    "Color", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Leaf ]
-                    "Combobox", [ "$type", Shape.Leaf; "allowFreeText", Shape.Leaf; "onChange", Shape.Leaf; "options", Shape.Union "Binding"; "value", Shape.Leaf ]
-                    "DateTime", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "onChange", Shape.Leaf; "step", Shape.Leaf; "value", Shape.Leaf; "variant", Shape.Leaf ]
+                    "Checkbox", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]
+                    "Choice", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "options", Shape.Union "Binding[List(Record SelectOption)]"; "value", Shape.Union "Binding" ]
+                    "Color", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]
+                    "Combobox", [ "$type", Shape.Leaf; "allowFreeText", Shape.Leaf; "onChange", Shape.Leaf; "options", Shape.Union "Binding[List(Record SelectOption)]"; "value", Shape.Union "Binding" ]
+                    "DateTime", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "onChange", Shape.Leaf; "step", Shape.Leaf; "value", Shape.Union "Binding"; "variant", Shape.Leaf ]
                     "DateTimeRange", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "onChange", Shape.Leaf; "step", Shape.Leaf; "value", Shape.Leaf; "variant", Shape.Leaf ]
-                    "Number", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Leaf ]
+                    "Number", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]
                     "Range", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "onChange", Shape.Leaf; "step", Shape.Leaf; "value", Shape.Leaf ]
-                    "RangedNumber", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "onChange", Shape.Leaf; "step", Shape.Leaf; "value", Shape.Leaf ]
-                    "Rating", [ "$type", Shape.Leaf; "allowHalf", Shape.Leaf; "max", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Leaf ]
-                    "SegmentedChoice", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "options", Shape.Union "Binding"; "orientation", Shape.Leaf; "value", Shape.Leaf ]
-                    "Text", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Leaf ]
-                    "TextArea", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "rows", Shape.Leaf; "value", Shape.Leaf ]
-                    "Toggle", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Leaf ]
-                    "Tokens", [ "$type", Shape.Leaf; "allowFreeText", Shape.Leaf; "onChange", Shape.Leaf; "suggestions", Shape.Union "Binding"; "value", Shape.Leaf ]
+                    "RangedNumber", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "onChange", Shape.Leaf; "step", Shape.Leaf; "value", Shape.Union "Binding" ]
+                    "Rating", [ "$type", Shape.Leaf; "allowHalf", Shape.Leaf; "max", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]
+                    "SegmentedChoice", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "options", Shape.Union "Binding[List(Record SelectOption)]"; "orientation", Shape.Leaf; "value", Shape.Union "Binding" ]
+                    "Text", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]
+                    "TextArea", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "rows", Shape.Leaf; "value", Shape.Union "Binding" ]
+                    "Toggle", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]
+                    "Tokens", [ "$type", Shape.Leaf; "allowFreeText", Shape.Leaf; "onChange", Shape.Leaf; "suggestions", Shape.Union "Binding[List(Record SelectOption)]"; "value", Shape.Union "Binding" ]
                 ]
             "Format",
             Map.ofList
