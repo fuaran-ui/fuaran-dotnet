@@ -194,8 +194,17 @@ let private bindingJson (b: Binding<obj>) : JVal =
 /// The wire path of a `NodeChildren` slot label (`fallback`, `state.onLoading`,
 /// `Box.children[2]`, `ErrorBoundary.child`, `Switch.cases[0].child`, `Switch.default`,
 /// `FragmentRef.args[k]`, `Mount.inputs[k]`). A label that begins with a kind's name is a
-/// position inside `kind`; a slot argument's node is its entry's `tree`.
+/// position inside `kind`; a slot argument's node is its entry's `tree`. A kind member that
+/// holds ONE node (a `FragmentDecl` body) is labelled as a list of one (`FragmentDecl.body[0]`)
+/// and is that member on the wire.
 let private slotWirePath (label: string) : PathSegment list option =
+    let singleNode (name: string) =
+        match label.IndexOf '.' with
+        | dot when dot > 0 ->
+            Map.tryFind (label.Substring(0, dot)) Fuaran.UI.Ops.WireShapes.kinds
+            |> Option.exists (List.contains (name, Fuaran.UI.Ops.WireShapes.Shape.Node))
+        | _ -> false
+
     let rec tokens (text: string) (acc: PathSegment list) : PathSegment list option =
         let text = if text.StartsWith "." then text.Substring 1 else text
 
@@ -221,6 +230,12 @@ let private slotWirePath (label: string) : PathSegment list option =
                     match name with
                     | "args"
                     | "inputs" -> tokens after (PathSegment.Key "tree" :: PathSegment.Key inner :: acc)
+                    | _ when
+                        inner = "0"
+                        && acc = [ PathSegment.Key name; PathSegment.Key "kind" ]
+                        && singleNode name
+                        ->
+                        tokens after acc
                     | _ ->
                         match Int32.TryParse inner with
                         | true, ix -> tokens after (PathSegment.Index ix :: acc)
@@ -246,25 +261,73 @@ let rec private updateAt (path: PathSegment list) (f: JVal -> JVal) (j: JVal) : 
         JArr(items |> List.mapi (fun ix v -> if ix = i then updateAt rest f v else v))
     | _ -> j
 
-/// `j` with the member at `path` set to `v`. The member's object must exist: an entry whose
-/// object an op replaced is gone from the slot already (§15.8, what an op does).
-let private setAt (path: PathSegment list) (v: JVal) (j: JVal) : JVal =
-    match List.rev path with
-    | PathSegment.Key k :: revParent ->
-        updateAt
-            (List.rev revParent)
-            (fun o ->
-                match o with
-                | JObj members -> JObj((members |> List.filter (fun (mk, _) -> mk <> k)) @ [ k, v ])
-                | other -> other)
-            j
+/// The declared members of an object of shape `s` holding `o`: its `$type` picks a kind's, an
+/// op's or a union case's table, and a node's is the envelope's.
+let private declaredMembers
+    (s: Fuaran.UI.Ops.WireShapes.Shape)
+    (o: JVal)
+    : (string * Fuaran.UI.Ops.WireShapes.Shape) list option =
+    let tag () =
+        match o with
+        | JObj members ->
+            match List.tryFind (fun (k, _) -> k = "$type") members with
+            | Some(_, JStr t) -> Some t
+            | _ -> None
+        | _ -> None
+
+    match s with
+    | Fuaran.UI.Ops.WireShapes.Shape.Node -> Some Fuaran.UI.Ops.WireShapes.node
+    | Fuaran.UI.Ops.WireShapes.Shape.Kind ->
+        tag () |> Option.bind (fun t -> Map.tryFind t Fuaran.UI.Ops.WireShapes.kinds)
+    | Fuaran.UI.Ops.WireShapes.Shape.Op -> tag () |> Option.bind (fun t -> Map.tryFind t Fuaran.UI.Ops.WireShapes.ops)
+    | Fuaran.UI.Ops.WireShapes.Shape.Record r -> Map.tryFind r Fuaran.UI.Ops.WireShapes.records
+    | Fuaran.UI.Ops.WireShapes.Shape.Union u ->
+        Map.tryFind u Fuaran.UI.Ops.WireShapes.unions
+        |> Option.bind (fun cases -> tag () |> Option.bind (fun t -> Map.tryFind t cases))
+    | _ -> None
+
+/// `j`, an object of shape `s`, with the member at `path` set to `v`. An enclosing record the
+/// generated encoding omitted because it is at its default (a style holding no declared member)
+/// is written with the member, at its ordinal place (§15.8). Any other absent enclosing object
+/// leaves `j`: an entry whose object an op replaced is gone from the slot already (§15.8, what
+/// an op does), and a union case has no default spelling to write.
+let rec private setIn (s: Fuaran.UI.Ops.WireShapes.Shape) (path: PathSegment list) (v: JVal) (j: JVal) : JVal =
+    match path, j with
+    | [ PathSegment.Key k ], JObj members -> JObj((members |> List.filter (fun (mk, _) -> mk <> k)) @ [ k, v ])
+    | PathSegment.Key k :: rest, JObj members ->
+        let child =
+            match s with
+            | Fuaran.UI.Ops.WireShapes.Shape.Map entry -> Some entry
+            | _ ->
+                declaredMembers s j
+                |> Option.bind (List.tryFind (fun (n, _) -> n = k))
+                |> Option.map snd
+            |> Option.defaultValue Fuaran.UI.Ops.WireShapes.Shape.Leaf
+
+        if List.exists (fun (mk, _) -> mk = k) members then
+            JObj(
+                members
+                |> List.map (fun (mk, x) -> if mk = k then mk, setIn child rest v x else mk, x)
+            )
+        else
+            match child, rest with
+            | Fuaran.UI.Ops.WireShapes.Shape.Record _, PathSegment.Key _ :: _ ->
+                JObj(members @ [ k, setIn child rest v (JObj []) ])
+            | _ -> j
+    | PathSegment.Index i :: rest, JArr items ->
+        let item =
+            match s with
+            | Fuaran.UI.Ops.WireShapes.Shape.List item -> item
+            | _ -> Fuaran.UI.Ops.WireShapes.Shape.Leaf
+
+        JArr(items |> List.mapi (fun ix x -> if ix = i then setIn item rest v x else x))
     | _ -> j
 
 /// A node's encoding with every node's kept members written back, its own and its children's.
 let rec private withKept<'Msg> (n: Node<'Msg>) (j: JVal) : JVal =
     let own =
         Fuaran.UI.HostPrelude.KeptMembers.entries n.KeptMembers
-        |> List.fold (fun acc (path, v) -> setAt path v acc) j
+        |> List.fold (fun acc (path, v) -> setIn Fuaran.UI.Ops.WireShapes.Shape.Node path v acc) j
 
     Fuaran.UI.NodeChildren.slots n
     |> List.fold
@@ -520,7 +583,7 @@ let encodeOp<'Msg> (op: TreeOp<'Msg>) : string = renderOp (treeOpJson op)
 [<MethodImpl(MethodImplOptions.NoInlining)>]
 let encodeOpKept<'Msg> (op: KeptOp<'Msg>) : string =
     Fuaran.UI.HostPrelude.KeptMembers.entries op.KeptMembers
-    |> List.fold (fun acc (path, v) -> setAt path v acc) (treeOpJson op.Op)
+    |> List.fold (fun acc (path, v) -> setIn Fuaran.UI.Ops.WireShapes.Shape.Op path v acc) (treeOpJson op.Op)
     |> renderOp
 
 /// Encode an `OpResultEnvelope` to its canonical JSON string. Used by the

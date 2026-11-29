@@ -1518,6 +1518,26 @@ let rec private jsonToJValStrict (depth: int) (path: string) (j: Json) : Result<
             |> sequenceAll
             |> Result.map Fuaran.Core.JObj
 
+/// Phase 2893 — what a `hosted` position that `idl.json` carries as `json` holds, as this host's
+/// own codec reads it. The declared-member table knows such a position only as a payload; these
+/// are the ones whose objects are UI-owned and decoded against closed tables, so an undeclared
+/// member inside them is kept (WIRE_FORMAT §15.8, ruled 2026-11-29).
+[<RequireQualifiedAccess>]
+type private HostedJson =
+    /// A pair record written bare (`{"max":…,"min":…}`), or a `Binding` whose value is that record.
+    | PairOrBinding of pair: string
+    /// A map whose every entry is a literal or a `Binding` (a `TextSource.I18n` argument).
+    | LiteralOrBindingMap
+
+/// The `json`-carried hosted positions, by (union, case, member). The others stay payloads: the
+/// column codec's `Transform` and `Expr` (§3.6.26, the hosted slot), a chart's and a grid's data
+/// rows (maps, whose keys are entries) and the ARIA role (a token).
+let private hostedJsonShapes: Map<string * string * string, HostedJson> =
+    Map.ofList
+        [ ("FormFieldKind", "Range", "value"), HostedJson.PairOrBinding "RangePair"
+          ("FormFieldKind", "DateTimeRange", "value"), HostedJson.PairOrBinding "DateTimeRangePair"
+          ("TextSource", "I18n", "args"), HostedJson.LiteralOrBindingMap ]
+
 /// Phase 2880 — the members of an object's JSON (a node, a decoded op, a value an op writes)
 /// that its shape does not declare (WIRE_FORMAT §15.8), by path inside that object. A member is undeclared when the declared-member table
 /// (`WireShapes`, rendered from `idl.json`) does not name it for its object's shape AND no
@@ -1553,6 +1573,7 @@ let private keptEntriesUnder
     let rec object
         (rev: Fuaran.Core.PathSegment list)
         (m: Map<string, Json>)
+        (owner: (string * string) option)
         (shape: (string * WireShapes.Shape) list option)
         =
         let read =
@@ -1566,23 +1587,56 @@ let private keptEntriesUnder
             for KeyValue(k, v) in m do
                 let at = Fuaran.Core.PathSegment.Key k :: rev
 
-                match declared |> Option.bind (Map.tryFind k) with
-                | Some s -> value at s v
-                | None when not (isNull read) && read.Contains k -> unnamed at v
+                match owner |> Option.bind (fun (u, tag) -> Map.tryFind (u, tag, k) hostedJsonShapes) with
+                | Some h -> hosted at h v
                 | None ->
-                    if not (holdsNull v) then
-                        match jsonToJValStrict 0 "$" v with
-                        | Ok jv -> kept.Add(List.rev at, jv)
-                        | Error _ -> ()
+                    match declared |> Option.bind (Map.tryFind k) with
+                    | Some s -> value at s v
+                    | None when not (isNull read) && read.Contains k -> unnamed at v
+                    | None ->
+                        if not (holdsNull v) then
+                            match jsonToJValStrict 0 "$" v with
+                            | Ok jv -> kept.Add(List.rev at, jv)
+                            | Error _ -> ()
+
+    // A `json`-carried hosted position this host's codec reads as a declared shape.
+    and hosted (rev: Fuaran.Core.PathSegment list) (h: HostedJson) (j: Json) =
+        match h, j with
+        | HostedJson.PairOrBinding pair, JObject m when not (Map.containsKey "$type" m) ->
+            value rev (WireShapes.Shape.Record pair) j
+        | HostedJson.PairOrBinding pair, JObject m ->
+            match Map.tryFind "$type" m, Map.tryFind "Binding" WireShapes.unions with
+            | Some(JString tag), Some cases ->
+                Map.tryFind tag cases
+                |> Option.map (
+                    List.map (fun (n, s) ->
+                        match n, s with
+                        | ("value" | "defaultValue"), WireShapes.Shape.Leaf -> n, WireShapes.Shape.Record pair
+                        | _ -> n, s)
+                )
+                |> object rev m (Some("Binding", tag))
+            | _ -> object rev m None None
+        | HostedJson.LiteralOrBindingMap, JObject entries ->
+            for KeyValue(k, v) in entries do
+                match v with
+                | JObject arg when Map.containsKey "$type" arg ->
+                    value (Fuaran.Core.PathSegment.Key k :: rev) (WireShapes.Shape.Union "Binding") v
+                | _ -> ()
+        | _ -> ()
 
     and value (rev: Fuaran.Core.PathSegment list) (s: WireShapes.Shape) (j: Json) =
         match s, j with
         | _, JObject m when log.Nodes.Contains(box m) -> ()
-        | WireShapes.Shape.Kind, JObject m -> object rev m (byTag WireShapes.kinds m)
-        | WireShapes.Shape.Op, JObject m -> object rev m (byTag WireShapes.ops m)
-        | WireShapes.Shape.Record r, JObject m -> object rev m (Map.tryFind r WireShapes.records)
+        | WireShapes.Shape.Kind, JObject m -> object rev m None (byTag WireShapes.kinds m)
+        | WireShapes.Shape.Op, JObject m -> object rev m None (byTag WireShapes.ops m)
+        | WireShapes.Shape.Record r, JObject m -> object rev m None (Map.tryFind r WireShapes.records)
         | WireShapes.Shape.Union u, JObject m ->
-            object rev m (Map.tryFind u WireShapes.unions |> Option.bind (fun cases -> byTag cases m))
+            let owner =
+                match Map.tryFind "$type" m with
+                | Some(JString tag) -> Some(u, tag)
+                | _ -> None
+
+            object rev m owner (Map.tryFind u WireShapes.unions |> Option.bind (fun cases -> byTag cases m))
         | WireShapes.Shape.List item, JArray xs ->
             xs
             |> List.iteri (fun i x -> value (Fuaran.Core.PathSegment.Index i :: rev) item x)
@@ -1596,11 +1650,11 @@ let private keptEntriesUnder
     // shape is unknown here, so only what a helper opened inside it is walked.
     and unnamed (rev: Fuaran.Core.PathSegment list) (j: Json) =
         match j with
-        | JObject m when not (log.Nodes.Contains(box m)) -> object rev m None
+        | JObject m when not (log.Nodes.Contains(box m)) -> object rev m None None
         | JArray xs -> xs |> List.iteri (fun i x -> unnamed (Fuaran.Core.PathSegment.Index i :: rev) x)
         | _ -> ()
 
-    object [] root rootShape
+    object [] root None rootShape
     List.ofSeq kept
 
 let private keptOf (entries: (Fuaran.Core.PathSegment list * Fuaran.Core.JVal) list) =
