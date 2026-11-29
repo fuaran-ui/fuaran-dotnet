@@ -475,6 +475,73 @@ let private gateTests =
               | Ok _ -> failtest "an op wrote a kept member"
           } ]
 
+// ─── a builder that replaces a member drops the kept members under it ──────
+
+/// A heading whose accessibility, (bound) tooltip and fallback each carry an undeclared
+/// member, plus one on the envelope.
+let private builderDoc =
+    """{"accessibility":{"ax":1,"label":{"$type":"Static","value":"Old"}},"fallback":{"fx":2,"id":"fb","kind":{"$type":"Heading","level":2,"text":"old"}},"hz":3,"id":"h","kind":{"$type":"Heading","level":1,"text":"Sales"},"tooltip":{"$type":"Bound","binding":{"$type":"Static","value":"old"},"tx":4}}"""
+
+let private keptPaths (n: Node<'Msg>) : PathSegment list list =
+    Fuaran.UI.HostPrelude.KeptMembers.entries n.KeptMembers |> List.map fst
+
+let private builderTests =
+    testList
+        "a builder that replaces a member drops the kept members under it"
+        [ test "the decoded node keeps each undeclared member where it sat" {
+              let n = decodeOrFail "builder doc" builderDoc
+
+              Expect.equal
+                  (keptPaths n)
+                  [ [ PathSegment.Key "accessibility"; PathSegment.Key "ax" ]
+                    [ PathSegment.Key "hz" ]
+                    [ PathSegment.Key "tooltip"; PathSegment.Key "tx" ] ]
+                  "the base slot"
+
+              Expect.equal (CanonicalJson.encodeNode n) builderDoc "the base round-trips"
+          }
+
+          test "Node.withAccessibility drops the entries under the old accessibility" {
+              let n =
+                  decodeOrFail "builder doc" builderDoc
+                  |> Node.withAccessibility (Some Defaults.Accessibility.empty)
+
+              Expect.equal
+                  (keptPaths n)
+                  [ [ PathSegment.Key "hz" ]
+                    [ PathSegment.Key "tooltip"; PathSegment.Key "tx" ] ]
+                  "only the accessibility entry went"
+
+              Expect.isFalse ((CanonicalJson.encodeNode n).Contains "\"ax\"") "the stale member is not written"
+
+              let cleared = decodeOrFail "builder doc" builderDoc |> Node.withAccessibility None
+
+              Expect.isFalse ((CanonicalJson.encodeNode cleared).Contains "\"ax\"") "nor under a cleared trait"
+          }
+
+          test "Node.withTooltip drops the entries under the old tooltip" {
+              let n =
+                  decodeOrFail "builder doc" builderDoc
+                  |> Node.withTooltip (TextSource.Literal "new")
+
+              Expect.equal
+                  (keptPaths n)
+                  [ [ PathSegment.Key "accessibility"; PathSegment.Key "ax" ]
+                    [ PathSegment.Key "hz" ] ]
+                  "only the tooltip entry went"
+
+              Expect.isFalse ((CanonicalJson.encodeNode n).Contains "\"tx\"") "the stale member is not written"
+          }
+
+          test "the fallback's own entries are its own" {
+              let n = decodeOrFail "builder doc" builderDoc
+
+              Expect.equal
+                  (n.Fallback |> Option.map keptPaths)
+                  (Some [ [ PathSegment.Key "fx" ] ])
+                  "a child node holds its own"
+          } ]
+
 [<Tests>]
 let tests =
-    testList "Phase 2880 kept members" [ corpusTests; propertyTests; gateTests ]
+    testList "Phase 2880 kept members" [ corpusTests; propertyTests; gateTests; builderTests ]
