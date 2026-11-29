@@ -850,7 +850,7 @@ let emit (outputDir: string) : unit =
             failwithf "elicitation fixture '%s' is in the reject list but expects a round-trip" ef.Id
         | ElicitationFixtures.Refuse(code, path) ->
             match ElicitationFixtures.decodeReencode ef.Decoder ef.Wire with
-            | Error e when e.Code = code && ExpectedPath.extends e.Path path -> ()
+            | Error e when e.Code = code && Fuaran.Tests.ExpectedPath.extends e.Path path -> ()
             | Error e ->
                 failwithf "elicitation fixture '%s' expected %s at %s, got %s at %s" ef.Id code path e.Code e.Path
             | Ok _ -> failwithf "elicitation fixture '%s' expected a refusal but decode accepted it" ef.Id
@@ -887,7 +887,7 @@ let emit (outputDir: string) : unit =
                   Description = af.Description }
         | ElicitationFixtures.RefuseAnswer(code, path) ->
             match Fuaran.UI.OpStream.Abstractions.Elicitation.validateAnswerDocument af.Wire with
-            | Error e when e.Code = code && ExpectedPath.extends e.Path path -> ()
+            | Error e when e.Code = code && Fuaran.Tests.ExpectedPath.extends e.Path path -> ()
             | Error e ->
                 failwithf
                     "elicitation answer fixture '%s' expected %s at %s, got %s at %s"
@@ -942,7 +942,7 @@ let emit (outputDir: string) : unit =
         | CardFixtures.RoundTrip -> failwithf "card fixture '%s' is in the reject list but expects a round-trip" cf.Id
         | CardFixtures.Refuse(code, path) ->
             match CardFixtures.decodeReencode cf.Decoder cf.Wire with
-            | Error e when e.Code = code && ExpectedPath.extends e.Path path -> ()
+            | Error e when e.Code = code && Fuaran.Tests.ExpectedPath.extends e.Path path -> ()
             | Error e -> failwithf "card fixture '%s' expected %s at %s, got %s at %s" cf.Id code path e.Code e.Path
             | Ok _ -> failwithf "card fixture '%s' expected a refusal but decode accepted it" cf.Id
 

@@ -72,6 +72,21 @@ let private coreWrappedHintlessRejects: Set<string> =
           "reject-transform-int-below-int32"
           "reject-transform-int-fractional" ]
 
+/// The shared match's own test (tests/expected-path/ExpectedPath.fs), kept with the reject legs.
+[<Tests>]
+let expectedPathTests =
+    let extends = Fuaran.Tests.ExpectedPath.extends
+
+    testCase "an expectedPath matches only whole segments" (fun () ->
+        Expect.isTrue (extends "$.kind.map.404" "$.kind.map.404") "the whole path"
+        Expect.isTrue (extends "$.kind.map.404.tone" "$.kind.map.404") "then a member"
+        Expect.isTrue (extends "$.kind.items[0]" "$.kind.items") "then an index"
+        Expect.isTrue (extends "$.kind" "$") "the root"
+        Expect.isFalse (extends "$.kind.labels" "$.kind.label") "a sibling key"
+        Expect.isFalse (extends "$.kind.map.404" "$.kind.map.40") "inside a map key"
+        Expect.isFalse (extends "$.kind.itemsX" "$.kind.items") "inside a member name"
+        Expect.isFalse (extends "$.kind" "$.kind.map") "a longer expectation")
+
 let private checkError
     (e: Corpus.FixtureEntry)
     (expectedCode: string)
@@ -81,7 +96,7 @@ let private checkError
     Expect.equal err.Code expectedCode (sprintf "Code matches (path was '%s')" err.Path)
 
     Expect.isTrue
-        (ExpectedPath.extends err.Path expectedPath)
+        (Fuaran.Tests.ExpectedPath.extends err.Path expectedPath)
         (sprintf "Path '%s' extends '%s' at a segment boundary" err.Path expectedPath)
 
     // Phase 1073 — the ruled bare-enum reject-path spelling, pinned.

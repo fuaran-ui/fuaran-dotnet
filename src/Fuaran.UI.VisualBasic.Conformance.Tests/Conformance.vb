@@ -57,8 +57,17 @@ Module Conformance
         End If
         h.Check($"reject {id}: code {expectedCode}", err.Code = expectedCode, $"got {err.Code}")
         h.Check($"reject {id}: path {expectedPath}",
-                expectedPath Is Nothing OrElse err.Path.StartsWith(expectedPath), $"got {err.Path}")
+                expectedPath Is Nothing OrElse PathExtends(err.Path, expectedPath), $"got {err.Path}")
     End Sub
+
+    ' WIRE_FORMAT §6 (fuaran#2381): the expected path is a prefix at a SEGMENT boundary, so it
+    ' matches the whole path or the path followed by "." or "[", compared ordinally.
+    ' "$.kind.label" never accepts the sibling key "$.kind.labels".
+    Private Function PathExtends(path As String, expected As String) As Boolean
+        Return String.Equals(path, expected, StringComparison.Ordinal) OrElse
+            (path.StartsWith(expected, StringComparison.Ordinal) AndAlso
+             (path(expected.Length) = "."c OrElse path(expected.Length) = "["c))
+    End Function
 
     ' LayoutKind.GridLayout is authored as <Grid>; every other kind name = element name.
     Private Function Element(kindType As String) As String

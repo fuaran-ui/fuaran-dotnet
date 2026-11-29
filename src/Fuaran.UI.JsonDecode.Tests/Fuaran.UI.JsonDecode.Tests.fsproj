@@ -26,8 +26,9 @@
          fixture VALUES that generate the workspace-root wire-format-fixtures/
          corpus (Corpus.emit). The test suites below load the emitted corpus,
          not the F# values, so the conformance assertions are language-neutral. -->
-    <!-- fuaran#2381 — the one segment-bounded expectedPath match every corpus family asserts with. -->
-    <Compile Include="ExpectedPath.fs" />
+    <!-- fuaran#2381 — the one segment-bounded expectedPath match, DECLARED ONCE at
+         tests/expected-path/ExpectedPath.fs and linked into every suite that asserts one. -->
+    <Compile Include="..\..\tests\expected-path\ExpectedPath.fs" Link="ExpectedPath.fs" />
     <Compile Include="Fixtures.fs" />
     <Compile Include="RejectFixtures.fs" />
     <Compile Include="LenientFixtures.fs" />
