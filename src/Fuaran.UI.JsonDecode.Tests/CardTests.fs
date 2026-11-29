@@ -47,8 +47,8 @@ let private rejectCase (e: Corpus.FixtureEntry) : Test =
             Expect.equal err.Code (Option.defaultValue "" e.ExpectedErrorCode) "reject code matches the manifest"
 
             Expect.isTrue
-                (err.Path.StartsWith(Option.defaultValue "$" e.ExpectedPath))
-                "reject path starts with the manifest prefix"
+                (Fuaran.Tests.ExpectedPath.extends err.Path (Option.defaultValue "$" e.ExpectedPath))
+                "reject path extends the manifest path at a segment boundary"
         | Ok _ -> failtest "expected a refusal; decode accepted the artefact")
 
 [<Tests>]

@@ -15,11 +15,10 @@
     every line carries COUNTS, so two pipelines that are each internally lawful but disagree about
     a merge outcome still differ line-for-line. A law-only probe would report that as two greens.
 
-    It is in `Fuaran.sln` and in `test-suites.json`, unlike its two neighbours here
-    (`pure-tier-laws`, `ids-parity-probe`). That is deliberate and it is the difference between
-    this project and those: the .NET leg is an ordinary Expecto-shaped console the gate already
-    knows how to run, so registering it costs the gate nothing and gains it the same laws on the
-    canonical pipeline. The FABLE leg needs Node and is reached through the `FableCheck` target.
+    It is in `Fuaran.sln` but NOT in `test-suites.json`: Phase 1647 took it off that roster, and
+    `fable-check.ps1` is now the only runner of BOTH legs. Its .NET leg (`dotnet run`) and its
+    FABLE leg (compiled by Fable, run under Node) are run by that one stage and byte-compared there,
+    reached through the `FableCheck` target and `run.ps1`.
 
     NOTHING HERE MAY USE A CONSTRUCT FABLE CANNOT LOWER. No Expecto (it does not transpile), no
     `System.IO`, no reflection, no `StringComparer`. The whole file set is compiled to JavaScript,
@@ -68,6 +67,9 @@
          the .NET suite pins, linked from the suite that runs them there. -->
     <Compile Include="..\..\src\Fuaran.UI.Tests\FloatLayoutCases.fs" Link="FloatLayoutCases.fs" />
     <Compile Include="FloatLayoutLaw.fs" />
+    <!-- Law 15 (Phase 2874): the certified fragment library builds the same wire bytes on both
+         pipelines. -->
+    <Compile Include="FragmentsLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
@@ -86,6 +88,8 @@
     <ProjectReference Include="..\..\src\Fuaran.UI.Program\Fuaran.UI.Program.fsproj" />
     <!-- Law 13's subject: the AI wire writer (DrawingSvg comes with Renderer.Core above). -->
     <ProjectReference Include="..\..\src\Fuaran.UI.AiWire\Fuaran.UI.AiWire.fsproj" />
+    <!-- Law 15's subject: the certified fragment library, offered to Fable consumers. -->
+    <ProjectReference Include="..\..\src\Fuaran.UI.Fragments\Fuaran.UI.Fragments.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />

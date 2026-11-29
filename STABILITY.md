@@ -7813,20 +7813,352 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.108.0 — the slot opened after v0.107.0 was released, by Phase 2753 (a refinable table fragment, additive), and advanced to the breaking class by Phase 2749 (`RenderPolicy` gains a field); Phase 2751 adds a second field of the same class (DRAFT — untagged)
+## 0.110.0 — the slot opened after v0.109.1 was released (DRAFT — untagged), by Phase 2513 (a `Custom` renderer may be a DOM mount), whose change is additive, and advanced to the breaking class by Phase 2514 (the client renderer leaves Feliz), which Phase 2880 (a member a kind does not declare is kept on re-encode) rides
+
+**Class: breaking** (Phase 2514; additive until it). `v0.109.1` is tagged, so nothing rides it. The version ledger cut
+`<Version>` to 0.110.0 for this slot: an additive change takes the next minor, and pre-1.0 a breaking change takes
+the same, so Phase 2514 rides the number.
+
+### Phase 2513 — a `Custom` renderer may be a DOM mount (additive)
+
+**Class: additive.** Packages `Fuaran.UI.Renderer` and `Fuaran.UI.Renderer.Server`. New types and members only; no
+record gains a field, no union gains a case, and no existing member changes.
+
+- **New in `Fuaran.UI.Renderer.Runtime`.** The records `CustomDomMount` (`Mount`, `Fallback`) and `CustomDomHandle`
+  (`Update`, `Dispose`), and the members `CustomRendererRegistry.RegisterDomMount` and `RegisterDomMountInScope`. A
+  DOM mount lands in the same table as a React-form renderer, so the scoped lookup, the `ContentHash` check, the
+  `ExposedNodeIds` walk and `Registrations` treat it exactly as one; registering either form for a key replaces the
+  other. The contract names no React or Feliz type.
+- **New in `Fuaran.UI.Renderer.Server.Registry`.** `domMountFallback`, `registerDomMount` and
+  `registerDomMountInScope`: a server render of a DOM-mount node emits the declared fallback as escaped text in a bare
+  `div`, which is the element the client builds before it mounts.
+- **Behaviour.** The client mounts after the node is in the document, delivers changed props through `Update` (equal
+  props are not an update), and disposes when the node leaves the tree. A throwing `Mount` or `Update` is reported to
+  the telemetry sink as a render failure and the node shows the enclosing `ErrorBoundary`'s fallback, or the labelled
+  failure placeholder; a throwing `Dispose` goes to `IFuaranRuntime.Warn`.
+- **What does not change.** `IFuaranRuntime` gains no member, so no host implementing it by hand edits anything. A
+  React-form renderer's element is served verbatim, as before, and a tree that holds no DOM mount renders
+  byte-identically. No wire byte moves and no kind is added, so the vocabulary charter's gates are not engaged.
+- **Escape hatch.** The `Custom` entry of the escape-hatch inventory is amended in the same change: the host's widget
+  now receives a live DOM element, which is a wider grant than a returned element, and the entry says what mediates it
+  and what is not claimed.
+
+**What a consumer must do.** Nothing.
+
+**Certified by** `tests/fable-render/DomMountTests.fs` (mount, update, dispose and failure on a mounted tree, each
+beside its control), the DOM-mount cases in `src/Fuaran.UI.Tests/CustomRendererTests.fs` and
+`src/Fuaran.UI.Renderer.Server.Tests/CustomContractServerTests.fs`.
+
+### Phase 2514 — the client renderer emits with no Feliz in its closure (breaking)
+
+**Class: breaking.** Packages `Fuaran.UI.Renderer` (breaking) and the new `Fuaran.UI.Renderer.Feliz` (new). Pre-1.0 a
+minor may break, and 0.110.0 is the untagged minor slot already open, so this rides it; the slot's class advances
+from additive to breaking and its number does not move.
+
+- **The element type.** Every public signature that named Feliz's `ReactElement` names
+  `Fuaran.UI.Renderer.RenderedElement`: an opaque interface, a React element at runtime, and the only element type
+  on the renderer's public surface. That is the whole `Render` entry family (`render`, `renderWithSources*`,
+  `renderBehind`, `renderStateReactive`, `renderWithTheme`, `themeStyleElement`, `themeStyleElementWithCsp`,
+  `renderWithSourcesAndCsp`), `Hydration`, the control entry points (`ComboboxControl`, `RatingControl`,
+  `TokensControl`, `FileUploadDrop`, `UploadStream`, `PopoverSurface`, `SwitchStage`, `LocalBindings`), the
+  visualisation adapters, and the Custom-renderer surface: `IFuaranRuntime.TryRenderCustom`,
+  `TryRenderCustomInScope`, `TryGetCustomRenderer`, `TryGetCustomRendererInScope`; `CustomRendererRegistry.Register`,
+  `RegisterInScope`, `RegisterContract`, `TryRender`, `TryRenderInScope`, `TryGet`, `TryGetInScope`; and
+  `MutableRuntime.RegisterCustomRenderer` / `BrowserRuntime.RegisterCustomRenderer`.
+- **The closure.** `Feliz`, `Feliz.CompilerPlugins`, `Fable.React.Types`, `Fable.ReactDom.Types` and `Fable.AST` leave
+  the renderer's restore closure. `Fable.Browser.Dom` becomes a direct reference, at 2.4.4, the version the Feliz
+  chain resolved before, so no DOM binding the renderer compiles against moves. The renderer builds its elements
+  through its own internal binding (`ReactBinding.fs`), scoped to what it calls; no React property type is public.
+- **`<Nullable>disable</Nullable>` stays on the renderer.** Removing Feliz was measured against it: F# 10's checker
+  still rejects the browser arms, through Fable.Core's dynamic operators and Fable.Browser.Dom's types (FS3261,
+  FS0043), so Feliz was not the only cause. The project comment now gives the real reason.
+- **New: `Fuaran.UI.Renderer.Feliz`.** `Rendered.toReact` / `Rendered.ofReact` convert, identity at runtime. The
+  React-form Custom route moves here: `CustomRendererRegistry.RegisterReact`, `RegisterReactInScope`,
+  `RegisterReactContract`, and `RegisterReactRenderer` on `MutableRuntime` and `BrowserRuntime`. The DOM-mount route
+  (Phase 2513) is unchanged and needs neither package.
+- **What does not change.** No wire byte, no class name, no attribute and no element the renderer emits moves; the
+  emission sites read as they did. A hand-written `IFuaranRuntime` whose `TryRenderCustom` carries no type
+  annotation compiles unchanged.
+
+**What a consumer must do.**
+
+- A host that passes the result to a React root or to `Hydration`: nothing.
+- A host that authors in Feliz: reference `Fuaran.UI.Renderer.Feliz`, pipe a rendered tree through
+  `Rendered.toReact` where it becomes a Feliz child, and register a Feliz Custom renderer with `RegisterReact` (or
+  `RegisterReactRenderer` on the runtime) instead of `Register` / `RegisterCustomRenderer`.
+- A host on Fable.React without Feliz (an MVU view, for one): cast with `unbox<Fable.React.ReactElement>`, which is
+  identity at runtime.
+- A type annotation naming `ReactElement` on a renderer result, or on a hand-written `TryRenderCustom`, names
+  `RenderedElement` instead.
+
+**The F# scaffold follows.** The panel `fuaran scaffold --target fsharp` prints (and its byte-identical twin in the
+TypeScript scaffolder) is a Feliz host, so it now opens `Fuaran.UI.Renderer.Feliz`, pipes the rendered tree through
+`Rendered.toReact`, and names that package on its install line. The Fable stage's packed-consumer leg compiles the
+panel against the packed packages (`tests/fable-pack-consumer/scaffold-panel/`), so a renderer change that breaks
+the starter fails the gate.
+
+**Certified by** the Fable client render suite (`tests/fable-render/`, whose React-form case now registers a Feliz
+element through `RegisterReact` and asserts the renderer serves that element itself), the .NET suites over the
+unchanged emission sites, and the Fable portability stage, which now enters `Fuaran.UI.Renderer.Feliz` as a graph
+root. [`docs/RENDER-ENTRIES.md`](docs/RENDER-ENTRIES.md) carries the host table.
+
+### Phase 2515 — the server renderer emits strings with no Feliz.ViewEngine (breaking)
+
+**Class: breaking.** Packages `Fuaran.UI.Renderer.Server` and `Fuaran.UI.Giraffe`. Neither references
+`Feliz.ViewEngine` any longer, so neither restore closure holds a Feliz package. The server's HTML is written by the
+package's own emitter, `Markup`, over the shared `ElementPlan` (the precedent is the TypeScript server renderer's string
+builder); the five files that built a ViewEngine element tree now build `Markup`.
+
+- **New in `Fuaran.UI.Renderer.Server`.** The type `Markup`, an inert HTML fragment, and the module `Markup`:
+  `escape`, `empty`, `text`, `raw`, `concat`, `element`, `textElement`, `rawElement`, `voidElement`, `ofPlan` (the
+  `ElementPlan` emitter) and `toHtml`.
+- **Retyped — breaking.** `Registry.ServerCustomRenderer` is `Map<string, JVal> -> Markup` (it returned a ViewEngine
+  `ReactElement`), so every registration that takes one changes with it: `register`, `registerInScope`,
+  `registerWithHash`, `registerInScopeWithHash`, and `registerContract`'s render function (`'Props -> Markup`).
+  `domMountFallback`, `registerDomMount` and `registerDomMountInScope` (Phase 2513) take the same arguments, and the
+  fallback they serve is byte-identical. `Render.renderToElement`, `Render.renderBehindToElement`,
+  `Render.themeStyleElement`, `Render.themeStyleElementWithCsp`, `Hydration.embeddedTreeElement` and
+  `Resume.envelopeElement` return `Markup`.
+- **What does not change.** Every entry point that returns a string — `Render.render` and its `renderWith*` siblings,
+  `Hydration.renderHydratable` / `renderWithIslands`, `Resume.renderResumable`, every `Email` entry, and the Giraffe
+  handlers and `Document.render` — emits the same bytes: the same five characters escaped the same way (`&apos;` for an
+  apostrophe), attributes in the same order, void elements with no closing tag. The SSR parity corpus, the hydration ids
+  and the email corpus are unchanged, and `Fuaran.UI.Giraffe` exposes no member that changes type. One edge moves: a
+  null string as text or as an attribute value now writes nothing, where ViewEngine threw while building the element (the
+  per-node guard then served the render-failure placeholder).
+- **Escape hatch.** `Markup.raw` is the host trust boundary a registered `Custom` renderer already was; it widens
+  nothing. The renderer still does not inspect what a host renderer returns.
+
+**What a consumer must do.**
+
+- A server `Custom` renderer built with Feliz.ViewEngine keeps its route through `Markup.raw`, with the host's own
+  `Feliz.ViewEngine` reference (this package no longer brings one):
+  `Registry.register m c (fun props -> Markup.raw (Feliz.ViewEngine.Render.htmlView (render props)))`. A renderer with
+  no other use for ViewEngine is shorter written with the `Markup` builders.
+- A host that composed `renderToElement`, `themeStyleElement`, `embeddedTreeElement` or `envelopeElement` into its own
+  ViewEngine document takes `Markup.toHtml` of the value and places the string as raw markup
+  (`Feliz.ViewEngine.Interop.createRawTextElement`).
+- A project that used ViewEngine through these packages without referencing it adds its own reference.
+
+**Certified by** `src/Fuaran.UI.Renderer.Server.Tests/MarkupTests.fs` (each emitter rule pinned by its bytes) and the
+unchanged corpora: `SsrParityTests`, `HydrationTests`, `IslandsTests`, `ResumeTests` and `EmailProjectionTests` with its
+golden `email-corpus/`.
+
+### Phase 2880 — a member a kind does not declare is kept on re-encode (breaking in source)
+
+**Class: breaking in source, additive on the wire.** Packages `Fuaran.UI`, `Fuaran.UI.Ops.Abstractions`,
+`Fuaran.UI.Ops`, `Fuaran.UI.OpStream.Abstractions` and `Fuaran.UI.OpStream.Replay`. `Node` gains a field and
+`PreEmitDefect` gains a case, so a full record literal and an exhaustive match stop compiling. Pre-1.0 a minor may
+break, and the slot is already in the breaking class (Phase 2514), so this rides 0.110.0 and no `<Version>` moves.
+The rule is WIRE_FORMAT §15.8; the decisions are D45 and D46 in [`docs/DECISIONS.md`](docs/DECISIONS.md), and the
+design is [`docs/design/undeclared-member-preservation.md`](docs/design/undeclared-member-preservation.md).
+
+- **`Node<'Msg>` gains `KeptMembers: Fuaran.UI.HostPrelude.KeptMembers`** — the node's one host-only slot: the members
+  its JSON carried that its shape does not declare, keyed by their path inside the node and stopping at a child node,
+  which holds its own. Never read, never rendered, written back on encode. A consumer that constructs a `Node` with a
+  FULL record literal (`{ Id = …; Kind = …; Accessibility = …; ExtraAttributes = …; Fallback = …; Motion = …;
+  State = …; Style = …; Tooltip = …; Visible = … }`) stops compiling (FS0764) until it names the field. C# positional
+  construction of `Node` gains the argument too. The generated smart constructors, the `Fuaran.*` builders, the
+  defaults and copy-and-update (`{ node with … }`) are unchanged; the C# facade's positional `FsNode` constructions
+  were updated in-tree.
+- **New in `Fuaran.UI.HostPrelude`.** The type `KeptMembers`, whose representation is private, and the module
+  `KeptMembers`: `empty`, `entries`, `isEmpty` and `under`. There is no public way to add an entry: only the decoder
+  fills a slot and the apply engine moves entries, so no constructor produces a kept member.
+- **New in `Fuaran.UI.Ops.Types`.** The record `KeptOp<'Msg>` (`Op`, `KeptMembers`) and the module `KeptOp` with
+  `ofOp`: a decoded op and its kept members. `TreeOp` keeps its shape.
+- **New functions.** `JsonDecode.decodeOpKept` and `JsonDecode.decodeOpKeptWithPolicy`, `Apply.applyKept` (all in
+  `Fuaran.UI.Ops`), `CanonicalJson.encodeOpKept` (`Fuaran.UI.OpStream.Abstractions`), and `TreeOpDiff.tryDiffKept` and
+  `TreeOpDiff.diffKept` (`Fuaran.UI.OpStream.Replay`). A caller that replays ops through the hash chain and must
+  reproduce a producer's op bytes decodes with `decodeOpKept` and re-encodes with `encodeOpKept`. Also new and
+  generated from `idl.json`: the module `Fuaran.UI.Ops.WireShapes`, the declared members of every object shape. Each
+  is additive; the existing entry points keep their signatures.
+- **`PreEmitDefect` gains `KeptMember of nodeId: string * path: string`**, validator code **FUARAN175 (Warning)**: a
+  node carries a member its shape does not declare. Advisory, never an error. An exhaustive match over
+  `PreEmitDefect` stops compiling until it adds the arm.
+- **Behaviour.** The default decoder keeps an undeclared member at every node position instead of dropping it, and
+  the canonical encoder writes it back among the object's declared keys in ordinal order, re-encoded canonically; a
+  member whose value is or holds `null` is dropped. A kept member is part of the canonical encoding, so it counts in
+  the content hash, the op-stream chain, the digests, structural equality and the diff: `TreeOpDiff.diff` of two
+  trees that differ only in kept members is no longer empty. Plain `Apply.apply` applies the object-local rule to a
+  decoded tree's kept members (an op that writes a declared member replaces the kept members inside it, `EditNode`
+  drops the kind's, `RemoveNode` removes the node's); an op an author built brings none. Under a kind-admission policy
+  narrower than admit-all, a kept member whose value holds a `$type` object at any depth is refused with
+  `KIND_NOT_ADMITTED` at the member's path; plain values are kept. A tree that carries no undeclared member decodes,
+  encodes and hashes byte-identically.
+
+**What a consumer must do.**
+
+- A full `Node` record literal adds `KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty`, or is rewritten to build
+  from a smart constructor or the default node with copy-and-update.
+- A C# positional construction of `Node` passes `Fuaran.UI.HostPrelude.KeptMembersModule.empty` in the new position,
+  or moves to the `Fuaran.UI.CSharp` factories.
+- An exhaustive match over `PreEmitDefect` adds a `KeptMember(nodeId, path)` arm.
+- A host that compared re-encoded bytes or hashes against a tree from which an undeclared member used to be dropped
+  now sees that member kept, which is the point of the change.
+
+### Unreleased tidy — one escaper per job on the server path (additive)
+
+- **`Hydration.escapeForScript` is public** (it was `internal`). `Fuaran.UI.Giraffe`'s `Document` now embeds JSON-LD
+  through it instead of a private copy of the same three replacements. Additive: a new public member, nothing removed.
+- **The document shell's `<html>` / `<body>` attribute values are escaped by `Markup.escape`**, replacing a private
+  four-character copy that let `'` through. The bytes change in one respect: a `'` in an `HtmlAttributes` /
+  `BodyAttributes` value is now emitted as `&apos;`, as every `Markup`-built element already emitted it. The values
+  are double-quoted, so the old output was not exploitable; the change makes the two paths agree. Pinned by
+  `src/Fuaran.UI.Giraffe.Tests/DocumentTests.fs` ("an attribute VALUE gets Markup's five-character escape").
+- The unconsumed `Markdig` `PackageVersion` left `Directory.Packages.props`. No project referenced it.
+
+### Phase 2885 — the client renderer wraps a `Custom` body where the server does (additive; client markup changes)
+
+**Class: additive.** Packages `Fuaran.UI.Renderer.Core` and `Fuaran.UI.Renderer`. New members only; no record gains a
+field, no union gains a case, and no existing member changes signature.
+
+- **New in `Fuaran.UI.Renderer.RenderParity`.** `customWrapperAttributes moduleId componentId exposedNodeIds
+  advisoryMismatch`, which decides whether a registered `Custom` renderer's body is wrapped and returns the wrapper's
+  attributes in emission order, and the literals `CustomExposedNodeIdsAttribute` (`data-fuaran-exposed-node-ids`) and
+  `CustomHashMismatchAttribute` (`data-fuaran-custom-hash-mismatch`). Both renderers emit from it.
+- **Emitted markup changes on the client.** When a `Custom` node declares exposed ids, or its registered renderer's
+  body renders past an ADVISORY hash mismatch, the client now wraps the body in
+  `<div class="fuaran-custom-wrapper fuaran-custom-<moduleId>-<componentId>">` carrying
+  `data-fuaran-exposed-node-ids` (the ids, space-separated) and/or `data-fuaran-custom-hash-mismatch="advisory"`, for
+  the React form and the DOM-mount form alike. The server has always emitted that wrapper, so a page hydrating server
+  markup no longer meets a `div` the client did not build. A host stylesheet or script that selected the registered
+  element as the node wrapper's direct child, on a node with either declaration, now finds the wrapper there.
+- **What does not change.** A `Custom` node that declares neither renders its body bare on both tiers, as before. The
+  server's markup is byte-identical. The unregistered placeholder and a strict refusal are not wrapped on either tier.
+  `RegistryNoHash` (a declared hash the registry cannot check, under a non-enforcing floor) still warns and renders
+  unwrapped, as the server renders it. The exposed-ids walk still starts from the node's own wrapper. No wire byte
+  moves and no kind is added, so the vocabulary charter's gates are not engaged.
+
+**What a consumer must do.** Nothing, unless it selects a registered `Custom` element by position under the node
+wrapper on a node that declares exposed ids or renders past an advisory mismatch; select it by its own class instead.
+
+**Certified by** `tests/fable-render/CustomWrapperTests.fs` (the client half, on a mounted DOM: exposed ids, an
+advisory mismatch, a DOM mount, and the unwrapped control) and the `SSR parity — the Custom wrapper (Phase 2885)` list
+in `src/Fuaran.UI.Renderer.Server.Tests/SsrParityTests.fs` (the server half, in bytes against goldens).
+
+### Phase 2887 — a `Custom` registration says which form it is (additive)
+
+**Class: additive.** Package `Fuaran.UI.Renderer`. A new type, new members and new functions only; no record gains a
+field, no union gains a case, and no existing member or function changes its signature.
+
+- **New in `Fuaran.UI.Renderer.Runtime`.** The union `CustomRendererForm` (`ReactElement`, `DomMount`) and the member
+  `CustomRendererRegistry.FormOf(registration)`, which answers the form of the renderer registered at a
+  registration's scope and ids, or `None` when nothing is registered there. The registry records the form when the
+  renderer is registered, because the table holds a closure either way. Registering either form for a key replaces
+  the other, and the recorded form follows the latest registration. `CustomRendererRegistration` is unchanged.
+- **New in `Fuaran.UI.Renderer.RuntimeHatches`.** `describeRegistrationWithForm` and
+  `customRendererFindingOfRegistry`. `observe`, the report a host publishes through the in-page surface and the
+  relay, now reads the registry through the latter, so the `custom-renderer-registered` finding names each
+  registration's form (`React form` or `DOM mount`) beside its scope and hash.
+- **What does not change.** `describeRegistration`, `customRendererFinding` and `observeWith` keep their signatures
+  and their bytes: handed registrations alone, the report names no form it cannot see, so the relay corpus's
+  `hatches-open` fixture is unchanged. No wire byte moves.
+
+**What a consumer must do.** Nothing.
+
+**Certified by** the Phase 2887 cases in `src/Fuaran.UI.Tests/HatchesTests.fs` (both forms named by the report, and
+replacement of either form by the other for the same key).
+
+### Phase 2886 — a node re-rendered by its own reader keeps its error boundary (no public-surface change; no behaviour change)
+
+**Class: no public-surface change.** No type, member, function or emitted byte moves, and no behaviour changes: the
+phase certifies the behaviour the renderer already had.
+
+- **What is pinned.** Under `renderStateReactive`, a node that fails when a write re-renders it is routed as it was on
+  the first render: inside an `ErrorBoundary` it shows the boundary's fallback, and outside any boundary it shows the
+  per-node placeholder while its siblings stay live. It holds because no reader boundary is placed inside an
+  `ErrorBoundary`'s child (the walk subscribes the `ErrorBoundary` node to the child's reads instead), so a write
+  re-renders the boundary node, whose synchronous catch sees the throw. The rule was already in place; it is now
+  covered on a mounted tree, and removing it fails the two `ErrorBoundary` cases.
+- **A DOM-mount `Custom` node is not reachable under `renderStateReactive`.** That entry renders with the diagnostic
+  runtime, which has no renderer registry, so a `Custom` node there shows the unregistered placeholder on every render.
+  The DOM-mount failure route reads the same context flag and fallback stack that the cases above exercise.
+
+**What a consumer must do.** Nothing.
+
+**Certified by** `tests/fable-render/ReaderBoundaryRenderTests.fs`: first render and re-render, inside and outside an
+`ErrorBoundary`, beside a control write that re-renders the reader.
+
+### The embedded renderer re-synced to `@fuaran-ui/renderer` 0.30.1 (no public-surface change)
+
+- **`Fuaran.UI.Renderer.Web` embeds `@fuaran-ui/renderer` 0.30.1.** The renderer took a release-consistency patch
+  when `@fuaran-ui/schema` advanced to 0.30.0 and `@fuaran-ui/ops` to 0.35.0, so `RendererWebCheck` read drift on
+  both the recorded version and the bundle bytes. The bundle, its fingerprint and the recorded package manifest are
+  regenerated by `scripts/sync-renderer-web.ps1 -Sync`; no type, function or record moves.
+
+### A builder that replaces a member drops the kept members under it (fix, no public-surface change)
+
+- **`Node.withAccessibility` and `Node.withTooltip` (`Fuaran.UI`) apply WIRE_FORMAT §15.8's object-local rule.** On a
+  decoded node each left the kept members under the old value in the node's slot, so a re-encode wrote stale
+  undeclared members under a value the author had just set. Each now drops the slot's entries under the member it
+  replaces, as the apply engine's `UpdateAccessibility` / `UpdateTooltip` do; an authored value brings none. Other
+  entries, and a child node's own, are untouched. Signatures are unchanged, and a node an author built (no kept member)
+  is returned byte-identical. Rides the 0.110.0 slot with Phase 2880; no `<Version>` moves. Pinned by
+  `src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs` ("a builder that replaces a member drops the kept members
+  under it").
+
+---
+
+## 0.109.1 (RELEASED — tagged v0.109.1 at 7de58a21, 2026-11-27) — the slot opened after v0.109.0 was released, by the handler-strip fix and the embedded renderer's re-sync, whose change is a fix
+
+**Class: no public-surface change.** No type, function or record moves. Two behaviours change, and one package's
+distribution.
+
+- **The event-handler strip reads attribute names, not values or text.** `Sanitize.sanitizeMarkdownHtml` used to
+  remove any space-led `on<letter>` run between `<` and `>`, blind to attribute values, so
+  `aria-label="Weekly users: online"` lost the word and its closing quote, any `<` was read as a tag opening, a
+  slash-separated `<a/onclick=…>` survived, and `onmouseover = '…'` lost only its name. The strip now follows the
+  HTML tokenizer: a tag opens only at `<` or `</` followed by an ASCII letter, and an attribute whose name starts with
+  `on` (any case) is removed together with its value; every other byte is copied. It is the fuaran-ts fix ported, and
+  the two produce identical output, so a server-rendered page and the client that hydrates it agree. The
+  slash-separated form is no longer a documented non-goal (`SANITIZATION.md`).
+- **`Fuaran.UI.Renderer.Web` embeds `@fuaran-ui/renderer` 0.30.0.** The embedded browser bundle had stayed at 0.29.2
+  when Phase 2804 advanced the renderer, so `RendererWebCheck` was red on `main`. The re-sync brings the chart data
+  table (Phase 2804) and the handler-strip fix to .NET hosts that serve the embedded renderer.
+- **`Fuaran.UI.Fragments` ships its F# sources under `fable/` (Phase 2874).** The certified fragment library was a
+  compiled assembly declared .NET-only, so a Fable consumer, a browser client among them, could not use one certified
+  fragment from published packages. It is now packed the way `Fuaran.UI` is, and the Fable stage compiles it and
+  compares its fragments' wire bytes on .NET and under Node (DECISIONS D44). For a Fable consumer the package becomes
+  usable; a .NET consumer sees the same assembly and the same trees, and the package gains a `fable/` folder it never
+  reads. No fragment's output moves: the corpus fixtures are unchanged.
+
+---
+
+## 0.109.0 (RELEASED — tagged v0.109.0 at 59bdab44, 2026-11-27) — the slot opened after v0.108.0 was released, by Phase 2867 (a declared direction keeps the node's alignment), whose change is to the reference stylesheet only
+
+**Class: no public-surface change.** No type, function or record moves. The reference stylesheet that
+`Fuaran.UI.Renderer` ships (and its byte copies in the TypeScript, Go, Rust and Python hosts) changes how a node
+that declares `style.direction` lays out, so the release carries it under its own number.
+
+- **What changes.** A node declaring `style.direction` keeps the text alignment it would have undeclared, and a
+  declared Fact, label-value row or Metric lays out exactly as its undeclared twin while its value reads in the
+  declared direction, isolated (WIRE_FORMAT, the declared direction, rule 5). Before, the declaration moved the
+  node's alignment and reversed its flex layout.
+- **What does not.** A tree that declares no direction renders exactly as before. A declared runtime-bound display
+  leaf now aligns to its context rather than as its undeclared twin would; DECISIONS D43 records why a stylesheet
+  cannot tell it from a literal node, and Phase 2869 moves the emission so it can.
+
+---
+
+## 0.108.0 (RELEASED — tagged v0.108.0 at 1497438f, 2026-11-27) — the slot opened after v0.107.0 was released, by Phase 2753 (a refinable table fragment, additive), and advanced to the breaking class by Phase 2749 (`RenderPolicy` gains a field); Phase 2751 adds a second field of the same class, Phase 2775 retires one public function, and Phase 2776 adds a third field and a parameter to one function
 
 **Class: breaking, for one record.** `v0.107.0` is tagged, so nothing rides it: Phase 2753 opened this slot at the
 additive class, and Phase 2749 advanced it. In this repository's 0.x line a breaking change takes a minor, and
 0.108.0 is already one minor ahead of the last tag, so the number does not move.
 
-- **What breaks.** `RenderPolicy` gains the fields `DerivationTrace` (Phase 2749) and `RefreshMarking`
-  (Phase 2751), so code that builds a `RenderPolicy` as a full record literal stops compiling (`FS0764`).
-- **What does not.** Anything that starts from `RenderPolicy.defaults` and changes fields with `with` compiles and
-  behaves as before. Both new fields are `Off` by default, and with them off every render is byte-identical.
+- **What breaks.** `RenderPolicy` gains the fields `DerivationTrace` (Phase 2749), `RefreshMarking`
+  (Phase 2751) and `ChartTable` (Phase 2776), so code that builds a `RenderPolicy` as a full record literal stops
+  compiling (`FS0764`). `ElementPlan.VisPlan.gridPlaceholder` leaves the public surface (Phase 2775), so code that
+  called it stops compiling. `ElementPlan.VisPlan.chart` takes the render policy and a table callback (Phase 2776),
+  so a call written against its old arity stops compiling.
+- **What does not.** Anything that starts from `RenderPolicy.defaults` and changes fields with `with` compiles. The
+  first two new fields are `Off` by default, and with them off every render is byte-identical. `ChartTable` is
+  `Offer` by default, so a lowered chart's HTML gains its data table; with it `Off` every render is byte-identical
+  to one before the field.
 - **Phase 2753's own change is additive.** It adds one certified fragment and its types to `Fuaran.UI.Fragments`,
   and no existing member moves.
 
-The three entries follow.
+The entries follow.
 
 ### Phase 2753 — a refinable table fragment whose view state is a pipeline (additive)
 
@@ -8052,9 +8384,169 @@ a reference-path one mark nothing, and an edit recorded as a column op marks the
 the server render is byte-identical to the ordinary one. The live region says what changed, and the reduced-motion
 rule stops the animation.
 
+
+### Phase 2775 — a pipeline-bound grid is a real table on the server (breaking, for one function)
+
+**Class: breaking, for one function; the rest is additive.** Packages `Fuaran.UI.Renderer.Core` and
+`Fuaran.UI.Renderer.Server`. No kind, variant, field or wire member is added, and no fixture byte moves. No public
+type gains a field or a case.
+
+- **`ElementPlan.VisPlan.boundGrid`** (`Fuaran.UI.Renderer.Core`), new: a `DataGrid` whose rows come from a binding,
+  planned as the first-party client grid draws it before any interaction. When the source resolves it is the
+  client's `<table class="fuaran-grid">` element for element: the declared columns in order, each cell through its
+  declared format, the effective sort with the active header's `aria-sort`, the requested page inside
+  `fuaran-grid-paged` with the renderer-owned pager, the presented window, the selected row, the row-action marker
+  and the cells a reported refresh marked. The client hydrates this markup in place, so an attribute the two
+  disagreed about would survive hydration; the plan reads the same shared rules the client's arm reads
+  (`GridModel.sortRowsByDescriptor`, `BindingResolver.gridPage`, `BindingResolver.gridWindow`,
+  `Formatting.formatCellValueIn`). Edit inputs, reorder handles, transfer chrome and the export control need script
+  and are left to hydration. When the source does not resolve it renders the state slot the client would, else the
+  placeholder, which now names why (a query with no rows supplied, a state key with no value, a failed evaluation).
+- **`ElementPlan.VisPlan.BoundGridRowLimit`**, a new literal, `1000`: past that many presented rows the plan draws
+  the first 1000, the table carries `aria-rowcount` and each row its `aria-rowindex`, and the pager's status states
+  the total. A grid at or under the limit is not cut.
+- **`ElementPlan.VisPlan.gridPlaceholder` is retired from the public surface.** The placeholder is the private
+  unresolved leg of `boundGrid`, and its row count is always `0` there, because it is only drawn when no rows
+  resolved. **Migration:** call `boundGrid`.
+- **The server renderer's behaviour moves.** `Render.render` draws a bound grid whose source resolves as the table
+  above, inside the refresh host (Phase 2751) and the derivation host (Phase 2749) exactly as the client's arm wraps
+  it. With both render policies off, the defaults, no host element is drawn. Phase 2751's statement that "the grid's
+  server render stays its hydration placeholder" no longer holds: under `RefreshMarking = Mark` the server marks the
+  cells the delta names, as the client does.
+
+**What a consumer must do.** Nothing, unless it called `VisPlan.gridPlaceholder`, or it read a bound grid's
+server-rendered placeholder (its `data-fuaran-row-count`, or its text) as the row count: the rows are now drawn, and
+the count is the number of `fuaran-grid-row` rows, or `aria-rowcount` past the limit.
+
+**Certified by** `src/Fuaran.UI.Renderer.Server.Tests/BoundGridSsrTests.fs`. A pipeline over an embedded table draws
+exactly the rows the evaluator produces, through each column's declared format. The declared sort orders them and
+the active header says so. A declared page is the first page with the client's pager. Past the limit the first 1000
+rows are drawn with the total stated, and a grid at the limit is not cut. An unsupplied query and a state key with no
+default keep the placeholder and name the reason, and the loading and empty slots render as the client's. The
+server's table equals a transcription of the client's first render. `RenderObligationTests` now answers the
+interactive-row obligation's positive half on the server's bound leg.
+
+### Phase 2754 — a model summary presents a fit (additive)
+
+**Class: additive.** Package `Fuaran.UI.Fragments`. One builder and one type are new, and no existing member moves.
+`Stdlib.all` is unchanged at eleven entries: the model summary is not a library entry yet (`docs/DECISIONS.md` D42),
+so no fixture is added and no wire byte moves.
+
+- **`ModelSummary`**, new: the rows (`Source`), the fit as a `Fit` step carries it (`Fit`, a `Fuaran.Compute.FitSpec`),
+  the source column the chart plots over (`Predictor`) and the interval's level (`Level`).
+- **`Stdlib.modelSummaryOf id heading sources summary`**, new. It returns a subtree that holds:
+  - the family, the link and the kind of standard error, as `Fact` nodes;
+  - a coefficient grid over the fit's `Coefficients` table, whose standard-error column names its kind;
+  - a statistics grid over the fit's `Summary` row;
+  - a `Scatter` of the `Predict` step's `predicted` over the predictor, joined by `pathField`, with the step's
+    `lower` and `upper` on the interval channel.
+
+  Each of the three data views carries an `onError` state that shows the step's refusal as a `Critical` callout.
+  The builder refuses a grouped fit, and, where the source's schema is known, a missing response or plotted column
+  and a plotted column that is not numeric.
+- **`Stdlib.modelCoefficientsPipeline`, `modelStatisticsPipeline` and `modelBandPipeline`**, new: the three views'
+  pipelines. **`Stdlib.modelIntervalKind`**, new: a prediction interval under the gaussian family and identity link,
+  a confidence interval otherwise, as the `Predict` step admits. **`Stdlib.ModelPredictedColumn`,
+  `ModelLowerColumn` and `ModelUpperColumn`**, new literals: the step's column names the chart reads.
+
+**What a consumer must do.** Nothing.
+
+**Certified by** the `Phase 2754 — a model summary presents a fit` list in
+`src/Fuaran.UI.Fragments.Tests/StdlibCertificationTests.fs`. Over a gaussian and a Poisson fit, the coefficient
+table, the statistics row and the chart's rows equal the `Fit` and `Predict` steps' own tables, cell for cell, a float
+compared by its bits. The robust standard errors are the robust fit's own and the column says so. A fit the step
+refuses shows the step's words in every view, and the builder's refusals hold.
+
+### Phase 2767 — the derivation trace is a law family (additive)
+
+**Class: additive.** Package `Fuaran.UI`. Three members are new in `Fuaran.UI.Derivation`, and no existing member
+moves. No kind, variant or node wire member is added and no existing fixture byte moves: the corpus gains one law
+family beside the others.
+
+- **`Derivation.encode`**, new: a trace's canonical text, `toJson` under the cross-host rendering (WIRE_FORMAT
+  §35.1). `Tools.derivationTrace` now answers through it, with the same bytes as before.
+- **`Derivation.decode`** and **`Derivation.ofJson`**, new: a trace read back from its text or its JSON value. A
+  refusal names the member's path: an unknown member, a verb that is not the step's own `$type`, an index that is
+  not the step's position, a status and `unbound` that disagree, a schema whose `closed` and `reason` disagree, a
+  stage that carries both a table and a refusal, or an unknown column type. The wire form carries a column's name
+  and type only, so a decoded trace re-encodes to the same text without restoring a column's unit, label or
+  exactness.
+- **The `laws/derivationTraceLaws` family** (`laws/derivation-trace-laws.json`): every `evalPipeline` vector of
+  `transformLaws` and `dataframeParity`, traced over its own source with tables bounded at three rows, and four
+  authored vectors (bound and pruned params, an `Expr`, an open schema whose evaluation is refused, a trace taken
+  without tables). Each expectation is the reference trace's canonical text. The emitter is
+  `dotnet run --project src/Fuaran.UI.Tests -- --emit-derivation-trace [<corpus dir>]`.
+
+**What a consumer must do.** Nothing.
+
+**Certified by** the `Phase 2767 — the derivation trace law family` list in
+`src/Fuaran.UI.Tests/DerivationTests.fs`. The committed family is byte-identical to a fresh emission, and its
+`laws/manifest.json` row names its count and its emitter. Every committed vector, read back from the file, traces to
+its expected text, and every expected text decodes and re-encodes byte for byte. The family reaches an open schema,
+a refused evaluation, a bounded table, a trace without tables, an `Expr` and a pruned step, and the decoder's
+refusals each name their member.
+
+### Phase 2776 — a chart carries a data-table alternative (breaking, for `RenderPolicy` and one function)
+
+**Class: breaking, for one record and one function; the rest is additive.** `RenderPolicy` gains the field
+`ChartTable`, so code that builds a `RenderPolicy` as a full record literal stops compiling (`FS0764`), as with
+Phases 2749 and 2751; every construction site in this repository starts from `RenderPolicy.defaults` with `with`.
+`ElementPlan.VisPlan.chart` gains two parameters. Packages `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Charts`,
+`Fuaran.UI.Renderer` and `Fuaran.UI.Renderer.Server`. No kind, variant or wire member is added and no existing
+fixture byte moves: the corpus gains the `chart-lowering/table-model/` subfamily and a section of
+`a11y-contract.json`. **Unlike the two policy fields before it, this one is ON by default**, so the HTML of every
+lowered chart whose rows resolve gains its table: a host that pins a chart's markup sees it move, and a host that
+supplies its own alternative sets the field `Off`.
+
+- **`Accessibility.ChartTable`** (`Fuaran.UI.Renderer.Core`), a new record: a chart's data-table model, with
+  `Caption` (a `TextSource`, the chart's title carried unresolved or one minted from its kind), `Columns`, `Rows`
+  (each cell its text) and `RowCount`. **`Accessibility.chartTableId nodeId`** is the id of the disclosure that holds
+  it, `<nodeId>-data-table`.
+- **`Charts.tableModel spec rows`** and **`Charts.tableModelWith limits spec rows`** (`Fuaran.UI.Charts`), new: the
+  values a chart's marks are drawn from, through the same cost-cap admission the drawing passes, or `None` when the
+  caps refuse the chart or it has no rows. One column per plotted field in its declared name (the x field, each
+  series, then the interval's ends, the size and the path order where the kind reads them; a heatmap's x, row and
+  value fields); one row per plotted row in drawing order; each value through the declared `ValueFormat` at its own
+  precision (the hover tip's text), "withheld" for a withheld value and an empty cell for a missing one. At most
+  **`Charts.tableRowLimit`** rows (the bound grid's 1,000), with `RowCount` the whole count. The rules are
+  `docs/CHART-LOWERING-TEXT-CONTRACT.md` clauses 8-10. `tryLowerWithStyle` now reads the caps through the same
+  private admission; its results are unchanged, byte for byte.
+- **`ElementPlan.ChartTablePlan`** (`Fuaran.UI.Renderer.Core`), new: the disclosure both renderers emit, a native
+  `<details class="fuaran-chart-table">` whose `<summary>` reads "View as table" (`toggleText`), holding a
+  `<table class="fuaran-chart-table-grid">` with a `<caption>`, one `<th scope="col">` per column and each row's x
+  value as its `<th scope="row">`, and under a cut table "Rows 1–1000 of n" (`limitText`).
+- **`ElementPlan.VisPlan.chart pc policy state spec lowered svg table`**: the policy and the table callback are new.
+  Under `ChartTable = Offer`, a lowered chart whose callback yields a table renders inside a
+  `fuaran-chart-table-host` element, its drawing followed by the disclosure. Both renderers pass
+  `Charts.tableModel`, so the client and the server emit the same markup and the server's needs no script.
+- **`DrawingSvg.withDetails detailsId svg`**, new: the drawing with `aria-details` naming the disclosure on its
+  `role="img"` root. Nothing else in the markup moves.
+- **`RenderPolicy.ChartTable`**, a field of the new `ChartTablePolicy` (`Offer` | `Off`). `RenderPolicy.defaults` is
+  `Offer`.
+- **The reference stylesheet** styles the disclosure, its toggle's focus ring, the table and the row-limit line.
+  The four tier copies are regenerated.
+- **The corpus.** `chart-lowering/table-model/` holds 25 byte copies of existing chart-lowering inputs, each beside
+  its `<name>.table.json` golden, two of them `null` (a refused chart). `a11y-contract.json` gains a `chartTable`
+  section: eight structural rules scoped to the disclosure, so they hold vacuously on a host that does not offer it.
+  The other hosts' lowerings and renderers follow in Phase 2804.
+
+**What a consumer must do.** Nothing, unless it builds a `RenderPolicy` as a full record literal, calls
+`ElementPlan.VisPlan.chart` itself, or pins a lowered chart's HTML. **Migration:** start from
+`RenderPolicy.defaults`; pass the policy and `Charts.tableModel` (or a function answering `None`) to
+`VisPlan.chart`; and either re-pin the chart's markup with its table or set `ChartTable = ChartTablePolicy.Off`,
+which renders the pre-phase bytes.
+
+**Certified by** `src/Fuaran.UI.Tests/ChartTableTests.fs` and
+`src/Fuaran.UI.Renderer.Server.Tests/ChartTableSsrTests.fs`. Every `table-model` input is a byte copy of the input it
+names and yields its golden byte for byte; every per-datum mark's readout is the table's cell for that row and
+series; a refused chart and a chart with no rows offer no table. With the policy off the server renders ten charts
+to the SHA-256 digests taken from the pre-phase renderer. On by default, the served table holds the model cell for
+cell, the drawing's `aria-details` names the disclosure, the page holds no script, untrusted text is escaped, and
+every rule of the contract's `chartTable` section passes, with a check on this tier for each rule it names.
+
 ---
 
-## 0.107.0 — the slot opened after v0.106.0 was released, by the raise of `Fuaran.Compute.*` to 0.47.0, whose change is additive (DRAFT — untagged)
+## 0.107.0 (RELEASED — tagged v0.107.0 at fecef985, 2026-11-25) — the slot opened after v0.106.0 was released, by the raise of `Fuaran.Compute.*` to 0.47.0, whose change is additive
 
 **Class: additive, by dependency.** `v0.106.0` is tagged, so nothing rides it: this change opens the next slot.
 `FuaranCoreComputeVersion` moves 0.46.0 → 0.47.0, so every package here that references a `Fuaran.Compute.*`
@@ -8108,7 +8600,7 @@ gates). **No escape hatch is created or widened.**
 
 ---
 
-## 0.106.0 — the slot opened after v0.105.0 was released, by Phase 2435 (the program adapters adopt `Fuaran.Program` 0.17.0), whose change is breaking (DRAFT — untagged)
+## 0.106.0 (RELEASED — tagged v0.106.0 at 13380875, 2026-11-23) — the slot opened after v0.105.0 was released, by Phase 2435 (the program adapters adopt `Fuaran.Program` 0.17.0), whose change is breaking
 
 **Class: breaking, by dependency and in behaviour.** `v0.105.0` is tagged and served by nuget.org, so nothing
 rides it: this change opens the next slot. Packages `Fuaran.UI.Program` and `Fuaran.UI.Program.Server` are built
@@ -8362,7 +8854,7 @@ answer since its Phase 710. The Core-produced corpus families were already at ki
 
 ---
 
-## 0.105.0 — the announced breaking cut (Phase 2303); the slot opened after v0.104.0 was released, advanced from 0.104.1 on 2026-11-14 by Phase 2716, whose change is breaking (DRAFT — untagged)
+## 0.105.0 (RELEASED — tagged v0.105.0 at 96b4ef9c, 2026-11-21) — the announced breaking cut (Phase 2303); the slot opened after v0.104.0 was released, advanced from 0.104.1 on 2026-11-14 by Phase 2716, whose change is breaking
 
 _**This is the announced breaking cut.** The pre-1.0 surface debts that could not ride an ordinary draft slot are
 released together, once, under this one number. The number is the standing breaking-class draft: it was claimed in

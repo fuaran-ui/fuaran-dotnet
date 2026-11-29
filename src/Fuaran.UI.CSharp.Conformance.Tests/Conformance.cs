@@ -103,9 +103,17 @@ internal static class Conformance
 
         h.Check(
             $"reject {f.Id}: path {f.ExpectedPath}",
-            f.ExpectedPath is null || error.Path.StartsWith(f.ExpectedPath),
-            $"expected path prefix {f.ExpectedPath}, got {error.Path}");
+            f.ExpectedPath is null || PathExtends(error.Path, f.ExpectedPath),
+            $"expected path {f.ExpectedPath} or a position below it, got {error.Path}");
     }
+
+    // WIRE_FORMAT §6 (fuaran#2381): the expected path is a prefix at a SEGMENT boundary, so it
+    // matches the whole path or the path followed by `.` or `[`, compared ordinally.
+    // `$.kind.label` never accepts the sibling key `$.kind.labels`.
+    private static bool PathExtends(string path, string expected) =>
+        path == expected
+        || (path.StartsWith(expected, System.StringComparison.Ordinal)
+            && (path[expected.Length] == '.' || path[expected.Length] == '['));
 
     private static IEnumerable<Fixture> LoadManifest()
     {

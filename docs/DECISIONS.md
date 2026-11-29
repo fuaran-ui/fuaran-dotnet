@@ -10,6 +10,246 @@ consequence.
 
 ---
 
+## 2026-11-28 — D46: what a member is declared on is read from a table generated from `idl.json`, and an op's kept members ride beside it
+
+**Decided (Phase 2880, building D45).** Two choices the build of D45 needed and the design did not name.
+
+1. **The declared-member table.** The decoder keeps a member when its object's shape does not declare it and no
+   decoder read it. The read log alone over-keeps: many kinds are decoded through the generated layer, which records
+   no reads, so every member of theirs would look unread. So the declared members of every object shape (the node
+   envelope, each kind, each record, each union case and each op) are a second artefact generated from `idl.json`,
+   `src/Fuaran.UI.Ops/WireShapes.fs`, rendered by `src/Fuaran.UI.Idl/WireShapes.fs` under `FUARAN_REGEN` and
+   drift-checked by `Fuaran.UI.Idl.Tests`, as `Generated.fs` is. The table speaks for the declared spelling and the
+   read log for this decoder's own lenient spellings, which the IDL does not list. **Rejected:** a hand-kept list
+   beside the decoder, which would drift from the vocabulary it restates; and asking the code generator to emit the
+   table, which would be a generator change and release for a fact this repository can render itself.
+2. **The op's slot.** `TreeOp` keeps its shape. A decoded op's kept members ride in `KeptOp` (`Op` and
+   `KeptMembers`), filled only by `JsonDecode.decodeOpKept`, written by `CanonicalJson.encodeOpKept`, applied by
+   `Apply.applyKept` and produced by `TreeOpDiff.diffKept`. The existing entry points are unchanged in signature: they
+   carry an empty op slot, while a node's own kept members travel with the node everywhere. **Rejected:** a field on
+   every `TreeOp` case, which breaks every pattern and construction of the union for a slot most callers never fill.
+
+**Consequence.** A new member in `idl.json` regenerates the table with `Generated.fs`, so it is declared the moment
+it is admitted. A caller that replays ops through the hash chain and must reproduce a producer's op bytes decodes with
+`decodeOpKept` and re-encodes with `encodeOpKept`. The op-stream envelope codecs take an injected `TreeOp` codec
+today, so an envelope decoded through them carries the nodes' kept members and not an op's own; routing them
+through the kept pair is a change to those codecs, not made here.
+
+## 2026-11-28 — D45: an undeclared member is kept on its object, canonically, in every identity, and behind every gate
+
+**Decided (Phase 2879, ruled 2026-11-28).** A member that a kind does not declare is kept on re-encode, on every
+host and every kind. This entry records how. The design is
+[`design/undeclared-member-preservation.md`](design/undeclared-member-preservation.md): the options, the measured state
+of the five hosts, and the cost on each. Each of its four recommendations was accepted as written.
+
+1. **Carriage.** A kept member belongs to the JSON object it was read from. It travels with that object, it is
+   replaced when that object or an enclosing one is replaced, and it never moves onto another object. Python and Go
+   hold it in their existing structural map. The reference, TypeScript and Rust hosts hold one host-only slot per
+   `Node`, keyed by the member's path inside the node and stopping at child nodes, and one per decoded op. No record
+   or case changes shape. The slot's type has no public way to add an entry, so the typed authoring surfaces stay
+   closed.
+2. **Canonical form.** A kept member sorts among its object's declared keys by §2 rule 2's ordinal order. Its value is
+   re-encoded canonically under rule 12, never copied verbatim, so canonical input re-encodes to the producer's
+   bytes on every host. A member whose value is or holds `null` is dropped. It is neither refused nor written back.
+3. **Identity.** A kept member is part of the canonical encoding, so it counts in the content hash, the op-stream
+   chain, the teleport and attested-document digests, the diff and structural equality. No op names one. A change
+   confined to kept members lowers to `EditNode` when the member is inside the kind. When the member is on the node
+   envelope, it lowers to `RemoveNode` then `InsertChild` at the same index, or `ReplaceRoot` at the root.
+4. **Gates.**
+   - The default decoder keeps an undeclared member and never refuses one.
+   - The enumerated refusals stay refusals: the near-miss sets, the `Print` arm, retired members and the closed
+     artefacts.
+   - Under any kind admission policy narrower than admit-all, a kept member whose value contains a
+     `$type`-discriminated object at any depth is refused with `KIND_NOT_ADMITTED` at the member's path, and the
+     refusal is logged. Plain values are kept.
+   - Validators judge declared content only. The authoring-facing validator reports each kept member as a warning,
+     never an error, under one new warning code.
+   - No edit writes or names a kept member. An op that replaces a declared member replaces the kept members inside
+     it, and `RemoveNode` removes the node's.
+
+**Why.** An added optional member is the commonest way the format grows. Dropping it on an older host is silent data
+loss and a changed hash. It also breaks the attested-document digest, which §26.2 recomputes by decode then re-encode,
+whenever a document crosses between a host that keeps and a host that drops.
+
+**Rejected.**
+- **A slot on every record and case on the typed hosts.** It changes nothing the vectors can observe, and it breaks
+  every record literal and positional match for every consumer.
+- **Keeping the parsed document beside the tree.** The copy goes stale at the first op.
+- **Verbatim re-encoding.** It puts non-canonical bytes inside a canonical encoding.
+- **Excluding kept members from identity.** Every chain and signature would split between a host that declares the
+  member and one that keeps it.
+- **Ignoring kept members under a policy.** A hidden node would pass a policy-checked host to a consumer that
+  declares the member.
+- **Dropping every kept member under a policy.** Silent loss.
+- **The narrower rule (keep only when the reader is behind the document's declared version).** It is not available:
+  an added optional member takes no profile step (§15.4, Phase 1670), so a reader is never behind for one.
+
+**Consequence.** Phase 2880 implements this on all five hosts and in the specification. The vectors go in a corpus
+family of their own, demanded of each host as it declares the family covered, beginning with
+`lenient-2536-text-field-shaped-as-node`. Phase 2880 also reconciles §2.1, §15.3, §15.4 and §31.7 to keep, and closes
+the open note in 3.6.38. Keeping makes §15.4's optional-field row true; today four hosts falsify it. Until a host
+adopts, it keeps its present behaviour: the reference, TypeScript and Rust hosts drop at every position, Go keeps on
+node kinds only, and Python keeps on kinds and form fields.
+
+---
+
+## 2026-11-27 — D44: the certified fragment library is offered to Fable consumers
+
+**Decided (Phase 2874).** `Fuaran.UI.Fragments` ships its F# sources under `fable/`, as `Fuaran.UI` and
+`Fuaran.UI.Telemetry.Default` do, and no longer declares `<FableDotNetOnly>`. This supersedes, for this package, the
+standing answer Phase 2128 recorded when it made `FablePackCheck` require every Fable-reachable package to ship its
+sources or say why not: the library was declared .NET-only, and whether to offer it to Fable consumers was left as
+"a decision of its own". This is that decision.
+
+**Why.** A Fable consumer reads a package without `fable/` sources as a compiled assembly, so a browser client could
+not use one certified fragment from published packages, the public gallery among them. The alternative a page is
+left with is copying the builders, which certifies nothing: the copy drifts from the library the corpus pins and no
+gate sees it. The library references only `Fuaran.UI` and `FSharp.Core`, both already source-shipped, and uses no IO,
+reflection or regular expressions, so offering it costs only what every client-tier package already pays.
+
+**What holds it.** The Fable stage's derived portability set picks the project up from its `fable/` content item with
+no list edited, and compiles it under its own properties. The law harness (`tests/fable-laws/FragmentsLaw.fs`, law 15)
+builds every `Stdlib.all` declaration and example, the bound examples, the parameter panel, the scenario comparison and
+the refinable table materialised and built by their typed builders, and `refinedPipeline` over a sorted, filtered and
+paged view with the rows it evaluates to, and prints their canonical wire bytes; the stage compares the .NET and Node
+outputs line for line. `FablePackCheck` needs no change: a source-shipped package is honest when it declares no
+`<FableDotNetOnly>` and every project it references ships sources, which `Fuaran.UI` does.
+
+**Rejected.** Keeping the library .NET-only and shipping a separate Fable package: two packages of one library would
+certify one and distribute the other. Offering it without a law: a compile proves the library transpiles, not that a
+browser builds the tree the .NET certification measured.
+
+**Consequence.** A later change to the library is held to the Fable stage as well as the certification suite: a
+construct Fable cannot lower, or a fragment whose output differs under Node, fails the gate. `Fuaran.UI.Design`, which
+references the library, stays .NET-only for its own reason (it renders through the server renderer).
+
+---
+
+## 2026-11-27 — D43: a declared direction keeps the node's alignment and its tile's layout; a bound node's `auto` alignment is not reachable from the stylesheet
+
+**Decided (Phase 2867).** Three rulings on WIRE_FORMAT's declared direction (rules 1 and 5), one entry.
+
+1. **The reference stylesheet takes back the alignment a `dir` attribute implies.** `dir` decides which edge
+   `start` names, so a node declaring `ltr` inside right-to-left prose used to start-align to the left while
+   its neighbours aligned right, which rule 5 forbids ("not a text alignment"). Three rules answer it:
+   - The `.fuaran-dir-ltr, .fuaran-dir-rtl` rule sets `text-align: match-parent`. The `-webkit-` spelling
+     comes first, because Chromium parses no other; Firefox and Safari 15.4+ parse the standard one. So the
+     node and every descendant that inherits its alignment resolve against the parent's direction.
+   - A descendant carrying a `dir` of its own, such as a bound leaf's Phase-1114 `auto`, resolves `start`
+     against that direction, as it does undeclared, instead of inheriting the physical edge `match-parent`
+     computes. The rule has no specificity, so any sheet rule that aligns the element wins. It states
+     `start`, so under an ancestor aligned `center` or `justify` such a descendant starts instead of
+     inheriting that value. CSS cannot carry an inherited keyword past a computed physical one.
+   - The outermost declared node records the surrounding direction's physical edges as
+     `--fuaran-dir-context-start` / `-end` (read with `:dir()` on its parent). Every rule in the sheet that
+     names `start` or `end` is written `var(--fuaran-dir-context-start, start)`: the context edge inside a
+     declared subtree, the logical value everywhere else. An undeclared document is unchanged.
+
+2. **On a kind with a label and a value (Fact, LabelValueRow, Metric), the declared direction lands on the
+   value's run, and the stylesheet puts it there.** Rule 1 places the declaration on "the element that
+   carries the node's run". WIRE_FORMAT states the member as one VALUE's own base direction. On the wrapper,
+   `dir` also re-directs the tile: measured in Chromium 131, a Fact declaring `ltr` in a right-to-left
+   document packed its value and icon to the left, and a label-value row swapped its label and value sides.
+   So, per kind:
+   - The declared wrapper takes its context's direction back. An author `direction` overrides the `dir`
+     attribute's mapping, while `:dir()` still reads the attribute.
+   - The value's own run element carries the declared direction and the isolation.
+
+   Measured against undeclared twins in both directions, every part of all three kinds sits where it sits
+   undeclared, and the value run computes the declared direction, isolated. **The trade-off:** the sheet
+   now restates, per kind, which child is that kind's run. A new label-and-value kind, or a change to which
+   element carries a value, must be added beside them. `RenderObligationTests` pins the three by the
+   renderer's own class constants, so a renamed run class goes red. The alternative is the renderer emitting
+   the declaration on the run element in every host (Phase 2869). That would make the per-kind rules
+   obsolete, and they are removed when it lands.
+
+3. **A declared BOUND node aligns with its context, not with the content-resolved direction it has
+   undeclared, and no stylesheet can do otherwise.** Undeclared, a display leaf with runtime-bound text
+   carries `dir="auto"` (D6, `Accessibility.bidiAttributes`), so it aligns by its first strong character. A
+   bound Latin identifier aligns left in a right-to-left document. A declaration replaces `auto` with the
+   declared direction on the same element, and the renderer then emits identical markup for a bound and a
+   literal node with the same text. Undeclared, those two nodes align differently: content-resolved for the
+   bound one, context for the literal one. One stylesheet rule over identical markup cannot reproduce both,
+   so the sheet takes the context reading. It is the one the literal and composite cases need.
+
+   Measured in Chromium 131, a declared bound Latin `ltr` leaf in a right-to-left document now aligns right,
+   where undeclared it aligned left. A declared bound Hebrew `rtl` leaf in a left-to-right document aligns
+   left, where undeclared it aligned right. **This is a change from before Phase 2867.** Then a declared
+   bound node aligned by its declared direction, which matched its undeclared rendering whenever the
+   content's first strong character agreed with the declaration.
+
+   Making it reachable is renderer work: the wrapper keeps the Phase-1114 posture and the declaration goes
+   on the run (Phase 2869). That phase has to answer one more thing. A `dir="auto"` wrapper's resolution
+   skips any descendant that carries `dir`, so once the run carries the declaration, the wrapper no longer
+   resolves from the value's characters.
+
+**Rejected.**
+
+- **A generic reset of the wrapper's `direction` with the declaration re-stated on text-bearing
+  descendants.** CSS cannot tell a layout container from an element holding mixed inline text, so a rule
+  over every declared node breaks rule 1 for any node whose own text sits beside inline children. The
+  per-kind form in ruling 2 avoids that, because the sheet already knows each kind's value element by
+  class.
+- **Per-kind counter-mirroring** (`row-reverse`, physical `justify-content`) under a declared wrapper. It
+  restates every composite kind's layout a second time and gets it wrong when the kind's layout changes.
+  Giving the wrapper its context direction back restates nothing but which element is the run.
+- **Physical alignment (`left` / `right`) on the declared node.** It assumes the context was `start`; a
+  node inside a centred region would lose its centring. `match-parent` keeps whatever the parent had.
+
+**Consequences.**
+- All three rulings ship in this phase, in the canonical sheet and every tier's byte copy.
+- A declared generic container still lays out its own descendants (a table's columns, a stack's logical
+  margins) in the declared direction. That is the direction's inheritance, which rule 5 leaves to the
+  receiving surface; only alignment is taken back for it.
+- In an engine with no `:dir()` (Chromium before 120, December 2023; Firefox has had it since 49 and
+  Safari since 16.4), the context-edge and per-kind rules do not apply: explicit `start` / `end` rules keep
+  the logical value, and a label-and-value tile keeps the mirrored layout.
+- The context is read from `dir` attributes. A host that sets the document's direction with CSS `direction`
+  alone, rather than `dir` on `<html>` as D6 asks, gets the logical fallbacks.
+
+Roadmap: [Phase 2867](../../roadmap/phases/2867-a-declared-direction-keeps-the-nodes-alignment.md).
+
+---
+
+## 2026-11-26 — D42: the model summary is an F# authoring form until every corpus host decodes `fit` and `predict`
+
+**Decided (Phase 2754).** The model summary ships as `Stdlib.modelSummaryOf` in `Fuaran.UI.Fragments`, a builder
+beside `scenarioComparisonOf` and `refinableTableOf`, and NOT as an entry of `Stdlib.all`. Its views read a `Fit`
+step's `Coefficients` and `Summary` tables and a `Predict` step's scores, and it computes no figure of its own.
+
+**Why not an entry.** An entry of `Stdlib.all` is emitted as two `node-round-trip` fixtures in the shared corpus.
+Every host decodes those fixtures, the pipeline inside them included. The `fit` and `predict` verbs are in the
+.NET reference's codec (Fuaran.Compute). They are not in the TypeScript host's (`decodeTransformCore` refuses any
+verb past `except`) or the Python host's (`unknown Transform`), and WIRE_FORMAT names neither verb. A
+`model-summary` entry would therefore put a fixture in the corpus that two of the three corpus hosts refuse. The
+phase was accepted on the premise that the two steps were usable on the wire. On .NET they are; across the corpus
+hosts they are not.
+
+**Rulings.**
+
+1. **The interval follows the step's own rule.** The `Predict` step states a prediction interval for the gaussian
+   family under the identity link only. The summary asks for one there, asks for a confidence interval for the
+   mean everywhere else, and names which it drew (`Stdlib.modelIntervalKind`).
+2. **The fit chart is a `Scatter` joined by `pathField`.** It is not a `Line`. The scatter arm's x axis is linear,
+   so the fitted line keeps the predictor's spacing. The interval channel (D39) reads one series, so the observed
+   response is not drawn beside the fitted values.
+3. **A refusal is shown in place, in the step's words.** Each view's `onError` state renders the payload the
+   resolver hands it, which is the step's `EvalError` as the evaluator prints it. The payload is a string, so the
+   error's case does not cross the renderer seam, and `onError` is an in-process closure. A wire tree therefore gets
+   the renderer's generic placeholder for a refused source, not the refusal.
+
+**Rejected.** Shipping the entry with fixtures that only the .NET host round-trips. The corpus is the contract every
+host certifies against, so a fixture one host emits and two refuse is a red gate moved onto the other hosts.
+Expanding the fit into pipeline steps the hosts do carry, as Phase 2752 expands a defined function, is also
+rejected: no composition of those verbs is a least-squares or IRLS fit.
+
+**Consequence.** The library stays at eleven entries, under D41's bound of twelve. The twelfth, `model-summary`,
+waits for a phase that gives the TypeScript and Python pipeline codecs `fit` and `predict`. That phase then adds the
+entry, its typed holes (the source, the fit specification and the plotted predictor) and its fixtures over a
+gaussian and a non-gaussian fit, and it reads this entry first.
+
+---
+
 ## 2026-11-26 — D41: the certified fragment library holds at most twelve entries, and each of the eleven earns its place
 
 **Decided (Phase 2753; bound ruled 2026-11-26).** The library suite's size check is a tripwire: past its bound it asks

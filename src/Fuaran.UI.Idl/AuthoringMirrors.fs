@@ -251,7 +251,7 @@ let private universalRefusals (idl: Idl) : string list =
         idl.NodeFields
         |> List.choose (fun f ->
             match f.Type with
-            | TRecord name -> Some name
+            | TRecord(name, _) -> Some name
             | _ -> None)
         |> Set.ofList
 

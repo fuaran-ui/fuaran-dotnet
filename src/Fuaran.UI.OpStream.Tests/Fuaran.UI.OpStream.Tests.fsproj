@@ -11,6 +11,8 @@
          so a git worktree resolves it through FUARAN_WIRE_FIXTURES rather than skipping silently.
          Must compile FIRST: the resolvers below delegate to it. -->
     <Compile Include="..\..\tests\corpus-root\CorpusRoot.fs" Link="CorpusRoot.fs" />
+    <!-- fuaran#2381 - the ONE segment-bounded expectedPath match, DECLARED ONCE at tests/expected-path/ExpectedPath.fs. -->
+    <Compile Include="..\..\tests\expected-path\ExpectedPath.fs" Link="ExpectedPath.fs" />
     <!-- Phase 2393 - the ONE temp-directory helper, DECLARED ONCE at tests/temp-dir/TempDir.fs. -->
     <Compile Include="..\..\tests\temp-dir\TempDir.fs" Link="TempDir.fs" />
     <Compile Include="HashChainTests.fs" />
@@ -43,6 +45,7 @@
     <!-- Phase 2063: the pre-2063 diff as a test oracle, and the byte-equality law over the corpus. -->
     <Compile Include="TreeOpDiffPre2063.fs" />
     <Compile Include="TreeOpDiffEquivalenceTests.fs" />
+    <Compile Include="KeptMemberCorpusTests.fs" />
     <Compile Include="CheckpointTests.fs" />
     <Compile Include="CoreSnapshotTests.fs" />
     <Compile Include="ChainMigrationTests.fs" />

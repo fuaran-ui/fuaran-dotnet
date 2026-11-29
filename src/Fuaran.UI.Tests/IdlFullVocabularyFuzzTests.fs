@@ -108,7 +108,7 @@ let private usesHosted (idl: Idl) (v: IdlValue) : bool =
         | THosted _, _ -> true
         | TList inner, VList xs -> xs |> List.exists (go inner)
         | TMap vt, VMap entries -> entries |> List.exists (fun (_, ev) -> go vt ev)
-        | TRecord n, VRecord fs ->
+        | TRecord(n, _), VRecord fs ->
             match idl.Records |> List.tryFind (fun r -> r.Name = n) with
             | Some r -> fields r.Fields fs
             | None -> false

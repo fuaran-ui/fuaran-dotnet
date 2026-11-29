@@ -183,11 +183,25 @@ module Node =
                     { styleOf node with
                         Direction = direction } }
 
+    /// The node without the kept members under its envelope member `wireName`
+    /// (WIRE_FORMAT §15.8): a builder that REPLACES a member's value takes the
+    /// entries under the old value with it, and an authored value brings none,
+    /// as the apply engine's write does. A node-valued member needs none of
+    /// this: a child node holds its own.
+    let private dropKeptUnder (wireName: string) (node: Node<'Msg>) : Node<'Msg> =
+        if HostPrelude.KeptMembers.isEmpty node.KeptMembers then
+            node
+        else
+            { node with
+                KeptMembers = HostPrelude.KeptMembers.replaceUnder [ PathSegment.Key wireName ] [] node.KeptMembers }
+
     /// Replace the Node's `Accessibility` trait with the supplied
     /// value. Use `Some Defaults.Accessibility.empty` to start from an empty
-    /// trait and override individual fields with record-with syntax.
+    /// trait and override individual fields with record-with syntax. On a
+    /// decoded node, the kept members under the old trait go with it.
     let withAccessibility (a11y: Accessibility option) (node: Node<'Msg>) : Node<'Msg> =
-        { node with Accessibility = a11y }
+        { dropKeptUnder "accessibility" node with
+            Accessibility = a11y }
 
     /// Attach the node-level tooltip trait (Phase 1112) — a supplementary hint
     /// ABOUT this node, revealed by the renderer's own hover / focus /
@@ -201,7 +215,11 @@ module Node =
     /// An empty literal is a declared hint that hints nothing, and the renderers
     /// emit no hint element for one; FUARAN118 reports it rather than leaving
     /// the author with markup that silently did not appear.
-    let withTooltip (text: TextSource) (node: Node<'Msg>) : Node<'Msg> = { node with Tooltip = Some text }
+    ///
+    /// On a decoded node, the kept members under the old tooltip go with it.
+    let withTooltip (text: TextSource) (node: Node<'Msg>) : Node<'Msg> =
+        { dropKeptUnder "tooltip" node with
+            Tooltip = Some text }
 
     /// Opt into one of the 8 canonical motion tokens for this
     /// node. `Motion.None` is allowed (emits the `fuaran-motion-none` no-op
@@ -1621,6 +1639,7 @@ module Fuaran =
           Motion = Defaults.Motion.none
           Fallback = None
           ExtraAttributes = Option.None
+          KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
           Tooltip = Option.None
           Visible = Option.None }
 
