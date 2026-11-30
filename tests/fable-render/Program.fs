@@ -28,7 +28,17 @@ let private publish (verdict: Verdict) : unit =
 [<EntryPoint>]
 let main _ =
     let verdict =
-        runTests (testList "fable-render" [ FableRender.SubtreeMemoTests.tests; FableRender.RawSinkPropTests.tests ])
+        runTests (
+            testList
+                "fable-render"
+                [ FableRender.SubtreeMemoTests.tests
+                  FableRender.RawSinkPropTests.tests
+                  FableRender.CustomWrapperTests.tests
+                  FableRender.DomMountTests.tests
+                  FableRender.DomMountTests.reactiveTests
+                  FableRender.ReaderBoundaryRenderTests.tests
+                  FableRender.ReaderBoundaryRenderTests.hostContextTests ]
+        )
 
     publish verdict
     0

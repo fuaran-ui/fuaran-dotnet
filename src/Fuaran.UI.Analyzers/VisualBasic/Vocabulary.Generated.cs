@@ -44,7 +44,7 @@ internal static partial class Vocabulary
         Add("Column", "default-tone", "editable", "field", "label", "sortable", "tone-field", "type");
         Add("Custom", "component-id", "exposed-node-ids", "id", "module-id");
         Add("Dashboard", "id");
-        Add("DataGrid", "default-sort-column", "default-sort-direction", "edit-state-key", "editable", "exportable", "id", "keep-rows-together", "page-size", "page-state-key", "reorderable", "repeat-header", "row-key-field", "row-total", "sort-state-key", "source", "transfer-in-key", "transfer-out-key", "window-state-key");
+        Add("DataGrid", "default-sort-column", "default-sort-direction", "edit-op-key", "edit-state-key", "editable", "exportable", "id", "keep-rows-together", "page-size", "page-state-key", "reorderable", "repeat-header", "row-key-field", "row-total", "sort-state-key", "source", "transfer-in-key", "transfer-out-key", "window-state-key");
         Add("Disclosure", "default-open", "heading", "id", "open");
         Add("Divider", "id", "label", "orientation");
         Add("Drawing", "description", "height", "id", "min-x", "min-y", "title", "width");

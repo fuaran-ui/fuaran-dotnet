@@ -1,7 +1,8 @@
 ﻿# Server-side rendering (`Fuaran.UI.Renderer.Server`)
 
 `Fuaran.UI.Renderer.Server` (Phase 140) turns a `Node<'Msg>` tree into an HTML
-**string** on plain .NET – no React, no Fable – via `Feliz.ViewEngine`. A
+**string** on plain .NET – no React, no Fable, no client DSL – through its own
+string emitter, `Markup`, over the shared `ElementPlan` (Phase 2515). A
 Giraffe / ASP.NET host server-renders Fuaran chrome for SEO surfaces with no
 client-runtime requirement and no visual degradation; the same tree later
 hydrates client-side (Phase 143).
@@ -28,8 +29,9 @@ let staticHtml : string = Render.renderStatic tree   // = render BindingResolver
 // With the Theme :root variable block prepended:
 let withTheme : string = Render.renderWithTheme Defaults.theme BindingResolver.empty tree
 
-// As a ViewEngine element, to compose into a host's own document layout:
-let element = Render.renderToElement BindingResolver.empty tree
+// As server Markup, to compose into a host's own document layout:
+let element : Markup = Render.renderToElement BindingResolver.empty tree
+let elementHtml : string = Markup.toHtml element
 ```
 
 `Render.render` returns **body-fragment HTML only**. The document shell
@@ -216,8 +218,9 @@ what the document said to hide is a lie about what it contains.
 
 `NodeKind.Custom` is the language's bounded escape hatch. The server renderer
 gives it the HTML-string twin of the client's `CustomRendererRegistry`: a
-registry mapping `(moduleId, componentId)` to a `Map<string, JVal> ->
-Feliz.ViewEngine element`. **Fuaran ships the seam; the domain renderers live in
+registry mapping `(moduleId, componentId)` to a `Map<string, JVal> -> Markup`
+(a `Feliz.ViewEngine` element before Phase 2515; such a renderer registers through
+`Markup.raw`). **Fuaran ships the seam; the domain renderers live in
 the consumer app, never in the language tier.**
 
 ```fsharp
@@ -233,17 +236,37 @@ let registry =
 let html = Render.renderWith registry BindingResolver.empty tree
 ```
 
-- **Unregistered** `(moduleId, componentId)` → the same labelled
-  `fuaran-kind-custom-placeholder` the client emits (parity).
+- **Unregistered** `(moduleId, componentId)` → a labelled
+  `fuaran-kind-custom-placeholder fuaran-custom-<module>-<component>` `div`
+  carrying `data-fuaran-custom-module` and `data-fuaran-custom-component`, with
+  the text `[fuaran:custom <module>.<component>]`. The client emits the same
+  element, planned once by `RenderParity.customPlaceholderAttributes` and
+  `customPlaceholderText` for both (Phase 2897), so a hydrating client keeps
+  it. An unregistered renderer is this placeholder whatever the node declares:
+  a declared hash or an `OnError` slot is not consulted, since there is no
+  body to refuse. A host holding a contract card for the component renders the
+  card-derived degradation instead, a server-only form that adds
+  `data-fuaran-custom-card`.
 - **Content hash (Phase 70):** register the renderer's hash with
   `Registry.registerWithHash`. When a `Custom` node declares a `ContentHash`,
-  the server compares it per `HashStrictness`: `StrictReplay` / `Enforced` route
-  a mismatch to a labelled `fuaran-custom-hash-mismatch` placeholder (the
-  drifted renderer is **not** invoked); `AdvisoryWarning` renders the body with
-  a `data-fuaran-custom-hash-mismatch="advisory"` marker.
+  the verdict is `CustomHash.classifyForRender`'s, the client's own, under the
+  strictest of the host's floor and the node's declared `HashStrictness`. The
+  registry stores the digest alone, so it is compared as a `SHA256` digest, the
+  algorithm a contract derives: a node naming another algorithm does not verify.
+  A strict mismatch, or a hash an enforcing floor cannot verify, renders the
+  refusal element `RenderParity.customStrictRefusalAttributes` plans, a
+  `fuaran-custom-hash-mismatch` `div` with
+  `data-fuaran-custom-hash-mismatch="strict"` (the drifted renderer is **not**
+  invoked). The client emits the same element, except that a node declaring an
+  `OnError` slot renders the slot there instead, a seam the server does not
+  have. An advisory mismatch renders the body with a
+  `data-fuaran-custom-hash-mismatch="advisory"` marker.
 - **Exposed node ids:** a Custom node's declared `exposedNodeIds` are emitted as
-  a `data-fuaran-exposed-node-ids` attribute on a wrapper so the layout observer
-  / hydration can locate the interior nodes.
+  a `data-fuaran-exposed-node-ids` attribute on a `fuaran-custom-wrapper` `div`
+  around the registered renderer's body (the advisory marker rides the same
+  wrapper). The client renderer emits the same wrapper, decided by
+  `RenderParity.customWrapperAttributes` for both (Phase 2885), so hydration meets
+  the structure the client builds; a node with neither declaration is unwrapped.
 - **Trust boundary:** the registered closure is a **host trust boundary** – it
   escapes its own output; the server does **not** sanitize it (identical posture
   to the client `RegisterCustomRenderer`). See
@@ -984,7 +1007,7 @@ the cache off — the second user's browser still won a `304` against the first
 user's ETag.
 
 **Injection safety** follows the document-shell boundary above: text fields
-HTML-escape via `Feliz.ViewEngine`; URL fields (`Canonical`, stylesheet hrefs,
+HTML-escape via the server renderer's `Markup`; URL fields (`Canonical`, stylesheet hrefs,
 script srcs) route through `Renderer.Sanitize.sanitizeUrlOrBlank`; **JSON-LD is
 the one sanctioned raw-JSON injection point** (host-trusted) and is script-escaped
 exactly like the Phase 143 hydrate payload so it cannot break out of `<script>`.

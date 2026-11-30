@@ -8840,6 +8840,9 @@
         "editStateKey": {
           "type": "string"
         },
+        "editOpKey": {
+          "type": "string"
+        },
         "reorderable": {
           "type": "boolean"
         },
@@ -8996,6 +8999,27 @@
           "not": {
             "required": [
               "behavior"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "export"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "exportable_csv"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "downloadable"
             ]
           }
         }

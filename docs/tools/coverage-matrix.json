@@ -161,6 +161,7 @@
     "grid-action-column-field": [321,950,958,962,981],
     "grid-bound-sort": [321],
     "grid-declared-edit": [321],
+    "grid-edit-record": [321],
     "grid-editable-state": [321],
     "grid-exportable-1": [321],
     "grid-field-named": [321,958],

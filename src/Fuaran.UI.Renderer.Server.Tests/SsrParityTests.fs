@@ -37,7 +37,6 @@ module Fuaran.UI.Renderer.Server.Tests.SsrParityTests
 // ============================================================================
 
 open Expecto
-open Feliz.ViewEngine
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
@@ -1643,4 +1642,249 @@ let ssrParityTests =
                           Expect.isFalse
                               (contains (sprintf ">%s<" name) html)
                               (sprintf "%s: icon name '%s' must not appear as text content" f.Name name)
+          } ]
+
+// ─── Phase 2885 — a Custom node's wrapper ───────────────────────────────────
+//
+//  When a `Custom` node declares exposed ids, or its registered renderer's body
+//  renders past an ADVISORY hash mismatch, the body is wrapped; otherwise it is
+//  not. The server always wrapped and the client never did, so a page hydrating
+//  the server's markup met a `div` the client did not build. Both renderers now
+//  emit the wrapper `RenderParity.customWrapperAttributes` decides. This is the
+//  server's half, pinned in bytes: the client's half is
+//  `tests/fable-render/CustomWrapperTests.fs`, on a mounted DOM, since on .NET
+//  the client's elements do not build. The two halves compare against the one
+//  definition, and the goldens below fix what that definition emits.
+
+let private gaugeBody = "<span class=\"gauge-face\"></span>"
+
+let private gaugeRegistry (registeredHash: string option) =
+    let render =
+        fun (_: Map<string, Fuaran.Core.JVal>) -> Markup.element "span" [ "class", "gauge-face" ] []
+
+    match registeredHash with
+    | Some h -> Registry.empty |> Registry.registerWithHash "widgets" "gauge" h render
+    | None -> Registry.empty |> Registry.register "widgets" "gauge" render
+
+let private advisoryHash (h: string) : ContentHash =
+    { Algorithm = "SHA256"
+      Hash = h
+      Strictness = HashStrictness.AdvisoryWarning }
+
+let private gauge (id: string) (contentHash: ContentHash option) (exposed: string list) : Node<obj> =
+    Fuaran.custom id "widgets" "gauge" Map.empty contentHash (exposed |> List.map NodeId)
+
+/// The markup inside a node's own wrapper: everything after its open tag.
+let private insideNodeWrapper (id: string) (html: string) : string =
+    let tag = wrapperTagOf id html
+    html.Substring(html.IndexOf(tag, System.StringComparison.Ordinal) + tag.Length)
+
+/// The wrapper the shared definition decides, as the server writes it.
+let private sharedWrapper (exposed: string list) (advisory: bool) : string =
+    match RenderParity.customWrapperAttributes "widgets" "gauge" exposed advisory with
+    | Some attrs -> Markup.toHtml (Markup.element "div" attrs [ Markup.raw gaugeBody ])
+    | None -> gaugeBody
+
+/// Render under an installed `AdvisoryWarning` process floor — the only posture
+/// in which a mismatch renders rather than refuses — and restore the default.
+let private underAdvisoryFloor (render: unit -> string) : string =
+    CustomHash.clearCustomHashFloorForTests ()
+
+    try
+        CustomHash.installCustomHashFloor HashStrictness.AdvisoryWarning
+        render ()
+    finally
+        CustomHash.clearCustomHashFloorForTests ()
+
+// Sequenced, because the advisory case installs the PROCESS-global hash floor,
+// which every other Custom test in this assembly reads at its shipped default.
+[<Tests>]
+let customWrapperParityTests =
+    testSequenced
+    <| testList
+        "SSR parity — the Custom wrapper (Phase 2885)"
+        [ test "declared exposed ids: the body is wrapped in the shared wrapper" {
+              let html =
+                  Render.renderWith (gaugeRegistry None) BindingResolver.empty (gauge "g1" None [ "needle"; "scale" ])
+
+              let golden =
+                  "<div class=\"fuaran-custom-wrapper fuaran-custom-widgets-gauge\" data-fuaran-exposed-node-ids=\"needle scale\">"
+                  + gaugeBody
+                  + "</div>"
+
+              Expect.equal (sharedWrapper [ "needle"; "scale" ] false) golden "the shared definition emits the golden"
+
+              Expect.isTrue
+                  ((insideNodeWrapper "g1" html).StartsWith(golden, System.StringComparison.Ordinal))
+                  (sprintf "the node wrapper's first child is the shared wrapper — got %s" html)
+          }
+
+          test "an advisory mismatch: the body is wrapped with the advisory marker" {
+              let html =
+                  underAdvisoryFloor (fun () ->
+                      Render.renderWith
+                          (gaugeRegistry (Some "registered"))
+                          BindingResolver.empty
+                          (gauge "g2" (Some(advisoryHash "declared")) []))
+
+              let golden =
+                  "<div class=\"fuaran-custom-wrapper fuaran-custom-widgets-gauge\" data-fuaran-custom-hash-mismatch=\"advisory\">"
+                  + gaugeBody
+                  + "</div>"
+
+              Expect.equal (sharedWrapper [] true) golden "the shared definition emits the golden"
+
+              Expect.isTrue
+                  ((insideNodeWrapper "g2" html).StartsWith(golden, System.StringComparison.Ordinal))
+                  (sprintf "the drifted body renders inside the marked wrapper — got %s" html)
+          }
+
+          test "both: exposed ids first, then the advisory marker, on one wrapper" {
+              let html =
+                  underAdvisoryFloor (fun () ->
+                      Render.renderWith
+                          (gaugeRegistry (Some "registered"))
+                          BindingResolver.empty
+                          (gauge "g3" (Some(advisoryHash "declared")) [ "needle" ]))
+
+              Expect.isTrue
+                  ((insideNodeWrapper "g3" html)
+                      .StartsWith(sharedWrapper [ "needle" ] true, System.StringComparison.Ordinal))
+                  (sprintf "one wrapper carries both — got %s" html)
+          }
+
+          test "neither: the body is the node wrapper's own child, unwrapped" {
+              let html =
+                  Render.renderWith (gaugeRegistry None) BindingResolver.empty (gauge "g4" None [])
+
+              Expect.equal (sharedWrapper [] false) gaugeBody "the shared definition decides no wrapper"
+
+              Expect.isTrue
+                  ((insideNodeWrapper "g4" html).StartsWith(gaugeBody, System.StringComparison.Ordinal))
+                  (sprintf "the body sits directly in the node wrapper — got %s" html)
+
+              Expect.isFalse (contains "fuaran-custom-wrapper" html) "and no wrapper is emitted"
+          }
+
+          test "an unregistered renderer's placeholder is not wrapped, whatever it declares" {
+              let html =
+                  Render.renderWith Registry.empty BindingResolver.empty (gauge "g5" None [ "needle" ])
+
+              Expect.isFalse (contains "fuaran-custom-wrapper" html) "a placeholder is not a body"
+              Expect.isFalse (contains RenderParity.CustomExposedNodeIdsAttribute html) "and carries no exposed ids"
+          } ]
+
+// ─── Phase 2897 — a Custom node's failure routes ─────────────────────────────
+//
+//  An unregistered renderer and a strict content-hash refusal render no body.
+//  `RenderParity` plans the element each route emits, for both renderers; the
+//  client's half is pinned in `tests/fable-render/CustomWrapperTests.fs`. The
+//  goldens below are the server's markup as it shipped before the plans moved,
+//  so a change to them is a change to the markup a hydrating client meets.
+//
+//  The server has no `OnError` seam: the client renders a node's slot in place
+//  of a refused body, and the server emits the refusal element there. Each
+//  route is taken with and without a slot to pin that.
+
+let private placeholderGolden =
+    "<div class=\"fuaran-kind-custom-placeholder fuaran-custom-widgets-gauge\" data-fuaran-custom-module=\"widgets\" data-fuaran-custom-component=\"gauge\">[fuaran:custom widgets.gauge]</div>"
+
+let private strictRefusalGolden =
+    "<div class=\"fuaran-custom-hash-mismatch fuaran-custom-widgets-gauge\" data-fuaran-custom-hash-mismatch=\"strict\">[fuaran:custom widgets.gauge — content-hash mismatch (StrictReplay)]</div>"
+
+let private strictHash (algorithm: string) (h: string) : ContentHash =
+    { Algorithm = algorithm
+      Hash = h
+      Strictness = HashStrictness.StrictReplay }
+
+let private withOnError (node: Node<obj>) : Node<obj> =
+    node
+    |> Node.onError (fun e -> Fuaran.markdown (node.Id + "-refused") ("refused: " + e.Message))
+
+let private startsInside (id: string) (golden: string) (html: string) : unit =
+    Expect.isTrue
+        ((insideNodeWrapper id html).StartsWith(golden, System.StringComparison.Ordinal))
+        (sprintf "the node wrapper's first child is the golden — got %s" html)
+
+[<Tests>]
+let customFailureRouteParityTests =
+    testList
+        "SSR parity — a Custom node's failure routes (Phase 2897)"
+        [ test "the shared plans emit the server's goldens" {
+              Expect.equal
+                  (Markup.toHtml (
+                      Markup.textElement
+                          "div"
+                          (RenderParity.customPlaceholderAttributes "widgets" "gauge")
+                          (RenderParity.customPlaceholderText "widgets" "gauge")
+                  ))
+                  placeholderGolden
+                  "the placeholder plan"
+
+              Expect.equal
+                  (Markup.toHtml (
+                      Markup.textElement
+                          "div"
+                          (RenderParity.customStrictRefusalAttributes "widgets" "gauge")
+                          (RenderParity.customStrictRefusalText "widgets" "gauge")
+                  ))
+                  strictRefusalGolden
+                  "the refusal plan"
+          }
+
+          test "an unregistered renderer: the shared placeholder" {
+              Render.renderWith Registry.empty BindingResolver.empty (gauge "u1" None [])
+              |> startsInside "u1" placeholderGolden
+          }
+
+          test "an unregistered renderer with an OnError slot and a declared hash: still the placeholder" {
+              Render.renderWith
+                  Registry.empty
+                  BindingResolver.empty
+                  (withOnError (gauge "u2" (Some(strictHash "SHA256" "declared")) []))
+              |> startsInside "u2" placeholderGolden
+          }
+
+          test "a strict mismatch: the shared refusal element, and no body" {
+              let html =
+                  Render.renderWith
+                      (gaugeRegistry (Some "registered"))
+                      BindingResolver.empty
+                      (gauge "s1" (Some(strictHash "SHA256" "declared")) [])
+
+              startsInside "s1" strictRefusalGolden html
+              Expect.isFalse (contains gaugeBody html) "the refused renderer does not render"
+          }
+
+          test "a strict mismatch with an OnError slot: the refusal element, where the client renders the slot" {
+              let html =
+                  Render.renderWith
+                      (gaugeRegistry (Some "registered"))
+                      BindingResolver.empty
+                      (withOnError (gauge "s2" (Some(strictHash "SHA256" "declared")) []))
+
+              startsInside "s2" strictRefusalGolden html
+              Expect.isFalse (contains "s2-refused" html) "the server renders no slot"
+          }
+
+          // The verdict is `CustomHash.classifyForRender`'s, the client's, which
+          // compares the algorithm as well as the digest. The registry stores the
+          // digest alone, so the server compared that alone and verified a tree
+          // naming another algorithm over the same digest.
+          test "a declared hash under another algorithm does not verify against the registered digest" {
+              let html =
+                  Render.renderWith
+                      (gaugeRegistry (Some "registered"))
+                      BindingResolver.empty
+                      (gauge "s3" (Some(strictHash "BLAKE3" "registered")) [])
+
+              startsInside "s3" strictRefusalGolden html
+          }
+
+          test "the control: the registered digest under the contract algorithm verifies and renders the body" {
+              Render.renderWith
+                  (gaugeRegistry (Some "registered"))
+                  BindingResolver.empty
+                  (gauge "s4" (Some(strictHash "SHA256" "registered")) [])
+              |> startsInside "s4" gaugeBody
           } ]

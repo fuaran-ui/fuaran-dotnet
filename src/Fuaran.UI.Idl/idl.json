@@ -2117,6 +2117,18 @@
         },
         {
           "annotations": {
+            "doc": "The State key to which each committed cell edit is written as its `GridEdit` payload, beside the whole-rows write. Written only where the edit destination is the grid's own `State` source. Omitted when absent."
+          },
+          "name": "editOpKey",
+          "optionality": {
+            "$type": "optional"
+          },
+          "type": {
+            "$type": "str"
+          }
+        },
+        {
+          "annotations": {
             "doc": "Let the reader reorder rows by dragging; the reordered rows commit to `editStateKey`. Omitted on the wire at `false`."
           },
           "name": "reorderable",
@@ -5253,6 +5265,24 @@
       },
       "type": {
         "$type": "node"
+      }
+    },
+    {
+      "annotations": {
+        "doc": "Host-only: the members this node's JSON carried that its shape does not declare, by path inside the node; never read, and written back at their paths on re-encode (§15.8)."
+      },
+      "name": "keptMembers",
+      "optionality": {
+        "$type": "hostOnly"
+      },
+      "type": {
+        "$type": "fn",
+        "hostSurface": {
+          "fsharp": "Fuaran.UI.HostPrelude.KeptMembers",
+          "placeholder": "Fuaran.UI.HostPrelude.KeptMembers.empty",
+          "typescript": "never"
+        },
+        "wire": "<closure>"
       }
     },
     {

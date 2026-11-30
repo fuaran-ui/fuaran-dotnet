@@ -173,6 +173,7 @@ let tests =
                     Motion = Defaults.Motion.none
                     Fallback = None
                     ExtraAttributes = None
+                    KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
                     Tooltip = None
                     Visible = None }
 
@@ -266,4 +267,221 @@ let tests =
                   Expect.equal fired 2 "the keyless subscriber fires on every set regardless of key"
               finally
                   unsub ()
+          } ]
+
+// ============================================================================
+//  Phase 2899 — `renderStateReactiveWith` renders under the host's context.
+//
+//  On .NET the reactive entry renders once (SSR), so what is pinned here is
+//  that single render: the transform is handed the context the plain entry
+//  renders under, what it supplies (a runtime, a telemetry sink) is what the
+//  render runs against, and it cannot replace the live Sources. The browser
+//  half — the same context reaching a reader boundary's re-render — is in
+//  `tests/fable-render` (`DomMountTests.fs`, `ReaderBoundaryRenderTests.fs`).
+//
+//  The observable is the seam the `Custom` arm calls INTO before it builds any
+//  element (`TryGetCustomRendererInScope`), because the .NET-side element is
+//  opaque; a probe that throws there is caught by the per-node guard, which
+//  reports through the context's telemetry sink. Every claim has its control.
+// ============================================================================
+
+open Fuaran.UI.Renderer.Runtime
+open Fuaran.UI.Telemetry.Abstractions
+
+type private Failures() =
+    let records = ResizeArray<RenderFailureTelemetry>()
+    member _.All = List.ofSeq records
+
+    interface IFuaranTelemetrySink with
+        member _.RecordOpApply _ = ()
+        member _.RecordDeny _ = ()
+        member _.RecordRenderFailure t = records.Add t
+        member _.RecordProviderCall _ = ()
+        member _.RecordCacheStat _ = ()
+        member _.RecordValidateOutcome _ = ()
+
+/// A runtime that records every `Custom` lookup it is asked for, and throws on
+/// it when `throws` is set. Everything else is the diagnostic runtime.
+type private LookupProbe(throws: bool) =
+    let lookups = ResizeArray<string>()
+    member _.Lookups = List.ofSeq lookups
+
+    interface IFuaranRuntime with
+        member _.Call(e, o) = Runtime.diagnostic.Call(e, o)
+        member _.Notify(c, p) = Runtime.diagnostic.Notify(c, p)
+        member _.Navigate(r) = Runtime.diagnostic.Navigate(r)
+        member _.SetState(k, v) = Runtime.diagnostic.SetState(k, v)
+        member _.InvokeAiTool(t, a) = Runtime.diagnostic.InvokeAiTool(t, a)
+        member _.WriteToClipboard(t) = Runtime.diagnostic.WriteToClipboard(t)
+
+        member _.ReadFileBody(f, e, o) =
+            Runtime.diagnostic.ReadFileBody(f, e, o)
+
+        member _.Warn(m) = Runtime.diagnostic.Warn(m)
+        member _.LayoutObserver = None
+        member _.TryRenderCustom(_, _, _) = None
+        member _.TryGetCustomRenderer(_, _) = None
+        member _.TryRenderCustomInScope(_, _, _, _) = None
+
+        member _.TryGetCustomRendererInScope(_, moduleId, componentId) =
+            lookups.Add(moduleId + "." + componentId)
+
+            if throws then
+                failwith "the registry is unavailable"
+
+            None
+
+        member _.CanDispatch(_) = true
+        member _.TryLoadGuest(_) = None
+
+let private showKey = "phase-2899.show"
+
+/// A `Custom` node shown while `showKey` reads true.
+let private dial () : Node<Msg> =
+    { Fuaran.custom "dial" "widgets" "dial" Map.empty None [] with
+        Visible = Some(Binding.State(showKey, None)) }
+
+/// The .NET element throws at its first property; the seams it reached first
+/// are what these cases read.
+let private tolerantly (f: unit -> 'a) : unit =
+    try
+        f () |> ignore
+    with _ ->
+        ()
+
+let private shown (value: bool) (body: unit -> unit) : unit =
+    StateStore.reset ()
+    StateStore.set showKey (nn value)
+
+    try
+        body ()
+    finally
+        StateStore.reset ()
+
+[<Tests>]
+let hostContextTests =
+    testSequenced
+    <| testList
+        "Phase 2899 — renderStateReactiveWith renders under the host's context (.NET)"
+        [ test "the transform is handed the plain entry's context, live state merged" {
+              shown true (fun () ->
+                  let mutable seen = None
+
+                  tolerantly (fun () ->
+                      Render.renderStateReactiveWith
+                          (fun ctx ->
+                              seen <- Some ctx
+                              ctx)
+                          BindingResolver.empty
+                          ignore
+                          (dial ()))
+
+                  match seen with
+                  | Some ctx ->
+                      Expect.isTrue (obj.ReferenceEquals(ctx.Runtime, Runtime.diagnostic)) "the diagnostic runtime"
+                      Expect.isNone ctx.TelemetrySink "no telemetry sink"
+                      Expect.isNone ctx.ActionSink "no action sink"
+                      Expect.isTrue (obj.ReferenceEquals(ctx.Policy, RenderPolicy.defaults)) "the default policy"
+                      Expect.isTrue (Map.containsKey showKey ctx.Sources.State) "the live store merged into Sources"
+                  | None -> failtest "the transform was not applied")
+          }
+
+          test "control: the plain entry renders under the diagnostic runtime, not the host's" {
+              shown true (fun () ->
+                  let probe = LookupProbe(false)
+                  tolerantly (fun () -> Render.renderStateReactive BindingResolver.empty ignore (dial ()))
+                  Expect.equal probe.Lookups [] "the host's runtime was never reached")
+          }
+
+          test "the host's runtime is the one the render looks a Custom renderer up in" {
+              shown true (fun () ->
+                  let probe = LookupProbe(false)
+
+                  tolerantly (fun () ->
+                      Render.renderStateReactiveWith
+                          (fun ctx ->
+                              { ctx with
+                                  Runtime = probe :> IFuaranRuntime })
+                          BindingResolver.empty
+                          ignore
+                          (dial ()))
+
+                  Expect.equal probe.Lookups [ "widgets.dial" ] "one lookup, in the host's runtime")
+          }
+
+          test "a render failure reaches the host's telemetry sink" {
+              shown true (fun () ->
+                  let failures = Failures()
+
+                  tolerantly (fun () ->
+                      Render.renderStateReactiveWith
+                          (fun ctx ->
+                              { ctx with
+                                  Runtime = LookupProbe(true) :> IFuaranRuntime
+                                  TelemetrySink = Some(failures :> IFuaranTelemetrySink) })
+                          BindingResolver.empty
+                          ignore
+                          (dial ()))
+
+                  match failures.All with
+                  | [ failure ] ->
+                      Expect.equal failure.NodeId "dial" "reported against the Custom node"
+                      Expect.equal failure.CaughtBy RenderFailureSource.PerNodeGuard "by the per-node guard"
+                      Expect.stringContains failure.ErrorMessage "the registry is unavailable" "with its message"
+                  | other -> failtest (sprintf "expected one reported failure, got %d" other.Length))
+          }
+
+          test "control: the same failure with no sink supplied reaches no sink" {
+              shown true (fun () ->
+                  let failures = Failures()
+
+                  tolerantly (fun () ->
+                      Render.renderStateReactiveWith
+                          (fun ctx ->
+                              { ctx with
+                                  Runtime = LookupProbe(true) :> IFuaranRuntime })
+                          BindingResolver.empty
+                          ignore
+                          (dial ()))
+
+                  Expect.equal failures.All [] "nothing was wired to it")
+          }
+
+          test "the transform cannot replace the live Sources" {
+              // The store hides the node; the transform's Sources would show it.
+              shown false (fun () ->
+                  let probe = LookupProbe(false)
+
+                  tolerantly (fun () ->
+                      Render.renderStateReactiveWith
+                          (fun ctx ->
+                              { ctx with
+                                  Runtime = probe :> IFuaranRuntime
+                                  Sources =
+                                      { ctx.Sources with
+                                          State = Map.add showKey (nn true) ctx.Sources.State } })
+                          BindingResolver.empty
+                          ignore
+                          (dial ()))
+
+                  Expect.equal
+                      probe.Lookups
+                      []
+                      "the node stayed hidden: the live Sources were laid over the transform's")
+          }
+
+          test "control: the store showing the node reaches the host's runtime" {
+              shown true (fun () ->
+                  let probe = LookupProbe(false)
+
+                  tolerantly (fun () ->
+                      Render.renderStateReactiveWith
+                          (fun ctx ->
+                              { ctx with
+                                  Runtime = probe :> IFuaranRuntime })
+                          BindingResolver.empty
+                          ignore
+                          (dial ()))
+
+                  Expect.equal probe.Lookups [ "widgets.dial" ] "the shown node was looked up")
           } ]

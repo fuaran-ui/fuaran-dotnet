@@ -710,9 +710,11 @@ let corpusTests =
 
                           // Prefix matching, per §12 — a host may name a position
                           // deeper than the corpus's stated slot and is then more
-                          // precise rather than divergent.
+                          // precise rather than divergent. The prefix ends at a
+                          // segment boundary (fuaran#2381): `$.digest` never
+                          // accepts a sibling key such as `$.digests`.
                           Expect.isTrue
-                              (path.StartsWith(f.ExpectedPath, System.StringComparison.Ordinal))
+                              (Fuaran.Tests.ExpectedPath.extends path f.ExpectedPath)
                               (sprintf
                                   "%s: refused at '%s', which is not at or below the corpus's '%s'"
                                   f.Id

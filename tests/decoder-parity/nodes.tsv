@@ -149,6 +149,7 @@ grid-action-column-clean	ok f4680b72be57d898 960	steps=83 units=960 nesting=7 pa
 grid-action-column-field	ok 0713f5fe2dcf2047 659	steps=59 units=659 nesting=7 parses=1	ok 0713f5fe2dcf2047 659	recovered=	refused=	ok 0713f5fe2dcf2047 659
 grid-bound-sort	ok c9e8a595e98a967d 474	steps=36 units=474 nesting=5 parses=1	ok c9e8a595e98a967d 474	recovered=	refused=	ok c9e8a595e98a967d 474
 grid-declared-edit	ok d07f7b2368c55d2c 375	steps=27 units=375 nesting=5 parses=1	ok d07f7b2368c55d2c 375	recovered=	refused=	ok d07f7b2368c55d2c 375
+grid-edit-record	ok 6b9e6ac73bc111cb 366	steps=28 units=366 nesting=5 parses=1	ok 6b9e6ac73bc111cb 366	recovered=	refused=	ok 6b9e6ac73bc111cb 366
 grid-editable-state	ok a63e3954aa689b9c 351	steps=27 units=351 nesting=5 parses=1	ok a63e3954aa689b9c 351	recovered=	refused=	ok a63e3954aa689b9c 351
 grid-exportable-1	ok dcdf99fa1efd742f 330	steps=23 units=330 nesting=5 parses=1	ok dcdf99fa1efd742f 330	recovered=	refused=	ok dcdf99fa1efd742f 330
 grid-field-named	ok bdc54577d7a85ac0 432	steps=38 units=432 nesting=7 parses=1	ok bdc54577d7a85ac0 432	recovered=	refused=	ok bdc54577d7a85ac0 432

@@ -2517,6 +2517,10 @@ let private buildDialectFewShotJsonl () =
     |> String.concat "\n"
     |> fun body -> body + "\n"
 
+/// How long the decoder proof may run. Its normal run is a few seconds; this is
+/// generous enough for a cold machine and still ends a stall.
+let private dialectProofTimeout = TimeSpan.FromMinutes 10.0
+
 /// The decoder proof: spawn dialect-verify.fsx over the collected pairs and
 /// return the per-pair verdicts (label → ok | lossy | canonical-fail |
 /// dialect-fail). Refuses to run (with the remedy) when the decoder build
@@ -2545,16 +2549,46 @@ let private runDialectProof () : Map<string, string> =
 
     let verifyScript = Path.Combine(scriptDir, "dialect-verify.fsx")
 
+    // fuaran#2381 — the wait is BOUNDED. The proof takes seconds; an unbounded wait
+    // turned a stalled child into a gate that never returned. Its output is redirected
+    // and forwarded line by line from async readers (so a full pipe cannot deadlock
+    // it), and a child still running at the bound is killed with its process tree.
     let psi =
         Diagnostics.ProcessStartInfo(
             "dotnet",
             $"fsi \"{verifyScript}\" \"{tmp}\"",
             WorkingDirectory = scriptDir,
-            UseShellExecute = false
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         )
 
     use p = Diagnostics.Process.Start psi
-    p.WaitForExit()
+
+    p.OutputDataReceived.Add(fun e ->
+        if not (isNull e.Data) then
+            stdout.WriteLine e.Data)
+
+    p.ErrorDataReceived.Add(fun e ->
+        if not (isNull e.Data) then
+            stderr.WriteLine e.Data)
+
+    p.BeginOutputReadLine()
+    p.BeginErrorReadLine()
+
+    if not (p.WaitForExit dialectProofTimeout) then
+        try
+            p.Kill(entireProcessTree = true)
+        with _ ->
+            ()
+
+        failwith
+            $"dialect emission REFUSED: dialect-verify timed out after {dialectProofTimeout.TotalSeconds}s \
+              and was killed with its process tree (pairs kept at {tmp})"
+
+    // Bounded as well: a grandchild that inherited the redirected pipes would
+    // otherwise hold the readers open after the child itself has exited.
+    p.WaitForExit(TimeSpan.FromSeconds 30.0) |> ignore
 
     let verdictsPath = tmp + ".verdicts"
 

@@ -1,7 +1,7 @@
 # The client render suite (Phase 2550)
 
-The client renderer (`Fuaran.UI.Renderer`) emits Feliz elements, and Feliz builds its properties with an erased
-`unbox`: free under Fable, a real cast on .NET, where a `(string * obj)` tuple is not an `IReactProperty`. So the
+The client renderer (`Fuaran.UI.Renderer`) emits React elements through its own binding, which builds properties with an
+erased `unbox`: free under Fable, a real cast on .NET, where a `(string * obj)` tuple is not an `IReactProperty`. So the
 renderer compiles on .NET but every path that emits an element throws at its first property, and the .NET suites can
 pin only the value-level pieces around an element. This suite is where a claim about the ELEMENTS, or about a mounted
 DOM, is proved.
@@ -14,6 +14,10 @@ the gate's Fable stage ([`../fable-laws/fable-check.ps1`](../fable-laws/fable-ch
 | `Expecto.fs` | Expecto's call shape (`testList`, `testCase`, `Expect.*`) and a small runner. Expecto itself does not transpile. |
 | `SubtreeMemoTests.fs` | Phase 2547's subtree memo on real elements: a kept node is the identical element; a store write, a new context and a new node each rebuild; an action sink defeats it. |
 | `RawSinkPropTests.fs` | Phase 2069's raw sink: one `dangerouslySetInnerHTML` object per markup, and no `childList` mutation when a mounted markdown sink re-renders with unchanged markup. |
+| `CustomWrapperTests.fs` | Phase 2885's `Custom` wrapper on a mounted tree: declared exposed ids or an advisory hash mismatch wrap a registered renderer's body (React form and DOM mount) in the wrapper `RenderParity.customWrapperAttributes` decides, which is the server's; a node declaring neither stays unwrapped. And Phase 2897's two failure routes: an unregistered renderer and a strict content-hash refusal render the placeholder and the refusal element `RenderParity` plans, which are the server's, each with and without an `OnError` slot, which only a registered renderer's refusal reaches. |
+| `DomMountTests.fs` | Phase 2513's DOM-mount `Custom` renderer on a mounted tree: one mount into an emptied element, `Update` on changed props only, `Dispose` when the node leaves, and a throwing mount or update reported and shown as the failure placeholder, or as an enclosing `ErrorBoundary`'s fallback. A React-form renderer's element is served unchanged. And Phase 2899's `reactiveTests`: under `renderStateReactiveWith` with the host's runtime and telemetry sink, a DOM mount and a React-form renderer render through the host's registry on the first render and on a reader re-render, a throwing mount reaches the host's sink, and inside an `ErrorBoundary` a mount that throws on either render shows the boundary's fallback. |
+| `ReaderBoundaryRenderTests.fs` | Phase 2886's reader re-render under `renderStateReactive`: a node failing on its reader's re-render is routed as on the first render — to an enclosing `ErrorBoundary`'s fallback, else to the per-node placeholder — beside a control write that re-renders the reader. And Phase 2899's `hostContextTests`: under `renderStateReactiveWith`, that re-render's failure reaches the host's telemetry sink, by the route that caught it. |
+| `Dom.fs` | The mounted-tree helpers the cases share: a container, a React root over it, and `flushSync`. |
 | `Program.fs` | The entry point: runs the suite, publishes the verdict, sets `process.exitCode`. |
 | `drive.mjs` | Sets up the DOM, imports the compiled suite, and exits non-zero on any failure or on a run of zero tests. |
 

@@ -6,16 +6,16 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:6f32e7fb5f4fc2f66fe9545c169b44acf6d73899ca94817cbe4fe13cbc184494",
-  "bytes": { "systemPrompt": 108789, "fewShot": 14057, "total": 122846 },
+  "variantSha256": "sha256:28ab4209ebb81e60d08f24e1f99026626a25366e3068fcfbd9c8512ee8504462",
+  "bytes": { "systemPrompt": 108805, "fewShot": 14057, "total": 122862 },
   "source": {
     "pack": "docs/prompt-pack",
-    "systemPromptSha256": "sha256:2ffdf0bad7289964b7b78ff4bb2110d90c82696735b4b3ce8958cb897d448f5a",
+    "systemPromptSha256": "sha256:252c43c8d29f30932dc7cf7fd0eed29b26ee7f920d5385a0930976e292b04ae1",
     "fewShotSha256": "sha256:df69a09afb8919550cb3e6a023797c5e1417b7ffe5828ea4328133dc59b85457"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:c157a0bbf957cb7f7415dbc302cf7a36d1c63c08dded9bde43ecdadac7b17dbc"
+    "sha256": "sha256:51f537f8154efb19086da408bb16c927d1e51b9777e1c75ebc9379addc473468"
   },
   "dimensions": {
     "dialect": { "value": "canonical", "why": "no per-family dialect verdict on record \u2014 canonical is the default artifact" },

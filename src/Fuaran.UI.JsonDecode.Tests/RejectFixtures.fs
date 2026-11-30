@@ -248,6 +248,34 @@ let all: RejectFixture list =
         IsOp = false
         Description =
           "grid 'behaviour' record — charter option O1-C, rejected by design: three optional sibling fields, not a nested record (Phase 860 charter / 863)" }
+      // Phase 2902 — the export affordance's near misses (Phase 1125), refused
+      // by this host since 1125 and by every roster host since 2902. Each is a
+      // spelling an emitter reaches for; a tolerated one renders a grid whose
+      // export declaration did nothing.
+      { Id = "reject-nearmiss-grid-export"
+        Json =
+          """{"id":"x","kind":{"$type":"DataGrid","columns":[],"export":true,"source":{"$type":"Static","value":[]}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.export"
+        IsOp = false
+        Description =
+          "grid 'export' — the spelling an emitter reaches for; the affordance is the boolean exportable, and a silently ignored export:true is the fake-affordance shape (Phase 1125 / 2902)" }
+      { Id = "reject-nearmiss-grid-exportable-csv"
+        Json =
+          """{"id":"x","kind":{"$type":"DataGrid","columns":[],"exportable_csv":true,"source":{"$type":"Static","value":[]}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.exportable_csv"
+        IsOp = false
+        Description =
+          "grid 'exportable_csv' — names a file format, which the specification deliberately leaves to the renderer; the flag names the affordance only (Phase 1125 / 2902)" }
+      { Id = "reject-nearmiss-grid-downloadable"
+        Json =
+          """{"id":"x","kind":{"$type":"DataGrid","columns":[],"downloadable":true,"source":{"$type":"Static","value":[]}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.downloadable"
+        IsOp = false
+        Description =
+          "grid 'downloadable' — a synonym reached for in place of exportable; refused rather than aliased, so one declaration has one spelling (Phase 1125 / 2902)" }
       { Id = "reject-wrongtype-grid-page-size-zero"
         Json =
           """{"id":"x","kind":{"$type":"DataGrid","columns":[],"pageSize":0,"pageStateKey":"p","source":{"$type":"Static","value":[]}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
@@ -2347,6 +2375,18 @@ let all: RejectFixture list =
         IsOp = false
         Description =
           "DataGrid transferOutKey is a boolean — the releasing side names a KEY, never declares a flag; there is deliberately no boolean spelling of \"this grid may release rows\", because a release with no key names no counterpart and would be an affordance with nowhere to go (Phase 1123)" }
+      // Phase 2750 — the edit record key names a State key, never a flag: a
+      // boolean "record my edits" would name nowhere for the record to go (the
+      // `exportable` row's rule — a boolean is admissible only for a behaviour
+      // that writes no state).
+      { Id = "reject-wrongtype-grid-edit-op-key"
+        Json =
+          """{"id":"x","kind":{"$type":"DataGrid","columns":[{"field":"qty","format":{"$type":"None"},"kind":{"$type":"Numeric"},"label":"Qty","width":{"$type":"Auto"}}],"editOpKey":true,"editable":true,"rowKeyField":"id","source":{"$type":"State","key":"orders"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.editOpKey"
+        IsOp = false
+        Description =
+          "DataGrid editOpKey is a boolean — the slot names the State key each committed cell edit is written to as its GridEdit record, so it is a key name and never a flag; a flag would name nowhere for the record to go (Phase 2750)" }
       { Id = "reject-wrongtype-clipboard-payload"
         Json =
           """{"id":"x","kind":{"$type":"Button","label":"Copy","onClick":{"$type":"WriteToClipboard","text":42},"variant":"Primary"}}"""

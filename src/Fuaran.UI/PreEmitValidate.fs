@@ -353,6 +353,14 @@ type PreEmitDefect =
     /// declared order would move nothing and say something false. Carries the
     /// node id.
     | ChartSortByTemporal of nodeId: string
+    /// **FUARAN175 (Warning)**. A node carries a member its shape does not
+    /// declare, read past on decode and kept on re-encode (WIRE_FORMAT §15.8,
+    /// Phase 2880; D45). Advisory, never an error: the member is not judged,
+    /// rendered or followed here, so a pass says nothing about it, and the
+    /// warning is what keeps an author's mistaken member (the Phase 2536 `Text`
+    /// field written like the `Text` node) from round-tripping unremarked.
+    /// Carries the node id and the member's `$`-rooted path inside the node.
+    | KeptMember of nodeId: string * path: string
     /// **FUARAN089 (Warning)**. `Stacked = true` on a `ChartKind` where
     /// stacking is meaningless (`Line` / `Scatter` / `Pie`) — the lowering
     /// ignores the flag (Phase 637), so the emission carries dead intent;
@@ -1466,6 +1474,23 @@ type PreEmitDefect =
     /// Carries the grid's id.
     | TransferWithoutRowIdentity of nodeId: string
 
+    /// **FUARAN176 (Error)**. A grid whose `editOpKey` names its own edit
+    /// DESTINATION (Phase 2750) — its `editStateKey`, or its `State` source
+    /// where it declares none. The record would be written to the key that
+    /// holds the rows, replacing them with an op, so every reader of the key
+    /// (the grid itself, a chart on the same entry) would read an op where it
+    /// reads rows. Carries the grid's id and the key.
+    | EditRecordOverwritesRows of nodeId: string * key: string
+
+    /// **FUARAN177 (Warning)**. A grid declares `editOpKey` where no edit record
+    /// can be written (Phase 2750): it has no edit destination, or its
+    /// destination is not its own `State` source. The op a record carries
+    /// addresses the table the destination HOLDS, and only a grid that reads
+    /// what it writes holds that table, so the renderer writes no record there
+    /// and the declaration does nothing. Carries the grid's id, the key and
+    /// which condition fired.
+    | DeadEditRecord of nodeId: string * key: string * defect: EditRecordDefect
+
     /// **FUARAN128 (Warning)**. A `Switch` declaring `autoAdvanceMs` that
     /// cannot advance (Phase 1122) — a dead declaration, the FUARAN125 shape at
     /// a fourth slot.
@@ -2050,6 +2075,18 @@ and [<RequireQualifiedAccess>] TransferDefect =
     /// `transferOutKey` declared and no grid accepts from that key.
     | NoTarget
 
+/// Why a declared `editOpKey` writes no record (FUARAN177, Phase 2750). Typed
+/// rather than a string for `PrintBreakDefect`'s reason: the shapes stay
+/// enumerable, and a third cannot be added by prose.
+and [<RequireQualifiedAccess>] EditRecordDefect =
+    /// The grid has no edit destination: it is not `editable`, or no
+    /// `editStateKey` is declared and its source is not a direct `State` binding.
+    | NoDestination
+    /// The grid edits into a key that is not its own `State` source (an
+    /// `editStateKey` naming another key, over any source), so the table the
+    /// op would address is one the grid does not hold.
+    | DestinationNotOwnSource
+
 /// Why a declared `autoAdvanceMs` cannot advance (FUARAN128, Phase 1122).
 /// Typed rather than a string for `PrintBreakDefect`'s reason: the shapes stay
 /// enumerable, and a third cannot be added by prose.
@@ -2467,6 +2504,34 @@ module DefectCodes =
               Severity.Error,
               "chart '{nodeId}' declares sortBy on a temporal x axis — a temporal axis places each row at its date, so a declared order moves nothing; drop sortBy, or declare xScale 'Category' (Phase 2654)",
               "Phase 2654"
+          )
+          row (
+              "EditRecordOverwritesRows",
+              "FUARAN176",
+              Severity.Error,
+              "grid '{nodeId}' declares editOpKey '{key}', which is its own edit destination — the edit record would replace the rows every reader of that key reads. Name a different State key for the record (Phase 2750)",
+              "Phase 2750"
+          )
+          row (
+              "DeadEditRecord.NoDestination",
+              "FUARAN177",
+              Severity.Warning,
+              "grid '{nodeId}' declares editOpKey '{key}' but has no edit destination — it is not editable, or it declares no editStateKey over a source that is not a direct State binding — so no cell edit is committed and no record is written. Make the grid editable over its own State source, or drop editOpKey (Phase 2750)",
+              "Phase 2750"
+          )
+          row (
+              "DeadEditRecord.DestinationNotOwnSource",
+              "FUARAN177",
+              Severity.Warning,
+              "grid '{nodeId}' declares editOpKey '{key}' but edits into a key that is not its own State source — the record's op addresses the table the destination holds, which this grid does not read, so no record is written. Source the grid on the State key it edits, or drop editOpKey (Phase 2750)",
+              "Phase 2750"
+          )
+          row (
+              "KeptMember",
+              "FUARAN175",
+              Severity.Warning,
+              "node '{nodeId}' carries '{path}', a member its shape does not declare — it is kept on re-encode and never read here (WIRE_FORMAT 15.8); drop it, or check the spelling against the declared members (Phase 2880)",
+              "Phase 2880"
           )
           row (
               "ChartStackedMeaningless",
@@ -3464,6 +3529,7 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
     | PreEmitDefect.ChartIntervalSeriesShape(nodeId, seriesCount) ->
         "ChartIntervalSeriesShape", [ "nodeId", nodeId; "seriesCount", string seriesCount ]
     | PreEmitDefect.ChartSortByTemporal nodeId -> "ChartSortByTemporal", [ "nodeId", nodeId ]
+    | PreEmitDefect.KeptMember(nodeId, path) -> "KeptMember", [ "nodeId", nodeId; "path", path ]
     | PreEmitDefect.ChartStackedMeaningless(nodeId, kind) ->
         "ChartStackedMeaningless", [ "nodeId", nodeId; "kind", kind ]
     | PreEmitDefect.InertEditableGrid nodeId -> "InertEditableGrid", [ "nodeId", nodeId ]
@@ -3624,6 +3690,12 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
     | PreEmitDefect.DeadTransferPairing(nodeId, key, TransferDefect.NoTarget) ->
         "DeadTransferPairing.NoTarget", [ "nodeId", nodeId; "key", key ]
     | PreEmitDefect.TransferWithoutRowIdentity nodeId -> "TransferWithoutRowIdentity", [ "nodeId", nodeId ]
+    | PreEmitDefect.EditRecordOverwritesRows(nodeId, key) ->
+        "EditRecordOverwritesRows", [ "nodeId", nodeId; "key", key ]
+    | PreEmitDefect.DeadEditRecord(nodeId, key, EditRecordDefect.NoDestination) ->
+        "DeadEditRecord.NoDestination", [ "nodeId", nodeId; "key", key ]
+    | PreEmitDefect.DeadEditRecord(nodeId, key, EditRecordDefect.DestinationNotOwnSource) ->
+        "DeadEditRecord.DestinationNotOwnSource", [ "nodeId", nodeId; "key", key ]
     | PreEmitDefect.DeadAutoAdvance(nodeId, AutoAdvanceDefect.NoWritableSelector) ->
         "DeadAutoAdvance.NoWritableSelector", [ "nodeId", nodeId ]
     | PreEmitDefect.DeadAutoAdvance(nodeId, AutoAdvanceDefect.NotEnoughCases) ->
@@ -4480,6 +4552,19 @@ module private NodeRules =
         // which is the whole point of the two layers agreeing.
         emissionGrammarDefects n |> List.iter defects.Add
 
+        // FUARAN175 — each kept member, by its path inside the node (§15.8). A
+        // node only a decoder built can carry one: no constructor writes the slot.
+        for path, _ in Fuaran.UI.HostPrelude.KeptMembers.entries n.KeptMembers do
+            let text =
+                path
+                |> List.map (fun segment ->
+                    match segment with
+                    | Fuaran.Core.PathSegment.Key k -> "." + k
+                    | Fuaran.Core.PathSegment.Index i -> "[" + string i + "]")
+                |> String.concat ""
+
+            defects.Add(PreEmitDefect.KeptMember(n.Id, "$" + text))
+
 
 /// Container kinds: boxes, tabs, disclosures, modals and popovers, skeletons.
 module private LayoutRules =
@@ -4656,6 +4741,32 @@ module private GridRules =
             // any decoded host could put in a transfer record.
             if spec.RowKeyField.IsNone then
                 defects.Add(PreEmitDefect.TransferWithoutRowIdentity nodeIdStr)
+
+        // FUARAN176 / FUARAN177 — the edit record (Phase 2750). The record is
+        // written only where the edit destination is the grid's own `State`
+        // source; the renderers decide it by the same three facts
+        // (`GridEdit.recordKey`), so what this reports and what they write
+        // cannot drift.
+        match spec.EditOpKey with
+        | None -> ()
+        | Some opKey ->
+            let sourceKey =
+                match spec.Source with
+                | Binding.State(key, _) -> Some key
+                | _ -> None
+
+            let destination =
+                if spec.Editable then
+                    spec.EditStateKey |> Option.orElse sourceKey
+                else
+                    None
+
+            match destination with
+            | None -> defects.Add(PreEmitDefect.DeadEditRecord(nodeIdStr, opKey, EditRecordDefect.NoDestination))
+            | Some dest when dest = opKey -> defects.Add(PreEmitDefect.EditRecordOverwritesRows(nodeIdStr, opKey))
+            | Some dest when sourceKey <> Some dest ->
+                defects.Add(PreEmitDefect.DeadEditRecord(nodeIdStr, opKey, EditRecordDefect.DestinationNotOwnSource))
+            | Some _ -> ()
 
         // FUARAN125 — `repeatHeader` on a grid that renders no
         // header cells. The two legs have different header sources and the

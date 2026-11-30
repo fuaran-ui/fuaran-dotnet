@@ -16,7 +16,7 @@
          (Phase 709), and the IDL gains contracts and the Document space (Phase 644). Placement still rides
          the capability at 0.45.0. FuaranCoreComputeVersion and FuaranProgramVersion stay: both producers'
          current releases floor Core below 0.45.0, which this pin lifts. -->
-    <FuaranCorePackagesVersion>0.45.0</FuaranCorePackagesVersion>
+    <FuaranCorePackagesVersion>0.46.0</FuaranCorePackagesVersion>
     <!-- The SECOND producer. From 0.33.0 the compute layer - Fuaran.Core.DataFrame,
          Fuaran.Core.Column.Ops and Fuaran.Core.DataFrame.Conformance - ships from its own
          repository, Fuaran-Core/fuaran-core-compute, under its ORIGINAL package ids and
@@ -108,14 +108,14 @@
          Fuaran.UI.Client sits on the server side of the proxy). No shipping
          Fuaran.UI.* package takes this dependency. -->
     <PackageVersion Include="Fable.Fetch" Version="2.7.0" />
+    <!-- Phase 2514: the DOM types Fuaran.UI.Renderer's browser arms name, pinned
+         at the version Feliz's chain resolved before the renderer left Feliz,
+         so the move changed no binding the renderer compiles against. -->
+    <PackageVersion Include="Fable.Browser.Dom" Version="2.4.4" />
+    <!-- Feliz: no longer in Fuaran.UI.Renderer's closure (Phase 2514). The
+         Fuaran.UI.Renderer.Feliz adapter, the samples and the Fable test hosts
+         that author in it reference it themselves. -->
     <PackageVersion Include="Feliz" Version="3.3.3" />
-    <!-- Server-side rendering (Phase 140). Feliz.ViewEngine emits HTML strings
-         on plain .NET (no React / Fable) with the same Feliz-shaped API as the
-         client renderer, so class/attribute emission stays near-identical;
-         Markdig is the real server-side markdown processor (replacing the
-         degraded <pre> fallback). Consumed only by Fuaran.UI.Renderer.Server. -->
-    <PackageVersion Include="Feliz.ViewEngine" Version="1.0.3" />
-    <PackageVersion Include="Markdig" Version="0.37.0" />
     <!-- Sqlite — consumed by Fuaran.UI.OpStream.Sqlite for the durable
          op-stream sink. Microsoft's official ADO.NET provider so the
          server-side sink runs on stock .NET without an extra native

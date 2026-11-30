@@ -432,6 +432,7 @@
          Separate from FormFieldWriteBackTests, which pins the dispatch given a
          payload; this pins the payload CONSTRUCTION. -->
     <Compile Include="FormFieldWriteBackHarnessTests.fs" />
+    <Compile Include="GridEditRecordTests.fs" />
     <!-- Phase 1151 — the fragment-expansion memo's soundness proof. Two parts
          with different falsifiers: the primitive on a PRIVATE cache (exact
          hit/miss accounting, body-instance keying, bound, concurrent access),

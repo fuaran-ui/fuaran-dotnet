@@ -91,6 +91,7 @@ Friend Module VisualisationMapping
                 .PageSize = OptIntAttr(el, "page-size"),
                 .PageStateKey = OptStr(el, "page-state-key"),
                 .EditStateKey = OptStr(el, "edit-state-key"),
+                .EditOpKey = OptStr(el, "edit-op-key"),
                 .KeepRowsTogether = AttrBool(el, "keep-rows-together"),
                 .RepeatHeader = AttrBool(el, "repeat-header"),
                 .TransferOutKey = OptStr(el, "transfer-out-key"),

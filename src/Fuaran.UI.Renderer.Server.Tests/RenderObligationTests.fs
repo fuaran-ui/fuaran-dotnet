@@ -44,7 +44,6 @@ open Expecto
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Feliz.ViewEngine
 open Fuaran.UI.Renderer.Server
 open Fuaran.UI.RenderFidelity
 
@@ -627,7 +626,7 @@ let private checkUnregisteredCustomLabelled () =
             cards
             (Registry.empty
              |> Registry.register "analytics" "sparkline" (fun _ ->
-                 Html.div [ prop.className "host-sparkline"; prop.text "rendered" ]))
+                 Markup.textElement "div" [ "class", "host-sparkline" ] "rendered"))
             BindingResolver.empty
             (customNode None)
 
@@ -971,6 +970,7 @@ let private directionLeaf (id: string) (direction: TextDirection) (text: string)
       Motion = None
       Fallback = None
       ExtraAttributes = None
+      KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
       Tooltip = None
       Visible = None }
 
@@ -1050,6 +1050,137 @@ let private checkAutoIsNoDeclaration () =
         omitted
         "a node declaring `auto` must render identically to the same node omitting the member - `auto` IS the absence of a declaration"
 
+/// Every innermost rule of the canonical stylesheet as `(selector, body)`, comments
+/// stripped and whitespace collapsed. An `@media` block's own rules come out with
+/// their selectors alone, which is all the claims below read.
+let private referenceStylesheetRules () : (string * string) list =
+    match Fuaran.Tests.CorpusRoot.tryRepoRoot () with
+    | None ->
+        failtest
+            "the repository root is not on the walk from the test binary, so the stylesheet half of rule 5 checked nothing"
+    | Some root ->
+        let css =
+            File.ReadAllText(Path.Combine(root, "src", "Fuaran.UI.Renderer", "content", "fuaran-reference.css"))
+
+        let collapse (s: string) = Regex.Replace(s, @"\s+", " ").Trim()
+
+        Regex.Matches(Regex.Replace(css, @"/\*[\s\S]*?\*/", ""), @"([^{}]+)\{([^{}]*)\}")
+        |> Seq.map (fun m -> collapse m.Groups[1].Value, collapse m.Groups[2].Value)
+        |> List.ofSeq
+
+/// The kinds with a LABEL AND A VALUE, each with the element that carries its value's
+/// run: the wrapper of such a kind takes its context's direction back and the declared
+/// direction lands on this element (D43). A new label-and-value kind is added here and
+/// beside them in the stylesheet.
+let private labelValueRuns =
+    [ "fuaran-kind-fact", sprintf ".%s > :not(.%s)" Css.Class.FactValue Css.Class.FactIcon
+      "fuaran-kind-label-value-row", "." + Css.Class.LabelValueRowValue
+      "fuaran-kind-metric", "." + Css.Class.MetricValue ]
+
+/// Rule 5's ALIGNMENT and LAYOUT halves, read from the stylesheet because both are
+/// layout and emitted markup cannot show them. `dir` decides which edge `start` and
+/// `end` name and which way a flex row or a table runs, so a node declaring `ltr`
+/// inside right-to-left prose start-aligns to the LEFT, and a Fact packs its value to
+/// the left, while its undeclared neighbours run right - the defect this pins (Phase
+/// 2867). The structure it checks was measured in a real Chromium against undeclared
+/// twins; this test checks that the structure is there. It checks five things, each
+/// the reason a declared node's text, a descendant's, or a tile's parts would move:
+///
+///   * the declared node takes its alignment from its PARENT's direction
+///     (`text-align: match-parent`, with the `-webkit-` spelling Chromium parses), so
+///     it and every descendant inheriting from it align with the context;
+///   * a descendant carrying a `dir` of its own (a bound leaf's `auto`) resolves
+///     `start` against that direction, as it does undeclared, rather than inheriting
+///     the physical edge;
+///   * the outermost declared node records the surrounding direction's physical edges,
+///     for both directions, and no rule anywhere sets a bare logical `text-align:
+///     start` or `end`, which would resolve against the DECLARED direction inside a
+///     declared subtree;
+///   * on each label-and-value kind the wrapper takes the context's direction back,
+///     for both contexts;
+///   * ...and that kind's value run carries the declared direction and the isolation,
+///     for both declared directions.
+///
+/// What it cannot see, and D43 records: a declared BOUND leaf aligns with its context,
+/// where the undeclared one aligns by its content (`dir="auto"`), because the two emit
+/// identical markup once a direction is declared; and the order rules apply in, which
+/// a rule placed above these could change.
+let private checkDeclaredDirectionKeepsAlignment () =
+    let rules = referenceStylesheetRules ()
+
+    let declares (selector: string) (declaration: string) =
+        rules
+        |> List.exists (fun (s, body) -> s = selector && body.Contains(declaration, StringComparison.Ordinal))
+
+    let declaredClasses = ":is(.fuaran-dir-ltr, .fuaran-dir-rtl)"
+    let declaredRule = ".fuaran-dir-ltr, .fuaran-dir-rtl"
+
+    let ownDirectionRule =
+        ":where(.fuaran-dir-ltr, .fuaran-dir-rtl) :where([dir]:not(.fuaran-dir-ltr, .fuaran-dir-rtl))"
+
+    let contextRule (direction: string) =
+        sprintf ":dir(%s) > %s:not(%s *)" direction declaredClasses declaredClasses
+
+    let kinds = labelValueRuns |> List.map (fst >> sprintf ".%s") |> String.concat ", "
+    let runs = labelValueRuns |> List.map snd |> String.concat ", "
+
+    let wrapperRule (direction: string) =
+        sprintf ":dir(%s) > %s:is(%s)" direction declaredClasses kinds
+
+    let runRule (direction: string) =
+        sprintf ".fuaran-dir-%s :is(%s)" direction runs
+
+    // The own-direction rule is the one `start` that MUST resolve against the element's
+    // own direction, so it is the one the ratchet admits.
+    let bareLogical =
+        rules
+        |> List.filter (fun (s, body) ->
+            s <> ownDirectionRule
+            && Regex.IsMatch(body, @"(^|;)\s*text-align:\s*(start|end)\s*(;|$)"))
+        |> List.map fst
+
+    let problems =
+        [ if not (declares declaredRule "text-align: -webkit-match-parent;") then
+              "the declared-direction rule does not take its alignment from the parent (`text-align: -webkit-match-parent`)"
+          if not (declares declaredRule "text-align: match-parent;") then
+              "the declared-direction rule does not take its alignment from the parent (`text-align: match-parent`)"
+          if not (declares ownDirectionRule "text-align: start;") then
+              "no rule lets a descendant with a `dir` of its own resolve `start` against that direction (`text-align: start`)"
+          for direction, startEdge, endEdge in [ "ltr", "left", "right"; "rtl", "right", "left" ] do
+              if
+                  not (
+                      declares (contextRule direction) (sprintf "--fuaran-dir-context-start: %s;" startEdge)
+                      && declares (contextRule direction) (sprintf "--fuaran-dir-context-end: %s;" endEdge)
+                  )
+              then
+                  sprintf "no rule records the %s context's physical edges on the outermost declared node" direction
+
+              if not (declares (wrapperRule direction) (sprintf "direction: %s;" direction)) then
+                  sprintf
+                      "in a %s context, a declared label-and-value wrapper does not take the context's direction back (`%s`)"
+                      direction
+                      (wrapperRule direction)
+
+              if
+                  not (
+                      declares (runRule direction) (sprintf "direction: %s;" direction)
+                      && declares (runRule direction) "unicode-bidi: isolate;"
+                  )
+              then
+                  sprintf
+                      "a label-and-value kind declaring %s does not carry the direction and the isolation on its value's run (`%s`)"
+                      direction
+                      (runRule direction)
+          for selector in bareLogical do
+              sprintf
+                  "`%s` sets a bare logical text-align, which a declared direction re-resolves; write `var(--fuaran-dir-context-start, start)` (or `-end, end`)"
+                  selector ]
+
+    Expect.isEmpty
+        problems
+        ("a declared direction moved an alignment or a layout side - rule 5 forbids deriving either from it, so the declared node and its parts must align and lie as they would undeclared:\n  "
+         + String.concat "\n  " problems)
+
 let private checkNoDerivedDirectionBehaviour () =
     // The SUBTRACTION: a declared emission differs from the undeclared one by
     // the direction attribute and its isolation class, and by nothing else. A
@@ -1078,6 +1209,9 @@ let private checkNoDerivedDirectionBehaviour () =
         (Regex.Matches(html, "dir=\"rtl\"").Count)
         1
         "exactly one element declared a direction, so exactly one may carry it - a direction pushed onto descendants is a derived behaviour rule 5 forbids"
+
+    // ...and the alignment half, which markup cannot show (Phase 2867).
+    checkDeclaredDirectionKeepsAlignment ()
 
 // --- DataGrid: the interactive-row class (Phase 1701) ---------------------
 
@@ -1234,6 +1368,7 @@ let private boundSparkline: Node<obj> =
       Motion = None
       Fallback = None
       ExtraAttributes = None
+      KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
       Tooltip = None
       Visible = None }
 

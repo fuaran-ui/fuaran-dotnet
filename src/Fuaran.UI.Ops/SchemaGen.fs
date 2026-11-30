@@ -1816,7 +1816,12 @@ let private defs: (string * J) list =
             "sortable"
             "onEdit"
             "behaviour"
-            "behavior" ]
+            "behavior"
+            // Phase 2902 — the export affordance's near misses (Phase 1125),
+            // which the decoder refused while this schema accepted them.
+            "export"
+            "exportable_csv"
+            "downloadable" ]
       <| record
           [ "columns"; "source" ]
           [ "columns", arrayOf (ref "ColumnErased")
@@ -1836,6 +1841,7 @@ let private defs: (string * J) list =
             "pageStateKey", str
             // Phase 863 — the declared edit destination.
             "editStateKey", str
+            "editOpKey", str
             // Phase 934 — declarative row reorder; omit-when-false, as `editable`.
             "reorderable", JObj [ "type", JStr "boolean" ]
             // Phase 1123 — cross-container transfer: the two sides of ONE shared

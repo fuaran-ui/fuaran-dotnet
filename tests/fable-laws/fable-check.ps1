@@ -1650,7 +1650,19 @@ $lawsOut = Join-Path $PSScriptRoot 'output'
 # A NEW LAW ADDS ITS PREFIX HERE IN THE SAME CHANGE-SET AS ITS LINES. There is no derivation that
 # would make that automatic without parsing the harness's source, and a pattern derived from the
 # output would admit whatever either leg happened to print.
-$lineShape = '^(MERGE|MERGELAW|MERGEFINDING|MERGEFAIL|ADEQUACY|KIT|KITFAIL|DEFLATE|DEFLATEFAIL|SELECTIONFIELD|DATESENTINEL|DAGCHECKPOINT|NUMBERFORMAT|BOARD-SNAPSHOT|ATTESTATION|TOTAL) '
+#
+# The same gap recurred after that note: the escape law (`escape`, 144 lines), the operability law
+# (`operability`, 42), `SANITIZE`, `FLOATLAYOUT` and the dag batch probe (`law`) all printed lines
+# this pattern did not name, so 189 of the harness's 287 lines never reached the comparison. They
+# are named below, and the pattern is matched CASE-SENSITIVELY (`-cmatch`) because the lowercase
+# prefixes are as printed. What stops a NEXT law falling outside it is the unshaped-line guard after
+# the Node run: the Node leg prints nothing but the harness's own lines, so any non-empty line there
+# that this pattern does not name fails the stage, naming the line.
+$lineShape = '^(MERGE|MERGELAW|MERGEFINDING|MERGEFAIL|ADEQUACY|KIT|KITFAIL|DEFLATE|DEFLATEFAIL|SELECTIONFIELD|DATESENTINEL|DAGCHECKPOINT|NUMBERFORMAT|BOARD-SNAPSHOT|ATTESTATION|FRAGMENTS|escape|operability|SANITIZE|FLOATLAYOUT|law|TOTAL) '
+# The ONLY lines the Node leg may print outside `$lineShape`: Node's own process warnings, which go
+# to stderr (merged by `Invoke-Leg`) as `(node:<pid>) …` plus a `(Use `node --trace-warnings …`)`
+# hint. They are the runtime's, not the harness's, and they vary with the Node version.
+$nodeChatter = '^\(node:\d+\) |^\(Use `node --trace-'
 
 if (-not $SkipLaws) {
     Write-Stage 'laws — DagMerge.mergeDag + FoldConfluence.laneFoldLaws + Deflate.inflate + Formatting.formatNumber, .NET vs Node'
@@ -1699,7 +1711,7 @@ if (-not $SkipLaws) {
         # Every line is kept (quietly) and only the comparison is filtered: a build that fails before
         # the harness runs prints its errors in lines the filter drops, and those are the account of it.
         $dotnetLeg = Invoke-Leg -Exe 'dotnet' -Quiet -Arguments @('run', '--project', (Join-Path $PSScriptRoot 'FableLaws.fsproj'), '-c', 'Release')
-        $dotnetOut = @($dotnetLeg.Output | Where-Object { $_ -match $lineShape })
+        $dotnetOut = @($dotnetLeg.Output | Where-Object { $_ -cmatch $lineShape })
         $dotnetExit = $dotnetLeg.Exit
         Add-Timing "$lawsLabel (.NET run)" 'ran' $dotnetLeg.Seconds
         if ($dotnetExit -ne 0) {
@@ -1722,8 +1734,22 @@ if (-not $SkipLaws) {
         }
         else {
             $nodeLeg = Invoke-Leg -Exe 'node' -Quiet -Arguments @((Join-Path $lawsOut 'Program.js'))
-            $fableOut = @($nodeLeg.Output | Where-Object { $_ -match $lineShape })
+            $fableOut = @($nodeLeg.Output | Where-Object { $_ -cmatch $lineShape })
             $fableExit = $nodeLeg.Exit
+
+            # The unshaped-line guard. A harness line `$lineShape` does not name is dropped from
+            # BOTH captures and so is compared by nobody; refusing it here is what keeps the
+            # pattern total over what the laws print. Read off the Node leg because it carries no
+            # build chatter (the .NET leg's `dotnet run` may print MSBuild warnings).
+            $unshaped = @($nodeLeg.Output | Where-Object {
+                    -not [string]::IsNullOrWhiteSpace($_) -and $_ -cnotmatch $lineShape -and $_ -notmatch $nodeChatter
+                })
+            if ($unshaped.Count -gt 0) {
+                $failures.Add("$($unshaped.Count) law harness line(s) match no prefix in the line-shape pattern, so the byte comparison cannot see them; name their prefix in it")
+                foreach ($line in $unshaped | Select-Object -First 10) {
+                    Write-Host "    unshaped: $line" -ForegroundColor Red
+                }
+            }
             Add-Timing "$lawsLabel (Node run)" 'ran' $nodeLeg.Seconds
             if ($fableExit -ne 0) {
                 $failures.Add((Write-LegFailure -Leg 'law harness Node run' -Command $nodeLeg.Command -Exit $fableExit -Seconds $nodeLeg.Seconds -Output $nodeLeg.Output))
@@ -2127,10 +2153,10 @@ else {
 # ProjectReference closure, restores a consumer against those PACKAGES and Fable-compiles it; its
 # header says what green means. Run as a child process, like 2b, and recorded like any other subject.
 #
-# The address is the consumer's own PLUS the producer's: `Get-CompileAddress` over
-# `Fuaran.UI.Telemetry.Default` covers every source and project file in the closure the script packs,
-# so an edit to any packed package misses the record. Not run under a redirected -SrcRoot, for 2b's
-# reason.
+# The address is the consumer's own PLUS each producer root's: `Get-CompileAddress` over every root
+# the script packs covers every source and project file in the closure, so an edit to any packed
+# package misses the record; and the CLI's `Scaffold.fs`, whose panel the consumer compiles. Not run
+# under a redirected -SrcRoot, for 2b's reason.
 
 if ($SkipPackConsumer) {
     Write-Host ''
@@ -2144,7 +2170,15 @@ else {
     $packConsumerDir = Join-Path $repoRoot 'tests' 'fable-pack-consumer'
     $packConsumerScript = Join-Path $packConsumerDir 'fable-pack-consumer.ps1'
     $packConsumerProject = Join-Path $packConsumerDir 'FablePackConsumer.fsproj'
-    $packProducerProject = Join-Path $repoRoot 'src' 'Fuaran.UI.Telemetry.Default' 'Fuaran.UI.Telemetry.Default.fsproj'
+    # Every producer root the script packs, so an edit to any packed package misses the record.
+    $packProducerProjects = @(
+        (Join-Path $repoRoot 'src' 'Fuaran.UI.Telemetry.Default' 'Fuaran.UI.Telemetry.Default.fsproj')
+        (Join-Path $repoRoot 'src' 'Fuaran.UI.OpStream.Dag.Merge' 'Fuaran.UI.OpStream.Dag.Merge.fsproj')
+        (Join-Path $repoRoot 'src' 'Fuaran.UI.Ops' 'Fuaran.UI.Ops.fsproj')
+        (Join-Path $repoRoot 'src' 'Fuaran.UI.Renderer.Feliz' 'Fuaran.UI.Renderer.Feliz.fsproj')
+    )
+    # The scaffold panel the second consumer (`scaffold-panel/`) compiles is read from this file.
+    $packScaffoldSource = Join-Path $repoRoot 'src' 'Fuaran.UI.Cli' 'Scaffold.fs'
 
     Write-Stage "the packed-consumer leg — $(ConvertTo-RepoRelative $packConsumerScript)"
 
@@ -2152,10 +2186,12 @@ else {
         $failures.Add("the packed-consumer leg script is missing: $packConsumerScript")
     }
     else {
-        $packProducerAddress = Get-CompileAddress $packProducerProject 'packed producer'
+        $packProducerAddresses = @($packProducerProjects | ForEach-Object { Get-CompileAddress $_ 'packed producer' })
+        $packProducerAddress = if (@($packProducerAddresses | Where-Object { -not $_ }).Count -eq 0) { $packProducerAddresses -join ' ' } else { $null }
         $packConsumerSemantics = @(
             "pwsh fable-pack-consumer.ps1 $(Get-CachedFileSha256 $packConsumerScript)"
             "producer $packProducerAddress"
+            "scaffold $(Get-CachedFileSha256 $packScaffoldSource) $(Get-CachedFileSha256 (Join-Path $packConsumerDir 'scaffold-panel' 'ScaffoldPanel.fsproj'))"
             "version $(Get-CachedFileSha256 (Join-Path $repoRoot 'Directory.Build.props'))"
         ) -join ' + '
         # An unresolvable producer address must never match a record: `$null` means "compile".
