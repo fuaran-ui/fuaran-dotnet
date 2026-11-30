@@ -238,6 +238,33 @@ Do not write a numeric position on any op. Bracket indices appear only inside `U
 ```
 <!-- /fuaran:example -->
 
+### Repairing a binding the runtime refused — the finding names the field and the fix
+
+A chart or grid whose fields name a column its own `source` does not produce is refused before it
+renders, never drawn blank. `getRuntimeErrors` returns the finding with three parts you repair
+from: the CODE (`FUARAN086` a chart field, `FUARAN087` a non-numeric chart value, `FUARAN097` a
+temporal x that is not a date, `FUARAN114` a grid `field` or `rowKeyField`), the JSONPath of the
+offending field, and the schema the source DOES produce:
+
+```text
+FUARAN086 chart 'chart-1' references field 'revenue' absent from the schema its own source PRODUCES [month, sales, cost] … — at $.kind.yFields[0]; the source produces: month:string, sales:int, cost:int
+```
+
+Repair exactly that field, with a column from the produced list — a pipeline step such as a
+`groupBy` renames what it aggregates, so the produced name is the one to use. For a chart field or a
+grid's `rowKeyField`, emit an `UpdateProp` whose `path` is the JSONPath's field in PascalCase
+(`$.kind.yFields[0]` → `"YFields[0]"`, `$.kind.xField` → `"XField"`, `$.kind.rowKeyField` →
+`"RowKeyField"`). A grid COLUMN's `field` is not an `UpdateProp` path: re-emit that one grid with
+`EditNode` (`{"$type":"EditNode","target":"<grid id>","newKind":{…the grid, field fixed…}}`). Put
+several fixes in one `Batch`. Never re-send the whole tree, and never rename the pipeline's output to
+match a stale field:
+
+<!-- fuaran:example fixture=op-updateprop-nested-yfield0 -->
+```json
+{"$type":"UpdateProp","path":"YFields[0]","target":"chart-1","value":"sales"}
+```
+<!-- /fuaran:example -->
+
 ## The node kinds you can emit — the signature catalogue
 
 The catalogue below is the COMPLETE type surface — every node kind, every field, every
@@ -921,6 +948,24 @@ it fails), and each detail slot binds a **`Selection` on the grid with the deman
 ```
 <!-- /fuaran:example -->
 
+## Linked views — a click on a chart filters every view that reads it
+
+"Click a bar to filter the table", "selecting a region narrows the other charts": a `Chart`
+publishes the row its user clicks under the chart's OWN node id, exactly as a grid publishes its
+selected row — you declare nothing on the chart and write no click handler (`onPointClick` is
+host code). Every view that should follow the click gives its `Transform` a **param whose `from` is
+a `Selection` on the chart's id, with `field` naming the column the chart's x axis groups by**, and
+a `filter` step comparing that column to the param. An UNBOUND param prunes its filter step, so
+before any click every view shows every row — never add a `defaultValue` to make "nothing selected"
+mean "everything". Two charts can each filter the other the same way, each reading a `Selection` on
+the other's id:
+
+<!-- fuaran:example fixture=lenient-linked-views-compact -->
+```json
+{"id":"linked-views","kind":{"$type":"Box","children":[{"id":"orders-by-channel","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"Transform","pipeline":[{"$type":"groupBy","aggs":[{"fn":"sum","name":"total","of":"amount"}],"keys":["channel"]}],"source":{"columns":{"amount":[120,80,45,60,95],"channel":["Web","Store","Web","Phone","Store"],"order":["A-101","A-102","A-103","A-104","A-105"]}}},"title":"Order value by channel","xField":"channel","yFields":["total"]}},{"id":"order-list","kind":{"$type":"DataGrid","columns":[{"field":"order","kind":{"$type":"Text"},"label":"Order"},{"field":"channel","kind":{"$type":"Text"},"label":"Channel"},{"field":"amount","kind":{"$type":"Numeric"},"label":"Amount"}],"rowKeyField":"order","source":{"$type":"Transform","params":{"channel":{"$type":"Selection","field":"channel","nodeId":"orders-by-channel"}},"pipeline":[{"$type":"filter","column":"channel","op":"eq","param":"channel"}],"source":{"columns":{"amount":[120,80,45,60,95],"channel":["Web","Store","Web","Phone","Store"],"order":["A-101","A-102","A-103","A-104","A-105"]}}}}}],"layout":{"$type":"Auto"},"role":"Dashboard"}}
+```
+<!-- /fuaran:example -->
+
 ## Transform — the embedded-data canonical shape
 
 A `Transform` binding that carries its own data embeds a COLUMNAR source. The minimal form is
@@ -992,6 +1037,25 @@ read the same embedded source:
 <!-- fuaran:example fixture=lenient-scalar-transform-composition-compact -->
 ```json
 {"id":"scalar-transform-composition","kind":{"$type":"Box","children":[{"id":"scalar-ticket-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"severity","kind":{"$type":"Text"},"label":"Severity"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"alert":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"],"id":["TCK-2041","TCK-2042","TCK-2043"],"severity":["critical","high","critical"]}}}}},{"id":"critical-count-badge","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"severity"},"op":"eq","right":{"$type":"lit","cell":{"$type":"Str","value":"critical"}}}},{"$type":"groupBy","aggs":[{"fn":"count","name":"n","of":"id"}],"keys":[]}],"source":{"columns":{"alert":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"],"id":["TCK-2041","TCK-2042","TCK-2043"],"severity":["critical","high","critical"]}}}},"variant":"Critical"}},{"id":"sla-warning","kind":{"$type":"Callout","body":{"$type":"Bound","binding":{"$type":"Transform","params":{"ticketId":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"scalar-ticket-grid"}},"pipeline":[{"$type":"filter","column":"id","op":"eq","param":"ticketId"},{"$type":"project","columns":[{"a":"alert","b":"alert"}]},{"$type":"limit","n":1,"offset":0}],"source":{"columns":{"alert":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"],"id":["TCK-2041","TCK-2042","TCK-2043"],"severity":["critical","high","critical"]}}}},"heading":"SLA breach imminent","tone":"Warning"}}],"layout":{"$type":"Auto"},"role":"Dashboard"}}
+```
+<!-- /fuaran:example -->
+
+## A value computed from OTHER VALUES — `Expr`, not a one-row `Transform`
+
+`Transform` is for ROWS: a table, filtered, grouped, sorted. When a displayed value is arithmetic,
+text or a condition over other single values — a total that is price × quantity from two inputs, a
+full name joined from two text fields, "open"/"closed" from a status — bind it with **`Expr`**: an
+`expr` tree over the same expression algebra a pipeline step uses (`binary` with
+`add|sub|mul|div|mod` / `eq|ne|lt|le|gt|ge` / `and|or`, `apply` with `concat|round|…`, `case`, `not`,
+`isNull`, `in`, `lit`), whose inputs are named **`params`** — each `{ "name", "from": <Binding> }`,
+read in the tree as `{ "$type": "param", "name": … }`. A param reads `State` (an input's key),
+`Query`, `Selection` (with `field`), `Filter` or `Now`, so the value follows its inputs as they
+change. Never build a one-row table to compute a scalar, and never leave the arithmetic to a
+`Computed` closure (host code you cannot author):
+
+<!-- fuaran:example fixture=expr-params-state-selection -->
+```json
+{"id":"expr-params-state-selection","kind":{"$type":"Box","children":[{"id":"badge-preview","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Expr","expr":{"$type":"apply","args":[{"$type":"param","name":"firstName"},{"$type":"lit","cell":{"$type":"Str","value":" "}},{"$type":"param","name":"lastName"},{"$type":"lit","cell":{"$type":"Str","value":" - "}},{"$type":"param","name":"track"}],"fn":"concat"},"params":[{"from":{"$type":"State","key":"form.firstName"},"name":"firstName"},{"from":{"$type":"State","key":"form.lastName"},"name":"lastName"},{"from":{"$type":"Selection","field":"name","nodeId":"tracks"},"name":"track"}]}}}},{"id":"order-total","kind":{"$type":"Metric","label":"Order total","value":{"$type":"Expr","expr":{"$type":"binary","left":{"$type":"param","name":"unitPrice"},"op":"mul","right":{"$type":"param","name":"quantity"}},"params":[{"from":{"$type":"Query","name":"catalogue.unitPrice"},"name":"unitPrice"},{"from":{"$type":"State","key":"form.quantity"},"name":"quantity"}]}}},{"id":"asof-day","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Expr","expr":{"$type":"apply","args":[{"$type":"lit","cell":{"$type":"Str","value":"As of "}},{"$type":"param","name":"today"}],"fn":"concat"},"params":[{"from":{"$type":"Now","grain":"Day"},"name":"today"}]}}}},{"id":"membership","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Expr","expr":{"$type":"case","cases":[{"then":{"$type":"lit","cell":{"$type":"Str","value":"open"}},"when":{"$type":"in","expr":{"$type":"param","name":"status"},"param":"openStatuses"}}],"else":{"$type":"lit","cell":{"$type":"Str","value":"closed"}}},"params":[{"from":{"$type":"State","key":"row.status"},"name":"status"},{"from":{"$type":"Filter","name":"statuses"},"name":"openStatuses"}]}}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}
 ```
 <!-- /fuaran:example -->
 
@@ -1162,6 +1226,22 @@ read-only — the shape that is impossible without `editStateKey`:
 <!-- fuaran:example fixture=grid-declared-edit -->
 ```json
 {"id":"grid-declared-edit","kind":{"$type":"DataGrid","columns":[{"field":"month","kind":{"$type":"Text"},"label":"Month"},{"field":"revenue","kind":{"$type":"Text"},"label":"Revenue"},{"editable":false,"field":"note","kind":{"$type":"Text"},"label":"Note"}],"editStateKey":"stock-adjustments","editable":true,"rowKeyField":"month","source":{"$type":"Query","name":"stock"}}}
+```
+<!-- /fuaran:example -->
+
+**Each edit as a record — undo, history and replay: `editOpKey`.** When the prompt wants every
+change kept as its own edit (to undo it, show the history, or replay it), add
+**`"editOpKey": "<key>"`** beside the destination: each committed cell edit is then also written to
+that `$state` key as one edit record — the row's identity, the column and the new value — which is
+what undo, a replayable history and a refresh sized to the edit read. The record names its row by
+**`rowKeyField`**, so declare it on the column whose values are unique; there is no second identity
+field to invent. The rows themselves still land where the destination says, unchanged — so the
+record key is a DIFFERENT `$state` key from the destination (naming the same key is refused,
+`FUARAN176`), and a grid with no destination writes no record (`FUARAN177`):
+
+<!-- fuaran:example fixture=grid-edit-record -->
+```json
+{"id":"grid-edit-record","kind":{"$type":"DataGrid","columns":[{"field":"month","kind":{"$type":"Text"},"label":"Month"},{"field":"revenue","kind":{"$type":"Text"},"label":"Revenue"}],"editOpKey":"plan.edits","editable":true,"rowKeyField":"month","source":{"$type":"State","defaultValue":[{"month":"Jan","revenue":980},{"month":"Feb","revenue":1105}],"key":"plan"}}}
 ```
 <!-- /fuaran:example -->
 
