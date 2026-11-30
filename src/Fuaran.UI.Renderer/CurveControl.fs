@@ -121,14 +121,10 @@ let private figureCell (props: CurveProps) (n: int) (k: int) (axis: string) (v: 
                 prop.value (CurveModel.figure v)
                 if props.interactive then
                     prop.onChange (fun (text: string) ->
-                        match
-                            System.Double.TryParse(
-                                text,
-                                System.Globalization.NumberStyles.Float,
-                                System.Globalization.CultureInfo.InvariantCulture
-                            )
-                        with
-                        | true, parsed ->
+                        // The prelude's invariant reader: Fable honours no
+                        // NumberStyles or provider on `Double.TryParse`.
+                        match Fuaran.UI.HostPrelude.LocalCodec.tryNumberText text with
+                        | Some parsed ->
                             let x, y = List.item k props.knots
                             let target = if axis = "x" then (parsed, y) else (x, parsed)
                             let next = CurveModel.moveTo props.xs props.ys props.knots k target
