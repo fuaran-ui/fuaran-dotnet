@@ -28,6 +28,7 @@ module FableRender.ReaderBoundaryRenderTests
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Telemetry.Abstractions
 open FableRender.Dom
 open FableRender.Expecto
 
@@ -97,14 +98,30 @@ let private inside () : Node<Msg> =
 
 let private outside () : Node<Msg> = stack "root" [ probe (); bomb () ]
 
-/// One reactive surface mounted from `initial`, each commit synchronous.
-type private Surface(tree: Node<Msg>, initial: float) =
+/// Every render failure the host's sink is told about (Phase 2899).
+type private Failures() =
+    let records = ResizeArray<RenderFailureTelemetry>()
+    member _.All = List.ofSeq records
+
+    interface IFuaranTelemetrySink with
+        member _.RecordOpApply _ = ()
+        member _.RecordDeny _ = ()
+        member _.RecordRenderFailure t = records.Add t
+        member _.RecordProviderCall _ = ()
+        member _.RecordCacheStat _ = ()
+        member _.RecordValidateOutcome _ = ()
+
+/// One reactive surface mounted from `initial` through `entry`, each commit
+/// synchronous.
+type private Surface(entry: Node<Msg> -> RenderedElement, tree: Node<Msg>, initial: float) =
     do StateStore.reset ()
     do StateStore.set key (box initial)
     let container = newContainer ()
     let root = createRoot container
 
-    do flushSync (fun () -> rootRender root (Render.renderStateReactive sources ignore tree))
+    do flushSync (fun () -> rootRender root (entry tree))
+
+    new(tree: Node<Msg>, initial: float) = Surface(Render.renderStateReactive sources ignore, tree, initial)
 
     member _.Write(value: float) : unit =
         flushSync (fun () -> StateStore.set key (box value))
@@ -169,4 +186,63 @@ let tests =
                   s.Write bad
                   showsPlaceholder s
                   Expect.isTrue (s.Has "[data-fuaran-node-id=\"probe\"]") "its sibling stays live") ]
+
+// ============================================================================
+//  Phase 2899 — a reader boundary re-renders under the host's context.
+//
+//  A reader boundary keeps the context the surface built and rebuilds only its
+//  Sources, so what a host supplies through `renderStateReactiveWith` is what a
+//  reader's re-render runs under. The observable is the host's telemetry sink:
+//  the failure on the re-render above is reported to it, by the route that
+//  caught it. Each case's control is the sink before the write.
+// ============================================================================
+
+let private reported (tree: Node<Msg>) (body: Surface -> Failures -> unit) : unit =
+    let failures = Failures()
+
+    let entry =
+        Render.renderStateReactiveWith
+            (fun ctx ->
+                { ctx with
+                    TelemetrySink = Some(failures :> IFuaranTelemetrySink) })
+            sources
+            ignore
+
+    let s = Surface(entry, tree, good)
+
+    try
+        body s failures
+    finally
+        s.Close()
+
+/// Every failure the sink was told of is the bomb's, reported against `nodeId`
+/// (the failing node under the per-node guard, the boundary node under an
+/// `ErrorBoundary`) by `source`.
+let private onlyBomb (failures: Failures) (nodeId: string) (source: RenderFailureSource) : unit =
+    match failures.All with
+    | [] -> failtest "the host's sink was told of no failure"
+    | all ->
+        for failure in all do
+            Expect.equal failure.NodeId nodeId "reported against the node that caught it"
+            Expect.equal failure.CaughtBy source "by the route that caught it"
+            Expect.isTrue (failure.ErrorMessage.Contains "the gauge blew up") "with its own message"
+
+let hostContextTests =
+    testList
+        "Phase 2899 — a reader re-render runs under the host's context"
+        [ testCase "outside any ErrorBoundary, a failure on a reader re-render reaches the host's sink"
+          <| fun () ->
+              reported (outside ()) (fun s failures ->
+                  Expect.equal failures.All [] "control: nothing reported before the write"
+                  s.Write bad
+                  showsPlaceholder s
+                  onlyBomb failures "bomb" RenderFailureSource.PerNodeGuard)
+
+          testCase "inside an ErrorBoundary, a failure on a reader re-render reaches the host's sink"
+          <| fun () ->
+              reported (inside ()) (fun s failures ->
+                  Expect.equal failures.All [] "control: nothing reported before the write"
+                  s.Write bad
+                  showsFallback s
+                  onlyBomb failures "guard" RenderFailureSource.ErrorBoundary) ]
 #endif

@@ -7813,11 +7813,12 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.111.0 — the slot opened after v0.110.0 was released (DRAFT — untagged), by Phase 2893 (an undeclared member is kept at every position of the node fixtures), whose change is a patch (the slot was 0.110.1), and advanced to the breaking class by Phase 2858 (a fragment reference's slot arguments are validated in the document's one id space), which moves it to 0.111.0
+## 0.111.0 — the slot opened after v0.110.0 was released (DRAFT — untagged), by Phase 2893 (an undeclared member is kept at every position of the node fixtures), whose change is a patch (the slot was 0.110.1), advanced past patch by Phase 2897 (a `Custom` node's failure routes, additive) and to the breaking class by Phase 2858 (a fragment reference's slot arguments are validated in the document's one id space), each of which moves it to 0.111.0
 
-**Class: breaking in behaviour** (no public signature changes). `v0.110.0` is tagged, so nothing rides it. The slot
-opened at 0.110.1 for Phase 2893's patch. Phase 2858 makes a tree that passed validation fail, which a patch may not
-do, so `<Version>` is cut to 0.111.0 and the two patch entries below ship in it. No 0.110.1 is tagged.
+**Class: breaking in behaviour** (Phase 2858; additive by Phase 2897, patch until them). `v0.110.0` is tagged, so
+nothing rides it. The slot opened at 0.110.1 for Phase 2893's patch. Phase 2897 adds members, and Phase 2858 makes a
+tree that passed validation fail, which a patch may not do; pre-1.0 either takes the next minor, so `<Version>` is
+0.111.0 and the patch entries below ship in it. No 0.110.1 is tagged.
 
 ### Phase 2893 — an undeclared member is kept inside a style object, at every hand-decoded position, and in a `FragmentDecl` body (patch)
 
@@ -7871,6 +7872,78 @@ defect case moves. Pre-1.0 a minor may break and a patch may not, so this
 advances the open slot from 0.110.1 to 0.111.0 (the operator's ruling of 2026-11-30); `v0.110.0` was tagged without it. Pinned by the corpus `validate` family's
 `validate-duplicate-id-between-the-document-and-a-slot-argument`, `validate-duplicate-id-between-two-slot-arguments`
 and `validate-switch-empty-statekey-in-a-slot-argument` (`src/Fuaran.UI.JsonDecode.Tests/EmittedFamilyTests.fs`).
+
+### Phase 2897 — server and client agree on a `Custom` node's failure routes (additive; client markup changes)
+
+**Class: additive**, which advances this slot past patch: pre-1.0 an additive change takes the next minor, so the version
+ledger's cut takes `<Version>` to 0.111.0 for it; this entry is written ahead of that act, under the heading the
+slot already has. Packages `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Renderer` and `Fuaran.UI.Renderer.Server`. New
+members only; no record gains a field, no union gains a case, and no existing member changes signature.
+
+- **New in `Fuaran.UI.Renderer.RenderParity`.** `customPlaceholderAttributes moduleId componentId` and
+  `customPlaceholderText`, the placeholder for an unregistered renderer; `customStrictRefusalAttributes moduleId
+  componentId` and `customStrictRefusalText`, the element a refused content hash renders; and the literals
+  `CustomModuleAttribute` (`data-fuaran-custom-module`) and `CustomComponentAttribute`
+  (`data-fuaran-custom-component`). Both renderers emit from them.
+- **Emitted markup changes on the client, in two failure cases.** An unregistered `Custom` renderer now renders
+  `<div class="fuaran-kind-custom-placeholder fuaran-custom-<moduleId>-<componentId>">` carrying
+  `data-fuaran-custom-module` and `data-fuaran-custom-component`, with the text `[fuaran:custom <module>.<component>]`,
+  in place of the `fuaran-custom-placeholder` `div` with `fuaran-custom-label` and `fuaran-custom-props` children. A
+  strict mismatch, or a hash an enforcing floor cannot verify, on a node with no `OnError` slot now renders
+  `<div class="fuaran-custom-hash-mismatch fuaran-custom-<moduleId>-<componentId>"
+  data-fuaran-custom-hash-mismatch="strict">` with the text `[fuaran:custom <module>.<component> — content-hash
+  mismatch (StrictReplay)]`, in place of that placeholder. Both are the server's markup, byte for byte, so a page
+  hydrating server markup keeps them.
+- **An unregistered renderer is the placeholder whatever the node declares, on the client too.** A node whose renderer
+  is not registered and which declares a content hash the empty registry cannot verify used to be refused on the
+  client, rendering its `OnError` slot when it declared one. It now renders the placeholder, as the server always has:
+  with no registered body there is nothing to refuse. A REGISTERED renderer's refusal still renders the `OnError` slot
+  when the node declares one; the server, which has no slot to call, emits the refusal element there.
+- **The server's hash verdict is `CustomHash.classifyForRender`'s.** The server compared the stored digest to the
+  declared `Hash` itself. It now reads the stored digest back as a `SHA256` `ContentHash` and classifies it as the
+  client does, so a node naming another algorithm over the registered digest is a mismatch on both tiers, where the
+  server verified it. Every other verdict is unchanged.
+- **The client's exposed-ids warning** says `node wrapper '<id>' not found in DOM` where it said `Custom wrapper`.
+- **What does not change.** A registered `Custom` renderer's body, wrapped or bare, on both tiers. The server's
+  markup for both failure routes, and the carded degradation (Phase 1108), which the server alone renders. The decode-
+  error placeholder. The reference stylesheet keeps its rules for both placeholder classes, which other tiers emit,
+  and the vocabulary fingerprint does not move. No wire byte moves and no kind is added.
+
+**What a consumer must do.** Nothing, unless it selects the client's unregistered-`Custom` placeholder by
+`.fuaran-custom-placeholder`, `.fuaran-custom-label` or `.fuaran-custom-props`, or by its `Custom m.c` / `props:` text;
+select it by `.fuaran-kind-custom-placeholder` and the two data attributes instead.
+
+**Certified by** the `Phase 2897` list in `tests/fable-render/CustomWrapperTests.fs` (the client half, on a mounted
+DOM: an unregistered renderer and a strict refusal, each with and without an `OnError` slot) and the
+`SSR parity — a Custom node's failure routes (Phase 2897)` list in `src/Fuaran.UI.Renderer.Server.Tests/SsrParityTests.fs`
+(the server half, in bytes against goldens, with the algorithm verdict and its control).
+
+### Phase 2899 — `renderStateReactiveWith`: the reactive entry under the host's context (additive)
+
+**Class: additive.** Package `Fuaran.UI.Renderer`. One new member; no record gains a field, no union gains a case, and
+no existing member changes signature.
+
+- **New in `Fuaran.UI.Renderer.Render`.** `renderStateReactiveWith (configure: RenderContext<'Msg> ->
+  RenderContext<'Msg>) sources dispatch node`. `configure` is applied to the context the reactive surface would
+  otherwise render under (`RenderContext.ofPrepared`'s convenience defaults), so a host supplies its runtime,
+  telemetry sink, action sink, policy or any other field with `with`. What it supplies reaches every render of the
+  surface: the first render, every reader boundary's re-render (a boundary keeps the surface's context and rebuilds
+  only its `Sources`), and on .NET the single SSR render.
+- **`Sources` is the one field a transform cannot set.** The surface's live sources are laid over the transform's
+  result on both pipelines, because they are what a store write re-renders against.
+- **`renderStateReactive` is `renderStateReactiveWith id`**, its signature and behaviour unchanged. Before this entry
+  the reactive path pinned the diagnostic runtime, no telemetry or action sink and `RenderPolicy.defaults`, so a
+  registered `Custom` renderer rendered as the unregistered placeholder under it and its render failures reached no
+  sink.
+
+**What a consumer must do.** Nothing. A host rendering a reactive surface through `render` to reach its own runtime
+can call `renderStateReactiveWith` instead and keep the reader re-renders.
+
+**Certified by** the `Phase 2899` lists in `tests/fable-render/DomMountTests.fs` (a DOM mount and a React-form renderer
+through the host's registry on a first render and a reader re-render; a throwing mount reaching the host's sink; inside
+an `ErrorBoundary`, the fallback on both renders), `tests/fable-render/ReaderBoundaryRenderTests.fs` (a reader
+re-render's failure reaching the host's sink, by the route that caught it), and `src/Fuaran.UI.Tests/StateReactiveTests.fs`
+(the .NET render: the transform's input, the host's runtime and sink, and the live `Sources` laid after it).
 
 ## 0.110.0 — the slot opened after v0.109.1 was released (DRAFT — untagged), by Phase 2513 (a `Custom` renderer may be a DOM mount), whose change is additive, and advanced to the breaking class by Phase 2514 (the client renderer leaves Feliz), which Phase 2880 (a member a kind does not declare is kept on re-encode) rides
 

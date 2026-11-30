@@ -236,14 +236,31 @@ let registry =
 let html = Render.renderWith registry BindingResolver.empty tree
 ```
 
-- **Unregistered** `(moduleId, componentId)` → the same labelled
-  `fuaran-kind-custom-placeholder` the client emits (parity).
+- **Unregistered** `(moduleId, componentId)` → a labelled
+  `fuaran-kind-custom-placeholder fuaran-custom-<module>-<component>` `div`
+  carrying `data-fuaran-custom-module` and `data-fuaran-custom-component`, with
+  the text `[fuaran:custom <module>.<component>]`. The client emits the same
+  element, planned once by `RenderParity.customPlaceholderAttributes` and
+  `customPlaceholderText` for both (Phase 2897), so a hydrating client keeps
+  it. An unregistered renderer is this placeholder whatever the node declares:
+  a declared hash or an `OnError` slot is not consulted, since there is no
+  body to refuse. A host holding a contract card for the component renders the
+  card-derived degradation instead, a server-only form that adds
+  `data-fuaran-custom-card`.
 - **Content hash (Phase 70):** register the renderer's hash with
   `Registry.registerWithHash`. When a `Custom` node declares a `ContentHash`,
-  the server compares it per `HashStrictness`: `StrictReplay` / `Enforced` route
-  a mismatch to a labelled `fuaran-custom-hash-mismatch` placeholder (the
-  drifted renderer is **not** invoked); `AdvisoryWarning` renders the body with
-  a `data-fuaran-custom-hash-mismatch="advisory"` marker.
+  the verdict is `CustomHash.classifyForRender`'s, the client's own, under the
+  strictest of the host's floor and the node's declared `HashStrictness`. The
+  registry stores the digest alone, so it is compared as a `SHA256` digest, the
+  algorithm a contract derives: a node naming another algorithm does not verify.
+  A strict mismatch, or a hash an enforcing floor cannot verify, renders the
+  refusal element `RenderParity.customStrictRefusalAttributes` plans, a
+  `fuaran-custom-hash-mismatch` `div` with
+  `data-fuaran-custom-hash-mismatch="strict"` (the drifted renderer is **not**
+  invoked). The client emits the same element, except that a node declaring an
+  `OnError` slot renders the slot there instead, a seam the server does not
+  have. An advisory mismatch renders the body with a
+  `data-fuaran-custom-hash-mismatch="advisory"` marker.
 - **Exposed node ids:** a Custom node's declared `exposedNodeIds` are emitted as
   a `data-fuaran-exposed-node-ids` attribute on a `fuaran-custom-wrapper` `div`
   around the registered renderer's body (the advisory marker rides the same

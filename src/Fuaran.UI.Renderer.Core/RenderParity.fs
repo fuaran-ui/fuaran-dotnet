@@ -25,6 +25,9 @@ open Fuaran.UI.Types
 //      `WireLimits.MaxDepth`.
 //    * `customWrapperAttributes` — whether a registered `Custom` renderer's
 //      body is wrapped, and the wrapper's class and data attributes (Phase 2885).
+//    * `customPlaceholderAttributes` / `customStrictRefusalAttributes` and
+//      their texts — what a `Custom` node emits when it renders no body: an
+//      unregistered renderer, and a refused content hash (Phase 2897).
 //
 //  FSharp.Core only and Fable-portable, like the rest of this project.
 // ============================================================================
@@ -126,7 +129,8 @@ let CustomHashMismatchAttribute = "data-fuaran-custom-hash-mismatch"
 /// built.
 ///
 /// The placeholder for an unregistered renderer and the refusal of a strict
-/// mismatch are not bodies, and are not wrapped.
+/// mismatch are not bodies, and are not wrapped: their elements are
+/// `customPlaceholderAttributes` and `customStrictRefusalAttributes` below.
 let customWrapperAttributes
     (moduleId: string)
     (componentId: string)
@@ -147,3 +151,53 @@ let customWrapperAttributes
     match exposed @ advisory with
     | [] -> None
     | attrs -> Some(("class", Css.customWrapper moduleId componentId) :: attrs)
+
+/// The attributes a `Custom` node's placeholder names the unregistered renderer
+/// by, so a host stylesheet, an inspector or a hydrating client can read which
+/// component the page asked for.
+[<Literal>]
+let CustomModuleAttribute = "data-fuaran-custom-module"
+
+[<Literal>]
+let CustomComponentAttribute = "data-fuaran-custom-component"
+
+/// The placeholder both renderers emit in place of a `Custom` node whose
+/// renderer is not registered in the render's scope (Phase 2897), as its
+/// attributes in emission order. Its text is `customPlaceholderText`.
+///
+/// An unregistered renderer is this placeholder whatever the node declares: the
+/// hash verdict is reached only for a registered renderer, since there is no
+/// body to refuse, so a declared hash and an `OnError` slot change nothing here.
+///
+/// The server alone can describe the component from a contract card
+/// (Phase 1108). That degradation keeps these attributes, adds the card's
+/// verdict on `data-fuaran-custom-card` and holds the card's label, summary,
+/// props and defects as children in place of this text. The client holds no
+/// card store, so it emits this identity-only form on every page.
+let customPlaceholderAttributes (moduleId: string) (componentId: string) : (string * string) list =
+    [ "class", Css.customPlaceholder moduleId componentId
+      CustomModuleAttribute, moduleId
+      CustomComponentAttribute, componentId ]
+
+/// The text of the identity-only placeholder.
+let customPlaceholderText (moduleId: string) (componentId: string) : string =
+    sprintf "[fuaran:custom %s.%s]" moduleId componentId
+
+/// The element both renderers emit in place of a REGISTERED `Custom` renderer's
+/// body when its content hash is refused — a strict mismatch, or a hash an
+/// enforcing floor cannot verify (Phase 2897), as its attributes in emission
+/// order. Its text is `customStrictRefusalText`. The refused renderer is not
+/// invoked.
+///
+/// The client keeps one seam the server does not have: when the node declares
+/// an `OnError` slot, the client renders the slot's node here, handed the
+/// refusal as its payload, and emits no refusal element. The server has no slot
+/// to call and emits this element for every refusal, so a page whose node
+/// declares a slot hydrates the slot over the server's refusal element.
+let customStrictRefusalAttributes (moduleId: string) (componentId: string) : (string * string) list =
+    [ "class", Css.customHashMismatch moduleId componentId
+      CustomHashMismatchAttribute, "strict" ]
+
+/// The text of the refusal element.
+let customStrictRefusalText (moduleId: string) (componentId: string) : string =
+    sprintf "[fuaran:custom %s.%s — content-hash mismatch (StrictReplay)]" moduleId componentId

@@ -120,6 +120,17 @@ let internal renderText (ctx: ServerRenderContext) (text: TextSource) : string =
 let internal formatNumber (ctx: ServerRenderContext) (format: CellFormat) (value: float) : string =
     Formatting.formatNumberIn ctx.Sources.Locale format value
 
+/// A digest the Custom registry stored (`Registry.registerWithHash`, which
+/// takes a `ContentHash.Hash`) read back as the `ContentHash` the hash verdict
+/// compares (Phase 2897). The registry stores no algorithm, and a contract's
+/// derived hash is always `SHA256`, the one algorithm the wire defines. Nor
+/// does it store a strictness, which the verdict reads from the tree and the
+/// host's floor alone; `AdvisoryWarning` is the one that raises neither.
+let private registeredContentHash (digest: string) : ContentHash =
+    { Algorithm = "SHA256"
+      Hash = digest
+      Strictness = HashStrictness.AdvisoryWarning }
+
 // ─── The renderer ───────────────────────────────────────────────────────────
 
 /// What the walk carries that the PUBLIC `ServerRenderContext` does not
@@ -559,8 +570,8 @@ and private renderCustom
     (contentHash: ContentHash option)
     (exposedNodeIds: string list)
     : Markup =
-    // Unregistered placeholder — identical labelled shape to the client's
-    // unregistered Custom path (parity).
+    // Unregistered placeholder — `RenderParity`'s plan, which the client's
+    // unregistered Custom path emits too (Phase 2897).
     //
     // Phase 1108 — TWO shapes, and the first one is byte-for-byte what shipped
     // before. A host holding no card for this identity emits exactly the
@@ -568,13 +579,11 @@ and private renderCustom
     // card-derived degradation the §25.4 obligation states. That the uncarded
     // path is untouched is not a courtesy: it is what makes the obligation
     // safe to declare on a kind every roster host already renders.
+    let identityAttributes =
+        RenderParity.customPlaceholderAttributes moduleId componentId
+
     let identityOnly () =
-        Markup.textElement
-            "div"
-            [ "class", Css.customPlaceholder moduleId componentId
-              "data-fuaran-custom-module", moduleId
-              "data-fuaran-custom-component", componentId ]
-            (sprintf "[fuaran:custom %s.%s]" moduleId componentId)
+        Markup.textElement "div" identityAttributes (RenderParity.customPlaceholderText moduleId componentId)
 
     let carded (described: Fuaran.UI.CardPlaceholder) =
         let summary =
@@ -607,10 +616,8 @@ and private renderCustom
 
         Markup.element
             "div"
-            [ "class", Css.customPlaceholder moduleId componentId
-              "data-fuaran-custom-module", moduleId
-              "data-fuaran-custom-component", componentId
-              "data-fuaran-custom-card", Fuaran.UI.CustomCard.verdictMarker described.HashVerdict ]
+            (identityAttributes
+             @ [ "data-fuaran-custom-card", Fuaran.UI.CustomCard.verdictMarker described.HashVerdict ])
             ([ Markup.textElement "div" [ "class", Css.Class.CustomLabel ] described.Label ]
              @ summary
              @ props
@@ -625,64 +632,28 @@ and private renderCustom
     match Registry.tryRenderInScope ctx.Policy.Scope moduleId componentId ctx.Customs with
     | None -> placeholder ()
     | Some renderer ->
-        // Bounded-escape hash check (Phase 70). When the node declares a
-        // ContentHash AND the registry recorded the renderer's hash, compare per
-        // strictness: StrictReplay / Enforced route a hard mismatch to a labelled
-        // error placeholder; AdvisoryWarning renders the body + a drift marker.
-        // Phase 783 — the strictness applied is the tighter of the HOST's floor
-        // and the tree's own declaration, and under an enforcing floor a hash
-        // that cannot be VERIFIED (no tree hash, or no registered hash) is a
-        // refusal rather than a silent render. Reading strictness from the
-        // tree's own record alone let an attacker who declared a hash pick
-        // `AdvisoryWarning` and get warn-then-render, and omitting the hash
-        // skipped verification altogether.
+        // Bounded-escape hash check (Phase 70), under the strictest of the
+        // host's floor and the render's own declaration (Phases 783, 1532).
+        // Phase 2897 — the verdict is `CustomHash.classifyForRender`'s, the one
+        // the client renderer reaches, so the two tiers cannot decide a node
+        // differently. The registry stores the registered hash's digest alone,
+        // so it is read back as a `ContentHash` under the algorithm a contract
+        // derives; a tree naming another algorithm does not verify against it,
+        // as it does not on the client.
         let registeredHash =
             Registry.tryHashInScope ctx.Policy.Scope moduleId componentId ctx.Customs
+            |> Option.map registeredContentHash
 
-        // Phase 1532 — the strictest of the process floor and this render's own
-        // declaration. The server tier is where the single-tenant floor hurt
-        // most: one process serves every tenant's documents.
-        let floor = CustomHash.effectiveFloor ctx.Policy.CustomHashFloor
-
-        let outcome =
-            match contentHash, registeredHash with
-            | Some declared, Some registered when declared.Hash <> registered ->
-                let effective =
-                    if declared.Strictness = HashStrictness.AdvisoryWarning then
-                        floor
-                    else
-                        declared.Strictness
-
-                Some effective
-            | Some _, Some _ -> None
-            | None, _ ->
-                // Phase 1550 — TREE-SIDE absence. The floor governs mismatch,
-                // and a tree that declares no hash has nothing to mismatch, so
-                // only `StrictReplay` refuses it. Split from the registry-side
-                // arm below (they shared one catch-all) because the flip of the
-                // default to `Enforced` made the two answers differ: lumped, an
-                // unconfigured host would refuse every hash-less `Custom` node
-                // server-side, which is exactly the upgrade break the flip is
-                // designed not to cause.
-                if CustomHash.refusesUnverifiable floor then
-                    Some floor
-                else
-                    None
-            | Some _, None ->
-                // REGISTRY-SIDE absence: the tree made a claim the registry
-                // cannot check. A verification failure, not an absence — any
-                // enforcing floor refuses it, as before.
-                if CustomHash.isEnforcing floor then Some floor else None
-
-        match outcome with
-        | Some HashStrictness.StrictReplay
-        | Some HashStrictness.Enforced ->
+        match CustomHash.classifyForRender ctx.Policy.CustomHashFloor contentHash registeredHash with
+        | CustomHash.CustomHashOutcome.MismatchStrict
+        | CustomHash.CustomHashOutcome.Unverifiable ->
+            // The client renders the node's `OnError` slot here when it declares
+            // one; the server has no slot to call (see `RenderParity`).
             Markup.textElement
                 "div"
-                [ "class", Css.customHashMismatch moduleId componentId
-                  RenderParity.CustomHashMismatchAttribute, "strict" ]
-                (sprintf "[fuaran:custom %s.%s — content-hash mismatch (StrictReplay)]" moduleId componentId)
-        | advisory ->
+                (RenderParity.customStrictRefusalAttributes moduleId componentId)
+                (RenderParity.customStrictRefusalText moduleId componentId)
+        | outcome ->
             // The registered closure is a host trust boundary — it escapes its
             // own output; the server does not sanitize it (same posture as the
             // client RegisterCustomRenderer). See SANITIZATION.md.
@@ -691,7 +662,7 @@ and private renderCustom
             // Phase 2885 — the wrapper (declared exposed ids, or an advisory
             // mismatch) is `RenderParity`'s decision, which the client's Custom
             // arm reads too, so a hydrating client meets the structure it builds.
-            let advisoryMismatch = advisory = Some HashStrictness.AdvisoryWarning
+            let advisoryMismatch = outcome = CustomHash.CustomHashOutcome.MismatchAdvisory
 
             match RenderParity.customWrapperAttributes moduleId componentId exposedNodeIds advisoryMismatch with
             | None -> body
