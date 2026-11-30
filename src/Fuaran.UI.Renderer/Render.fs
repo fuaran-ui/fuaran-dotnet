@@ -3579,7 +3579,7 @@ let rec private renderKind
         /// Refuse the node: warn, then route through `OnError` when the consumer
         /// supplied one, else the refusal element the server emits, so the
         /// failure stays visible rather than becoming a blank box.
-        let refuse (reason: string) : RenderedElement =
+        let refuse (verdict: CustomHashOutcome) (reason: string) : RenderedElement =
             ctx.Runtime.Warn(formatHashMismatchPayload moduleId componentId contentHash registryHash)
 
             match state.OnError with
@@ -3593,7 +3593,7 @@ let rec private renderKind
             | None ->
                 planned
                     (RenderParity.customStrictRefusalAttributes moduleId componentId)
-                    (RenderParity.customStrictRefusalText moduleId componentId)
+                    (RenderParity.customStrictRefusalText moduleId componentId verdict)
 
         let renderedElement =
             match outcome with
@@ -3609,7 +3609,7 @@ let rec private renderKind
                 // OnError-routing: synthesize a BindingResolution-shaped
                 // payload (closest existing ErrorKind for a renderer-side
                 // failure that didn't cross the wire).
-                refuse "the registered renderer's hash differs from the declared ContentHash (StrictReplay)"
+                refuse outcome "the registered renderer's hash differs from the declared ContentHash"
             // Phase 2897 — an unregistered renderer is the placeholder whatever
             // the node declares, as on the server, which looks the renderer up
             // before it reaches a verdict: with no registered body there is
@@ -3622,6 +3622,7 @@ let rec private renderKind
             // `NoTreeHash` shared a branch with `Match` and rendered silently.
             | CustomHashOutcome.Unverifiable ->
                 refuse
+                    outcome
                     "the content hash could not be verified (the tree declared none, or the registry recorded none) and the host is enforcing"
 
         // Exposed-NodeIds post-mount DOM walk. Skip the syscall

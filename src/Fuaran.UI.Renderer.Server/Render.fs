@@ -646,13 +646,14 @@ and private renderCustom
 
         match CustomHash.classifyForRender ctx.Policy.CustomHashFloor contentHash registeredHash with
         | CustomHash.CustomHashOutcome.MismatchStrict
-        | CustomHash.CustomHashOutcome.Unverifiable ->
+        | CustomHash.CustomHashOutcome.Unverifiable as refused ->
             // The client renders the node's `OnError` slot here when it declares
-            // one; the server has no slot to call (see `RenderParity`).
+            // one; the server has no slot to call (see `RenderParity`). The text
+            // names the verdict's reason (Phase 2916).
             Markup.textElement
                 "div"
                 (RenderParity.customStrictRefusalAttributes moduleId componentId)
-                (RenderParity.customStrictRefusalText moduleId componentId)
+                (RenderParity.customStrictRefusalText moduleId componentId refused)
         | outcome ->
             // The registered closure is a host trust boundary — it escapes its
             // own output; the server does not sanitize it (same posture as the

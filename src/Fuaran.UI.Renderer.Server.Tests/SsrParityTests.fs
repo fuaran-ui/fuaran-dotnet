@@ -1789,8 +1789,16 @@ let customWrapperParityTests =
 let private placeholderGolden =
     "<div class=\"fuaran-kind-custom-placeholder fuaran-custom-widgets-gauge\" data-fuaran-custom-module=\"widgets\" data-fuaran-custom-component=\"gauge\">[fuaran:custom widgets.gauge]</div>"
 
+/// Phase 2916 — the refusal's text names its reason, a mismatch, and no longer
+/// a policy: the element is emitted under the shipped `Enforced` floor too.
 let private strictRefusalGolden =
-    "<div class=\"fuaran-custom-hash-mismatch fuaran-custom-widgets-gauge\" data-fuaran-custom-hash-mismatch=\"strict\">[fuaran:custom widgets.gauge — content-hash mismatch (StrictReplay)]</div>"
+    "<div class=\"fuaran-custom-hash-mismatch fuaran-custom-widgets-gauge\" data-fuaran-custom-hash-mismatch=\"strict\">[fuaran:custom widgets.gauge — content-hash mismatch]</div>"
+
+/// Phase 2916 — the same element for the other refused verdict: a hash the
+/// enforcing floor cannot verify. `data-fuaran-custom-hash-mismatch="strict"`
+/// classifies the outcome, refused, which both reasons share.
+let private unverifiableRefusalGolden =
+    "<div class=\"fuaran-custom-hash-mismatch fuaran-custom-widgets-gauge\" data-fuaran-custom-hash-mismatch=\"strict\">[fuaran:custom widgets.gauge — content hash unverifiable under the enforcing floor]</div>"
 
 let private strictHash (algorithm: string) (h: string) : ContentHash =
     { Algorithm = algorithm
@@ -1826,10 +1834,26 @@ let customFailureRouteParityTests =
                       Markup.textElement
                           "div"
                           (RenderParity.customStrictRefusalAttributes "widgets" "gauge")
-                          (RenderParity.customStrictRefusalText "widgets" "gauge")
+                          (RenderParity.customStrictRefusalText
+                              "widgets"
+                              "gauge"
+                              CustomHash.CustomHashOutcome.MismatchStrict)
                   ))
                   strictRefusalGolden
-                  "the refusal plan"
+                  "the refusal plan, for a mismatch"
+
+              Expect.equal
+                  (Markup.toHtml (
+                      Markup.textElement
+                          "div"
+                          (RenderParity.customStrictRefusalAttributes "widgets" "gauge")
+                          (RenderParity.customStrictRefusalText
+                              "widgets"
+                              "gauge"
+                              CustomHash.CustomHashOutcome.Unverifiable)
+                  ))
+                  unverifiableRefusalGolden
+                  "the refusal plan, for a hash the floor cannot verify"
           }
 
           test "an unregistered renderer: the shared placeholder" {
@@ -1887,4 +1911,97 @@ let customFailureRouteParityTests =
                   BindingResolver.empty
                   (gauge "s4" (Some(strictHash "SHA256" "registered")) [])
               |> startsInside "s4" gaugeBody
+          } ]
+
+// ─── Phase 2916 — the refusal's reason, and the sanitised per-component class ─
+//
+//  The refusal element's text named `StrictReplay` whatever refused the hash.
+//  The shipped floor is `Enforced`, so a mismatch under it, and a hash it cannot
+//  verify, both rendered a text naming a policy that was not in force. The text
+//  now names the reason, read from the verdict both renderers already hold.
+//
+//  The per-component class of the placeholder, the wrapper and the refusal
+//  element carried the raw ids, which `Css` requires sanitised: an id holding a
+//  space added a class to the element. The plans now sanitise the fragment as
+//  `Theme.kindClass` does, so the node wrapper's kind class and its child's
+//  per-component class agree; the `data-fuaran-custom-*` attributes and the
+//  text keep the raw ids. The client's half is `tests/fable-render/CustomWrapperTests.fs`.
+
+/// The node's registered renderer under an id that needs sanitising: upper
+/// case and a space.
+let private faceRegistry (registeredHash: string option) =
+    let render =
+        fun (_: Map<string, Fuaran.Core.JVal>) -> Markup.element "span" [ "class", "gauge-face" ] []
+
+    match registeredHash with
+    | Some h -> Registry.empty |> Registry.registerWithHash "widgets" "Gauge Face" h render
+    | None -> Registry.empty |> Registry.register "widgets" "Gauge Face" render
+
+let private face (id: string) (contentHash: ContentHash option) (exposed: string list) : Node<obj> =
+    Fuaran.custom id "widgets" "Gauge Face" Map.empty contentHash (exposed |> List.map NodeId)
+
+let private sanitisedPlaceholderGolden =
+    "<div class=\"fuaran-kind-custom-placeholder fuaran-custom-widgets-Gauge-Face\" data-fuaran-custom-module=\"widgets\" data-fuaran-custom-component=\"Gauge Face\">[fuaran:custom widgets.Gauge Face]</div>"
+
+let private sanitisedWrapperGolden =
+    "<div class=\"fuaran-custom-wrapper fuaran-custom-widgets-Gauge-Face\" data-fuaran-exposed-node-ids=\"needle\">"
+    + gaugeBody
+    + "</div>"
+
+let private sanitisedRefusalGolden =
+    "<div class=\"fuaran-custom-hash-mismatch fuaran-custom-widgets-Gauge-Face\" data-fuaran-custom-hash-mismatch=\"strict\">[fuaran:custom widgets.Gauge Face — content-hash mismatch]</div>"
+
+/// The node wrapper's kind class for the sanitised id (`Theme.kindClass`).
+let private sanitisedKindClass =
+    "fuaran-kind-custom fuaran-custom-widgets-Gauge-Face"
+
+// Sequenced, as the wrapper list is: the first two cases read the shipped
+// process floor, which that list replaces while it runs.
+[<Tests>]
+let customRefusalReasonParityTests =
+    testSequenced
+    <| testList
+        "SSR parity — a Custom refusal names its reason, and its class is sanitised (Phase 2916)"
+        [ test "a mismatch under the shipped Enforced floor: the refusal names a mismatch, not StrictReplay" {
+              // The tree declares an advisory hash; the shipped floor is
+              // `Enforced`, which tightens it, so the mismatch is refused.
+              Render.renderWith
+                  (gaugeRegistry (Some "registered"))
+                  BindingResolver.empty
+                  (gauge "r1" (Some(advisoryHash "declared")) [])
+              |> startsInside "r1" strictRefusalGolden
+          }
+
+          test "a hash the enforcing floor cannot verify: the refusal names it" {
+              // The tree declares a hash; the registry recorded none, so the
+              // shipped floor cannot verify it.
+              let html =
+                  Render.renderWith
+                      (gaugeRegistry None)
+                      BindingResolver.empty
+                      (gauge "r2" (Some(advisoryHash "declared")) [])
+
+              startsInside "r2" unverifiableRefusalGolden html
+              Expect.isFalse (contains gaugeBody html) "the refused renderer does not render"
+          }
+
+          test "an id needing sanitising: the placeholder's class is the sanitised fragment, its attributes the raw ids" {
+              let html =
+                  Render.renderWith Registry.empty BindingResolver.empty (face "f1" None [])
+
+              startsInside "f1" sanitisedPlaceholderGolden html
+              Expect.isTrue (contains sanitisedKindClass html) "the node wrapper's kind class carries the same fragment"
+          }
+
+          test "an id needing sanitising: the wrapper's class is the sanitised fragment" {
+              Render.renderWith (faceRegistry None) BindingResolver.empty (face "f2" None [ "needle" ])
+              |> startsInside "f2" sanitisedWrapperGolden
+          }
+
+          test "an id needing sanitising: the refusal's class is the sanitised fragment, its text the raw ids" {
+              Render.renderWith
+                  (faceRegistry (Some "registered"))
+                  BindingResolver.empty
+                  (face "f3" (Some(strictHash "SHA256" "declared")) [])
+              |> startsInside "f3" sanitisedRefusalGolden
           } ]

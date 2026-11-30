@@ -27,7 +27,13 @@ open Fuaran.UI.Types
 //      body is wrapped, and the wrapper's class and data attributes (Phase 2885).
 //    * `customPlaceholderAttributes` / `customStrictRefusalAttributes` and
 //      their texts — what a `Custom` node emits when it renders no body: an
-//      unregistered renderer, and a refused content hash (Phase 2897).
+//      unregistered renderer, and a refused content hash (Phase 2897), whose
+//      text names the verdict's reason (Phase 2916).
+//
+//  Every `Custom` plan builds its per-component class from the ids SANITISED
+//  as `Theme.kindClass` sanitises them (Phase 2916), so the node wrapper's
+//  kind class and its child's class name the same component; the
+//  `data-fuaran-custom-*` attributes and the texts keep the raw ids.
 //
 //  FSharp.Core only and Fable-portable, like the rest of this project.
 // ============================================================================
@@ -150,7 +156,11 @@ let customWrapperAttributes
 
     match exposed @ advisory with
     | [] -> None
-    | attrs -> Some(("class", Css.customWrapper moduleId componentId) :: attrs)
+    | attrs ->
+        Some(
+            ("class", Css.customWrapper (Theme.sanitiseClassFragment moduleId) (Theme.sanitiseClassFragment componentId))
+            :: attrs
+        )
 
 /// The attributes a `Custom` node's placeholder names the unregistered renderer
 /// by, so a host stylesheet, an inspector or a hydrating client can read which
@@ -175,7 +185,7 @@ let CustomComponentAttribute = "data-fuaran-custom-component"
 /// props and defects as children in place of this text. The client holds no
 /// card store, so it emits this identity-only form on every page.
 let customPlaceholderAttributes (moduleId: string) (componentId: string) : (string * string) list =
-    [ "class", Css.customPlaceholder moduleId componentId
+    [ "class", Css.customPlaceholder (Theme.sanitiseClassFragment moduleId) (Theme.sanitiseClassFragment componentId)
       CustomModuleAttribute, moduleId
       CustomComponentAttribute, componentId ]
 
@@ -195,9 +205,25 @@ let customPlaceholderText (moduleId: string) (componentId: string) : string =
 /// to call and emits this element for every refusal, so a page whose node
 /// declares a slot hydrates the slot over the server's refusal element.
 let customStrictRefusalAttributes (moduleId: string) (componentId: string) : (string * string) list =
-    [ "class", Css.customHashMismatch moduleId componentId
+    [ "class", Css.customHashMismatch (Theme.sanitiseClassFragment moduleId) (Theme.sanitiseClassFragment componentId)
       CustomHashMismatchAttribute, "strict" ]
 
-/// The text of the refusal element.
-let customStrictRefusalText (moduleId: string) (componentId: string) : string =
-    sprintf "[fuaran:custom %s.%s — content-hash mismatch (StrictReplay)]" moduleId componentId
+/// The text of the refusal element, naming the reason the verdict refused the
+/// hash (Phase 2916): `MismatchStrict` is a mismatch, `Unverifiable` a hash the
+/// enforcing floor cannot verify. It names no policy, since the shipped
+/// `Enforced` floor refuses both as `StrictReplay` does.
+///
+/// Only those two verdicts reach the refusal element. Every other verdict
+/// renders the registered body, and a mismatch is the reason this returns for
+/// it, so the function stays total without a third text no element carries.
+let customStrictRefusalText (moduleId: string) (componentId: string) (verdict: CustomHash.CustomHashOutcome) : string =
+    let reason =
+        match verdict with
+        | CustomHash.CustomHashOutcome.Unverifiable -> "content hash unverifiable under the enforcing floor"
+        | CustomHash.CustomHashOutcome.MismatchStrict
+        | CustomHash.CustomHashOutcome.MismatchAdvisory
+        | CustomHash.CustomHashOutcome.RegistryNoHash
+        | CustomHash.CustomHashOutcome.NoTreeHash
+        | CustomHash.CustomHashOutcome.Match -> "content-hash mismatch"
+
+    sprintf "[fuaran:custom %s.%s — %s]" moduleId componentId reason

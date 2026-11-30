@@ -201,7 +201,10 @@ let inline private invariantFloat (v: float) : string =
 /// classes when interpolated into `className`.  Replace anything outside
 /// `[a-zA-Z0-9_-]` with `-`.  Fable-compatible — `System.Text.RegularExpressions`
 /// is supported on both pipelines.
-let private sanitiseClassFragment (raw: string) : string =
+///
+/// Internal, and the one copy: `RenderParity`'s `Custom` plans build their
+/// per-component class with it too (Phase 2916).
+let internal sanitiseClassFragment (raw: string) : string =
     System.Text.RegularExpressions.Regex.Replace(raw, "[^a-zA-Z0-9_-]", "-")
 
 /// Map a `ToneVariant` to its CSS-variable name root.  Consumers wire

@@ -157,8 +157,8 @@ let inline gridCellPill (tone: string) : string =
 // ─── Custom (host-extension placements) ────────────────────────────────────
 //
 //  `moduleId` / `componentId` reach these already sanitised by the caller
-//  (`Theme.sanitiseClassFragment`'s discipline) — these builders concatenate,
-//  they do not sanitise.
+//  (`Theme.sanitiseClassFragment`, which `Theme.kindClass` and `RenderParity`'s
+//  `Custom` plans call) — these builders concatenate, they do not sanitise.
 
 /// `fuaran-kind-custom fuaran-custom-<moduleId>-<componentId>` — the per-node
 /// KIND class for a `Custom` node, reached from `Theme.kindClass` on every

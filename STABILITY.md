@@ -7813,6 +7813,56 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.112.0 — DRAFT — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking
+
+**Class: breaking**, in surface: `RenderParity.customStrictRefusalText` gains a parameter, so a caller of the
+two-argument form stops compiling. `v0.111.0` is tagged, so nothing rides it; the slot was opened at 0.111.1 and
+this change takes it past patch and additive. Pre-1.0 a breaking change takes the next minor, so `<Version>` is
+0.112.0.
+
+### Phase 2916 — a `Custom` refusal names its reason, and its per-component class is sanitised (breaking; rendered output changes)
+
+Packages `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Renderer` and `Fuaran.UI.Renderer.Server`. No record gains a field
+and no union gains a case.
+
+- **`RenderParity.customStrictRefusalText moduleId componentId verdict`** takes the `CustomHash.CustomHashOutcome`
+  the renderer already holds, and names the reason it refused the hash. A mismatch renders
+  `[fuaran:custom <module>.<component> — content-hash mismatch]`; a hash the enforcing floor cannot verify
+  (`Unverifiable`) renders `[fuaran:custom <module>.<component> — content hash unverifiable under the enforcing floor]`.
+  Both read `— content-hash mismatch (StrictReplay)]` until now, though the shipped floor is `Enforced`, under which
+  both are refused. `data-fuaran-custom-hash-mismatch="strict"` is unchanged: it marks the outcome, refused, which
+  the two reasons share. Both renderers pass their verdict. The client's `OnError` payload message for a mismatch no
+  longer ends `(StrictReplay)` either.
+- **The per-component class is sanitised.** `customPlaceholderAttributes`, `customWrapperAttributes` and
+  `customStrictRefusalAttributes` build `fuaran-custom-<module>-<component>` from the ids passed through
+  `Theme.sanitiseClassFragment`, as `Theme.kindClass` does, where they used the raw ids, which `Css` requires
+  sanitised. An id holding a space added classes to the element. `data-fuaran-custom-module`,
+  `data-fuaran-custom-component` and the texts keep the raw ids. `Theme.sanitiseClassFragment` is now `internal`
+  (it was `private`), and stays the one copy; nothing public is added.
+- **`Fuaran.UI.Renderer.Web` (patch: embedded asset re-synced).** `content/fuaran-renderer.js` and its
+  `content/fuaran-renderer.json` fingerprint are re-synced from `@fuaran-ui/renderer` 0.30.1 carrying the same change
+  (`scripts/sync-renderer-web.ps1 -Sync`), bundle sha256
+  `CA4B30A2310C53612BA4C1D2F077057A895BCB90D3D5C5F3B75CCD0457D20681`; the vocabulary fingerprint
+  (`fv1:cc3c94f07393da30`) and the recorded package manifest are unchanged. Its `Custom` arm names the refusal's
+  reason, sanitises the per-component class with that package's own sanitiser (which lowercases, so for an upper-case
+  id its class differs from this repository's), and routes a registered renderer's throw to the render-failure route
+  in place of its labelled placeholder.
+- **What does not change.** The markup of every `Custom` node whose ids hold only `[a-zA-Z0-9_-]` and whose hash is
+  not refused. The carded degradation (Phase 1108) keeps the placeholder's attributes. The reference stylesheet keeps
+  both placeholder class families, and the vocabulary fingerprint does not move. No wire byte moves.
+
+**What a consumer must do.** A caller of `customStrictRefusalText` passes the verdict it refused. A host stylesheet or
+query keyed to a refusal's `(StrictReplay)` text, or to a raw id holding a character outside `[a-zA-Z0-9_-]` in a
+`Custom` element's class, reads the new text or the sanitised class.
+
+**Certified by** the `SSR parity — a Custom refusal names its reason, and its class is sanitised (Phase 2916)` list in
+`src/Fuaran.UI.Renderer.Server.Tests/SsrParityTests.fs` (the server, in bytes against goldens: a mismatch under the
+shipped `Enforced` floor, an unverifiable hash, and the placeholder, wrapper and refusal of a `widgets.Gauge Face`
+node) and the `Phase 2916` list in `tests/fable-render/CustomWrapperTests.fs` (the client, on a mounted DOM, against
+the same goldens). Each was red before the change.
+
+---
+
 ## 0.111.0 (RELEASED — tagged v0.111.0 at 4fccae58, 2026-11-30) — the slot opened after v0.110.0 was released, by Phase 2893 (an undeclared member is kept at every position of the node fixtures), whose change is a patch (the slot was 0.110.1), advanced past patch by Phase 2897 (a `Custom` node's failure routes, additive) and to the breaking class by Phase 2858 (a fragment reference's slot arguments are validated in the document's one id space) and Phase 2755 (`FormFieldKind.Curve`, a closed-union case), each of which moves it to 0.111.0
 
 **Class: breaking** — in behaviour by Phase 2858, and in surface by Phase 2755, whose closed `FormFieldKind` union

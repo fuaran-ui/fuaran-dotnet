@@ -192,7 +192,7 @@ let private placeholderGolden =
 let private strictRefusalGolden =
     [ "class", "fuaran-custom-hash-mismatch fuaran-custom-widgets-gauge"
       "data-fuaran-custom-hash-mismatch", "strict" ],
-    "[fuaran:custom widgets.gauge — content-hash mismatch (StrictReplay)]"
+    "[fuaran:custom widgets.gauge — content-hash mismatch]"
 
 let private strict (h: string) : ContentHash =
     { Algorithm = "SHA256"
@@ -231,7 +231,10 @@ let private failureRouteTests =
               Expect.equal
                   (plan
                       (RenderParity.customStrictRefusalAttributes "widgets" "gauge")
-                      (RenderParity.customStrictRefusalText "widgets" "gauge"))
+                      (RenderParity.customStrictRefusalText
+                          "widgets"
+                          "gauge"
+                          CustomHash.CustomHashOutcome.MismatchStrict))
                   strictRefusalGolden
                   "the refusal plan"
 
@@ -268,5 +271,94 @@ let private failureRouteTests =
                       (body.hasAttribute "data-fuaran-custom-hash-mismatch")
                       "and no refusal element is emitted beside it") ]
 
-let tests = testList "Custom" [ wrapperTests; failureRouteTests ]
+// ============================================================================
+//  Phase 2916 — the refusal names its reason, and the per-component class is
+//  sanitised.
+//
+//  The refusal element's text named `StrictReplay` whatever refused the hash;
+//  under the shipped `Enforced` floor it names a mismatch, or a hash the floor
+//  cannot verify. The placeholder, wrapper and refusal plans built their
+//  per-component class from raw ids, which `Css` requires sanitised: they now
+//  sanitise as `Theme.kindClass` does, and the data attributes and texts keep
+//  the raw ids. The goldens are the server's (`SsrParityTests.fs`, the Phase
+//  2916 list), as sorted attribute pairs and the text.
+// ============================================================================
+
+/// The server's refusal element for a hash the floor cannot verify.
+let private unverifiableRefusalGolden =
+    [ "class", "fuaran-custom-hash-mismatch fuaran-custom-widgets-gauge"
+      "data-fuaran-custom-hash-mismatch", "strict" ],
+    "[fuaran:custom widgets.gauge — content hash unverifiable under the enforcing floor]"
+
+/// The server's placeholder for an unregistered `widgets.Gauge Face`.
+let private sanitisedPlaceholderGolden =
+    [ "class", "fuaran-kind-custom-placeholder fuaran-custom-widgets-Gauge-Face"
+      "data-fuaran-custom-component", "Gauge Face"
+      "data-fuaran-custom-module", "widgets" ],
+    "[fuaran:custom widgets.Gauge Face]"
+
+/// The server's wrapper around `widgets.Gauge Face` declaring one exposed id.
+let private sanitisedWrapperGolden =
+    [ "class", "fuaran-custom-wrapper fuaran-custom-widgets-Gauge-Face"
+      "data-fuaran-exposed-node-ids", "needle" ]
+
+/// The server's refusal of a strict mismatch on `widgets.Gauge Face`.
+let private sanitisedRefusalGolden =
+    [ "class", "fuaran-custom-hash-mismatch fuaran-custom-widgets-Gauge-Face"
+      "data-fuaran-custom-hash-mismatch", "strict" ],
+    "[fuaran:custom widgets.Gauge Face — content-hash mismatch]"
+
+let private faceRuntime (contentHash: ContentHash option) : MutableRuntime =
+    let runtime = MutableRuntime()
+
+    let render =
+        fun (_: Map<string, JVal>) -> Html.span [ prop.className "gauge-face"; prop.text "gauge" ]
+
+    match contentHash with
+    | Some h -> runtime.Registry.RegisterReact("widgets", "Gauge Face", render, h)
+    | None -> runtime.Registry.RegisterReact("widgets", "Gauge Face", render)
+
+    runtime
+
+let private face (id: string) (contentHash: ContentHash option) (exposed: string list) : Node<obj> =
+    Fuaran.custom id "widgets" "Gauge Face" Map.empty contentHash (exposed |> List.map NodeId)
+
+let private reasonAndClassTests =
+    testList
+        "Phase 2916 — a Custom refusal names its reason, and its class is sanitised, as the server's"
+        [ testCase "the unverifiable golden is the shared plan, which the server emits"
+          <| fun () ->
+              Expect.equal
+                  (List.sort (RenderParity.customStrictRefusalAttributes "widgets" "gauge"),
+                   RenderParity.customStrictRefusalText "widgets" "gauge" CustomHash.CustomHashOutcome.Unverifiable)
+                  unverifiableRefusalGolden
+                  "the refusal plan, for a hash the floor cannot verify"
+
+          testCase "a mismatch under the shipped Enforced floor: the refusal names a mismatch"
+          <| fun () ->
+              withBody (reactRuntime (Some(hash "registered"))) (gauge "r1" (Some(hash "declared")) []) (fun body ->
+                  expectElement strictRefusalGolden "refusal element" body)
+
+          testCase "a hash the enforcing floor cannot verify: the refusal names it"
+          <| fun () ->
+              withBody (reactRuntime None) (gauge "r2" (Some(hash "declared")) []) (fun body ->
+                  expectElement unverifiableRefusalGolden "refusal element" body
+                  Expect.isFalse (hasChild ".gauge-face" body) "and the refused renderer does not render")
+
+          testCase "an id needing sanitising: the placeholder's class is sanitised, its attributes raw"
+          <| fun () ->
+              withBody (MutableRuntime()) (face "f1" None []) (expectElement sanitisedPlaceholderGolden "placeholder")
+
+          testCase "an id needing sanitising: the wrapper's class is sanitised"
+          <| fun () ->
+              withBody (faceRuntime None) (face "f2" None [ "needle" ]) (fun body ->
+                  Expect.equal (attributesOf body) sanitisedWrapperGolden "the wrapper's attributes are the server's")
+
+          testCase "an id needing sanitising: the refusal's class is sanitised, its text raw"
+          <| fun () ->
+              withBody (faceRuntime (Some(strict "registered"))) (face "f3" (Some(strict "declared")) []) (fun body ->
+                  expectElement sanitisedRefusalGolden "refusal element" body) ]
+
+let tests =
+    testList "Custom" [ wrapperTests; failureRouteTests; reasonAndClassTests ]
 #endif
