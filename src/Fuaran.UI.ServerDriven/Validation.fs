@@ -492,7 +492,10 @@ let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
                 // resolve an action asserting the reader had removed every other
                 // token. The declarative client-store path is what these chips
                 // use, exactly as the numeric chips above.
-                | FormFieldKind.Tokens _ -> None)
+                | FormFieldKind.Tokens _
+                // Phase 2755 — a curve chip's handler takes a knot list, which
+                // one chosen string cannot carry, for the reason `Tokens` records.
+                | FormFieldKind.Curve _ -> None)
     | NodeKind.Disclosure(spec) ->
         // An explicit `open` (the shim sends the state the reader is switching
         // to) wins; with none, the event TOGGLES the tree's own open state

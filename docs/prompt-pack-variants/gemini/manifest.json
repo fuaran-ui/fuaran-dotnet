@@ -6,20 +6,20 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:28ab4209ebb81e60d08f24e1f99026626a25366e3068fcfbd9c8512ee8504462",
-  "bytes": { "systemPrompt": 108805, "fewShot": 14057, "total": 122862 },
+  "variantSha256": "sha256:8801a484959eb7989d06c3883122aea7a8adde4a3471a5290f9c3b63e67bb510",
+  "bytes": { "systemPrompt": 117832, "fewShot": 17277, "total": 135109 },
   "source": {
     "pack": "docs/prompt-pack",
-    "systemPromptSha256": "sha256:252c43c8d29f30932dc7cf7fd0eed29b26ee7f920d5385a0930976e292b04ae1",
-    "fewShotSha256": "sha256:df69a09afb8919550cb3e6a023797c5e1417b7ffe5828ea4328133dc59b85457"
+    "systemPromptSha256": "sha256:f72787be37ae04ff7565a858685f1383af384030156a2edbf2bfb531970c0291",
+    "fewShotSha256": "sha256:9cca7791daa7d3b0ccc36f52b530c81f1860c4608aa53215f78ac7b5fd32ebc5"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:51f537f8154efb19086da408bb16c927d1e51b9777e1c75ebc9379addc473468"
+    "sha256": "sha256:f08bc672df6e1741014e818f602fe9e207d5f55bbfca4a6ea4771805b53ddf80"
   },
   "dimensions": {
     "dialect": { "value": "canonical", "why": "no per-family dialect verdict on record \u2014 canonical is the default artifact" },
-    "sections": { "included": 33, "excluded": 0, "unknownDefaultedIn": 31 },
+    "sections": { "included": 36, "excluded": 0, "unknownDefaultedIn": 34 },
     "perHost": { "enabled": false, "why": "default OFF — no --host-manifest supplied" }
   },
   "alwaysCore": {
@@ -92,6 +92,14 @@
       "evidence": []
     },
     {
+      "key": "Editing an existing tree/Repairing a binding the runtime refused \u2014 the finding names the field and the fix",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
       "key": "The node kinds you can emit \u2014 the signature catalogue",
       "decision": "included",
       "class": "unknown",
@@ -132,6 +140,14 @@
       "evidence": []
     },
     {
+      "key": "Linked views \u2014 a click on a chart filters every view that reads it",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
       "key": "Transform \u2014 the embedded-data canonical shape",
       "decision": "included",
       "class": "unknown",
@@ -146,6 +162,14 @@
       "alwaysCore": true,
       "why": "needed on this family\u0027s flip record",
       "evidence": [{ "line": 11, "alias": "gemini", "marker": "cluster", "polarity": "needed" }]
+    },
+    {
+      "key": "A value computed from OTHER VALUES \u2014 \u0060Expr\u0060, not a one-row \u0060Transform\u0060",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
     },
     {
       "key": "Grids without a column count",

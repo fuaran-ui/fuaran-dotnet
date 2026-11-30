@@ -577,6 +577,8 @@ let private defs: (string * J) list =
       // cannot express one, and the charter rules display capture Host chrome.
       "CaptureSource", enumDef [ "Camera"; "Microphone" ]
       "DateTimeVariant", enumDef [ "Date"; "Time"; "DateTime" ]
+      // Phase 2755 — the curve's method, spelled as `Interpolate`'s own `kind`.
+      "CurveMethod", enumDef [ "linear"; "step"; "monotoneCubic" ]
       // Phase 864 — both lower-case on the wire, the `LinkProtection` posture.
       "TextFormat", enumDef [ "email"; "url"; "tel" ]
       "CompareOp", enumDef [ "eq"; "neq"; "lt"; "lte"; "gt"; "gte" ]
@@ -697,6 +699,23 @@ let private defs: (string * J) list =
       "Binding_list_MapMarker", bindingDef "Binding_list_MapMarker" Absentable (arrayOf (ref "MapMarker"))
       "Binding_list_SelectOption", bindingDef "Binding_list_SelectOption" Absentable (arrayOf (ref "SelectOption"))
       "Binding_list_float", bindingDef "Binding_list_float" Absentable (arrayOf number)
+      // Phase 2755 — a knot list, `[[x, y], …]`: at least two pairs, each exactly
+      // two numbers, which the `Static` payload states as keywords. That `x`
+      // strictly increases is a relation between items no keyword names; it is
+      // a decode-time refusal (`schemaInexpressibleRejects`).
+      "Binding_list_list_float",
+      bindingDef
+          "Binding_list_list_float"
+          Absentable
+          (JObj
+              [ "type", JStr "array"
+                "minItems", JInt 2
+                "items",
+                JObj
+                    [ "type", JStr "array"
+                      "minItems", JInt 2
+                      "maxItems", JInt 2
+                      "items", number ] ])
       "Binding_list_str", bindingDef "Binding_list_str" Absentable (arrayOf str)
       "Binding_str", bindingDef "Binding_str" Required str
 
@@ -1182,7 +1201,20 @@ let private defs: (string * J) list =
                 [ "allowFreeText", boolean
                   "onChange", closure
                   "suggestions", binding "list_SelectOption"
-                  "value", binding "list_str" ] ]
+                  "value", binding "list_str" ]
+            // Phase 2755 — the curve input. `x` and `y` are required (a control
+            // that draws needs its two scales); `method` omits at `linear`, so it
+            // stays out of `required` on the Phase 460 discipline. That a scale's
+            // `min` lies below its `max` is a decode-time refusal, as `Rating`'s
+            // `max` of at least 1 is.
+            duCase
+                "Curve"
+                [ "x"; "y" ]
+                [ "method", ref "CurveMethod"
+                  "onChange", closure
+                  "value", binding "list_list_float"
+                  "x", record [ "max"; "min" ] [ "max", number; "min", number ]
+                  "y", record [ "max"; "min" ] [ "max", number; "min", number ] ] ]
 
       // `onChange` is optional (Phase 423) — present as the `"<closure>"` const when an F#-authored
       // closure is set, omitted for a declarative (AI-authored) chip — so it stays in `props` but

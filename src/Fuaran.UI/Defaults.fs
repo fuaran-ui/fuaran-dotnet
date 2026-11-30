@@ -1306,6 +1306,14 @@ module ControlValueDefaults =
     /// cannot each invent their own empty.
     let tokens: string list = []
 
+    /// Phase 2755 — "no curve shaped yet" is the straight line across the
+    /// declared scales: two knots, the domain's low end at the range's low end
+    /// and its high end at the high end. It is a function of the two scales
+    /// because a curve has no value that is right whatever it is drawn in, and
+    /// the fewest knots the knot rule admits is two. Named once here so decode,
+    /// the encoder's collapse and both renderers seed the same line.
+    let curve (x: RangePair) (y: RangePair) : (float * float) list = [ (x.Min, y.Min); (x.Max, y.Max) ]
+
     let range: RangePair = { Max = 0.0; Min = 0.0 }
     /// ISO-empty — the DateTime control's value is an ISO-8601 string.
     let dateTime: string = ""

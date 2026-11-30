@@ -949,6 +949,46 @@ let all: RejectFixture list =
         IsOp = false
         Description =
           "a Tokens field admitting no free text and declaring NO suggestion source — refused. No gesture could ever put a token into it: this is not a control with a bad value in it but a document naming a control that cannot exist, the same line `Rating`'s `max` of zero is refused on. Note the polarity that makes the refusal fair rather than hostile: `allowFreeText` omits at TRUE on this case (unlike `Combobox`, whose option source is required), so the shortest document `{\"$type\":\"Tokens\"}` is the plain open token box and passes — only an emitter that wrote `false` and then omitted the suggestions lands here. Note also what is NOT refused anywhere: duplicate tokens and membership of a token in the suggestion set are properties of the VALUE, invisible to a decoder whenever the slot is bound, and are held by the pre-emit validator and the server-side submission floor instead" }
+      { Id = "reject-curve-x-not-increasing"
+        Json =
+          """{"id":"f","kind":{"$type":"Form","fields":[{"id":"c","kind":{"$type":"Curve","value":{"$type":"Static","value":[[0,0],[5,1],[5,2]]},"x":{"max":10,"min":0},"y":{"max":2,"min":0}},"label":"Curve","required":false}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Save"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.fields[0].kind.value"
+        IsOp = false
+        Description =
+          "a Curve `value` whose knot 2 repeats knot 1's x — refused rather than sorted or de-duplicated. A curve value is the knot list an Interpolate expression reads, and that expression refuses an x that does not strictly increase (InvalidKnots), so a literal that breaks the rule is a value no pipeline reading it can use. Only the STATIC case is judged; a bound value is re-checked by the pre-emit validator and the submission floor (Phase 2755)" }
+      { Id = "reject-curve-one-knot"
+        Json =
+          """{"id":"f","kind":{"$type":"Form","fields":[{"id":"c","kind":{"$type":"Curve","value":{"$type":"Static","value":[[0,0]]},"x":{"max":10,"min":0},"y":{"max":2,"min":0}},"label":"Curve","required":false}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Save"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.fields[0].kind.value"
+        IsOp = false
+        Description =
+          "a Curve `value` holding ONE knot — refused: a curve needs at least two knots, the Interpolate rule's first clause, and a host that drew a single point would show a curve the pipeline refuses (Phase 2755)" }
+      { Id = "reject-curve-knot-not-pair"
+        Json =
+          """{"id":"f","kind":{"$type":"Form","fields":[{"id":"c","kind":{"$type":"Curve","value":{"$type":"Static","value":[[0,0],[1]]},"x":{"max":10,"min":0},"y":{"max":2,"min":0}},"label":"Curve","required":false}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Save"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.fields[0].kind.value"
+        IsOp = false
+        Description =
+          "a Curve `value` whose knot 1 is a one-element array — refused at the VALUE slot, not at the element: a member that is not an [x, y] pair of numbers is the same mistake as two knots out of order (a value no Interpolate reads), so every host reports it as one refusal at one path (Phase 2755)" }
+      { Id = "reject-curve-scale-empty"
+        Json =
+          """{"id":"f","kind":{"$type":"Form","fields":[{"id":"c","kind":{"$type":"Curve","x":{"max":1,"min":1},"y":{"max":2,"min":0}},"label":"Curve","required":false}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Save"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.fields[0].kind.x"
+        IsOp = false
+        Description =
+          "a Curve whose domain `x` runs from 1 to 1 — refused rather than widened. A scale with no extent has nothing to draw the knots between, so the document names a control that cannot exist: the line `Rating`'s `max` of zero is refused on (Phase 2755)" }
+      { Id = "reject-curve-missing-y"
+        Json =
+          """{"id":"f","kind":{"$type":"Form","fields":[{"id":"c","kind":{"$type":"Curve","x":{"max":10,"min":0}},"label":"Curve","required":false}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Save"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.fields[0].kind.y"
+        IsOp = false
+        Description =
+          "a Curve with no range `y` — refused, never inferred from the knots: a scale read off the value would move under the reader's drag, so both scales are required members (Phase 2755)" }
       { Id = "reject-unknown-binding"
         Json =
           """{"id":"x","kind":{"$type":"Metric","label":{"$type":"Literal","text":"L"},"format":{"$type":"None"},"tone":"Default","weight":"Standard","emphasis":"Normal","value":{"$type":"Bogus"}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""

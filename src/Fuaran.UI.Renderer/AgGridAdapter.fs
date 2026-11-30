@@ -464,6 +464,9 @@ let private buildColumnDef<'Msg>
                 let coerced = coerceToCellShape (cellValueOf p) (p?newValue: obj)
 
                 match coerced with
+                // Phase 2901 — the one rule the first-party cell commit holds: a
+                // non-finite entry commits nothing and the cell keeps its value.
+                | CellValue.Numeric _ when not (GridEdit.isCommittable coerced) -> ()
                 | CellValue.Numeric f -> commit rowIndex field (box f)
                 | CellValue.Text s -> commit rowIndex field (box s)
                 | CellValue.Bool b -> commit rowIndex field (box b)
@@ -567,22 +570,26 @@ let renderGridWithReady<'Msg>
             // pinned to "equal" on every sortable column (see `buildColumnDef`)
             // so the header raises the gesture while this stays the single
             // ordering implementation across both backends.
-            let sortedRows = rows |> GridModel.sortRowsByDescriptor spec.Columns plan.Sort
+            // Phase 2900 — each displayed row beside its index in `rows`.
+            let displayed = rows |> GridModel.sortIndexedByDescriptor spec.Columns plan.Sort
+            let sortedRows = displayed |> List.map snd
 
             // Phase 863's whole-rows commit, through the renderer's own write
             // path (`VisualisationContext.WriteRows`) rather than a store this
             // adapter reached itself — so an adapter-backed edit crosses Phase
             // 266's scope routing and Phase 782's host-reserved-key refusal
-            // exactly as a first-party one does.
+            // exactly as a first-party one does. Phase 2900 — written in SOURCE
+            // order, as the first-party commit writes it: the sort is a view.
             let editCommit: (int -> string -> obj -> unit) option =
                 plan.EditCommit
                 |> Option.map (fun destination ->
                     fun (rowIndex: int) (field: string) (newValue: obj) ->
-                        let newRows =
-                            sortedRows
-                            |> List.mapi (fun i row -> if i = rowIndex then Map.add field newValue row else row)
+                        let edits =
+                            match List.tryItem rowIndex displayed with
+                            | Some(sourceRow, _) -> Map.ofList [ sourceRow, Map.add field newValue ]
+                            | None -> Map.empty
 
-                        context.WriteRows destination (Seq.ofList newRows))
+                        context.WriteRows destination (GridModel.editRowsInSourceOrder edits rows |> Seq.ofList))
 
             let columnDefs =
                 spec.Columns

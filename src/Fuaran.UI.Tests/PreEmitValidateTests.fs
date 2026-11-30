@@ -6787,3 +6787,109 @@ let editRecordTests =
                   [ "FUARAN177" ]
                   "a Query source"
           } ]
+
+// ─── Phase 2755 — FUARAN178 / FUARAN179 / FUARAN180, the curve's static checks ─
+
+let private curveForm (x: RangePair) (y: RangePair) (value: Binding<(float * float) list> option) : Node<Msg> =
+    Fuaran.form
+        "f"
+        { Defaults.form with
+            Fields =
+                [ { Defaults.formField with
+                      Id = "c"
+                      Label = TextSource.Literal "Curve"
+                      Kind =
+                          FormFieldKind.Curve(CurveMethod.Linear, None, (value |> Option.map FieldValue.ofKnots), x, y) } ]
+            SubmitLabel = TextSource.Literal "Save" }
+
+let private curveFilters (x: RangePair) (y: RangePair) (value: Binding<(float * float) list> option) : Node<Msg> =
+    Fuaran.filters
+        "fs"
+        [ { Name = "c"
+            Label = TextSource.Literal "Chip"
+            Kind = FormFieldKind.Curve(CurveMethod.Step, None, (value |> Option.map FieldValue.ofKnots), x, y) } ]
+
+/// Only the three Phase 2755 codes, for `tokensDefects`' reason.
+let private curveCodes (tree: Node<Msg>) : string list =
+    match PreEmitValidate.validate tree with
+    | Ok() -> []
+    | Error ds ->
+        ds
+        |> List.filter (function
+            | PreEmitDefect.CurveScaleEmpty _
+            | PreEmitDefect.CurveKnotsInvalid _
+            | PreEmitDefect.CurveKnotOutsideScale _ -> true
+            | _ -> false)
+        |> List.map (fun d ->
+            let c, _, _ = PreEmitValidate.describe d
+            c)
+
+let private unit01: RangePair = { Min = 0.0; Max = 1.0 }
+let private unit10: RangePair = { Min = 0.0; Max = 10.0 }
+
+[<Tests>]
+let curveRuleTests =
+    testList
+        "PreEmitValidate — FUARAN178 / FUARAN179 / FUARAN180, the curve's static checks (Phase 2755)"
+        [ test "a curve inside its scales, unbound or static, is silent" {
+              Expect.isEmpty (curveCodes (curveForm unit10 unit01 None)) "auto-bound"
+
+              Expect.isEmpty
+                  (curveCodes (curveForm unit10 unit01 (Some(Binding.Static(Some [ (0.0, 0.0); (10.0, 1.0) ])))))
+                  "static and inside"
+
+              Expect.isEmpty
+                  (curveCodes (curveForm unit10 unit01 (Some(Binding.State("k", None)))))
+                  "a bound value is invisible here"
+          }
+
+          test "a scale with no extent is FUARAN178, per axis" {
+              let flat: RangePair = { Min = 1.0; Max = 1.0 }
+              Expect.equal (curveCodes (curveForm flat unit01 None)) [ "FUARAN178" ] "x"
+              Expect.equal (curveCodes (curveForm unit10 flat None)) [ "FUARAN178" ] "y"
+
+              let nan: RangePair = { Min = nan; Max = 1.0 }
+              Expect.equal (curveCodes (curveForm nan unit01 None)) [ "FUARAN178" ] "a non-finite end"
+          }
+
+          test "a static value that breaks the knot rule is FUARAN179, with the rule's own sentence" {
+              let tree =
+                  curveForm unit10 unit01 (Some(Binding.Static(Some [ (5.0, 0.1); (5.0, 0.2) ])))
+
+              Expect.equal (curveCodes tree) [ "FUARAN179" ] "x does not strictly increase"
+
+              match PreEmitValidate.validate tree with
+              | Error ds ->
+                  let detail =
+                      ds
+                      |> List.pick (function
+                          | PreEmitDefect.CurveKnotsInvalid(_, _, d) -> Some d
+                          | _ -> None)
+
+                  Expect.equal detail "knot 1's x does not strictly increase on knot 0's" "InvalidKnots' text"
+              | Ok() -> failtest "expected FUARAN179"
+
+              Expect.equal
+                  (curveCodes (curveForm unit10 unit01 (Some(Binding.Static(Some [ (5.0, 0.1) ])))))
+                  [ "FUARAN179" ]
+                  "one knot"
+          }
+
+          test "a static knot outside the scales is FUARAN180" {
+              Expect.equal
+                  (curveCodes (curveForm unit10 unit01 (Some(Binding.Static(Some [ (0.0, 0.0); (12.0, 1.0) ])))))
+                  [ "FUARAN180" ]
+                  "x past the domain"
+
+              Expect.equal
+                  (curveCodes (curveForm unit10 unit01 (Some(Binding.Static(Some [ (0.0, -0.5); (10.0, 1.0) ])))))
+                  [ "FUARAN180" ]
+                  "y below the range"
+          }
+
+          test "a filter chip is held to the same rules" {
+              Expect.equal
+                  (curveCodes (curveFilters unit10 unit01 (Some(Binding.Static(Some [ (0.0, 0.0); (0.0, 1.0) ])))))
+                  [ "FUARAN179" ]
+                  "the chip route"
+          } ]

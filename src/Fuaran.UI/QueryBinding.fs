@@ -266,6 +266,9 @@ let private queryBoundRefsOfNode (n: Node<'Msg>) : QueryBoundRef list =
             // not at all. Widening the taxonomy to carry a list class is a
             // separate question with a separate table to fill in.
             | FormFieldKind.Tokens _ -> ()
+            // Phase 2755 — a knot list is a list of PAIRS, and no class in
+            // this scalar taxonomy names it, for the reason `Tokens` records.
+            | FormFieldKind.Curve _ -> ()
     | _ -> ()
 
     List.ofSeq acc

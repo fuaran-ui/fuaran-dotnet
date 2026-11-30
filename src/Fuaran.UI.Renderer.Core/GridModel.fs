@@ -91,28 +91,25 @@ let private compareCells (a: CellValue) (b: CellValue) : int =
     | CellValue.Text x, CellValue.Text y -> System.String.CompareOrdinal(x.ToLowerInvariant(), y.ToLowerInvariant())
     | _ -> compare (cellSortRank a) (cellSortRank b)
 
-/// Sort resolved grid rows by a sort descriptor over the column set. Sorting
-/// keys off the addressed column's declared `field` (the row property it
-/// displays); a column index outside the set or a field-less closure column
-/// leaves the authored order standing — a declaration that cannot be honoured
-/// is ignored, not guessed at. Empty cells sort last in BOTH directions; the
-/// sort is stable.
-let sortRowsByDescriptor
+// The one sort, generic over what carries the row, so the plain view and the
+// indexed view (Phase 2900) are the same ordering rather than two that agree.
+let private sortByDescriptorOn
+    (rowOf: 'a -> Row)
     (columns: ColumnErased<'Msg> list)
     (descriptor: (int * Fuaran.UI.Types.SortDirection) option)
-    (rows: Row list)
-    : Row list =
+    (items: 'a list)
+    : 'a list =
     match descriptor with
-    | None -> rows
+    | None -> items
     | Some(colIndex, direction) ->
         // Phase 1909 — `GridColumn.dataField`: an action column (Button /
         // ButtonGroup) sorts nothing even where a pre-existing tree still
         // declares a field on it, so a descriptor naming one is ignored.
         match List.tryItem colIndex columns |> Option.bind Fuaran.UI.GridColumn.dataField with
-        | None -> rows
+        | None -> items
         | Some field ->
-            rows
-            |> List.map (fun r -> Fuaran.UI.HostPrelude.RowProjection.value r field, r)
+            items
+            |> List.map (fun x -> Fuaran.UI.HostPrelude.RowProjection.value (rowOf x) field, x)
             |> List.sortWith (fun (ka, _) (kb, _) ->
                 match ka, kb with
                 | CellValue.Empty, CellValue.Empty -> 0
@@ -125,6 +122,45 @@ let sortRowsByDescriptor
                      | Fuaran.UI.Types.SortDirection.Asc -> c
                      | Fuaran.UI.Types.SortDirection.Desc -> -c))
             |> List.map snd
+
+/// Sort resolved grid rows by a sort descriptor over the column set. Sorting
+/// keys off the addressed column's declared `field` (the row property it
+/// displays); a column index outside the set or a field-less closure column
+/// leaves the authored order standing — a declaration that cannot be honoured
+/// is ignored, not guessed at. Empty cells sort last in BOTH directions; the
+/// sort is stable.
+let sortRowsByDescriptor
+    (columns: ColumnErased<'Msg> list)
+    (descriptor: (int * Fuaran.UI.Types.SortDirection) option)
+    (rows: Row list)
+    : Row list =
+    sortByDescriptorOn id columns descriptor rows
+
+/// Phase 2900 — the sort as a VIEW: the rows in the order the descriptor
+/// displays them, each beside its index in `rows`, the order the source holds
+/// them in. It is the same sort `sortRowsByDescriptor` performs, so the display
+/// order and the index that addresses a displayed row in the source cannot
+/// disagree.
+let sortIndexedByDescriptor
+    (columns: ColumnErased<'Msg> list)
+    (descriptor: (int * Fuaran.UI.Types.SortDirection) option)
+    (rows: Row list)
+    : (int * Row) list =
+    rows |> List.mapi (fun i r -> i, r) |> sortByDescriptorOn snd columns descriptor
+
+/// Phase 2900 — a cell edit's whole-rows write, in SOURCE order. `edits` maps a
+/// source index to the update of that row; every other row, and the order the
+/// source holds them in, is written back as it was. A sort is a view: an edit
+/// made under one changes the cells it names and nothing else, so the rows
+/// written and a `GridEdit` record addressing the same source index describe
+/// the same row. With no sort the source order IS the display order, so a grid
+/// without one writes exactly what it wrote before.
+let editRowsInSourceOrder (edits: Map<int, Row -> Row>) (sourceRows: Row list) : Row list =
+    sourceRows
+    |> List.mapi (fun i row ->
+        match Map.tryFind i edits with
+        | Some update -> update row
+        | None -> row)
 
 // ─── Data-bound grid pagination (Phase 862 — `pageStateKey` / `pageSize`) ────
 //

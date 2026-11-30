@@ -305,6 +305,7 @@ let unions: Map<string, Map<string, (string * Shape) list>> =
                     "Choice", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "options", Shape.Union "Binding[List(Record SelectOption)]"; "value", Shape.Union "Binding" ]
                     "Color", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]
                     "Combobox", [ "$type", Shape.Leaf; "allowFreeText", Shape.Leaf; "onChange", Shape.Leaf; "options", Shape.Union "Binding[List(Record SelectOption)]"; "value", Shape.Union "Binding" ]
+                    "Curve", [ "$type", Shape.Leaf; "method", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding"; "x", Shape.Record "RangePair"; "y", Shape.Record "RangePair" ]
                     "DateTime", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "onChange", Shape.Leaf; "step", Shape.Leaf; "value", Shape.Union "Binding"; "variant", Shape.Leaf ]
                     "DateTimeRange", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "onChange", Shape.Leaf; "step", Shape.Leaf; "value", Shape.Leaf; "variant", Shape.Leaf ]
                     "Number", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]

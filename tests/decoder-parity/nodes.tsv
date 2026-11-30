@@ -76,6 +76,7 @@ figure-decimals-en-gb	ok b4b2b1a670ae3702 1253	steps=88 units=1253 nesting=9 par
 figure-locale-en-gb	ok 427bdd65f841350d 832	steps=60 units=832 nesting=9 parses=1	ok 427bdd65f841350d 832	recovered=	refused=	ok 427bdd65f841350d 832
 filterable-static-dashboard	ok eabefc33a97cfdca 2573	steps=225 units=2573 nesting=11 parses=1	ok eabefc33a97cfdca 2573	recovered=	refused=	ok eabefc33a97cfdca 2573
 filters-1	ok 4288f36c258abb09 360	steps=29 units=360 nesting=8 parses=1	ok 4288f36c258abb09 360	recovered=	refused=	ok 4288f36c258abb09 360
+filters-curve	ok de303cd10c2352cf 169	steps=16 units=169 nesting=6 parses=1	ok de303cd10c2352cf 169	recovered=	refused=	ok de303cd10c2352cf 169
 filters-date-range	ok 29da522e5e4f0f72 145	steps=11 units=145 nesting=5 parses=1	ok 29da522e5e4f0f72 145	recovered=	refused=	ok 29da522e5e4f0f72 145
 filters-declarative	ok 4170a1b1983227a1 327	steps=29 units=327 nesting=8 parses=1	ok 4170a1b1983227a1 327	recovered=	refused=	ok 4170a1b1983227a1 327
 filters-dependson-declared	ok 12497e5cc39aef61 779	steps=59 units=779 nesting=11 parses=1	ok 12497e5cc39aef61 779	recovered=	refused=	ok 12497e5cc39aef61 779
@@ -90,6 +91,9 @@ form-color	ok c80e9362da3d4577 244	steps=18 units=244 nesting=6 parses=1	ok c80e
 form-combobox-freetext	ok befa4a91d03277d4 371	steps=27 units=371 nesting=8 parses=1	ok befa4a91d03277d4 371	recovered=	refused=	ok befa4a91d03277d4 371
 form-combobox-query	ok 43106b6a34402f2b 249	steps=19 units=249 nesting=7 parses=1	ok 43106b6a34402f2b 249	recovered=	refused=	ok 43106b6a34402f2b 249
 form-combobox-static	ok 79bb85d0a69a9045 413	steps=31 units=413 nesting=8 parses=1	ok 79bb85d0a69a9045 413	recovered=	refused=	ok 79bb85d0a69a9045 413
+form-curve	ok e2a477531a3009eb 221	steps=20 units=221 nesting=6 parses=1	ok e2a477531a3009eb 221	recovered=	refused=	ok e2a477531a3009eb 221
+form-curve-state	ok 8ae9adb3969a656b 285	steps=24 units=285 nesting=6 parses=1	ok 8ae9adb3969a656b 285	recovered=	refused=	ok 8ae9adb3969a656b 285
+form-curve-static	ok b2d91f40c1223936 376	steps=38 units=376 nesting=8 parses=1	ok b2d91f40c1223936 376	recovered=	refused=	ok b2d91f40c1223936 376
 form-date	ok 728557631e77bf1a 631	steps=43 units=631 nesting=6 parses=1	ok 728557631e77bf1a 631	recovered=	refused=	ok 728557631e77bf1a 631
 form-date-range	ok 5cb884b634d4626a 669	steps=45 units=669 nesting=7 parses=1	ok 5cb884b634d4626a 669	recovered=	refused=	ok 5cb884b634d4626a 669
 form-declarative	ok 146c0d1397f90874 748	steps=55 units=748 nesting=8 parses=1	ok 146c0d1397f90874 748	recovered=	refused=	ok 146c0d1397f90874 748

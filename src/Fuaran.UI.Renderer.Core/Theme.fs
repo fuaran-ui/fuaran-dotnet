@@ -180,7 +180,7 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // `fuaran-chart-table-toggle`, the table `fuaran-chart-table-grid` and the
 // row-limit line `fuaran-chart-table-limit` — with the reference rules that lay
 // them out and ring the toggle's focus.
-let vocabularyFingerprint = "fv1:c7b283b93867bf80"
+let vocabularyFingerprint = "fv1:cc3c94f07393da30"
 
 /// parity: format a float invariantly across both pipelines. The .NET branch
 /// pins InvariantCulture so a comma-decimal locale can't corrupt the CSS/JSON;
@@ -579,6 +579,9 @@ let filterKindClass (kind: FormFieldKind<'Msg>) : string =
     // Phase 1121 — a token chip is a row of chips beside an entry box; it sizes
     // like nothing else in this table and takes its own class.
     | FormFieldKind.Tokens _ -> "tokens"
+    // Phase 2755 — a curve chip carries a drawing and a table; it takes its own
+    // class.
+    | FormFieldKind.Curve _ -> "curve"
 
 /// Compose the full className for a node: kind class + semantic style.
 let nodeClassName (kind: NodeKind<'Msg>) (style: SemanticStyle) : string =

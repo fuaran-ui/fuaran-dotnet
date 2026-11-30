@@ -55,6 +55,7 @@ lenient-image-caption-envelope	ok 0f7535b00ec3a9ec 193	steps=14 units=267 nestin
 lenient-image-empty-srcset	ok ff2cc9ae378c3f83 142	steps=10 units=174 nesting=3 parses=1	ok ff2cc9ae378c3f83 142	recovered=	refused=	ok ff2cc9ae378c3f83 142
 lenient-image-explicit-defaults	ok ac70e226758f60b4 129	steps=14 units=214 nesting=3 parses=1	ok ac70e226758f60b4 129	recovered=	refused=	ok ac70e226758f60b4 129
 lenient-image-explicit-expandable-false	ok eb5725963208223b 146	steps=10 units=185 nesting=3 parses=1	ok eb5725963208223b 146	recovered=	refused=	ok eb5725963208223b 146
+lenient-linked-views-compact	ok baab582e537b5aae 1736	steps=111 units=1222 nesting=10 parses=1	ok baab582e537b5aae 1736	recovered=	refused=	ok baab582e537b5aae 1736
 lenient-master-detail-preselected-compact	ok b2dc2e20cddc41ce 1664	steps=105 units=1387 nesting=10 parses=1	ok b2dc2e20cddc41ce 1664	recovered=	refused=	ok b2dc2e20cddc41ce 1664
 lenient-navigate-target-self	ok dcc995ac757151d6 125	steps=12 units=168 nesting=3 parses=1	ok dcc995ac757151d6 125	recovered=	refused=	ok dcc995ac757151d6 125
 lenient-null-static-options	ok 9c11a8632d9f286e 125	steps=13 units=167 nesting=3 parses=1	ok 9c11a8632d9f286e 125	recovered=	refused=	ok 9c11a8632d9f286e 125

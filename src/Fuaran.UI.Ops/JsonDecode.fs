@@ -1207,7 +1207,12 @@ let knownFormFieldKinds =
       // item: both are VALID documents that decode, validate and render, so no
       // sighting channel can report the emitter that reached for one. A spelling
       // absent from this list is a spelling an emitter is never told about.
-      "Tokens" ]
+      "Tokens"
+      // Phase 2755 — the curve input. The shape it replaces is one
+      // `RangedNumber` per knot beside a `Chart`: VALID documents that decode,
+      // validate and render, so no sighting channel reports the emitter that
+      // reached for them.
+      "Curve" ]
 
 /// The `ExpectedShape` hint carried by every `UNKNOWN_DU_CASE` a control
 /// discriminator raises, projected from the vocabulary above rather than
@@ -2030,6 +2035,17 @@ let private decodeScrollOrientation (path: string) (j: Json) : Result<ScrollOrie
     | JString s -> unknownEnumCase path s "Vertical | Horizontal | Both"
     | _ -> wrongType path "JSON string (ScrollOrientation)"
 
+/// Phase 2755 — a `Curve` field's method, spelled as `Interpolate`'s own `kind`
+/// tags (a non-identity mapping: the host case is `MonotoneCubic`, the token
+/// `monotoneCubic`).
+let private decodeCurveMethod (path: string) (j: Json) : Result<CurveMethod, DecodeError> =
+    match j with
+    | JString "linear" -> Ok CurveMethod.Linear
+    | JString "step" -> Ok CurveMethod.Step
+    | JString "monotoneCubic" -> Ok CurveMethod.MonotoneCubic
+    | JString s -> unknownEnumCase path s "linear | step | monotoneCubic"
+    | _ -> wrongType path "JSON string (CurveMethod)"
+
 let private decodeDateTimeVariant (path: string) (j: Json) : Result<DateTimeVariant, DecodeError> =
     match j with
     | JString "Date" -> Ok DateTimeVariant.Date
@@ -2692,6 +2708,11 @@ let private scanExpr (expr: Fuaran.Compute.ColExpr) : struct (int * bool) =
             // A curve read (Fuaran.Compute 0.43.0): the operand is the one child; the knots, the kind
             // and the outside rule are declarations, not nodes.
             | Fuaran.Compute.Interpolate(x, _, _, _)
+            // The same curve with its knots read from a named list parameter (Fuaran.Compute
+            // 0.49.0), unbound or bound by substitution (0.50.0): the operand is still the one
+            // child, and the parameter's name and value are declarations, not nodes.
+            | Fuaran.Compute.InterpolateParam(x, _, _, _)
+            | Fuaran.Compute.InterpolateBound(x, _, _, _, _)
             | Fuaran.Compute.IsNull x -> walk x
             | Fuaran.Compute.Coalesce xs
             | Fuaran.Compute.ApplyFn(_, xs)
@@ -3807,6 +3828,57 @@ let private decodeBindingFloatSeq (path: string) (j: Json) : Result<Binding<floa
             | Ok xs -> traverseIndexed (fun i item -> requireFloat (sprintf "%s[%d]" p i) item) xs
 
     bindingGeneric<float list> path parseStatic Fuaran.UI.Types.Binding.projectSelectionField<float list> [] j
+
+/// Phase 2755 — a `Curve` field's knot list: an array of `[x, y]` pairs, the
+/// `Interpolate` literal's own `knots` spelling. A `Static` literal is held to
+/// the compute layer's knot rule HERE, with every refusal reported at the value
+/// slot and the rule's own sentence: a member that is not a pair of numbers is
+/// the same mistake as two knots out of order (a value no `Interpolate` reads),
+/// so it is one refusal at one path rather than a type error at an element.
+let private decodeBindingKnots (path: string) (j: Json) : Result<Binding<(float * float) list>, DecodeError> =
+    let parseStatic (p: string) (v: Json) : Result<(float * float) list, DecodeError> =
+        let refused (why: string) =
+            wrongType p (sprintf "a knot list an Interpolate accepts (%s)" why)
+
+        match v with
+        | JArray items ->
+            let pairs =
+                items
+                |> List.mapi (fun k item ->
+                    match item with
+                    | JArray [ a; b ] ->
+                        match requireFloat p a, requireFloat p b with
+                        | Ok x, Ok y -> Ok(x, y)
+                        | _ -> Error(sprintf "knot %d is not an [x, y] pair of numbers" k)
+                    | _ -> Error(sprintf "knot %d is not an [x, y] pair of numbers" k))
+
+            match
+                pairs
+                |> List.tryPick (fun r ->
+                    match r with
+                    | Error why -> Some why
+                    | Ok _ -> None)
+            with
+            | Some why -> refused why
+            | None ->
+                let knots =
+                    pairs
+                    |> List.choose (fun r ->
+                        match r with
+                        | Ok p -> Some p
+                        | Error _ -> None)
+
+                match Fuaran.UI.HostPrelude.Knots.check knots with
+                | Some why -> refused why
+                | None -> Ok knots
+        | _ -> refused "a knot list is an array of [x, y] pairs"
+
+    bindingGeneric<(float * float) list>
+        path
+        parseStatic
+        Fuaran.UI.Types.Binding.projectSelectionField<(float * float) list>
+        []
+        j
 
 let private decodeBindingRangePair (path: string) (j: Json) : Result<Binding<RangePair>, DecodeError> =
     // 0.2.0 — the dual-thumb Range control's (min, max) pair, the `RangePair`
@@ -6443,6 +6515,61 @@ let private decodeFormFieldKind
             | Error e, _, _
             | _, Error e, _
             | _, _, Error e -> Error e
+        | Ok "Curve" ->
+            // Phase 2755 — the curve input. `x` and `y` are REQUIRED and must
+            // each be a scale (finite ends, `min` below `max`), refused here
+            // rather than reported: a control with no extent has nothing to draw
+            // the knots between — the `Rating.max < 1` line. A `Static` value is
+            // held to `Interpolate`'s knot rule by `decodeBindingKnots` — the
+            // `Color` line. A knot OUTSIDE the declared scales is a property of
+            // the value, left to FUARAN180 and the server-driven floor. The
+            // generated decoder carries the same refinement: one rule, two
+            // decoders.
+            let scaleR (name: string) =
+                requireField path fields name "RangePair scale"
+                |> Result.bind (fun j ->
+                    match j with
+                    | JObject pf ->
+                        match tryField pf "min", tryField pf "max" with
+                        | Some mn, Some mx ->
+                            match
+                                requireFloat (path + "." + name + ".min") mn,
+                                requireFloat (path + "." + name + ".max") mx
+                            with
+                            | Ok a, Ok b ->
+                                if Fuaran.UI.HostPrelude.Knots.isScale a b then
+                                    Ok({ Min = a; Max = b }: RangePair)
+                                else
+                                    wrongType
+                                        (path + "." + name)
+                                        "a scale {max, min} with finite ends and min below max (a curve needs an extent to draw its knots in)"
+                            | Error e, _
+                            | _, Error e -> Error e
+                        | None, _ -> missingField (path + "." + name) "min" "float min"
+                        | _, None -> missingField (path + "." + name) "max" "float max"
+                    | _ -> wrongType (path + "." + name) "object {max, min}")
+
+            let methodR =
+                match tryField fields "method" with
+                | None -> Ok CurveMethod.Linear
+                | Some j -> decodeCurveMethod (path + ".method") j
+
+            let valueR =
+                match tryField fields "value" with
+                | Some v -> decodeBindingKnots (path + ".value") v |> Result.map Some
+                | None ->
+                    match autoBind with
+                    | FilterChip _
+                    | FormFieldId _ -> Ok None
+                    | NoAutoBind -> missingField path "value" "Binding<knot list> value"
+
+            match methodR, valueR, scaleR "x", scaleR "y" with
+            | Ok method, Ok value, Ok x, Ok y ->
+                Ok(FormFieldKind.Curve(method, handlerOpt "onChange", (value |> Option.map FieldValue.ofKnots), x, y))
+            | Error e, _, _, _
+            | _, Error e, _, _
+            | _, _, Error e, _
+            | _, _, _, Error e -> Error e
         | Ok "Range" ->
             // 0.2.0 — dual-thumb numeric range (absorbed FilterKind.RangeFilter).
             let valueR =

@@ -142,6 +142,18 @@ let private harvestField (sources: BindingResolver.BindingSources) (field: FormF
     | FormFieldKind.Tokens(_, _, _, FieldView.Tokens v) ->
         resolveWith (Some Fuaran.UI.Defaults.ControlValueDefaults.tokens) v
         |> Option.map (fun (ts: string list) -> field.Id, JArr(ts |> List.map JStr))
+    // Phase 2755 — a curve harvests as the knot list it is: an array of
+    // `[x, y]` pairs, the wire's own spelling and the shape a pipeline's knot
+    // parameter reads. The unshaped curve submits its seeded straight line,
+    // which is what the reader sees drawn.
+    | FormFieldKind.Curve(_, _, value, xs, ys) ->
+        let seeded = Fuaran.UI.Defaults.ControlValueDefaults.curve xs ys
+
+        value
+        |> Option.defaultValue (Binding.State(field.Id, Some(FieldValue.encodeKnots seeded)))
+        |> BindingResolver.tryResolveKnots sources
+        |> Option.defaultValue seeded
+        |> fun knots -> Some(field.Id, FieldValue.encodeKnots knots)
 
 /// The client-side submit harvest: every declared field's current value (see
 /// `harvestField` for exactly what "current" means per field shape), keyed by

@@ -746,6 +746,16 @@ let private canonicalFormField (field: FormField<'Msg>) : FormField<'Msg> =
                 suggestions,
                 collapse (Some(FieldValue.encodeTokens Fuaran.UI.Defaults.ControlValueDefaults.tokens)) value
             )
+        // Phase 2755 — a curve's placeholder is the straight line across its
+        // own declared scales, so the collapse reads them.
+        | FormFieldKind.Curve(method, oc, value, x, y) ->
+            FormFieldKind.Curve(
+                method,
+                oc,
+                collapse (Some(FieldValue.encodeKnots (Fuaran.UI.Defaults.ControlValueDefaults.curve x y))) value,
+                x,
+                y
+            )
 
     { field with Kind = kind }
 
@@ -779,6 +789,7 @@ let private canonicalFilterItem (item: FilterSpec<'Msg>) : FilterSpec<'Msg> =
         | FormFieldKind.Color(oc, value) -> FormFieldKind.Color(oc, collapse value)
         | FormFieldKind.Tokens(allowFreeText, oc, suggestions, value) ->
             FormFieldKind.Tokens(allowFreeText, oc, suggestions, collapse value)
+        | FormFieldKind.Curve(method, oc, value, x, y) -> FormFieldKind.Curve(method, oc, collapse value, x, y)
 
     { item with Kind = kind }
 

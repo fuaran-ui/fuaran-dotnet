@@ -10,6 +10,36 @@ consequence.
 
 ---
 
+## 2026-11-30 — D48: a curve's knots are its value, held to `Interpolate`'s rule where they are visible, and read by a pipeline through a named list parameter
+
+**Decided (Phase 2755, on the operator's ruling of 2026-11-29 admitting `FormFieldKind.Curve` as proposed).** Five
+rulings on how the curve input's value is spelled, refused and read, which every host follows (WIRE_FORMAT §3.6.39).
+
+1. **The value is the `Interpolate` literal's own `knots` shape**, `[[x, y], …]`, in the document's order. **Rejected:**
+   the flat `x0, y0, x1, y1, …` cells the compute layer's list environment holds — that is the seam's shape, not an
+   author's, and a flat list hides the pairing an emitter has to get right.
+2. **The knot rule is the compute layer's, word for word, and each half is held where the value is visible.** Decode
+   refuses a `Static` literal that is no knot list (`WRONG_TYPE` at the value slot, whatever member is at fault: a
+   member that is not a pair is the same mistake as two knots out of order); the authoring validator (FUARAN179) and
+   the submission floor re-state it; the controls clamp every move. A knot outside the declared scales is a property
+   of the value (FUARAN180 and the floor), never a decode refusal — `Rating`'s split. **Rejected:** a type error at the
+   offending element, which would give one rule two paths and two codes.
+3. **The scales are required and are refused at decode when they are not scales**, `WRONG_TYPE` at `x` or `y`: a
+   control with no extent cannot be drawn (`Rating.max < 1`). They reuse the `RangePair` record. **Rejected:** scales
+   inferred from the knots, which move under the reader's drag.
+4. **A pipeline reads the value through a NAMED LIST PARAMETER**, `InterpolateParam` (route (ii) of the walk). The
+   resolver binds an array of `[x, y]` pairs as the flattened cells, through the same list environment and
+   substitution `InParam` uses; any other array of arrays keeps the "non-scalar value" refusal. **Rejected:** a second
+   substitution mechanism, and substituting into a literal by convention (route (i)'s variant).
+5. **`method` is spelled as `Interpolate`'s `kind` tags** (`linear`, `step`, `monotoneCubic`) and omits at `linear`,
+   so the drawn curve and the computed one name one method one way.
+
+**Consequence.** The compute pin moved to 0.50.1 in the same change. Hosts that do not yet evaluate `Interpolate`
+decode and render the control; the parameter-form refusal (`InterpolateBound`'s `TypeError`) reaches them with the
+evaluator.
+
+---
+
 ## 2026-11-29 — D47: the style ops, the hand-decoded positions, the hosted slot and a re-spelled object, for a kept member
 
 **Decided (Phase 2893, ruled 2026-11-29; it extends D45 and D46).** Four rulings on where D45's kept member is kept,

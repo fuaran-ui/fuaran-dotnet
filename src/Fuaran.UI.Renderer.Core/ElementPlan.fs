@@ -2176,6 +2176,87 @@ module InputPlan =
     /// Served only: the client renders `RatingControl` in its place, and the
     /// CSS tier scan (`CssCoverageTests`) cuts this function from the client's
     /// view of the file at its declaration and the next doc comment below.
+    let private curveTable
+        (name: string)
+        (label: string)
+        (xs: RangePair)
+        (ys: RangePair)
+        (knots: (float * float) list)
+        : Plan<'E> =
+        let n = List.length knots
+
+        let cell (k: int) (axis: string) (v: float) (scale: RangePair) =
+            Plan.element
+                "td"
+                []
+                (Content.Children
+                    [ Plan.element
+                          "input"
+                          [ Prop.Attr("class", "fuaran-form-input fuaran-curve-figure")
+                            Prop.Attr("type", "number")
+                            Prop.Attr("name", name + "[" + string k + "][" + axis + "]")
+                            Prop.Attr("min", CurveModel.figure scale.Min)
+                            Prop.Attr("max", CurveModel.figure scale.Max)
+                            Prop.Attr("step", "any")
+                            Prop.Attr("aria-label", CurveModel.knotLabel label k n + ", " + axis)
+                            Prop.Attr("data-fuaran-curve-knot", string k)
+                            Prop.Attr("data-fuaran-curve-axis", axis)
+                            Prop.Value(CurveModel.figure v) ]
+                          Content.Empty ])
+
+        Plan.classChildren
+            "table"
+            "fuaran-curve-table"
+            [ Plan.element
+                  "thead"
+                  []
+                  (Content.Children
+                      [ Plan.element
+                            "tr"
+                            []
+                            (Content.Children
+                                [ Plan.element "th" [ Prop.Attr("scope", "col") ] (Content.Text "x")
+                                  Plan.element "th" [ Prop.Attr("scope", "col") ] (Content.Text "y") ]) ])
+              Plan.element
+                  "tbody"
+                  []
+                  (Content.Children(
+                      knots
+                      |> List.mapi (fun k (x, y) ->
+                          Plan.Element
+                              { Tag = "tr"
+                                Key = Some(string k)
+                                Props = []
+                                Content = Content.Children [ cell k "x" x xs; cell k "y" y ys ] })
+                  )) ]
+
+    /// Phase 2755 — the curve's FLOOR: the drawing (`CurveModel.staticSvg`, the
+    /// method's own curve through the knots, decoration only) above the table
+    /// of number inputs that is both the assistive-technology reading of the
+    /// value and the form-submittable one — one `[x, y]` row per knot, each
+    /// input bounded by its scale. The client mounts `CurveControl` in its
+    /// place, which keeps the same table beside interactive knot handles.
+    let private curveFloor
+        (lead: Prop list)
+        (name: string)
+        (label: string)
+        (method: CurveMethod)
+        (xs: RangePair)
+        (ys: RangePair)
+        (knots: (float * float) list)
+        : Plan<'E> =
+        let knots = CurveModel.shown xs ys knots
+
+        Plan.element
+            "span"
+            ([ Prop.Attr("class", "fuaran-curve") ] @ lead)
+            (Content.Children
+                [ Plan.element
+                      "span"
+                      [ Prop.Attr("class", "fuaran-curve-drawing") ]
+                      (Content.InnerHtml(CurveModel.staticSvg method xs ys knots))
+                  curveTable name label xs ys knots ])
+
     let private ratingFloor
         (className: string)
         (lead: Prop list)
@@ -2479,6 +2560,26 @@ module InputPlan =
                                |> TokensModel.toCommaSeparated
                            ) ])
                   opts |> Plan.ofOption (datalist sources listId) ]
+        // Phase 2755 — the curve floor: the drawing and the table of knots.
+        | FormFieldKind.Curve(method, _, value, xs, ys) ->
+            let v =
+                value
+                |> Option.defaultValue (
+                    Binding.State(
+                        field.Id,
+                        Some(FieldValue.encodeKnots (Fuaran.UI.Defaults.ControlValueDefaults.curve xs ys))
+                    )
+                )
+
+            curveFloor
+                ident
+                field.Id
+                (BindingResolver.resolveTextSource sources field.Label)
+                method
+                xs
+                ys
+                (BindingResolver.tryResolveKnots sources v
+                 |> Option.defaultValue (Fuaran.UI.Defaults.ControlValueDefaults.curve xs ys))
         | FormFieldKind.SegmentedChoice(options, FieldView.Text v, _, orientation) ->
             let v =
                 v
@@ -2739,6 +2840,19 @@ module InputPlan =
                         )
                         marker ]
                   opts |> Plan.ofOption (datalist sources listId) ]
+        // Phase 2755 — the curve chip's floor is the field floor's.
+        | FormFieldKind.Curve(method, _, value, xs, ys) ->
+            let v = value |> Option.defaultValue (Binding.Filter(spec.Name, None))
+
+            curveFloor
+                [ marker ]
+                spec.Name
+                labelText
+                method
+                xs
+                ys
+                (BindingResolver.tryResolveKnots sources v
+                 |> Option.defaultValue (Fuaran.UI.Defaults.ControlValueDefaults.curve xs ys))
 
     /// One `Filters` chip: the kind-suffixed class (`Theme.filterKindClass`),
     /// the label, the control; keyed by the filter's name.

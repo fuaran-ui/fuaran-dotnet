@@ -1203,15 +1203,37 @@ and private transformParams
     // lowering and a genuine `JArr` all land on one shape rather than on four type tests that
     // would drift apart per host. A non-array, or an array holding a non-scalar item, is `None`
     // and keeps the pre-existing loud "non-scalar value" error.
+    //
+    // Phase 2755 — a KNOT LIST (a `Curve` field's value, an array of `[x, y]` pairs) is the one
+    // array of arrays admitted: its pairs are flattened, in order, to the `x0, y0, x1, y1, …`
+    // cells the compute layer reads a knot parameter from (`InterpolateParam`). It is the same
+    // list environment and the same substitution `InParam` uses, so no second mechanism; any
+    // other nested array keeps the error.
     let resolvedToCells (v: obj) : Fuaran.Core.Cell list option =
-        match jvalOfResolved v with
-        | Some(JArr items) ->
+        let scalars (items: JVal list) =
             let cells = items |> List.map jvalToCell
 
             if cells |> List.forall Option.isSome then
                 Some(cells |> List.map Option.get)
             else
                 None
+
+        match jvalOfResolved v with
+        | Some(JArr items) when
+            not items.IsEmpty
+            && items
+               |> List.forall (fun item ->
+                   match item with
+                   | JArr [ _; _ ] -> true
+                   | _ -> false)
+            ->
+            items
+            |> List.collect (fun item ->
+                match item with
+                | JArr pair -> pair
+                | _ -> [])
+            |> scalars
+        | Some(JArr items) -> scalars items
         | _ -> None
 
     let rec resolveParams
@@ -1534,6 +1556,18 @@ let resolveJVal (sources: BindingSources) (binding: Binding<JVal>) : Resolution<
 let tryResolve<'T> (sources: BindingSources) (binding: Binding<'T>) : 'T option =
     match resolve<'T> sources binding with
     | Resolved value -> Some value
+    | NotResolved
+    | Errored _
+    | I18nUnresolved _ -> None
+
+/// Phase 2755 — a `Curve` field's knot list, resolved from its value slot. The store may hold the
+/// value as a browser array, an F# list or a `JArr` (a control commits a `float list list`, a
+/// seed arrives as JSON), so the value is lifted through `jvalOfResolved` — the one total lift the
+/// list parameters use — and read with the wire's own knot codec. `None` when the slot resolves to
+/// nothing a knot codec reads.
+let tryResolveKnots (sources: BindingSources) (binding: Binding<JVal>) : (float * float) list option =
+    match resolve<obj> sources (objOfJValBinding binding) with
+    | Resolved v -> jvalOfResolved v |> Option.bind FieldValue.decodeKnots
     | NotResolved
     | Errored _
     | I18nUnresolved _ -> None

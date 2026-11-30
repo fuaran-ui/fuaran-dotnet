@@ -69,8 +69,12 @@ let private row (id: string) (qty: int) : Row =
 /// display-index op from a source-index one.
 let private source = [ row "a" 5; row "b" 3; row "c" 9 ]
 
+/// The grid's displayed set under that sort: each row beside its SOURCE index,
+/// the shape `GridModel.sortIndexedByDescriptor` hands the commit (Phase 2900).
 let private sortedDescending =
-    source |> List.sortByDescending (fun r -> unbox<int> (Map.find "qty" r))
+    source
+    |> List.mapi (fun i r -> i, r)
+    |> List.sortByDescending (fun (_, r) -> unbox<int> (Map.find "qty" r))
 
 let private gridSpec (editStateKey: string option) (editOpKey: string option) (sourceKey: string) =
     match (Fuaran.UI.Generated.mkDataGrid "g" [] (Binding.State(sourceKey, None))).Kind with
@@ -137,6 +141,19 @@ let private recordOf (writes: (string * JVal) list) (opKey: string) : GridEdit =
         | Error m -> failwithf "the record did not decode: %s" m
     | other -> failwithf "expected exactly one record write to %s, got %A" opKey other
 
+/// Phase 2900 — the canonical bytes of a written rows value, the form the
+/// TypeScript twin compares.
+let private rowsBytes (written: obj option) : string option =
+    written
+    |> Option.bind BindingResolver.jvalOfResolved
+    |> Option.map (Canonical.write Rendering.CrossHost)
+
+/// Phase 2900 — the rows bytes of one sorted edit (display index 2, row "b", qty
+/// 21), the literal both renderers' tests pin: source order, one cell changed.
+[<Literal>]
+let private ROWS_AFTER_SORTED_EDIT =
+    """[{"id":"a","qty":5},{"id":"b","qty":21},{"id":"c","qty":9}]"""
+
 [<Tests>]
 let tests =
     testSequenced
@@ -178,6 +195,88 @@ let tests =
                   Expect.isFalse rowsChanged "no rows"
           }
 
+          test "a non-finite entry is refused on every path, declared record or not (Phase 2901)" {
+              for opKey in [ None; Some "orders.edits" ] do
+                  for entry in
+                      [ CellValue.Numeric nan
+                        CellValue.Numeric infinity
+                        CellValue.Numeric -infinity
+                        // what the text entry parses `1e400` to
+                        CellValue.Numeric(
+                            System.Double.Parse("1e400", System.Globalization.CultureInfo.InvariantCulture)
+                        ) ] do
+                      let _, writes, rowsChanged, _ = commitOnce "nonfinite-any" None opKey 0 entry
+
+                      Expect.isEmpty writes $"no record (editOpKey {opKey}, {entry})"
+                      Expect.isFalse rowsChanged $"no rows (editOpKey {opKey}, {entry})"
+          }
+
+          test "a pasted non-finite cell is dropped and the cell keeps its value (Phase 2901)" {
+              let sourceKey = keyPrefix + "paste-nonfinite"
+              StateStore.set sourceKey (box (Seq.ofList source) |> Unchecked.nonNull)
+
+              try
+                  let ctx =
+                      { Render.RenderContext.create BindingResolver.empty ignore (Fuaran.UI.Fuaran.divider "gerec-host") with
+                          Runtime = RecordingRuntime() }
+
+                  let spec =
+                      { gridSpec None None sourceKey with
+                          Columns =
+                              [ { Fuaran.UI.Defaults.columnErased with
+                                    Label = "Id"
+                                    Field = Some "id" }
+                                { Fuaran.UI.Defaults.columnErased with
+                                    Label = "Qty"
+                                    Field = Some "qty"
+                                    Kind = CellKindErased.Numeric } ] }
+
+                  let dest =
+                      GridModel.editDestination spec.Editable spec.EditStateKey spec.Source
+                      |> Option.defaultWith (fun () -> failwith "no edit destination")
+
+                  // Displayed c, a, b. NaN / Infinity / -Infinity / 1e400 are the
+                  // entries a text cell parses to a non-finite double.
+                  let taken =
+                      Render.gridPasteCommit
+                          ctx
+                          spec
+                          source
+                          sortedDescending
+                          0
+                          dest
+                          0
+                          1
+                          "NaN
+Infinity
+-Infinity"
+
+                  Expect.isTrue taken "the block is taken"
+
+                  let taken2 =
+                      Render.gridPasteCommit
+                          ctx
+                          spec
+                          source
+                          sortedDescending
+                          0
+                          dest
+                          1
+                          1
+                          "1e400
+7"
+
+                  Expect.isTrue taken2 "the second block is taken"
+
+                  // 1e400 is dropped, the finite 7 lands (b, display row 2).
+                  Expect.equal
+                      (rowsBytes (Map.tryFind sourceKey (StateStore.snapshot ())))
+                      (Some """[{"id":"a","qty":5},{"id":"b","qty":7},{"id":"c","qty":9}]""")
+                      "the non-finite cells are dropped, the finite one lands, the source order stands"
+              finally
+                  StateStore.remove sourceKey
+          }
+
           test "a mistyped entry is refused in the substrate's terms and writes neither" {
               let _, writes, rowsChanged, _ =
                   commitOnce "mistyped" None (Some "orders.edits") 0 (CellValue.Numeric 2.5)
@@ -211,6 +310,101 @@ let tests =
                   (asList rowsWithout)
                   (asList rowsWith)
                   "the whole-rows value is the same with and without the record"
+          }
+
+          test "an edit under a sort changes that cell and leaves the stored row order unchanged (Phase 2900)" {
+              for opKey in [ None; Some "orders.edits" ] do
+                  let _, writes, _, after = commitOnce "order" None opKey 2 (CellValue.Numeric 21.0)
+
+                  // The rows bytes, pinned as the literal the TypeScript renderer's
+                  // twin test pins (packages/renderer/test/gridEditRecord.test.tsx):
+                  // one sorted edit, one rows write, on both renderers.
+                  Expect.equal
+                      (rowsBytes after)
+                      (Some ROWS_AFTER_SORTED_EDIT)
+                      $"the stored rows keep their source order, with only b's qty changed (editOpKey {opKey})"
+
+                  // And the record, where declared, addresses the same row (source
+                  // index 1, "b") the rows write changed.
+                  match opKey with
+                  | Some key ->
+                      match (recordOf writes key).Op with
+                      | SetCell("qty", 1, _) -> ()
+                      | other -> failtestf "the record addresses another row: %A" other
+                  | None -> ()
+          }
+
+          test "a paste under a sort writes its cells and leaves the stored row order unchanged (Phase 2900)" {
+              let sourceKey = keyPrefix + "paste"
+              StateStore.set sourceKey (box (Seq.ofList source) |> Unchecked.nonNull)
+
+              try
+                  let ctx =
+                      { Render.RenderContext.create BindingResolver.empty ignore (Fuaran.UI.Fuaran.divider "gerec-host") with
+                          Runtime = RecordingRuntime() }
+
+                  let spec =
+                      { gridSpec None None sourceKey with
+                          Columns =
+                              [ { Fuaran.UI.Defaults.columnErased with
+                                    Label = "Id"
+                                    Field = Some "id" }
+                                { Fuaran.UI.Defaults.columnErased with
+                                    Label = "Qty"
+                                    Field = Some "qty"
+                                    Kind = CellKindErased.Numeric } ] }
+
+                  let dest =
+                      GridModel.editDestination spec.Editable spec.EditStateKey spec.Source
+                      |> Option.defaultWith (fun () -> failwith "no edit destination")
+
+                  // Displayed c, a, b: a two-row block at display row 1, column
+                  // qty, writes a (source 0) and b (source 1).
+                  let taken =
+                      Render.gridPasteCommit ctx spec source sortedDescending 0 dest 1 1 "30\n40"
+
+                  Expect.isTrue taken "the block is taken"
+
+                  Expect.equal
+                      (rowsBytes (Map.tryFind sourceKey (StateStore.snapshot ())))
+                      (Some """[{"id":"a","qty":30},{"id":"b","qty":40},{"id":"c","qty":9}]""")
+                      "the pasted cells change and the source order stands"
+              finally
+                  StateStore.remove sourceKey
+          }
+
+          test "the indexed sort is the sort, and with no sort the write is the source as before (Phase 2900)" {
+              let columns: ColumnErased<obj> list =
+                  [ { Fuaran.UI.Defaults.columnErased with
+                        Label = "Qty"
+                        Field = Some "qty" } ]
+
+              for descriptor in
+                  [ None
+                    Some(0, SortDirection.Asc)
+                    Some(0, SortDirection.Desc)
+                    Some(5, SortDirection.Asc) ] do
+                  let indexed = GridModel.sortIndexedByDescriptor columns descriptor source
+
+                  Expect.equal
+                      (indexed |> List.map snd)
+                      (GridModel.sortRowsByDescriptor columns descriptor source)
+                      $"one ordering ({descriptor})"
+
+                  Expect.equal
+                      (indexed |> List.map (fun (i, r) -> List.item i source = r))
+                      (List.replicate source.Length true)
+                      $"each index addresses its row in the source ({descriptor})"
+
+              let unchanged = GridModel.editRowsInSourceOrder Map.empty source
+              Expect.equal unchanged source "no edit writes the source as it is"
+
+              let edited =
+                  GridModel.editRowsInSourceOrder (Map.ofList [ 1, Map.add "qty" (box 21 |> Unchecked.nonNull) ]) source
+
+              Expect.equal (edited |> List.map (fun r -> string (Map.find "id" r))) [ "a"; "b"; "c" ] "the source order"
+
+              Expect.equal (string (Map.find "qty" edited[1])) "21" "only the addressed row changes"
           }
 
           test "a grid whose destination is not its own State source writes the rows and no record" {

@@ -1491,6 +1491,43 @@ type PreEmitDefect =
     /// which condition fired.
     | DeadEditRecord of nodeId: string * key: string * defect: EditRecordDefect
 
+    /// **FUARAN178 (Error)**. A `FormFieldKind.Curve` whose declared domain
+    /// (`x`) or range (`y`) is no scale — an end that is not finite, or `min`
+    /// not below `max` (Phase 2755).
+    ///
+    /// **Error, on FUARAN133's reasoning.** The decoder refuses this document,
+    /// so a tree carrying it encodes to bytes no conformant host reads back; an
+    /// F#-authored tree never meets the decoder, and this is where it is told.
+    ///
+    /// Carries the node's id, the field / filter name, the axis (`x` or `y`) and
+    /// the two declared ends.
+    | CurveScaleEmpty of nodeId: string * fieldId: string * axis: string * min: float * max: float
+
+    /// **FUARAN179 (Error)**. A `FormFieldKind.Curve` whose STATIC value is no
+    /// knot list an `Interpolate` accepts (Phase 2755): a member that is not an
+    /// `[x, y]` pair, fewer than two knots, a coordinate that is not finite, an
+    /// `x` that does not strictly increase, or a segment that overflows.
+    ///
+    /// **Error, on FUARAN133's reasoning**: the decoder refuses the literal. The
+    /// detail is the compute layer's own `InvalidKnots` sentence, so the author
+    /// reads here what a pipeline reading the value would refuse with.
+    ///
+    /// Carries the node's id, the field / filter name and the detail.
+    | CurveKnotsInvalid of nodeId: string * fieldId: string * detail: string
+
+    /// **FUARAN180 (Warning)**. A `FormFieldKind.Curve` whose STATIC knot list
+    /// places a knot outside the declared domain or range (Phase 2755).
+    ///
+    /// **Warning, on FUARAN132's reasoning.** The knots are a valid curve and
+    /// decode everywhere; the renderer draws inside its scales and clamps a knot
+    /// the reader moves into them, so a knot the document places outside is one
+    /// the control cannot show where it is. The submission floor re-states the
+    /// rule for a bound value, which no static check can see.
+    ///
+    /// Carries the node's id, the field / filter name and the detail naming the
+    /// knot.
+    | CurveKnotOutsideScale of nodeId: string * fieldId: string * detail: string
+
     /// **FUARAN128 (Warning)**. A `Switch` declaring `autoAdvanceMs` that
     /// cannot advance (Phase 1122) — a dead declaration, the FUARAN125 shape at
     /// a fourth slot.
@@ -2525,6 +2562,27 @@ module DefectCodes =
               Severity.Warning,
               "grid '{nodeId}' declares editOpKey '{key}' but edits into a key that is not its own State source — the record's op addresses the table the destination holds, which this grid does not read, so no record is written. Source the grid on the State key it edits, or drop editOpKey (Phase 2750)",
               "Phase 2750"
+          )
+          row (
+              "CurveScaleEmpty",
+              "FUARAN178",
+              Severity.Error,
+              "curve field '{fieldId}' on node '{nodeId}' declares the {axis} scale [{min}, {max}], which is no scale — both ends must be finite and min must lie below max, or there is nothing to draw the knots between. The decoder refuses this document, so no conformant host reads it back. Declare the scale the curve is drawn in, low end first (Phase 2755)",
+              "Phase 2755"
+          )
+          row (
+              "CurveKnotsInvalid",
+              "FUARAN179",
+              Severity.Error,
+              "curve field '{fieldId}' on node '{nodeId}' declares a static value that is no knot list an Interpolate accepts: {detail}. A curve value is the knots a pipeline reads, so it holds to Interpolate's own rule — at least two [x, y] pairs, every coordinate finite, x strictly increasing — and the decoder refuses anything else. Correct the knots, or bind the value if it arrives at runtime (Phase 2755)",
+              "Phase 2755"
+          )
+          row (
+              "CurveKnotOutsideScale",
+              "FUARAN180",
+              Severity.Warning,
+              "curve field '{fieldId}' on node '{nodeId}' declares a static value whose {detail} — a knot the control cannot show where it is. The renderer draws inside the declared scales and clamps a moved knot into them. Move the knot inside, or widen the scale if the larger extent is what you meant (Phase 2755)",
+              "Phase 2755"
           )
           row (
               "KeptMember",
@@ -3657,6 +3715,17 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
         "TokensAdmitsNothing", [ "fieldId", fieldId; "nodeId", nodeId ]
     | PreEmitDefect.TokensStaticDuplicate(nodeId, fieldId, token) ->
         "TokensStaticDuplicate", [ "fieldId", fieldId; "nodeId", nodeId; "token", token ]
+    | PreEmitDefect.CurveScaleEmpty(nodeId, fieldId, axis, min, max) ->
+        "CurveScaleEmpty",
+        [ "fieldId", fieldId
+          "nodeId", nodeId
+          "axis", axis
+          "min", sprintf "%g" min
+          "max", sprintf "%g" max ]
+    | PreEmitDefect.CurveKnotsInvalid(nodeId, fieldId, detail) ->
+        "CurveKnotsInvalid", [ "fieldId", fieldId; "nodeId", nodeId; "detail", detail ]
+    | PreEmitDefect.CurveKnotOutsideScale(nodeId, fieldId, detail) ->
+        "CurveKnotOutsideScale", [ "fieldId", fieldId; "nodeId", nodeId; "detail", detail ]
     | PreEmitDefect.UploadGestureWithoutHandler(nodeId, gestures) ->
         "UploadGestureWithoutHandler", [ "nodeId", nodeId; "gestures", gestures ]
     | PreEmitDefect.CaptureAcceptMismatch(nodeId, device, accept) ->
@@ -5026,6 +5095,40 @@ module private FormRules =
             | _ -> ()
         | _ -> ()
 
+    /// FUARAN178 / FUARAN179 / FUARAN180 — the three static checks `Curve` owns
+    /// (Phase 2755), held together for `ratingAndColourValue`'s reason. The
+    /// scales are always visible; the knots only as a `Static` literal, on the
+    /// family's standing restraint. `Static None` is silent: an unshaped curve
+    /// is seeded with the straight line across its scales.
+    let curveValue (ctx: WalkContext) (nodeId: string) (fieldId: string) (kind: FormFieldKind<'Msg>) =
+        let defects = ctx.Defects
+
+        match kind with
+        | FormFieldKind.Curve(_, _, value, x, y) ->
+            let xOk = Fuaran.UI.HostPrelude.Knots.isScale x.Min x.Max
+            let yOk = Fuaran.UI.HostPrelude.Knots.isScale y.Min y.Max
+
+            if not xOk then
+                defects.Add(PreEmitDefect.CurveScaleEmpty(nodeId, fieldId, "x", x.Min, x.Max))
+
+            if not yOk then
+                defects.Add(PreEmitDefect.CurveScaleEmpty(nodeId, fieldId, "y", y.Min, y.Max))
+
+            match value with
+            | Some(Binding.Static(Some knots)) ->
+                match Fuaran.UI.HostPrelude.Knots.read knots with
+                | Error why -> defects.Add(PreEmitDefect.CurveKnotsInvalid(nodeId, fieldId, why))
+                | Ok pairs ->
+                    match Fuaran.UI.HostPrelude.Knots.check pairs with
+                    | Some why -> defects.Add(PreEmitDefect.CurveKnotsInvalid(nodeId, fieldId, why))
+                    | None when xOk && yOk ->
+                        match Fuaran.UI.HostPrelude.Knots.outside (x.Min, x.Max) (y.Min, y.Max) pairs with
+                        | Some why -> defects.Add(PreEmitDefect.CurveKnotOutsideScale(nodeId, fieldId, why))
+                        | None -> ()
+                    | None -> ()
+            | _ -> ()
+        | _ -> ()
+
     // FUARAN069: an interactive input whose handler is
     // omitted needs a writable value binding for the write-back
     // default to target; anything else is an inert control. Filter
@@ -5121,6 +5224,12 @@ module private FormRules =
                     // enforced by the renderer, the validator and the
                     // server-side floor.
                     | FormFieldKind.Tokens _ -> "Tokens", false, false
+                    // Phase 2755 — a knot list is the `Tokens` line one level
+                    // further: a list of numeric pairs, which no text bound or
+                    // `format` constrains. Its own rule (the knot rule and the
+                    // declared scales) is held by the decoder, FUARAN-curve
+                    // codes below and the submission floor.
+                    | FormFieldKind.Curve _ -> "Curve", false, false
 
                 let unhonourable (slot: RuleSlot) =
                     defects.Add(PreEmitDefect.RuleSlotUnhonourable(nodeIdStr, field.Id, slot, control))
@@ -5228,6 +5337,7 @@ module private FormRules =
             comboboxWithoutOptions ctx nodeIdStr field.Id field.Kind
             ratingAndColourValue ctx nodeIdStr field.Id field.Kind
             tokensValue ctx nodeIdStr field.Id field.Kind
+            curveValue ctx nodeIdStr field.Id field.Kind
 
             if inert then
                 defects.Add(PreEmitDefect.InertControl(nodeIdStr, sprintf "FormField(%s)" field.Id))
@@ -5268,7 +5378,8 @@ module private FormRules =
             // field's do, and a walk that saw only forms would leave the
             // chip route unjudged.
             ratingAndColourValue ctx n.Id item.Name item.Kind
-            tokensValue ctx n.Id item.Name item.Kind)
+            tokensValue ctx n.Id item.Name item.Kind
+            curveValue ctx n.Id item.Name item.Kind)
 
     let fileUpload (ctx: WalkContext) (n: Node<'Msg>) (spec: FileUploadSpec<'Msg>) : unit =
         let defects = ctx.Defects

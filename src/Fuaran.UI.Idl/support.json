@@ -9,6 +9,10 @@
       "expression": "match value with\u000a            | Some(Binding.Static(Some(JStr __text))) when not (Fuaran.UI.HostPrelude.HexColor.isValid __text) ->\u000a                Error (sprintf \"Color 'value' must be a '#rrggbb' hex colour — got %s\" __text)\u000a            | _ -> Ok(FormFieldKind.Color(onChange, value))"
     },
     {
+      "case": "FormFieldKind.Curve",
+      "expression": "if not (Fuaran.UI.HostPrelude.Knots.isScale x.Min x.Max) then\u000a                Error (sprintf \"Curve 'x' must be a domain with finite ends and 'min' below 'max' — got [%g, %g]\" x.Min x.Max)\u000a            elif not (Fuaran.UI.HostPrelude.Knots.isScale y.Min y.Max) then\u000a                Error (sprintf \"Curve 'y' must be a range with finite ends and 'min' below 'max' — got [%g, %g]\" y.Min y.Max)\u000a            else\u000a                match value with\u000a                | Some(Binding.Static(Some __knots)) ->\u000a                    match Fuaran.UI.HostPrelude.Knots.refusal __knots with\u000a                    | Some __why -> Error (\"Curve 'value' is not a knot list an Interpolate accepts: \" + __why)\u000a                    | None -> Ok(FormFieldKind.Curve(method, onChange, value, x, y))\u000a                | _ -> Ok(FormFieldKind.Curve(method, onChange, value, x, y))"
+    },
+    {
       "case": "FormFieldKind.Rating",
       "expression": "if max < 1 then\u000a                Error (sprintf \"Rating 'max' must be at least 1 — a scale with %d positions cannot be rendered or announced\" max)\u000a            else\u000a                Ok(FormFieldKind.Rating(allowHalf, max, onChange, value))"
     },

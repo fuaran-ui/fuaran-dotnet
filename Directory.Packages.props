@@ -35,7 +35,7 @@
          Conformance on Core 0.41.0, which tests/core-fable cannot compile against the Core pin above.
          0.47.0 is additive over 0.46.0 for every package pinned here (the trigonometric functions in
          Elementary; the two new geometric-algebra packages are not consumed here). -->
-    <FuaranCoreComputeVersion>0.47.0</FuaranCoreComputeVersion>
+    <FuaranCoreComputeVersion>0.50.1</FuaranCoreComputeVersion>
     <!-- The THIRD producer (fuaran#2012): the bounded program core, consumed by the two program
          adapters that moved here (src/Fuaran.UI.Program, src/Fuaran.UI.Program.Server) and their
          suites. Released packages only, never a project reference: the adapters depend on the

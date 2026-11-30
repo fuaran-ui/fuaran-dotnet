@@ -889,6 +889,12 @@ let projectWith
                 | FormFieldKind.Tokens(_, _, None, value) ->
                     substituted "Input.Text (comma-separated)"
                     [ input "Input.Text" (initial value) ]
+                // Phase 2755 — a card has no drawing input; the knots ride as the
+                // text of their own wire spelling, which the submission floor
+                // reads back and holds to the knot rule.
+                | FormFieldKind.Curve(_, _, value, _, _) ->
+                    substituted "Input.Text (knot list)"
+                    [ input "Input.Text" (initial value) ]
                 | FormFieldKind.Rating(allowHalf, max, _, value) ->
                     substituted "Input.ChoiceSet (expanded scale)"
                     let step = if allowHalf then 0.5 else 1.0

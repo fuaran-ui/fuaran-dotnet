@@ -148,6 +148,10 @@ let private schemaInexpressibleRejects: Set<string> =
     set
         [ "reject-chart-annotation-date-unparseable"
           "reject-chart-annotation-range-unordered"
+          // Phase 2755 — a curve's `x` strictly increasing across its knots, and a scale's
+          // `min` below its `max`: both relations between values, which no keyword states.
+          "reject-curve-scale-empty"
+          "reject-curve-x-not-increasing"
           "reject-daterange-unordered"
           // Phase 2591 — a name unique across a list of records: `uniqueItems` compares whole
           // items, and two citations with one name differ in their references.
