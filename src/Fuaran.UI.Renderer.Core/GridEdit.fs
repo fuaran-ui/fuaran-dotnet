@@ -129,12 +129,23 @@ module GridEdit =
             if opKey = sourceKey then None else Some opKey
         | _ -> None
 
+    /// Phase 2901 — whether a numeric entry may be committed at all: a NaN or an
+    /// infinite number never is. The ONE rule, whatever the grid declares: the
+    /// wire has no non-finite float, and a NaN cell would silently flatten every
+    /// chart reading the key, so the cell commit, the structured paste and the
+    /// AG Grid cell edit all ask this before any write, and `cellOfEntry` asks
+    /// it before any op exists. Every other entry is committable.
+    let isCommittable (entry: CellValue) : bool =
+        match entry with
+        | CellValue.Numeric f -> not (System.Double.IsNaN f || System.Double.IsInfinity f)
+        | _ -> true
+
     /// The cell an entry commits, typed by the column it lands in: an integral
     /// number in an `int` column is an `Int`, any other number a `Float`, text a
     /// `Str`. A non-finite number is refused here, before any op exists.
     let cellOfEntry (column: string) (columnType: ColumnType option) (entry: CellValue) : Result<Cell, Refusal> =
         match entry with
-        | CellValue.Numeric f when System.Double.IsNaN f || System.Double.IsInfinity f -> Error(NonFinite column)
+        | CellValue.Numeric _ when not (isCommittable entry) -> Error(NonFinite column)
         | CellValue.Numeric f ->
             match columnType with
             | Some IntType when f = System.Math.Floor f && abs f <= 2147483647.0 -> Ok(Cell.Int(int f))

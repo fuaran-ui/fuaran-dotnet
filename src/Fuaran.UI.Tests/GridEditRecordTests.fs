@@ -195,6 +195,88 @@ let tests =
                   Expect.isFalse rowsChanged "no rows"
           }
 
+          test "a non-finite entry is refused on every path, declared record or not (Phase 2901)" {
+              for opKey in [ None; Some "orders.edits" ] do
+                  for entry in
+                      [ CellValue.Numeric nan
+                        CellValue.Numeric infinity
+                        CellValue.Numeric -infinity
+                        // what the text entry parses `1e400` to
+                        CellValue.Numeric(
+                            System.Double.Parse("1e400", System.Globalization.CultureInfo.InvariantCulture)
+                        ) ] do
+                      let _, writes, rowsChanged, _ = commitOnce "nonfinite-any" None opKey 0 entry
+
+                      Expect.isEmpty writes $"no record (editOpKey {opKey}, {entry})"
+                      Expect.isFalse rowsChanged $"no rows (editOpKey {opKey}, {entry})"
+          }
+
+          test "a pasted non-finite cell is dropped and the cell keeps its value (Phase 2901)" {
+              let sourceKey = keyPrefix + "paste-nonfinite"
+              StateStore.set sourceKey (box (Seq.ofList source) |> Unchecked.nonNull)
+
+              try
+                  let ctx =
+                      { Render.RenderContext.create BindingResolver.empty ignore (Fuaran.UI.Fuaran.divider "gerec-host") with
+                          Runtime = RecordingRuntime() }
+
+                  let spec =
+                      { gridSpec None None sourceKey with
+                          Columns =
+                              [ { Fuaran.UI.Defaults.columnErased with
+                                    Label = "Id"
+                                    Field = Some "id" }
+                                { Fuaran.UI.Defaults.columnErased with
+                                    Label = "Qty"
+                                    Field = Some "qty"
+                                    Kind = CellKindErased.Numeric } ] }
+
+                  let dest =
+                      GridModel.editDestination spec.Editable spec.EditStateKey spec.Source
+                      |> Option.defaultWith (fun () -> failwith "no edit destination")
+
+                  // Displayed c, a, b. NaN / Infinity / -Infinity / 1e400 are the
+                  // entries a text cell parses to a non-finite double.
+                  let taken =
+                      Render.gridPasteCommit
+                          ctx
+                          spec
+                          source
+                          sortedDescending
+                          0
+                          dest
+                          0
+                          1
+                          "NaN
+Infinity
+-Infinity"
+
+                  Expect.isTrue taken "the block is taken"
+
+                  let taken2 =
+                      Render.gridPasteCommit
+                          ctx
+                          spec
+                          source
+                          sortedDescending
+                          0
+                          dest
+                          1
+                          1
+                          "1e400
+7"
+
+                  Expect.isTrue taken2 "the second block is taken"
+
+                  // 1e400 is dropped, the finite 7 lands (b, display row 2).
+                  Expect.equal
+                      (rowsBytes (Map.tryFind sourceKey (StateStore.snapshot ())))
+                      (Some """[{"id":"a","qty":5},{"id":"b","qty":7},{"id":"c","qty":9}]""")
+                      "the non-finite cells are dropped, the finite one lands, the source order stands"
+              finally
+                  StateStore.remove sourceKey
+          }
+
           test "a mistyped entry is refused in the substrate's terms and writes neither" {
               let _, writes, rowsChanged, _ =
                   commitOnce "mistyped" None (Some "orders.edits") 0 (CellValue.Numeric 2.5)

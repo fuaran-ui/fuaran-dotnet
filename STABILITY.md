@@ -7821,6 +7821,17 @@ gains a case, so an exhaustive `match` over it stops compiling (additive by Phas
 tree that passed validation fail, which a patch may not do; pre-1.0 either takes the next minor, so `<Version>` is
 0.111.0 and the patch entries below ship in it. No 0.110.1 is tagged.
 
+### Phase 2901 — a numeric cell edit refuses a non-finite value on every path (behaviour fix; additive surface)
+
+Packages `Fuaran.UI.Renderer.Core` and `Fuaran.UI.Renderer`. Rides the slot's breaking class; it does not advance it.
+A `NaN`, `Infinity`, `-Infinity` (or an entry such as `1e400` that parses to one) typed or pasted into an editable
+numeric cell committed to the rows write whenever the grid declared no `editOpKey`; with the member Phase 2750's
+refusal already stopped it. The cell commit (`Render.gridCellCommit`), the structured paste (`Render.gridPasteCommit`,
+through `GridPaste.plan`, which drops the cell like any other entry its column cannot hold) and the AG Grid cell edit now
+all ask one rule before any write, and the cell keeps its previous value. The rule is the substrate check Phase 2750
+made, named once: new `GridEdit.isCommittable : CellValue -> bool`, which `GridEdit.cellOfEntry` now asks too. The
+TypeScript renderer holds the same rule (`isCommittableEntry`).
+
 ### Phase 2900 — a cell edit under an active sort keeps the stored row order (behaviour fix; one signature changes)
 
 Packages `Fuaran.UI.Renderer.Core` and `Fuaran.UI.Renderer` (the *edit under an active sort* row of

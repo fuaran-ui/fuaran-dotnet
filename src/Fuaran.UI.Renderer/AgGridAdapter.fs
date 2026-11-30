@@ -464,6 +464,9 @@ let private buildColumnDef<'Msg>
                 let coerced = coerceToCellShape (cellValueOf p) (p?newValue: obj)
 
                 match coerced with
+                // Phase 2901 — the one rule the first-party cell commit holds: a
+                // non-finite entry commits nothing and the cell keeps its value.
+                | CellValue.Numeric _ when not (GridEdit.isCommittable coerced) -> ()
                 | CellValue.Numeric f -> commit rowIndex field (box f)
                 | CellValue.Text s -> commit rowIndex field (box s)
                 | CellValue.Bool b -> commit rowIndex field (box b)

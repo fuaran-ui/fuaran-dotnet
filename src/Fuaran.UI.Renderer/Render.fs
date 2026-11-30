@@ -1561,38 +1561,41 @@ let gridCellCommit
     let recordKey = GridEdit.recordKey spec.EditOpKey spec.EditStateKey spec.Source
 
     fun (rowIndex: int) (field: string) (entry: CellValue) ->
-        let sourceRow = List.tryItem (rowOffset + rowIndex) displayed |> Option.map fst
+        // Phase 2901 — a non-finite entry commits nothing, declared record or not:
+        // the cell keeps its value, which the controlled input shows again.
+        if GridEdit.isCommittable entry then
+            let sourceRow = List.tryItem (rowOffset + rowIndex) displayed |> Option.map fst
 
-        let newValue: obj =
-            match entry with
-            | CellValue.Numeric f -> box f
-            | CellValue.Text s -> box s
-            | other -> box other
+            let newValue: obj =
+                match entry with
+                | CellValue.Numeric f -> box f
+                | CellValue.Text s -> box s
+                | other -> box other
 
-        let writeRows () =
-            let edits =
-                match sourceRow with
-                | Some i -> Map.ofList [ i, (fun row -> updateRowField row field newValue) ]
-                | None -> Map.empty
+            let writeRows () =
+                let edits =
+                    match sourceRow with
+                    | Some i -> Map.ofList [ i, (fun row -> updateRowField row field newValue) ]
+                    | None -> Map.empty
 
-            writeBackTo ctx dest (Some(box (Seq.ofList (GridModel.editRowsInSourceOrder edits resolvedRows))))
+                writeBackTo ctx dest (Some(box (Seq.ofList (GridModel.editRowsInSourceOrder edits resolvedRows))))
 
-        match recordKey, dest with
-        | Some opKey, Binding.State(key, _) ->
-            let record =
-                sourceRow
-                |> Option.map (fun sourceRow ->
-                    BindingResolver.tableOfGridSource ctx.Sources key resolvedRows
-                    |> Result.bind (fun table ->
-                        GridEdit.ofCellEdit key spec.RowKeyField table sourceRow field entry
-                        |> Result.mapError GridEdit.refusalString))
+            match recordKey, dest with
+            | Some opKey, Binding.State(key, _) ->
+                let record =
+                    sourceRow
+                    |> Option.map (fun sourceRow ->
+                        BindingResolver.tableOfGridSource ctx.Sources key resolvedRows
+                        |> Result.bind (fun table ->
+                            GridEdit.ofCellEdit key spec.RowKeyField table sourceRow field entry
+                            |> Result.mapError GridEdit.refusalString))
 
-            match record with
-            | Some(Ok edit) ->
-                runSynthesisedAction ctx (Action.SetState(opKey, Some(GridEdit.encodeJson edit), None))
-                writeRows ()
-            | _ -> ()
-        | _ -> writeRows ()
+                match record with
+                | Some(Ok edit) ->
+                    runSynthesisedAction ctx (Action.SetState(opKey, Some(GridEdit.encodeJson edit), None))
+                    writeRows ()
+                | _ -> ()
+            | _ -> writeRows ()
 
 /// Phase 1126 / 2900 — the ONE construction of a data-bound grid's structured
 /// paste, module-level for the same reason as `gridCellCommit`. The same

@@ -238,12 +238,15 @@ let plan
 #endif
 
                             match parsed with
-                            | true, f ->
+                            // Phase 2901 — `NaN`, `Infinity` and `1e400` parse, and
+                            // none is committable: the cell is dropped like any
+                            // other entry the column cannot hold (rule 4).
+                            | true, f when GridEdit.isCommittable (CellValue.Numeric f) ->
                                 writes.Add
                                     { RowIndex = rowIndex
                                       Field = target.Field
                                       Value = CellValue.Numeric f }
-                            | false, _ -> skipped <- skipped + 1
+                            | _ -> skipped <- skipped + 1
                         else
                             writes.Add
                                 { RowIndex = rowIndex
