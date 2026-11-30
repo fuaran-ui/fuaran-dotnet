@@ -1528,34 +1528,40 @@ let private updateRowField (row: Row) (field: string) (newValue: obj) : Row = Ma
 /// Phase 1141 harness rule: a rendered element is opaque on .NET, the closure
 /// it carries is not).
 ///
-/// `rows` is the grid's SORTED set and `rowOffset` lifts the page- and
-/// window-relative index the cell loop hands back into it (Phases 862, 1892).
-/// The whole updated rows value goes to `dest` exactly as it always has.
+/// `displayed` is the grid's SORTED set, each row beside its index in
+/// `resolvedRows` (`GridModel.sortIndexedByDescriptor`), and `rowOffset` lifts
+/// the page- and window-relative index the cell loop hands back into it
+/// (Phases 862, 1892).
+///
+/// THE ROWS WRITE (Phase 2900). The whole updated rows value goes to `dest` in
+/// SOURCE order: the edited row is addressed by its index in `resolvedRows` and
+/// every other row is written back where the source holds it. The sort is a
+/// view, so an edit under one changes that cell and leaves the stored row order
+/// unchanged; with no sort the two orders are one and the write is what it was.
 ///
 /// THE EDIT RECORD (Phase 2750). A grid declaring `editOpKey` also writes each
 /// committed cell edit as its `GridEdit` payload to that key, beside the
-/// whole-rows write, which does not change. Only where the destination is the
-/// grid's own `State` source (`GridEdit.recordKey`): the op addresses the table
-/// that key holds, so its row is the edited row's index in `resolvedRows`, the
-/// rows before the sort, the page and the window. The op is applied with the
-/// substrate first, and a refusal — a non-finite entry, a cell the column's type
-/// does not admit — makes NEITHER write, so the key and any history built from
-/// the records cannot disagree. The record goes first, through the gate a
-/// tree-originated `Action.SetState` crosses: the transfer record's route
-/// (Phase 1123), and how a state write reaches a server-driven session. A grid
-/// without the member takes the unchanged path, byte for byte.
+/// whole-rows write. Only where the destination is the grid's own `State` source
+/// (`GridEdit.recordKey`): the op addresses the table that key holds, so its row
+/// is the same source index the rows write uses, and the two describe one row.
+/// The op is applied with the substrate first, and a refusal — a non-finite
+/// entry, a cell the column's type does not admit — makes NEITHER write, so the
+/// key and any history built from the records cannot disagree. The record goes
+/// first, through the gate a tree-originated `Action.SetState` crosses: the
+/// transfer record's route (Phase 1123), and how a state write reaches a
+/// server-driven session. A grid without the member writes no record.
 let gridCellCommit
     (ctx: RenderContext<'Msg>)
     (spec: DataGridSpec<'Msg>)
     (resolvedRows: Row list)
-    (rows: Row list)
+    (displayed: (int * Row) list)
     (rowOffset: int)
     (dest: Binding<Row seq>)
     : int -> string -> CellValue -> unit =
     let recordKey = GridEdit.recordKey spec.EditOpKey spec.EditStateKey spec.Source
 
     fun (rowIndex: int) (field: string) (entry: CellValue) ->
-        let absolute = rowOffset + rowIndex
+        let sourceRow = List.tryItem (rowOffset + rowIndex) displayed |> Option.map fst
 
         let newValue: obj =
             match entry with
@@ -1564,22 +1570,17 @@ let gridCellCommit
             | other -> box other
 
         let writeRows () =
-            let newRows =
-                rows
-                |> List.mapi (fun i row ->
-                    if i = absolute then
-                        updateRowField row field newValue
-                    else
-                        row)
+            let edits =
+                match sourceRow with
+                | Some i -> Map.ofList [ i, (fun row -> updateRowField row field newValue) ]
+                | None -> Map.empty
 
-            writeBackTo ctx dest (Some(box (Seq.ofList newRows)))
+            writeBackTo ctx dest (Some(box (Seq.ofList (GridModel.editRowsInSourceOrder edits resolvedRows))))
 
         match recordKey, dest with
         | Some opKey, Binding.State(key, _) ->
             let record =
-                List.tryItem absolute rows
-                |> Option.bind (fun edited ->
-                    resolvedRows |> List.tryFindIndex (fun r -> obj.ReferenceEquals(r, edited)))
+                sourceRow
                 |> Option.map (fun sourceRow ->
                     BindingResolver.tableOfGridSource ctx.Sources key resolvedRows
                     |> Result.bind (fun table ->
@@ -1592,6 +1593,90 @@ let gridCellCommit
                 writeRows ()
             | _ -> ()
         | _ -> writeRows ()
+
+/// Phase 1126 / 2900 — the ONE construction of a data-bound grid's structured
+/// paste, module-level for the same reason as `gridCellCommit`. The same
+/// destination, the same gate, the same whole-rows write-back as a single-cell
+/// edit: pasting a block IS editing cells, so it mints no second destination and
+/// crosses no softer path. Nothing about it reaches the wire (`GridPaste`'s
+/// header records why a `pasteable` flag beside `exportable` would be a second
+/// spelling of a permission `editable` already grants).
+///
+/// ONE write for the whole block, and that is a correctness requirement rather
+/// than an optimisation: the cell commit computes its new rows from the rows as
+/// captured by THIS render, so applying a block cell by cell would compute every
+/// write from the pre-paste rows and keep only the last one.
+///
+/// Which columns can receive a value is decided by exactly the rule the
+/// per-cell `commit` uses — read it off the same three facts (`col.Value`
+/// absent, `col.Field` present, a Text or Numeric `Kind`, not `editable: false`)
+/// so a column that cannot be typed into cannot be pasted into either.
+///
+/// Phase 2900 — a paste is a cell edit, so it writes the rows back in SOURCE
+/// order: each planned (display) row is addressed by its index in
+/// `resolvedRows`, and the sort stays a view.
+let gridPasteCommit
+    (ctx: RenderContext<'Msg>)
+    (spec: DataGridSpec<'Msg>)
+    (resolvedRows: Row list)
+    (displayed: (int * Row) list)
+    (rowOffset: int)
+    (dest: Binding<Row seq>)
+    : int -> int -> string -> bool =
+    let pasteColumnTargets: GridPaste.ColumnTarget option list =
+        [ for col in spec.Columns ->
+              match col.Value, col.Field, col.Kind, col.Editable with
+              | _, _, _, Some false -> None
+              | None, Some field, CellKindErased.Numeric, _ -> Some { Field = field; Numeric = true }
+              | None, Some field, CellKindErased.Text, _ -> Some { Field = field; Numeric = false }
+              | _ -> None ]
+
+    fun (rowIndex: int) (columnIndex: int) (clipboardText: string) ->
+        let block = GridPaste.parse clipboardText
+
+        if not (GridPaste.isBlock block) then
+            // A single field is an ordinary paste into the focused input: hand
+            // it back to the browser, which does it better (selection, partial
+            // replacement, the reader's own undo stack).
+            false
+        else
+            // `rowIndex` arrives page-relative; lift it into the full sorted
+            // set, exactly as the edit path does, so a paste on page two writes
+            // page two.
+            let plan =
+                GridPaste.plan (List.length displayed) pasteColumnTargets (rowOffset + rowIndex) columnIndex block
+
+            match plan.Writes with
+            | [] ->
+                // Every cell was dropped or skipped. Take the gesture anyway —
+                // writing nothing is the outcome, and letting the browser insert
+                // the raw block into the focused input instead would be worse
+                // than doing nothing.
+                true
+            | writes ->
+                let sourceIndex = displayed |> List.map fst |> Array.ofList
+
+                let edits =
+                    writes
+                    |> List.groupBy (fun w -> w.RowIndex)
+                    |> List.map (fun (displayRow, cellWrites) ->
+                        sourceIndex[displayRow],
+                        fun (row: Row) ->
+                            cellWrites
+                            |> List.fold
+                                (fun (acc: Row) (w: GridPaste.CellWrite) ->
+                                    let boxed =
+                                        match w.Value with
+                                        | CellValue.Numeric f -> box f
+                                        | CellValue.Text s -> box s
+                                        | _ -> box ""
+
+                                    updateRowField acc w.Field boxed)
+                                row)
+                    |> Map.ofList
+
+                writeBackTo ctx dest (Some(box (Seq.ofList (GridModel.editRowsInSourceOrder edits resolvedRows))))
+                true
 
 // ─── Custom bounded-escape verification ────────────────────────────────────
 //
@@ -4649,8 +4734,13 @@ and private renderGrid
                 | BindingResolver.Resolved seq -> Seq.toList seq
                 | _ -> []
 
-            let rows =
-                resolvedRows |> GridModel.sortRowsByDescriptor spec.Columns sortDescriptor
+            // Phase 2900 — the sort is a VIEW: each displayed row carries its
+            // index in `resolvedRows`, so a writer that changes rows addresses
+            // the source and writes them back in the order the source holds.
+            let displayed =
+                resolvedRows |> GridModel.sortIndexedByDescriptor spec.Columns sortDescriptor
+
+            let rows = displayed |> List.map snd
 
             // Phase 2751 — the cells this refresh's delta names, matched against
             // the rows in the order the refresh produced them (before the sort
@@ -4766,91 +4856,13 @@ and private renderGrid
                 //
                 let editCommit: (int -> string -> CellValue -> unit) option =
                     GridModel.editDestination spec.Editable spec.EditStateKey spec.Source
-                    |> Option.map (gridCellCommit ctx spec resolvedRows rows rowOffset)
+                    |> Option.map (gridCellCommit ctx spec resolvedRows displayed rowOffset)
 
-                // Phase 1126 — STRUCTURED PASTE. The same destination, the same
-                // gate, the same whole-rows write-back as a single-cell edit:
-                // pasting a block IS editing cells, so it mints no second
-                // destination and crosses no softer path. Nothing about it
-                // reaches the wire (`GridPaste`'s header records why a
-                // `pasteable` flag beside `exportable` would be a second
-                // spelling of a permission `editable` already grants).
-                //
-                // ONE write for the whole block, and that is a correctness
-                // requirement rather than an optimisation: `editCommit` above
-                // computes its new rows from `rows` as captured by THIS render,
-                // so applying a block cell by cell would compute every write
-                // from the pre-paste rows and keep only the last one.
-                //
-                // Which columns can receive a value is decided by exactly the
-                // rule the per-cell `commit` below uses — read it off the same
-                // three facts (`col.Value` absent, `col.Field` present, a Text
-                // or Numeric `Kind`, not `editable: false`) so a column that
-                // cannot be typed into cannot be pasted into either.
-                let pasteColumnTargets: GridPaste.ColumnTarget option list =
-                    [ for col in spec.Columns ->
-                          match col.Value, col.Field, col.Kind, col.Editable with
-                          | _, _, _, Some false -> None
-                          | None, Some field, CellKindErased.Numeric, _ -> Some { Field = field; Numeric = true }
-                          | None, Some field, CellKindErased.Text, _ -> Some { Field = field; Numeric = false }
-                          | _ -> None ]
-
+                // Phase 1126 — STRUCTURED PASTE: `gridPasteCommit`, the same
+                // destination, gate and whole-rows write as a single-cell edit.
                 let pasteBlock: (int -> int -> string -> bool) option =
                     GridModel.editDestination spec.Editable spec.EditStateKey spec.Source
-                    |> Option.map (fun dest ->
-                        fun (rowIndex: int) (columnIndex: int) (clipboardText: string) ->
-                            let block = GridPaste.parse clipboardText
-
-                            if not (GridPaste.isBlock block) then
-                                // A single field is an ordinary paste into the
-                                // focused input: hand it back to the browser,
-                                // which does it better (selection, partial
-                                // replacement, the reader's own undo stack).
-                                false
-                            else
-                                // `rowIndex` arrives page-relative; lift it into
-                                // the full sorted set, exactly as the edit path
-                                // does, so a paste on page two writes page two.
-                                let plan =
-                                    GridPaste.plan
-                                        (List.length rows)
-                                        pasteColumnTargets
-                                        (rowOffset + rowIndex)
-                                        columnIndex
-                                        block
-
-                                match plan.Writes with
-                                | [] ->
-                                    // Every cell was dropped or skipped. Take
-                                    // the gesture anyway — writing nothing is
-                                    // the outcome, and letting the browser
-                                    // insert the raw block into the focused
-                                    // input instead would be worse than doing
-                                    // nothing.
-                                    true
-                                | writes ->
-                                    let byRow = writes |> List.groupBy (fun w -> w.RowIndex) |> Map.ofList
-
-                                    let newRows =
-                                        rows
-                                        |> List.mapi (fun i row ->
-                                            match Map.tryFind i byRow with
-                                            | None -> row
-                                            | Some cellWrites ->
-                                                cellWrites
-                                                |> List.fold
-                                                    (fun (acc: Row) (w: GridPaste.CellWrite) ->
-                                                        let boxed =
-                                                            match w.Value with
-                                                            | CellValue.Numeric f -> box f
-                                                            | CellValue.Text s -> box s
-                                                            | _ -> box ""
-
-                                                        updateRowField acc w.Field boxed)
-                                                    row)
-
-                                    writeBackTo ctx dest (Some(box (Seq.ofList newRows)))
-                                    true)
+                    |> Option.map (gridPasteCommit ctx spec resolvedRows displayed rowOffset)
 
                 // Phase 934 — declarative row reorder. The DESTINATION resolves by
                 // the same precedence the edit path uses (a declared

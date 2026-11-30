@@ -7821,6 +7821,28 @@ gains a case, so an exhaustive `match` over it stops compiling (additive by Phas
 tree that passed validation fail, which a patch may not do; pre-1.0 either takes the next minor, so `<Version>` is
 0.111.0 and the patch entries below ship in it. No 0.110.1 is tagged.
 
+### Phase 2900 — a cell edit under an active sort keeps the stored row order (behaviour fix; one signature changes)
+
+Packages `Fuaran.UI.Renderer.Core` and `Fuaran.UI.Renderer` (the *edit under an active sort* row of
+`docs/VOCABULARY.md`'s grid-behaviour cluster, recorded 2026-11-30). Rides the slot's breaking class; it does not
+advance it.
+
+- **Behaviour.** An editable data-bound grid under a sort (`sortStateKey` or `defaultSort`) now writes a cell edit's
+  whole rows value back in SOURCE order, with that one cell changed and every other row where the source held it. It
+  wrote them in DISPLAY order, so one edit committed the sort into the stored rows. The same holds for a structured
+  paste (Phase 1126) and for the AG Grid backend's cell edit. A declared `editOpKey` record and the rows write now
+  address one source index, so they describe one row. A grid without a sort writes exactly what it wrote before,
+  since its display order is its source order. The TypeScript renderer makes the same change; one rows literal is
+  pinned on both sides (`src/Fuaran.UI.Tests/GridEditRecordTests.fs`).
+- **Surface (breaking for a direct caller).** `Render.gridCellCommit`'s fourth parameter changes from the sorted
+  `Row list` to `(int * Row) list`: each displayed row beside its index in the resolved rows, the shape
+  `GridModel.sortIndexedByDescriptor` returns. The function was published at 0.110.0 as the module-level construction
+  a suite drives.
+- **New.** `GridModel.sortIndexedByDescriptor` (the same sort as `sortRowsByDescriptor`, which now delegates to the one
+  shared sort, with each row's source index) and `GridModel.editRowsInSourceOrder`; and `Render.gridPasteCommit`, the
+  structured paste's construction moved to module level beside `gridCellCommit`, unchanged in behaviour but for the
+  order above.
+
 ### Phase 2755 — `FormFieldKind.Curve`, a curve input whose value is the knots an interpolation reads (breaking: a closed-union case)
 
 Packages `Fuaran.UI`, `Fuaran.UI.Ops`, `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Renderer`, `Fuaran.UI.Renderer.Server`,
