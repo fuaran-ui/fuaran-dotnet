@@ -749,6 +749,15 @@ let census: (string * Adoption) list =
       "Conformance.transformLaws",
       NotUsed
           "a host dataframe evaluator — QueryRefine consumes Fuaran.Compute.DataFrame.evalPipeline as the pinned reference rather than shipping a second evaluator, so the parity laws have no host implementation to compare against the reference"
+      // ---- the families the Compute 0.50.1 pin raise brings (Phase 2755) ----
+      // Classified at the raise, on the 0.34.0 raise's rule. Both certify a host PORT of a compute
+      // mechanism against the reference; this tier ports neither.
+      "KnotParamConformance.laws",
+      NotUsed
+          "a host knot-parameter substitution — the resolver binds a Curve field's knot list to the list environment and hands it to Fuaran.Compute's own substituteListParams, so the family's subject (a second substitution held to the literal) has no implementation here; the tier's end of the route is pinned by CurveModelTests"
+      "SchemaWalkReadsConformance.laws",
+      NotUsed
+          "a host port of SchemaWalk.readsOf / peerReadsOf — the tier asks no step which columns it requires, so the family's subject has no call site here"
       "Conformance.canonicalFloatLaws",
       NotUsed
           "Wire.FloatLayout.canonical — the tier's canonical-JSON encoder carries its own Fable-safe float formatter (CanonicalJson.formatFiniteDouble), and this family is self-contained over Core's encoder rather than taking a host one; cross-host float parity here is gated by the wire-format conformance corpus, a multi-host oracle it cannot replace"
@@ -986,7 +995,11 @@ let private lawModules =
       "PipelineQueryConformance"
       "DeriveTypingConformance"
       // From Core 0.36.0: the cross-pipeline parity table's laws.
-      "ParityVectors" ]
+      "ParityVectors"
+      // From Compute 0.48.0 / 0.49.0 (the 0.50.1 pin raise, Phase 2755): the step-reads and the
+      // knot-parameter families.
+      "SchemaWalkReadsConformance"
+      "KnotParamConformance" ]
 
 /// Core's roster predicate, character for character — which is over the RETURN TYPE since the
 /// 0.26.0 kit, not over the name shape.

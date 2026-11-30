@@ -2754,6 +2754,117 @@ let filtersTokens: Node<obj> =
                           ) } ] })
         None
 
+/// Phase 2755 — `FormFieldKind.Curve` in its SHORTEST spelling: the two required
+/// scales, `method` omitted (`linear`), the value slot omitted so the field
+/// auto-binds and is seeded with the straight line across its scales.
+[<NodeFixture "Input/Form (Phase 2755 — Curve: the shortest spelling, method omitted (linear), value auto-bound)">]
+let formCurve: Node<obj> =
+    let field: FormField<obj> =
+        { Defaults.formField with
+            Id = "response"
+            Label = TextSource.Literal "Response"
+            Kind =
+                FormFieldKind.Curve(
+                    CurveMethod.Linear,
+                    None,
+                    None,
+                    ({ Min = 0.0; Max = 100.0 }: RangePair),
+                    ({ Min = 0.0; Max = 1.0 }: RangePair)
+                ) }
+
+    node
+        "form-curve"
+        (NodeKind.Form(
+            { Defaults.form with
+                Fields = [ field ]
+                OnSubmit = placeholderChain
+                SubmitLabel = TextSource.Literal "Save" }
+        ))
+        None
+
+/// Phase 2755 — a STATIC knot list under the monotone cubic, with a handler. The
+/// knots mix whole and fractional coordinates, a negative domain end and a
+/// knot at each end of the domain, so a host that rewrote a number, sorted the
+/// list or dropped a knot at a scale's edge fails the byte round-trip.
+[<NodeFixture "Input/Form (Phase 2755 — Curve: monotoneCubic over a static knot list, with a handler)">]
+let formCurveStatic: Node<obj> =
+    let field: FormField<obj> =
+        { Defaults.formField with
+            Id = "saturation"
+            Label = TextSource.Literal "Saturation curve"
+            Required = true
+            Kind =
+                FormFieldKind.Curve(
+                    CurveMethod.MonotoneCubic,
+                    Some(FieldChange.ofKnots (fun _ -> placeholderChain)),
+                    Some(
+                        FieldValue.ofKnots (
+                            Binding.Static(Some [ (-10.0, 0.0); (0.0, 0.25); (12.5, 0.8); (50.0, 1.0) ])
+                        )
+                    ),
+                    ({ Min = -10.0; Max = 50.0 }: RangePair),
+                    ({ Min = 0.0; Max = 1.0 }: RangePair)
+                ) }
+
+    node
+        "form-curve-static"
+        (NodeKind.Form(
+            { Defaults.form with
+                Fields = [ field ]
+                OnSubmit = placeholderChain
+                SubmitLabel = TextSource.Literal "Apply" }
+        ))
+        None
+
+/// Phase 2755 — the STEP method over a `State`-bound value: the declarative
+/// shape a pipeline reads through a named knot parameter (`InterpolateParam`),
+/// with the control writing the knots back to `$state.tiers`.
+[<NodeFixture "Input/Form (Phase 2755 — Curve: step over a State-bound knot list, declarative)">]
+let formCurveState: Node<obj> =
+    let field: FormField<obj> =
+        { Defaults.formField with
+            Id = "tiers"
+            Label = TextSource.Literal "Price tiers"
+            Kind =
+                FormFieldKind.Curve(
+                    CurveMethod.Step,
+                    None,
+                    Some(FieldValue.ofKnots (Binding.State("tiers", None))),
+                    ({ Min = 0.0; Max = 1000.0 }: RangePair),
+                    ({ Min = 0.0; Max = 20.0 }: RangePair)
+                ) }
+
+    node
+        "form-curve-state"
+        (NodeKind.Form(
+            { Defaults.form with
+                Fields = [ field ]
+                OnSubmit = placeholderChain
+                SubmitLabel = TextSource.Literal "Save" }
+        ))
+        None
+
+/// Phase 2755 — the control as a FILTER chip, declarative and auto-bound to its
+/// own filter key, as every control since the 0.2.0 unification.
+[<NodeFixture "Input/Filters (Phase 2755 — Curve chip, linear, auto-bound)">]
+let filtersCurve: Node<obj> =
+    node
+        "filters-curve"
+        (NodeKind.Filters
+            { Items =
+                [ { Defaults.filter with
+                      Name = "weighting"
+                      Label = TextSource.Literal "Weighting"
+                      Kind =
+                          FormFieldKind.Curve(
+                              CurveMethod.Linear,
+                              None,
+                              None,
+                              ({ Min = 0.0; Max = 1.0 }: RangePair),
+                              ({ Min = 0.0; Max = 2.0 }: RangePair)
+                          ) } ] })
+        None
+
 /// Round-trip cover for `FilterKind.SegmentedFilter`. Parallel
 /// to `filtersBoth`'s ChoiceFilter; uses Horizontal orientation.
 [<NodeFixture "Input/Filters (SegmentedFilter horizontal)">]

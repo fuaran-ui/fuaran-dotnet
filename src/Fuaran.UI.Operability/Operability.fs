@@ -378,7 +378,10 @@ module Operability =
         | FormFieldKind.DateTime _
         | FormFieldKind.DateTimeRange _
         | FormFieldKind.Color _
-        | FormFieldKind.Tokens _ -> None
+        | FormFieldKind.Tokens _
+        // Phase 2755 — a knot list is no single number, choice or flag a slot
+        // could name.
+        | FormFieldKind.Curve _ -> None
 
     let private fieldValueOf (slot: Slot option) (text: string) : JVal =
         match slot with

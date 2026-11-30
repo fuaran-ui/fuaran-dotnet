@@ -151,6 +151,10 @@ type CaptureSource = Generated.CaptureSource
 /// value is always an ISO-8601 string on the wire (`YYYY-MM-DD` /
 /// `HH:MM` / `YYYY-MM-DDTHH:MM`) regardless of variant.
 type DateTimeVariant = Generated.DateTimeVariant
+/// The interpolation a `FormFieldKind.Curve` draws its knots with (Phase 2755):
+/// `Linear`, `Step` or `MonotoneCubic`, spelled on the wire as the compute
+/// layer's own `Interpolate` `kind` tags (`linear`, `step`, `monotoneCubic`).
+type CurveMethod = Generated.CurveMethod
 /// Presentation mode for `NodeKind.Math` (Phase 293). `Inline` flows the
 /// equation within surrounding text (a `<span>`); `Block` is a centred display
 /// equation on its own line (a `<div>`). The renderer's deterministic fallback
@@ -2694,7 +2698,8 @@ module Binding =
 /// is writable) never matches the cases. The payload is the value as the wire
 /// carries it — a string for the text-shaped controls, a number for the numeric
 /// ones, a bool for Checkbox / Toggle, `{"max","min"}` for Range,
-/// `{"from","to"}` for DateTimeRange and a string array for Tokens — exactly the
+/// `{"from","to"}` for DateTimeRange, a string array for Tokens and an array of
+/// `[x, y]` pairs for Curve — exactly the
 /// JVal the typed slot's encoder wrote before the reshape, so no wire byte moved.
 ///
 /// The typed side lives HERE, once: an author's typed binding is erased with
@@ -2867,6 +2872,30 @@ module FieldValue =
                 None
         | _ -> None
 
+    /// A knot list (Curve, Phase 2755) — an array of `[x, y]` pairs, the
+    /// `Interpolate` literal's own `knots` spelling.
+    let encodeKnots (knots: (float * float) list) : JVal =
+        JArr(knots |> List.map (fun (x, y) -> JArr [ encodeNumber x; encodeNumber y ]))
+
+    let decodeKnots (j: JVal) : (float * float) list option =
+        match j with
+        | JArr items ->
+            let pairs =
+                items
+                |> List.choose (fun item ->
+                    match item with
+                    | JArr [ a; b ] ->
+                        match decodeNumber a, decodeNumber b with
+                        | Some x, Some y -> Some(x, y)
+                        | _ -> None
+                    | _ -> None)
+
+            if List.length pairs = List.length items then
+                Some pairs
+            else
+                None
+        | _ -> None
+
     // ── Erasing a typed binding (authoring) ───────────────────────────────────
 
     let ofText (b: Binding<string>) : Binding<JVal> = erase encodeText decodeText b
@@ -2877,6 +2906,8 @@ module FieldValue =
     let ofDateRange (b: Binding<DateTimeRangePair>) : Binding<JVal> = erase encodeDateRange decodeDateRange b
 
     let ofTokens (b: Binding<string list>) : Binding<JVal> = erase encodeTokens decodeTokens b
+
+    let ofKnots (b: Binding<(float * float) list>) : Binding<JVal> = erase encodeKnots decodeKnots b
 
     // ── Viewing a slot at its typed payload (reading) ─────────────────────────
 
@@ -2891,6 +2922,8 @@ module FieldValue =
         view decodeDateRange encodeDateRange { From = ""; To = "" } b
 
     let tokens (b: Binding<JVal>) : Binding<string list> = view decodeTokens encodeTokens [] b
+
+    let knots (b: Binding<JVal>) : Binding<(float * float) list> = view decodeKnots encodeKnots [] b
 
 /// Phase 2177 — adapting a typed change handler to the one `onChange` shape
 /// every `FormFieldKind` case carries (`JVal -> Action`), and back. The argument
@@ -2933,6 +2966,9 @@ module FieldChange =
     let ofTokens (h: string list -> Action<'Msg>) : JVal -> Action<'Msg> =
         fun j -> h (readOr FieldValue.decodeTokens [] j)
 
+    let ofKnots (h: (float * float) list -> Action<'Msg>) : JVal -> Action<'Msg> =
+        fun j -> h (readOr FieldValue.decodeKnots [] j)
+
     // ── The carried shape → a typed call (a renderer invoking the handler) ────
 
     let text (h: JVal -> Action<'Msg>) : string -> Action<'Msg> = fun v -> h (FieldValue.encodeText v)
@@ -2954,6 +2990,8 @@ module FieldChange =
         fun (f, t) -> h (FieldValue.encodeDateRange { From = f; To = t })
 
     let tokens (h: JVal -> Action<'Msg>) : string list -> Action<'Msg> = fun v -> h (FieldValue.encodeTokens v)
+
+    let knots (h: JVal -> Action<'Msg>) : (float * float) list -> Action<'Msg> = fun v -> h (FieldValue.encodeKnots v)
 
 /// Phase 2177 — total active patterns that view a `FormFieldKind` slot at its
 /// typed payload inside a pattern, for the code that genuinely works per
@@ -2978,6 +3016,8 @@ module FieldView =
 
     let (|Tokens|) (b: Binding<JVal> option) : Binding<string list> option = Option.map FieldValue.tokens b
 
+    let (|Knots|) (b: Binding<JVal> option) : Binding<(float * float) list> option = Option.map FieldValue.knots b
+
     let (|OnText|) (h: (JVal -> Action<'Msg>) option) : (string -> Action<'Msg>) option = Option.map FieldChange.text h
 
     let (|OnNumber|) (h: (JVal -> Action<'Msg>) option) : (float -> Action<'Msg>) option =
@@ -2996,6 +3036,9 @@ module FieldView =
 
     let (|OnTokens|) (h: (JVal -> Action<'Msg>) option) : (string list -> Action<'Msg>) option =
         Option.map FieldChange.tokens h
+
+    let (|OnKnots|) (h: (JVal -> Action<'Msg>) option) : ((float * float) list -> Action<'Msg>) option =
+        Option.map FieldChange.knots h
 
 /// The behavioural category a kind belongs to. Phase 692 unnested these from
 /// `NodeKind` — they were a host-side envelope over a wire that has never had

@@ -312,6 +312,13 @@ let private dateTimeVariant =
 let private textFormat =
     Declare.enumWith "TextFormat" [ "Email", "email"; "Url", "url"; "Tel", "tel" ]
 
+/// Fuaran-UI Phase 2755 — the interpolation a `Curve` form field draws its knots
+/// with. The three wire tokens are the compute layer's own `Interpolate` `kind`
+/// tags, spelled exactly as that expression spells them, so the control and the
+/// pipeline that reads its value name one method one way.
+let private curveMethod =
+    Declare.enumWith "CurveMethod" [ "Linear", "linear"; "Step", "step"; "MonotoneCubic", "monotoneCubic" ]
+
 /// Fuaran-UI Phase 864 — the comparison a cross-field `FieldRule` makes. Six
 /// operators, one operand, and deliberately nothing else: no boolean
 /// combinators, no arithmetic, no nesting. An expression language on the wire is
@@ -1632,6 +1639,44 @@ let private formFieldKind =
                 opt "onChange" (fieldChange "string[]")
                 opt "suggestions" (TUnion("Binding", [ TList(TRecord("SelectOption", [])) ]))
                 opt "value" (fieldValue (TList TStr) "(dList dStr)" "(fun __l -> JArr(List.map JStr __l))") ]
+            Annotations = Annotations.Empty
+            Hosted = None }
+          // Fuaran-UI Phase 2755 — the curve input: a value that is the knots an
+          // `Interpolate` expression reads, admitted on the operator's ruling of
+          // 2026-11-29 (the charter walk, `docs/VOCABULARY.md`, "Curve input").
+          //
+          // `value` is a list of `[x, y]` pairs, the `Interpolate` literal's own
+          // `knots` shape, so a pipeline reads it through a named list
+          // parameter (`InterpolateParam`) with no reshaping on the wire; the
+          // resolver flattens the pairs into the `x0, y0, x1, y1, …` cells the
+          // compute layer's list environment holds. A `Static` literal that is
+          // no knot list (a member that is not a pair of finite numbers, fewer
+          // than two knots, an `x` that does not strictly increase) is refused
+          // at DECODE (`Support.fs`, `CaseRefines`), with the compute layer's
+          // own knot rule; a bound value is invisible here, so the pre-emit
+          // validator and the server-driven floor re-check it where it shows.
+          //
+          // `x` and `y` are the declared domain and range, each the `{max,
+          // min}` record the `Range` control's value already spells. Both are
+          // required: a control that draws needs its two scales, and a scale
+          // inferred from the knots would move under the reader's drag.
+          // `method` omits at `linear`, the commonest curve.
+          //
+          // Nothing here names a keystroke or a role. The pointer drag, the
+          // arrow keys on the focused knot and the tabular fallback are the
+          // renderer's affordance under the affordance→op charter.
+          { Tag = "Curve"
+            Fields =
+              [ omit "method" (TEnum "CurveMethod") (VEnum "linear")
+                opt "onChange" (fieldChange "[number, number][]")
+                opt
+                    "value"
+                    (fieldValue
+                        (TList(TList TFloat))
+                        "(dList (dList dFloat))"
+                        "(fun __l -> JArr(List.map (fun __p -> JArr(List.map encFloat __p)) __l))")
+                req "x" (TRecord("RangePair", []))
+                req "y" (TRecord("RangePair", [])) ]
             Annotations = Annotations.Empty
             Hosted = None } ]
       Annotations = Annotations.Empty
@@ -4119,6 +4164,7 @@ let private declared: Idl =
           captureSource
           dateTimeVariant
           textFormat
+          curveMethod
           compareOp
           dateStyle
           timeStyle
@@ -5421,6 +5467,18 @@ let private docs: (string * string) list =
       "Suggested tokens, each a `SelectOption`; a `Query` binding supplies them asynchronously. Omitted means a plain token box with nothing to suggest."
       "case-field:FormFieldKind.Tokens.value",
       "The tokens in the order they were added, as a `Binding` to a string list. Omitted means the field auto-binds its own state or filter slot."
+      "case:FormFieldKind.Curve",
+      "A response curve the reader shapes by moving its knots, whose value is the knot list an `Interpolate` expression reads."
+      "case-field:FormFieldKind.Curve.method",
+      "The interpolation the control draws between knots, spelled as `Interpolate`'s own `kind`. Defaults to `linear`, which is omitted on the wire."
+      "case-field:FormFieldKind.Curve.onChange",
+      "Called with the new knot list. Omitted means the change is written back to the `value` binding when it is writable."
+      "case-field:FormFieldKind.Curve.value",
+      "The knots as a `Binding` to a list of `[x, y]` pairs: at least two, every coordinate finite, `x` strictly increasing. A static value that breaks the rule is refused by the decoder. Omitted means the field auto-binds its own state or filter slot."
+      "case-field:FormFieldKind.Curve.x",
+      "The domain the knots' `x` coordinates are drawn and held in, as `{max, min}` with `min` below `max`."
+      "case-field:FormFieldKind.Curve.y",
+      "The range the knots' `y` coordinates are drawn and held in, as `{max, min}` with `min` below `max`."
       "union:Format",
       "A locale-aware rendering of a number, used by `Binding.Format` and, for `Number` only, as a `Binding.Local` codec."
       "case:Format.Number", "A plain number."
@@ -5684,6 +5742,11 @@ let private docs: (string * string) list =
       "enum-case:CompareOp.Lte", "Less than or equal to."
       "enum-case:CompareOp.Gt", "Greater than."
       "enum-case:CompareOp.Gte", "Greater than or equal to."
+      "enum:CurveMethod",
+      "The interpolation a `Curve` form field draws with; the tokens are the `Interpolate` expression's own `kind` tags."
+      "enum-case:CurveMethod.Linear", "Straight segments between neighbouring knots."
+      "enum-case:CurveMethod.Step", "A flat step from each knot to the next."
+      "enum-case:CurveMethod.MonotoneCubic", "A smooth curve that never overshoots its knots."
       "enum:DateStyle",
       "How much of a date the platform formatter writes, from short numeric to the full spelled-out form."
       "enum-case:DateStyle.Short", "The shortest form, typically numeric."

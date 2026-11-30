@@ -362,7 +362,30 @@ let encodeBindingJson (encodePayload: 'T -> JVal) (b: Binding<'T>) : JVal = encB
                   """if not allowFreeText && Option.isNone suggestions then
                 Error "Tokens declares 'allowFreeText' false and no 'suggestions' source — the field could admit no token by any gesture. Give it a suggestion source, or leave 'allowFreeText' at its default of true"
             else
-                Ok(FormFieldKind.Tokens(allowFreeText, onChange, suggestions, value))""" ]
+                Ok(FormFieldKind.Tokens(allowFreeText, onChange, suggestions, value))"""
+                  // Phase 2755 — the curve input's two decode refusals. A scale
+                  // that is not one (a non-finite end, or `min` not below `max`)
+                  // is the `Rating.max < 1` line: there is nothing to draw the
+                  // knots between, so the document names a control that cannot
+                  // exist. A `Static` literal that is no knot list is the
+                  // `Color` line: the value is refused where it is first visible,
+                  // with the compute layer's own knot rule (`HostPrelude.Knots`),
+                  // because a value the control writes must be one `Interpolate`
+                  // accepts. A knot OUTSIDE the declared scales is the other
+                  // side of `Rating`'s split — a property of the value checked by
+                  // the validator and the server-driven floor, never here.
+                  "FormFieldKind.Curve",
+                  """if not (Fuaran.UI.HostPrelude.Knots.isScale x.Min x.Max) then
+                Error (sprintf "Curve 'x' must be a domain with finite ends and 'min' below 'max' — got [%g, %g]" x.Min x.Max)
+            elif not (Fuaran.UI.HostPrelude.Knots.isScale y.Min y.Max) then
+                Error (sprintf "Curve 'y' must be a range with finite ends and 'min' below 'max' — got [%g, %g]" y.Min y.Max)
+            else
+                match value with
+                | Some(Binding.Static(Some __knots)) ->
+                    match Fuaran.UI.HostPrelude.Knots.refusal __knots with
+                    | Some __why -> Error ("Curve 'value' is not a knot list an Interpolate accepts: " + __why)
+                    | None -> Ok(FormFieldKind.Curve(method, onChange, value, x, y))
+                | _ -> Ok(FormFieldKind.Curve(method, onChange, value, x, y))""" ]
         KindProjections = Map.ofList [ "Switch", switchProjection ] }
 
 /// The declared-support DOCUMENT — the record above plus the host-prelude

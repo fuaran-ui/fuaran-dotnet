@@ -822,3 +822,60 @@ let tokensFloorTests =
                       (submitTo (tokensForm false (Some narrower)) [ "labels", LiveValue.Str "blocked" ])
                       "outside the narrower one"
               } ]
+
+[<Tests>]
+let curveFloorTests =
+    testList
+        "FormValidation — the Phase 2755 curve control's knot rule and scales"
+        // The control clamps every move, so a submission that breaks the knot
+        // rule or leaves the declared scales did not come from it — and a value
+        // that breaks the rule is one the pipeline reading it would refuse.
+        [ let curveForm () : FormSpec<Msg> =
+              { Defaults.form<Msg> with
+                  OnSubmit = Action.Dispatch Submit
+                  Fields =
+                      [ { Defaults.formField<Msg> with
+                            Id = "curve"
+                            Label = TextSource.Literal "Curve"
+                            Kind =
+                                FormFieldKind.Curve(
+                                    CurveMethod.Linear,
+                                    None,
+                                    None,
+                                    ({ Min = 0.0; Max = 10.0 }: RangePair),
+                                    ({ Min = 0.0; Max = 1.0 }: RangePair)
+                                ) } ] }
+
+          let submitTo (values: (string * LiveValue) list) =
+              enforceDeclared
+                  { FormNodeId = "f"
+                    Form = curveForm ()
+                    Values = Map.ofList values }
+
+          yield
+              test "a knot list inside the scales passes" {
+                  Expect.isEmpty (submitTo [ "curve", LiveValue.Str "[[0,0],[5,0.5],[10,1]]" ]) "accepted"
+              }
+
+          yield
+              test "a knot list that breaks the rule is refused with the rule's sentence" {
+                  let errs = submitTo [ "curve", LiveValue.Str "[[0,0],[5,0.5],[5,1]]" ]
+                  Expect.equal (errs |> List.map (fun e -> e.FieldId)) [ "curve" ] "refused"
+                  Expect.stringContains (List.head errs).Message "does not strictly increase" "InvalidKnots' text"
+              }
+
+          yield
+              test "a knot outside the declared scales is refused" {
+                  let errs = submitTo [ "curve", LiveValue.Str "[[0,0],[12,1]]" ]
+                  Expect.stringContains (List.head errs).Message "outside the domain" "names the scale"
+              }
+
+          yield
+              test "an unreadable value is refused, never passed" {
+                  Expect.isNonEmpty (submitTo [ "curve", LiveValue.Str "0,0;10,1" ]) "not a knot list"
+              }
+
+          yield
+              test "nothing sent is Required's question, not this floor's" {
+                  Expect.isEmpty (submitTo [ "curve", LiveValue.Str "" ]) "empty passes the floor"
+              } ]

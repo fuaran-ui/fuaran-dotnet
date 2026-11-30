@@ -44,6 +44,7 @@
     <Compile Include="GridEdit.fs" />
     <Compile Include="RatingModel.fs" />
     <Compile Include="TokensModel.fs" />
+    <Compile Include="CurveModel.fs" />
     <Compile Include="SubmitPayload.fs" />
     <Compile Include="DrawingSvg.fs" />
     <Compile Include="MathMl.fs" />

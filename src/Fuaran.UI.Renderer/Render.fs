@@ -4236,6 +4236,34 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                     BindingResolver.tryResolve ctx.Sources value
                     |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
                    commit = fun next -> fieldChange ctx onChange value (Some(box next)) next |}
+        // Phase 2755 — the curve input, in `CurveControl`. The value is written
+        // back as an `obj list` of two-element `obj list`s (the store's own
+        // array lowering, on both pipelines), which
+        // the store's one lift (`jvalOfResolved`) reads as the wire's own knot
+        // list, so a pipeline's knot parameter and this control read one value.
+        | FormFieldKind.Curve(method, FieldView.OnKnots onChange, value, xs, ys) ->
+            let seeded = Fuaran.UI.Defaults.ControlValueDefaults.curve xs ys
+
+            let value =
+                value
+                |> Option.defaultValue (Binding.State(field.Id, Some(FieldValue.encodeKnots seeded)))
+
+            CurveControl.curve
+                {| fieldId = field.Id
+                   className = "fuaran-form-field-control"
+                   label = labelText
+                   method = method
+                   xs = xs
+                   ys = ys
+                   knots =
+                    BindingResolver.tryResolveKnots ctx.Sources value
+                    |> Option.defaultValue seeded
+                    |> Fuaran.UI.Renderer.CurveModel.shown xs ys
+                   interactive = onChange.IsSome || Fuaran.UI.BindingWalk.isWriteBackTarget value
+                   commit =
+                    fun next ->
+                        let stored = next |> List.map (fun (x, y) -> box [ box x; box y ])
+                        fieldChange ctx onChange value (Some(box stored)) next |}
         | _ -> Emit.planWith (fieldAttach ctx field) (ElementPlan.InputPlan.fieldControl ctx.Sources field)
 
     Emit.plan (ElementPlan.InputPlan.formField ctx.Sources field (ElementPlan.Plan.Host control))
@@ -4362,6 +4390,24 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
                     BindingResolver.tryResolve ctx.Sources (auto value)
                     |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
                    commit = fun next -> fieldChange ctx onChange dest (Some(box next)) next |}
+        | FormFieldKind.Curve(method, FieldView.OnKnots onChange, value, xs, ys) ->
+            CurveControl.curve
+                {| fieldId = spec.Name
+                   className = "fuaran-filter-control"
+                   label = labelText
+                   method = method
+                   xs = xs
+                   ys = ys
+                   knots =
+                    BindingResolver.tryResolveKnots ctx.Sources (auto value)
+                    |> Option.defaultValue (Fuaran.UI.Defaults.ControlValueDefaults.curve xs ys)
+                    |> Fuaran.UI.Renderer.CurveModel.shown xs ys
+                   // A chip's declarative write always has somewhere to go.
+                   interactive = true
+                   commit =
+                    fun next ->
+                        let stored = next |> List.map (fun (x, y) -> box [ box x; box y ])
+                        fieldChange ctx onChange dest (Some(box stored)) next |}
         | _ -> Emit.planWith (filterAttach ctx spec) (ElementPlan.InputPlan.filterControl ctx.Sources spec)
 
     Emit.plan (ElementPlan.InputPlan.filter ctx.Sources spec (ElementPlan.Plan.Host control))

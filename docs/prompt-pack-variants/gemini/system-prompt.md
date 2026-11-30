@@ -439,6 +439,20 @@ Binding_list_float =
 | Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
 | Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
+Binding_list_list_float =
+| Static { value?:num[][] }
+| Query { name:str; dependsOn?:str[] }
+| Filter { name:str; defaultValue?:num[][] }
+| Selection { nodeId:str; defaultValue?:num[][]; field?:str }
+| State { key:str; defaultValue?:num[][] }
+| Computed { fn:closure }
+| Now { grain?:TimeGrain }
+| I18n { key:str; args?:{ [key]:Binding_json } }
+| Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_list_list_float; parse:closure; codec?:Format; commitTo?:str }
+| Format { format:Format; locale:LocaleSource; source:Binding_float }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_list_str =
 | Static { value?:str[] }
 | Query { name:str; dependsOn?:str[] }
@@ -552,6 +566,7 @@ FormFieldKind =
 | Rating { max:int; allowHalf?:bool; value?:Binding_float }
 | Color { value?:Binding_str }
 | Tokens { allowFreeText?:bool; suggestions?:Binding_list_SelectOption; value?:Binding_list_str }
+| Curve { x:{ max:num; min:num }; y:{ max:num; min:num }; method?:"linear"|"step"|"monotoneCubic"; value?:Binding_list_list_float }
 Format =
 | Number { decimals?:int }
 | Currency { isoCode:str; decimals?:int }

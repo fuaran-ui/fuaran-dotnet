@@ -211,6 +211,7 @@ let tests =
               | Some d ->
                   let expected =
                       [ "filters-1.json", [ "q"; "tier" ]
+                        "filters-curve.json", [ "weighting" ]
                         "filters-date-range.json", [ "stay" ]
                         "filters-declarative.json", [ "age"; "q"; "tier" ]
                         "filters-rating-colour.json", [ "stars"; "swatch" ]
@@ -288,6 +289,7 @@ let tests =
                       declaring
                       [ "filterable-static-dashboard.json"
                         "filters-1.json"
+                        "filters-curve.json"
                         "filters-date-range.json"
                         "filters-declarative.json"
                         // Phase 1800's pair — the `dependsOn` arm's twins, added

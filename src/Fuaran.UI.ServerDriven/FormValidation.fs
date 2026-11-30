@@ -357,6 +357,39 @@ let private checkField (values: Map<string, LiveValue>) (field: FormField<'Msg>)
                                       Message = "Every token must be one of the listed suggestions." }
                         | _ -> None
                 | _ -> None
+            // Phase 2755 — the curve's knot rule and its declared scales, the
+            // DYNAMIC half of the split FUARAN179 / FUARAN180 hold statically.
+            // The control clamps every move, so a submission that breaks the
+            // knot rule or leaves the scales did not come from it — and a value
+            // that breaks the rule is one the pipeline reading it would refuse.
+            //
+            // RECORDED KNOWN LIMIT, `Tokens`' own: `LiveValue` has no array
+            // case, so a knot list arrives here as the TEXT of its wire spelling
+            // (`[[0,0],[1,1]]`, what a card or a client posting a joined value
+            // sends) and is read with the wire's own parser and knot codec. A
+            // value in no readable form is refused, never passed: a curve value
+            // that cannot be read is no knot list.
+            | FormFieldKind.Curve(_, _, _, xs, ys) ->
+                match value with
+                | Some(LiveValue.Str s) when s <> "" ->
+                    let refused (why: string) =
+                        Some
+                            { FieldId = field.Id
+                              Message = "Must be a knot list a curve accepts: " + why + "." }
+
+                    match Fuaran.Core.Json.parse s with
+                    | Error _ -> refused "a knot list is an array of [x, y] pairs"
+                    | Ok j ->
+                        match Fuaran.UI.HostPrelude.Knots.read j with
+                        | Error why -> refused why
+                        | Ok knots ->
+                            match Fuaran.UI.HostPrelude.Knots.check knots with
+                            | Some why -> refused why
+                            | None ->
+                                Fuaran.UI.HostPrelude.Knots.outside (xs.Min, xs.Max) (ys.Min, ys.Max) knots
+                                |> Option.map refused
+                                |> Option.flatten
+                | _ -> None
             | FormFieldKind.Combobox(false, _, Binding.Static(Some options), _) ->
                 match value with
                 | Some(LiveValue.Str s) when

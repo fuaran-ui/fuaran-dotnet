@@ -246,6 +246,112 @@ module HexColor =
     /// encode and the resolver all name the same literal once.
     let unset: string = "#000000"
 
+// ─── The knot rule a `Curve` form field's value is held to (Phase 2755). A
+//     curve value is the knot list an `Interpolate` expression reads, so the one
+//     rule it answers to is that expression's: the decoder (a `Static` literal),
+//     the pre-emit validator (an author's value) and the server-driven floor (a
+//     submission) all ask here, and each refusal names the knot the way the
+//     compute layer's `InvalidKnots` does, word for word. ────────────────────
+
+[<RequireQualifiedAccess>]
+module Knots =
+
+    let private finite (v: float) =
+        not (System.Double.IsNaN v || System.Double.IsInfinity v)
+
+    let private number (j: JVal) : float option =
+        match j with
+        | JInt i -> Some(float i)
+        | JFloat f -> Some f
+        | _ -> None
+
+    /// The knots of a wire value — an array of `[x, y]` pairs, each coordinate a
+    /// JSON number — or the sentence saying which member is not one. The pairs
+    /// are read, not judged: `check` applies the rule.
+    let read (j: JVal) : Result<(float * float) list, string> =
+        match j with
+        | JArr items ->
+            let rec go k acc rest =
+                match rest with
+                | [] -> Ok(List.rev acc)
+                | JArr [ a; b ] :: tail ->
+                    match number a, number b with
+                    | Some x, Some y -> go (k + 1) ((x, y) :: acc) tail
+                    | _ -> Error(sprintf "knot %d is not an [x, y] pair of numbers" k)
+                | _ :: _ -> Error(sprintf "knot %d is not an [x, y] pair of numbers" k)
+
+            go 0 [] items
+        | _ -> Error "a knot list is an array of [x, y] pairs"
+
+    /// The compute layer's knot rule (`Interpolation.validate`): at least two
+    /// knots, every coordinate finite, `x` strictly increasing, and every gap,
+    /// rise and secant finite. `None` when the knots pass; otherwise the detail
+    /// `InvalidKnots` carries, after its `interpolate: ` prefix.
+    let check (knots: (float * float) list) : string option =
+        let xs = knots |> List.map fst |> Array.ofList
+        let ys = knots |> List.map snd |> Array.ofList
+        let n = xs.Length
+
+        if n < 2 then
+            Some(string n + " knot(s); a curve needs at least two")
+        else
+            let rec at k =
+                if k = n then
+                    None
+                elif not (finite xs[k] && finite ys[k]) then
+                    Some("knot " + string k + " is not finite")
+                elif k > 0 && not (xs[k] > xs[k - 1]) then
+                    Some(
+                        "knot "
+                        + string k
+                        + "'s x does not strictly increase on knot "
+                        + string (k - 1)
+                        + "'s"
+                    )
+                elif
+                    k > 0
+                    && not (
+                        finite (xs[k] - xs[k - 1])
+                        && finite (ys[k] - ys[k - 1])
+                        && finite ((ys[k] - ys[k - 1]) / (xs[k] - xs[k - 1]))
+                    )
+                then
+                    Some(
+                        "the segment from knot "
+                        + string (k - 1)
+                        + " to knot "
+                        + string k
+                        + " overflows"
+                    )
+                else
+                    at (k + 1)
+
+            at 0
+
+    /// A declared scale a curve can be drawn in: both ends finite, `min` below
+    /// `max`. A scale that is not one has nothing to draw between.
+    let isScale (mn: float) (mx: float) : bool = finite mn && finite mx && mn < mx
+
+    /// `read` then `check`: `None` for a wire value an `Interpolate` accepts as
+    /// its knots, otherwise why it does not.
+    let refusal (j: JVal) : string option =
+        match read j with
+        | Error why -> Some why
+        | Ok knots -> check knots
+
+    /// The first knot outside a declared `[min, max]` domain and range, as the
+    /// sentence a validator reports, or `None` when every knot is inside both.
+    let outside (xMin: float, xMax: float) (yMin: float, yMax: float) (knots: (float * float) list) : string option =
+        knots
+        |> List.indexed
+        |> List.tryPick (fun (k, (x, y)) ->
+            if x < xMin || x > xMax then
+                Some(sprintf "knot %d's x lies outside the domain [%g, %g]" k xMin xMax)
+            elif y < yMin || y > yMax then
+                Some(sprintf "knot %d's y lies outside the range [%g, %g]" k yMin yMax)
+            else
+                None)
+
 // ─── Canonical ISO-8601 DATE recognition (Phase 1491 — the event marker's date
 //     address). Promoted here, ahead of `Generated.fs`, so the wire decoder, the
 //     pre-emit validator and the chart lowering's temporal calendar read ONE

@@ -1171,6 +1171,30 @@ grid '{nodeId}' declares editOpKey '{key}' but has no edit destination — it is
 grid '{nodeId}' declares editOpKey '{key}' but edits into a key that is not its own State source — the record's op addresses the table the destination holds, which this grid does not read, so no record is written. Source the grid on the State key it edits, or drop editOpKey (Phase 2750)
 ```
 
+#### `FUARAN178` — Error
+
+`CurveScaleEmpty` (Phase 2755)
+
+```text
+curve field '{fieldId}' on node '{nodeId}' declares the {axis} scale [{min}, {max}], which is no scale — both ends must be finite and min must lie below max, or there is nothing to draw the knots between. The decoder refuses this document, so no conformant host reads it back. Declare the scale the curve is drawn in, low end first (Phase 2755)
+```
+
+#### `FUARAN179` — Error
+
+`CurveKnotsInvalid` (Phase 2755)
+
+```text
+curve field '{fieldId}' on node '{nodeId}' declares a static value that is no knot list an Interpolate accepts: {detail}. A curve value is the knots a pipeline reads, so it holds to Interpolate's own rule — at least two [x, y] pairs, every coordinate finite, x strictly increasing — and the decoder refuses anything else. Correct the knots, or bind the value if it arrives at runtime (Phase 2755)
+```
+
+#### `FUARAN180` — Warning
+
+`CurveKnotOutsideScale` (Phase 2755)
+
+```text
+curve field '{fieldId}' on node '{nodeId}' declares a static value whose {detail} — a knot the control cannot show where it is. The renderer draws inside the declared scales and clamps a moved knot into them. Move the knot inside, or widen the scale if the larger extent is what you meant (Phase 2755)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

@@ -73,11 +73,14 @@ let private typedTable: EnumTokenEntry list =
           Cases = e.Cases |> List.map (fun c -> c, e.WireOf c) })
     |> order
 
-/// The six the phase names. Written out rather than derived, deliberately: this
-/// is the ASSERTION that the mapped set is exactly these, so deriving it from
-/// the same value it checks would make it true by construction and say nothing.
+/// The six the phase names, and `CurveMethod` (Phase 2755, whose tokens are the
+/// compute layer's `Interpolate` kind tags). Written out rather than derived,
+/// deliberately: this is the ASSERTION that the mapped set is exactly these, so
+/// deriving it from the same value it checks would make it true by construction
+/// and say nothing.
 let private theSix =
     [ "CompareOp"
+      "CurveMethod"
       "LinkProtection"
       "LiveRegionKind"
       "SortDirection"

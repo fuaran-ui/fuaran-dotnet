@@ -157,6 +157,9 @@ let all: Classification list =
       // default rewrites the whole slot on every add and remove, so a decoded
       // token field keeps the reader's own order with no host code at all.
       pt "FormFieldKind.Tokens" writeBack
+      // Phase 2755 — the knots, the method and both scales survive; the
+      // onChange closure erases, as everywhere.
+      pt "FormFieldKind.Curve" writeBack
 
       // 0.2.0 filters-unification: chips carry FormFieldKind controls — the
       // FormFieldKind rows above cover them; Range is the absorbed range chip.

@@ -107,6 +107,7 @@
     <Compile Include="ComboboxControl.fs" />
     <Compile Include="RatingControl.fs" />
     <Compile Include="TokensControl.fs" />
+    <Compile Include="CurveControl.fs" />
     <Compile Include="FileUploadDrop.fs" />
     <!-- Phase 1117: the upload streaming shell. Beside the drop zone, and for
          the same reason — one interaction's transient state, wrapped as a React

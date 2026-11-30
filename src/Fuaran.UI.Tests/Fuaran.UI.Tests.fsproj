@@ -445,6 +445,7 @@
     <Compile Include="GridPasteTests.fs" />
     <Compile Include="RatingModelTests.fs" />
     <Compile Include="TokensModelTests.fs" />
+    <Compile Include="CurveModelTests.fs" />
     <Compile Include="TrustedTypesTests.fs" />
     <Compile Include="RenderCostTests.fs" />
     <!-- Phase 2530 - the key-to-reader map and the boundaries a reactive render places; the
