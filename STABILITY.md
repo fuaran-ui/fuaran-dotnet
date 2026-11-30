@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.111.0 — the slot opened after v0.110.0 was released (DRAFT — untagged), by Phase 2893 (an undeclared member is kept at every position of the node fixtures), whose change is a patch (the slot was 0.110.1), advanced past patch by Phase 2897 (a `Custom` node's failure routes, additive) and to the breaking class by Phase 2858 (a fragment reference's slot arguments are validated in the document's one id space) and Phase 2755 (`FormFieldKind.Curve`, a closed-union case), each of which moves it to 0.111.0
+## 0.111.0 (RELEASED — tagged v0.111.0 at 4fccae58, 2026-11-30) — the slot opened after v0.110.0 was released, by Phase 2893 (an undeclared member is kept at every position of the node fixtures), whose change is a patch (the slot was 0.110.1), advanced past patch by Phase 2897 (a `Custom` node's failure routes, additive) and to the breaking class by Phase 2858 (a fragment reference's slot arguments are validated in the document's one id space) and Phase 2755 (`FormFieldKind.Curve`, a closed-union case), each of which moves it to 0.111.0
 
 **Class: breaking** — in behaviour by Phase 2858, and in surface by Phase 2755, whose closed `FormFieldKind` union
 gains a case, so an exhaustive `match` over it stops compiling (additive by Phase 2897, patch until them).
@@ -8023,7 +8023,7 @@ re-render's failure reaching the host's sink, by the route that caught it), and 
 `customMarkupParity` test files, whose expected values are copied from this repository's `Phase 2897` and Phase 2885
 lists in `tests/fable-render/CustomWrapperTests.fs` and `src/Fuaran.UI.Renderer.Server.Tests/SsrParityTests.fs`.
 
-## 0.110.0 — the slot opened after v0.109.1 was released (DRAFT — untagged), by Phase 2513 (a `Custom` renderer may be a DOM mount), whose change is additive, and advanced to the breaking class by Phase 2514 (the client renderer leaves Feliz), which Phase 2880 (a member a kind does not declare is kept on re-encode) rides
+## 0.110.0 (RELEASED — tagged v0.110.0 at 374481a5, 2026-11-29) — the slot opened after v0.109.1 was released, by Phase 2513 (a `Custom` renderer may be a DOM mount), whose change is additive, and advanced to the breaking class by Phase 2514 (the client renderer leaves Feliz), which Phase 2880 (a member a kind does not declare is kept on re-encode) rides
 
 **Class: breaking** (Phase 2514; additive until it). `v0.109.1` is tagged, so nothing rides it. The version ledger cut
 `<Version>` to 0.110.0 for this slot: an additive change takes the next minor, and pre-1.0 a breaking change takes
