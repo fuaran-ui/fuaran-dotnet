@@ -7929,6 +7929,28 @@ an `ErrorBoundary`, the fallback on both renders), `tests/fable-render/ReaderBou
 re-render's failure reaching the host's sink, by the route that caught it), and `src/Fuaran.UI.Tests/StateReactiveTests.fs`
 (the .NET render: the transform's input, the host's runtime and sink, and the live `Sources` laid after it).
 
+### Phase 2898 — the embedded browser renderer emits the shared `Custom` markup (patch: embedded asset re-synced)
+
+**Class: patch.** Package `Fuaran.UI.Renderer.Web`. No .NET member, record or union changes; the embedded
+`content/fuaran-renderer.js` and its `content/fuaran-renderer.json` fingerprint are re-synced from
+`@fuaran-ui/renderer` 0.30.1 (`scripts/sync-renderer-web.ps1 -Sync`), bundle sha256
+`217D4AE8B9A12BE5852D3AFFD12ED3A934E803F6366D2A3C88A60FD2A0724B1D`. The vocabulary fingerprint is unchanged
+(`fv1:c7b283b93867bf80`), and so is the recorded package manifest.
+
+- **What the re-synced bundle renders.** Its `Custom` arm now emits `RenderParity`'s plans, as this repository's
+  renderers do: the wrapper (`customWrapperAttributes`) around a registered body when the node declares exposed ids or
+  renders past an advisory mismatch, the unregistered placeholder (`customPlaceholderAttributes` / `Text`), reached
+  before any hash verdict, and the strict refusal element (`customStrictRefusalAttributes` / `Text`), with a node's
+  `OnError` slot still rendered in its place. A page this repository's server renders therefore hydrates in the
+  embedded bundle without its `Custom` markup being replaced.
+- **What a consumer must do.** Nothing. A host stylesheet keyed to the bundle's old labelled
+  `fuaran-custom-placeholder` / `fuaran-custom-label` / `fuaran-custom-props` form for an unregistered or refused
+  renderer now meets the shared classes, which the reference CSS already styles.
+
+**Certified by** `RendererWebCheck` (bytes identical to the built bundle) and, in fuaran-ts, the two
+`customMarkupParity` test files, whose expected values are copied from this repository's `Phase 2897` and Phase 2885
+lists in `tests/fable-render/CustomWrapperTests.fs` and `src/Fuaran.UI.Renderer.Server.Tests/SsrParityTests.fs`.
+
 ## 0.110.0 — the slot opened after v0.109.1 was released (DRAFT — untagged), by Phase 2513 (a `Custom` renderer may be a DOM mount), whose change is additive, and advanced to the breaking class by Phase 2514 (the client renderer leaves Feliz), which Phase 2880 (a member a kind does not declare is kept on re-encode) rides
 
 **Class: breaking** (Phase 2514; additive until it). `v0.109.1` is tagged, so nothing rides it. The version ledger cut
