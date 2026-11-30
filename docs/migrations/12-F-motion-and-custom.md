@@ -54,6 +54,8 @@ Default implementations:
 2. On `Some element`, emits the registered element verbatim.
 3. On `None`, emits the labelled placeholder body inside a `<div class="fuaran-custom-placeholder">` (the existing dashed-border styling re-rooted from `.fuaran-custom`).
 
+> **Superseded by Phase 2897.** Step 3's placeholder is no longer emitted. An unregistered renderer now renders, on both tiers, `<div class="fuaran-kind-custom-placeholder fuaran-custom-{module}-{component}" data-fuaran-custom-module="{module}" data-fuaran-custom-component="{component}">[fuaran:custom {module}.{component}]</div>`, and a registered renderer whose content hash is refused renders `<div class="fuaran-custom-hash-mismatch fuaran-custom-{module}-{component}" data-fuaran-custom-hash-mismatch="strict">` with a `content-hash mismatch (StrictReplay)` text. Both plans are `Fuaran.UI.Renderer.RenderParity`'s (`customPlaceholderAttributes` / `customPlaceholderText`, `customStrictRefusalAttributes` / `customStrictRefusalText`); a registered body is wrapped only per `customWrapperAttributes`. The current dispatch order is [`HOST-STYLING-CHECKLIST.md`](../HOST-STYLING-CHECKLIST.md) §5.1.
+
 In both branches the result lives **inside** the outer wrapper, so the outer wrapper's `data-fuaran-node-id` + ARIA + motion + extra-attributes emission applies uniformly. Pre-12.F the inner `.fuaran-custom` div was its own wrapper without `data-fuaran-node-id` – Phase 12.G's `LayoutObserver` walked `[data-fuaran-node-id]` and missed Custom nodes. This gap is closed.
 
 ### 3. `Node.ExtraAttributes : Map<string, string> option` (High-H follow-on)
@@ -75,7 +77,7 @@ node
 - **`Fuaran.UI` package surface – additive.** Pre-12.F authors using only smart constructors see no behavioural change. `Motion` and `ExtraAttributes` fields default to `None`; the renderer emits the same shape as before for any Node without these fields populated.
 - **`Fuaran.UI.Renderer` package surface – additive in spirit, interface-extending in practice.** `IFuaranRuntime` gains a new abstract member; hosts that implement `IFuaranRuntime` directly MUST add the member. Pre-1.0 minor adds per [`STABILITY.md`](../../STABILITY.md) – no major bump required. Hosts using `MutableRuntime` / `BrowserRuntime` / `DiagnosticRuntime` see no change (the member is implemented in those types).
 - **DOM-attribute relocation.** Custom-node `data-fuaran-node-id` was previously absent; it's now emitted on the outer wrapper alongside every other Kind. Orchestration-tier `SnapshotRegistry` / `LayoutObserver` (Phase 12.G) gain Custom coverage; no consumer-side breakage.
-- **CSS – `.fuaran-custom` → `.fuaran-custom-placeholder`.** The dashed-border placeholder styling moved from `.fuaran-custom` (which conflicted with the per-instance `fuaran-custom-{module}-{component}` class) to `.fuaran-custom-placeholder` (emitted only when `TryRenderCustom` returns `None`). Consumers who styled against `.fuaran-custom` directly should switch to either `.fuaran-kind-custom` (every Custom node) or `.fuaran-custom-placeholder` (only the fallback).
+- **CSS – `.fuaran-custom` → `.fuaran-custom-placeholder`.** The dashed-border placeholder styling moved from `.fuaran-custom` (which conflicted with the per-instance `fuaran-custom-{module}-{component}` class) to `.fuaran-custom-placeholder` (emitted only when `TryRenderCustom` returns `None`). Consumers who styled against `.fuaran-custom` directly should switch to either `.fuaran-kind-custom` (every Custom node) or `.fuaran-custom-placeholder` (only the fallback). Since Phase 2897 the fallback's class is `.fuaran-kind-custom-placeholder` on both tiers; select it by that class and its two data attributes.
 
 ## Verification
 
@@ -98,6 +100,6 @@ Revert the Phase 12.F commit. The added fields default to `None` so reverting `R
 
 ## See also
 
-- [`HOST-STYLING-CHECKLIST.md`](../../HOST-STYLING-CHECKLIST.md) §5 – Reserved class fragments (Custom nodes), updated for `.fuaran-custom-placeholder`.
+- [`HOST-STYLING-CHECKLIST.md`](../HOST-STYLING-CHECKLIST.md) §5 – Reserved class fragments (Custom nodes), with the placeholder markup emitted now.
 - [`AI_AUTHORING_GUIDE.md`](../AI_AUTHORING_GUIDE.md) – Motion + Custom sections.
 - Phase body: `roadmap/phases/12-F-fern-motion-vocabulary-and-custom-renderer-registration.md`.

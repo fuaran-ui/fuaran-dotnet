@@ -200,6 +200,13 @@
   hazard one level down, and it is answered the same way — by never pointing two compiles at one
   directory, rather than by serialising them.
 
+  THE CRACKS SHARE THE REFERENCED PROJECTS' `obj/`, which output directories do not cover. A crack
+  design-time-builds every project in its closure in place, and the F# SDK's ILLink-substitutions
+  target rewrote `obj/<cfg>/<tfm>/ILLink.Substitutions.xml` on each one, so two compiles cracking one
+  referenced project at once raced on that file. The stage sets `DisableILLinkSubstitutions=true`
+  for its compiles (a trimming resource a Fable compile never uses), after which a crack of a
+  restored tree writes nothing under `obj/`; `fable-check.tests.ps1` asserts no such file appears.
+
   THE TIMINGS ARE PRINTED because the stage's cost was invisible: it is ~65% of this repo's gate and
   nothing said so until someone measured a whole run by hand. Every compile reports its wall-clock
   beside Fable's OWN two figures — `parsed in Nms` (cracking the project graph) and `compilation
@@ -1533,6 +1540,19 @@ if (-not $SkipPortability) {
     if ($queue.Count -gt 0) {
         Write-Host "  parallelism $degree over $($queue.Count) compile(s)" -ForegroundColor DarkGray
 
+        # The compiles' OUTPUT is per-compile, but their CRACKS are not: each runs design-time
+        # builds of every project in its closure, in that project's own `obj/`, and nearly every
+        # entry's closure holds `Fuaran.UI`. The F# SDK's `GenerateFSharpILLinkSubstitutions` target
+        # (BeforeTargets="CoreCompile", no Inputs/Outputs) rewrites `obj/<cfg>/<tfm>/ILLink.Substitutions.xml`
+        # on every crack, so two concurrent cracks of one referenced project raced on that file and
+        # one died ("being used by another process", exit 0xE0434352). The file is a trimming
+        # resource for the .NET assembly, which a Fable compile never produces; with it off, a crack
+        # of a restored tree writes nothing under any `obj/`. MSBuild reads the environment as
+        # properties, and the child `dotnet fable` processes inherit it; it is restored after the
+        # compiles, so nothing else this process runs builds without the resource.
+        $priorILLinkSubstitutions = $env:DisableILLinkSubstitutions
+        $env:DisableILLinkSubstitutions = 'true'
+
         try {
             $completed = @($queue | ForEach-Object -ThrottleLimit $degree -Parallel {
                     # A parallel runspace starts with its own preference variables and its own
@@ -1585,6 +1605,9 @@ if (-not $SkipPortability) {
             # rather than rethrown, so the collation below still names every compile that has no
             # result — which is more useful than one exception naming none of them.
             $failures.Add("the concurrent portability compiles raised: $($_.Exception.Message)")
+        }
+        finally {
+            $env:DisableILLinkSubstitutions = $priorILLinkSubstitutions
         }
 
         $byName = @{}

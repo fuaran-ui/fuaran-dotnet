@@ -102,12 +102,13 @@ that needs any of them uses `render` with `with`. Two older entries,
 `[<Obsolete>]` (Phase 2067): each is one `with` over `create`, which is what their obsolete messages
 spell out.
 
-Two wrappers compose over the above rather than adding axes:
+Three wrappers compose over the above rather than adding axes:
 
 | Entry | What it adds |
 |---|---|
 | `renderWithTheme theme …` | `renderWithSources` plus a `<style>` element carrying the `Theme`'s CSS-variable bundle. Same pinned axes as `renderWithSources`. |
 | `renderStateReactive` | `renderWithSources` plus subscriptions, so a State / Filter / Selection / Query write re-renders every node that reads the written key, and only those (Phase 2530; see below). Fable-only behaviour; on .NET it is `renderWithSources`. |
+| `renderStateReactiveWith configure …` | `renderStateReactive` under the host's context (Phase 2899): `configure` is applied to the context the surface would otherwise render under, so a host supplies its runtime, sink, action sink or policy with `with`, and it reaches the first render and every reader re-render (on .NET, the single render). `Sources` is the one field it cannot set: the surface's live sources are laid over its result. `renderStateReactive` is `renderStateReactiveWith id`. |
 
 ### What a write re-renders under `renderStateReactive`
 
@@ -190,8 +191,14 @@ runtime. The mount runs after the commit, so its failure cannot reach an
 `ErrorBoundary`'s synchronous catch; the `Custom` arm routes it instead, as a
 render failure, to the enclosing boundary's fallback when the node is built in
 that boundary's render pass, and otherwise to the labelled failure placeholder.
-A `Custom` node re-rendered later by a reader of its own (`renderStateReactive`)
-is built outside that pass and takes the placeholder. On the server, register
+Under the reactive entries a `Custom` node re-rendered by a write keeps that
+route (Phase 2886): no reader boundary is placed inside an `ErrorBoundary`'s
+child, so inside a boundary the reader that re-renders is the boundary node and
+a failure still reaches its fallback, and outside any boundary it takes the
+labelled failure placeholder. A registered renderer renders there only through
+`renderStateReactiveWith` with the host's runtime: `renderStateReactive` renders
+under the diagnostic runtime, whose registry is empty, so its `Custom` nodes are
+the unregistered placeholder. On the server, register
 the mount's fallback with `Registry.registerDomMount`. A DOM mount is not
 `NodeKind.Mount`, which composes a guest tree (below).
 

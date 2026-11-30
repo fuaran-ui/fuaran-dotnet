@@ -340,6 +340,15 @@ try {
     $green = Invoke-Gate
     Assert 'a clean scratch tree passes the gate' ($green.Exit -eq 0) $green.Text
 
+    # That run cracked SelfTest.Armed twice at once: it is an entry AND SelfTest.Root references it.
+    # A crack used to run the F# SDK's ILLink-substitutions target in every project of its closure,
+    # rewriting `obj/<cfg>/<tfm>/ILLink.Substitutions.xml` each time, so two concurrent cracks of one
+    # referenced project raced on that file ("being used by another process"). The stage now turns
+    # the target off for its compiles; no such file may appear anywhere in the scratch tree.
+    $illink = @(Get-ChildItem -Path $scratch -Recurse -File -Filter 'ILLink.Substitutions.xml' -ErrorAction SilentlyContinue)
+    Assert 'concurrent cracks write no ILLink.Substitutions.xml into a shared obj/' `
+    ($illink.Count -eq 0) (($illink | ForEach-Object FullName) -join "`n")
+
     # ── 2. The proof. One source file changes; no list anywhere does. ──
     $defectiveSource | Set-Content -Path (Join-Path $scratch 'SelfTest.Root/Library.fs') -Encoding utf8NoBOM
 

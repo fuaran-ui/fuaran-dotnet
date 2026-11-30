@@ -680,10 +680,13 @@ abstract TryRenderCustom :
     moduleId : string * componentId : string * props : Map<string, JVal> -> ReactElement option
 ```
 
-Renderer dispatch order:
+Renderer dispatch order (both renderers, since Phase 2897; the element plans are `Fuaran.UI.Renderer.RenderParity`'s):
 
-1. `ctx.Runtime.TryRenderCustom(moduleId, componentId, props)` – registered renderer wins.
-2. On `None`, emit a `<div class="fuaran-custom-placeholder">` containing the labelled body the renderer used pre-12.F.
+1. A renderer registered in the render's scope (`ctx.Runtime.TryGetCustomRendererInScope`) wins, once its content hash is classified. Its body is emitted bare, or inside `<div class="fuaran-custom-wrapper fuaran-custom-{moduleId}-{componentId}">` when the node declares exposed ids (`data-fuaran-exposed-node-ids`) or renders past an advisory hash mismatch (`data-fuaran-custom-hash-mismatch="advisory"`) – `customWrapperAttributes`.
+2. No registered renderer: `<div class="fuaran-kind-custom-placeholder fuaran-custom-{moduleId}-{componentId}" data-fuaran-custom-module="{moduleId}" data-fuaran-custom-component="{componentId}">[fuaran:custom {moduleId}.{componentId}]</div>` – `customPlaceholderAttributes` / `customPlaceholderText`. This holds whatever the node declares: with no body there is nothing to refuse. The server alone can describe the component from a contract card (Phase 1108); it keeps these attributes, adds `data-fuaran-custom-card` and holds the card's label, summary, props and defects as children in place of the text.
+3. A registered renderer whose content hash is refused (a strict mismatch, or a hash an enforcing floor cannot verify): `<div class="fuaran-custom-hash-mismatch fuaran-custom-{moduleId}-{componentId}" data-fuaran-custom-hash-mismatch="strict">[fuaran:custom {moduleId}.{componentId} — content-hash mismatch (StrictReplay)]</div>` – `customStrictRefusalAttributes` / `customStrictRefusalText`. The renderer is not invoked. On the client a node that declares an `OnError` slot renders that slot instead, handed the refusal; the server has no slot to call and always emits this element.
+
+The `{moduleId}-{componentId}` fragment on these inner elements is built from the ids as given, not through the sanitiser above, so select them by their fixed classes or data attributes rather than by a per-component class built from IDs that are not CSS-identifier-safe.
 
 The runtime ships two registration surfaces:
 
@@ -700,15 +703,14 @@ member _.RegisterCustomRenderer
 
 Registration is consumer-side. AI emitting `kind: "custom"` MUST NOT assume any specific renderer is registered – that's a host concern, kept opaque from the typed-tree contract.
 
-### 5.2 Placeholder class change (Phase 12.F)
+### 5.2 Placeholder classes
 
-The pre-12.F inner `<div class="fuaran-custom">` placeholder is gone. The labelled-fallback body is now wrapped in `<div class="fuaran-custom-placeholder">`, which is the class that carries the dashed-border styling. Reasons:
+The pre-12.F inner `<div class="fuaran-custom">` placeholder is gone; it conflicted with the per-instance `fuaran-custom-{moduleId}-{componentId}` class. Phase 12.F replaced it with `<div class="fuaran-custom-placeholder">` holding `fuaran-custom-label` and `fuaran-custom-props` children, and Phase 2897 replaced that on the client with the server's identity-only placeholder in 5.1, so the unregistered placeholder is now `.fuaran-kind-custom-placeholder` on both tiers. The decode-error placeholder a registered contract renders for props it cannot decode carries the same class plus `fuaran-custom-decode-error` and `data-fuaran-custom-decode-error="{key}"`.
 
-- The previous `.fuaran-custom` class conflicted with the per-instance `fuaran-custom-{moduleId}-{componentId}` class on the outer wrapper.
-- Hosts that register a renderer via `TryRenderCustom` get their element rendered verbatim – they should not inherit the dashed-border placeholder styling. Scoping the dashed-border rule to `.fuaran-custom-placeholder` keeps the registered-renderer surface clean.
-- The outer wrapper carries `data-fuaran-node-id` for every Kind including Custom, so `LayoutObserver` / `SnapshotRegistry` (Phase 12.G) now cover Custom nodes uniformly.
+- Hosts that register a renderer get their element rendered verbatim and do not inherit the dashed-border placeholder styling, which is scoped to the placeholder classes. The reference stylesheet keeps the rule for both `.fuaran-kind-custom-placeholder` and the older `.fuaran-custom-placeholder`.
+- The outer wrapper carries `data-fuaran-node-id` for every Kind including Custom, so `LayoutObserver` / `SnapshotRegistry` (Phase 12.G) cover Custom nodes uniformly.
 
-Consumers who styled against `.fuaran-custom` directly should switch to either `.fuaran-kind-custom` (catches every Custom node, registered or placeholder) or `.fuaran-custom-placeholder` (only the labelled fallback).
+Select every Custom node by `.fuaran-kind-custom` (registered or not) on the outer wrapper; the unregistered placeholder by `.fuaran-kind-custom-placeholder` and its `data-fuaran-custom-module` / `data-fuaran-custom-component` attributes; a refused hash by `.fuaran-custom-hash-mismatch`. Consumers who styled against `.fuaran-custom`, `.fuaran-custom-placeholder`, `.fuaran-custom-label` or `.fuaran-custom-props`, or matched the `Custom m.c` / `props:` text, should switch to those.
 
 ## 6. Anti-patterns
 
