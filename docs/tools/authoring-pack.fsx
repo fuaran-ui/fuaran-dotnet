@@ -1307,7 +1307,20 @@ let fewShot =
       // stated. It renders as no system-prompt example block, so the Phase 834
       // dedup rule does not reach it.
       "chart-annotation-events",
-      "Two charts on one dashboard, each carrying the moment that explains its shape: quarterly revenue as bars with Q3 marked 'Repricing', and daily sessions as a line over real calendar dates with 14 February marked 'Launch' and 1 March marked with no name at all." ]
+      "Two charts on one dashboard, each carrying the moment that explains its shape: quarterly revenue as bars with Q3 marked 'Repricing', and daily sessions as a line over real calendar dates with 14 February marked 'Launch' and 1 March marked with no name at all."
+      // Phase 1886 — the data-in-the-interface units. Linked views
+      // (`lenient-linked-views-compact`), `Expr` over params
+      // (`expr-params-state-selection`), the binding repair
+      // (`op-updateprop-nested-yfield0`) and the edit record (`grid-edit-record`)
+      // are system-prompt example blocks, so the Phase 834 dedup rule keeps them
+      // out of this list. These two are the units' fixtures the system prompt
+      // does NOT carry: a chart and a grid bound to the column NAMES their
+      // `groupBy` produces (the grounding a repair restores), and `Expr` over
+      // literals in four scalar slots.
+      "binding-check-control",
+      "A spend dashboard over raw expense lines (dept, amount): a bar chart and a table of the total spend per department, summed in the tree — both reading the summed column by the name the pipeline gives it."
+      "expr-scalar",
+      "Four computed values, each worked out in the tree rather than typed in: a line-total metric of 12.5 × 4, the name 'Ada Lovelace' joined from its parts, a status reading 'ready' when a condition holds and 'blocked' otherwise, and 'empty' when a value is absent." ]
 
 let buildFewShotJsonl () =
     fewShot
@@ -1804,6 +1817,7 @@ let private leniencyFamilies: LeniencyFamily list =
           [ "lenient-filterable-static-dashboard-compact"
             "lenient-grid-field-named-compact"
             "lenient-grid-transform-param-compact"
+            "lenient-linked-views-compact"
             "lenient-master-detail-preselected-compact"
             "lenient-scalar-transform-composition-compact" ]
         Evidence =
