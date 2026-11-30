@@ -7813,12 +7813,35 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.111.0 — the slot opened after v0.110.0 was released (DRAFT — untagged), by Phase 2893 (an undeclared member is kept at every position of the node fixtures), whose change is a patch (the slot was 0.110.1), advanced past patch by Phase 2897 (a `Custom` node's failure routes, additive) and to the breaking class by Phase 2858 (a fragment reference's slot arguments are validated in the document's one id space), each of which moves it to 0.111.0
+## 0.111.0 — the slot opened after v0.110.0 was released (DRAFT — untagged), by Phase 2893 (an undeclared member is kept at every position of the node fixtures), whose change is a patch (the slot was 0.110.1), advanced past patch by Phase 2897 (a `Custom` node's failure routes, additive) and to the breaking class by Phase 2858 (a fragment reference's slot arguments are validated in the document's one id space) and Phase 2755 (`FormFieldKind.Curve`, a closed-union case), each of which moves it to 0.111.0
 
-**Class: breaking in behaviour** (Phase 2858; additive by Phase 2897, patch until them). `v0.110.0` is tagged, so
-nothing rides it. The slot opened at 0.110.1 for Phase 2893's patch. Phase 2897 adds members, and Phase 2858 makes a
+**Class: breaking** — in behaviour by Phase 2858, and in surface by Phase 2755, whose closed `FormFieldKind` union
+gains a case, so an exhaustive `match` over it stops compiling (additive by Phase 2897, patch until them).
+`v0.110.0` is tagged, so nothing rides it. The slot opened at 0.110.1 for Phase 2893's patch. Phase 2897 adds members, and Phase 2858 makes a
 tree that passed validation fail, which a patch may not do; pre-1.0 either takes the next minor, so `<Version>` is
 0.111.0 and the patch entries below ship in it. No 0.110.1 is tagged.
+
+### Phase 2755 — `FormFieldKind.Curve`, a curve input whose value is the knots an interpolation reads (breaking: a closed-union case)
+
+Packages `Fuaran.UI`, `Fuaran.UI.Ops`, `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Renderer`, `Fuaran.UI.Renderer.Server`,
+`Fuaran.UI.ServerDriven` (WIRE_FORMAT §3.6.39; the charter row in `docs/VOCABULARY.md`, ruled 2026-11-29; decision D48).
+
+- **Surface (breaking).** `FormFieldKind` gains `Curve of method: CurveMethod * onChange * value * x: RangePair *
+  y: RangePair`, and the closed enum `CurveMethod` (`Linear` | `Step` | `MonotoneCubic`, wire `linear` | `step` |
+  `monotoneCubic`, `Interpolate`'s own `kind` tags) is new. A consumer's exhaustive `match` over `FormFieldKind` must
+  add one arm. Every existing case, construction and encoding is unchanged.
+- **Additive beside it.** `FieldValue.ofKnots` / `knots` / `encodeKnots` / `decodeKnots`, `FieldChange.ofKnots` /
+  `knots`, `FieldView.(|Knots|)` / `(|OnKnots|)`, `HostPrelude.Knots` (the knot rule, word for word the compute
+  layer's `InvalidKnots` text), `Defaults.ControlValueDefaults.curve`, `BindingResolver.tryResolveKnots`, the
+  `CurveModel` module and the `CurveControl` component, and the pre-emit codes FUARAN178 (`CurveScaleEmpty`, Error),
+  FUARAN179 (`CurveKnotsInvalid`, Error) and FUARAN180 (`CurveKnotOutsideScale`, Warning).
+- **Decode.** A scale that is no scale (`x` or `y` with a non-finite end, or `min` not below `max`) is `WRONG_TYPE` at
+  that member; a `Static` value that is no knot list is `WRONG_TYPE` at the value slot. Both decoders hold both rules.
+- **Behaviour (resolver).** A `Transform` parameter whose source resolves to an array of `[x, y]` pairs now binds the
+  list environment as the flattened cells `x0, y0, x1, y1, …`, the shape the compute layer reads a knot parameter
+  from; before, every array of arrays was refused as "a non-scalar value". Any other nested array keeps the refusal.
+- **Dependency.** `Fuaran.Compute.*` is raised from 0.47.0 to 0.50.1, which carries `ColExpr.InterpolateParam` and
+  `InterpolateBound` (Compute Phases 744 and 756). The expression-size walk counts both by their operand.
 
 ### Phase 2893 — an undeclared member is kept inside a style object, at every hand-decoded position, and in a `FragmentDecl` body (patch)
 
