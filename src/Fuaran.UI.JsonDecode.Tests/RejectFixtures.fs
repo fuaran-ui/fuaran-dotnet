@@ -1540,6 +1540,41 @@ let all: RejectFixture list =
         IsOp = false
         Description = "DateTimeRange literal pair with start after end — the ordered-pair rule (Phase 725)" }
 
+      // ─── Phase 2928 — a pair value missing an end ────────────────────────
+      //
+      // An untyped object in a pair slot is read as the bare canonical pair
+      // only when BOTH ends are present. Anything less is not a pair, so it is
+      // read as a binding, and a binding without its discriminator is refused
+      // `MISSING_FIELD` at `.$type` — the same answer for `{}` and for one end,
+      // and the same for `Range`'s `{min, max}` as for `DateTimeRange`'s
+      // `{from, to}`.
+      { Id = "reject-2928-datetimerange-value-empty"
+        Json =
+          """{"id":"f1","kind":{"$type":"Form","fields":[{"id":"stay","kind":{"$type":"DateTimeRange","value":{},"variant":"Date"},"label":"Stay","required":false}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Book"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.fields[0].kind.value.$type"
+        IsOp = false
+        Description =
+          "DateTimeRange value written as an empty object — neither a pair nor a binding, refused for its missing discriminator (Phase 2928)" }
+
+      { Id = "reject-2928-datetimerange-value-one-end"
+        Json =
+          """{"id":"f1","kind":{"$type":"Form","fields":[{"id":"stay","kind":{"$type":"DateTimeRange","value":{"from":"2026-03-01"},"variant":"Date"},"label":"Stay","required":false}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Book"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.fields[0].kind.value.$type"
+        IsOp = false
+        Description =
+          "DateTimeRange value carrying only its from end — an untyped object is the bare pair only with both ends (Phase 2928)" }
+
+      { Id = "reject-2928-range-value-one-end"
+        Json =
+          """{"id":"f1","kind":{"$type":"Form","fields":[{"id":"budget","kind":{"$type":"Range","max":500,"min":0,"value":{"min":10}},"label":"Budget","required":false}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Send"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.fields[0].kind.value.$type"
+        IsOp = false
+        Description =
+          "Range value carrying only its min end — an untyped object is the bare pair only with both ends (Phase 2928)" }
+
       // ─── Phase 1811 — the `Time` alias fixes the variant ─────────────────
       //
       // `{"$type":"Time"}` is a §16 alias for `DateTime{variant:"Time"}`, and
