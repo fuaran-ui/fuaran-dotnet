@@ -7813,6 +7813,42 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch
+
+**Class: patch** (behavioural; no public signature changes). `v0.112.0` is tagged, so nothing rides it. The version
+ledger cut `<Version>` to 0.112.1 for this slot: a patch takes the next patch number.
+
+### Phase 2911 — an unreadable default is written back as carried (patch; behaviour change on the wire)
+
+No public type, member or signature moves. Packages `Fuaran.UI.Ops` (the decoder and the auto-binding collapse) and
+`Fuaran.UI` (the validator).
+
+- **WIRE_FORMAT §5, ruled 2026-11-30 (D49).** A `defaultValue` of a `State`, `Filter` or `Selection` binding that its
+  slot's parser cannot read (an empty or one-ended `DateTimeRange` or `Range` pair, a number where options are typed,
+  an object where text is) still decodes to no default, so it resolves as an absent default does, and is now written
+  back as the document carried it, re-encoded canonically. It rides the node's (or op's) `KeptMembers` slot at the
+  member's own path, so apply, diff and re-encode carry it as they carry a kept member. It was dropped. Inside it a
+  member that is or holds a `null` is not written, and a default still holding a `null` element is not written at all.
+- **`FUARAN175` does not report it**: an entry at a `State` / `Filter` / `Selection` binding's `defaultValue` is a
+  declared member, which the validator tells apart by its place in the node's own encoding. A decode under a policy
+  narrower than admit-all does not refuse it as it refuses a kept member holding a `$type`.
+- **§15.8 rule 5.** A form field's or filter chip's `value` that equals its auto-binding is written, with the object,
+  when kept members sit under it (`{"$type":"State","defaultValue":<placeholder>,"key":<id>,…}`,
+  `{"$type":"Filter","name":<n>,…}`), where the collapse dropped it with them.
+
+**Stored identity.** A stored tree or op holding an unreadable default, or a kept member under an auto-binding value,
+re-encodes to different bytes here, so its content hash and its op-stream chain move. A tree with neither is
+byte-unchanged. The decoder-parity baseline moved for four of this repository's stored malformed-recovery emissions
+(a `Filter` default spelled `{"start":…,"end":…}`), re-recorded with `--decoder-parity`.
+
+**Certified by** the kept-member family's `unreadable-default-*`, `kept-auto-binding-*`,
+`dropped-null-in-a-rows-default` and `bare-state-at-the-field-key` decode vectors and its
+`no-warning-for-an-unreadable-default` validate vector, in
+`src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`, whose every-position test now applies the minimal form under
+a `json`-carried member too. Each was red before the change.
+
+---
+
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking
 
 **Class: breaking**, in surface: `RenderParity.customStrictRefusalText` gains a parameter, so a caller of the
@@ -7893,35 +7929,6 @@ the source list, an empty list, a grid that accepts nothing; each of the three s
 list in `tests/fable-render/GridTransferMountTests.fs` (the client, on a mounted DOM: the `hidden` attribute at rest,
 after a lift, after Escape and after `dragend`; the text and name; a release-only handle's shortcuts). Removing the
 renderer's show-on-lift call turns the mounted lift case red.
-
-### Phase 2911 — an unreadable default is written back as carried (behaviour change on the wire; no surface change)
-
-Rides the 0.112.0 draft: no public type, member or signature moves, so the class is additive and the slot needs no
-advance. Packages `Fuaran.UI.Ops` (the decoder and the auto-binding collapse) and `Fuaran.UI` (the validator).
-
-- **WIRE_FORMAT §5, ruled 2026-11-30 (D49).** A `defaultValue` of a `State`, `Filter` or `Selection` binding that its
-  slot's parser cannot read (an empty or one-ended `DateTimeRange` or `Range` pair, a number where options are typed,
-  an object where text is) still decodes to no default, so it resolves as an absent default does, and is now written
-  back as the document carried it, re-encoded canonically. It rides the node's (or op's) `KeptMembers` slot at the
-  member's own path, so apply, diff and re-encode carry it as they carry a kept member. It was dropped. Inside it a
-  member that is or holds a `null` is not written, and a default still holding a `null` element is not written at all.
-- **`FUARAN175` does not report it**: an entry at a `State` / `Filter` / `Selection` binding's `defaultValue` is a
-  declared member, which the validator tells apart by its place in the node's own encoding. A decode under a policy
-  narrower than admit-all does not refuse it as it refuses a kept member holding a `$type`.
-- **§15.8 rule 5.** A form field's or filter chip's `value` that equals its auto-binding is written, with the object,
-  when kept members sit under it (`{"$type":"State","defaultValue":<placeholder>,"key":<id>,…}`,
-  `{"$type":"Filter","name":<n>,…}`), where the collapse dropped it with them.
-
-**Stored identity.** A stored tree or op holding an unreadable default, or a kept member under an auto-binding value,
-re-encodes to different bytes here, so its content hash and its op-stream chain move. A tree with neither is
-byte-unchanged. The decoder-parity baseline moved for four of this repository's stored malformed-recovery emissions
-(a `Filter` default spelled `{"start":…,"end":…}`), re-recorded with `--decoder-parity`.
-
-**Certified by** the kept-member family's `unreadable-default-*`, `kept-auto-binding-*`,
-`dropped-null-in-a-rows-default` and `bare-state-at-the-field-key` decode vectors and its
-`no-warning-for-an-unreadable-default` validate vector, in
-`src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`, whose every-position test now applies the minimal form under
-a `json`-carried member too. Each was red before the change.
 
 ---
 
