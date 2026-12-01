@@ -7899,6 +7899,11 @@ Go host now refuses them with that same code and path, where it answered `WRONG_
 - **The authoring packs' signature catalogue** shows the two slots and the two binding rows; their manifests'
   hashes and byte counts move with it.
 - **The decoder-parity baseline** gains the three fixtures' rows (`--decoder-parity`); no existing verdict moved.
+- **The embedded renderer is re-synced** (`Fuaran.UI.Renderer.Web`, `content/fuaran-renderer.js` and its
+  `content/fuaran-renderer.json` fingerprint; `scripts/sync-renderer-web.ps1 -Sync`), bundle sha256
+  `2A7DA3ECF613D86F968E66E9BBF0F2462723672D691CE652DF0D45CC17525095`. This phase changes no renderer source: the
+  bytes that move are Phase 2931's (a render-failure record carries the prompt and user id), which reached
+  `@fuaran-ui/renderer` after the embedded copy was last taken. The vocabulary fingerprint is unchanged.
 
 **Certified by** the schema leg of `SchemaConformanceTests.fs` (each of the three fixtures fails the schema, and was
 accepted by it before the change), `DecoderParity.fs`, and the reject family in every host's corpus suite.
