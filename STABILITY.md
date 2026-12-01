@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920) rides as a patch
+## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids) and Phase 2930 (the embedded renderer takes a telemetry sink) ride as patches
 
 **Class: patch** (behavioural; no public signature changes). `v0.112.0` is tagged, so nothing rides it. The version
 ledger cut `<Version>` to 0.112.1 for this slot: a patch takes the next patch number.
@@ -7878,6 +7878,24 @@ and the recorded package manifest are unchanged.
   `<nodeId>|custom-hash` for a `Custom` node refused on its content hash. It minted a per-page counter (`d1`, `v2`,
   `c3`, …). A page served here whose `OnError` subtree shows the id now carries the same id when the embedded bundle
   mounts it.
+
+### Phase 2930 — the embedded renderer takes a telemetry sink (patch: embedded asset re-synced)
+
+Package `Fuaran.UI.Renderer.Web` only; no F# source changes. `content/fuaran-renderer.js` and its
+`content/fuaran-renderer.json` fingerprint are re-synced from `@fuaran-ui/renderer` 0.30.1 built from the TypeScript
+host's main (which carries Phases 2925, 2929, 2931 and 2932) with the change below on it
+(`scripts/sync-renderer-web.ps1 -Sync`, then `RendererWebCheck`: bytes identical to the built bundle), bundle sha256
+`8630548AD6491C59DA7FE178C6C45E54E5FD07F5EDB5F69371C52BFC2BCAAE62`. The vocabulary fingerprint (`fv1:cc3c94f07393da30`)
+and the recorded package manifest are unchanged. Of those phases, only Phase 2931 and this one move the bundle's bytes:
+Phase 2929 was embedded already, and Phase 2932's console sink and Phase 2925's corpus snapshot are not in the bundle.
+
+- **Additive, in the bundle.** `FuaranRenderer.mount` takes two optional options, `telemetrySink` and
+  `sessionContext`, passed to the renderer as `egressPolicy` is. With a sink, each render failure the mounted tree
+  shows is recorded through it once (Phase 2920's record); with a session context, its `"promptId"` and `"userId"`
+  values are stamped onto each record (Phase 2931). Without them a mount records nothing and renders exactly as before.
+- **`Snippet.mount` is unchanged.** A sink is a JavaScript object that lives in the page, so the snippet emits neither
+  option and `Snippet.MountOptions` gains no field; a page that wants the records calls `FuaranRenderer.mount` itself.
+  `docs/EMBEDDED-RENDERER.md` § 2 shows how.
 
 ---
 

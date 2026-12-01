@@ -94,6 +94,48 @@ serialised.**
   bound to state renders as a native `<details>` honouring it, with no host involvement at all.
 - **Declarative op chains** — `SetState`, `WriteToClipboard`, tree ops.
 
+### Render failures: a page-side telemetry sink (Phase 2930)
+
+A node that fails to render shows the renderer's failure element in place of itself, and the
+bundle can also **record** that failure, once per failure shown, through a telemetry sink. Two
+optional `FuaranRenderer.mount` options carry it:
+
+- **`telemetrySink`** — an object with `recordDeny` and `recordRenderFailure` (the
+  `@fuaran-ui/telemetry` sink contract). Each record is a `RenderFailureTelemetry` carrying the
+  node id, its kind, the message, the seam that caught it, and the correlation id the failure
+  element shows — the id the reference host derives, so a server log and a browser record of the
+  same failure agree.
+- **`sessionContext`** — the host's opaque correlation map. Its `"promptId"` and `"userId"` values
+  are stamped onto every record; other keys are ignored and nothing of it reaches the page.
+
+Omit both and the mount records nothing and renders exactly as before.
+
+**`Snippet.mount` does not emit either, and `Snippet.MountOptions` has no field for them.** A sink
+is a JavaScript object that lives in the page — it forwards to the host's own log endpoint, its
+analytics client, or the console — so there is nothing for the server to serialise, and a field
+naming one would be a string the page still has to resolve. A page that wants the records calls
+the bundle itself, with the tree the snippet's `<script type="application/json">` element carries
+or any canonical wire JSON:
+
+```html
+<div id="app"></div>
+<script src="/_fuaran/fuaran-renderer.js"></script>
+<script>
+  const sink = {
+    recordDeny: () => {},
+    recordRenderFailure: (record) =>
+      navigator.sendBeacon('/telemetry/render-failure', JSON.stringify(record)),
+  };
+  window.fuaranHandles = window.fuaranHandles || {};
+  window.fuaranHandles.app = FuaranRenderer.mount(document.getElementById('app'), treeJson, {
+    telemetrySink: sink,
+    sessionContext: { promptId: 'prompt-7', userId: 'user-42' },
+  });
+</script>
+```
+
+A sink must not throw and must not block; one that does is caught and never breaks the render.
+
 ### Typed dispatch, without inventing anything
 
 An untyped `(channel, payload)` pair is not where the story ends. The typed answer is
