@@ -2714,6 +2714,27 @@ let private announceTransfer (nodeId: string) (message: string) : unit =
     if not (isNull (box el)) then
         el.textContent <- message
 
+/// Phase 2918 — every accepting grid's landing control, by the grid's node id:
+/// what it accepts and how many rows it holds, the two facts
+/// `GridTransfer.placeShown` needs besides the row in flight. Written by the
+/// grid's own render, so it always describes the grid as last drawn; an entry
+/// whose control is not in the document is skipped, never a throw.
+let private placeTargets =
+    System.Collections.Generic.Dictionary<string, string option * int>()
+
+/// Phase 2918 — show each landing control that can act on the row now in
+/// flight, and hide each one that cannot. Imperative for the same reason the
+/// drag holder is: a lift or a drag is not part of the document and no render
+/// happens when one starts, so the controls are shown and hidden in place. A
+/// render computes the same answer from the same holder, so the two never
+/// disagree; every write to `gridDragSource` is followed by a call here.
+let private syncPlaceControls () : unit =
+    for KeyValue(nodeId, (inKey, rowCount)) in List.ofSeq placeTargets do
+        let el = Browser.Dom.document.getElementById (nodeId + "-fuaran-drag-place")
+
+        if not (isNull (box el)) then
+            el.hidden <- not (GridTransfer.placeShown gridDragSource nodeId inKey rowCount)
+
 // ─── The grid window viewport (Phase 1911) ─────────────────────────────────
 //
 // The interactive half of `windowStateKey` on the reference host. Phase 1892
@@ -4949,13 +4970,12 @@ and private renderGrid
                               Row = row
                               Release = releaseCommit |> Option.map (fun r -> fun () -> r absolute) }
 
-                // Advertised only where a lift can actually happen — an
+                // Advertised only where each key acts — the arrows where this
+                // grid reorders, the chord where it releases (Phase 2918). An
                 // undiscoverable shortcut and an advertised one that does
                 // nothing are the same defect from opposite sides.
                 let transferShortcuts =
-                    match spec.TransferOutKey with
-                    | Some _ -> "ArrowUp ArrowDown Control+X"
-                    | None -> "ArrowUp ArrowDown"
+                    GridTransfer.handleShortcuts reorderCommit.IsSome spec.TransferOutKey.IsSome
 
                 // Phase 1123 — the RECEIVING half: write the record the wire
                 // specifies, then apply each end's own commit where that end has
@@ -4990,6 +5010,7 @@ and private renderGrid
 
                         lifted.Release |> Option.iter (fun release -> release ())
                         gridDragSource <- None
+                        syncPlaceControls ()
 
                         announceTransfer
                             parentNodeId
@@ -5061,9 +5082,19 @@ and private renderGrid
                                             prop.custom ("data-reorder-handle", string absolute)
                                             prop.draggable true
                                             prop.custom ("aria-label", handleLabel absolute total)
-                                            prop.custom ("aria-keyshortcuts", transferShortcuts)
-                                            prop.onDragStart (fun _ -> gridDragSource <- liftedAt absolute)
-                                            prop.onDragEnd (fun _ -> gridDragSource <- None)
+                                            yield!
+                                                transferShortcuts
+                                                |> Option.map (fun keys -> prop.custom ("aria-keyshortcuts", keys))
+                                                |> Option.toList
+                                            prop.onDragStart (fun _ ->
+                                                gridDragSource <- liftedAt absolute
+                                                // Deferred past the event: showing an
+                                                // element while the browser is still
+                                                // starting a drag can cancel the drag.
+                                                Browser.Dom.window.setTimeout (syncPlaceControls, 0) |> ignore)
+                                            prop.onDragEnd (fun _ ->
+                                                gridDragSource <- None
+                                                syncPlaceControls ())
                                             prop.onKeyDown (fun (e: Browser.Types.KeyboardEvent) ->
                                                 match e.key, reorderCommit with
                                                 | "ArrowUp", Some commit ->
@@ -5092,6 +5123,7 @@ and private renderGrid
                                                         match liftedAt absolute with
                                                         | Some lifted ->
                                                             gridDragSource <- Some lifted
+                                                            syncPlaceControls ()
 
                                                             announceTransfer
                                                                 parentNodeId
@@ -5101,6 +5133,7 @@ and private renderGrid
                                                         if gridDragSource.IsSome then
                                                             e.preventDefault ()
                                                             gridDragSource <- None
+                                                            syncPlaceControls ()
 
                                                             announceTransfer
                                                                 parentNodeId
@@ -5158,6 +5191,7 @@ and private renderGrid
                                   | Some commit ->
                                       e.preventDefault ()
                                       gridDragSource <- None
+                                      syncPlaceControls ()
                                       commit lifted.SourceIndex absolute
                                   | None ->
                                       if transferRoute lifted then
@@ -5173,17 +5207,36 @@ and private renderGrid
                 // reach between them everywhere the pointer reaches, and the tab
                 // order grows by one element per LIST instead of one per ROW.
                 //
-                // Activated with nothing lifted it REFUSES OUT LOUD rather than
-                // doing nothing: the precondition is the reader's to meet, and
-                // silence would make a real control read as broken.
+                // Phase 2918 — shown only when it can act (`placeShown`): while a
+                // row this list can receive is dragged or lifted, and always on an
+                // EMPTY list. Hidden with the native attribute, so a hidden control
+                // is out of the tab order and the accessibility tree alike; the
+                // lift announcement says where to go once it appears. Nothing is in
+                // flight at a first render, so it draws the same thing every time.
+                //
+                // Activated with nothing lifted (an empty list, or a programmatic
+                // click) it REFUSES OUT LOUD rather than doing nothing, and says
+                // what to do in plain terms.
                 let placeControl () : RenderedElement =
                     match spec.TransferInKey with
                     | None -> Html.none
                     | Some _ ->
+                        placeTargets.[parentNodeId] <- (spec.TransferInKey, List.length rows)
+
                         Html.button
-                            [ prop.className "fuaran-drag-place"
+                            [ prop.id (parentNodeId + "-fuaran-drag-place")
+                              prop.className "fuaran-drag-place"
                               prop.type' "button"
-                              prop.custom ("aria-label", "Place the lifted row at the end of this list")
+                              prop.hidden (
+                                  not (
+                                      GridTransfer.placeShown
+                                          gridDragSource
+                                          parentNodeId
+                                          spec.TransferInKey
+                                          (List.length rows)
+                                  )
+                              )
+                              prop.custom ("aria-label", GridTransfer.placeAccessibleName)
                               prop.onDragOver (fun (e: Browser.Types.DragEvent) ->
                                   match gridDragSource with
                                   | Some lifted when GridTransfer.canReceive lifted parentNodeId spec.TransferInKey ->
@@ -5204,7 +5257,7 @@ and private renderGrid
                                   | Some lifted when GridTransfer.canReceive lifted parentNodeId spec.TransferInKey ->
                                       receive lifted (List.length rows)
                                   | _ -> announceTransfer parentNodeId GridTransfer.nothingLiftedAnnouncement)
-                              prop.text "Place here" ]
+                              prop.text GridTransfer.placeLabel ]
 
                 // Rendered EMPTY by both pipelines, so the server's markup and
                 // the client's first render agree and hydration finds what it

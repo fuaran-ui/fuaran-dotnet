@@ -14,6 +14,8 @@ module Fuaran.UI.Tests.GridTransfer
 //    * a drop past the last row APPENDS rather than being refused         → `clampInsert`
 //    * a removal the caller cannot perform writes nothing new             → `removeAt`
 //    * the record is the four members the specification fixes, always     → `record`
+//    * the landing control shows only where it can act (Phase 2918)        → `placeShown`
+//    * a handle advertises only the keys that act (Phase 2918)             → `handleShortcuts`
 //
 //  The `SwitchStage` shape (Phase 1122), for the same reason and with the same
 //  discipline: each obligation is pinned by a test that can fail.
@@ -240,8 +242,97 @@ let tests =
                     Expect.equal (placeAnnouncement "t-7" 0 3) "Moved t-7 to position 1 of 3." "1-based for a reader"
                 }
 
-                test "the refusal says how to succeed" {
+                test "a lift says where to go, by the control's own visible text" {
+                    // Phase 2918 — the landing controls appear only at the lift,
+                    // so the announcement is the one thing that says they exist.
+                    let m = liftAnnouncement "t-7"
+
+                    Expect.stringContains m placeLabel "the control is named as the reader will see it"
+                    Expect.stringContains m "Tab" "and the key that reaches it"
+                }
+
+                test "the refusal says how to succeed, in plain terms" {
                     // The place control is a real affordance whose precondition
-                    // was not met; silence would make it read as broken.
+                    // was not met; silence would make it read as broken. Phase
+                    // 2918 — and it names both routes rather than only a chord.
                     Expect.stringContains nothingLiftedAnnouncement "Control+X" "the chord that fixes it"
+                    Expect.stringContains nothingLiftedAnnouncement "drag it here" "and the pointer route"
+                    Expect.isFalse (nothingLiftedAnnouncement.Contains "Nothing is lifted") "not the old jargon"
+                } ]
+
+          // ── the landing control's label (Phase 2918) ─────────────────────
+          testList
+              "the landing control says what it does"
+              [ test "the visible text says a row goes to the end of this list" {
+                    Expect.equal placeLabel "Drop here to add to the end" "the recorded wording"
+                }
+
+                test "the accessible name begins with the visible text and states the keyboard route" {
+                    // Label-in-name: a reader who speaks what they see reaches it.
+                    Expect.isTrue (placeAccessibleName.StartsWith placeLabel) "the visible text leads the name"
+                    Expect.stringContains placeAccessibleName "Control+X" "the keyboard route"
+                } ]
+
+          // ── placeShown — the control appears when it can act (Phase 2918) ─
+          testList
+              "placeShown — each state a reader can be in"
+              [ test "nothing in flight: a non-empty receiving list shows no control" {
+                    Expect.isFalse (placeShown None "done" (Some "board") 3) "nothing to receive"
+                }
+
+                test "a receivable drag or lift shows the control" {
+                    // A drag and a keyboard lift are one holder, so one case
+                    // covers both routes.
+                    Expect.isTrue
+                        (placeShown (Some(lifted "todo" 0 "t-1" (Some "board"))) "done" (Some "board") 3)
+                        "a row this list can take"
+                }
+
+                test "a row on another channel shows nothing: adjacency grants nothing" {
+                    Expect.isFalse
+                        (placeShown (Some(lifted "todo" 0 "t-1" (Some "other"))) "done" (Some "board") 3)
+                        "another board's row"
+                }
+
+                test "the source list itself shows nothing: a drop on itself is a reorder" {
+                    Expect.isFalse
+                        (placeShown (Some(lifted "done" 0 "t-1" (Some "board"))) "done" (Some "board") 3)
+                        "its own row"
+                }
+
+                test "an EMPTY list keeps its landing area at all times" {
+                    Expect.isTrue (placeShown None "done" (Some "board") 0) "nothing in flight"
+
+                    Expect.isTrue
+                        (placeShown (Some(lifted "todo" 0 "t-1" (Some "other"))) "done" (Some "board") 0)
+                        "another channel's row in flight"
+                }
+
+                test "a grid that accepts nothing never shows one" {
+                    Expect.isFalse (placeShown None "done" None 0) "empty, and accepting nothing"
+
+                    Expect.isFalse
+                        (placeShown (Some(lifted "todo" 0 "t-1" (Some "board"))) "done" None 3)
+                        "a row in flight, and accepting nothing"
+                } ]
+
+          // ── handleShortcuts — only the keys that act (Phase 2918) ─────────
+          testList
+              "handleShortcuts — a handle advertises only the keys that act"
+              [ test "a reorderable grid that releases nothing: the arrow keys" {
+                    Expect.equal (handleShortcuts true false) (Some "ArrowUp ArrowDown") "reorder only"
+                }
+
+                test "a releasing grid that cannot reorder: the chord alone" {
+                    // The fault Phase 2918 fixed: the arrows were advertised here
+                    // and did nothing.
+                    Expect.equal (handleShortcuts false true) (Some "Control+X") "release only"
+                }
+
+                test "a grid that does both: both" {
+                    Expect.equal (handleShortcuts true true) (Some "ArrowUp ArrowDown Control+X") "both routes"
+                }
+
+                test "a grid that does neither advertises nothing" {
+                    Expect.equal (handleShortcuts false false) None "no handle, no keys"
                 } ] ]
