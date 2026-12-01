@@ -7864,6 +7864,30 @@ built bundle), bundle sha256 `547CCA23BE07E36647A7806C30166A170705DE95297CA5AEC3
   `Custom` renderer as `per-node-guard`, an `ErrorBoundary` node as `error-boundary`. The embedded mount entry
   (`FuaranRenderer.mount`) passes no sink, so a page using it records nothing and renders exactly as before.
 
+### Phase 2928 — a pair value missing an end: three reject fixtures, and the schema types the slot (patch; the published schema is stricter at two slots)
+
+No public type, member or signature moves, and this repository's decoder is unchanged: a `Range` or `DateTimeRange`
+`value` written as an object with no `$type` and without both ends is refused `MISSING_FIELD` at `….value.$type`, as
+before. The corpus gains three reject fixtures pinning it (`reject-2928-datetimerange-value-empty`,
+`reject-2928-datetimerange-value-one-end`, `reject-2928-range-value-one-end`), emitted from `RejectFixtures.fs`; the
+Go host now refuses them with that same code and path, where it answered `WRONG_TYPE` at `….value`.
+
+- **The published schema is stricter at two slots** (`Fuaran.UI.Ops`, `SchemaGen.wireFormatSchema`, and its copies
+  `wire-format-fixtures/schema.json`, `docs/prompt-pack/schema.json`, `docs/prompt-pack-lenient/schema.json`).
+  `FormFieldKind.Range.value` and `FormFieldKind.DateTimeRange.value` were match-anything; each is now the bare pair
+  object with no `$type` and both ends required (`{min, max}` numbers, `{from, to}` strings), the two-element array
+  every decoder reads as the lenient coercion, or a binding at the pair type. Two record definitions
+  (`RangePair`, `DateTimeRangePair`) and two binding instantiations (`Binding_RangePair`,
+  `Binding_DateTimeRangePair`, whose `Static` payload is required and is the pair or its array) are added. A document
+  the decoder refuses for a missing end now fails the schema too; every node, op and lenient fixture keeps its
+  schema verdict. `from <= to` stays a decode-time rule (`reject-daterange-unordered` remains schema-inexpressible).
+- **The authoring packs' signature catalogue** shows the two slots and the two binding rows; their manifests'
+  hashes and byte counts move with it.
+- **The decoder-parity baseline** gains the three fixtures' rows (`--decoder-parity`); no existing verdict moved.
+
+**Certified by** the schema leg of `SchemaConformanceTests.fs` (each of the three fixtures fails the schema, and was
+accepted by it before the change), `DecoderParity.fs`, and the reject family in every host's corpus suite.
+
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking

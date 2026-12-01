@@ -483,14 +483,14 @@ let private render (fs: Finding list) (pick: Finding -> string list) =
 let private decoderTolerantOfAbsence: Set<string * string> = Set.empty
 
 /// Records `idl.json` declares but no IDL field type references, so the walk
-/// cannot reach whatever the schema says about them. `DateTimeRangePair` is
-/// reached in the generated layer only through a `hosted` codec pair
-/// (`Binding<DateTimeRangePair>`), and the schema models the slot as `anyJson` —
-/// the §5 abstention — so there is no `required` list to measure there.
-/// (`RangePair` left this set with Phase 2755: a `Curve`'s `x` and `y` reference
-/// it directly.) Named for the same reason as the residue above: an unreachable
-/// record is a blind spot, and a blind spot that is not enumerated grows silently.
-let private unreachableRecords = set [ "DateTimeRangePair" ]
+/// cannot reach whatever the schema says about them. Empty today: `RangePair`
+/// left this set with Phase 2755 (a `Curve`'s `x` and `y` reference it
+/// directly), and `DateTimeRangePair` with Phase 2928, when the schema stopped
+/// modelling `DateTimeRange.value` as any JSON and stated the pair with both ends
+/// required. Kept at `Set.empty` for the same reason as the residue above: an
+/// unreachable record is a blind spot, and a blind spot that is not enumerated
+/// grows silently.
+let private unreachableRecords: Set<string> = Set.empty
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
