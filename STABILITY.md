@@ -7813,6 +7813,31 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.112.1 — DRAFT (untagged) — the slot opened after v0.112.0 was released, by Phase 2920 (the embedded browser renderer carries Phases 2919 and 2920), whose change is a patch
+
+**Class: patch.** `v0.112.0` is tagged, so nothing rides it; this change opens the next slot at the patch class, and
+`<Version>` is 0.112.1. No F# surface moves: no type, member, record field or union case is added or changed in any
+package.
+
+### Phase 2920 — the embedded renderer records render failures and stamps the reference correlation id (patch: embedded asset re-synced)
+
+Package `Fuaran.UI.Renderer.Web` only. `content/fuaran-renderer.js` and its `content/fuaran-renderer.json`
+fingerprint are re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying both changes below
+(`scripts/sync-renderer-web.ps1 -Sync`, then `RendererWebCheck`: bytes identical to the built bundle), bundle sha256
+`AB081BF2486DB53EA3F9643608728D376C0943293F0F398E63A01EA948987AB2`. The vocabulary fingerprint
+(`fv1:cc3c94f07393da30`) and the recorded package manifest are unchanged.
+
+- **Phase 2919 (rendered output).** The bundle's per-node failure element stamps `data-fuaran-render-correlation` with
+  `RenderParity.renderFailureCorrelationId` of the node id and kind name, the id this repository's renderers stamp,
+  where it stamped a per-page counter (`r1`, `r2`, …). A page served here and mounted by the embedded bundle now
+  carries the same id on both.
+- **Phase 2920 (additive, in the bundle).** The bundle's renderer records each render failure it shows through a
+  host-supplied telemetry sink, once, as the record `RenderFailureTelemetry` mirrors: the per-node guard and a throwing
+  `Custom` renderer as `per-node-guard`, an `ErrorBoundary` node as `error-boundary`. The embedded mount entry
+  (`FuaranRenderer.mount`) passes no sink, so a page using it records nothing and renders exactly as before.
+
+---
+
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking
 
 **Class: breaking**, in surface: `RenderParity.customStrictRefusalText` gains a parameter, so a caller of the
