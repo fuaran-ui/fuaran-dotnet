@@ -354,6 +354,34 @@ Action =
 | Focus { nodeId:str }
 | Choose { condition:Binding_json; whenTrue:Action; exit?:Binding_json; whenFalse?:Action }
 | Require { condition:Binding_json }
+Binding_DateTimeRangePair =
+| Static { value:DateTimeRangePair | str[] }
+| Query { name:str; dependsOn?:str[] }
+| Filter { name:str; defaultValue?:DateTimeRangePair | str[] }
+| Selection { nodeId:str; defaultValue?:DateTimeRangePair | str[]; field?:str }
+| State { key:str; defaultValue?:DateTimeRangePair | str[] }
+| Computed { fn:closure }
+| Now { grain?:TimeGrain }
+| I18n { key:str; args?:{ [key]:Binding_json } }
+| Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_DateTimeRangePair; parse:closure; codec?:Format; commitTo?:str }
+| Format { format:Format; locale:LocaleSource; source:Binding_float }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
+Binding_RangePair =
+| Static { value:RangePair | num[] }
+| Query { name:str; dependsOn?:str[] }
+| Filter { name:str; defaultValue?:RangePair | num[] }
+| Selection { nodeId:str; defaultValue?:RangePair | num[]; field?:str }
+| State { key:str; defaultValue?:RangePair | num[] }
+| Computed { fn:closure }
+| Now { grain?:TimeGrain }
+| I18n { key:str; args?:{ [key]:Binding_json } }
+| Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_RangePair; parse:closure; codec?:Format; commitTo?:str }
+| Format { format:Format; locale:LocaleSource; source:Binding_float }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_bool =
 | Static { value:bool }
 | Query { name:str; dependsOn?:str[] }
@@ -580,7 +608,7 @@ CurveCommand =
 FormFieldKind =
 | Text { value?:Binding_str }
 | Number { value?:Binding_float }
-| Range { max?:num; min?:num; step?:num; value?:any }
+| Range { max?:num; min?:num; step?:num; value?:RangePair | num[] | Binding_RangePair }
 | Checkbox { value?:Binding_bool }
 | Toggle { value?:Binding_bool }
 | Choice { options:Binding_list_SelectOption; value?:Binding_str_choice }
@@ -588,7 +616,7 @@ FormFieldKind =
 | SegmentedChoice { options:Binding_list_SelectOption; orientation?:Orientation; value?:Binding_str_choice }
 | TextArea { rows:int; value?:Binding_str }
 | DateTime { variant:DateTimeVariant; max?:str; min?:str; step?:num; value?:Binding_str }
-| DateTimeRange { variant:DateTimeVariant; max?:str; min?:str; step?:num; value?:any }
+| DateTimeRange { variant:DateTimeVariant; max?:str; min?:str; step?:num; value?:DateTimeRangePair | str[] | Binding_DateTimeRangePair }
 | Combobox { options:Binding_list_SelectOption; allowFreeText?:bool; value?:Binding_str_choice }
 | Rating { max:int; allowHalf?:bool; value?:Binding_float }
 | Color { value?:Binding_str }
@@ -675,6 +703,7 @@ AffordanceAlias { alias:str; value:str }
 ColumnErased { kind:CellKindErased; label:str; editable?:bool; field?:str; format?:CellFormat; sortable?:bool; width?:ColumnWidth }
 CompareRule { against:Binding_json; op:"eq"|"neq"|"lt"|"lte"|"gt"|"gte" }
 ContentHash { algorithm:str; hash:str; strictness:"StrictReplay"|"AdvisoryWarning"|"Enforced" }
+DateTimeRangePair { from:str; to:str }
 DrawPoint { x:num; y:num }
 DrawStyle { emphasis?:Emphasis; fill?:Binding_str; fontFamily?:str; fontSize?:num; markId?:str; opacity?:Binding_float; rotation?:num; stroke?:Binding_str; strokeWidth?:Binding_float; textAnchor?:"Start"|"Middle"|"End"; tip?:TextSource }
 EffectClass { determinism:"Deterministic"|"Clock"|"Random"|"Network"; hostEffect:"Pure"|"ReadsHost"|"WritesHost" }
@@ -685,6 +714,7 @@ GuestChannel { direction:"OutOnly"|"TwoWay"; messageShape?:str }
 MapMarker { label:TextSource; latitude:num; longitude:num }
 MarkdownCitation { name:str; reference:str; label?:TextSource }
 MetricComparison { label:TextSource; value:Binding_float; format?:CellFormat; polarity?:TrendPolarity }
+RangePair { max:num; min:num }
 SelectOption { label:TextSource; value:str }
 SelectOptionGroup { label:str; values:str[] }
 SemanticStyle { direction?:TextDirection; emphasis?:Emphasis; role?:StyleRole; tone?:ToneVariant; voice?:FontVoice; weight?:StyleWeight }

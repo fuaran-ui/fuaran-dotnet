@@ -361,6 +361,32 @@ let private binding (elem: string) : J = ref ("Binding_" + elem)
 /// valueless `Static`.
 let private bindingChoiceValue: J = binding "str_choice"
 
+/// A pair written as a two-element array (Phase 2928), each item `endSchema`.
+let private pairArray (endSchema: J) : J =
+    JObj
+        [ "type", JStr "array"
+          "minItems", JInt 2
+          "maxItems", JInt 2
+          "items", endSchema ]
+
+/// A pair-valued control's `value` slot (Phase 2928) — `Range`'s `{min, max}`
+/// and `DateTimeRange`'s `{from, to}`. The decoders read three shapes here: the
+/// BARE pair object, which is the canonical static form and is taken as the pair
+/// only when it carries no `$type` and BOTH ends; the two-element array, the
+/// §16 lenient coercion every host accepts (`lenient-daterange-bare-array`); and
+/// any binding at the pair's element type. An object without `$type` that lacks
+/// an end is none of the three — every host refuses it for its missing
+/// discriminator — so the slot is typed rather than left as any JSON, which let
+/// a schema-bound emitter write half a pair. `def` names the pair record (both
+/// ends required) and `endSchema` the schema of one end.
+let private pairSlot (def: string) (endSchema: J) : J =
+    JObj [ "anyOf", JArr [ forbidding [ "$type" ] (ref def); pairArray endSchema; binding def ] ]
+
+/// The `Static` payload of a pair binding (Phase 2928): the pair record or the
+/// two-element array, the two forms the slot's static parser reads.
+let private pairPayload (def: string) (endSchema: J) : J =
+    JObj [ "anyOf", JArr [ ref def; pairArray endSchema ] ]
+
 /// Prepend an annotation-only `description` to a definition. Draft 2020-12
 /// treats it as pure annotation — it constrains nothing and no validator's
 /// verdict changes — so it is safe on any `$def`. Used sparingly: only where the
@@ -691,6 +717,11 @@ let private defs: (string * J) list =
       //
       // Names are sorted so this block reads as an enumeration; the `$defs`
       // object is order-free (resolution is by name).
+      //
+      // Phase 2928 — the two pair instantiations. The payload is REQUIRED: the
+      // pair's static parser has no reading for an absent one.
+      "Binding_DateTimeRangePair", bindingDef "Binding_DateTimeRangePair" Required (pairPayload "DateTimeRangePair" str)
+      "Binding_RangePair", bindingDef "Binding_RangePair" Required (pairPayload "RangePair" number)
       "Binding_bool", bindingDef "Binding_bool" Required boolean
       "Binding_float", bindingDef "Binding_float" Required number
       "Binding_hosted", bindingDef "Binding_hosted" Absentable anyJson
@@ -1090,6 +1121,11 @@ let private defs: (string * J) list =
 
       "LocaleSource", union [ duCase "Ambient" [] []; duCase "Explicit" [ "tag" ] [ "tag", str ] ]
 
+      // Phase 2928 — the two pair records the pair-valued controls carry, both
+      // ends required (`pairSlot`).
+      "DateTimeRangePair", record [ "from"; "to" ] [ "from", str; "to", str ]
+      "RangePair", record [ "max"; "min" ] [ "max", number; "min", number ]
+
       // ── FormFieldKind / FilterKind (§3.3) ─────────────────────────────────
       // `onChange` is optional (Phase 426, the control write-back
       // default) — present as the `"<closure>"` const when an F#-authored
@@ -1103,8 +1139,10 @@ let private defs: (string * J) list =
             duCase
                 "Range"
                 []
+                // Phase 2928 — `value` is the bare `{min, max}` pair (both ends),
+                // its two-element array, or a binding to a `RangePair` (`pairSlot`).
                 [ "onChange", closure
-                  "value", anyJson
+                  "value", pairSlot "RangePair" number
                   "min", number
                   "max", number
                   "step", number ]
@@ -1143,13 +1181,15 @@ let private defs: (string * J) list =
                   "step", number ]
             // Phase 725 — the single-control date range. `value` carries the
             // ordered ISO-8601 (from, to) pair, canonically the bare
-            // {from, to} object (like `Range`'s bare {min, max}), so the slot
-            // is `anyJson` rather than a `Binding` ref.
+            // {from, to} object (like `Range`'s bare {min, max}). Phase 2928 —
+            // the slot is that pair with both ends, its two-element array, or a
+            // binding to a `DateTimeRangePair` (`pairSlot`); `from <= to` is a
+            // relation the dialect cannot state (`reject-daterange-unordered`).
             duCase
                 "DateTimeRange"
                 [ "variant" ]
                 [ "onChange", closure
-                  "value", anyJson
+                  "value", pairSlot "DateTimeRangePair" str
                   "variant", ref "DateTimeVariant"
                   "min", str
                   "max", str

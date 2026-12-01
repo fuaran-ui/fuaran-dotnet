@@ -7879,6 +7879,35 @@ and the recorded package manifest are unchanged.
   `c3`, …). A page served here whose `OnError` subtree shows the id now carries the same id when the embedded bundle
   mounts it.
 
+### Phase 2928 — a pair value missing an end: three reject fixtures, and the schema types the slot (patch; the published schema is stricter at two slots)
+
+No public type, member or signature moves, and this repository's decoder is unchanged: a `Range` or `DateTimeRange`
+`value` written as an object with no `$type` and without both ends is refused `MISSING_FIELD` at `….value.$type`, as
+before. The corpus gains three reject fixtures pinning it (`reject-2928-datetimerange-value-empty`,
+`reject-2928-datetimerange-value-one-end`, `reject-2928-range-value-one-end`), emitted from `RejectFixtures.fs`; the
+Go host now refuses them with that same code and path, where it answered `WRONG_TYPE` at `….value`.
+
+- **The published schema is stricter at two slots** (`Fuaran.UI.Ops`, `SchemaGen.wireFormatSchema`, and its copies
+  `wire-format-fixtures/schema.json`, `docs/prompt-pack/schema.json`, `docs/prompt-pack-lenient/schema.json`).
+  `FormFieldKind.Range.value` and `FormFieldKind.DateTimeRange.value` were match-anything; each is now the bare pair
+  object with no `$type` and both ends required (`{min, max}` numbers, `{from, to}` strings), the two-element array
+  every decoder reads as the lenient coercion, or a binding at the pair type. Two record definitions
+  (`RangePair`, `DateTimeRangePair`) and two binding instantiations (`Binding_RangePair`,
+  `Binding_DateTimeRangePair`, whose `Static` payload is required and is the pair or its array) are added. A document
+  the decoder refuses for a missing end now fails the schema too; every node, op and lenient fixture keeps its
+  schema verdict. `from <= to` stays a decode-time rule (`reject-daterange-unordered` remains schema-inexpressible).
+- **The authoring packs' signature catalogue** shows the two slots and the two binding rows; their manifests'
+  hashes and byte counts move with it.
+- **The decoder-parity baseline** gains the three fixtures' rows (`--decoder-parity`); no existing verdict moved.
+- **The embedded renderer is re-synced** (`Fuaran.UI.Renderer.Web`, `content/fuaran-renderer.js` and its
+  `content/fuaran-renderer.json` fingerprint; `scripts/sync-renderer-web.ps1 -Sync`), bundle sha256
+  `2A7DA3ECF613D86F968E66E9BBF0F2462723672D691CE652DF0D45CC17525095`. This phase changes no renderer source: the
+  bytes that move are Phase 2931's (a render-failure record carries the prompt and user id), which reached
+  `@fuaran-ui/renderer` after the embedded copy was last taken. The vocabulary fingerprint is unchanged.
+
+**Certified by** the schema leg of `SchemaConformanceTests.fs` (each of the three fixtures fails the schema, and was
+accepted by it before the change), `DecoderParity.fs`, and the reject family in every host's corpus suite.
+
 ### Phase 2930 — the embedded renderer takes a telemetry sink (patch: embedded asset re-synced)
 
 Package `Fuaran.UI.Renderer.Web` only; no F# source changes. `content/fuaran-renderer.js` and its
@@ -7886,8 +7915,9 @@ Package `Fuaran.UI.Renderer.Web` only; no F# source changes. `content/fuaran-ren
 host's main (which carries Phases 2925, 2929, 2931 and 2932) with the change below on it
 (`scripts/sync-renderer-web.ps1 -Sync`, then `RendererWebCheck`: bytes identical to the built bundle), bundle sha256
 `8630548AD6491C59DA7FE178C6C45E54E5FD07F5EDB5F69371C52BFC2BCAAE62`. The vocabulary fingerprint (`fv1:cc3c94f07393da30`)
-and the recorded package manifest are unchanged. Of those phases, only Phase 2931 and this one move the bundle's bytes:
-Phase 2929 was embedded already, and Phase 2932's console sink and Phase 2925's corpus snapshot are not in the bundle.
+and the recorded package manifest are unchanged. Of those phases, only this one moves the bundle's bytes: Phases 2929
+and 2931 were embedded already (2931 by Phase 2928's re-sync), and Phase 2932's console sink and Phase 2925's corpus
+snapshot are not in the bundle.
 
 - **Additive, in the bundle.** `FuaranRenderer.mount` takes two optional options, `telemetrySink` and
   `sessionContext`, passed to the renderer as `egressPolicy` is. With a sink, each render failure the mounted tree
