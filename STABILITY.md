@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.112.0 — DRAFT — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking
+## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking
 
 **Class: breaking**, in surface: `RenderParity.customStrictRefusalText` gains a parameter, so a caller of the
 two-argument form stops compiling. `v0.111.0` is tagged, so nothing rides it; the slot was opened at 0.111.1 and
