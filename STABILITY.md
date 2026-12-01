@@ -7813,18 +7813,18 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.112.1 — DRAFT (untagged) — the slot opened after v0.112.0 was released, by Phase 2920 (the embedded browser renderer carries Phases 2919 and 2920), whose change is a patch
+## 0.113.0 — DRAFT (untagged) — the slot opened after v0.112.0 was released, by Phase 2920 (the embedded browser renderer carries Phases 2919 and 2920), whose change is a patch (the slot was 0.112.1), advanced past patch by Phase 2911 (an unreadable default is written back as carried, additive), which moves it to 0.113.0
 
-**Class: patch.** `v0.112.0` is tagged, so nothing rides it; this change opens the next slot at the patch class, and
-`<Version>` is 0.112.1. No F# surface moves: no type, member, record field or union case is added or changed in any
-package.
+**Class: additive.** `v0.112.0` is tagged, so nothing rides it. Phase 2920 opened the next slot at the patch class
+(0.112.1), and Phase 2911, which landed on `main` after the tag, is additive, so `<Version>` is 0.113.0. No F# surface
+moves: no type, member, record field or union case is added or changed in any package.
 
 ### Phase 2920 — the embedded renderer records render failures and stamps the reference correlation id (patch: embedded asset re-synced)
 
 Package `Fuaran.UI.Renderer.Web` only. `content/fuaran-renderer.js` and its `content/fuaran-renderer.json`
-fingerprint are re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying both changes below
-(`scripts/sync-renderer-web.ps1 -Sync`, then `RendererWebCheck`: bytes identical to the built bundle), bundle sha256
-`AB081BF2486DB53EA3F9643608728D376C0943293F0F398E63A01EA948987AB2`. The vocabulary fingerprint
+fingerprint are re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying both changes below and
+Phase 2911's decoder change (`scripts/sync-renderer-web.ps1 -Sync`, then `RendererWebCheck`: bytes identical to the
+built bundle), bundle sha256 `547CCA23BE07E36647A7806C30166A170705DE95297CA5AEC3C722A675D4EE6B`. The vocabulary fingerprint
 (`fv1:cc3c94f07393da30`) and the recorded package manifest are unchanged.
 
 - **Phase 2919 (rendered output).** The bundle's per-node failure element stamps `data-fuaran-render-correlation` with
@@ -7835,6 +7835,35 @@ fingerprint are re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree ca
   host-supplied telemetry sink, once, as the record `RenderFailureTelemetry` mirrors: the per-node guard and a throwing
   `Custom` renderer as `per-node-guard`, an `ErrorBoundary` node as `error-boundary`. The embedded mount entry
   (`FuaranRenderer.mount`) passes no sink, so a page using it records nothing and renders exactly as before.
+
+### Phase 2911 — an unreadable default is written back as carried (behaviour change on the wire; no surface change)
+
+Landed on `main` after v0.112.0 was tagged, so it rides the next slot and advances it past patch: no public type, member
+or signature moves, so the class is additive. Packages `Fuaran.UI.Ops` (the decoder and the auto-binding collapse) and `Fuaran.UI` (the validator).
+
+- **WIRE_FORMAT §5, ruled 2026-11-30 (D49).** A `defaultValue` of a `State`, `Filter` or `Selection` binding that its
+  slot's parser cannot read (an empty or one-ended `DateTimeRange` or `Range` pair, a number where options are typed,
+  an object where text is) still decodes to no default, so it resolves as an absent default does, and is now written
+  back as the document carried it, re-encoded canonically. It rides the node's (or op's) `KeptMembers` slot at the
+  member's own path, so apply, diff and re-encode carry it as they carry a kept member. It was dropped. Inside it a
+  member that is or holds a `null` is not written, and a default still holding a `null` element is not written at all.
+- **`FUARAN175` does not report it**: an entry at a `State` / `Filter` / `Selection` binding's `defaultValue` is a
+  declared member, which the validator tells apart by its place in the node's own encoding. A decode under a policy
+  narrower than admit-all does not refuse it as it refuses a kept member holding a `$type`.
+- **§15.8 rule 5.** A form field's or filter chip's `value` that equals its auto-binding is written, with the object,
+  when kept members sit under it (`{"$type":"State","defaultValue":<placeholder>,"key":<id>,…}`,
+  `{"$type":"Filter","name":<n>,…}`), where the collapse dropped it with them.
+
+**Stored identity.** A stored tree or op holding an unreadable default, or a kept member under an auto-binding value,
+re-encodes to different bytes here, so its content hash and its op-stream chain move. A tree with neither is
+byte-unchanged. The decoder-parity baseline moved for four of this repository's stored malformed-recovery emissions
+(a `Filter` default spelled `{"start":…,"end":…}`), re-recorded with `--decoder-parity`.
+
+**Certified by** the kept-member family's `unreadable-default-*`, `kept-auto-binding-*`,
+`dropped-null-in-a-rows-default` and `bare-state-at-the-field-key` decode vectors and its
+`no-warning-for-an-unreadable-default` validate vector, in
+`src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`, whose every-position test now applies the minimal form under
+a `json`-carried member too. Each was red before the change.
 
 ---
 

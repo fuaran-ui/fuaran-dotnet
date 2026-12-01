@@ -796,16 +796,37 @@ let private canonicalFilterItem (item: FilterSpec<'Msg>) : FilterSpec<'Msg> =
 /// One node's own §16 collapses — its kind's value slots, its `state` and
 /// `style` envelopes — with everything it holds left as it is.
 let private canonicalNode (node: Node<'Msg>) : Node<'Msg> =
+    // A control value holding kept members is written, with the object, whatever it equals
+    // (WIRE_FORMAT §15.8 rule 5; Phase 2911, ruled 2026-11-30), so it does not collapse.
+    let holdsKept (items: string) (i: int) =
+        let key = Fuaran.Core.PathSegment.Key
+
+        not (
+            List.isEmpty (
+                Fuaran.UI.HostPrelude.KeptMembers.under
+                    [ key "kind"
+                      key items
+                      Fuaran.Core.PathSegment.Index i
+                      key "kind"
+                      key "value" ]
+                    node.KeptMembers
+            )
+        )
+
     let kind =
         match node.Kind with
         | NodeKind.Form spec ->
             NodeKind.Form
                 { spec with
-                    Fields = spec.Fields |> List.map canonicalFormField }
+                    Fields =
+                        spec.Fields
+                        |> List.mapi (fun i f -> if holdsKept "fields" i then f else canonicalFormField f) }
         | NodeKind.Filters spec ->
             NodeKind.Filters
                 { spec with
-                    Items = spec.Items |> List.map canonicalFilterItem }
+                    Items =
+                        spec.Items
+                        |> List.mapi (fun i f -> if holdsKept "items" i then f else canonicalFilterItem f) }
         | k -> k
 
     { node with

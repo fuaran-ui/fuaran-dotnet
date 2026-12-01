@@ -4623,7 +4623,39 @@ module private NodeRules =
 
         // FUARAN175 — each kept member, by its path inside the node (§15.8). A
         // node only a decoder built can carry one: no constructor writes the slot.
-        for path, _ in Fuaran.UI.HostPrelude.KeptMembers.entries n.KeptMembers do
+        //
+        // An unreadable `defaultValue` rides the slot too (§5; Phase 2911, ruled
+        // 2026-11-30), and it is a DECLARED member, so it is not reported. It is told
+        // apart by its place: it is the `defaultValue` of a `State`, `Filter` or
+        // `Selection` binding, a declared member's path no undeclared member can hold.
+        let encoded = lazy (Fuaran.UI.Generated.encodeNodeJson n)
+
+        let carriedDefault (path: Fuaran.Core.PathSegment list) =
+            match List.rev path with
+            | Fuaran.Core.PathSegment.Key "defaultValue" :: parent ->
+                let rec at (j: Fuaran.Core.JVal) (steps: Fuaran.Core.PathSegment list) =
+                    match steps, j with
+                    | [], _ -> Some j
+                    | Fuaran.Core.PathSegment.Key k :: rest, Fuaran.Core.JObj members ->
+                        members |> List.tryFind (fst >> (=) k) |> Option.bind (fun (_, c) -> at c rest)
+                    | Fuaran.Core.PathSegment.Index i :: rest, Fuaran.Core.JArr items when i < List.length items ->
+                        at (List.item i items) rest
+                    | _ -> None
+
+                match at encoded.Value (List.rev parent) with
+                | Some(Fuaran.Core.JObj members) ->
+                    members
+                    |> List.exists (fun (k, v) ->
+                        k = "$type"
+                        && (v = Fuaran.Core.JStr "State"
+                            || v = Fuaran.Core.JStr "Filter"
+                            || v = Fuaran.Core.JStr "Selection"))
+                | _ -> false
+            | _ -> false
+
+        for path, _ in
+            Fuaran.UI.HostPrelude.KeptMembers.entries n.KeptMembers
+            |> List.filter (fst >> carriedDefault >> not) do
             let text =
                 path
                 |> List.map (fun segment ->

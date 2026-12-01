@@ -10,6 +10,47 @@ consequence.
 
 ---
 
+## 2026-12-01 — D49: a default a slot cannot read is a value, written back as carried; an auto-binding holding a kept member is written as the object it is
+
+**Decided (Phase 2911; ruled 2026-11-30).** WIRE_FORMAT §5's open paragraph, *What the posture does NOT settle*, is
+closed, and §15.8 rule 5 decides the auto-binding. Five rulings, which every host follows.
+
+1. **An unreadable `defaultValue` is a VALUE.** A default a `State`, `Filter` or `Selection` binding carries and its
+   slot's parser cannot read — an empty or one-ended `DateTimeRange` or `Range` pair, a number where options are typed,
+   an object where text is — is written back as the document carried it, re-encoded canonically (§15.8 rule 2's form),
+   and resolves to nothing, as an absent default does (§24.8). **Rejected:** (a) dropping it to "no default", which
+   destroys bytes the author wrote; (c) substituting the slot's typed placeholder, which declares something the author
+   did not — §5 already names that fabrication for an absent default.
+2. **The scope is every typed slot**, not the `DateTimeRange` pair alone. **Rejected:** a pair-only rule, which would
+   leave `Range` and every other slot divergent. On a typed host one fallback serves every slot, so the wider rule
+   costs no more.
+3. **`null`.** A default that is `null` stays "no default" (§5, Phase 1656). Inside a carried default §15.8 rule 3
+   applies: a member that is or holds a `null` is not written, and a default still holding a `null` array element is
+   not written at all.
+4. **A carried default is a declared member, not a kept one.** The typed hosts hold it in their host-only kept-member
+   slot at the member's own path (this host: `KeptMembers`, recorded by the kept-member walk where the typed decode
+   holds no default for a binding the decoder logged as unreadable), so it moves, is replaced and is diffed with its
+   node exactly as a kept member is; but `FUARAN175` does not report it (an entry at a `State` / `Filter` /
+   `Selection` binding's `defaultValue`, a declared member's path no undeclared member can hold), and §15.8's
+   narrow-policy refusal does not reach it. The structural hosts carry it in place and report nothing either.
+   **Rejected:** a public type change to carry the raw value (a new member on a node or a binding), which no host
+   needs.
+5. **A control `value` equal to its auto-binding is written, with the object, when kept members sit under it** —
+   a form field's as `{"$type":"State","defaultValue":<placeholder>,"key":<id>,…}`, its declared default written with
+   it, a chip's as `{"$type":"Filter","name":<n>,…}`. A bare `{"$type":"State","key":<id>}` declares no default, is
+   not the auto-binding, and is written as itself. **Rejected:** writing the form field's object as a bare `State`
+   holding the member, which drops a declared default and names a binding that resolves differently.
+
+**Consequence.** A stored tree or op holding an unreadable default, a kept member under an auto-binding value, or a
+bare `State` at a field's own key re-encodes to different bytes on the hosts that changed, so its content hash and its
+op-stream chain move there; a tree holding none of them is byte-unchanged. On this host the change is in the decoder,
+the auto-binding collapse and the validator; four of this repository's stored malformed-recovery emissions carry a
+`Filter` default spelled `{"start":…,"end":…}` and now keep it, so the decoder-parity baseline was re-recorded. The
+kept-member family's `unreadable-default-*`, `kept-auto-binding-*`, `dropped-null-in-a-rows-default` and
+`bare-state-at-the-field-key` vectors pin it.
+
+---
+
 ## 2026-11-30 — D48: a curve's knots are its value, held to `Interpolate`'s rule where they are visible, and read by a pipeline through a named list parameter
 
 **Decided (Phase 2755, on the operator's ruling of 2026-11-29 admitting `FormFieldKind.Curve` as proposed).** Five

@@ -551,12 +551,11 @@ let private builderTests =
 // object is not the root, on the object reduced to its minimal form (B: `{}`, or its `$type`
 // alone, the form the encoder omits at a default). Each decode either refuses (an enumerated
 // refusal: the `Print` arm, an open map whose entry is ill-typed) or re-encodes with the member
-// exactly once. The exceptions are the ones §15.8 states:
-//   - the hosted slot: a `Transform` binding and an `Expr` binding, pipeline stages and
-//     expressions included, decoded by the column codec that owns them (§3.6.26);
-//   - in B only, an object at a position the declared-member table carries as a payload (a
-//     `hosted` member carried as `json`): the host codec's own minimal form is not a default
-//     of a declared shape, so B does not apply there (A does).
+// exactly once. The exception is the one §15.8 states: the hosted slot, a `Transform`
+// binding and an `Expr` binding, pipeline stages and expressions included, decoded by the
+// column codec that owns them (§3.6.26). B applies under a `json`-carried member too (Phase
+// 2911, ruled 2026-11-30): a minimal form a slot's parser cannot read there is an unreadable
+// default (§5), written back as carried, so it keeps its member like any other object.
 
 /// The probe member.
 let private probe = "zzProbe"
@@ -609,34 +608,6 @@ let private inHostedSlot (root: JsonNode) (path: Step list) =
         | Some "Transform"
         | Some "Expr" -> true
         | _ -> false)
-
-/// Whether the object at `path` sits under a member the declared-member table carries as a
-/// payload: a walk of `WireShapes` from the node envelope meets `Leaf` before the object.
-let private underPayload (root: JsonNode) (path: Step list) =
-    let table (s: WireShapes.Shape) (n: JsonNode) =
-        match s with
-        | WireShapes.Shape.Node -> Some WireShapes.node
-        | WireShapes.Shape.Kind -> tagOf n |> Option.bind (fun t -> Map.tryFind t WireShapes.kinds)
-        | WireShapes.Shape.Record r -> Map.tryFind r WireShapes.records
-        | WireShapes.Shape.Union u ->
-            Map.tryFind u WireShapes.unions
-            |> Option.bind (fun cases -> tagOf n |> Option.bind (fun t -> Map.tryFind t cases))
-        | _ -> None
-
-    let rec go (s: WireShapes.Shape) (n: JsonNode) (rest: Step list) =
-        match rest, s with
-        | [], _ -> false
-        | _, WireShapes.Shape.Leaf -> true
-        | I i :: tail, WireShapes.Shape.List item -> go item (n.AsArray().[i] |> nonNull) tail
-        | K k :: tail, WireShapes.Shape.Map entry -> go entry (n.AsObject().[k] |> nonNull) tail
-        | K k :: tail, _ ->
-            match table s n |> Option.bind (List.tryFind (fun (m, _) -> m = k)) with
-            | Some(_, child) -> go child (n.AsObject().[k] |> nonNull) tail
-            // A member no table names: a lenient spelling, read by a hand decoder.
-            | None -> false
-        | _ -> false
-
-    go WireShapes.Shape.Node root path
 
 let private options = JsonSerializerOptions(MaxDepth = 1024)
 
@@ -700,7 +671,7 @@ let internal droppedPositions (root: string) : string list =
                   | Some n when n <> 1 -> yield $"{name} A {where}"
                   | _ -> ()
 
-                  if not path.IsEmpty && not (underPayload doc path) then
+                  if not path.IsEmpty then
                       match JsonDecode.decodeNodeObj (replacing text path minimal) with
                       | Error _ -> ()
                       | Ok _ ->
