@@ -7861,6 +7861,39 @@ shipped `Enforced` floor, an unverifiable hash, and the placeholder, wrapper and
 node) and the `Phase 2916` list in `tests/fable-render/CustomWrapperTests.fs` (the client, on a mounted DOM, against
 the same goldens). Each was red before the change.
 
+### Phase 2918 — the transfer landing control says what it is, and appears when it can act (additive; rendered output changes)
+
+Package `Fuaran.UI.Renderer`. Rides the slot's breaking class; it does not advance it. No record gains a field and no
+union gains a case; no wire byte moves and the reference stylesheet does not change.
+
+- **The landing control's text and name.** A grid declaring `transferInKey` drew a permanent button reading
+  "Place here". It now reads `GridTransfer.placeLabel` ("Drop here to add to the end") and its accessible name is
+  `GridTransfer.placeAccessibleName`, which begins with that text and states the keyboard route. The control carries
+  `id="<node id>-fuaran-drag-place"`, beside the live region's `<node id>-fuaran-drag-status`.
+- **It appears when it can act.** The control is drawn with the native `hidden` attribute unless a row the list can
+  receive is in flight (dragged, or lifted with `Control+X`), or the list is empty, which keeps its landing area at
+  all times. A row on another key shows no control. The decision is `GridTransfer.placeShown`; the renderer shows and
+  hides the controls in place when a lift, a drag, a cancel or a drop changes what is in flight.
+- **The announcements.** `liftAnnouncement` says where to go (Tab or Shift+Tab to the control, then Enter).
+  `nothingLiftedAnnouncement`, now reached on an empty list or by a programmatic activation, reads "No row is waiting
+  to be placed." and names both routes in plain terms, where it named only the chord.
+- **`aria-keyshortcuts` lists only the keys that act** (`GridTransfer.handleShortcuts`): `ArrowUp ArrowDown` where the
+  grid can reorder, `Control+X` where it releases rows, both where it does both. A release-only grid's handle
+  advertised the arrow keys, which do nothing there; so did a reorderable grid under an active sort.
+- **New public members** of `Fuaran.UI.Renderer.GridTransfer`: `placeLabel`, `placeAccessibleName`, `placeShown` and
+  `handleShortcuts`. The texts of `liftAnnouncement` and `nothingLiftedAnnouncement` change.
+
+**What a consumer must do.** Nothing to compile. A host stylesheet or test keyed to the text "Place here", or to the
+control being visible at rest on a non-empty list, reads the new text and finds the control `hidden` until a
+receivable row is in flight. A page that explained the old control in its own words can shorten the explanation.
+
+**Certified by** the `placeShown`, `handleShortcuts`, label and announcement lists in
+`src/Fuaran.UI.Tests/GridTransferTests.fs` (each state: nothing in flight, a receivable drag or lift, another channel,
+the source list, an empty list, a grid that accepts nothing; each of the three shortcut cases) and the `Phase 2918`
+list in `tests/fable-render/GridTransferMountTests.fs` (the client, on a mounted DOM: the `hidden` attribute at rest,
+after a lift, after Escape and after `dragend`; the text and name; a release-only handle's shortcuts). Removing the
+renderer's show-on-lift call turns the mounted lift case red.
+
 ### Phase 2911 — an unreadable default is written back as carried (behaviour change on the wire; no surface change)
 
 Rides the 0.112.0 draft: no public type, member or signature moves, so the class is additive and the slot needs no

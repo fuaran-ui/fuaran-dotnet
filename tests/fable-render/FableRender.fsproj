@@ -30,6 +30,7 @@
     <Compile Include="CustomWrapperTests.fs" />
     <Compile Include="DomMountTests.fs" />
     <Compile Include="ReaderBoundaryRenderTests.fs" />
+    <Compile Include="GridTransferMountTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

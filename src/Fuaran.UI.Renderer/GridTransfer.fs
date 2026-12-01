@@ -48,7 +48,8 @@ module Fuaran.UI.Renderer.GridTransfer
 //  A drag has no keyboard equivalent and none is invented. What is provided is
 //  a SECOND ROUTE to the same effect, and it composes with an affordance that
 //  already shipped: `Control+X` on a row's handle LIFTS the row, the target
-//  grid's own place control puts it at the end of that list, and Phase 934's
+//  grid's own landing control (shown only while it can act, Phase 2918) puts it
+//  at the end of that list, and Phase 934's
 //  arrow keys on the handle then move it to any position. Two shipped
 //  affordances reach, between them, everywhere the pointer reaches.
 //
@@ -152,25 +153,70 @@ let record (itemId: string) (fromNodeId: string) (toNodeId: string) (index: int)
           "to", JStr toNodeId
           "index", JInt index ]
 
-/// What the reader is told when a row is lifted. Names the row and the route
-/// out, because a lift with no announcement is a mode change a screen-reader
-/// user cannot detect.
+/// The landing control's visible text (Phase 2918). It says what the control
+/// DOES — a row dropped or placed here goes to the end of this list — because a
+/// bare "place here" told a reader who had not met the keyboard route nothing.
+/// The wording is recorded in `docs/VOCABULARY.md`'s grid-behaviour cluster.
+let placeLabel: string = "Drop here to add to the end"
+
+/// The landing control's accessible name: the visible text first (so a reader
+/// who speaks the label they see reaches it), then the keyboard route, because
+/// the pointer route is the only one the visible text can show.
+let placeAccessibleName: string =
+    "Drop here to add to the end of this list, or press Enter here to place a row you lifted with Control+X"
+
+/// Is the landing control shown? (Phase 2918.) Only when it can act: while a
+/// row this list can RECEIVE is in flight, dragged or lifted. A list that is
+/// EMPTY keeps it at all times, because otherwise nothing shows where a first
+/// row could go. A row on another channel shows nothing — adjacency grants
+/// nothing — and a grid that accepts nothing has no control at all.
+let placeShown
+    (inFlight: Lifted<'Row> option)
+    (targetNodeId: string)
+    (targetInKey: string option)
+    (rowCount: int)
+    : bool =
+    match targetInKey with
+    | None -> false
+    | Some _ ->
+        rowCount = 0
+        || (match inFlight with
+            | Some lifted -> canReceive lifted targetNodeId targetInKey
+            | None -> false)
+
+/// The keys a handle advertises in `aria-keyshortcuts` (Phase 2918): the arrow
+/// keys where the grid can reorder, `Control+X` where it can release rows, both
+/// where it does both, and nothing where it does neither. An advertised key that
+/// does nothing and an undiscoverable one are the same defect from opposite sides.
+let handleShortcuts (reorders: bool) (releases: bool) : string option =
+    match reorders, releases with
+    | true, true -> Some "ArrowUp ArrowDown Control+X"
+    | true, false -> Some "ArrowUp ArrowDown"
+    | false, true -> Some "Control+X"
+    | false, false -> None
+
+/// What the reader is told when a row is lifted. Names the row, where to go and
+/// the route out, because a lift with no announcement is a mode change a
+/// screen-reader user cannot detect — and since Phase 2918 the landing controls
+/// appear only now, so the announcement is the only thing that says they exist.
 let liftAnnouncement (itemId: string) : string =
     sprintf
-        "Lifted %s. Move to the list you want it in and activate its place control, or press Escape to cancel."
+        "Lifted %s. Press Tab or Shift+Tab to reach the \"%s\" button of the list you want it in, then press Enter; or press Escape to cancel."
         itemId
+        placeLabel
 
 /// What the reader is told when a row lands. Names the position as well as the
 /// list, because "moved" without a position leaves the reader to go and look.
 let placeAnnouncement (itemId: string) (index: int) (count: int) : string =
     sprintf "Moved %s to position %d of %d." itemId (index + 1) count
 
-/// What the reader is told when a place control is activated with nothing
-/// lifted. A refusal that says how to succeed, rather than silence — the
-/// control is a real affordance whose precondition was not met, and silence
-/// would make it read as broken.
+/// What the reader is told when a landing control is activated with nothing
+/// lifted. Since Phase 2918 a non-empty list shows its control only while a
+/// receivable row is in flight, so this is reached on an EMPTY list or by a
+/// programmatic activation. It says what to do in plain terms rather than
+/// naming a gesture the page never introduced.
 let nothingLiftedAnnouncement: string =
-    "Nothing is lifted. Press Control+X on a row's reorder handle first."
+    "No row is waiting to be placed. To move a row into this list, drag it here, or go to its Move button in another list, press Control+X, then come back and press Enter here."
 
 /// What the reader is told when a lift is cancelled.
 let cancelAnnouncement: string = "Cancelled. The row stayed where it was."
