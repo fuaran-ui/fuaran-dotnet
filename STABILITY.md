@@ -7864,6 +7864,21 @@ built bundle), bundle sha256 `547CCA23BE07E36647A7806C30166A170705DE95297CA5AEC3
   `Custom` renderer as `per-node-guard`, an `ErrorBoundary` node as `error-boundary`. The embedded mount entry
   (`FuaranRenderer.mount`) passes no sink, so a page using it records nothing and renders exactly as before.
 
+### Phase 2929 — the embedded renderer's binding-failure ids are the reference ids (patch: embedded asset re-synced)
+
+Package `Fuaran.UI.Renderer.Web` only. `content/fuaran-renderer.js` and its `content/fuaran-renderer.json` fingerprint
+are re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying the change below
+(`scripts/sync-renderer-web.ps1 -Sync`, then `RendererWebCheck`: bytes identical to the built bundle), bundle sha256
+`88A9E0FEACD3A14EB77D1A89F877573F141050CCE5A18ADFE8DBE306EC5653B5`. The vocabulary fingerprint (`fv1:cc3c94f07393da30`)
+and the recorded package manifest are unchanged.
+
+- **Rendered output.** When a bound slot errors and the tree supplies `OnError`, the bundle hands the slot an
+  `ErrorPayload` whose correlation id is `Ids.deterministicCorrelationId` over the seed this repository's renderers
+  use: the node id for `Metric`, `Progress`, `LabelValueRow`, a bound `Grid`, `Chart` and `Map`, and
+  `<nodeId>|custom-hash` for a `Custom` node refused on its content hash. It minted a per-page counter (`d1`, `v2`,
+  `c3`, …). A page served here whose `OnError` subtree shows the id now carries the same id when the embedded bundle
+  mounts it.
+
 ### Phase 2928 — a pair value missing an end: three reject fixtures, and the schema types the slot (patch; the published schema is stricter at two slots)
 
 No public type, member or signature moves, and this repository's decoder is unchanged: a `Range` or `DateTimeRange`
