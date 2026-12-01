@@ -7813,33 +7813,15 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.113.0 — DRAFT (untagged) — the slot opened after v0.112.0 was released, by Phase 2920 (the embedded browser renderer carries Phases 2919 and 2920), whose change is a patch (the slot was 0.112.1), advanced past patch by Phase 2911 (an unreadable default is written back as carried, additive), which moves it to 0.113.0
+## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920) rides as a patch
 
-**Class: additive.** `v0.112.0` is tagged, so nothing rides it. Phase 2920 opened the next slot at the patch class
-(0.112.1), and Phase 2911, which landed on `main` after the tag, is additive, so `<Version>` is 0.113.0. No F# surface
-moves: no type, member, record field or union case is added or changed in any package.
+**Class: patch** (behavioural; no public signature changes). `v0.112.0` is tagged, so nothing rides it. The version
+ledger cut `<Version>` to 0.112.1 for this slot: a patch takes the next patch number.
 
-### Phase 2920 — the embedded renderer records render failures and stamps the reference correlation id (patch: embedded asset re-synced)
+### Phase 2911 — an unreadable default is written back as carried (patch; behaviour change on the wire)
 
-Package `Fuaran.UI.Renderer.Web` only. `content/fuaran-renderer.js` and its `content/fuaran-renderer.json`
-fingerprint are re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying both changes below and
-Phase 2911's decoder change (`scripts/sync-renderer-web.ps1 -Sync`, then `RendererWebCheck`: bytes identical to the
-built bundle), bundle sha256 `547CCA23BE07E36647A7806C30166A170705DE95297CA5AEC3C722A675D4EE6B`. The vocabulary fingerprint
-(`fv1:cc3c94f07393da30`) and the recorded package manifest are unchanged.
-
-- **Phase 2919 (rendered output).** The bundle's per-node failure element stamps `data-fuaran-render-correlation` with
-  `RenderParity.renderFailureCorrelationId` of the node id and kind name, the id this repository's renderers stamp,
-  where it stamped a per-page counter (`r1`, `r2`, …). A page served here and mounted by the embedded bundle now
-  carries the same id on both.
-- **Phase 2920 (additive, in the bundle).** The bundle's renderer records each render failure it shows through a
-  host-supplied telemetry sink, once, as the record `RenderFailureTelemetry` mirrors: the per-node guard and a throwing
-  `Custom` renderer as `per-node-guard`, an `ErrorBoundary` node as `error-boundary`. The embedded mount entry
-  (`FuaranRenderer.mount`) passes no sink, so a page using it records nothing and renders exactly as before.
-
-### Phase 2911 — an unreadable default is written back as carried (behaviour change on the wire; no surface change)
-
-Landed on `main` after v0.112.0 was tagged, so it rides the next slot and advances it past patch: no public type, member
-or signature moves, so the class is additive. Packages `Fuaran.UI.Ops` (the decoder and the auto-binding collapse) and `Fuaran.UI` (the validator).
+No public type, member or signature moves. Packages `Fuaran.UI.Ops` (the decoder and the auto-binding collapse) and
+`Fuaran.UI` (the validator).
 
 - **WIRE_FORMAT §5, ruled 2026-11-30 (D49).** A `defaultValue` of a `State`, `Filter` or `Selection` binding that its
   slot's parser cannot read (an empty or one-ended `DateTimeRange` or `Range` pair, a number where options are typed,
@@ -7864,6 +7846,23 @@ byte-unchanged. The decoder-parity baseline moved for four of this repository's 
 `no-warning-for-an-unreadable-default` validate vector, in
 `src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`, whose every-position test now applies the minimal form under
 a `json`-carried member too. Each was red before the change.
+
+### Phase 2920 — the embedded renderer records render failures and stamps the reference correlation id (patch: embedded asset re-synced)
+
+Package `Fuaran.UI.Renderer.Web` only. `content/fuaran-renderer.js` and its `content/fuaran-renderer.json`
+fingerprint are re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying both changes below and
+Phase 2911's decoder change (`scripts/sync-renderer-web.ps1 -Sync`, then `RendererWebCheck`: bytes identical to the
+built bundle), bundle sha256 `547CCA23BE07E36647A7806C30166A170705DE95297CA5AEC3C722A675D4EE6B`. The vocabulary fingerprint
+(`fv1:cc3c94f07393da30`) and the recorded package manifest are unchanged.
+
+- **Phase 2919 (rendered output).** The bundle's per-node failure element stamps `data-fuaran-render-correlation` with
+  `RenderParity.renderFailureCorrelationId` of the node id and kind name, the id this repository's renderers stamp,
+  where it stamped a per-page counter (`r1`, `r2`, …). A page served here and mounted by the embedded bundle now
+  carries the same id on both.
+- **Phase 2920 (additive, in the bundle).** The bundle's renderer records each render failure it shows through a
+  host-supplied telemetry sink, once, as the record `RenderFailureTelemetry` mirrors: the per-node guard and a throwing
+  `Custom` renderer as `per-node-guard`, an `ErrorBoundary` node as `error-boundary`. The embedded mount entry
+  (`FuaranRenderer.mount`) passes no sink, so a page using it records nothing and renders exactly as before.
 
 ---
 
