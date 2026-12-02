@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot) and Phase 2930 (the embedded renderer takes a telemetry sink) ride as patches
+## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink) and Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's) ride as patches
 
 **Class: patch** (behavioural; no public signature changes). `v0.112.0` is tagged, so nothing rides it. The version
 ledger cut `<Version>` to 0.112.1 for this slot: a patch takes the next patch number.
@@ -7926,6 +7926,25 @@ snapshot are not in the bundle.
 - **`Snippet.mount` is unchanged.** A sink is a JavaScript object that lives in the page, so the snippet emits neither
   option and `Snippet.MountOptions` gains no field; a page that wants the records calls `FuaranRenderer.mount` itself.
   `docs/EMBEDDED-RENDERER.md` § 2 shows how.
+
+### Phase 2917 — the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's (patch: embedded asset re-synced)
+
+No public F# surface moves. Two things change:
+
+- **The corpus pins the identity-only `Custom` placeholder.** The wire-format corpus gains the self-enumerated
+  `custom-placeholder/` family (WIRE_FORMAT 25.7), emitted by this host from `RenderParity.customPlaceholderAttributes`
+  / `customPlaceholderText` and `Theme.kindClass` (`FUARAN_REGEN=1` over `Fuaran.UI.Renderer.Server.Tests`), and
+  certified there against the server render. Its vectors carry ids with upper case, `_`, characters the class rule
+  replaces and a run of them. `SsrParityTests` reads the placeholder golden from the family rather than a copy.
+  `host-capability-manifest.json` declares the family covered. The server's markup is unchanged.
+- **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built with the
+  TypeScript host's change to the reference class-fragment rule (each UTF-16 unit outside `[a-zA-Z0-9_-]` becomes
+  `-`, case and `_` kept, runs not collapsed), via `scripts/sync-renderer-web.ps1 -Sync`, then `-Check`: bytes
+  identical to the built bundle, sha256 `74C13E7AD0012C253EF077F3C008419E48341422FB9BC74F64D4CBEAC56B19C5`, vocabulary
+  fingerprint `fv1:cc3c94f07393da30` and package manifest unchanged. The embedded client now builds the same
+  `fuaran-custom-<module>-<component>` class this host's server and Fable client build for an id with upper case,
+  `_` or a run; it lowercased and collapsed before. A page stylesheet keyed to the embedded client's old lowered class
+  no longer matches on such an id.
 
 ---
 
