@@ -7946,6 +7946,11 @@ engine) and `Fuaran.UI.OpStream.Abstractions` (the op encoder).
   collapse dropped them. `encodeOp` of an op an author built is unchanged.
 - **`FUARAN175` reports nothing new**: a default an op carries into a node sits at the binding's `defaultValue`, the
   declared member's path, as one decoded with the node does.
+- **Embedded asset re-synced** (package `Fuaran.UI.Renderer.Web`). `content/fuaran-renderer.js` and its
+  `content/fuaran-renderer.json` fingerprint are re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying
+  the TypeScript host's half of this change (`scripts/sync-renderer-web.ps1 -Sync`, then `RendererWebCheck`: bytes
+  identical to the built bundle), bundle sha256 `CC4DA4B0C84FE3655C48181609E3E62EFF5955D2E434E45C04AD7FE388359BB5`.
+  The vocabulary fingerprint (`fv1:cc3c94f07393da30`) and the recorded package manifest are unchanged.
 
 **Stored identity.** A stored op holding an unreadable default in one of those payloads, a structured
 `ReplaceBinding` default, or a kept member under an `EditNode` auto-binding value re-encodes to different bytes here,
