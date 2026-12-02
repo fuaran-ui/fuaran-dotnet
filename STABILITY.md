@@ -7972,10 +7972,10 @@ No public F# surface moves. Two things change:
   certified there against the server render. Its vectors carry ids with upper case, `_`, characters the class rule
   replaces and a run of them. `SsrParityTests` reads the placeholder golden from the family rather than a copy.
   `host-capability-manifest.json` declares the family covered. The server's markup is unchanged.
-- **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying Phase 2926 and the
+- **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying Phases 2926 and 2927 and the
   TypeScript host's change to the reference class-fragment rule (each UTF-16 unit outside `[a-zA-Z0-9_-]` becomes
   `-`, case and `_` kept, runs not collapsed), via `scripts/sync-renderer-web.ps1 -Sync`, then `-Check`: bytes
-  identical to the built bundle, sha256 `7DA23C4B05D855FC5F904A9D03B1EF084455DB6531020BBF3955DB191720B483`, vocabulary
+  identical to the built bundle, sha256 `F028DCFC44B7142999DCCB209CC1A9125C0D9E67E3BF0CDB8787542E273AE323`, vocabulary
   fingerprint `fv1:cc3c94f07393da30` and package manifest unchanged. The embedded client now builds the same
   `fuaran-custom-<module>-<component>` class this host's server and Fable client build for an id with upper case,
   `_` or a run; it lowercased and collapsed before. A page stylesheet keyed to the embedded client's old lowered class
