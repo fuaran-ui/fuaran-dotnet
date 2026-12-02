@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink) and Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's) ride as patches
+## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload) and Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's) ride as patches
 
 **Class: patch** (behavioural; no public signature changes). `v0.112.0` is tagged, so nothing rides it. The version
 ledger cut `<Version>` to 0.112.1 for this slot: a patch takes the next patch number.
@@ -7927,6 +7927,41 @@ snapshot are not in the bundle.
   option and `Snippet.MountOptions` gains no field; a page that wants the records calls `FuaranRenderer.mount` itself.
   `docs/EMBEDDED-RENDERER.md` § 2 shows how.
 
+### Phase 2926 — the unreadable-default rule holds inside an op payload (patch; behaviour change on the wire and in apply)
+
+No public type, member or signature moves. Packages `Fuaran.UI.Ops` (the op decoder's kept-member walk and the apply
+engine) and `Fuaran.UI.OpStream.Abstractions` (the op encoder).
+
+- **WIRE_FORMAT §5 inside an op (D50).** An unreadable `defaultValue` is written back as carried wherever an op's
+  payload holds a binding: an `UpdateAccessibility` record and an `UpdateTooltip` text (both dropped it), and a
+  `ReplaceBinding`'s binding, where an object or array default was written as `"<opaque>"` by `encodeOpKept`. An
+  `EditNode`'s new kind and the nodes an op carries already carried it.
+- **Apply reads a written value by the slot's own decode rule.** `UpdateProp` lands a binding's unreadable default in
+  the node's `KeptMembers` at its own path (it was dropped). `ReplaceBinding` reads a default the slot's cast cannot
+  take through the slot's decoder: a readable one (a number at an integer slot, a `"NaN"` sentinel at a number slot,
+  an options or marker list) is held typed where the op was refused with `KindMismatch`, and an unreadable one is
+  carried as written where the op was refused. A `Static` value of the wrong type is still `KindMismatch`.
+- **§15.8 rule 5 inside an op.** An `EditNode`'s new `Form` or `Filters` kind (alone or in a `Batch`) writes a field or
+  chip `value` equal to its auto-binding, with the object, when the op's slot holds kept members under it; the
+  collapse dropped them. `encodeOp` of an op an author built is unchanged.
+- **`FUARAN175` reports nothing new**: a default an op carries into a node sits at the binding's `defaultValue`, the
+  declared member's path, as one decoded with the node does.
+- **Embedded asset re-synced** (package `Fuaran.UI.Renderer.Web`). `content/fuaran-renderer.js` and its
+  `content/fuaran-renderer.json` fingerprint are re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying
+  the TypeScript host's half of this change (`scripts/sync-renderer-web.ps1 -Sync`, then `RendererWebCheck`: bytes
+  identical to the built bundle), bundle sha256 `CC4DA4B0C84FE3655C48181609E3E62EFF5955D2E434E45C04AD7FE388359BB5`.
+  The vocabulary fingerprint (`fv1:cc3c94f07393da30`) and the recorded package manifest are unchanged.
+
+**Stored identity.** A stored op holding an unreadable default in one of those payloads, a structured
+`ReplaceBinding` default, or a kept member under an `EditNode` auto-binding value re-encodes to different bytes here,
+so its op-stream chain moves; replaying one moves the tree's content hash where the default or member now lands. An
+op stream holding none of them is byte-unchanged.
+
+**Certified by** the kept-member family's `kept-op-*-auto-binding*`, `unreadable-default-op-*` op vectors and its
+`updateprop-carries-*`, `replacebinding-carries-*`, `updateaccessibility-carries-*`, `updatetooltip-carries-*` and
+`editnode-writes-a-kept-member-under-*` apply vectors, in `src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`. Each
+was red before the change.
+
 ### Phase 2917 — the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's (patch: embedded asset re-synced)
 
 No public F# surface moves. Two things change:
@@ -7937,10 +7972,10 @@ No public F# surface moves. Two things change:
   certified there against the server render. Its vectors carry ids with upper case, `_`, characters the class rule
   replaces and a run of them. `SsrParityTests` reads the placeholder golden from the family rather than a copy.
   `host-capability-manifest.json` declares the family covered. The server's markup is unchanged.
-- **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built with the
+- **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree carrying Phase 2926 and the
   TypeScript host's change to the reference class-fragment rule (each UTF-16 unit outside `[a-zA-Z0-9_-]` becomes
   `-`, case and `_` kept, runs not collapsed), via `scripts/sync-renderer-web.ps1 -Sync`, then `-Check`: bytes
-  identical to the built bundle, sha256 `74C13E7AD0012C253EF077F3C008419E48341422FB9BC74F64D4CBEAC56B19C5`, vocabulary
+  identical to the built bundle, sha256 `7DA23C4B05D855FC5F904A9D03B1EF084455DB6531020BBF3955DB191720B483`, vocabulary
   fingerprint `fv1:cc3c94f07393da30` and package manifest unchanged. The embedded client now builds the same
   `fuaran-custom-<module>-<component>` class this host's server and Fable client build for an id with upper case,
   `_` or a run; it lowercased and collapsed before. A page stylesheet keyed to the embedded client's old lowered class

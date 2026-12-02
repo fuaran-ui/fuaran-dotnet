@@ -10,6 +10,37 @@ consequence.
 
 ---
 
+## 2026-12-02 — D50: an op's payload carries an unreadable default and a kept member under an auto-binding as a node does, and apply reads what it writes by the slot's own rule
+
+**Decided (Phase 2926; D49's rulings, ruled 2026-11-30, inside an op).** Four rulings, which every host follows.
+
+1. **Every position where an op's payload holds a binding carries an unreadable default as written** (WIRE_FORMAT §5):
+   an `EditNode`'s new kind, an `InsertChild`'s child, a `ReplaceRoot`'s or `UpdateState`'s nodes, an
+   `UpdateAccessibility` record, an `UpdateTooltip` text, an `UpdateProp` value (a rule-12 payload, carried whole) and
+   a `ReplaceBinding`'s binding. The last is a position the op does not type, so its default is carried
+   structurally: this host holds an object or array default in the op's `KeptMembers` slot at
+   `binding.defaultValue`, since its in-process `Binding<obj>` has no spelling for one. **Rejected:** the
+   `"<opaque>"` stand-in, which §5 names as a fabrication.
+2. **Applying an op reads the value by the slot's own decode rule** (§3.4): a default the rule reads is held typed, and
+   one it cannot read is carried into the node as written, never dropped, coerced to the slot's type or refused.
+   `ReplaceBinding` reads its binding's default through the slot's decoder when the slot's cast cannot take it, so a
+   readable default the cast refused (a number at an integer slot, an options list) is accepted too. **Rejected:**
+   refusing the op with `KindMismatch` (an unreadable default is not a type error, §5), and coercing the default to
+   the slot's type (`"x"` written back as `"NaN"` or `true`).
+3. **§15.8 rule 5 holds inside an op as it does in a node.** An `EditNode`'s new `Form` or `Filters` kind writes a
+   field's or chip's `value` equal to its auto-binding, with the object, when kept members sit under it in the op's
+   slot, and applying the op lands the members in the node, which writes them.
+4. **`FUARAN175` reports nothing for a default an op carries into a node.** It lands at the binding's
+   `defaultValue`, the declared member's path, exactly as a default decoded with the node does (D49 ruling 4).
+
+**Consequence.** On this host the change is in the op decoder's walk, the op encoder's `EditNode` and `Batch` arms,
+and the apply engine's `UpdateProp` and `ReplaceBinding` arms; no public type moves. A stored op holding one of these
+shapes re-encodes, and replays, to different bytes on the hosts that changed. The kept-member family's
+`kept-op-*-auto-binding*` and `unreadable-default-op-*` op vectors and its `*-carries-an-unreadable-default*` and
+`editnode-writes-a-kept-member-under-*` apply vectors pin it.
+
+---
+
 ## 2026-12-01 — D49: a default a slot cannot read is a value, written back as carried; an auto-binding holding a kept member is written as the object it is
 
 **Decided (Phase 2911; ruled 2026-11-30).** WIRE_FORMAT §5's open paragraph, *What the posture does NOT settle*, is

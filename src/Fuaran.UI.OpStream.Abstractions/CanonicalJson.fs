@@ -343,9 +343,36 @@ let private nodeJson<'Msg> (n: Node<'Msg>) : JVal =
 
 /// A kind's encoding with the kept members of every node it holds written back (an
 /// `EditNode`'s new kind can hold children). The kind's own kept members ride in the op's
-/// slot, since a kind alone has no node to hold them.
-let private nodeKindJson<'Msg> (k: NodeKind<'Msg>) : JVal =
-    let canonical = Fuaran.UI.Ops.Introspect.canonicalFormKind k
+/// slot, since a kind alone has no node to hold them: `kept` is that slot's entries under the
+/// kind. A form field's or a filter chip's value holding one of them is written, with the
+/// object, whatever it equals (WIRE_FORMAT §15.8 rule 5, inside an op since Phase 2926), as
+/// `Introspect.canonicalForm` spares one a node's slot holds; the §16 collapse takes the rest.
+let private nodeKindJson<'Msg> (kept: (PathSegment list * JVal) list) (k: NodeKind<'Msg>) : JVal =
+    let holdsKept (items: string) (i: int) =
+        let at =
+            [ PathSegment.Key items
+              PathSegment.Index i
+              PathSegment.Key "kind"
+              PathSegment.Key "value" ]
+
+        kept
+        |> List.exists (fun (p, _) -> List.length p > at.Length && List.truncate at.Length p = at)
+
+    let spare (pick: int -> bool) (original: 'a list) (collapsed: 'a list) =
+        List.mapi2 (fun i o c -> if pick i then o else c) original collapsed
+
+    let canonical =
+        match k, Fuaran.UI.Ops.Introspect.canonicalFormKind k with
+        | NodeKind.Form o, NodeKind.Form c ->
+            NodeKind.Form
+                { c with
+                    Fields = spare (holdsKept "fields") o.Fields c.Fields }
+        | NodeKind.Filters o, NodeKind.Filters c ->
+            NodeKind.Filters
+                { c with
+                    Items = spare (holdsKept "items") o.Items c.Items }
+        | _, c -> c
+
     let encoded = Fuaran.UI.Generated.encodeNodeKindJson canonical
 
     let scratch: Node<'Msg> =
@@ -416,10 +443,23 @@ let private styleDeltaJson (d: StyleDelta) : JVal =
 
 let private nodeIdJson (NodeId raw) : JVal = JStr raw
 
-let rec private treeOpJson<'Msg> (op: TreeOp<'Msg>) : JVal =
+/// An op's encoding, given its kept-member slot's entries (`[]` for an op an author built):
+/// they decide which of an `EditNode`'s new kind's values are written (§15.8 rule 5).
+let rec private treeOpJsonKept<'Msg> (kept: (PathSegment list * JVal) list) (op: TreeOp<'Msg>) : JVal =
+    let under (prefix: PathSegment list) =
+        kept
+        |> List.choose (fun (p, v) ->
+            if List.length p > prefix.Length && List.truncate prefix.Length p = prefix then
+                Some(List.skip prefix.Length p, v)
+            else
+                None)
+
     match op with
     | TreeOp.EditNode(target, newKind) ->
-        Canonical.typed "EditNode" [ "newKind", nodeKindJson newKind; "target", nodeIdJson target ]
+        Canonical.typed
+            "EditNode"
+            [ "newKind", nodeKindJson (under [ PathSegment.Key "newKind" ]) newKind
+              "target", nodeIdJson target ]
     | TreeOp.UpdateProp(target, path, value) ->
         Canonical.typed "UpdateProp" [ "path", JStr path; "target", nodeIdJson target; "value", propValueJson value ]
     | TreeOp.ReplaceBinding(target, slot, binding) ->
@@ -460,7 +500,16 @@ let rec private treeOpJson<'Msg> (op: TreeOp<'Msg>) : JVal =
             [ "newOrder", JArr(List.map nodeIdJson newOrder)
               "parentId", nodeIdJson parentId ]
     | TreeOp.ReplaceRoot node -> Canonical.typed "ReplaceRoot" [ "node", nodeJson node ]
-    | TreeOp.Batch ops -> Canonical.typed "Batch" [ "ops", JArr(List.map treeOpJson ops) ]
+    | TreeOp.Batch ops ->
+        Canonical.typed
+            "Batch"
+            [ "ops",
+              JArr(
+                  ops
+                  |> List.mapi (fun i m -> treeOpJsonKept (under [ PathSegment.Key "ops"; PathSegment.Index i ]) m)
+              ) ]
+
+let private treeOpJson<'Msg> (op: TreeOp<'Msg>) : JVal = treeOpJsonKept [] op
 
 // The public entry points below are one-line calls into this renderer, which
 // the F# optimiser would otherwise inline into a CONSUMER's assembly, carrying a
@@ -582,8 +631,10 @@ let encodeOp<'Msg> (op: TreeOp<'Msg>) : string = renderOp (treeOpJson op)
 /// exactly as `encodeOp`.
 [<MethodImpl(MethodImplOptions.NoInlining)>]
 let encodeOpKept<'Msg> (op: KeptOp<'Msg>) : string =
-    Fuaran.UI.HostPrelude.KeptMembers.entries op.KeptMembers
-    |> List.fold (fun acc (path, v) -> setIn Fuaran.UI.Ops.WireShapes.Shape.Op path v acc) (treeOpJson op.Op)
+    let kept = Fuaran.UI.HostPrelude.KeptMembers.entries op.KeptMembers
+
+    kept
+    |> List.fold (fun acc (path, v) -> setIn Fuaran.UI.Ops.WireShapes.Shape.Op path v acc) (treeOpJsonKept kept op.Op)
     |> renderOp
 
 /// Encode an `OpResultEnvelope` to its canonical JSON string. Used by the
