@@ -286,11 +286,28 @@ let private declaredMembers
         |> Option.bind (fun cases -> tag () |> Option.bind (fun t -> Map.tryFind t cases))
     | _ -> None
 
+/// `members` with the compact spelling that stands for member `k` written in full, when a kept
+/// member must enter `k`: a `Switch` writes `on`'s `State` with no default as `stateKey` (§3.2),
+/// and a default the string selector cannot read is carried under `on` (§5), so the binding is
+/// written as `on` with its default (Phase 2946). `None` where `k` has no compact spelling here.
+let private expandCompact (k: string) (members: (string * JVal) list) : (string * JVal) list option =
+    let isSwitch =
+        List.exists (fun (mk, x) -> mk = "$type" && x = JStr "Switch") members
+
+    match k, List.tryFind (fun (mk, _) -> mk = "stateKey") members with
+    | "on", Some(_, JStr key) when isSwitch ->
+        Some(
+            (members |> List.filter (fun (mk, _) -> mk <> "stateKey"))
+            @ [ "on", JObj [ "$type", JStr "State"; "key", JStr key ] ]
+        )
+    | _ -> None
+
 /// `j`, an object of shape `s`, with the member at `path` set to `v`. An enclosing record the
 /// generated encoding omitted because it is at its default (a style holding no declared member)
-/// is written with the member, at its ordinal place (§15.8). Any other absent enclosing object
-/// leaves `j`: an entry whose object an op replaced is gone from the slot already (§15.8, what
-/// an op does), and a union case has no default spelling to write.
+/// is written with the member, at its ordinal place (§15.8), and an enclosing binding the
+/// generated encoding wrote in a compact spelling is written in full (`expandCompact`). Any other
+/// absent enclosing object leaves `j`: an entry whose object an op replaced is gone from the slot
+/// already (§15.8, what an op does), and a union case has no default spelling to write.
 let rec private setIn (s: Fuaran.UI.Ops.WireShapes.Shape) (path: PathSegment list) (v: JVal) (j: JVal) : JVal =
     match path, j with
     | [ PathSegment.Key k ], JObj members -> JObj((members |> List.filter (fun (mk, _) -> mk <> k)) @ [ k, v ])
@@ -313,7 +330,10 @@ let rec private setIn (s: Fuaran.UI.Ops.WireShapes.Shape) (path: PathSegment lis
             match child, rest with
             | Fuaran.UI.Ops.WireShapes.Shape.Record _, PathSegment.Key _ :: _ ->
                 JObj(members @ [ k, setIn child rest v (JObj []) ])
-            | _ -> j
+            | _ ->
+                match expandCompact k members with
+                | Some expanded -> setIn s path v (JObj expanded)
+                | None -> j
     | PathSegment.Index i :: rest, JArr items ->
         let item =
             match s with

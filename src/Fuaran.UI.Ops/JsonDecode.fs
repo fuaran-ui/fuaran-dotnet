@@ -1595,6 +1595,20 @@ let rec internal jvalAt (path: Fuaran.Core.PathSegment list) (j: Fuaran.Core.JVa
         jvalAt rest (List.item i items)
     | _ -> None
 
+/// Phase 2946 — whether the generated encoding `typed` wrote the binding at `rev` (reversed) in
+/// a compact spelling: a `Switch` writes its `on` State with no default as `stateKey` (§3.2), so
+/// a default carried there has no binding object to sit in, and the canonical writer writes the
+/// binding in full around it.
+let private writtenCompact (rev: Fuaran.Core.PathSegment list) (typed: Fuaran.Core.JVal) : bool =
+    match rev with
+    | Fuaran.Core.PathSegment.Key "on" :: parent ->
+        match jvalAt (List.rev parent) typed with
+        | Some(Fuaran.Core.JObj members) ->
+            List.contains ("$type", Fuaran.Core.JStr "Switch") members
+            && List.exists (fst >> (=) "stateKey") members
+        | _ -> false
+    | _ -> false
+
 /// Phase 2880 — the members of an object's JSON (a node, a decoded op, a value an op writes)
 /// that its shape does not declare (WIRE_FORMAT §15.8), by path inside that object. A member is undeclared when the declared-member table
 /// (`WireShapes`, rendered from `idl.json`) does not name it for its object's shape AND no
@@ -1660,6 +1674,8 @@ let private keptEntriesUnder
                         && List.contains ("$type", Fuaran.Core.JStr tag) members
                         && not (List.exists (fst >> (=) "defaultValue") members)
                         ->
+                        n
+                    | Some n, None when tag = "State" && Map.tryFind n m <> Some JNull && writtenCompact rev t.Value ->
                         n
                     | _ -> null
                 | _ -> null

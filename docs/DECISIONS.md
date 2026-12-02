@@ -10,6 +10,26 @@ consequence.
 
 ---
 
+## 2026-12-02 — D52: a Switch.on State carrying a default its selector cannot read is written as `on`, not as the compact `stateKey`
+
+**Decided (Phase 2946; D49's ruling 1, ruled 2026-11-30, at one more slot).** A `Switch` writes its `on` State with no
+default in the compact `stateKey` spelling (WIRE_FORMAT §3.2). A default the document carried that the string
+selector cannot read (a number, a boolean, an object, an array) is no default to the reader but is still written
+back as carried (§5), so the binding is written in full: `"on":{"$type":"State","defaultValue":<as carried>,"key":…}`,
+the bytes every other codec host writes. A default that is `null`, or that holds only a `null` (`[1,null]`), is no
+default and keeps the compact spelling, as a State with none does; a string default was `on` already. The same holds
+for a `Switch` kind an op carries (an `EditNode`'s new kind). **Rejected:** keeping the compact spelling and dropping
+the default (it destroys what the author wrote, which §5 forbids), and writing the default into a bare `on` object
+beside `stateKey` (it does not decode as a binding).
+
+**Consequence.** On this host the decoder's kept-member walk records the default where the generated encoding wrote
+the compact spelling (`JsonDecode.writtenCompact`), and the canonical writer writes the binding in full around it
+(`CanonicalJson.expandCompact`); no public type moves. A stored tree or op holding such a `Switch` re-encodes to
+different bytes, so its content hash and op-stream chain move; every other tree is byte-unchanged. The kept-member
+family's `unreadable-default-switch-on-state-*` decode vectors pin it.
+
+---
+
 ## 2026-12-02 — D50: an op's payload carries an unreadable default and a kept member under an auto-binding as a node does, and apply reads what it writes by the slot's own rule
 
 **Decided (Phase 2926; D49's rulings, ruled 2026-11-30, inside an op).** Four rulings, which every host follows.

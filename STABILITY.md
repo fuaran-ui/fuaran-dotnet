@@ -7981,6 +7981,25 @@ No public F# surface moves. Two things change:
   `_` or a run; it lowercased and collapsed before. A page stylesheet keyed to the embedded client's old lowered class
   no longer matches on such an id.
 
+### Phase 2946 — a Switch.on State keeps its carried default (patch; behaviour change on the wire)
+
+No public type, member or signature moves. Packages `Fuaran.UI.Ops` (the decoder's kept-member walk) and
+`Fuaran.UI.OpStream.Abstractions` (the canonical writer).
+
+- **WIRE_FORMAT §5 at the `Switch` selector (D52).** A `Switch` whose `on` is a `State` with a default the string
+  selector cannot read (a number, a boolean, an object, an array) was written in the compact `"stateKey":"k"` spelling
+  and the default was lost. It is now written as `"on":{"$type":"State","defaultValue":<as carried>,"key":"k"}`, the
+  bytes the other codec hosts write, in a node and in an op's new kind alike. A string default (written as `on`
+  already), a `null` default, one holding only a `null`, and none re-encode as before.
+
+**Stored identity.** A stored tree holding such a `Switch` re-encodes to different bytes here, so its content hash and
+op-stream chain move; a stored op carrying one in an `EditNode`'s new kind does too. Every other tree is
+byte-unchanged.
+
+**Certified by** the kept-member family's `unreadable-default-switch-on-state-*` decode vectors and the
+`a Switch.on State keeps its carried default` tests, in `src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`. The
+vectors and the `EditNode` test were red before the change.
+
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking

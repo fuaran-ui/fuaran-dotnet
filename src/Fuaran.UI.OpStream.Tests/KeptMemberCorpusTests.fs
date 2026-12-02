@@ -736,6 +736,46 @@ let private replaceBindingReadTests =
               | Ok _ -> failtest "a string Static at a number slot was accepted"
           } ]
 
+// ─── a Switch.on State's carried default ────────────────────────────────────
+
+/// Phase 2946 (WIRE_FORMAT §3.2, §5): a `Switch.on` State carrying a default the string selector
+/// cannot read is written as `on` with the default; the corpus pins those shapes. A string
+/// default, a `null` one, one that holds only a `null`, and none re-encode as they did before.
+let private switchOnTests =
+    let switch (on: string) =
+        """{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"""
+        + on
+        + "}}"
+
+    let reencoded (on: string) =
+        CanonicalJson.encodeNode (decodeOrFail on (switch on))
+
+    testList
+        "a Switch.on State keeps its carried default (Phase 2946)"
+        [ test "a string default keeps the binding" {
+              let on = """"on":{"$type":"State","defaultValue":"a","key":"k"}"""
+              Expect.equal (reencoded on) (switch on) "as before"
+          }
+
+          for dv in [ "null"; "[1,null]" ] do
+              test $"a default of {dv} is no default, written as the compact stateKey" {
+                  Expect.equal
+                      (reencoded $""""on":{{"$type":"State","defaultValue":{dv},"key":"k"}}""")
+                      (switch "\"stateKey\":\"k\"")
+                      "as before"
+              }
+
+          test "no default is the compact stateKey" {
+              Expect.equal (reencoded """"on":{"$type":"State","key":"k"}""") (switch "\"stateKey\":\"k\"") "as before"
+          }
+
+          test "an EditNode's new Switch kind carries the default with the op" {
+              let op =
+                  """{"$type":"EditNode","newKind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"on":{"$type":"State","defaultValue":5,"key":"k"}},"target":"w"}"""
+
+              Expect.equal (CanonicalJson.encodeOpKept (decodeOpOrFail op op)) op "carried"
+          } ]
+
 [<Tests>]
 let tests =
     testList
@@ -745,4 +785,5 @@ let tests =
           gateTests
           builderTests
           everyPositionTests
-          replaceBindingReadTests ]
+          replaceBindingReadTests
+          switchOnTests ]
