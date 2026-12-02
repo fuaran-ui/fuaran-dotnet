@@ -1786,8 +1786,10 @@ let customWrapperParityTests =
 //  of a refused body, and the server emits the refusal element there. Each
 //  route is taken with and without a slot to pin that.
 
-let private placeholderGolden =
-    "<div class=\"fuaran-kind-custom-placeholder fuaran-custom-widgets-gauge\" data-fuaran-custom-module=\"widgets\" data-fuaran-custom-component=\"gauge\">[fuaran:custom widgets.gauge]</div>"
+/// Phase 2917 — the placeholder's bytes are the corpus's (`custom-placeholder/`,
+/// emitted from these plans by `CustomPlaceholderCorpusTests`), not a copy here.
+let private placeholderGolden () =
+    (CustomPlaceholderCorpusTests.vector "plain").Placeholder
 
 /// Phase 2916 — the refusal's text names its reason, a mismatch, and no longer
 /// a policy: the element is emitted under the shipped `Enforced` floor too.
@@ -1826,7 +1828,7 @@ let customFailureRouteParityTests =
                           (RenderParity.customPlaceholderAttributes "widgets" "gauge")
                           (RenderParity.customPlaceholderText "widgets" "gauge")
                   ))
-                  placeholderGolden
+                  (placeholderGolden ())
                   "the placeholder plan"
 
               Expect.equal
@@ -1858,7 +1860,7 @@ let customFailureRouteParityTests =
 
           test "an unregistered renderer: the shared placeholder" {
               Render.renderWith Registry.empty BindingResolver.empty (gauge "u1" None [])
-              |> startsInside "u1" placeholderGolden
+              |> startsInside "u1" (placeholderGolden ())
           }
 
           test "an unregistered renderer with an OnError slot and a declared hash: still the placeholder" {
@@ -1866,7 +1868,7 @@ let customFailureRouteParityTests =
                   Registry.empty
                   BindingResolver.empty
                   (withOnError (gauge "u2" (Some(strictHash "SHA256" "declared")) []))
-              |> startsInside "u2" placeholderGolden
+              |> startsInside "u2" (placeholderGolden ())
           }
 
           test "a strict mismatch: the shared refusal element, and no body" {
@@ -1926,6 +1928,8 @@ let customFailureRouteParityTests =
 //  `Theme.kindClass` does, so the node wrapper's kind class and its child's
 //  per-component class agree; the `data-fuaran-custom-*` attributes and the
 //  text keep the raw ids. The client's half is `tests/fable-render/CustomWrapperTests.fs`.
+//  The placeholder's sanitising case, kind class included, is the corpus's
+//  `custom-placeholder/` family since Phase 2917 (`CustomPlaceholderCorpusTests`).
 
 /// The node's registered renderer under an id that needs sanitising: upper
 /// case and a space.
@@ -1940,9 +1944,6 @@ let private faceRegistry (registeredHash: string option) =
 let private face (id: string) (contentHash: ContentHash option) (exposed: string list) : Node<obj> =
     Fuaran.custom id "widgets" "Gauge Face" Map.empty contentHash (exposed |> List.map NodeId)
 
-let private sanitisedPlaceholderGolden =
-    "<div class=\"fuaran-kind-custom-placeholder fuaran-custom-widgets-Gauge-Face\" data-fuaran-custom-module=\"widgets\" data-fuaran-custom-component=\"Gauge Face\">[fuaran:custom widgets.Gauge Face]</div>"
-
 let private sanitisedWrapperGolden =
     "<div class=\"fuaran-custom-wrapper fuaran-custom-widgets-Gauge-Face\" data-fuaran-exposed-node-ids=\"needle\">"
     + gaugeBody
@@ -1950,10 +1951,6 @@ let private sanitisedWrapperGolden =
 
 let private sanitisedRefusalGolden =
     "<div class=\"fuaran-custom-hash-mismatch fuaran-custom-widgets-Gauge-Face\" data-fuaran-custom-hash-mismatch=\"strict\">[fuaran:custom widgets.Gauge Face — content-hash mismatch]</div>"
-
-/// The node wrapper's kind class for the sanitised id (`Theme.kindClass`).
-let private sanitisedKindClass =
-    "fuaran-kind-custom fuaran-custom-widgets-Gauge-Face"
 
 // Sequenced, as the wrapper list is: the first two cases read the shipped
 // process floor, which that list replaces while it runs.
@@ -1983,14 +1980,6 @@ let customRefusalReasonParityTests =
 
               startsInside "r2" unverifiableRefusalGolden html
               Expect.isFalse (contains gaugeBody html) "the refused renderer does not render"
-          }
-
-          test "an id needing sanitising: the placeholder's class is the sanitised fragment, its attributes the raw ids" {
-              let html =
-                  Render.renderWith Registry.empty BindingResolver.empty (face "f1" None [])
-
-              startsInside "f1" sanitisedPlaceholderGolden html
-              Expect.isTrue (contains sanitisedKindClass html) "the node wrapper's kind class carries the same fragment"
           }
 
           test "an id needing sanitising: the wrapper's class is the sanitised fragment" {
