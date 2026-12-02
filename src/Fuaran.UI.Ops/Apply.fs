@@ -255,13 +255,17 @@ let inline private isCastMismatch (ex: exn) : bool =
 /// with `unbox<'T>` (the historical shape), and the rows slot composes it with
 /// the structural `castRowSeq` (fuaran#665 — an element-wise reshape `unbox`
 /// alone cannot express).
-let rec private mapBinding<'T> (conv: obj -> 'T) (b: Binding<obj>) : Binding<'T> =
+///
+/// Phase 2926 — a default is read by `readDefault`, the slot's own decode rule (§3.4): a
+/// default it cannot read is no default here, and `applyOne` carries it as written (§5).
+let rec private mapBinding<'T> (conv: obj -> 'T) (readDefault: obj -> 'T option) (b: Binding<obj>) : Binding<'T> =
     match b with
     | Binding.Static v -> Binding.Static(v |> Option.map conv)
     | Binding.Query(name, accessor, dependsOn) -> Binding.Query(name, accessor >> conv, dependsOn)
-    | Binding.Filter(name, dv) -> Binding.Filter(name, dv |> Option.map conv)
-    | Binding.Selection(id, accessor, dv, fld) -> Binding.Selection(id, accessor >> conv, dv |> Option.map conv, fld)
-    | Binding.State(key, defaultValue) -> Binding.State(key, defaultValue |> Option.map conv)
+    | Binding.Filter(name, dv) -> Binding.Filter(name, dv |> Option.bind readDefault)
+    | Binding.Selection(id, accessor, dv, fld) ->
+        Binding.Selection(id, accessor >> conv, dv |> Option.bind readDefault, fld)
+    | Binding.State(key, defaultValue) -> Binding.State(key, defaultValue |> Option.bind readDefault)
     | Binding.Computed f -> Binding.Computed(f >> conv)
     // Phase 765 — the host furnishes the instant; the accessor composes like
     // any other obj-erased source.
@@ -280,7 +284,7 @@ let rec private mapBinding<'T> (conv: obj -> 'T) (b: Binding<obj>) : Binding<'T>
         Binding.Local(
             flushOn,
             (fun (t: 'T) -> format (box t)),
-            mapBinding conv initialFrom,
+            mapBinding conv readDefault initialFrom,
             onCommit |> Option.map (fun oc -> fun (t: 'T) -> oc (box t)),
             (fun s -> parse s |> Result.map conv),
             codec,
@@ -305,7 +309,16 @@ let rec private mapBinding<'T> (conv: obj -> 'T) (b: Binding<obj>) : Binding<'T>
     // host-produced `Deferred`). Pass through; the resolver dispatches at resolution time.
     | Binding.Invoke(capabilityId, args) -> Binding.Invoke(capabilityId, args)
 
-let private castBinding<'T> (b: Binding<obj>) : Binding<'T> = mapBinding unbox<'T> b
+/// A default the cast takes as it is (an in-process value of the slot's type), else the one the
+/// slot's decode rule `read` reads from it.
+let private castDefault (conv: obj -> 'T) (read: obj -> 'T option) (v: obj) : 'T option =
+    try
+        Some(conv v)
+    with ex when isCastMismatch ex ->
+        read v
+
+let private castBinding<'T> (read: obj -> 'T option) (b: Binding<obj>) : Binding<'T> =
+    mapBinding unbox<'T> (castDefault unbox<'T> read) b
 
 /// fuaran#665 — reshape a boxed rows payload into the typed `Row seq`. A
 /// decoded `ReplaceBinding` payload carries rows as an `obj` list whose
@@ -316,6 +329,9 @@ let private castBinding<'T> (b: Binding<obj>) : Binding<'T> = mapBinding unbox<'
 /// not lazily at first enumeration during render.
 let private castRowSeq (v: obj) : Row seq =
     unbox<obj seq> v |> Seq.toList |> List.map unbox<Row> |> Seq.ofList
+
+let private castRows (b: Binding<obj>) : Binding<Row seq> =
+    mapBinding castRowSeq (castDefault castRowSeq JsonDecode.Coerce.defaultRows) b
 
 // ─── UpdateProp dispatch — per spec-record top-level fields ────────────────
 //
@@ -1801,14 +1817,14 @@ let private replaceBindingMetric
             Ok(
                 NodeKind.Metric(
                     { spec with
-                        Value = castBinding<float> b }
+                        Value = castBinding JsonDecode.Coerce.defaultFloat b }
                 )
             )
         | "Trend" ->
             Ok(
                 NodeKind.Metric(
                     { spec with
-                        Trend = Some(castBinding<float> b) }
+                        Trend = Some(castBinding JsonDecode.Coerce.defaultFloat b) }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.Metric(spec)) (NodeId "_") slot)
@@ -1832,7 +1848,7 @@ let private replaceBindingSparkline
             Ok(
                 NodeKind.Sparkline(
                     { spec with
-                        Source = castBinding<float list> b }
+                        Source = castBinding JsonDecode.Coerce.defaultFloatList b }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.Sparkline(spec)) (NodeId "_") slot)
@@ -1856,7 +1872,7 @@ let private replaceBindingLabelValueRow
             Ok(
                 NodeKind.LabelValueRow(
                     { spec with
-                        Value = castBinding<float> b }
+                        Value = castBinding JsonDecode.Coerce.defaultFloat b }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.LabelValueRow(spec)) (NodeId "_") slot)
@@ -1880,7 +1896,7 @@ let private replaceBindingProgress
             Ok(
                 NodeKind.Progress(
                     { spec with
-                        Fraction = castBinding<float> b }
+                        Fraction = castBinding JsonDecode.Coerce.defaultFloat b }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.Progress(spec)) (NodeId "_") slot)
@@ -1904,7 +1920,7 @@ let private replaceBindingStepper
             Ok(
                 NodeKind.Stepper(
                     { spec with
-                        ActiveStep = castBinding<int> b }
+                        ActiveStep = castBinding JsonDecode.Coerce.defaultInt b }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.Stepper(spec)) (NodeId "_") slot)
@@ -1924,13 +1940,7 @@ let private replaceBindingGrid
     : Result<NodeKind<'Msg>, ApplyError> =
     try
         match slot with
-        | "Source" ->
-            Ok(
-                NodeKind.DataGrid(
-                    { spec with
-                        Source = mapBinding castRowSeq b }
-                )
-            )
+        | "Source" -> Ok(NodeKind.DataGrid({ spec with Source = castRows b }))
         | _ -> Error(slotNotFound (NodeKind.DataGrid(spec)) (NodeId "_") slot)
     with ex when isCastMismatch ex ->
         Error(
@@ -1948,13 +1958,7 @@ let private replaceBindingChart
     : Result<NodeKind<'Msg>, ApplyError> =
     try
         match slot with
-        | "Source" ->
-            Ok(
-                NodeKind.Chart(
-                    { spec with
-                        Source = mapBinding castRowSeq b }
-                )
-            )
+        | "Source" -> Ok(NodeKind.Chart({ spec with Source = castRows b }))
         | _ -> Error(slotNotFound (NodeKind.Chart(spec)) (NodeId "_") slot)
     with ex when isCastMismatch ex ->
         Error(
@@ -1976,7 +1980,7 @@ let private replaceBindingMap
             Ok(
                 NodeKind.Map(
                     { spec with
-                        Source = castBinding<MapMarker list> b }
+                        Source = castBinding JsonDecode.Coerce.defaultMarkers b }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.Map(spec)) (NodeId "_") slot)
@@ -2002,7 +2006,7 @@ let private replaceBindingButton
             Ok(
                 NodeKind.Button(
                     { spec with
-                        Disabled = Some(castBinding<bool> b) }
+                        Disabled = Some(castBinding JsonDecode.Coerce.defaultBool b) }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.Button(spec)) (NodeId "_") slot)
@@ -2026,7 +2030,7 @@ let private replaceBindingSelect
             Ok(
                 NodeKind.Select(
                     { spec with
-                        Source = castBinding<SelectOption list> b }
+                        Source = castBinding JsonDecode.Coerce.defaultSelectOptions b }
                 )
             )
         // Phase 1962 — a multi-select has no `Value` slot (it carries
@@ -2035,7 +2039,7 @@ let private replaceBindingSelect
             Ok(
                 NodeKind.Select(
                     { spec with
-                        Value = Some(castBinding<string> b) }
+                        Value = Some(castBinding JsonDecode.Coerce.defaultString b) }
                 )
             )
         // Phase 130: optional bound disabled-state; replacing it installs
@@ -2044,7 +2048,7 @@ let private replaceBindingSelect
             Ok(
                 NodeKind.Select(
                     { spec with
-                        Disabled = Some(castBinding<bool> b) }
+                        Disabled = Some(castBinding JsonDecode.Coerce.defaultBool b) }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.Select(spec)) (NodeId "_") slot)
@@ -2070,7 +2074,7 @@ let private replaceBindingForm
             Ok(
                 NodeKind.Form(
                     { spec with
-                        Disabled = Some(castBinding<bool> b) }
+                        Disabled = Some(castBinding JsonDecode.Coerce.defaultBool b) }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.Form(spec)) (NodeId "_") slot)
@@ -2096,7 +2100,7 @@ let private replaceBindingFileUpload
             Ok(
                 NodeKind.FileUpload(
                     { spec with
-                        Disabled = Some(castBinding<bool> b) }
+                        Disabled = Some(castBinding JsonDecode.Coerce.defaultBool b) }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.FileUpload(spec)) (NodeId "_") slot)
@@ -2120,7 +2124,7 @@ let private replaceBindingTabs
             Ok(
                 NodeKind.Tabs(
                     { spec with
-                        ActiveIndex = castBinding<int> b }
+                        ActiveIndex = castBinding JsonDecode.Coerce.defaultInt b }
                 )
             )
         // ActiveTag is an optional typed-tag overlay binding; replacing it
@@ -2129,7 +2133,7 @@ let private replaceBindingTabs
             Ok(
                 NodeKind.Tabs(
                     { spec with
-                        ActiveTag = Some(castBinding<string> b) }
+                        ActiveTag = Some(castBinding JsonDecode.Coerce.defaultString b) }
                 )
             )
         | _ -> Error(slotNotFound (NodeKind.Tabs(spec)) (NodeId "_") slot)
@@ -2152,7 +2156,13 @@ let private replaceBindingDisclosure
         // `Open` is dual-surface (also an UpdateProp field via
         // `updateDisclosure`); ReplaceBinding is the semantically-correct
         // path for swapping the controlled-open binding.
-        | "Open" -> Ok(NodeKind.Disclosure({ spec with Open = castBinding<bool> b }))
+        | "Open" ->
+            Ok(
+                NodeKind.Disclosure(
+                    { spec with
+                        Open = castBinding JsonDecode.Coerce.defaultBool b }
+                )
+            )
         | _ -> Error(slotNotFound (NodeKind.Disclosure(spec)) (NodeId "_") slot)
     with ex when isCastMismatch ex ->
         Error(
@@ -2584,13 +2594,41 @@ let private writtenMember (kind: NodeKind<'Msg>) (segs: PathSeg list) : (PathSeg
     Map.tryFind (Fuaran.UI.KindPolicy.wireKindName kind) WireShapes.kinds
     |> Option.bind (fun members -> walk members segs [ PathSegment.Key "kind" ])
 
+/// The written member's typed encoding in `written`, at its wire path `at`, encoded only when
+/// a default is to be judged.
+let private typedAt (written: Node<'Msg>) (at: PathSegment list) : Lazy<JVal option> =
+    lazy (JsonDecode.jvalAt at (Fuaran.UI.Generated.encodeNodeJson written))
+
 /// What an `UpdateProp` value brings: the undeclared members of a structured wire value,
-/// against the declared shape of the member it is written to. A native value brings none.
-let private keptOfValue (shape: WireShapes.Shape) (value: PropValue) : Kept =
+/// against the declared shape of the member it is written to, and the defaults the field's
+/// decode rule could not read (§5, Phase 2926), against the member as written. A native
+/// value brings none.
+let private keptOfValue (shape: WireShapes.Shape) (typed: Lazy<JVal option>) (value: PropValue) : Kept =
     match shape, value with
     | WireShapes.Shape.Leaf, _
     | _, PropValue.Native _ -> []
-    | s, PropValue.Wire jv -> JsonDecode.keptInValue s jv
+    | s, PropValue.Wire jv -> JsonDecode.keptInValue s typed jv
+
+/// What a `ReplaceBinding` brings besides its binding's kept members: a default the slot's
+/// decode rule could not read (§5, Phase 2926), which the written binding does not hold, is
+/// carried as written at the binding's `defaultValue`.
+let private carriedOfBinding (b: Binding<obj>) (typed: Lazy<JVal option>) : Kept =
+    let carried tag (dv: obj) =
+        match typed.Value with
+        | Some(JObj members) when
+            List.contains ("$type", JStr tag) members
+            && not (List.exists (fst >> (=) "defaultValue") members)
+            ->
+            JsonDecode.Coerce.carriedDefault dv
+            |> Option.map (fun jv -> [ PathSegment.Key "defaultValue" ], jv)
+            |> Option.toList
+        | _ -> []
+
+    match b with
+    | Binding.State(_, Some dv) -> carried "State" dv
+    | Binding.Filter(_, Some dv) -> carried "Filter" dv
+    | Binding.Selection(_, _, Some dv, _) -> carried "Selection" dv
+    | _ -> []
 
 /// One op, with the op's kept-member slot (`[]` for an op an author built). The block above
 /// says what each op does to a node's kept members.
@@ -2629,7 +2667,7 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
                     let written = { targetNode with Kind = newKind }
 
                     match writtenMember targetNode.Kind segs with
-                    | Some(at, shape) -> Ok(rekeep at (keptOfValue shape value) written)
+                    | Some(at, shape) -> Ok(rekeep at (keptOfValue shape (typedAt written at) value) written)
                     | None -> Ok written
 
                 let valueTypeMismatch (detail: string) =
@@ -2694,7 +2732,15 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
                         [ { Field = canonicaliseField slot
                             Index = None } ]
                 with
-                | Some(at, _) -> Ok(rekeep at (keptUnder [ PathSegment.Key "binding" ] kept) written)
+                | Some(at, _) ->
+                    // The op's structured default is the slot's to read: what it could not read
+                    // is carried, and what it read is the binding's own.
+                    let brought =
+                        carriedOfBinding binding (typedAt written at)
+                        @ (keptUnder [ PathSegment.Key "binding" ] kept
+                           |> List.filter (fun (p, _) -> p <> [ PathSegment.Key "defaultValue" ]))
+
+                    Ok(rekeep at brought written)
                 | None -> Ok written
             | Error err ->
                 // Repair the slotNotFound id placeholder with the real target id.

@@ -687,6 +687,62 @@ let private everyPositionTests =
               Expect.equal dropped [] "positions that drop an undeclared member and match no 15.8 exception"
           } ]
 
+// ─── a ReplaceBinding's default is read by the slot's own decode rule ───────
+
+/// Phase 2926 (WIRE_FORMAT §3.4, §5): a default the slot's cast cannot take is read by the slot's
+/// decoder, so a READABLE one is held typed and never refused; the corpus pins the unreadable one,
+/// which is carried. These slots are this host's, so the readable half is pinned here.
+let private replaceBindingReadTests =
+    let replaced (tree: string) (op: string) =
+        match Apply.applyKept (decodeOpOrFail op op) (decodeOrFail tree tree) with
+        | Ok n -> CanonicalJson.encodeNode n
+        | Error e -> failtestf "refused: %A" e.Code
+
+    testList
+        "a ReplaceBinding default is read by the slot's decode rule (Phase 2926)"
+        [ test "a number default at an integer slot is read as the integer" {
+              let after =
+                  replaced
+                      """{"id":"s","kind":{"$type":"Stepper","activeStep":{"$type":"Static","value":0},"children":[{"id":"a","kind":{"$type":"Markdown","text":"A"}},{"id":"b","kind":{"$type":"Markdown","text":"B"}}]}}"""
+                      """{"$type":"ReplaceBinding","binding":{"$type":"State","defaultValue":1,"key":"st"},"slot":"ActiveStep","target":"s"}"""
+
+              Expect.stringContains
+                  after
+                  "\"activeStep\":{\"$type\":\"State\",\"defaultValue\":1,\"key\":\"st\"}"
+                  "held typed"
+          }
+
+          test "an options default at a select's source is read as options" {
+              let after =
+                  replaced
+                      """{"id":"s","kind":{"$type":"Select","label":"R","source":{"$type":"Static","value":[{"label":"B","value":"b"}]},"value":{"$type":"Static","value":"b"}}}"""
+                      """{"$type":"ReplaceBinding","binding":{"$type":"State","defaultValue":[{"label":"A","value":"a"}],"key":"o"},"slot":"Source","target":"s"}"""
+
+              Expect.stringContains
+                  after
+                  "\"source\":{\"$type\":\"State\",\"defaultValue\":[{\"label\":\"A\",\"value\":\"a\"}],\"key\":\"o\"}"
+                  "held typed"
+          }
+
+          test "a wrongly typed Static value is still refused" {
+              let tree =
+                  """{"id":"m","kind":{"$type":"Metric","label":"M","value":{"$type":"Static","value":1}}}"""
+
+              let op =
+                  """{"$type":"ReplaceBinding","binding":{"$type":"Static","value":"x"},"slot":"Value","target":"m"}"""
+
+              match Apply.applyKept (decodeOpOrFail op op) (decodeOrFail tree tree) with
+              | Error e -> Expect.equal (applyCode e.Code) "KindMismatch" "refused"
+              | Ok _ -> failtest "a string Static at a number slot was accepted"
+          } ]
+
 [<Tests>]
 let tests =
-    testList "Phase 2880 kept members" [ corpusTests; propertyTests; gateTests; builderTests; everyPositionTests ]
+    testList
+        "Phase 2880 kept members"
+        [ corpusTests
+          propertyTests
+          gateTests
+          builderTests
+          everyPositionTests
+          replaceBindingReadTests ]

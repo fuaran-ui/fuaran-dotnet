@@ -1558,6 +1558,43 @@ let private hostedJsonShapes: Map<string * string * string, HostedJson> =
           ("FormFieldKind", "DateTimeRange", "value"), HostedJson.PairOrBinding "DateTimeRangePair"
           ("TextSource", "I18n", "args"), HostedJson.LiteralOrBindingMap ]
 
+/// §15.8 rule 3: a value that is or holds a null.
+let rec private holdsNull (j: Json) =
+    match j with
+    | JNull -> true
+    | JArray xs -> List.exists holdsNull xs
+    | JObject m -> m |> Map.exists (fun _ v -> holdsNull v)
+    | _ -> false
+
+/// Phase 2911 — a carried `defaultValue` as the slot holds it (WIRE_FORMAT §5, ruled
+/// 2026-11-30): rule 3 applied inside it as to a kept value, so a member that is or holds a
+/// null goes, and a default still holding a null is not carried.
+let private carriedValue (j: Json) : Fuaran.Core.JVal option =
+    let rec pruneNull (j: Json) =
+        match j with
+        | JObject m -> JObject(m |> Map.filter (fun _ v -> not (holdsNull v)))
+        | JArray xs -> JArray(List.map pruneNull xs)
+        | other -> other
+
+    let pruned = pruneNull j
+
+    if holdsNull pruned then
+        None
+    else
+        jsonToJValStrict 0 "$" pruned |> Result.toOption
+
+/// The value at `path` inside `j`, when every step names a member or an item there.
+let rec internal jvalAt (path: Fuaran.Core.PathSegment list) (j: Fuaran.Core.JVal) : Fuaran.Core.JVal option =
+    match path, j with
+    | [], _ -> Some j
+    | Fuaran.Core.PathSegment.Key k :: rest, Fuaran.Core.JObj members ->
+        members
+        |> List.tryFind (fst >> (=) k)
+        |> Option.bind (fun (_, c) -> jvalAt rest c)
+    | Fuaran.Core.PathSegment.Index i :: rest, Fuaran.Core.JArr items when i < List.length items ->
+        jvalAt rest (List.item i items)
+    | _ -> None
+
 /// Phase 2880 — the members of an object's JSON (a node, a decoded op, a value an op writes)
 /// that its shape does not declare (WIRE_FORMAT §15.8), by path inside that object. A member is undeclared when the declared-member table
 /// (`WireShapes`, rendered from `idl.json`) does not name it for its object's shape AND no
@@ -1584,23 +1621,10 @@ let private keptEntriesUnder
     (root: Map<string, Json>)
     (rootShape: (string * WireShapes.Shape) list option)
     : (Fuaran.Core.PathSegment list * Fuaran.Core.JVal * bool) list =
-    let rec holdsNull (j: Json) =
-        match j with
-        | JNull -> true
-        | JArray xs -> List.exists holdsNull xs
-        | JObject m -> m |> Map.exists (fun _ v -> holdsNull v)
-        | _ -> false
-
     let byTag (table: Map<string, (string * WireShapes.Shape) list>) (m: Map<string, Json>) =
         match Map.tryFind "$type" m with
         | Some(JString tag) -> Map.tryFind tag table
         | _ -> None
-
-    let rec pruneNull (j: Json) =
-        match j with
-        | JObject m -> JObject(m |> Map.filter (fun _ v -> not (holdsNull v)))
-        | JArray xs -> JArray(List.map pruneNull xs)
-        | other -> other
 
     let kept = ResizeArray<Fuaran.Core.PathSegment list * Fuaran.Core.JVal * bool>()
 
@@ -1630,16 +1654,7 @@ let private keptEntriesUnder
                         else
                             Some "defaultValue"
 
-                    let rec at (j: Fuaran.Core.JVal) (steps: Fuaran.Core.PathSegment list) =
-                        match steps, j with
-                        | [], _ -> Some j
-                        | Fuaran.Core.PathSegment.Key k :: rest, Fuaran.Core.JObj members ->
-                            members |> List.tryFind (fst >> (=) k) |> Option.bind (fun (_, c) -> at c rest)
-                        | Fuaran.Core.PathSegment.Index i :: rest, Fuaran.Core.JArr items when i < List.length items ->
-                            at (List.item i items) rest
-                        | _ -> None
-
-                    match name, at t.Value (List.rev rev) with
+                    match name, jvalAt (List.rev rev) t.Value with
                     | Some n, Some(Fuaran.Core.JObj members) when
                         Map.tryFind n m <> Some JNull
                         && List.contains ("$type", Fuaran.Core.JStr tag) members
@@ -1653,12 +1668,9 @@ let private keptEntriesUnder
                 let at = Fuaran.Core.PathSegment.Key k :: rev
 
                 if k = carried then
-                    let pruned = pruneNull v
-
-                    if not (holdsNull pruned) then
-                        match jsonToJValStrict 0 "$" pruned with
-                        | Ok jv -> kept.Add(List.rev (Fuaran.Core.PathSegment.Key "defaultValue" :: rev), jv, true)
-                        | Error _ -> ()
+                    match carriedValue v with
+                    | Some jv -> kept.Add(List.rev (Fuaran.Core.PathSegment.Key "defaultValue" :: rev), jv, true)
+                    | None -> ()
                 else
                     match owner |> Option.bind (fun (u, tag) -> Map.tryFind (u, tag, k) hostedJsonShapes) with
                     | Some h -> hosted at h v
@@ -10822,6 +10834,35 @@ module Coerce =
         | null -> Ok None
         | _ -> viaJson decoder v |> Result.map Some
 
+    /// Phase 2926 — a `ReplaceBinding` default its slot's cast cannot take, read by the slot's
+    /// own decode rule (§3.4): the default of a `State` binding that decoder reads. `None` is a
+    /// default that rule cannot read, which the slot carries as written (§5, `carriedDefault`).
+    let private readDefault (decoder: string -> Json -> Result<Binding<'T>, DecodeError>) (v: obj) : 'T option =
+        match objToJson v with
+        | Error _ -> None
+        | Ok j ->
+            let probe =
+                JObject(Map.ofList [ "$type", JString "State"; "defaultValue", j; "key", JString "_" ])
+
+            match quietly (fun () -> decoder "$value" probe) with
+            | Ok(Binding.State(_, d)) -> d
+            | _ -> None
+
+    let internal defaultFloat (v: obj) : float option = readDefault decodeBindingFloat v
+    let internal defaultInt (v: obj) : int option = readDefault decodeBindingInt v
+    let internal defaultBool (v: obj) : bool option = readDefault decodeBindingBool v
+    let internal defaultString (v: obj) : string option = readDefault decodeBindingString v
+    let internal defaultFloatList (v: obj) : float list option = readDefault decodeBindingFloatSeq v
+    let internal defaultMarkers (v: obj) : MapMarker list option = readDefault decodeBindingMarkerSeq v
+    let internal defaultRows (v: obj) : Row seq option = readDefault decodeRowSeq v
+
+    let internal defaultSelectOptions (v: obj) : SelectOption list option =
+        readDefault decodeBindingSelectOptions v
+
+    /// A default no slot rule read, as the slot carries it (§5): its JSON, rule 3 inside it.
+    let internal carriedDefault (v: obj) : Fuaran.Core.JVal option =
+        objToJson v |> Result.toOption |> Option.bind carriedValue
+
     let tryTextSource (v: obj) : Result<TextSource, DecodeError> = viaJson decodeTextSource v
 
     let tryTextSourceOption (v: obj) : Result<TextSource option, DecodeError> = viaJsonOpt decodeTextSource v
@@ -11366,16 +11407,65 @@ let private decodeOpKeptAst (w: Walk) (j: Json) : Result<KeptOp<obj>, DecodeErro
     withReadLog (fun () ->
         decodeTreeOpAst w "$" j
         |> Result.bind (fun op ->
-            // An `EditNode`'s new kind is the one typed value an op holds outside a node.
-            let typed =
+            // The typed values an op holds outside a node, where an unreadable default is told
+            // from a read one (§5, inside an op since Phase 2926): an `EditNode`'s new kind, an
+            // `UpdateAccessibility` record, an `UpdateTooltip` text, and a `Batch`'s members'.
+            let rec typedOf (op: TreeOp<obj>) : Fuaran.Core.JVal =
                 match op with
                 | TreeOp.EditNode(_, kind) ->
-                    Some(lazy (Fuaran.Core.JObj [ "newKind", Fuaran.UI.Generated.encodeNodeKindJson kind ]))
-                | _ -> None
+                    Fuaran.Core.JObj [ "newKind", Fuaran.UI.Generated.encodeNodeKindJson kind ]
+                | TreeOp.UpdateAccessibility(_, a) ->
+                    Fuaran.Core.JObj [ "accessibility", Fuaran.UI.Generated.encodeAccessibilityJson a ]
+                | TreeOp.UpdateTooltip(_, Some t) ->
+                    Fuaran.Core.JObj [ "tooltip", Fuaran.UI.Generated.encodeTextSourceJson t ]
+                | TreeOp.Batch ops -> Fuaran.Core.JObj [ "ops", Fuaran.Core.JArr(List.map typedOf ops) ]
+                | _ -> Fuaran.Core.JObj []
+
+            let typed = Some(lazy (typedOf op))
+
+            // A `ReplaceBinding`'s binding is a position the op does not type (§5, inside an op
+            // since Phase 2926): a structured default is held as the JSON it decoded to, which the
+            // encoder cannot spell, so the slot carries it as written at its own path.
+            let rec structuredDefaults (prefix: Fuaran.Core.PathSegment list) (op: TreeOp<obj>) (j: Json) =
+                match op, j with
+                | TreeOp.ReplaceBinding(_, _, b), JObject fields ->
+                    let names =
+                        match b with
+                        | Binding.State _ -> [ "defaultValue"; "initialValue"; "default" ]
+                        | Binding.Filter _
+                        | Binding.Selection _ -> [ "defaultValue" ]
+                        | _ -> []
+
+                    match Map.tryFind "binding" fields with
+                    | Some(JObject binding) ->
+                        match names |> List.tryPick (fun n -> Map.tryFind n binding) with
+                        | Some(JObject _ | JArray _ as dv) ->
+                            carriedValue dv
+                            |> Option.map (fun jv ->
+                                prefix
+                                @ [ Fuaran.Core.PathSegment.Key "binding"
+                                    Fuaran.Core.PathSegment.Key "defaultValue" ],
+                                jv,
+                                true)
+                            |> Option.toList
+                        | _ -> []
+                    | _ -> []
+                | TreeOp.Batch ops, JObject fields ->
+                    match Map.tryFind "ops" fields with
+                    | Some(JArray items) when List.length items = List.length ops ->
+                        List.zip ops items
+                        |> List.mapi (fun i (op, item) ->
+                            structuredDefaults
+                                (prefix @ [ Fuaran.Core.PathSegment.Key "ops"; Fuaran.Core.PathSegment.Index i ])
+                                op
+                                item)
+                        |> List.concat
+                    | _ -> []
+                | _ -> []
 
             let entries =
                 match j with
-                | JObject fields -> keptMembersOfOp typed fields
+                | JObject fields -> keptMembersOfOp typed fields @ structuredDefaults [] op j
                 | _ -> []
 
             let kept = keptOf false entries
@@ -11403,15 +11493,42 @@ let decodeOpKeptWithPolicy (policy: DecodePolicy) (json: string) : Result<KeptOp
 /// member it is written to (`Apply.applyKept`, for an `UpdateProp` carrying a structured
 /// wire value). Table-only: no decoder read the value, so only `idl.json`'s declared members
 /// count as declared.
+///
+/// Phase 2926 — and its carried defaults (§5): the field's own decode rule read the value
+/// (§3.4), and `typed` is the member as it was written, so a binding's `defaultValue` the
+/// written member does not hold is one that rule could not read, carried as written.
 let internal keptInValue
     (shape: WireShapes.Shape)
+    (typed: Lazy<Fuaran.Core.JVal option>)
     (value: JVal)
     : (Fuaran.Core.PathSegment list * Fuaran.Core.JVal) list =
     match parseJVal value (lazy (Canonical.write Rendering.CrossHost value)) with
     | Error _ -> []
     | Ok j ->
+        // Every binding object is a candidate; the typed member confirms which defaults went.
+        let log = ReadLog()
+
+        let rec candidates (j: Json) =
+            match j with
+            | JObject m ->
+                match Map.tryFind "$type" m with
+                | Some(JString("State" | "Filter" | "Selection")) -> log.Carried.Add m
+                | _ -> ()
+
+                m |> Map.iter (fun _ v -> candidates v)
+            | JArray xs -> List.iter candidates xs
+            | _ -> ()
+
+        candidates j
+
+        let typed =
+            lazy
+                (match typed.Value with
+                 | Some t -> Fuaran.Core.JObj [ "v", t ]
+                 | None -> Fuaran.Core.JObj [])
+
         // Wrap the value as the one member of a synthetic object whose shape names it.
-        keptEntriesUnder (ReadLog()) None (Map.ofList [ "v", j ]) (Some [ "v", shape ])
+        keptEntriesUnder log (Some typed) (Map.ofList [ "v", j ]) (Some [ "v", shape ])
         |> List.choose (fun (p, v, _) ->
             match p with
             | Fuaran.Core.PathSegment.Key "v" :: rest -> Some(rest, v)

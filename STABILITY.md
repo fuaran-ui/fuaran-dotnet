@@ -7927,6 +7927,36 @@ snapshot are not in the bundle.
   option and `Snippet.MountOptions` gains no field; a page that wants the records calls `FuaranRenderer.mount` itself.
   `docs/EMBEDDED-RENDERER.md` § 2 shows how.
 
+### Phase 2926 — the unreadable-default rule holds inside an op payload (patch; behaviour change on the wire and in apply)
+
+No public type, member or signature moves. Packages `Fuaran.UI.Ops` (the op decoder's kept-member walk and the apply
+engine) and `Fuaran.UI.OpStream.Abstractions` (the op encoder).
+
+- **WIRE_FORMAT §5 inside an op (D50).** An unreadable `defaultValue` is written back as carried wherever an op's
+  payload holds a binding: an `UpdateAccessibility` record and an `UpdateTooltip` text (both dropped it), and a
+  `ReplaceBinding`'s binding, where an object or array default was written as `"<opaque>"` by `encodeOpKept`. An
+  `EditNode`'s new kind and the nodes an op carries already carried it.
+- **Apply reads a written value by the slot's own decode rule.** `UpdateProp` lands a binding's unreadable default in
+  the node's `KeptMembers` at its own path (it was dropped). `ReplaceBinding` reads a default the slot's cast cannot
+  take through the slot's decoder: a readable one (a number at an integer slot, a `"NaN"` sentinel at a number slot,
+  an options or marker list) is held typed where the op was refused with `KindMismatch`, and an unreadable one is
+  carried as written where the op was refused. A `Static` value of the wrong type is still `KindMismatch`.
+- **§15.8 rule 5 inside an op.** An `EditNode`'s new `Form` or `Filters` kind (alone or in a `Batch`) writes a field or
+  chip `value` equal to its auto-binding, with the object, when the op's slot holds kept members under it; the
+  collapse dropped them. `encodeOp` of an op an author built is unchanged.
+- **`FUARAN175` reports nothing new**: a default an op carries into a node sits at the binding's `defaultValue`, the
+  declared member's path, as one decoded with the node does.
+
+**Stored identity.** A stored op holding an unreadable default in one of those payloads, a structured
+`ReplaceBinding` default, or a kept member under an `EditNode` auto-binding value re-encodes to different bytes here,
+so its op-stream chain moves; replaying one moves the tree's content hash where the default or member now lands. An
+op stream holding none of them is byte-unchanged.
+
+**Certified by** the kept-member family's `kept-op-*-auto-binding*`, `unreadable-default-op-*` op vectors and its
+`updateprop-carries-*`, `replacebinding-carries-*`, `updateaccessibility-carries-*`, `updatetooltip-carries-*` and
+`editnode-writes-a-kept-member-under-*` apply vectors, in `src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`. Each
+was red before the change.
+
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking
