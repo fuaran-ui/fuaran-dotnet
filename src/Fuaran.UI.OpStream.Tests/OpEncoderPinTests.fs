@@ -4,7 +4,7 @@ module Fuaran.UI.OpStream.Tests.OpEncoderPinTests
 // (Phase 2061). Captured from the hand-written appender encoder immediately
 // before it was replaced by the JVal-plus-`Canonical.write` encoder over the
 // generated binding layer; every pin below is that encoder's output EXCEPT the
-// two ruled cases, each of which names its ruling:
+// three ruled cases, each of which names its ruling:
 //
 //   - `static-int64` — an integer beyond Int32 rides as a double. Below 2^53
 //     the digits are identical; past it (this case) the bytes are the double's,
@@ -12,6 +12,9 @@ module Fuaran.UI.OpStream.Tests.OpEncoderPinTests
 //   - `local-full` — `Local.codec` and `Local.commitTo` ride the op as they
 //     ride a node; the old encoder dropped both, so two `ReplaceBinding`s
 //     differing only there hashed identically and the persisted op lost them.
+//   - `static-list` — a `ReplaceBinding`'s `Static` value is written as carried
+//     (WIRE_FORMAT §5, ruled 2026-12-02, Phase 2944). A list of readable values
+//     is the decoder's own shape for an array, so it is written, not `"<opaque>"`.
 //
 // The three null cases (`filter-default-null`, `selection-default-null`,
 // `updateprop-native-null`) keep the old bytes ON PURPOSE: a host-built null is
@@ -54,8 +57,8 @@ let private pins: (string * string) list =
       """{"$type":"ReplaceBinding","binding":{"$type":"Static","value":1700000000},"slot":"Source","target":"n"}"""
       "static-datetime-utc",
       """{"$type":"ReplaceBinding","binding":{"$type":"Static","value":1704164645},"slot":"Source","target":"n"}"""
-      "static-list-opaque",
-      """{"$type":"ReplaceBinding","binding":{"$type":"Static","value":"<opaque>"},"slot":"Source","target":"n"}"""
+      "static-list",
+      """{"$type":"ReplaceBinding","binding":{"$type":"Static","value":[1,2]},"slot":"Source","target":"n"}"""
       "static-record-opaque",
       """{"$type":"ReplaceBinding","binding":{"$type":"Static","value":"<opaque>"},"slot":"Source","target":"n"}"""
       "static-jval-opaque",

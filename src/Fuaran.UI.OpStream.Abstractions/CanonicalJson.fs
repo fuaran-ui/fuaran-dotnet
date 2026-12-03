@@ -30,8 +30,10 @@ module Fuaran.UI.OpStream.Abstractions.CanonicalJson
 //  differing only in opaque `'Msg` / closure payloads hash identically.
 //
 //  obj-typed values: best-effort dispatch. Recognised primitives (string,
-//  bool, integer, float, timestamps) encode as their JSON value; anything else
-//  renders as the sentinel `"<opaque>"`. No reflection over arbitrary types.
+//  bool, integer, float, timestamps) encode as their JSON value; a
+//  `ReplaceBinding`'s `Static` value the decoder's own shapes describe is
+//  written as carried (Phase 2944); anything else renders as the sentinel
+//  `"<opaque>"`. No reflection over arbitrary types.
 // ============================================================================
 
 open System
@@ -49,7 +51,8 @@ let private opaqueSentinel = "<opaque>"
 // anything else — a host domain type, a list, a `JVal` boxed as `obj` —
 // collapses to `"<opaque>"`, which preserves canonicalisation without inventing
 // content the encoder cannot see (the residual-opaque boundary, WIRE_FORMAT.md
-// §"Typed Static payloads").
+// §"Typed Static payloads"). One position is narrower: a `ReplaceBinding`'s
+// `Static` value (see `bindingJson`).
 //
 // A NULL reference in a position that writes one (`UpdateProp`'s value, a
 // `Filter` / `Selection` `defaultValue`) is NOT opaque: it is UNENCODABLE, and
@@ -159,8 +162,37 @@ let rec private canonicalBinding<'T> (b: Binding<'T>) : Binding<'T> =
     | Binding.Computed _
     | Binding.Invoke _ -> b
 
+// ─── A ReplaceBinding's Static value — written as carried ─────────────────
+//
+// Phase 2944 (WIRE_FORMAT §5, ruled 2026-12-02): the op does not type its
+// `Static` value, so an object or an array the op decoded is written as carried —
+// the decoder's own shapes (`Map<string,obj>`, `obj list`) re-encoded canonically,
+// rule 3 inside it — and never replaced by `"<opaque>"`, since an op whose bytes
+// do not hold its value cannot be replayed. A value still holding a null after
+// rule 3 is not written at all. A host's own in-process object the wire cannot
+// decompose keeps `"<opaque>"` (rule 11). An in-process list or map of readable
+// values is indistinguishable from a decoded one, and is written the same way.
+
+[<Sealed>]
+type private Carried(value: JVal) =
+    member _.Value = value
+
+let private bindingPayloadJson (v: obj | null) : JVal =
+    match v with
+    | :? Carried as c -> c.Value
+    | _ -> payloadJson v
+
+let private staticAsCarried (b: Binding<obj>) : Binding<obj> =
+    match b with
+    | Binding.Static(Some v) when not (v :? string) && payloadJson v = JStr opaqueSentinel ->
+        match Fuaran.UI.Ops.JsonDecode.Coerce.staticValue v with
+        | None -> b
+        | Some None -> Binding.Static None
+        | Some(Some j) -> Binding.Static(Some(Carried j :> obj))
+    | _ -> b
+
 let private bindingJson (b: Binding<obj>) : JVal =
-    Fuaran.UI.Generated.encodeBindingJson payloadJson (canonicalBinding b)
+    Fuaran.UI.Generated.encodeBindingJson bindingPayloadJson (staticAsCarried (canonicalBinding b))
 
 // ─── Node / kind / envelope-record encoding — the GENERATED encoder ────────
 //

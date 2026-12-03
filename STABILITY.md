@@ -8000,6 +8000,28 @@ byte-unchanged.
 `a Switch.on State keeps its carried default` tests, in `src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`. The
 vectors and the `EditNode` test were red before the change.
 
+### Phase 2944 — a ReplaceBinding's Static value is written as carried (patch; behaviour change on the wire)
+
+No public type, member or signature moves. Packages `Fuaran.UI.Ops` (`JsonDecode.Coerce`, internal),
+`Fuaran.UI.OpStream.Abstractions` (the canonical writer) and `Fuaran.UI.Renderer.Web` (the embedded bundle is
+re-synced to the TypeScript host's op encoder, which carries the same change).
+
+- **WIRE_FORMAT §5, *Inside an op* (D53, ruled 2026-12-02).** A `ReplaceBinding` whose binding is `Static` with an
+  object or an array value was written `"value":"<opaque>"`, so the stored op could not be replayed. The value is now
+  written as carried: re-encoded canonically (members sorted, numbers in the pinned layout). A member that is or holds a
+  `null` is not written; a value still holding a `null` array element after that is not written at all, and the
+  binding is written `{"$type":"Static"}`. This holds for an in-process list or map of readable values too
+  (`box [ 1; 2 ]` is written `[1,2]`). A host's own in-process object the wire cannot decompose (a record, a boxed
+  `JVal`) is still written `"<opaque>"`, and `"<opaque>"` is still accepted on decode.
+
+**Stored identity.** A stored op whose `ReplaceBinding` holds a `Static` object or array value, including one inside a
+`Batch`, re-encodes to different bytes here, so its content hash and op-stream chain move. Every other op, and every
+tree, is byte-unchanged.
+
+**Certified by** the kept-member family's `static-value-op-*` op vectors, run by
+`src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`, which were red before the change, and the `static-list` byte
+pin in `src/Fuaran.UI.OpStream.Tests/OpEncoderPinTests.fs`.
+
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking

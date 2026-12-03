@@ -64,7 +64,7 @@ let cases: (string * TreeOp<TestMsg>) list =
       "static-float32", rb (stat (box 1.5f))
       "static-datetimeoffset", rb (stat (box (DateTimeOffset.FromUnixTimeSeconds 1700000000L)))
       "static-datetime-utc", rb (stat (box (DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc))))
-      "static-list-opaque", rb (stat (box [ 1; 2 ]))
+      "static-list", rb (stat (box [ 1; 2 ]))
       "static-record-opaque", rb (stat (box { A = 1 }))
       "static-jval-opaque", rb (stat (box (JStr "x")))
       "query-bare", rb (Binding.Query("rows", (fun _ -> nullObj), None))

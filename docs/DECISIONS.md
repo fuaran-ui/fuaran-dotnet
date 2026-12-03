@@ -10,6 +10,30 @@ consequence.
 
 ---
 
+## 2026-12-03 — D53: a ReplaceBinding's Static value is written as carried, never as `"<opaque>"`
+
+**Decided (Phase 2944; ruled 2026-12-02).** A `ReplaceBinding` does not type its binding, so its `Static` value is
+an `obj`. An object or an array the op decoded is now written as carried (WIRE_FORMAT §5, *Inside an op*): re-encoded
+canonically, members Ordinal-sorted and numbers in the pinned layout, exactly as §15.8 rule 2 writes a kept value. A
+`null` inside it follows §5 rule 4: a member that is or holds a `null` is not written, and a value still holding a
+`null` (an array element, at any depth) after that is not written at all, so the binding is written
+`{"$type":"Static"}`. `"<opaque>"` stays the form of this host's own in-process object the wire cannot decompose (a
+record, a `JVal` boxed as `obj`, rule 11), and is still accepted on decode. **Rejected:** the `"<opaque>"` stand-in
+for a decoded value (an op whose bytes do not hold its value cannot be replayed); holding the value in the op's
+`KeptMembers` slot at `binding.value`, as D50 holds a structured default (applying the op lands what sits under the
+binding in the node, so it would change apply, which this ruling does not touch); and writing only the decoder's exact
+shapes (`obj list`, `Map<string,obj>` of floats), which needs a generic type test Fable refuses, so the two pipelines
+would write one value differently.
+
+**Consequence.** The canonical writer asks the decoder's own reading (`JsonDecode.Coerce.staticValue`, the reading
+D50's carried defaults use) and writes what it returns (`CanonicalJson.staticAsCarried`); no public type moves. An
+in-process list or map of readable values is indistinguishable from a decoded one and is written the same way, so
+`Binding.Static(Some(box [ 1; 2 ]))` is written `[1,2]`, no longer `"<opaque>"`. A stored op holding such a value
+re-encodes to different bytes, so its content hash and op-stream chain move; every other op is byte-unchanged. The
+kept-member family's `static-value-op-*` op vectors pin it.
+
+---
+
 ## 2026-12-02 — D52: a Switch.on State carrying a default its selector cannot read is written as `on`, not as the compact `stateKey`
 
 **Decided (Phase 2946; D49's ruling 1, ruled 2026-11-30, at one more slot).** A `Switch` writes its `on` State with no

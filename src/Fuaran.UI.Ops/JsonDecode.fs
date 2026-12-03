@@ -86,6 +86,9 @@ open Fuaran.UI.Ops.Types
 // The agreement test (`Fuaran.UI.Tests/GeneratedLayerTests.fs`, WIRE_FORMAT §20.1)
 // reads `tryParseUnder`, the one internal member of this module (Phase 2286).
 [<assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Fuaran.UI.Tests")>]
+// The canonical writer reads `Coerce.staticValue` to write a `ReplaceBinding`'s `Static` value
+// as carried (Phase 2944).
+[<assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Fuaran.UI.OpStream.Abstractions")>]
 do ()
 
 // ─── DecodeError surface ─────────────────────────────────────────────────
@@ -10875,9 +10878,17 @@ module Coerce =
     let internal defaultSelectOptions (v: obj) : SelectOption list option =
         readDefault decodeBindingSelectOptions v
 
+    /// Phase 2944 — a value the op does not type, as the canonical writer writes it (§5, ruled
+    /// 2026-12-02): `None` is a value the wire cannot decompose (a host's own in-process object,
+    /// written `"<opaque>"`, rule 11); `Some None` a value still holding a null after rule 3,
+    /// which is not written; `Some(Some j)` the value as carried, rule 3 inside it.
+    let internal staticValue (v: obj) : Fuaran.Core.JVal option option =
+        match objToJson v with
+        | Error _ -> None
+        | Ok j -> Some(carriedValue j)
+
     /// A default no slot rule read, as the slot carries it (§5): its JSON, rule 3 inside it.
-    let internal carriedDefault (v: obj) : Fuaran.Core.JVal option =
-        objToJson v |> Result.toOption |> Option.bind carriedValue
+    let internal carriedDefault (v: obj) : Fuaran.Core.JVal option = staticValue v |> Option.flatten
 
     let tryTextSource (v: obj) : Result<TextSource, DecodeError> = viaJson decodeTextSource v
 
