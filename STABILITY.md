@@ -8052,6 +8052,21 @@ value as a `State` default is carried (Phase 2926), not refused.
 **Certified by** the `apply/replace-binding-value-apply.json` family (`replaceBindingValueApply`), run by
 `src/Fuaran.UI.Ops.Tests/LimitsApplyCorpusTests.fs`; it held here before any change.
 
+### Phase 2954 — a multi-select has no `Value` slot (no change in apply here; embedded asset re-synced)
+
+No public F# surface moves, and no code in `Fuaran.UI.Ops` moves. WIRE_FORMAT §3.4 (ruled 2026-12-03) states that a
+`ReplaceBinding` of `Value` on a `Select` with `"multiple":true` is refused with `SlotNotFound` whatever the binding,
+since a multi-select carries `values` and no `value` (§3.2). `apply` already refused it under Phase 1962's guard; the
+TypeScript, Go, Rust and Python hosts change to match.
+
+- **Certified by** three new vectors in the `apply/slot-reach-apply.json` family (`slotReachApply`), run by
+  `src/Fuaran.UI.Ops.Tests/LimitsApplyCorpusTests.fs`; they held here before any change.
+- **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree
+  carrying the TypeScript host's change, via `scripts/sync-renderer-web.ps1 -Sync`, then `-Check`: sha256
+  `439DB64D0C81D23540F85F4FFF87B6D81D26A9A968C9AEC7E04449CDAC05E7F8`, vocabulary fingerprint `fv1:cc3c94f07393da30`
+  and package manifest unchanged. The embedded client's op applier now refuses such an op as this host's does; it
+  applied a `State` or scalar `Static` binding, writing a `value` beside `values`.
+
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking
