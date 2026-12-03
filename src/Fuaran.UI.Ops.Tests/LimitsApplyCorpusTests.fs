@@ -12,7 +12,10 @@ module Fuaran.UI.Tests.LimitsApplyCorpus
 //  (Phase 1925): an `UpdateProp` value is read by the field's own decode rule,
 //  bound and declared default included; and against `apply/slot-reach-apply.json`
 //  (Phase 2942): `ReplaceBinding` reaches every binding-typed field of a kind and
-//  refuses any other name with `SlotNotFound`. A vector that pins `expected.tree`
+//  refuses any other name with `SlotNotFound`; and against
+//  `apply/replace-binding-value-apply.json` (Phase 2943): a `ReplaceBinding`'s `Static`
+//  value the slot cannot read is refused with `KindMismatch`, and an unreadable
+//  default is carried. A vector that pins `expected.tree`
 //  also requires the applied tree to re-encode to exactly those bytes.
 //
 //  Each vector's tree and op are decoded by this host's own wire decoder and
@@ -122,4 +125,5 @@ let tests =
           test "every duplicateIdsApply vector holds on this host" { certify "duplicateIdsApply" }
           test "every styleNormaliseApply vector holds on this host" { certify "styleNormaliseApply" }
           test "every updatePropApply vector holds on this host" { certify "updatePropApply" }
-          test "every slotReachApply vector holds on this host" { certify "slotReachApply" } ]
+          test "every slotReachApply vector holds on this host" { certify "slotReachApply" }
+          test "every replaceBindingValueApply vector holds on this host" { certify "replaceBindingValueApply" } ]

@@ -8042,6 +8042,16 @@ they did, so a `SlotNotFound` hint does not yet name the new slots and `getBindi
 **Certified by** the `apply/slot-reach-apply.json` family (`slotReachApply`), run by
 `src/Fuaran.UI.Ops.Tests/LimitsApplyCorpusTests.fs`; its vectors were red before the change.
 
+### Phase 2943 — a `ReplaceBinding`'s `Static` value the slot cannot read is refused (no change here; certified)
+
+No code moves in this repository. `apply` already refused a `ReplaceBinding` whose `Static` value the slot's type cannot
+hold with `KindMismatch`, and that is now pinned for every host: WIRE_FORMAT §5 says applying the op reads the value by
+the slot's own decode rule, and §3.4 maps a value that does not coerce to the slot's type to `KindMismatch`. The same
+value as a `State` default is carried (Phase 2926), not refused.
+
+**Certified by** the `apply/replace-binding-value-apply.json` family (`replaceBindingValueApply`), run by
+`src/Fuaran.UI.Ops.Tests/LimitsApplyCorpusTests.fs`; it held here before any change.
+
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking
