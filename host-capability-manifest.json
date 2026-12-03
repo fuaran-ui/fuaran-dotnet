@@ -33,6 +33,7 @@
   "corpusFamilies": {
     "apply/duplicateIdsApply": "covered",
     "apply/limitsApply": "covered",
+    "apply/replaceBindingValueApply": "covered",
     "apply/skeletonApply": {
       "pending": "the reference apply engine's suite does not yet run the skeleton-apply vectors"
     },
