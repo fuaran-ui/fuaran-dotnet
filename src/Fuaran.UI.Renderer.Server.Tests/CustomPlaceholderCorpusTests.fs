@@ -19,7 +19,9 @@ module Fuaran.UI.Renderer.Server.Tests.CustomPlaceholderCorpusTests
 //
 //  The ids are the point: one vector carries upper case, `_` and characters
 //  the class rule replaces, one a run of replaced characters, so a host that
-//  lowercases, keeps `_` out or collapses runs gets a different class.
+//  lowercases, keeps `_` out or collapses runs gets a different class. One
+//  (Phase 2947) carries characters above U+FFFF, so a host that replaces per
+//  code point rather than per UTF-16 code unit writes one `-` where two belong.
 // ============================================================================
 
 open System
@@ -57,7 +59,13 @@ let private authored =
       "Deal_flow",
       "Quality Ring/v2",
       "upper case and `_` are kept; a space and `/` each become `-`"
-      "run", "cp-run", "acme.ui", "Gantt  (beta)", "every replaced character is its own `-`: a run is not collapsed" ]
+      "run", "cp-run", "acme.ui", "Gantt  (beta)", "every replaced character is its own `-`: a run is not collapsed"
+      // U+1F680 (an emoji) and U+20000 (a supplementary-plane CJK ideograph).
+      "astral",
+      "cp-astral",
+      "Launch\U0001F680pad",
+      "chart\U00020000v1",
+      "a character above U+FFFF is two UTF-16 code units, so it becomes `--` (Phase 2947)" ]
 
 let private nodeOf (nodeId: string) (moduleId: string) (componentId: string) : Node<obj> =
     Fuaran.custom nodeId moduleId componentId Map.empty None []
@@ -121,7 +129,7 @@ let private computed () : Vector list =
         | problems -> failwithf "the reference does not meet its own vector: %A" problems)
 
 let private description =
-    "The identity-only Custom placeholder (WIRE_FORMAT.md 25.7, Phase 2917). SELF-ENUMERATED, so the directory is one corpus family (27.7): `custom-placeholder`. Each vector is a Custom node with no registered renderer: `node` is its canonical wire bytes, `kindClass` the leading tokens of its node wrapper's class attribute, and `placeholder` the wrapper's first child, byte for byte. A host decodes `node`, renders it on its server path with no Custom renderer registered and no contract card, finds the element carrying `data-fuaran-node-id` equal to the node's id, and compares. The per-component class fragment is each id with every character outside [a-zA-Z0-9_-] replaced by `-`, case kept and runs not collapsed; `data-fuaran-custom-module`, `data-fuaran-custom-component` and the text keep the raw ids. Emitted by the reference host (fuaran-dotnet, FUARAN_REGEN=1 over Fuaran.UI.Renderer.Server.Tests)."
+    "The identity-only Custom placeholder (WIRE_FORMAT.md 25.7, Phase 2917). SELF-ENUMERATED, so the directory is one corpus family (27.7): `custom-placeholder`. Each vector is a Custom node with no registered renderer: `node` is its canonical wire bytes, `kindClass` the leading tokens of its node wrapper's class attribute, and `placeholder` the wrapper's first child, byte for byte. A host decodes `node`, renders it on its server path with no Custom renderer registered and no contract card, finds the element carrying `data-fuaran-node-id` equal to the node's id, and compares. The per-component class fragment is each id with every UTF-16 code unit outside [a-zA-Z0-9_-] replaced by `-`, so a character above U+FFFF becomes `--`, case kept and runs not collapsed; `data-fuaran-custom-module`, `data-fuaran-custom-component` and the text keep the raw ids. Emitted by the reference host (fuaran-dotnet, FUARAN_REGEN=1 over Fuaran.UI.Renderer.Server.Tests)."
 
 /// The family file, as the reference emits it.
 let emit () : string =
