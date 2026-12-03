@@ -133,7 +133,6 @@ $tsRepo =
         Join-Path (Split-Path $repoRoot -Parent) "fuaran-ts"
     }
 $rendererPkg = Join-Path $tsRepo "packages/renderer"
-$rendererSrc = Join-Path $rendererPkg "src"
 $builtBundle = Join-Path $rendererPkg "standalone/fuaran-renderer.global.js"
 $standaloneSrc = Join-Path $rendererPkg "src/standalone.tsx"
 $tsPackageJson = Join-Path $rendererPkg "package.json"
@@ -215,6 +214,65 @@ function Test-BuiltBundleStale([string] $bundlePath, [string[]] $sourcePaths) {
     if ($newestSource -eq [datetime]::MinValue) { return $false }
 
     $newestSource -gt (Get-Item -LiteralPath $bundlePath -Force).LastWriteTimeUtc
+}
+
+# The standalone bundle inlines everything it imports, so it is built from the
+# renderer package AND every workspace package the renderer depends on, directly
+# or through another. Checking only the renderer's own sources let a bundle
+# built before a change to one of those (an ops-package merge, say) pass as
+# current and report drift against an embedded copy a rebuild reproduced byte
+# for byte.
+#
+# The set is DERIVED from the manifests rather than listed: the closure over
+# `dependencies`, `peerDependencies` and `optionalDependencies` whose spec is a
+# `workspace:` one. `devDependencies` are not followed - they serve the
+# package's tests and are not part of what the bundle imports. A workspace name
+# this cannot resolve contributes nothing, on the same withdraw-only principle
+# as Test-BuiltBundleStale: an unreadable source never withdraws a check.
+function Get-BundleSourcePaths([string] $tsRoot, [string] $packageDir) {
+    $byName = @{}
+
+    foreach ($manifest in Get-ChildItem -Path (Join-Path $tsRoot "*/*/package.json") -File -Force -ErrorAction SilentlyContinue) {
+        if ($manifest.FullName -match '[\\/]node_modules[\\/]') { continue }
+
+        try { $json = Get-Content -Raw -LiteralPath $manifest.FullName | ConvertFrom-Json -AsHashtable }
+        catch { continue }
+
+        if ($json -and $json["name"] -and -not $byName.ContainsKey($json["name"])) {
+            $byName[$json["name"]] = $manifest.DirectoryName
+        }
+    }
+
+    $visited = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $queue = [System.Collections.Generic.Queue[string]]::new()
+    $queue.Enqueue((Resolve-Path -LiteralPath $packageDir).Path)
+    $paths = @()
+
+    while ($queue.Count -gt 0) {
+        $dir = $queue.Dequeue()
+        if (-not $visited.Add($dir)) { continue }
+
+        $manifestPath = Join-Path $dir "package.json"
+        $paths += @((Join-Path $dir "src"), $manifestPath)
+
+        if (-not (Test-Path -LiteralPath $manifestPath)) { continue }
+
+        try { $json = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json -AsHashtable }
+        catch { continue }
+
+        foreach ($section in "dependencies", "peerDependencies", "optionalDependencies") {
+            $deps = $json[$section]
+            if (-not $deps) { continue }
+
+            foreach ($name in $deps.Keys) {
+                if ("$($deps[$name])".StartsWith("workspace:") -and $byName.ContainsKey($name)) {
+                    $queue.Enqueue($byName[$name])
+                }
+            }
+        }
+    }
+
+    $paths
 }
 
 # Read a single-quoted string constant out of a TypeScript source file. The
@@ -410,6 +468,47 @@ if ($SelfTest) {
 
         # No bundle at all is the NOT CHECKED path already, not this one.
         Assert-Equal (Test-BuiltBundleStale (Join-Path $probe "absent.js") @($probeSrc)) $false 'an absent bundle is not reported stale'
+
+        # The bundle inlines every workspace package the renderer depends on,
+        # directly or through another, so a source written in ANY of them after
+        # the build makes it stale too - not only the renderer's own sources.
+        # A fake workspace: renderer -> ops (peer) -> schema (dependency), plus
+        # a devDependency and an external package that the walk must not follow.
+        $ws = Join-Path $probe "ws"
+        $wsManifests = [ordered] @{
+            "packages/renderer" = '{ "name": "@p/renderer", "dependencies": { "katex": "^0.16.0" }, "peerDependencies": { "@p/ops": "workspace:^", "react": "^19.0.0" }, "devDependencies": { "@p/ui": "workspace:*" } }'
+            "packages/ops"      = '{ "name": "@p/ops", "dependencies": { "@p/schema": "workspace:^" } }'
+            "packages/schema"   = '{ "name": "@p/schema" }'
+            "packages/ui"       = '{ "name": "@p/ui" }'
+        }
+
+        foreach ($entry in $wsManifests.GetEnumerator()) {
+            $dir = Join-Path $ws $entry.Key
+            New-Item -ItemType Directory -Force -Path (Join-Path $dir "src") | Out-Null
+            Set-Content -LiteralPath (Join-Path $dir "package.json") -Value $entry.Value -NoNewline
+            Set-Content -LiteralPath (Join-Path $dir "src/index.ts") -Value "x" -NoNewline
+            (Get-Item -LiteralPath (Join-Path $dir "package.json")).LastWriteTimeUtc = $base
+            (Get-Item -LiteralPath (Join-Path $dir "src/index.ts")).LastWriteTimeUtc = $base
+        }
+
+        $wsRenderer = Join-Path $ws "packages/renderer"
+        $wsBundle = Join-Path $wsRenderer "standalone/fuaran-renderer.global.js"
+        New-Item -ItemType Directory -Force -Path (Split-Path $wsBundle -Parent) | Out-Null
+        Set-Content -LiteralPath $wsBundle -Value "bundle" -NoNewline
+        (Get-Item -LiteralPath $wsBundle).LastWriteTimeUtc = $base.AddHours(1)
+
+        Assert-Equal (Test-BuiltBundleStale $wsBundle (Get-BundleSourcePaths $ws $wsRenderer)) $false 'a bundle built after every bundled package is not stale'
+
+        # A dependency's dependency moved after the build: the case that shipped
+        # a false drift report, with an ops-package change merged after a build.
+        $wsSchemaSource = Join-Path $ws "packages/schema/src/index.ts"
+        (Get-Item -LiteralPath $wsSchemaSource).LastWriteTimeUtc = $base.AddHours(2)
+        Assert-Equal (Test-BuiltBundleStale $wsBundle (Get-BundleSourcePaths $ws $wsRenderer)) $true 'a bundle older than a TRANSITIVE workspace dependency is stale'
+        (Get-Item -LiteralPath $wsSchemaSource).LastWriteTimeUtc = $base
+
+        # A devDependency is not bundled; moving it must not withdraw the check.
+        (Get-Item -LiteralPath (Join-Path $ws "packages/ui/src/index.ts")).LastWriteTimeUtc = $base.AddHours(2)
+        Assert-Equal (Test-BuiltBundleStale $wsBundle (Get-BundleSourcePaths $ws $wsRenderer)) $false 'a devDependency moving does not make the bundle stale'
     }
     finally {
         Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue
@@ -562,15 +661,17 @@ if ($problems.Count -eq 0) {
             $problems += "the embedded bundle stamps wire profile '$recordedProfile' but the sibling now stamps '$siblingProfile' - re-sync."
         }
 
-        if ($bundleBuilt -and (Test-BuiltBundleStale $builtBundle @($rendererSrc, $tsPackageJson))) {
+        $bundleSources = Get-BundleSourcePaths $tsRepo $rendererPkg
+
+        if ($bundleBuilt -and (Test-BuiltBundleStale $builtBundle $bundleSources)) {
             # Present, and disqualified. See Test-BuiltBundleStale above: this
             # artefact was built from sources that have since moved, so it
             # cannot answer for them - and the answer it WOULD give is a drift
             # claim whose remedy regresses the embedded copy.
             $builtAt = (Get-Item -LiteralPath $builtBundle -Force).LastWriteTimeUtc
-            $sourcesAt = Get-NewestWriteTimeUtc @($rendererSrc, $tsPackageJson)
+            $sourcesAt = Get-NewestWriteTimeUtc $bundleSources
 
-            Write-Host ("  bytes       NOT CHECKED - the standalone bundle in that checkout was built {0}Z and its renderer sources were written {1}Z, so it predates them" -f $builtAt.ToString("yyyy-MM-dd HH:mm"), $sourcesAt.ToString("yyyy-MM-dd HH:mm"))
+            Write-Host ("  bytes       NOT CHECKED - the standalone bundle in that checkout was built {0}Z and its sources (the renderer and the workspace packages it bundles) were written {1}Z, so it predates them" -f $builtAt.ToString("yyyy-MM-dd HH:mm"), $sourcesAt.ToString("yyyy-MM-dd HH:mm"))
             Write-Host ("              ({0})" -f $builtBundle)
             Write-Host "              To get the byte check back: rebuild it there (pnpm --filter @fuaran-ui/renderer run build:standalone), or set FUARAN_TS_ROOT to a checkout you own and have built."
         }

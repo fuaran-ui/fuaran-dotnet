@@ -222,7 +222,10 @@ reports **drift**, and the remedy it names would overwrite a current bundle with
 the gate green on the regression. So the artefact's age decides whether it may answer at all: older
 than the sources it is built from, and the byte check is withdrawn as `NOT CHECKED` naming both
 timestamps, never asserted as drift. The check keeps running wherever the artefact is genuinely
-current — build-then-check, the ordinary flow — and a real drift there still fails. To get the byte
+current — build-then-check, the ordinary flow — and a real drift there still fails. "The sources
+it is built from" are the renderer package's and those of every workspace package the bundle
+inlines: the closure of its `workspace:` dependencies and peer dependencies, read from the
+manifests (devDependencies are not followed, being test-only). To get the byte
 check back on a stale sibling, rebuild it there, or point `FUARAN_TS_ROOT` at a checkout you own and
 have built.
 
