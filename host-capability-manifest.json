@@ -46,6 +46,7 @@
     "custom-placeholder": "covered",
     "dag": "covered",
     "decode-policy": "covered",
+    "default-resolution": "covered",
     "design-seam-reject": "covered",
     "design-seam-round-trip": "covered",
     "devtools-relay": "covered",
