@@ -1805,372 +1805,32 @@ let private dispatchNestedUpdate (segs: PathSeg list) (v: obj) (kind: NodeKind<'
     | _ -> NestedNotSupported
 
 // ─── ReplaceBinding dispatch — per spec-record Binding-typed slots ─────────
+//
+// A kind's slots are exactly its binding-typed fields (WIRE_FORMAT §3.4,
+// Phase 2942), each named by its PascalCase field name; any other name is
+// SlotNotFound. Each arm reads a binding's default by the slot's own decode
+// rule (Phase 2926); an optional slot installs `Some`.
 
-let private replaceBindingMetric
+/// Writes a binding at `slot` through `write` (None: the kind has no such
+/// slot), mapping a binding whose inner value the slot's type cannot hold to
+/// KindMismatch naming the kind's slots.
+let private replaceBindingIn
+    (kind: NodeKind<'Msg>)
+    (slots: string list)
     (slot: string)
-    (b: Binding<obj>)
-    (spec: MetricSpec)
+    (write: string -> NodeKind<'Msg> option)
     : Result<NodeKind<'Msg>, ApplyError> =
     try
-        match slot with
-        | "Value" ->
-            Ok(
-                NodeKind.Metric(
-                    { spec with
-                        Value = castBinding JsonDecode.Coerce.defaultFloat b }
-                )
-            )
-        | "Trend" ->
-            Ok(
-                NodeKind.Metric(
-                    { spec with
-                        Trend = Some(castBinding JsonDecode.Coerce.defaultFloat b) }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.Metric(spec)) (NodeId "_") slot)
+        match write slot with
+        | Some k -> Ok k
+        | None -> Error(slotNotFound kind (NodeId "_") slot)
     with ex when isCastMismatch ex ->
         Error(
             kindMismatch
-                (sprintf "Binding inner value does not match Metric.%s expected type: %s" slot ex.Message)
+                (sprintf "Binding inner value does not match %s.%s expected type: %s" (kindName kind) slot ex.Message)
                 { ApplyHint.empty with
-                    NodeKind = Some "Metric"
-                    AvailableFields = [ "Value"; "Trend" ] }
-        )
-
-let private replaceBindingSparkline
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: SparklineSpec)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        | "Source" ->
-            Ok(
-                NodeKind.Sparkline(
-                    { spec with
-                        Source = castBinding JsonDecode.Coerce.defaultFloatList b }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.Sparkline(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Sparkline.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Sparkline"
-                    AvailableFields = [ "Source" ] }
-        )
-
-let private replaceBindingLabelValueRow
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: LabelValueRowSpec)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        | "Value" ->
-            Ok(
-                NodeKind.LabelValueRow(
-                    { spec with
-                        Value = castBinding JsonDecode.Coerce.defaultFloat b }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.LabelValueRow(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match LabelValueRow.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "LabelValueRow"
-                    AvailableFields = [ "Value" ] }
-        )
-
-let private replaceBindingProgress
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: ProgressSpec)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        | "Fraction" ->
-            Ok(
-                NodeKind.Progress(
-                    { spec with
-                        Fraction = castBinding JsonDecode.Coerce.defaultFloat b }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.Progress(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Progress.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Progress"
-                    AvailableFields = [ "Fraction" ] }
-        )
-
-let private replaceBindingStepper
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: StepperSpec<'Msg>)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        | "ActiveStep" ->
-            Ok(
-                NodeKind.Stepper(
-                    { spec with
-                        ActiveStep = castBinding JsonDecode.Coerce.defaultInt b }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.Stepper(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Stepper.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Stepper"
-                    AvailableFields = [ "ActiveStep" ] }
-        )
-
-let private replaceBindingGrid
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: GridSpec<'Msg>)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        | "Source" -> Ok(NodeKind.DataGrid({ spec with Source = castRows b }))
-        | _ -> Error(slotNotFound (NodeKind.DataGrid(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Grid.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Grid"
-                    AvailableFields = [ "Source" ] }
-        )
-
-let private replaceBindingChart
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: ChartSpec<'Msg>)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        | "Source" -> Ok(NodeKind.Chart({ spec with Source = castRows b }))
-        | _ -> Error(slotNotFound (NodeKind.Chart(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Chart.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Chart"
-                    AvailableFields = [ "Source" ] }
-        )
-
-let private replaceBindingMap
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: MapSpec<'Msg>)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        | "Source" ->
-            Ok(
-                NodeKind.Map(
-                    { spec with
-                        Source = castBinding JsonDecode.Coerce.defaultMarkers b }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.Map(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Map.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Map"
-                    AvailableFields = [ "Source" ] }
-        )
-
-let private replaceBindingButton
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: ButtonSpec<'Msg>)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        // `Disabled` is an optional typed binding; replacing it installs
-        // `Some`, mirroring how `Metric.Trend` / `Tabs.ActiveTag` are set.
-        | "Disabled" ->
-            Ok(
-                NodeKind.Button(
-                    { spec with
-                        Disabled = Some(castBinding JsonDecode.Coerce.defaultBool b) }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.Button(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Button.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Button"
-                    AvailableFields = [ "Disabled" ] }
-        )
-
-let private replaceBindingSelect
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: SelectSpec<'Msg>)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        | "Source" ->
-            Ok(
-                NodeKind.Select(
-                    { spec with
-                        Source = castBinding JsonDecode.Coerce.defaultSelectOptions b }
-                )
-            )
-        // Phase 1962 — a multi-select has no `Value` slot (it carries
-        // `Values`), so binding one there is refused rather than installed.
-        | "Value" when not spec.Multiple ->
-            Ok(
-                NodeKind.Select(
-                    { spec with
-                        Value = Some(castBinding JsonDecode.Coerce.defaultString b) }
-                )
-            )
-        // Phase 130: optional bound disabled-state; replacing it installs
-        // `Some`, mirroring Button.Disabled / Metric.Trend.
-        | "Disabled" ->
-            Ok(
-                NodeKind.Select(
-                    { spec with
-                        Disabled = Some(castBinding JsonDecode.Coerce.defaultBool b) }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.Select(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Select.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Select"
-                    AvailableFields = [ "Source"; "Value"; "Disabled" ] }
-        )
-
-let private replaceBindingForm
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: FormSpec<'Msg>)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        // Phase 130: optional bound form-level disabled-state; replacing it
-        // installs `Some`, mirroring Button.Disabled.
-        | "Disabled" ->
-            Ok(
-                NodeKind.Form(
-                    { spec with
-                        Disabled = Some(castBinding JsonDecode.Coerce.defaultBool b) }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.Form(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Form.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Form"
-                    AvailableFields = [ "Disabled" ] }
-        )
-
-let private replaceBindingFileUpload
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: FileUploadSpec<'Msg>)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        // Phase 130: optional bound disabled-state; replacing it installs
-        // `Some`, mirroring Button.Disabled.
-        | "Disabled" ->
-            Ok(
-                NodeKind.FileUpload(
-                    { spec with
-                        Disabled = Some(castBinding JsonDecode.Coerce.defaultBool b) }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.FileUpload(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match FileUpload.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "FileUpload"
-                    AvailableFields = [ "Disabled" ] }
-        )
-
-let private replaceBindingTabs
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: TabsSpec<'Msg>)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        | "ActiveIndex" ->
-            Ok(
-                NodeKind.Tabs(
-                    { spec with
-                        ActiveIndex = castBinding JsonDecode.Coerce.defaultInt b }
-                )
-            )
-        // ActiveTag is an optional typed-tag overlay binding; replacing it
-        // installs `Some`, mirroring how `Metric.Trend` is set.
-        | "ActiveTag" ->
-            Ok(
-                NodeKind.Tabs(
-                    { spec with
-                        ActiveTag = Some(castBinding JsonDecode.Coerce.defaultString b) }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.Tabs(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Tabs.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Tabs"
-                    AvailableFields = [ "ActiveIndex"; "ActiveTag" ] }
-        )
-
-let private replaceBindingDisclosure
-    (slot: string)
-    (b: Binding<obj>)
-    (spec: DisclosureSpec<'Msg>)
-    : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match slot with
-        // `Open` is dual-surface (also an UpdateProp field via
-        // `updateDisclosure`); ReplaceBinding is the semantically-correct
-        // path for swapping the controlled-open binding.
-        | "Open" ->
-            Ok(
-                NodeKind.Disclosure(
-                    { spec with
-                        Open = castBinding JsonDecode.Coerce.defaultBool b }
-                )
-            )
-        | _ -> Error(slotNotFound (NodeKind.Disclosure(spec)) (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
-        Error(
-            kindMismatch
-                (sprintf "Binding inner value does not match Disclosure.%s expected type: %s" slot ex.Message)
-                { ApplyHint.empty with
-                    NodeKind = Some "Disclosure"
-                    AvailableFields = [ "Open" ] }
+                    NodeKind = Some(kindName kind)
+                    AvailableFields = slots }
         )
 
 let private dispatchReplaceBinding
@@ -2178,21 +1838,142 @@ let private dispatchReplaceBinding
     (b: Binding<obj>)
     (kind: NodeKind<'Msg>)
     : Result<NodeKind<'Msg>, ApplyError> =
+    let asFloat () =
+        castBinding JsonDecode.Coerce.defaultFloat b
+
+    let asInt () =
+        castBinding JsonDecode.Coerce.defaultInt b
+
+    let asBool () =
+        castBinding JsonDecode.Coerce.defaultBool b
+
+    let asString () =
+        castBinding JsonDecode.Coerce.defaultString b
+
+    let into slots write = replaceBindingIn kind slots slot write
+
     match kind with
-    | NodeKind.Metric(spec) -> replaceBindingMetric slot b spec
-    | NodeKind.Sparkline(spec) -> replaceBindingSparkline slot b spec
-    | NodeKind.Progress(spec) -> replaceBindingProgress slot b spec
-    | NodeKind.LabelValueRow(spec) -> replaceBindingLabelValueRow slot b spec
-    | NodeKind.Stepper(spec) -> replaceBindingStepper slot b spec
-    | NodeKind.Tabs(spec) -> replaceBindingTabs slot b spec
-    | NodeKind.Disclosure(spec) -> replaceBindingDisclosure slot b spec
-    | NodeKind.Button(spec) -> replaceBindingButton slot b spec
-    | NodeKind.Select(spec) -> replaceBindingSelect slot b spec
-    | NodeKind.Form(spec) -> replaceBindingForm slot b spec
-    | NodeKind.FileUpload(spec) -> replaceBindingFileUpload slot b spec
-    | NodeKind.DataGrid(spec) -> replaceBindingGrid slot b spec
-    | NodeKind.Chart(spec) -> replaceBindingChart slot b spec
-    | NodeKind.Map(spec) -> replaceBindingMap slot b spec
+    | NodeKind.Metric(spec) ->
+        into [ "Value"; "Trend" ] (function
+            | "Value" -> Some(NodeKind.Metric { spec with Value = asFloat () })
+            | "Trend" -> Some(NodeKind.Metric { spec with Trend = Some(asFloat ()) })
+            | _ -> None)
+    | NodeKind.Sparkline(spec) ->
+        into [ "Source" ] (function
+            | "Source" ->
+                Some(
+                    NodeKind.Sparkline
+                        { spec with
+                            Source = castBinding JsonDecode.Coerce.defaultFloatList b }
+                )
+            | _ -> None)
+    | NodeKind.Progress(spec) ->
+        into [ "Fraction" ] (function
+            | "Fraction" -> Some(NodeKind.Progress { spec with Fraction = asFloat () })
+            | _ -> None)
+    | NodeKind.LabelValueRow(spec) ->
+        into [ "Value" ] (function
+            | "Value" -> Some(NodeKind.LabelValueRow { spec with Value = asFloat () })
+            | _ -> None)
+    | NodeKind.Stepper(spec) ->
+        into [ "ActiveStep" ] (function
+            | "ActiveStep" -> Some(NodeKind.Stepper { spec with ActiveStep = asInt () })
+            | _ -> None)
+    | NodeKind.Tabs(spec) ->
+        into [ "ActiveIndex"; "ActiveTag" ] (function
+            | "ActiveIndex" -> Some(NodeKind.Tabs { spec with ActiveIndex = asInt () })
+            | "ActiveTag" ->
+                Some(
+                    NodeKind.Tabs
+                        { spec with
+                            ActiveTag = Some(asString ()) }
+                )
+            | _ -> None)
+    // `Open` is dual-surface (also an UpdateProp field); ReplaceBinding is the
+    // path for swapping the controlled-open binding.
+    | NodeKind.Disclosure(spec) ->
+        into [ "Open" ] (function
+            | "Open" -> Some(NodeKind.Disclosure { spec with Open = asBool () })
+            | _ -> None)
+    | NodeKind.Modal(spec) ->
+        into [ "Open" ] (function
+            | "Open" -> Some(NodeKind.Modal { spec with Open = asBool () })
+            | _ -> None)
+    | NodeKind.Toast(spec) ->
+        into [ "Open" ] (function
+            | "Open" -> Some(NodeKind.Toast { spec with Open = asBool () })
+            | _ -> None)
+    | NodeKind.Button(spec) ->
+        into [ "Disabled" ] (function
+            | "Disabled" -> Some(NodeKind.Button { spec with Disabled = Some(asBool ()) })
+            | _ -> None)
+    | NodeKind.Select(spec) ->
+        into [ "Source"; "Value"; "Values"; "Disabled" ] (function
+            | "Source" ->
+                Some(
+                    NodeKind.Select
+                        { spec with
+                            Source = castBinding JsonDecode.Coerce.defaultSelectOptions b }
+                )
+            // Phase 1962 — a multi-select has no `Value` slot (it carries
+            // `Values`), so binding one there is refused rather than installed.
+            | "Value" when not spec.Multiple -> Some(NodeKind.Select { spec with Value = Some(asString ()) })
+            | "Values" ->
+                Some(
+                    NodeKind.Select
+                        { spec with
+                            Values = Some(castBinding JsonDecode.Coerce.defaultStringList b) }
+                )
+            | "Disabled" -> Some(NodeKind.Select { spec with Disabled = Some(asBool ()) })
+            | _ -> None)
+    | NodeKind.Form(spec) ->
+        into [ "Disabled" ] (function
+            | "Disabled" -> Some(NodeKind.Form { spec with Disabled = Some(asBool ()) })
+            | _ -> None)
+    | NodeKind.FileUpload(spec) ->
+        into [ "Disabled" ] (function
+            | "Disabled" -> Some(NodeKind.FileUpload { spec with Disabled = Some(asBool ()) })
+            | _ -> None)
+    | NodeKind.DataGrid(spec) ->
+        into [ "Source"; "RowTotal" ] (function
+            | "Source" -> Some(NodeKind.DataGrid { spec with Source = castRows b })
+            | "RowTotal" -> Some(NodeKind.DataGrid { spec with RowTotal = Some(asInt ()) })
+            | _ -> None)
+    | NodeKind.Chart(spec) ->
+        into [ "Source" ] (function
+            | "Source" -> Some(NodeKind.Chart { spec with Source = castRows b })
+            | _ -> None)
+    | NodeKind.Map(spec) ->
+        into [ "Source" ] (function
+            | "Source" ->
+                Some(
+                    NodeKind.Map
+                        { spec with
+                            Source = castBinding JsonDecode.Coerce.defaultMarkers b }
+                )
+            | _ -> None)
+    | NodeKind.Embed(spec) ->
+        into [ "Src" ] (function
+            | "Src" -> Some(NodeKind.Embed { spec with Src = asString () })
+            | _ -> None)
+    | NodeKind.Image(spec) ->
+        into [ "Src" ] (function
+            | "Src" -> Some(NodeKind.Image { spec with Src = asString () })
+            | _ -> None)
+    | NodeKind.Media(spec) ->
+        into [ "Src" ] (function
+            | "Src" -> Some(NodeKind.Media { spec with Src = asString () })
+            | _ -> None)
+    | NodeKind.Link(spec) ->
+        into [ "Href" ] (function
+            | "Href" -> Some(NodeKind.Link { spec with Href = asString () })
+            | _ -> None)
+    // `On` is the switch's one selector; `stateKey` is only its compact wire
+    // spelling, so writing `On` replaces a switch spelled either way.
+    | NodeKind.Switch(spec) ->
+        into [ "On" ] (function
+            | "On" -> Some(NodeKind.Switch { spec with On = asString () })
+            | _ -> None)
     | _ -> Error(slotNotFound kind (NodeId "_") slot)
 
 // ─── Core.Ops delegation (Phase 379) ───────────────────────────────────────

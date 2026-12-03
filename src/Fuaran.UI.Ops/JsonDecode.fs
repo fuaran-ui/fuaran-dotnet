@@ -10872,6 +10872,7 @@ module Coerce =
     let internal defaultBool (v: obj) : bool option = readDefault decodeBindingBool v
     let internal defaultString (v: obj) : string option = readDefault decodeBindingString v
     let internal defaultFloatList (v: obj) : float list option = readDefault decodeBindingFloatSeq v
+    let internal defaultStringList (v: obj) : string list option = readDefault decodeBindingStringList v
     let internal defaultMarkers (v: obj) : MapMarker list option = readDefault decodeBindingMarkerSeq v
     let internal defaultRows (v: obj) : Row seq option = readDefault decodeRowSeq v
 

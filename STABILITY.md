@@ -8022,6 +8022,26 @@ tree, is byte-unchanged.
 `src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`, which were red before the change, and the `static-list` byte
 pin in `src/Fuaran.UI.OpStream.Tests/OpEncoderPinTests.fs`.
 
+### Phase 2942 — `ReplaceBinding` reaches every binding-typed field (patch; behaviour change in apply)
+
+No public type, member or signature moves. Package `Fuaran.UI.Ops` (`Apply`, and one internal reader in
+`JsonDecode.Coerce`).
+
+- **WIRE_FORMAT §3.4 (ruled 2026-12-03).** A kind's `ReplaceBinding` slots are exactly its binding-typed fields, named by
+  the PascalCase field name. `apply` gains nine slots it refused with `SlotNotFound`: `DataGrid.RowTotal`, `Embed.Src`,
+  `Image.Src`, `Link.Href`, `Media.Src`, `Modal.Open`, `Toast.Open`, `Select.Values` and `Switch.On`. Any other name is
+  still refused, the retired `Source` on `Metric` and `LabelValueRow` included, and so is `Value` on a multi-select
+  (Phase 1962). `Switch.On` writes the switch's one selector, so a switch spelled with `stateKey` takes the op's
+  binding. `UpdateProp` is unchanged.
+- **The KindMismatch hint** for a binding whose inner value a slot cannot hold names the kind's slots, as before; the
+  per-kind arms now share one writer.
+
+**Not moved here.** `Introspect.availableBindingSlots` and the AI tools' slot resolver still list the eighteen slots
+they did, so a `SlotNotFound` hint does not yet name the new slots and `getBindingValue` does not read them.
+
+**Certified by** the `apply/slot-reach-apply.json` family (`slotReachApply`), run by
+`src/Fuaran.UI.Ops.Tests/LimitsApplyCorpusTests.fs`; its vectors were red before the change.
+
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking

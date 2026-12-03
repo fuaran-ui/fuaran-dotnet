@@ -10,7 +10,9 @@ module Fuaran.UI.Tests.LimitsApplyCorpus
 //  equal to the default record is stored as the absent slot, so the applied
 //  tree encodes with no `style` member; and against `apply/update-prop-apply.json`
 //  (Phase 1925): an `UpdateProp` value is read by the field's own decode rule,
-//  bound and declared default included. A vector that pins `expected.tree`
+//  bound and declared default included; and against `apply/slot-reach-apply.json`
+//  (Phase 2942): `ReplaceBinding` reaches every binding-typed field of a kind and
+//  refuses any other name with `SlotNotFound`. A vector that pins `expected.tree`
 //  also requires the applied tree to re-encode to exactly those bytes.
 //
 //  Each vector's tree and op are decoded by this host's own wire decoder and
@@ -119,4 +121,5 @@ let tests =
         [ test "every limitsApply vector holds on this host" { certify "limitsApply" }
           test "every duplicateIdsApply vector holds on this host" { certify "duplicateIdsApply" }
           test "every styleNormaliseApply vector holds on this host" { certify "styleNormaliseApply" }
-          test "every updatePropApply vector holds on this host" { certify "updatePropApply" } ]
+          test "every updatePropApply vector holds on this host" { certify "updatePropApply" }
+          test "every slotReachApply vector holds on this host" { certify "slotReachApply" } ]
