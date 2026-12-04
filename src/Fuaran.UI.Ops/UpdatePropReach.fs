@@ -1,0 +1,252 @@
+// GENERATED from src/Fuaran.UI.Idl/idl.json by src/Fuaran.UI.Idl/WireShapes.fs. Do not edit by hand:
+// FUARAN_REGEN=1 dotnet run --project src/Fuaran.UI.Idl.Tests rewrites it, and the same suite fails
+// when it drifts. Which members a top-level UpdateProp reaches (WIRE_FORMAT §3.4), and the typed
+// write of each member this table owns (Phase 2965, DECISIONS.md D56).
+module internal Fuaran.UI.Ops.UpdatePropReach
+
+open Fuaran.UI.Types
+
+/// How a top-level `UpdateProp` meets a member its kind declares.
+[<RequireQualifiedAccess>]
+type Reach =
+    /// Reached: the value is read by the member's own decode rule.
+    | Reached
+    /// Reached, and binding-typed: it applies as the `ReplaceBinding` naming the member as its slot.
+    | Binding
+    /// Not reached: a closure-typed or host-only member, or one whose value can carry a node. An
+    /// `UpdateProp` naming one is refused with `PathNotSupportedYet` (Phase 2950).
+    | Excluded
+
+/// Each kind's declared members, by `$type`, under the PascalCase name an `UpdateProp` path spells.
+/// A name absent here is not declared: an `UpdateProp` naming it is `FieldNotFound`, unless the
+/// apply engine still reaches it under a retired name (§3.4).
+let members: Map<string, Map<string, Reach>> =
+    Map.ofList
+        [
+            "Badge", Map.ofList [ "Label", Reach.Reached; "Variant", Reach.Reached ]
+            "Box", Map.ofList [ "BreakBefore", Reach.Reached; "Children", Reach.Excluded; "Heading", Reach.Reached; "KeepTogether", Reach.Reached; "Layout", Reach.Reached; "Role", Reach.Reached ]
+            "Button", Map.ofList [ "Affordance", Reach.Reached; "Disabled", Reach.Binding; "Icon", Reach.Reached; "Label", Reach.Reached; "OnClick", Reach.Reached; "Tooltip", Reach.Excluded; "Variant", Reach.Reached ]
+            "Callout", Map.ofList [ "Body", Reach.Reached; "Dismissable", Reach.Reached; "Heading", Reach.Reached; "Icon", Reach.Reached; "Tone", Reach.Reached ]
+            "Chart", Map.ofList [ "Annotations", Reach.Reached; "DataLabels", Reach.Reached; "Interval", Reach.Reached; "Kind", Reach.Reached; "LegendPosition", Reach.Reached; "OnPointClick", Reach.Excluded; "PathField", Reach.Reached; "Scale", Reach.Reached; "SizeField", Reach.Reached; "SortBy", Reach.Reached; "Source", Reach.Binding; "Stacked", Reach.Reached; "Subtitle", Reach.Reached; "Title", Reach.Reached; "ValueFormat", Reach.Reached; "WithheldField", Reach.Reached; "XField", Reach.Reached; "XScale", Reach.Reached; "XTitle", Reach.Reached; "YFields", Reach.Reached; "YTitle", Reach.Reached ]
+            "CodeBlock", Map.ofList [ "Code", Reach.Reached; "Copyable", Reach.Reached; "HighlightLines", Reach.Reached; "Language", Reach.Reached; "LineNumbers", Reach.Reached ]
+            "Custom", Map.ofList [ "ComponentId", Reach.Reached; "ContentHash", Reach.Reached; "ExposedNodeIds", Reach.Reached; "ModuleId", Reach.Reached; "Props", Reach.Reached ]
+            "DataGrid", Map.ofList [ "Columns", Reach.Reached; "DefaultSort", Reach.Reached; "EditOpKey", Reach.Reached; "EditStateKey", Reach.Reached; "Editable", Reach.Reached; "Exportable", Reach.Reached; "KeepRowsTogether", Reach.Reached; "OnRowClick", Reach.Excluded; "PageSize", Reach.Reached; "PageStateKey", Reach.Reached; "Reorderable", Reach.Reached; "RepeatHeader", Reach.Reached; "RowKey", Reach.Excluded; "RowKeyField", Reach.Reached; "RowTotal", Reach.Binding; "SortStateKey", Reach.Reached; "Source", Reach.Binding; "StaticRows", Reach.Reached; "TransferInKey", Reach.Reached; "TransferOutKey", Reach.Reached; "WindowStateKey", Reach.Reached ]
+            "Disclosure", Map.ofList [ "Children", Reach.Excluded; "DefaultOpen", Reach.Reached; "Heading", Reach.Reached; "OnToggle", Reach.Excluded; "Open", Reach.Binding ]
+            "Drawing", Map.ofList [ "Description", Reach.Reached; "Shapes", Reach.Reached; "Style", Reach.Reached; "Title", Reach.Reached; "ViewBox", Reach.Reached ]
+            "Embed", Map.ofList [ "AspectRatio", Reach.Reached; "Permissions", Reach.Reached; "Src", Reach.Binding; "Title", Reach.Reached ]
+            "ErrorBoundary", Map.ofList [ "Child", Reach.Excluded; "Fallback", Reach.Excluded ]
+            "Fact", Map.ofList [ "Emphasis", Reach.Reached; "Help", Reach.Reached; "Icon", Reach.Reached; "Label", Reach.Reached; "Reference", Reach.Reached; "Tone", Reach.Reached; "Value", Reach.Reached ]
+            "FileUpload", Map.ofList [ "Accept", Reach.Reached; "AcceptPaste", Reach.Reached; "Capture", Reach.Reached; "Destination", Reach.Reached; "Disabled", Reach.Binding; "DropTarget", Reach.Reached; "Label", Reach.Reached; "MaxBytes", Reach.Reached; "MaxFiles", Reach.Reached; "Multiple", Reach.Reached; "OnSelect", Reach.Excluded ]
+            "Filters", Map.ofList [ "Items", Reach.Reached ]
+            "Form", Map.ofList [ "Disabled", Reach.Binding; "Fields", Reach.Reached; "OnSubmit", Reach.Reached; "SubmitLabel", Reach.Reached ]
+            "FragmentDecl", Map.ofList [ "Body", Reach.Excluded; "Effect", Reach.Reached; "Holes", Reach.Reached; "Name", Reach.Reached ]
+            "FragmentRef", Map.ofList [ "Args", Reach.Excluded; "Name", Reach.Reached ]
+            "Heading", Map.ofList [ "Level", Reach.Reached; "Text", Reach.Reached; "Variant", Reach.Reached ]
+            "Icon", Map.ofList [ "Icon", Reach.Reached; "Label", Reach.Reached; "Size", Reach.Reached; "Tone", Reach.Reached ]
+            "Image", Map.ofList [ "Alt", Reach.Reached; "AspectRatio", Reach.Reached; "Caption", Reach.Reached; "Expandable", Reach.Reached; "Fit", Reach.Reached; "Loading", Reach.Reached; "Src", Reach.Binding; "SrcSet", Reach.Reached; "Variant", Reach.Reached ]
+            "LabelValueRow", Map.ofList [ "Emphasis", Reach.Reached; "Format", Reach.Reached; "Help", Reach.Reached; "Label", Reach.Reached; "Value", Reach.Binding ]
+            "Link", Map.ofList [ "Download", Reach.Reached; "Href", Reach.Binding; "Label", Reach.Reached; "Protection", Reach.Reached; "Rel", Reach.Reached; "Target", Reach.Reached ]
+            "List", Map.ofList [ "Items", Reach.Reached; "Ordered", Reach.Reached ]
+            "Map", Map.ofList [ "CentreLatitude", Reach.Reached; "CentreLongitude", Reach.Reached; "OnMarkerClick", Reach.Excluded; "Source", Reach.Binding; "Zoom", Reach.Reached ]
+            "Markdown", Map.ofList [ "Citations", Reach.Reached; "Text", Reach.Reached ]
+            "Math", Map.ofList [ "Display", Reach.Reached; "Source", Reach.Reached ]
+            "Media", Map.ofList [ "Controls", Reach.Reached; "Kind", Reach.Reached; "Label", Reach.Reached; "Loop", Reach.Reached; "Src", Reach.Binding; "Tracks", Reach.Reached; "Transcript", Reach.Reached ]
+            "Metric", Map.ofList [ "Comparisons", Reach.Reached; "Emphasis", Reach.Reached; "Format", Reach.Reached; "Icon", Reach.Reached; "Label", Reach.Reached; "Subtext", Reach.Reached; "Tone", Reach.Reached; "Trend", Reach.Binding; "TrendFormat", Reach.Reached; "TrendPolarity", Reach.Reached; "Value", Reach.Binding; "Weight", Reach.Reached ]
+            "Modal", Map.ofList [ "Anchor", Reach.Reached; "Children", Reach.Excluded; "Dismissable", Reach.Reached; "Heading", Reach.Reached; "Modality", Reach.Reached; "OnDismiss", Reach.Reached; "Open", Reach.Binding ]
+            "Mount", Map.ofList [ "Capabilities", Reach.Reached; "Channel", Reach.Reached; "Inputs", Reach.Excluded; "OnBubble", Reach.Excluded; "ScopeId", Reach.Reached ]
+            "Progress", Map.ofList [ "Caveat", Reach.Reached; "Fraction", Reach.Binding; "Indeterminate", Reach.Reached; "Label", Reach.Reached; "Tone", Reach.Reached ]
+            "ScrollArea", Map.ofList [ "Children", Reach.Excluded; "MaxHeight", Reach.Reached; "MaxWidth", Reach.Reached; "Orientation", Reach.Reached ]
+            "Select", Map.ofList [ "Affordance", Reach.Reached; "Disabled", Reach.Binding; "Groups", Reach.Reached; "Label", Reach.Reached; "Multiple", Reach.Reached; "OnChange", Reach.Excluded; "OnChangeMulti", Reach.Excluded; "Placeholder", Reach.Reached; "Source", Reach.Binding; "Value", Reach.Binding; "Values", Reach.Binding ]
+            "Skeleton", Map.ofList [ "Rows", Reach.Reached ]
+            "Sparkline", Map.ofList [ "Source", Reach.Binding ]
+            "SplitPanel", Map.ofList [ "Children", Reach.Excluded; "Weight", Reach.Reached ]
+            "Stepper", Map.ofList [ "ActiveStep", Reach.Binding; "Children", Reach.Excluded; "OnSelect", Reach.Excluded ]
+            "SummaryList", Map.ofList [ "Children", Reach.Excluded; "Heading", Reach.Reached ]
+            "Switch", Map.ofList [ "AutoAdvanceMs", Reach.Reached; "Cases", Reach.Excluded; "Default", Reach.Excluded; "On", Reach.Binding; "StateKey", Reach.Reached ]
+            "Tabs", Map.ofList [ "ActiveIndex", Reach.Binding; "ActiveTag", Reach.Binding; "Children", Reach.Excluded; "OnSelect", Reach.Excluded; "OnSelectTag", Reach.Excluded; "Orientation", Reach.Reached; "TabHeaders", Reach.Reached; "TabTags", Reach.Reached ]
+            "Text", Map.ofList [ "Text", Reach.Reached ]
+            "Toast", Map.ofList [ "Dismissable", Reach.Reached; "Message", Reach.Reached; "Open", Reach.Binding; "Tone", Reach.Reached ]
+            "Tree", Map.ofList [ "ExpandedStateKey", Reach.Reached; "Items", Reach.Reached; "OnSelect", Reach.Excluded; "SelectionStateKey", Reach.Reached ]
+        ]
+
+/// The coercion a typed write reads its value through: the apply engine's own, which takes an
+/// in-process value of the member's type as it is and reads a wire value by the named reader.
+type IRead =
+    abstract Read<'T> : read: (obj -> Result<'T, JsonDecode.DecodeError>) * value: obj -> Result<'T, string>
+
+/// The typed write of a member this table owns, by the PascalCase name: `None` when it owns no
+/// member `field` of the kind, and otherwise the written kind, or why the value does not read.
+let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result<NodeKind<'Msg>, string> option =
+    match kind, field with
+    | NodeKind.Box spec, "Role" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryBoxRole, v)
+            |> Result.map (fun x -> NodeKind.Box { spec with Role = x })
+        )
+    | NodeKind.Chart spec, "DataLabels" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryChartDataLabelsOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with DataLabels = x })
+        )
+    | NodeKind.Chart spec, "LegendPosition" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryChartLegendPositionOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with LegendPosition = x })
+        )
+    | NodeKind.Chart spec, "PathField" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with PathField = x })
+        )
+    | NodeKind.Chart spec, "SizeField" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with SizeField = x })
+        )
+    | NodeKind.Chart spec, "Subtitle" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryTextSourceOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with Subtitle = x })
+        )
+    | NodeKind.Chart spec, "WithheldField" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with WithheldField = x })
+        )
+    | NodeKind.Chart spec, "XScale" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryChartXScaleOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with XScale = x })
+        )
+    | NodeKind.Chart spec, "XTitle" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryTextSourceOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with XTitle = x })
+        )
+    | NodeKind.Chart spec, "YTitle" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryTextSourceOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with YTitle = x })
+        )
+    | NodeKind.Custom spec, "ComponentId" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryString, v)
+            |> Result.map (fun x -> NodeKind.Custom { spec with ComponentId = x })
+        )
+    | NodeKind.Custom spec, "ExposedNodeIds" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryExposedNodeIdsOption, v)
+            |> Result.map (fun x -> NodeKind.Custom { spec with ExposedNodeIds = x })
+        )
+    | NodeKind.Custom spec, "ModuleId" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryString, v)
+            |> Result.map (fun x -> NodeKind.Custom { spec with ModuleId = x })
+        )
+    | NodeKind.DataGrid spec, "EditOpKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with EditOpKey = x })
+        )
+    | NodeKind.DataGrid spec, "EditStateKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with EditStateKey = x })
+        )
+    | NodeKind.DataGrid spec, "PageSize" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryPageSizeOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with PageSize = x })
+        )
+    | NodeKind.DataGrid spec, "PageStateKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with PageStateKey = x })
+        )
+    | NodeKind.DataGrid spec, "SortStateKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with SortStateKey = x })
+        )
+    | NodeKind.DataGrid spec, "TransferInKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with TransferInKey = x })
+        )
+    | NodeKind.DataGrid spec, "TransferOutKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with TransferOutKey = x })
+        )
+    | NodeKind.DataGrid spec, "WindowStateKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with WindowStateKey = x })
+        )
+    | NodeKind.Drawing spec, "Description" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryTextSourceOption, v)
+            |> Result.map (fun x -> NodeKind.Drawing { spec with Description = x })
+        )
+    | NodeKind.Drawing spec, "Title" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryTextSourceOption, v)
+            |> Result.map (fun x -> NodeKind.Drawing { spec with Title = x })
+        )
+    | NodeKind.Embed spec, "AspectRatio" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryImageAspect, v)
+            |> Result.map (fun x -> NodeKind.Embed { spec with AspectRatio = x })
+        )
+    | NodeKind.Embed spec, "Permissions" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryEmbedPermissionList, v)
+            |> Result.map (fun x -> NodeKind.Embed { spec with Permissions = x })
+        )
+    | NodeKind.Link spec, "Protection" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryLinkProtectionOption, v)
+            |> Result.map (fun x -> NodeKind.Link { spec with Protection = x })
+        )
+    | NodeKind.Mount spec, "Capabilities" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringList, v)
+            |> Result.map (fun x -> NodeKind.Mount { spec with Capabilities = x })
+        )
+    | NodeKind.Mount spec, "ScopeId" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryString, v)
+            |> Result.map (fun x -> NodeKind.Mount { spec with ScopeId = x })
+        )
+    | NodeKind.Select spec, "Multiple" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryBool, v)
+            |> Result.bind (fun x -> if not x && spec.Value.IsNone then Error "a single-select carries a value" else Ok x)
+            |> Result.map (fun x -> NodeKind.Select { spec with Multiple = x; Value = (if x then None else spec.Value) })
+        )
+    | NodeKind.Switch spec, "AutoAdvanceMs" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryAutoAdvanceMsOption, v)
+            |> Result.map (fun x -> NodeKind.Switch { spec with AutoAdvanceMs = x })
+        )
+    | NodeKind.Switch spec, "StateKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryString, v)
+            |> Result.map (fun x -> NodeKind.Switch { spec with On = Binding.State(x, None) })
+        )
+    | NodeKind.Tabs spec, "TabTags" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringListOption, v)
+            |> Result.map (fun x -> NodeKind.Tabs { spec with TabTags = x })
+        )
+    | NodeKind.Tree spec, "ExpandedStateKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.Tree { spec with ExpandedStateKey = x })
+        )
+    | NodeKind.Tree spec, "SelectionStateKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.map (fun x -> NodeKind.Tree { spec with SelectionStateKey = x })
+        )
+    | _ -> None

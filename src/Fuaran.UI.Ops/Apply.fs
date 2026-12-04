@@ -389,6 +389,11 @@ let inline private coerceField (coerce: obj -> Result<'T, JsonDecode.DecodeError
         coerce v |> Result.mapError (fun e -> e.Message)
 #endif
 
+/// The generated reach table's typed writes read their value through `coerceField` too (Phase 2965).
+let private reader: UpdatePropReach.IRead =
+    { new UpdatePropReach.IRead with
+        member _.Read<'T>(read: obj -> Result<'T, JsonDecode.DecodeError>, value: obj) = coerceField read value }
+
 // A `PropValue` lowers to the coercer-facing `obj` at the `applyOne` entry via
 // the shared `PropValue.toObj` (Ops.Abstractions): `Native` passes through
 // untouched; `Wire` lowers to the structural shapes the `JsonDecode.Coerce.*`
@@ -707,7 +712,6 @@ let private updateBox (field: string) (v: obj) (spec: BoxSpec<'Msg>) : UpdateRes
         match coerceField JsonDecode.Coerce.tryBool v with
         | Ok x -> updated { spec with BreakBefore = x }
         | Error msg -> TypeMismatch msg
-    | "Children", _ -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateSplitPanel (field: string) (v: obj) (spec: SplitPanelSpec<'Msg>) : UpdateResult<'Msg> =
@@ -716,7 +720,6 @@ let private updateSplitPanel (field: string) (v: obj) (spec: SplitPanelSpec<'Msg
         match coerceField JsonDecode.Coerce.tryFloat v with
         | Ok x -> Updated(NodeKind.SplitPanel({ spec with Weight = x }))
         | Error msg -> TypeMismatch msg
-    | "Children" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateTabs (field: string) (v: obj) (spec: TabsSpec<'Msg>) : UpdateResult<'Msg> =
@@ -725,9 +728,6 @@ let private updateTabs (field: string) (v: obj) (spec: TabsSpec<'Msg>) : UpdateR
         match coerceField JsonDecode.Coerce.tryOrientation v with
         | Ok x -> Updated(NodeKind.Tabs({ spec with Orientation = x }))
         | Error msg -> TypeMismatch msg
-    | "Children"
-    | "OnSelect"
-    | "OnSelectTag" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateStepper (field: string) (v: obj) (spec: StepperSpec<'Msg>) : UpdateResult<'Msg> =
@@ -736,26 +736,23 @@ let private updateStepper (field: string) (v: obj) (spec: StepperSpec<'Msg>) : U
         match coerceField JsonDecode.Coerce.tryBindingInt v with
         | Ok x -> Updated(NodeKind.Stepper({ spec with ActiveStep = x }))
         | Error msg -> TypeMismatch msg
-    | "Children"
-    | "OnSelect" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateSummaryList (field: string) (v: obj) (spec: SummaryListSpec<'Msg>) : UpdateResult<'Msg> =
     // SummaryList carries an optional section heading + a Children
-    // list. Children is structural and routes through the v1 "use a
-    // structural op" hint, same as every other layout.
+    // list. Children holds nodes, so the reach table refuses it before
+    // this dispatch, as at every other layout.
     match field with
     | "Heading" ->
         match coerceField JsonDecode.Coerce.tryTextSourceOption v with
         | Ok x -> Updated(NodeKind.SummaryList({ spec with Heading = x }))
         | Error msg -> TypeMismatch msg
-    | "Children" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateDisclosure (field: string) (v: obj) (spec: DisclosureSpec<'Msg>) : UpdateResult<'Msg> =
     // Disclosure carries Heading (required) + Open binding +
-    // DefaultOpen bool + Children list. OnToggle is a closure, refused as
-    // PathNotSupportedYet like Children (Phase 2950; mirrors Tabs.OnSelect).
+    // DefaultOpen bool + Children list. OnToggle is a closure and Children
+    // holds nodes: the reach table refuses both before this dispatch.
     match field with
     | "Heading" ->
         match coerceField JsonDecode.Coerce.tryTextSource v with
@@ -769,8 +766,6 @@ let private updateDisclosure (field: string) (v: obj) (spec: DisclosureSpec<'Msg
         match coerceField JsonDecode.Coerce.tryBool v with
         | Ok x -> Updated(NodeKind.Disclosure({ spec with DefaultOpen = x }))
         | Error msg -> TypeMismatch msg
-    | "Children"
-    | "OnToggle" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateLabelValueRow (field: string) (v: obj) (spec: LabelValueRowSpec) : UpdateResult<'Msg> =
@@ -850,7 +845,6 @@ let private updateFragmentDecl (field: string) (v: obj) (spec: FragmentDeclSpec<
         match coerceField JsonDecode.Coerce.tryString v with
         | Ok name -> Updated(NodeKind.FragmentDecl { spec with Name = name })
         | Error msg -> TypeMismatch msg
-    | "Body" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateFragmentRef (field: string) (v: obj) (spec: FragmentRefSpec<'Msg>) : UpdateResult<'Msg> =
@@ -863,7 +857,6 @@ let private updateFragmentRef (field: string) (v: obj) (spec: FragmentRefSpec<'M
         match coerceField JsonDecode.Coerce.tryString v with
         | Ok name -> Updated(NodeKind.FragmentRef { spec with Name = name })
         | Error msg -> TypeMismatch msg
-    | "Args" -> NotSupportedYet
     | _ -> UnknownField
 
 // ─── Input-family field updates ────────────────────────────────────────────
@@ -912,10 +905,6 @@ let private updateButton (field: string) (v: obj) (spec: ButtonSpec<'Msg>) : Upd
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryStringOption v
             |> Result.map (fun x -> { spec with Icon = x }))
-    | "Tooltip" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryTextSourceOption v
-            |> Result.map (fun x -> { spec with Tooltip = x }))
     | "OnClick"
     | "Disabled" -> NotSupportedYet
     | _ -> UnknownField
@@ -937,8 +926,6 @@ let private updateSelect (field: string) (v: obj) (spec: SelectSpec<'Msg>) : Upd
             |> Result.map (fun x -> { spec with Placeholder = x }))
     | "Source"
     | "Value"
-    | "OnChange"
-    | "OnChangeMulti"
     | "Disabled" -> NotSupportedYet
     | _ -> UnknownField
 
@@ -1014,7 +1001,6 @@ let private updateFileUpload (field: string) (v: obj) (spec: FileUploadSpec<'Msg
                 match x with
                 | Some n when n <= 0 -> Error "expected a positive integer ceiling"
                 | _ -> Ok { spec with MaxFiles = x }))
-    | "OnSelect"
     | "Disabled" -> NotSupportedYet
     | _ -> UnknownField
 
@@ -1121,41 +1107,25 @@ let private updateImage (field: string) (v: obj) (spec: ImageSpec) : UpdateResul
 /// inventing a spelling for "Video with these two slots" or silently resetting
 /// the video-only slots to their defaults on every switch — a whole-node
 /// `EditNode` says what the author means without either.
-/// Phase 1111 — the `Embed` field surface, and it is deliberately the SMALLEST
-/// in this module. `Title` is an ordinary coercible `TextSource` and takes
-/// `MediaSpec.Label`'s shape exactly.
-///
-/// The other three are all named rather than left to fall through, and each is
-/// `NotSupportedYet` for its own reason. `Src` is a `Binding` with no coercion
-/// from an untyped `obj`, the `ImageSpec.Src` disposition. `AspectRatio` is a
-/// closed enum whose coercion exists but whose edit is presentational rather
-/// than reactive, so it takes `Image.SrcSet`'s answer rather than a coercion
-/// nobody asked for. `Permissions` is a LIST OF SECURITY RELAXATIONS: coercing
-/// one out of an untyped `obj` is exactly the shape where a lenient parse widens
-/// a sandbox, so the answer is a whole-node `EditNode` where the author states
-/// the full set and the pre-emit validator sees it.
-/// Phase 1120 — the `Tree` field surface, and every slot on it answers
-/// `NotSupportedYet` rather than falling through to `UnknownField`.
-///
-/// `Items` is the recursive row structure: coercing a whole hierarchy out of an
-/// untyped `obj` is the shape where a lenient parse silently drops a subtree, so
-/// a rows edit is a whole-node `EditNode` where the author states the tree and
-/// the pre-emit validator sees it — `Form.Fields`' disposition exactly.
-///
-/// The two State keys are named for a sharper reason than "no coercion exists".
-/// A key is what a host READS and WRITES the reader's expansion and selection
-/// through, so editing it field-by-field would re-point a live behaviour at a
-/// different slot while the old one still held the state the reader had built
-/// up. That is a whole-node act, not a field poke.
+/// Phase 1111 — the `Embed` field surface. `Title` is an ordinary coercible
+/// `TextSource` and takes `MediaSpec.Label`'s shape exactly. `Src` is a
+/// `Binding` with no coercion from an untyped `obj`, the `ImageSpec.Src`
+/// disposition. `AspectRatio` and `Permissions` are written by the generated
+/// reach table (Phase 2965, D56), each read by its member's own decode rule, so
+/// a permission token the decoder does not know is refused, never widened.
+/// Phase 1120 — the `Tree` field surface. `Items` is the recursive row
+/// structure: coercing a whole hierarchy out of an untyped `obj` is the shape
+/// where a lenient parse silently drops a subtree, so a rows edit is a
+/// whole-node `EditNode` where the author states the tree and the pre-emit
+/// validator sees it — `Form.Fields`' disposition exactly. The two State keys
+/// are written by the generated reach table (Phase 2965, D56: §3.4 reaches
+/// every declared member that is neither closure-typed nor node-holding).
 let private updateTree (field: string) (v: obj) (spec: TreeSpec<'Msg>) : UpdateResult<'Msg> =
     ignore v
     ignore spec
 
     match field with
-    | "Items"
-    | "ExpandedStateKey"
-    | "SelectionStateKey"
-    | "OnSelect" -> NotSupportedYet
+    | "Items" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateEmbed (field: string) (v: obj) (spec: EmbedSpec) : UpdateResult<'Msg> =
@@ -1164,9 +1134,7 @@ let private updateEmbed (field: string) (v: obj) (spec: EmbedSpec) : UpdateResul
         match coerceField JsonDecode.Coerce.tryTextSource v with
         | Ok x -> Updated(NodeKind.Embed { spec with Title = x })
         | Error msg -> TypeMismatch msg
-    | "Src"
-    | "AspectRatio"
-    | "Permissions" -> NotSupportedYet
+    | "Src" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateMedia (field: string) (v: obj) (spec: MediaSpec) : UpdateResult<'Msg> =
@@ -1319,11 +1287,9 @@ let private updateModal (field: string) (v: obj) (spec: ModalSpec<'Msg>) : Updat
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryStringOption v
             |> Result.map (fun x -> { spec with Anchor = x }))
-    // `Open` is a Binding with no declared ReplaceBinding slot for Modal (a gap
-    // worth closing separately); `Children` is the structural ops' surface;
-    // `OnDismiss` is an Action.
+    // `Open` is a Binding and `OnDismiss` an Action, neither written here yet;
+    // `Children` is the structural ops' surface, refused by the reach table.
     | "Open"
-    | "Children"
     | "OnDismiss" -> NotSupportedYet
     | _ -> UnknownField
 
@@ -1346,7 +1312,6 @@ let private updateScrollArea (field: string) (v: obj) (spec: ScrollAreaSpec<'Msg
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryIntOption v
             |> Result.map (fun x -> { spec with MaxWidth = x }))
-    | "Children" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateChartTop (field: string) (v: obj) (spec: ChartSpec<'Msg>) : UpdateResult<'Msg> =
@@ -1376,8 +1341,7 @@ let private updateChartTop (field: string) (v: obj) (spec: ChartSpec<'Msg>) : Up
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryBool v
             |> Result.map (fun x -> { spec with Stacked = x }))
-    | "Source"
-    | "OnPointClick" -> NotSupportedYet
+    | "Source" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateGridTop (field: string) (v: obj) (spec: GridSpec<'Msg>) : UpdateResult<'Msg> =
@@ -1422,11 +1386,9 @@ let private updateGridTop (field: string) (v: obj) (spec: GridSpec<'Msg>) : Upda
             coerceField JsonDecode.Coerce.tryBool v
             |> Result.map (fun x -> { spec with Reorderable = x }))
     // `Columns` is addressed through the nested surface (`Columns[i].Label`);
-    // `Source` is a ReplaceBinding slot; the rest are closures.
+    // `Source` is a ReplaceBinding slot; `StaticRows` is not written yet.
     | "Source"
     | "Columns"
-    | "RowKey"
-    | "OnRowClick"
     | "StaticRows" -> NotSupportedYet
     | _ -> UnknownField
 
@@ -1449,19 +1411,8 @@ let private updateMapTop (field: string) (v: obj) (spec: MapSpec<'Msg>) : Update
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryInt v
             |> Result.map (fun x -> { spec with Zoom = x }))
-    | "Source"
-    | "OnMarkerClick" -> NotSupportedYet
+    | "Source" -> NotSupportedYet
     | _ -> UnknownField
-
-/// A kind this dispatch writes no member of still declares its members: a
-/// refusal at one is `NotSupportedYet`, and at any other name `UnknownField`
-/// (WIRE_FORMAT 3.4's error mapping; Phase 2950). The names are the kind's
-/// `idl.json` fields, PascalCased.
-let private declaredOnly (declared: string list) (field: string) : UpdateResult<'Msg> =
-    if List.contains field declared then
-        NotSupportedYet
-    else
-        UnknownField
 
 let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) : UpdateResult<'Msg> =
     match kind with
@@ -1480,16 +1431,6 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     | NodeKind.Text spec -> updateText field v spec
     | NodeKind.Metric spec -> updateMetric field v spec
     | NodeKind.Badge spec -> updateBadge field v spec
-    // Sparkline's omission is PRINCIPLED, not a to-do, and this comment is
-    // load-bearing because the previous wording read as precedent and was
-    // quoted as such by five later kinds. `SparklineSpec` has exactly one
-    // field, `Source: Binding<float seq>`, which is a declared
-    // `ReplaceBinding` slot. There is no field-shaped value here for
-    // `UpdateProp` to set, so wiring it would add an arm that could only
-    // ever refuse. Do NOT cite this as a reason to skip another kind:
-    // check whether that kind has settable fields, which is a question
-    // about that kind and not about this one.
-    | NodeKind.Sparkline _ -> declaredOnly [ "Source" ] field
     | NodeKind.Callout spec -> updateCallout field v spec
     | NodeKind.Progress spec -> updateProgress field v spec
     | NodeKind.Skeleton spec -> updateSkeleton field v spec
@@ -1510,40 +1451,28 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     // block" is an obvious edit. Wired.
     | NodeKind.CodeBlock spec -> updateCodeBlock field v spec
     | NodeKind.Math spec -> updateMath field v spec
-    // Phase 524 — Drawing field-level UpdateProp not wired (a Drawing is a
-    // whole-artefact swap via EditNode); whole-node swap remains available.
-    | NodeKind.Drawing _ -> declaredOnly [ "Description"; "Shapes"; "Style"; "Title"; "ViewBox" ] field
     // -- Input --
     | NodeKind.Button spec -> updateButton field v spec
     | NodeKind.Select spec -> updateSelect field v spec
     | NodeKind.FileUpload spec -> updateFileUpload field v spec
     | NodeKind.Form spec -> updateForm field v spec
-    // Filters carries a bare `FilterSpec list`, not a record, so it has no
-    // top-level field surface at all — `Introspect.availableFields` already
-    // reports `[]` for it, and the two agree.
-    | NodeKind.Filters _ -> declaredOnly [ "Items" ] field
     // -- Visualisation --
     | NodeKind.Chart spec -> updateChartTop field v spec
     | NodeKind.DataGrid spec -> updateGridTop field v spec
     | NodeKind.Map spec -> updateMapTop field v spec
-    | NodeKind.Custom _ -> declaredOnly [ "ModuleId"; "ComponentId"; "Props"; "ContentHash"; "ExposedNodeIds" ] field
-    // ErrorBoundary's `Child` + `Fallback` are
-    // Node subtrees, not field-shaped values — the AI swaps them via
-    // EditNode (kind-level wholesale swap) rather than UpdateProp. No
-    // field-level surface exists for the boundary.
-    | NodeKind.ErrorBoundary _ -> declaredOnly [ "Child"; "Fallback" ] field
-    // Switch (Phase 392): `StateKey` is a string and `Cases` / `Default` are
-    // Node subtrees — field-level UpdateProp not wired, and (like ErrorBoundary)
-    // the switch is opaque to the apply engine's structural walkers. Swap the
-    // whole switch via EditNode.
-    | NodeKind.Switch _ -> declaredOnly [ "AutoAdvanceMs"; "Cases"; "Default"; "On"; "StateKey" ] field
     | NodeKind.FragmentDecl spec -> updateFragmentDecl field v spec
     | NodeKind.FragmentRef spec -> updateFragmentRef field v spec
-    // Mount (§4o) is an opaque isolation boundary — no field-level UpdateProp
-    // surface (the guest interior is a scope reference, not editable fields).
-    // The whole node is swappable via EditNode; guest-side edits route through
-    // the guest's own scoped apply engine, not the host's.
-    | NodeKind.Mount _ -> declaredOnly [ "Capabilities"; "Channel"; "Inputs"; "OnBubble"; "ScopeId" ] field
+    // No hand arm (Phase 2965): each member of these an `UpdateProp` reaches is written by the
+    // generated table (`UpdatePropReach.write`) or by none yet, and the table classifies every
+    // other name (`applyOne`). A node-holding member (ErrorBoundary's `Child`, Switch's `Cases`)
+    // is swapped with EditNode.
+    | NodeKind.Sparkline _
+    | NodeKind.Drawing _
+    | NodeKind.Filters _
+    | NodeKind.Custom _
+    | NodeKind.ErrorBoundary _
+    | NodeKind.Switch _
+    | NodeKind.Mount _ -> UnknownField
 
 // ─── UpdateProp path parser (WIRE_FORMAT.md §3.4 grammar — Phase 364) ──────
 //
@@ -1705,10 +1634,15 @@ let private updateNestedGrid (segs: PathSeg list) (v: obj) (spec: GridSpec<'Msg>
             match coerceField JsonDecode.Coerce.tryColumnWidth v with
             | Ok x -> NestedUpdated(rebuild { col with Width = x })
             | Error msg -> NestedTypeMismatch msg
+        // Phase 2965: the row property the column shows (§3.4's nested leg).
+        | "Field" ->
+            match coerceField JsonDecode.Coerce.tryStringOption v with
+            | Ok x -> NestedUpdated(rebuild { col with Field = x })
+            | Error msg -> NestedTypeMismatch msg
         // Value / Kind are closure-bearing — never addressable.
         | "Value"
         | "Kind" -> NestedNotSupported
-        | _ -> NestedFieldNotFound(leaf, [ "Label"; "Format"; "Width" ])
+        | _ -> NestedFieldNotFound(leaf, [ "Label"; "Format"; "Width"; "Field" ])
     | { Field = "Columns"; Index = Some _ } :: _ -> NestedNotSupported
     | { Field = f; Index = _ } :: _ -> NestedFieldNotFound(f, availableFields (NodeKind.DataGrid(spec)))
     | [] -> NestedNotSupported
@@ -2485,9 +2419,24 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
 
                 match segs with
                 | [ { Field = field; Index = None } ] ->
-                    // Top-level path — the original per-kind field dispatch.
-                    match dispatchUpdateField field v targetNode.Kind with
+                    // Top-level path (Phase 2965): the generated reach table first - an excluded
+                    // member is refused, a member the table writes is written - then the per-kind
+                    // hand dispatch, which also keeps the retired names it reaches (§3.4).
+                    let declared =
+                        Map.tryFind (Fuaran.UI.KindPolicy.wireKindName targetNode.Kind) UpdatePropReach.members
+                        |> Option.bind (Map.tryFind field)
+
+                    let outcome =
+                        match declared, UpdatePropReach.write reader field v targetNode.Kind with
+                        | Some UpdatePropReach.Reach.Excluded, _ -> NotSupportedYet
+                        | _, Some(Ok newKind) -> Updated newKind
+                        | _, Some(Error detail) -> TypeMismatch detail
+                        | _, None -> dispatchUpdateField field v targetNode.Kind
+
+                    match outcome with
                     | Updated newKind -> finish newKind
+                    // A declared member no arm writes yet is not FieldNotFound (§3.4, D56).
+                    | UnknownField when declared.IsSome -> Error(pathNotSupportedYet targetNode.Kind target field)
                     | UnknownField ->
                         let otherNodes = nodesWithField field root |> List.filter (fun id -> id <> target)
 

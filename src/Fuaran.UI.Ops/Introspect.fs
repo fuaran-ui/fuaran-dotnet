@@ -169,10 +169,10 @@ let availableFields (kind: NodeKind<'Msg>) : string list =
     // NodeKind.Filters carries a bare list, not a record; no
     // top-level field surface for v1 UpdateProp.
     | NodeKind.Filters _ -> []
-    // `Tooltip` joined the list when the Input family gained field-level
-    // UpdateProp: it is addressable, so advertising it is now accurate
-    // rather than aspirational.
-    | NodeKind.Button _ -> [ "Label"; "Variant"; "Icon"; "Tooltip" ]
+    // `Tooltip` is the superseded host-only hint, closure-typed in the IDL,
+    // so `UpdateProp` refuses it with `PathNotSupportedYet` (D56) and it is
+    // not advertised; the node-level tooltip trait is the wire's tooltip.
+    | NodeKind.Button _ -> [ "Label"; "Variant"; "Icon" ]
     | NodeKind.FileUpload _ -> [ "Label"; "Accept"; "Multiple" ]
     // Phase 1962 — a multi-select carries `Values`, not `Value`.
     | NodeKind.Select s ->
@@ -283,7 +283,11 @@ let availableBindingSlots (kind: NodeKind<'Msg>) : string list =
 
 let availableNestedPaths (kind: NodeKind<'Msg>) : string list =
     match kind with
-    | NodeKind.DataGrid(_) -> [ "Columns[i].Label"; "Columns[i].Format"; "Columns[i].Width" ]
+    | NodeKind.DataGrid(_) ->
+        [ "Columns[i].Label"
+          "Columns[i].Format"
+          "Columns[i].Width"
+          "Columns[i].Field" ]
     | NodeKind.Chart(_) -> [ "YFields[i]" ]
     | NodeKind.Tabs(_) -> [ "TabHeaders[i].Label"; "TabHeaders[i].Icon"; "TabHeaders[i].Disabled" ]
     | NodeKind.Form(_) -> [ "Fields[i].Label"; "Fields[i].Required"; "Fields[i].Help" ]

@@ -217,3 +217,253 @@ let render (idlJson: string) : string =
 
     line "        ]"
     sb.ToString()
+
+// ─── Phase 2965: the UpdateProp reach table (WIRE_FORMAT §3.4) ─────────────────
+
+/// Does a value of `t` carry a node? A node, or a list, map or generic argument of one, or a
+/// record or union case with a member that does (a `hostOnly` member is never on the wire).
+/// Each named record or union is entered once per question, as the four other hosts' own
+/// derivations of the same table do (fuaran-rs `holds_node`).
+let rec private holdsNode
+    (records: Map<string, JsonElement>)
+    (unions: Map<string, JsonElement>)
+    (seen: System.Collections.Generic.HashSet<string>)
+    (t: JsonElement)
+    : bool =
+    let tag = str t "$type"
+
+    let inner =
+        [ for k in [ "of"; "values" ] do
+              match t.TryGetProperty k with
+              | true, x -> yield x
+              | _ -> ()
+          match t.TryGetProperty "args" with
+          | true, a when a.ValueKind = JsonValueKind.Array -> yield! a.EnumerateArray()
+          | _ -> () ]
+
+    let ownerFields () =
+        let name = str t "name"
+
+        match tag with
+        | "record" when records.ContainsKey name -> [ fieldsOf records.[name] ]
+        | "union" when unions.ContainsKey name ->
+            [ for c in unions.[name].GetProperty("cases").EnumerateArray() -> fieldsOf c ]
+        | _ -> []
+
+    tag = "node"
+    || inner |> List.exists (holdsNode records unions seen)
+    || ((tag = "record" || tag = "union") && seen.Add(str t "name"))
+       && ownerFields ()
+          |> List.exists (fun fs ->
+              [ for f in fs.EnumerateArray() -> f ]
+              |> List.exists (fun f ->
+                  str (f.GetProperty "optionality") "$type" <> "hostOnly"
+                  && holdsNode records unions seen (f.GetProperty "type")))
+
+/// The PascalCase name an `UpdateProp` path spells a wire member by (§3.4).
+let private pascal (name: string) =
+    string (System.Char.ToUpperInvariant name.[0]) + name.Substring 1
+
+/// A member whose decode rule is not its type's alone: the reader that names the rule; where
+/// this host folds the member into another (`Switch.stateKey` is the `State` form of `on`), or the
+/// decoder normalises a neighbour on it (a multi-select drops its `value`), the record update that
+/// writes it; and where the decoder refuses the value against a neighbour, that refusal as a
+/// condition over `x` and `spec` with the message it carries.
+type private Rule =
+    { Reader: string
+      Assign: string option
+      Refuse: (string * string) option }
+
+/// The members whose typed write this table owns, as `(kind, wire member, rule)`: group 1 of the
+/// four the reference host's reach lands in (DECISIONS.md D56) - the scalar and scalar-list
+/// members no hand arm of `Apply.fs` wrote. Every other reached member is written by its hand arm,
+/// or by none yet (groups 2 to 4), and a member named here has no hand arm. A member with no rule
+/// reads through its type's reader.
+let private written: (string * string * Rule option) list =
+    let plain kind names = [ for n in names -> kind, n, None ]
+
+    let rule kind name reader assign =
+        [ kind,
+          name,
+          Some
+              { Reader = reader
+                Assign = assign
+                Refuse = None } ]
+
+    List.concat
+        [ plain "Box" [ "role" ]
+          plain
+              "Chart"
+              [ "xTitle"
+                "yTitle"
+                "subtitle"
+                "legendPosition"
+                "dataLabels"
+                "xScale"
+                "withheldField"
+                "sizeField"
+                "pathField" ]
+          plain "Custom" [ "moduleId"; "componentId" ]
+          rule "Custom" "exposedNodeIds" "ExposedNodeIdsOption" None
+          plain
+              "DataGrid"
+              [ "sortStateKey"
+                "pageStateKey"
+                "editStateKey"
+                "editOpKey"
+                "transferInKey"
+                "transferOutKey"
+                "windowStateKey" ]
+          rule "DataGrid" "pageSize" "PageSizeOption" None
+          plain "Drawing" [ "description"; "title" ]
+          plain "Embed" [ "aspectRatio"; "permissions" ]
+          plain "Link" [ "protection" ]
+          plain "Mount" [ "capabilities"; "scopeId" ]
+          [ "Select",
+            "multiple",
+            Some
+                { Reader = "Bool"
+                  Assign = Some "Multiple = x; Value = (if x then None else spec.Value)"
+                  Refuse = Some("not x && spec.Value.IsNone", "a single-select carries a value") } ]
+          rule "Switch" "autoAdvanceMs" "AutoAdvanceMsOption" None
+          rule "Switch" "stateKey" "String" (Some "On = Binding.State(x, None)")
+          plain "Tabs" [ "tabTags" ]
+          plain "Tree" [ "expandedStateKey"; "selectionStateKey" ] ]
+
+/// The `JsonDecode.Coerce` reader of a member's type: the type's name (`String`, `Int`, `Bool`,
+/// `Float`, an enum's or a union's own), then `List` per list level, then `Option` where the
+/// member is optional. A type with no such name has no typed write here.
+let rec private readerName (t: JsonElement) : string =
+    match str t "$type" with
+    | "str" -> "String"
+    | "int" -> "Int"
+    | "float" -> "Float"
+    | "bool" -> "Bool"
+    | "enum" -> str t "name"
+    | "union" when str t "name" <> "Binding" -> str t "name"
+    | "list" -> readerName (t.GetProperty "of") + "List"
+    | other -> failwithf "UpdatePropReach: no typed write for a member of type '%s'" other
+
+/// The F# source of `src/Fuaran.UI.Ops/UpdatePropReach.fs` for the given `idl.json` text.
+let renderUpdatePropReach (idlJson: string) : string =
+    use doc = JsonDocument.Parse idlJson
+    let root = doc.RootElement
+    let sb = StringBuilder()
+    let line (s: string) = sb.Append(s).Append('\n') |> ignore
+
+    let byName (section: string) =
+        [ for e in root.GetProperty(section).EnumerateArray() -> str e "name", e ]
+        |> Map.ofList
+
+    let records, unions = byName "records", byName "unions"
+
+    let kinds =
+        [ for k in root.GetProperty("kinds").EnumerateArray() ->
+              str k "tag", [ for f in (fieldsOf k).EnumerateArray() -> f ] ]
+        |> List.sortBy fst
+
+    let reach (f: JsonElement) =
+        let t = f.GetProperty "type"
+
+        if
+            str (f.GetProperty "optionality") "$type" = "hostOnly"
+            || str t "$type" = "fn"
+            || holdsNode records unions (System.Collections.Generic.HashSet()) t
+        then
+            "Reach.Excluded"
+        elif str t "$type" = "union" && str t "name" = "Binding" then
+            "Reach.Binding"
+        else
+            "Reach.Reached"
+
+    [ "// GENERATED from src/Fuaran.UI.Idl/idl.json by src/Fuaran.UI.Idl/WireShapes.fs. Do not edit by hand:"
+      "// FUARAN_REGEN=1 dotnet run --project src/Fuaran.UI.Idl.Tests rewrites it, and the same suite fails"
+      "// when it drifts. Which members a top-level UpdateProp reaches (WIRE_FORMAT §3.4), and the typed"
+      "// write of each member this table owns (Phase 2965, DECISIONS.md D56)."
+      "module internal Fuaran.UI.Ops.UpdatePropReach"
+      ""
+      "open Fuaran.UI.Types"
+      ""
+      "/// How a top-level `UpdateProp` meets a member its kind declares."
+      "[<RequireQualifiedAccess>]"
+      "type Reach ="
+      "    /// Reached: the value is read by the member's own decode rule."
+      "    | Reached"
+      "    /// Reached, and binding-typed: it applies as the `ReplaceBinding` naming the member as its slot."
+      "    | Binding"
+      "    /// Not reached: a closure-typed or host-only member, or one whose value can carry a node. An"
+      "    /// `UpdateProp` naming one is refused with `PathNotSupportedYet` (Phase 2950)."
+      "    | Excluded"
+      ""
+      "/// Each kind's declared members, by `$type`, under the PascalCase name an `UpdateProp` path spells."
+      "/// A name absent here is not declared: an `UpdateProp` naming it is `FieldNotFound`, unless the"
+      "/// apply engine still reaches it under a retired name (§3.4)."
+      "let members: Map<string, Map<string, Reach>> ="
+      "    Map.ofList"
+      "        [" ]
+    |> List.iter line
+
+    for (tag, fields) in kinds do
+        let rows =
+            fields
+            |> List.map (fun f -> sprintf "%s, %s" (JsonSerializer.Serialize(pascal (str f "name"))) (reach f))
+            |> List.sort
+            |> String.concat "; "
+
+        line (sprintf "            %s, Map.ofList [ %s ]" (JsonSerializer.Serialize tag) rows)
+
+    [ "        ]"
+      ""
+      "/// The coercion a typed write reads its value through: the apply engine's own, which takes an"
+      "/// in-process value of the member's type as it is and reads a wire value by the named reader."
+      "type IRead ="
+      "    abstract Read<'T> : read: (obj -> Result<'T, JsonDecode.DecodeError>) * value: obj -> Result<'T, string>"
+      ""
+      "/// The typed write of a member this table owns, by the PascalCase name: `None` when it owns no"
+      "/// member `field` of the kind, and otherwise the written kind, or why the value does not read."
+      "let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result<NodeKind<'Msg>, string> option ="
+      "    match kind, field with" ]
+    |> List.iter line
+
+    for (tag, name, rule) in written |> List.sortBy (fun (k, n, _) -> k, pascal n) do
+        let f =
+            match
+                kinds
+                |> List.tryFind (fst >> (=) tag)
+                |> Option.bind (snd >> List.tryFind (fun f -> str f "name" = name))
+            with
+            | Some f -> f
+            | None -> failwithf "UpdatePropReach: %s declares no member '%s'" tag name
+
+        if reach f <> "Reach.Reached" then
+            failwithf "UpdatePropReach: %s.%s is not a reached value member" tag name
+
+        let reader, assign, refuse =
+            match rule with
+            | Some r -> r.Reader, r.Assign |> Option.defaultValue (sprintf "%s = x" (pascal name)), r.Refuse
+            | None ->
+                let optional = str (f.GetProperty "optionality") "$type" = "optional"
+
+                readerName (f.GetProperty "type") + (if optional then "Option" else ""),
+                sprintf "%s = x" (pascal name),
+                None
+
+        line (sprintf "    | NodeKind.%s spec, %s ->" tag (JsonSerializer.Serialize(pascal name)))
+        line "        Some("
+        line (sprintf "            read.Read(JsonDecode.Coerce.try%s, v)" reader)
+
+        match refuse with
+        | Some(cond, message) ->
+            line (
+                sprintf
+                    "            |> Result.bind (fun x -> if %s then Error %s else Ok x)"
+                    cond
+                    (JsonSerializer.Serialize message)
+            )
+        | None -> ()
+
+        line (sprintf "            |> Result.map (fun x -> NodeKind.%s { spec with %s })" tag assign)
+        line "        )"
+
+    line "    | _ -> None"
+    sb.ToString()

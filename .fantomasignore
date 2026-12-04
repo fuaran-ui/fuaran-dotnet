@@ -9,6 +9,8 @@
 src/Fuaran.UI/Generated.fs
 # Phase 2880: the declared-member table, rendered from idl.json by src/Fuaran.UI.Idl/WireShapes.fs.
 src/Fuaran.UI.Ops/WireShapes.fs
+# Phase 2965: the UpdateProp reach table, rendered from idl.json by src/Fuaran.UI.Idl/WireShapes.fs.
+src/Fuaran.UI.Ops/UpdatePropReach.fs
 
 # Build output — never source. Some projects copy `.fs` sources into their own
 # output directory as test data (`src/Fuaran.UI.Tests/bin/**/renderer-sources/`),

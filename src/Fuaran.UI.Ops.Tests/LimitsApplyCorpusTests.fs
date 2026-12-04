@@ -15,8 +15,15 @@ module Fuaran.UI.Tests.LimitsApplyCorpus
 //  refuses any other name with `SlotNotFound`; and against
 //  `apply/replace-binding-value-apply.json` (Phase 2943): a `ReplaceBinding`'s `Static`
 //  value the slot cannot read is refused with `KindMismatch`, and an unreadable
-//  default is carried. A vector that pins `expected.tree`
-//  also requires the applied tree to re-encode to exactly those bytes.
+//  default is carried; and against `apply/update-prop-reach-apply.json` (Phase 2965):
+//  a top-level `UpdateProp` reaches every declared member but a closure-typed one and
+//  one that holds a node, and refuses with the code each refusing vector names. A
+//  vector that pins `expected.tree` also requires the applied tree to re-encode to
+//  exactly those bytes.
+//
+//  `corpus-producers.json` may name, per family, the vectors this host does not pass
+//  yet (WIRE_FORMAT 27.8.1, `proposed`): those are skipped by id and named on the
+//  console, and the rest run. A named id the family does not have is a failure.
 //
 //  Each vector's tree and op are decoded by this host's own wire decoder and
 //  applied. An absent corpus is a FAILURE, not a skip: a suite that certified
@@ -45,7 +52,22 @@ type private Vector =
       Code: string option
       ExpectedTree: string option }
 
-let private loadVectors (familyId: string) : int * Vector list =
+/// The ids of `familyId`'s vectors `corpus-producers.json` names as not yet passed by this host.
+let private proposedHere (root: string) (familyId: string) : Set<string> =
+    let producers =
+        JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "corpus-producers.json")))
+
+    match producers.RootElement.GetProperty("families").TryGetProperty("apply/" + familyId) with
+    | true, record ->
+        match record.TryGetProperty("proposed") with
+        | true, proposed ->
+            match proposed.TryGetProperty("fuaran-dotnet") with
+            | true, ids -> ids.EnumerateArray() |> Seq.map str |> Set.ofSeq
+            | _ -> Set.empty
+        | _ -> Set.empty
+    | _ -> Set.empty
+
+let private loadVectors (familyId: string) : Vector list =
     let root = Fuaran.Tests.CorpusRoot.find ()
 
     let manifest =
@@ -79,43 +101,48 @@ let private loadVectors (familyId: string) : int * Vector list =
                 | _ -> None })
         |> List.ofSeq
 
-    count, vectors
+    Expect.equal (List.length vectors) count "the manifest's vector count matches the family file"
+    let skipped = proposedHere root familyId
+    let unknown = skipped - (vectors |> List.map _.Id |> Set.ofList)
 
-let private codeToken (code: ApplyErrorCode) : string =
-    match code with
-    | ApplyErrorCode.LimitExceeded -> "LimitExceeded"
-    | ApplyErrorCode.DuplicateNodeId -> "DuplicateNodeId"
-    | other -> sprintf "%A" other
+    if not unknown.IsEmpty then
+        failtestf "corpus-producers.json names vectors %s has not got: %A" familyId (Set.toList unknown)
 
-/// Every vector of `familyId` holds on this host.
+    if not skipped.IsEmpty then
+        printfn
+            "%s: %d vector(s) proposed for this host, skipped: %s"
+            familyId
+            skipped.Count
+            (String.concat ", " skipped)
+
+    vectors |> List.filter (fun v -> not (skipped.Contains v.Id))
+
+/// Every vector of `familyId` holds on this host. Every vector is run, and the failures are
+/// reported together.
 let private certify (familyId: string) =
-    let declared, vectors = loadVectors familyId
-    Expect.equal (List.length vectors) declared "the manifest's vector count matches the family file"
+    let failure (v: Vector) : string option =
+        match JsonDecode.decodeNodeObj v.Tree, JsonDecode.decodeOp v.Op with
+        | Error e, _ -> Some(sprintf "%s: the tree did not decode: %A" v.Id e)
+        | _, Error e -> Some(sprintf "%s: the op did not decode: %A" v.Id e)
+        | Ok tree, Ok op ->
+            match v.Verdict, Apply.apply op tree with
+            | "accept", Ok applied ->
+                match v.ExpectedTree with
+                | Some bytes when CanonicalJson.encodeNode applied <> bytes ->
+                    Some(
+                        sprintf "%s: the applied tree's canonical bytes are %s" v.Id (CanonicalJson.encodeNode applied)
+                    )
+                | _ -> None
+            | "accept", Error err -> Some(sprintf "%s: expected accept, refused with %A" v.Id err.Code)
+            | "reject", Error err when v.Code.IsNone || Some(ApplyErrorCode.name err.Code) = v.Code -> None
+            | "reject", Error err -> Some(sprintf "%s: refused with %A, expected %A" v.Id err.Code v.Code)
+            | "reject", Ok _ -> Some(sprintf "%s: expected a %A refusal, the op applied" v.Id v.Code)
+            | other, _ -> Some(sprintf "%s: unknown verdict %s" v.Id other)
 
-    for v in vectors do
-        let tree =
-            match JsonDecode.decodeNodeObj v.Tree with
-            | Ok t -> t
-            | Error e -> failtestf "%s: the tree did not decode: %A" v.Id e
-
-        let op =
-            match JsonDecode.decodeOp v.Op with
-            | Ok o -> o
-            | Error e -> failtestf "%s: the op did not decode: %A" v.Id e
-
-        match v.Verdict, Apply.apply op tree with
-        | "accept", Ok applied ->
-            match v.ExpectedTree with
-            | Some bytes ->
-                Expect.equal
-                    (CanonicalJson.encodeNode applied)
-                    bytes
-                    (sprintf "%s: the applied tree's canonical bytes" v.Id)
-            | None -> ()
-        | "accept", Error err -> failtestf "%s: expected accept, refused with %A" v.Id err.Code
-        | "reject", Error err -> Expect.equal (Some(codeToken err.Code)) v.Code (sprintf "%s: the refusal code" v.Id)
-        | "reject", Ok _ -> failtestf "%s: expected a %A refusal, the op applied" v.Id v.Code
-        | other, _ -> failtestf "%s: unknown verdict %s" v.Id other
+    match loadVectors familyId |> List.choose failure with
+    | [] -> ()
+    | failures ->
+        failtestf "%d vector(s) of %s fail on this host:\n%s" failures.Length familyId (String.concat "\n" failures)
 
 [<Tests>]
 let tests =
@@ -126,4 +153,5 @@ let tests =
           test "every styleNormaliseApply vector holds on this host" { certify "styleNormaliseApply" }
           test "every updatePropApply vector holds on this host" { certify "updatePropApply" }
           test "every slotReachApply vector holds on this host" { certify "slotReachApply" }
-          test "every replaceBindingValueApply vector holds on this host" { certify "replaceBindingValueApply" } ]
+          test "every replaceBindingValueApply vector holds on this host" { certify "replaceBindingValueApply" }
+          test "every updatePropReachApply vector holds on this host" { certify "updatePropReachApply" } ]

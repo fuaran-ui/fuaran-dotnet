@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload), Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's), Phase 2946 (a Switch.on State keeps its carried default), Phase 2944 (a ReplaceBinding's Static value is written as carried), Phase 2942 (`ReplaceBinding` reaches every binding-typed field), Phase 2951 (an `UpdateProp` whose value is the closure placeholder is refused at decode) Phase 2953 (a ReplaceBinding's State default still holding a null is not written) and Phase 2950 (`UpdateProp` refuses with one code on every host) ride as patches, and Phases 2943, 2954 and 2952 record that nothing here changed (each certified by its vectors)
+## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload), Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's), Phase 2946 (a Switch.on State keeps its carried default), Phase 2944 (a ReplaceBinding's Static value is written as carried), Phase 2942 (`ReplaceBinding` reaches every binding-typed field), Phase 2951 (an `UpdateProp` whose value is the closure placeholder is refused at decode) Phase 2953 (a ReplaceBinding's State default still holding a null is not written), Phase 2950 (`UpdateProp` refuses with one code on every host) and Phase 2965 (`UpdateProp` reaches the ruled scalar members from a generated table) ride as patches, and Phases 2943, 2954 and 2952 record that nothing here changed (each certified by its vectors)
 
 **Class: patch** (behavioural; no public signature changes). `v0.112.0` is tagged, so nothing rides it. The version
 ledger cut `<Version>` to 0.112.1 for this slot: a patch takes the next patch number.
@@ -8168,6 +8168,35 @@ branches on `ApplyError.Code` meets the new code at exactly these paths.
   `08D8698CF41E6F00DFB3F2A8B6E38338777BF0EE427CE4F4BCDE65A05B51EC15`, vocabulary fingerprint `fv1:cc3c94f07393da30`
   and package manifest unchanged. The embedded client's `UpdateProp` refuses with the same codes.
 
+
+### Phase 2965 — `UpdateProp` reaches the ruled scalar members from a generated table (patch; behaviour change in apply)
+
+No public type, member or signature moves. Package `Fuaran.UI.Ops`: a new internal module, `UpdatePropReach`
+(generated from `idl.json`), internal readers added to `JsonDecode.Coerce`, `Apply`'s top-level `UpdateProp` dispatch,
+the `Columns[i]` nested leg, and `Introspect`'s hints. The draft slot does not advance and no version act is taken.
+
+- **Applied where it was refused (D56).** A top-level `UpdateProp` now applies at `Box.Role`; `Chart.XTitle`,
+  `YTitle`, `Subtitle`, `LegendPosition`, `DataLabels`, `XScale`, `WithheldField`, `SizeField` and `PathField`;
+  `Custom.ModuleId`, `ComponentId` and `ExposedNodeIds`; `Drawing.Description` and `Title`; `DataGrid.SortStateKey`,
+  `PageSize`, `PageStateKey`, `EditStateKey`, `EditOpKey`, `TransferInKey`, `TransferOutKey` and `WindowStateKey`;
+  `Embed.AspectRatio` and `Permissions`; `Link.Protection`; `Mount.Capabilities` and `ScopeId`; `Select.Multiple`;
+  `Switch.AutoAdvanceMs` and `StateKey`; `Tabs.TabTags`; and `Tree.ExpandedStateKey` and `SelectionStateKey`; and the
+  nested `DataGrid` `Columns[i].Field`. Each value is read by its member's own decode rule: a page size below 1, an
+  auto-advance of 0 or less and an unknown enum token are refused with `KindMismatch`; an empty `exposedNodeIds` is
+  the absent slot; `Select.Multiple` set to true drops the select's `value` (a multi-select carries `values`), and set
+  to false on a select with no `value` is refused; `Switch.StateKey` writes the `State` form of `on`.
+- **Refused where it applied.** `Button.Tooltip`, the superseded host-only hint (closure-typed in the IDL), answers
+  `PathNotSupportedYet`, as on every other host; `Introspect` no longer advertises it. The node-level tooltip trait is
+  unchanged.
+- **Another refusal code.** A declared member this host does not write yet (Phases 2966 to 2968) answers
+  `PathNotSupportedYet` at every kind; at a kind with a hand dispatch it answered `FieldNotFound`. An undeclared name
+  still answers `FieldNotFound`, and the `FieldNotFound` hint of `Columns[i]` now lists `Field`.
+- **Certified by** every non-`proposed` vector of `apply/update-prop-reach-apply.json` (237 of 289, among them the 36
+  this phase moves out of `proposed`, red here before the change, and three `Static`-enveloped values at scalar
+  members), run by the shared corpus harness in `src/Fuaran.UI.Ops.Tests/LimitsApplyCorpusTests.fs`, which skips the
+  ids `corpus-producers.json` names for this host and names them on the console. The hand test of Phase 2950's coded
+  vectors is retired into it. `host-capability-manifest.json` declares the family covered.
+- **The embedded renderer bundle is not re-synced:** no TypeScript source changes in this phase.
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking

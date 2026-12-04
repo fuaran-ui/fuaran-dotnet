@@ -2334,6 +2334,46 @@ let private decodeChartKind (path: string) (j: Json) : Result<ChartKind, DecodeE
     | JString s -> unknownEnumCase path s "Line | Bar | Area | Pie | Scatter | Heatmap"
     | _ -> wrongType path "JSON string (ChartKind)"
 
+/// A `DataGrid`'s `pageSize`: an integer of 1 or more (Phase 2965: one rule, read by the grid
+/// decoder and its `UpdateProp` twin).
+let private decodePageSize (path: string) (j: Json) : Result<int, DecodeError> =
+    match j with
+    | JNumber n when n >= 1.0 && n = floor n -> Ok(int n)
+    | _ -> wrongType path "JSON number (integer page size of 1 or more)"
+
+/// A `Switch`'s `autoAdvanceMs`: a positive integer (Phase 2965: one rule, read by the switch
+/// decoder and its `UpdateProp` twin).
+let private decodeAutoAdvanceMs (path: string) (j: Json) : Result<int, DecodeError> =
+    match j with
+    | JNumber n when n > 0.0 && n = floor n -> Ok(int n)
+    | _ -> wrongType path "JSON number (positive integer milliseconds)"
+
+/// A `Box`'s `role` (Phase 2965: one rule, read by the Box decoder and its `UpdateProp` twin).
+let private decodeBoxRole (path: string) (j: Json) : Result<BoxRole, DecodeError> =
+    requireString path j
+    |> Result.bind (fun s ->
+        match s with
+        | "Group" -> Ok BoxRole.Group
+        | "Card" -> Ok BoxRole.Card
+        | "Dashboard" -> Ok BoxRole.Dashboard
+        | "Separator" -> Ok BoxRole.Separator
+        | other -> unknownEnumCase path other "Group | Card | Dashboard | Separator")
+
+/// A `Link`'s `protection`, whose one wire token is `email` (Phase 2965: one rule, read by the
+/// Link decoder and its `UpdateProp` twin).
+let private decodeLinkProtection (path: string) (j: Json) : Result<LinkProtection, DecodeError> =
+    requireString path j
+    |> Result.bind (function
+        | "email" -> Ok LinkProtection.Email
+        | other ->
+            Error(
+                DecodeError.create
+                    DecodeErrorCode.UNKNOWN_DU_CASE
+                    path
+                    ("unknown LinkProtection case: " + other)
+                    (Some "\"email\"")
+            ))
+
 let private decodeChartLegendPosition (path: string) (j: Json) : Result<ChartLegendPosition, DecodeError> =
     match j with
     | JString "Top" -> Ok ChartLegendPosition.Top
@@ -4784,18 +4824,7 @@ let private decodeLinkSpec (path: string) (j: Json) : Result<LinkSpec, DecodeErr
         let protectionR =
             match tryField fields "protection" with
             | None -> Ok None
-            | Some v ->
-                requireString (path + ".protection") v
-                |> Result.bind (function
-                    | "email" -> Ok(Some LinkProtection.Email)
-                    | other ->
-                        Error(
-                            DecodeError.create
-                                DecodeErrorCode.UNKNOWN_DU_CASE
-                                (path + ".protection")
-                                ("unknown LinkProtection case: " + other)
-                                (Some "\"email\"")
-                        ))
+            | Some v -> decodeLinkProtection (path + ".protection") v |> Result.map Some
 
         match hrefR, labelR, downloadR, relR, targetR, protectionR with
         | Ok href, Ok label, Ok download, Ok rel, Ok target, Ok protection ->
@@ -8216,10 +8245,7 @@ let private decodeGridSpec (path: string) (j: Json) : Result<GridSpec<obj>, Deco
         let pageSizeR =
             match tryField fields "pageSize" with
             | None -> Ok None
-            | Some fJ ->
-                match fJ with
-                | JNumber n when n >= 1.0 && n = floor n -> Ok(Some(int n))
-                | _ -> wrongType (path + ".pageSize") "JSON number (integer page size of 1 or more)"
+            | Some fJ -> decodePageSize (path + ".pageSize") fJ |> Result.map Some
 
         // Phase 861 — the bound path's declared INITIAL order, reusing the
         // `DefaultSort` record and field name `staticRows` already carries
@@ -9245,14 +9271,7 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
 
                 let roleR =
                     requireField specPath specFields "role" "role string"
-                    |> Result.bind (requireString (specPath + ".role"))
-                    |> Result.bind (fun s ->
-                        match s with
-                        | "Group" -> Ok BoxRole.Group
-                        | "Card" -> Ok BoxRole.Card
-                        | "Dashboard" -> Ok BoxRole.Dashboard
-                        | "Separator" -> Ok BoxRole.Separator
-                        | other -> unknownEnumCase (specPath + ".role") other "Group | Card | Dashboard | Separator")
+                    |> Result.bind (decodeBoxRole (specPath + ".role"))
 
                 let layoutR =
                     requireField specPath specFields "layout" "layout object"
@@ -9833,10 +9852,7 @@ and private decodeNodeKind (w: Walk) (path: string) (j: Json) : Result<NodeKind<
             let autoAdvanceR =
                 match tryField fields "autoAdvanceMs" with
                 | None -> Ok Option.None
-                | Some v ->
-                    match v with
-                    | JNumber n when n > 0.0 && n = floor n -> Ok(Some(int n))
-                    | _ -> wrongType (path + ".autoAdvanceMs") "JSON number (positive integer milliseconds)"
+                | Some v -> decodeAutoAdvanceMs (path + ".autoAdvanceMs") v |> Result.map Some
 
             match stateKeyR, casesR, defaultR, autoAdvanceR with
             | Ok on, Ok cases, Ok defaultNode, Ok autoAdvanceMs ->
@@ -11032,6 +11048,47 @@ module Coerce =
     let tryFloat (v: obj) : Result<float, DecodeError> = viaJson requireFloat v
 
     let tryBool (v: obj) : Result<bool, DecodeError> = viaJson requireBool v
+
+    // Phase 2965 - the readers the generated UpdateProp table (`UpdatePropReach.fs`) names that
+    // no hand arm did: each the twin of the member's own decode rule. Internal, so the
+    // package's public surface does not move.
+    let internal tryBoxRole (v: obj) : Result<BoxRole, DecodeError> = viaJson decodeBoxRole v
+
+    let internal tryLinkProtectionOption (v: obj) : Result<LinkProtection option, DecodeError> =
+        viaJsonOpt decodeLinkProtection v
+
+    let internal tryChartLegendPositionOption (v: obj) : Result<ChartLegendPosition option, DecodeError> =
+        viaJsonOpt decodeChartLegendPosition v
+
+    let internal tryChartDataLabelsOption (v: obj) : Result<ChartDataLabels option, DecodeError> =
+        viaJsonOpt decodeChartDataLabels v
+
+    let internal tryChartXScaleOption (v: obj) : Result<ChartXScale option, DecodeError> =
+        viaJsonOpt decodeChartXScale v
+
+    let internal tryEmbedPermissionList (v: obj) : Result<EmbedPermission list, DecodeError> =
+        let decodeList (path: string) (j: Json) =
+            requireArray path j
+            |> Result.bind (traverseIndexed (fun i item -> decodeEmbedPermission (sprintf "%s[%d]" path i) item))
+
+        viaJson decodeList v
+
+    let internal tryStringListOption (v: obj) : Result<string list option, DecodeError> =
+        match v with
+        | null -> Ok None
+        | _ -> tryStringList v |> Result.map Some
+
+    /// The member rules a member's type does not carry: a page of 1 or more rows, a positive
+    /// interval, and `Custom.exposedNodeIds`, whose empty list is its absence.
+    let internal tryPageSizeOption (v: obj) : Result<int option, DecodeError> = viaJsonOpt decodePageSize v
+
+    let internal tryAutoAdvanceMsOption (v: obj) : Result<int option, DecodeError> = viaJsonOpt decodeAutoAdvanceMs v
+
+    let internal tryExposedNodeIdsOption (v: obj) : Result<string list option, DecodeError> =
+        tryStringListOption v
+        |> Result.map (function
+            | Some [] -> None
+            | ids -> ids)
 
 // ─── Public surface ─────────────────────────────────────────────────────
 

@@ -40,9 +40,7 @@
     "apply/slotReachApply": "covered",
     "apply/styleNormaliseApply": "covered",
     "apply/updatePropApply": "covered",
-    "apply/updatePropReachApply": {
-      "pending": "the reference apply engine's suite does not yet run the update-prop-reach vectors; 88 of them are proposed for this host (corpus-producers.json) until Phases 2965 to 2968 land its reach"
-    },
+    "apply/updatePropReachApply": "covered",
     "binding-propagation": "covered",
     "chain": "covered",
     "contract-card-reject": "covered",

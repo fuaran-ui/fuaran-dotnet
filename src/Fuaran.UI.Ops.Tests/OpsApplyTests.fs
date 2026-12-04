@@ -379,7 +379,7 @@ let tests =
 
                   Expect.equal
                       err.Hint.AvailableFields
-                      [ "Label"; "Format"; "Width" ]
+                      [ "Label"; "Format"; "Width"; "Field" ]
                       "sub-paths at the failing segment"
           }
 
@@ -393,41 +393,6 @@ let tests =
                   Expect.equal err.Code ApplyErrorCode.PathNotSupportedYet "Code = PathNotSupportedYet"
 
                   Expect.contains err.Hint.AvailableFields "Columns[i].Label" "hint carries the nested patterns"
-          }
-
-          test "UpdateProp is refused with the code each coded vector of apply/update-prop-reach-apply.json names" {
-              // Phase 2950: a member that holds a node and a closure-typed member answer
-              // PathNotSupportedYet, an undeclared top-level name FieldNotFound, at every kind.
-              // Only the coded refusals are certified here: the family's other vectors are
-              // the reach this host does not have yet (Phases 2965-2968).
-              let text (e: System.Text.Json.JsonElement) = e.GetString() |> Unchecked.nonNull
-
-              let file =
-                  System.IO.Path.Combine(Fuaran.Tests.CorpusRoot.find (), "apply", "update-prop-reach-apply.json")
-
-              use doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText file)
-
-              let coded =
-                  [ for v in doc.RootElement.GetProperty("vectors").EnumerateArray() do
-                        match v.GetProperty("expected").TryGetProperty("code") with
-                        | true, code ->
-                            let input = v.GetProperty("input")
-
-                            text (v.GetProperty "id"),
-                            text (input.GetProperty "tree"),
-                            text (input.GetProperty "op"),
-                            text code
-                        | _ -> () ]
-
-              Expect.isGreaterThanOrEqual coded.Length 72 "the family codes its 28 excluded members and 44 kinds"
-
-              for id, tree, op, code in coded do
-                  match JsonDecode.decodeNodeObj tree, JsonDecode.decodeOp op with
-                  | Ok tree, Ok op ->
-                      match Apply.apply op tree with
-                      | Ok _ -> failtestf "%s: applied, expected %s" id code
-                      | Error e -> Expect.equal (ApplyErrorCode.name e.Code) code id
-                  | _ -> failtestf "%s: the tree or the op did not decode" id
           }
 
           test "UpdateProp 'TabHeaders[1].Label' renames the second tab header" {

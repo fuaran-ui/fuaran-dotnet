@@ -84,6 +84,10 @@ let private analyzerVocabularyPath =
 // Phase 2880 — the declared-member table the decoder keeps undeclared members against.
 let private wireShapesPath = path [ "src"; "Fuaran.UI.Ops"; "WireShapes.fs" ]
 
+// Phase 2965 — the UpdateProp reach table and the typed writes it owns.
+let private updatePropReachPath =
+    path [ "src"; "Fuaran.UI.Ops"; "UpdatePropReach.fs" ]
+
 let private enumMapPath =
     path [ "src"; "Fuaran.UI.CSharp"; "Facade"; "EnumMap.Generated.cs" ]
 
@@ -250,6 +254,13 @@ let tests =
                   "src/Fuaran.UI.Ops/WireShapes.fs"
                   wireShapesPath
                   (Fuaran.UI.WireShapes.render (read idlPath)))
+
+          // Phase 2965 — the UpdateProp reach table, FROM BYTES like `WireShapes.fs`.
+          testCase "UpdatePropReach.fs is what the committed idl.json renders" (fun _ ->
+              expectArtifact
+                  "src/Fuaran.UI.Ops/UpdatePropReach.fs"
+                  updatePropReachPath
+                  (Fuaran.UI.WireShapes.renderUpdatePropReach (read idlPath)))
 
           testCase "the authoring mirrors are what the committed vocabulary regenerates" (fun _ ->
               let idl =

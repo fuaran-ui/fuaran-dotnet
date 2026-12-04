@@ -238,15 +238,21 @@ let inputFieldUpdateTests =
               Expect.equal (literalOf (buttonAt updated "export-button").Label) "Start free trial" "Label written"
           }
 
-          test "a Button's variant and tooltip are writable" {
-              let updated =
-                  controlPanel
-                  |> update "export-button" "variant" ButtonVariant.Primary
-                  |> update "export-button" "tooltip" "Download a CSV"
+          test "a Button's variant is writable" {
+              let updated = controlPanel |> update "export-button" "variant" ButtonVariant.Primary
 
-              let spec = buttonAt updated "export-button"
-              Expect.equal spec.Variant ButtonVariant.Primary "Variant written"
-              Expect.equal (someLiteralOf spec.Tooltip) "Download a CSV" "Tooltip written"
+              Expect.equal (buttonAt updated "export-button").Variant ButtonVariant.Primary "Variant written"
+          }
+
+          // D56 — `tooltip` is the superseded host-only hint, closure-typed in the IDL: the
+          // generated reach table excludes it, so it is refused as every host refuses it.
+          test "a Button's host-only tooltip is refused with PathNotSupportedYet" {
+              let op =
+                  TreeOp.UpdateProp(NodeId "export-button", "tooltip", PropValue.Native(nn "Download a CSV"))
+
+              match Apply.apply op controlPanel with
+              | Ok _ -> failtest "Expected the host-only tooltip to be refused"
+              | Error err -> Expect.equal err.Code ApplyErrorCode.PathNotSupportedYet "Names the right refusal"
           }
 
           test "editing one Button leaves its siblings untouched" {

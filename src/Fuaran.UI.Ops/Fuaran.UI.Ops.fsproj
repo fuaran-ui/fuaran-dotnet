@@ -31,6 +31,10 @@
          (GENERATED from idl.json by src/Fuaran.UI.Idl/WireShapes.fs). -->
     <Compile Include="WireShapes.fs" />
     <Compile Include="JsonDecode.fs" />
+    <!-- Phase 2965: which members a top-level UpdateProp reaches, and the typed write of each
+         member it owns (GENERATED from idl.json by src/Fuaran.UI.Idl/WireShapes.fs). After
+         JsonDecode.fs, whose Coerce readers it names; before Apply.fs, which dispatches through it. -->
+    <Compile Include="UpdatePropReach.fs" />
     <!-- Draft 2020-12 JSON Schema generator for the canonical wire format
          (Phase 96). Standalone string-builder (no internal deps); the third
          hand-written mirror of the wire contract alongside CanonicalJson

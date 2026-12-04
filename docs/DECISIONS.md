@@ -10,6 +10,45 @@ consequence.
 
 ---
 
+## 2026-12-04 — D56: this host's `UpdateProp` reach is a table generated from the IDL, and its members land in four groups
+
+**Decided (Phase 2965; WIRE_FORMAT §3.4).** Which top-level members `UpdateProp` reaches on this host, and the typed
+write of each member the table owns, are GENERATED from the committed `idl.json` into
+`src/Fuaran.UI.Ops/UpdatePropReach.fs`, by the command that regenerates `WireShapes.fs`
+(`FUARAN_REGEN=1 dotnet run --project src/Fuaran.UI.Idl.Tests`), and a drift test fails the gate when the committed file
+is not what the IDL renders. The predicate is §3.4's: every member a kind declares is reached except a closure-typed one
+(`hostOnly`, or of a function type) and one that holds a node; a reached member of the `Binding` union is marked, since
+it applies as `ReplaceBinding` at that slot. It is the predicate the Rust host's `UPDATE_PROP_REACH` projection
+computes, and the two tables list the same 237 members. `Apply`'s top-level `UpdateProp` asks the table first: an
+excluded member answers `PathNotSupportedYet` (D55); a member the table writes is read by its member's own decode rule
+(`JsonDecode.Coerce`) and written; any other name goes to the hand arms, and a name none of them writes answers
+`PathNotSupportedYet` where the kind declares it and `FieldNotFound` where it does not. The reached members land in four
+groups, each its own phase: **(1) Phase 2965** — the scalar and scalar-list members (34, among them `Chart.XTitle`,
+`DataGrid.PageSize`, `Select.Multiple`, `Switch.StateKey`, `Tabs.TabTags`), written by the table through their type's
+reader or, where the decoder's rule is more than the type's (a page size at least 1, an auto-advance above 0, an empty
+exposed-id list read as absent, a multi-select dropping its `value`, `stateKey` as the `State` form of `on`), through a
+rule the generator names; and the nested `DataGrid.Columns[i].Field` leaf, by its hand arm; **(2) Phase 2966** — the
+binding-typed members, applied as the `ReplaceBinding` naming the member as its slot; **(3) Phase 2967** — the structured
+members, which need readers this host does not have yet; **(4) Phase 2968** — the members typed by the host's `'Msg`,
+which wait on a ruling of their own. A member of groups 2 to 4 that no hand arm writes yet answers `PathNotSupportedYet`:
+it is declared, so `FieldNotFound` would send a consumer looking for another field. `Button.Tooltip` is the superseded
+host-only hint, closure-typed in the IDL: this host applied it, and now refuses it with `PathNotSupportedYet` as every
+other host does; the node-level tooltip trait is the wire's tooltip. A value spelled as a `Static` envelope at a scalar
+member is read as its bare value by the member's own decode rule, on all five hosts (three vectors pin it). **Ruled under
+the operator's standing approval of 2026-12-03.** **Rejected:** a hand list of declared members per kind (the
+`declaredOnly` lists `Apply.fs` carried, removed; a list kept by hand drifts from the IDL silently); reading `idl.json`
+at run time (the apply engine is Fable-portable and ships no IDL); and writing a member by re-encoding the node,
+setting the member and decoding again (the Python host's route; here it would re-run every decode rule of the kind on
+each op, where the table runs the one rule of the member). **To overturn:** change §3.4's reach rule, then the
+predicate and the `written` table in `src/Fuaran.UI.Idl/WireShapes.fs`, and regenerate; no hand arm restates either.
+
+**Consequence.** An `UpdateProp` at any of the 34 members, or at `Columns[i].Field`, applies here where it was refused
+(`FieldNotFound`, or `PathNotSupportedYet` at the seven kinds whose dispatch wrote no member), and one at
+`Button.Tooltip` is refused where it applied. `Introspect` advertises `Columns[i].Field` and no longer advertises
+`Tooltip`. The reference host's `proposed` list in `corpus-producers.json` loses those 36 vectors, and the family is
+certified here by the shared corpus harness. No public type, member or signature moves: the table is an internal
+module and its readers are internal.
+
 ## 2026-12-04 — D55: an `UpdateProp` at a member that holds a node or at a closure-typed member is refused with `PathNotSupportedYet`, and at an undeclared name with `FieldNotFound`
 
 **Decided (Phase 2950; WIRE_FORMAT §3.4, the apply-time error mapping).** Section 3.4's rule (Phase 2948) refuses a
