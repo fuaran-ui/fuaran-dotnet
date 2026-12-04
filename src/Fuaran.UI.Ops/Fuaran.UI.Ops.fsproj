@@ -8,7 +8,6 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Introspect.fs" />
     <!-- Structural decoder mirroring
          Fuaran.UI.OpStream.Abstractions.CanonicalJson.encodeNode / encodeOp.
          Lives here (rather than in Fuaran.UI) because TreeOp lives in
@@ -35,6 +34,10 @@
          member it owns (GENERATED from idl.json by src/Fuaran.UI.Idl/WireShapes.fs). After
          JsonDecode.fs, whose Coerce readers it names; before Apply.fs, which dispatches through it. -->
     <Compile Include="UpdatePropReach.fs" />
+    <!-- After UpdatePropReach.fs: `Introspect.availableFields` advertises the members the generated
+         reach table writes by asking the table (Phase 2967 finding F3), so the hint and the table
+         cannot drift apart. Nothing compiled above this line reads Introspect. -->
+    <Compile Include="Introspect.fs" />
     <!-- Draft 2020-12 JSON Schema generator for the canonical wire format
          (Phase 96). Standalone string-builder (no internal deps); the third
          hand-written mirror of the wire contract alongside CanonicalJson

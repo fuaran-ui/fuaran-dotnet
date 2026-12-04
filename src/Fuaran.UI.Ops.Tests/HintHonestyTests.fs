@@ -170,6 +170,57 @@ let hintHonestyTests =
                       (String.concat "\n" failures)
           }
 
+          test "every member the generated reach table writes is advertised" {
+              // The forward obligation (Phase 2967 finding F3). The test above
+              // keeps the hint from naming a field no op reaches; this one keeps
+              // it from hiding a field the generated table `UpdatePropReach`
+              // writes. The table's members are read from the table itself, and
+              // a member is "written" when its typed write claims it, so a
+              // member a regeneration adds is checked without editing this test.
+              let refuse =
+                  { new UpdatePropReach.IRead with
+                      member _.Read<'T>(_read: obj -> Result<'T, JsonDecode.DecodeError>, _value: obj) = Error "probe" }
+
+              let checkedMembers, failures =
+                  samplesByKind ()
+                  |> List.collect (fun (kindName, node, _) ->
+                      let advertised = Introspect.availableFields node.Kind
+
+                      UpdatePropReach.members
+                      |> Map.tryFind (Fuaran.UI.KindPolicy.wireKindName node.Kind)
+                      |> Option.map Map.toList
+                      |> Option.defaultValue []
+                      |> List.filter (fun (name, _) ->
+                          (UpdatePropReach.write refuse name (nn "probe") node.Kind).IsSome)
+                      |> List.map (fun (name, _) ->
+                          $"{kindName}.{name}",
+                          if List.contains name advertised then
+                              None
+                          else
+                              Some $"  {kindName}.{name} — written by the reach table, absent from the hint"))
+                  |> List.distinct
+                  |> List.unzip
+
+              // Non-vacuity: the corpus must reach a good share of the table's
+              // typed writes, or the loop above proves nothing.
+              Expect.isGreaterThan
+                  (List.length (List.distinct checkedMembers))
+                  40
+                  "expected the corpus samples to reach at least 40 of the reach table's typed writes"
+
+              let failures = List.choose id failures |> List.distinct
+
+              if not failures.IsEmpty then
+                  failtestf
+                      "availableFields omits %d member(s) the generated reach table writes:
+%s"
+                      (List.length failures)
+                      (String.concat
+                          "
+"
+                          failures)
+          }
+
           test "coverage report — which kinds the corpus exercises" {
               // Not an assertion, a visible inventory. The count is the thing a
               // reader should sanity-check when a new kind lands: if the corpus
