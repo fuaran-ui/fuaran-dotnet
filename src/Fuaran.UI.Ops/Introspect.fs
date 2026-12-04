@@ -21,13 +21,19 @@
 //       in sync.
 //
 //  v1 dispatch coverage: every NodeKind ships a `kindName`. `availableFields`
-//  covers Layouts + every Display kind + ButtonSpec / SelectSpec / FormSpec /
-//  FileUploadSpec / VisKind shapes. Filters (a bare `FilterSpec list`) and
-//  Custom (an open prop bag) return an empty available-fields list to keep
-//  the AI from speculatively addressing fields the engine can't apply.
+//  is two parts: a hand list per kind of the members `Apply`'s hand dispatch
+//  sets, and the members the generated reach table (`UpdatePropReach`, Phases
+//  2965 and 2967) writes, read from the table itself. A kind with no hand arm
+//  in `Apply` (Tree, Drawing, Custom, Switch, Mount, Filters) has an empty
+//  hand list, and its hint is exactly what the table writes.
 // ============================================================================
 
 open Fuaran.UI.Types
+
+// The hint-honesty suite reads the generated reach table (`UpdatePropReach`, internal) to check
+// that every member it writes is advertised by `availableFields` (Phase 2967 finding F3).
+[<assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Fuaran.UI.Ops.Tests")>]
+do ()
 
 module NodeChildren = Fuaran.UI.NodeChildren
 
@@ -80,14 +86,44 @@ let kindName (kind: NodeKind<'Msg>) : string = Kind.name kind
 // what two independent model families did against `Button.Label`. If actions
 // ever need describing, they want their own enumeration beside
 // `availableBindingSlots`, not a slot on this one.
+//
+// TWO SOURCES, ONE LIST. A top-level `UpdateProp` asks the generated reach table
+// first (`UpdatePropReach.write`, Phases 2965 and 2967, D56) and falls back to
+// `Apply`'s per-kind hand dispatch. The hint follows the same split: `handFields`
+// below lists what the hand dispatch sets, and `tableFields` asks the table which
+// members it writes, so a member a regeneration adds is advertised without an
+// edit here. `HintHonestyTests` holds both directions: every advertised name is
+// reachable, and every member the table writes is advertised.
 
-let availableFields (kind: NodeKind<'Msg>) : string list =
+/// The members the generated reach table writes for this kind, in the table's
+/// order. A member is written when its typed write claims it: the probe reader
+/// refuses every value, so `write` answers `Some` exactly for the members it owns
+/// and never builds a kind.
+let private tableFields (kind: NodeKind<'Msg>) : string list =
+    let refuse =
+        { new UpdatePropReach.IRead with
+            member _.Read<'T>(_read: obj -> Result<'T, JsonDecode.DecodeError>, _value: obj) = Error "probe" }
+
+    match Map.tryFind (Fuaran.UI.KindPolicy.wireKindName kind) UpdatePropReach.members with
+    | None -> []
+    | Some declared ->
+        declared
+        |> Map.toList
+        |> List.choose (fun (name, _) ->
+            match UpdatePropReach.write refuse name (name :> obj) kind with
+            | Some _ -> Some name
+            | None -> None)
+
+/// The members `Apply`'s hand dispatch sets, per kind (and the structural
+/// signpost `Children`). The table's members are added by `availableFields`.
+let private handFields (kind: NodeKind<'Msg>) : string list =
     match kind with
     // -- Layout --
     | NodeKind.Box spec ->
         // Field surface is layout-mode-dependent, preserving the retired
         // kinds' updatable fields: Flex → Orientation/Wrap (Stack), Grid →
         // Cols/TemplateColumns (GridLayout), plus Heading (Card) always.
+        // `Layout` and `Role` themselves are written by the reach table.
         let layoutFields =
             match spec.Layout with
             | BoxLayout.Flex _ -> [ "Orientation"; "Wrap" ]
@@ -138,36 +174,35 @@ let availableFields (kind: NodeKind<'Msg>) : string list =
     | NodeKind.LabelValueRow _ -> [ "Label"; "Value"; "Format"; "Emphasis"; "Help" ]
     | NodeKind.Fact _ -> [ "Label"; "Value"; "Icon"; "Tone"; "Emphasis"; "Help" ]
     | NodeKind.Link _ -> [ "Href"; "Label"; "Rel"; "Target"; "Download" ]
+    // `Src` is a Binding the hand dispatch refuses (`NotSupportedYet`), so it is
+    // not advertised; `SrcSet` is written by the reach table.
     | NodeKind.Image _ -> [ "Alt"; "Variant" ]
-    // Phase 1076 — the three coercible scalars. `Src` (a Binding) and `Kind`
-    // (a payload-bearing union) are `NotSupportedYet` in `updateMedia`, so
-    // advertising them here would promise a field-level edit that answers
-    // "not yet" — the same restraint `Image` shows by omitting `Src`.
+    // Phase 1076 — the three coercible scalars `updateMedia` sets. `Src` (a
+    // Binding) is refused there and not advertised; `Kind` and `Tracks` are
+    // written by the reach table (Phase 2967).
     | NodeKind.Media _ -> [ "Label"; "Controls"; "Loop" ]
-    // Phase 1111 — one field. `Src`, `AspectRatio` and `Permissions` are all
-    // `NotSupportedYet` in `updateEmbed`, so advertising them would promise an
-    // edit that answers "not yet"; `Permissions` would additionally advertise a
-    // field-level route into a sandbox relaxation, which is not a route this
-    // surface should offer at all.
+    // Phase 1111 — `updateEmbed` sets `Title` and refuses `Src` (a Binding).
+    // `AspectRatio` and `Permissions` are written by the reach table (Phase
+    // 2965), each read by its own decode rule, so a permission token the decoder
+    // does not know is refused, never widened.
     | NodeKind.Embed _ -> [ "Title" ]
-    // Phase 1120 — the EMPTY list, and it is the honest answer rather than an
-    // omission. Every slot on `TreeSpec` is `NotSupportedYet` in `updateTree`,
-    // so advertising any of them would promise a field-level edit that answers
-    // "not yet"; the restraint `Image` shows by omitting `Src`, applied to a
-    // spec on which it happens to reach every field.
+    // No hand arm in `Apply`: every member of `TreeSpec` an `UpdateProp` reaches
+    // (`Items`, `ExpandedStateKey`, `SelectionStateKey`) is written by the reach
+    // table, and `OnSelect` is a closure, refused.
     | NodeKind.Tree _ -> []
     | NodeKind.List _ -> [ "Items"; "Ordered" ]
     | NodeKind.Toast _ -> [ "Message"; "Tone"; "Dismissable" ]
     | NodeKind.CodeBlock _ -> [ "Code"; "Language"; "LineNumbers"; "HighlightLines"; "Copyable" ]
     | NodeKind.Math _ -> [ "Source"; "Display" ]
-    // Drawing stays a whole-artefact swap via EditNode: `Shapes` is a
-    // geometry list with no per-item identity, so there is nothing here a
-    // field-level path could address today. Empty, therefore honest.
+    // No hand arm in `Apply`: `Shapes`, `Style`, `ViewBox`, `Title` and
+    // `Description` are written whole by the reach table. `Shapes` has no
+    // per-item identity, so there is no nested path into it.
     | NodeKind.Drawing _ -> []
     // -- Input --
     | NodeKind.Form _ -> [ "Fields"; "SubmitLabel" ]
-    // NodeKind.Filters carries a bare list, not a record; no
-    // top-level field surface for v1 UpdateProp.
+    // No hand arm in `Apply`, and the reach table declares `Items` but writes
+    // no arm for it yet, so an `UpdateProp` naming it answers
+    // `PathNotSupportedYet` and nothing is advertised.
     | NodeKind.Filters _ -> []
     // `Tooltip` is the superseded host-only hint, closure-typed in the IDL,
     // so `UpdateProp` refuses it with `PathNotSupportedYet` (D56) and it is
@@ -199,36 +234,40 @@ let availableFields (kind: NodeKind<'Msg>) : string list =
           "Exportable" ]
     | NodeKind.Chart _ -> [ "Source"; "Kind"; "XField"; "YFields"; "Title"; "Stacked" ]
     | NodeKind.Map _ -> [ "Source"; "CentreLatitude"; "CentreLongitude"; "Zoom" ]
+    // No hand arm in `Apply`: `ModuleId`, `ComponentId`, `Props`, `ContentHash`
+    // and `ExposedNodeIds` are written by the reach table.
     | NodeKind.Custom _ -> []
     // ErrorBoundary carries `Child` + `Fallback`
     // as Node subtrees; the AI should swap them via EditNode rather
-    // than edit individual fields through this engine. Keep the surface
-    // empty so the UpdateProp dispatcher won't accept these names.
+    // than edit individual fields through this engine. The reach table
+    // refuses both (`PathNotSupportedYet`), so nothing is advertised.
     | NodeKind.ErrorBoundary _ -> []
-    // Switch (Phase 392) carries `StateKey` (string) + `Cases` / `Default`
-    // (Node subtrees). Field-level UpdateProp is not wired (Apply returns
-    // NotSupportedYet); swap the whole switch via EditNode, and edit the case /
-    // default children via structural ops. Empty surface keeps the UpdateProp
-    // dispatcher from accepting names.
+    // Switch (Phase 392): no hand arm in `Apply`. `StateKey` and
+    // `AutoAdvanceMs` are written by the reach table; `Cases` / `Default` hold
+    // nodes and are refused, so swap them via EditNode or the structural ops.
     | NodeKind.Switch _ -> []
-    // FragmentDecl carries `Name` + `Body`.
-    // `Name` is the only structurally swappable field (UpdateProp
+    // FragmentDecl carries `Name` + `Body` (and `Holes` / `Effect`, which the
+    // reach table writes). `Name` is the hand dispatch's one field (UpdateProp
     // path "Name" rebrands the decl); `Body` is a Node subtree the
     // AI should swap via EditNode through `Apply.applyInsideFragment`
     // — explicit hand-edits of an interior leaf land at the namespaced
     // node id (`<refId>.<innerId>`) and the apply engine routes them
-    // back to the decl's Body. Listing only "Name" keeps the
-    // UpdateProp dispatcher from misleading the AI.
+    // back to the decl's Body, and is refused here.
     | NodeKind.FragmentDecl _ -> [ "Name" ]
     // FragmentRef carries only `Name` — swap the referenced
     // fragment id with `UpdateProp(refId, "Name", new-name)`. This is
     // the "swap a fragment reference" case.
     | NodeKind.FragmentRef _ -> [ "Name" ]
-    // Mount (§4o) is an opaque isolation boundary — the guest interior is a
-    // scope reference, not editable via field-level UpdateProp. Swap a mount
-    // wholesale via EditNode; empty surface keeps the UpdateProp dispatcher
-    // from accepting names.
+    // Mount (§4o): no hand arm in `Apply`. `ScopeId`, `Capabilities` and
+    // `Channel` are written by the reach table; `Inputs` and `OnBubble` are
+    // refused, and the guest interior is reached by neither.
     | NodeKind.Mount _ -> []
+
+let availableFields (kind: NodeKind<'Msg>) : string list =
+    let hand = handFields kind
+
+    hand
+    @ (tableFields kind |> List.filter (fun name -> not (List.contains name hand)))
 
 // ─── Available Binding-typed slots per kind (ReplaceBinding surface) ────────
 
