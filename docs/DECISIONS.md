@@ -10,6 +10,30 @@ consequence.
 
 ---
 
+## 2026-12-04 — D54: a ReplaceBinding's State default still holding a null is not written, as its Static value is not
+
+**Decided (Phase 2953; WIRE_FORMAT §5 rule 4 and §15.8 rule 3).** A `State` default a `ReplaceBinding` decoded that
+still holds a `null` once rule 3 has dropped every member that is or holds one (a `null` array element, at any depth:
+`[1,null]`, `[null]`, `[[1,null]]`) is not written at all, and is then no default: the binding is written
+`{"$type":"State","key":k}`. This host wrote `"defaultValue":"<opaque>"` there, a string default the author never
+wrote, while the Python, Go, Rust and TypeScript hosts wrote none (measured on all five before the change). A default
+rule 3 leaves something of (`{"a":null}` as `{}`, `[{"a":null,"b":1}]` as `[{"b":1}]`) was already written alike on
+every host, by the op's kept slot at `binding.defaultValue` (D50), and is unchanged. A default that is a JSON string,
+`"<opaque>"` among them, is a readable scalar and is written as it was, so the placeholder reading of a default spelled
+`"<opaque>"` (ruled 2026-12-01) does not move. **Rejected:** carrying such a default in the kept slot (rule 4 says it is
+not written, and the slot holds only what is written); and widening the rule to every in-process `State` default the
+writer cannot decompose (a host's own object keeps `"<opaque>"`, rule 11, as under D53).
+
+**Consequence.** The canonical writer asks the decoder's own reading (`JsonDecode.Coerce.staticValue`) of a `State`
+default it would otherwise write `"<opaque>"`, and drops the default where that reading is "still holds a null"
+(`CanonicalJson.writtenAsCarried`, D53's `staticAsCarried` renamed now that it covers both arms); no public type moves.
+A stored `ReplaceBinding` whose `State` default holds a `null` array element re-encodes to different bytes, so its
+content hash and op-stream chain move; every other op is byte-unchanged. The kept-member family's
+`state-default-op-*` op vectors pin it. The same writer still writes `"<opaque>"` for such a default on a `Filter` or
+`Selection` binding, where the other hosts write none; that is not this ruling's, and is reported for its own phase.
+
+---
+
 ## 2026-12-03 — D53: a ReplaceBinding's Static value is written as carried, never as `"<opaque>"`
 
 **Decided (Phase 2944; ruled 2026-12-02).** A `ReplaceBinding` does not type its binding, so its `Static` value is

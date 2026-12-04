@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload) and Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's) ride as patches
+## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload), Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's), Phase 2946 (a Switch.on State keeps its carried default), Phase 2944 (a ReplaceBinding's Static value is written as carried), Phase 2942 (`ReplaceBinding` reaches every binding-typed field), Phase 2951 (an `UpdateProp` whose value is the closure placeholder is refused at decode) and Phase 2953 (a ReplaceBinding's State default still holding a null is not written) ride as patches, and Phases 2943, 2954 and 2952 record that nothing here changed (each certified by its vectors)
 
 **Class: patch** (behavioural; no public signature changes). `v0.112.0` is tagged, so nothing rides it. The version
 ledger cut `<Version>` to 0.112.1 for this slot: a patch takes the next patch number.
@@ -8101,6 +8101,26 @@ refused it.
   carrying the TypeScript host's change, via `scripts/sync-renderer-web.ps1 -Sync -SkipBuild`, then `-Check`: sha256
   `9F5D03D20901E85DD60A5C320B735C70ACC44A1DE0D9DA08FFB93A3E9880528D`, vocabulary fingerprint `fv1:cc3c94f07393da30`
   and package manifest unchanged. The embedded client's op decoder now refuses such an op as this host's does.
+
+### Phase 2953 — a ReplaceBinding's State default still holding a null is not written (patch; behaviour change on the wire)
+
+No public type, member or signature moves. Package `Fuaran.UI.OpStream.Abstractions` (the canonical writer;
+`CanonicalJson.staticAsCarried`, private, is renamed `writtenAsCarried`). The embedded renderer is not re-synced: no
+TypeScript code changed.
+
+- **WIRE_FORMAT §5 rule 4 and §15.8 rule 3 (D54).** A `ReplaceBinding` whose binding is a `State` with a default that
+  still holds a `null` once every member that is or holds one is dropped (a `null` array element, at any depth:
+  `[1,null]`, `[null]`, `[[1,null]]`) was written `"defaultValue":"<opaque>"`, a default the author never wrote. The
+  default is now not written, and the binding is written `{"$type":"State","key":k}`, as the Python, Go, Rust and
+  TypeScript hosts write it. A default rule 3 leaves something of (`{"a":null}` as `{}`) was already written alike and
+  is unchanged; a string default, `"<opaque>"` among them, is unchanged.
+
+**Stored identity — which stored ops re-encode differently.** Exactly a stored `ReplaceBinding` (alone or inside a
+`Batch`) whose binding is a `State` with a default holding a `null` array element at any depth: it re-encodes without
+its `defaultValue`, so its content hash and op-stream chain move. Every other op, and every tree, is byte-unchanged.
+
+**Certified by** the kept-member family's `state-default-op-*` op vectors (six; three were red here before the change,
+three already held), run by `src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`.
 
 ---
 

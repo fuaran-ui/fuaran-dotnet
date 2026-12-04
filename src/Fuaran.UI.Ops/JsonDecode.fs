@@ -87,7 +87,7 @@ open Fuaran.UI.Ops.Types
 // reads `tryParseUnder`, the one internal member of this module (Phase 2286).
 [<assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Fuaran.UI.Tests")>]
 // The canonical writer reads `Coerce.staticValue` to write a `ReplaceBinding`'s `Static` value
-// as carried (Phase 2944).
+// as carried (Phase 2944), and to drop its `State` default still holding a null (Phase 2953).
 [<assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Fuaran.UI.OpStream.Abstractions")>]
 do ()
 
