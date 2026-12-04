@@ -32,7 +32,8 @@ module Fuaran.UI.OpStream.Abstractions.CanonicalJson
 //  obj-typed values: best-effort dispatch. Recognised primitives (string,
 //  bool, integer, float, timestamps) encode as their JSON value; a
 //  `ReplaceBinding`'s `Static` value the decoder's own shapes describe is
-//  written as carried (Phase 2944); anything else renders as the sentinel
+//  written as carried (Phase 2944), and its `State` default still holding a
+//  null is not written (Phase 2953); anything else renders as the sentinel
 //  `"<opaque>"`. No reflection over arbitrary types.
 // ============================================================================
 
@@ -172,6 +173,12 @@ let rec private canonicalBinding<'T> (b: Binding<'T>) : Binding<'T> =
 // rule 3 is not written at all. A host's own in-process object the wire cannot
 // decompose keeps `"<opaque>"` (rule 11). An in-process list or map of readable
 // values is indistinguishable from a decoded one, and is written the same way.
+//
+// Phase 2953 (§5 rule 4): a `State` default the op decoded that still holds a null
+// after rule 3 (a null array element) is not written either, and is then no default.
+// A default rule 3 leaves something of is the op's kept slot's to write, at its own
+// path (`JsonDecode`'s `structuredDefaults`); a string default, `"<opaque>"` among
+// them, is a readable scalar and is untouched.
 
 [<Sealed>]
 type private Carried(value: JVal) =
@@ -182,17 +189,24 @@ let private bindingPayloadJson (v: obj | null) : JVal =
     | :? Carried as c -> c.Value
     | _ -> payloadJson v
 
-let private staticAsCarried (b: Binding<obj>) : Binding<obj> =
+let private undecomposed (v: obj) : bool =
+    not (v :? string) && payloadJson v = JStr opaqueSentinel
+
+let private writtenAsCarried (b: Binding<obj>) : Binding<obj> =
     match b with
-    | Binding.Static(Some v) when not (v :? string) && payloadJson v = JStr opaqueSentinel ->
+    | Binding.Static(Some v) when undecomposed v ->
         match Fuaran.UI.Ops.JsonDecode.Coerce.staticValue v with
         | None -> b
         | Some None -> Binding.Static None
         | Some(Some j) -> Binding.Static(Some(Carried j :> obj))
+    | Binding.State(key, Some v) when undecomposed v ->
+        match Fuaran.UI.Ops.JsonDecode.Coerce.staticValue v with
+        | Some None -> Binding.State(key, None)
+        | _ -> b
     | _ -> b
 
 let private bindingJson (b: Binding<obj>) : JVal =
-    Fuaran.UI.Generated.encodeBindingJson bindingPayloadJson (staticAsCarried (canonicalBinding b))
+    Fuaran.UI.Generated.encodeBindingJson bindingPayloadJson (writtenAsCarried (canonicalBinding b))
 
 // ─── Node / kind / envelope-record encoding — the GENERATED encoder ────────
 //
