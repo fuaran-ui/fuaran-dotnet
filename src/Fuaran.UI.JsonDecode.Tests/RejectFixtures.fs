@@ -1470,6 +1470,13 @@ let all: RejectFixture list =
         ExpectedPath = "$.value"
         IsOp = true
         Description = "null UpdateProp value (structured JVal position)" }
+      { Id = "reject-2951-updateprop-closure-value"
+        Json = """{"$type":"UpdateProp","path":"Text","target":"m","value":"<closure>"}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.value"
+        IsOp = true
+        Description =
+          "UpdateProp value that is the closure placeholder: a structured JSON position, not a closure slot (Phase 2951)" }
       { Id = "reject-null-action-setstate-value"
         Json =
           """{"id":"b1","kind":{"$type":"Button","label":{"$type":"Literal","text":"Go"},"onClick":{"$type":"SetState","key":"open","value":null},"variant":"Primary"}}"""

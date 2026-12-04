@@ -8067,6 +8067,21 @@ TypeScript, Go, Rust and Python hosts change to match.
   and package manifest unchanged. The embedded client's op applier now refuses such an op as this host's does; it
   applied a `State` or scalar `Static` binding, writing a `value` beside `values`.
 
+### Phase 2951 — an `UpdateProp` whose value is the closure placeholder is refused at decode (no change in decode here; reject vector emitted; embedded asset re-synced)
+
+No public F# surface moves, and no code in `Fuaran.UI.Ops` moves. `decodeOp` already refused an `UpdateProp` whose
+`value` is `"<closure>"` with `WRONG_TYPE` at `$.value` (its reserved-sentinel gate); WIRE_FORMAT §4 now says so, and
+the TypeScript and Rust hosts, which decoded it and refused it only at apply, change to match. Go and Python already
+refused it.
+
+- **Emitted** as the reject vector `reject-2951-updateprop-closure-value`: one new `RejectFixture` row in
+  `src/Fuaran.UI.JsonDecode.Tests/RejectFixtures.fs`, emitted by `--emit-corpus` (the `reject` family's producer); it
+  held here before any change.
+- **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree
+  carrying the TypeScript host's change, via `scripts/sync-renderer-web.ps1 -Sync -SkipBuild`, then `-Check`: sha256
+  `535FB29E3AAD511532FCBF9562A8751B8E67E2A83D6208409CFC1ADFD002E1B7`, vocabulary fingerprint `fv1:cc3c94f07393da30`
+  and package manifest unchanged. The embedded client's op decoder now refuses such an op as this host's does.
+
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking
