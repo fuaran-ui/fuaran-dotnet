@@ -8235,7 +8235,8 @@ not advance and no version act is taken.
   `"<closure>"` placeholder, an action holding a `Dispatch`, a `Call`'s `onResult` or a `ReadFileBody`'s `onRead` is
   refused with `KindMismatch` and the tree is unchanged; an action holding no message is written. Under Fable the cast
   does not fail, so the placeholder is written there, as the binding casts are (Phase 191).
-- **`Introspect` is not touched:** it advertises the nested paths it did before.
+- **`Introspect` advertises the six members without an edit:** it reads the members the table writes from the table
+  itself (the Phase 2967 finding F3 fix), so a member this phase adds to the table is advertised.
 - **Certified by** the six vectors of `apply/update-prop-reach-apply.json` this phase moves out of `proposed` and three
   new ones whose value holds a message or a handler (all nine red here before the change), run by the shared corpus
   harness in `src/Fuaran.UI.Ops.Tests/LimitsApplyCorpusTests.fs`, and by typed-tree tests in
