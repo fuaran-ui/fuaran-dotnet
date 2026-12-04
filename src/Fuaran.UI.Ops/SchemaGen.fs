@@ -197,6 +197,12 @@ let private jsonValueNotBinding: J =
 /// The closure sentinel slot (§4) — always exactly the string `"<closure>"`.
 let private closure: J = JObj [ "const", JStr "<closure>" ]
 
+/// An `UpdateProp` value (Phase 2951): a structured JVal position that is not the
+/// closure placeholder. The sentinel stands in for a function (§4), and this is no
+/// closure slot, so the decoder refuses it here and the schema states the same.
+let private updatePropValue: J =
+    JObj [ "allOf", JArr [ jsonValue; JObj [ "not", closure ] ] ]
+
 let private arrayOf (item: J) : J =
     JObj [ "type", JStr "array"; "items", item ]
 
@@ -2476,7 +2482,7 @@ let private defs: (string * J) list =
       "TreeOp",
       union
           [ duCase "EditNode" [ "newKind"; "target" ] [ "newKind", ref "NodeKind"; "target", str ]
-            duCase "UpdateProp" [ "path"; "target"; "value" ] [ "path", str; "target", str; "value", jsonValue ]
+            duCase "UpdateProp" [ "path"; "target"; "value" ] [ "path", str; "target", str; "value", updatePropValue ]
             duCase
                 "ReplaceBinding"
                 [ "binding"; "slot"; "target" ]
