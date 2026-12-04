@@ -1,7 +1,7 @@
 // GENERATED from src/Fuaran.UI.Idl/idl.json by src/Fuaran.UI.Idl/WireShapes.fs. Do not edit by hand:
 // FUARAN_REGEN=1 dotnet run --project src/Fuaran.UI.Idl.Tests rewrites it, and the same suite fails
 // when it drifts. Which members a top-level UpdateProp reaches (WIRE_FORMAT §3.4), and the typed
-// write of each member this table owns (Phases 2965 and 2967, DECISIONS.md D56).
+// write of each member this table owns (Phases 2965, 2967 and 2968, DECISIONS.md D56 and D57).
 module internal Fuaran.UI.Ops.UpdatePropReach
 
 open Fuaran.UI.Types
@@ -92,6 +92,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
         Some(
             read.Read(JsonDecode.Coerce.tryButtonAffordanceOption, v)
             |> Result.map (fun x -> NodeKind.Button { spec with Affordance = x })
+        )
+    | NodeKind.Button spec, "OnClick" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryAction, v)
+            |> Result.map (fun x -> NodeKind.Button { spec with OnClick = x })
         )
     | NodeKind.Chart spec, "Annotations" ->
         Some(
@@ -188,6 +193,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryJValMap, v)
             |> Result.map (fun x -> NodeKind.Custom { spec with Props = x })
         )
+    | NodeKind.DataGrid spec, "Columns" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryColumnErasedList, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with Columns = x })
+        )
     | NodeKind.DataGrid spec, "DefaultSort" ->
         Some(
             read.Read(JsonDecode.Coerce.tryDefaultSortOption, v)
@@ -273,6 +283,21 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryEmbedPermissionList, v)
             |> Result.map (fun x -> NodeKind.Embed { spec with Permissions = x })
         )
+    | NodeKind.Filters spec, "Items" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryFilterSpecList, v)
+            |> Result.map (fun x -> NodeKind.Filters { spec with Items = x })
+        )
+    | NodeKind.Form spec, "Fields" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryFormFieldList, v)
+            |> Result.map (fun x -> NodeKind.Form { spec with Fields = x })
+        )
+    | NodeKind.Form spec, "OnSubmit" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryAction, v)
+            |> Result.map (fun x -> NodeKind.Form { spec with OnSubmit = x })
+        )
     | NodeKind.FragmentDecl spec, "Effect" ->
         Some(
             read.Read(JsonDecode.Coerce.tryEffectClass, v)
@@ -312,6 +337,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
         Some(
             read.Read(JsonDecode.Coerce.tryMetricComparisonList, v)
             |> Result.map (fun x -> NodeKind.Metric { spec with Comparisons = x })
+        )
+    | NodeKind.Modal spec, "OnDismiss" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryActionOption, v)
+            |> Result.map (fun x -> NodeKind.Modal { spec with OnDismiss = x })
         )
     | NodeKind.Mount spec, "Capabilities" ->
         Some(

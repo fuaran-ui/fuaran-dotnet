@@ -290,16 +290,27 @@ let inputFieldUpdateTests =
 let divisionOfLabourTests =
     testList
         "UpdateProp — the op division of labour is preserved, not widened"
-        [ test "a closure-bearing field reports NotSupportedYet, not FieldNotFound" {
-              // OnClick is an Action. It must not report UnknownField (which
+        [ test "a closure-typed field reports NotSupportedYet, not FieldNotFound" {
+              // OnChange is a closure. It must not report UnknownField (which
               // would claim the field does not exist), and must not silently
               // accept a value it cannot represent.
+              let op =
+                  TreeOp.UpdateProp(NodeId "region-select", "onChange", PropValue.Native(nn "doSomething"))
+
+              match Apply.apply op controlPanel with
+              | Ok _ -> failtest "Expected NotSupportedYet for a closure-typed field"
+              | Error err -> Expect.equal err.Code ApplyErrorCode.PathNotSupportedYet "Names the right refusal"
+          }
+
+          test "an Action field is reached, and refuses a value it cannot hold with KindMismatch" {
+              // OnClick is an Action, a wire value, so UpdateProp reaches it (Phase 2968, D57); a bare string is
+              // not an action.
               let op =
                   TreeOp.UpdateProp(NodeId "export-button", "onClick", PropValue.Native(nn "doSomething"))
 
               match Apply.apply op controlPanel with
-              | Ok _ -> failtest "Expected NotSupportedYet for a closure-bearing field"
-              | Error err -> Expect.equal err.Code ApplyErrorCode.PathNotSupportedYet "Names the right refusal"
+              | Ok _ -> failtest "Expected KindMismatch for a value an Action cannot hold"
+              | Error err -> Expect.equal err.Code ApplyErrorCode.KindMismatch "Names the right refusal"
           }
 
           test "a Binding slot reports NotSupportedYet — ReplaceBinding owns it" {

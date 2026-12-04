@@ -878,9 +878,10 @@ let private updateFragmentRef (field: string) (v: obj) (spec: FragmentRefSpec<'M
 //   * ReplaceBinding  — `Binding<_>` slots (`Select.Source` / `Select.Value`,
 //                       and every kind's optional `Disabled`), which is what
 //                       `Introspect.bindingSlots` enumerates them for.
-//   * EditNode        — `Action<_>` handlers and closure-bearing fields
-//                       (`OnClick`, `OnSubmit`, `OnChange`, `OnSelect`), which
-//                       are not expressible as a wire value at all.
+//   * EditNode        — closure-typed fields (`OnChange`, `OnSelect`), which
+//                       are not expressible as a wire value at all. An
+//                       `Action<_>` member (`OnClick`, `OnSubmit`) is a wire
+//                       value, written by the generated table (Phase 2968, D57).
 //
 // A closure-bearing or binding field therefore reports `NotSupportedYet` (which
 // names the right op in its remediation) rather than `UnknownField` (which
@@ -905,7 +906,6 @@ let private updateButton (field: string) (v: obj) (spec: ButtonSpec<'Msg>) : Upd
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryStringOption v
             |> Result.map (fun x -> { spec with Icon = x }))
-    | "OnClick"
     | "Disabled" -> NotSupportedYet
     | _ -> UnknownField
 
@@ -1015,11 +1015,6 @@ let private updateForm (field: string) (v: obj) (spec: FormSpec<'Msg>) : UpdateR
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSource v
             |> Result.map (fun x -> { spec with SubmitLabel = x }))
-    // `Fields` is a collection: its items are addressed by the NESTED surface
-    // (`Fields[i].Label` and friends, per Introspect.availableNestedPaths and
-    // `updateNestedForm`), never replaced wholesale through a top-level path.
-    | "Fields"
-    | "OnSubmit"
     | "Disabled" -> NotSupportedYet
     | _ -> UnknownField
 
@@ -1035,7 +1030,7 @@ let private updateForm (field: string) (v: obj) (spec: FormSpec<'Msg>) : UpdateR
 // before it. None of them was blocked by anything structural.
 //
 // The division of labour is unchanged: `Binding` slots stay `ReplaceBinding`'s,
-// `Action` handlers and child subtrees stay `EditNode`'s and the structural
+// closure-typed handlers and child subtrees stay `EditNode`'s and the structural
 // ops', and both report `NotSupportedYet` so the refusal names the right op
 // rather than denying the field exists.
 
@@ -1250,10 +1245,9 @@ let private updateModal (field: string) (v: obj) (spec: ModalSpec<'Msg>) : Updat
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryStringOption v
             |> Result.map (fun x -> { spec with Anchor = x }))
-    // `Open` is a Binding and `OnDismiss` an Action, neither written here yet;
-    // `Children` is the structural ops' surface, refused by the reach table.
-    | "Open"
-    | "OnDismiss" -> NotSupportedYet
+    // `Open` is a Binding, not written here yet; `Children` is the structural
+    // ops' surface, refused by the reach table.
+    | "Open" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateScrollArea (field: string) (v: obj) (spec: ScrollAreaSpec<'Msg>) : UpdateResult<'Msg> =
@@ -1348,10 +1342,8 @@ let private updateGridTop (field: string) (v: obj) (spec: GridSpec<'Msg>) : Upda
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryBool v
             |> Result.map (fun x -> { spec with Reorderable = x }))
-    // `Columns` is addressed through the nested surface (`Columns[i].Label`);
     // `Source` is a ReplaceBinding slot.
-    | "Source"
-    | "Columns" -> NotSupportedYet
+    | "Source" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateMapTop (field: string) (v: obj) (spec: MapSpec<'Msg>) : UpdateResult<'Msg> =

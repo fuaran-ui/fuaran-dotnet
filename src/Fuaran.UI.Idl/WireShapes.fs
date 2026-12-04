@@ -275,12 +275,13 @@ type private Rule =
       Assign: string option
       Refuse: (string * string) option }
 
-/// The members whose typed write this table owns, as `(kind, wire member, rule)`: groups 1 and 3
+/// The members whose typed write this table owns, as `(kind, wire member, rule)`: groups 1, 3 and 4
 /// of the four the reference host's reach lands in (DECISIONS.md D56) - the scalar and scalar-list
-/// members no hand arm of `Apply.fs` wrote (Phase 2965), and the structured members, each read by
-/// the node decoder's own reader for it (Phase 2967). Every other reached member is written by its
-/// hand arm, or by none yet (groups 2 and 4), and a member named here has no hand arm. A member
-/// with no rule reads through its type's reader.
+/// members no hand arm of `Apply.fs` wrote (Phase 2965), the structured members, each read by the
+/// node decoder's own reader for it (Phase 2967), and the members typed by the host's message type,
+/// read by that reader at the tree's message type (Phase 2968, D57). Every other reached member is
+/// written by its hand arm, or by none yet (group 2), and a member named here has no hand arm. A
+/// member with no rule reads through its type's reader.
 let private written: (string * string * Rule option) list =
     let plain kind names = [ for n in names -> kind, n, None ]
 
@@ -347,7 +348,13 @@ let private written: (string * string * Rule option) list =
           rule "Select" "affordance" "SelectAffordanceOption" None
           rule "Select" "groups" "SelectOptionGroupListOf spec.Source" None
           plain "Tabs" [ "tabHeaders" ]
-          plain "Tree" [ "items" ] ]
+          plain "Tree" [ "items" ]
+          // Group 4 (Phase 2968): the members typed by the host's message type.
+          plain "Button" [ "onClick" ]
+          plain "DataGrid" [ "columns" ]
+          plain "Filters" [ "items" ]
+          plain "Form" [ "fields"; "onSubmit" ]
+          plain "Modal" [ "onDismiss" ] ]
 
 /// The `JsonDecode.Coerce` reader of a member's type: the type's name (`String`, `Int`, `Bool`,
 /// `Float`, `JVal` for verbatim JSON, an enum's, a union's or a record's own), then `List` per list
@@ -402,7 +409,7 @@ let renderUpdatePropReach (idlJson: string) : string =
     [ "// GENERATED from src/Fuaran.UI.Idl/idl.json by src/Fuaran.UI.Idl/WireShapes.fs. Do not edit by hand:"
       "// FUARAN_REGEN=1 dotnet run --project src/Fuaran.UI.Idl.Tests rewrites it, and the same suite fails"
       "// when it drifts. Which members a top-level UpdateProp reaches (WIRE_FORMAT §3.4), and the typed"
-      "// write of each member this table owns (Phases 2965 and 2967, DECISIONS.md D56)."
+      "// write of each member this table owns (Phases 2965, 2967 and 2968, DECISIONS.md D56 and D57)."
       "module internal Fuaran.UI.Ops.UpdatePropReach"
       ""
       "open Fuaran.UI.Types"

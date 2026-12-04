@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload), Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's), Phase 2946 (a Switch.on State keeps its carried default), Phase 2944 (a ReplaceBinding's Static value is written as carried), Phase 2942 (`ReplaceBinding` reaches every binding-typed field), Phase 2951 (an `UpdateProp` whose value is the closure placeholder is refused at decode) Phase 2953 (a ReplaceBinding's State default still holding a null is not written), Phase 2950 (`UpdateProp` refuses with one code on every host) Phase 2965 (`UpdateProp` reaches the ruled scalar members from a generated table) and Phase 2967 (`UpdateProp` reaches the ruled structured members with new readers) ride as patches, and Phases 2943, 2954 and 2952 record that nothing here changed (each certified by its vectors)
+## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload), Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's), Phase 2946 (a Switch.on State keeps its carried default), Phase 2944 (a ReplaceBinding's Static value is written as carried), Phase 2942 (`ReplaceBinding` reaches every binding-typed field), Phase 2951 (an `UpdateProp` whose value is the closure placeholder is refused at decode) Phase 2953 (a ReplaceBinding's State default still holding a null is not written), Phase 2950 (`UpdateProp` refuses with one code on every host) Phase 2965 (`UpdateProp` reaches the ruled scalar members from a generated table), Phase 2967 (`UpdateProp` reaches the ruled structured members with new readers) and Phase 2968 (`UpdateProp` reaches the members typed by the message type) ride as patches, and Phases 2943, 2954 and 2952 record that nothing here changed (each certified by its vectors)
 
 **Class: patch** (behavioural; no public signature changes). `v0.112.0` is tagged, so nothing rides it. The version
 ledger cut `<Version>` to 0.112.1 for this slot: a patch takes the next patch number.
@@ -8218,6 +8218,28 @@ hand arms the table makes unreachable are removed. The draft slot does not advan
   here before the change), run by the shared corpus harness in `src/Fuaran.UI.Ops.Tests/LimitsApplyCorpusTests.fs`;
   the 20 binding-typed and 6 `Msg`-typed members stay proposed (Phases 2966 and 2968). Twenty-one new decode-reject
   fixtures (`reject/reject-2967-*`) pin each new reader's wrong-shape refusal at the node decoder.
+
+### Phase 2968 — `UpdateProp` reaches the members typed by the message type (patch; behaviour change in apply)
+
+No public type, member or signature moves. Package `Fuaran.UI.Ops`: the generated `UpdatePropReach` table gains six
+typed writes; `JsonDecode`'s `Action` decoder, and the column, form-field and filter decoders that hold one, are
+generic in the message they read (private), with the wire tree's reading unchanged; `JsonDecode.Coerce` gains an
+internal reader per member type; and `Apply`'s hand arms the table makes unreachable are removed. The draft slot does
+not advance and no version act is taken.
+
+- **Applied where it was refused (D57).** A top-level `UpdateProp` now applies at `Button.OnClick`,
+  `DataGrid.Columns`, `Filters.Items`, `Form.Fields`, `Form.OnSubmit` and `Modal.OnDismiss`, on a wire-decoded tree
+  and on a typed one. Each value is read by its member's own decode rule; a handler in a column, a form field or a
+  filter is read as present and inert. A wrongly shaped value answers `KindMismatch`.
+- **A typed tree refuses only a message the wire cannot carry.** On a tree typed by a message type that cannot hold the
+  `"<closure>"` placeholder, an action holding a `Dispatch`, a `Call`'s `onResult` or a `ReadFileBody`'s `onRead` is
+  refused with `KindMismatch` and the tree is unchanged; an action holding no message is written. Under Fable the cast
+  does not fail, so the placeholder is written there, as the binding casts are (Phase 191).
+- **`Introspect` is not touched:** it advertises the nested paths it did before.
+- **Certified by** the six vectors of `apply/update-prop-reach-apply.json` this phase moves out of `proposed` and three
+  new ones whose value holds a message or a handler (all nine red here before the change), run by the shared corpus
+  harness in `src/Fuaran.UI.Ops.Tests/LimitsApplyCorpusTests.fs`, and by typed-tree tests in
+  `src/Fuaran.UI.Ops.Tests/OpsApplyTests.fs`; the 20 binding-typed members stay proposed (Phase 2966).
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking

@@ -10,6 +10,35 @@ consequence.
 
 ---
 
+## 2026-12-04 — D57: a member typed by the host's message type is reached on every tree, and a typed tree refuses only a message the wire cannot carry
+
+**Decided (Phase 2968; WIRE_FORMAT §3.4).** D56 left group 4 waiting on a ruling of its own: six reached members whose
+type this host makes generic in `'Msg`. Measured before the change: this host refused an `UpdateProp` at all six with
+`PathNotSupportedYet`, on a wire-decoded tree and on a typed one alike, while the Python, Go, Rust and TypeScript hosts
+wrote all six, read the same value the same way and agreed byte for byte; a wrong shape was `KindMismatch` on all five.
+The ruling, in the words of the design note (`docs/design/updateprop-reach.md` §9) and of §3.4:
+
+**Ruled (Phase 2968): a member typed by the reference host's message type is reached on every tree, and a typed tree refuses only a message the wire cannot carry.** Six reached members have a type the reference host makes generic in its message type: `Button.OnClick`, `Form.OnSubmit` and `Modal.OnDismiss` (an `Action`), and `DataGrid.Columns`, `Form.Fields` and `Filters.Items` (lists whose cells and controls carry handlers). An `UpdateProp` at one of them reads its value by the member's own decode rule, as at any member, and writes the decoded form. A handler in a column, a form field or a filter is read as present and inert, so the three lists' decoded forms hold no message and are written on every tree. An action can hold one: a `Dispatch`, a `Call`'s `onResult` and a `ReadFileBody`'s `onRead` hold an in-process message, which the wire carries only as the `"<closure>"` placeholder. A wire tree holds the placeholder as written. A tree typed by a message type that cannot hold the placeholder refuses such an action with `KindMismatch` and is unchanged; an action that holds no message is written there, replacing the one it held. Ruled under the operator's standing autonomous approval of 2026-12-03 (driver drv-t2-2968); the operator may overturn it, for option 1 (a typed tree refuses all six) or option 3 (no host reaches them).
+
+**Rejected:** option 1, a typed tree refusing all six (it refuses the inert lists and every message-free action, which
+the wire carries whole, so a typed host would answer differently from a wire host on a value both can hold); option 3,
+no host reaching them (it moves four hosts from applied to refused, and the corpus from six written vectors to six
+refused ones, to keep one host's gap); and reaching them by re-decoding the whole node with the host's message type (it
+would re-run every decode rule of the kind on each op, where the table runs the one rule of the member, D56). **To
+overturn:** change the ruled paragraph in §3.4, then the six vectors' expectations and the three placeholder vectors in
+`apply/update-prop-reach-apply.json`, then this host's group 4 in the `written` table of
+`src/Fuaran.UI.Idl/WireShapes.fs`, and regenerate.
+
+**Consequence.** An `UpdateProp` at `Button.OnClick`, `DataGrid.Columns`, `Filters.Items`, `Form.Fields`,
+`Form.OnSubmit` or `Modal.OnDismiss` applies here where it was refused. The six arms are generated into
+`UpdatePropReach.fs`, and the hand arms `Apply.fs` carried for `OnClick`, `Fields`, `OnSubmit`, `OnDismiss` and
+`Columns` (which answered `PathNotSupportedYet`) are removed. The `Action` decoder is generic in the message it reads:
+a wire tree reads the placeholder as before, and the table's readers read it into the tree's own message type,
+refusing with `KindMismatch` where that type cannot hold it. Under Fable a cast to the message type does not fail, so
+there the placeholder is written on a typed tree too, as the binding casts are (Phase 191). The reference host's
+`proposed` list loses the six ids, and three new vectors pin the placeholder writes. No public type, member or
+signature moves: the readers are internal, the decoders private, the table module internal.
+
 ## 2026-12-04 — D56: this host's `UpdateProp` reach is a table generated from the IDL, and its members land in four groups
 
 **Decided (Phase 2965; WIRE_FORMAT §3.4).** Which top-level members `UpdateProp` reaches on this host, and the typed

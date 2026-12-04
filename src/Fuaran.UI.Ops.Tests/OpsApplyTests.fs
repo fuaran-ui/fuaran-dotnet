@@ -109,6 +109,34 @@ let private mixChart: Node<Msg> =
             XField = "month"
             YFields = [ "revenue"; "cost" ] }
 
+// Phase 2968 (D57) - the members typed by the message type, on a TYPED tree: each holds an in-process
+// message the wire cannot carry, so a write is seen to replace it, or to leave it alone.
+let private typedButton: Node<Msg> =
+    Fuaran.button
+        "save"
+        { Defaults.button with
+            Label = TextSource.Literal "Save"
+            OnClick = Action.dispatch DismissBanner }
+
+let private typedForm: Node<Msg> =
+    Fuaran.form
+        "signup"
+        { Defaults.form with
+            Fields = [ { Defaults.formField with Id = "name" } ]
+            OnSubmit = Action.dispatch DismissBanner }
+
+let private typedModal: Node<Msg> =
+    Fuaran.modal
+        "confirm"
+        { Defaults.modal with
+            OnDismiss = Some(Action.dispatch DismissBanner) }
+
+/// The `UpdateProp` a wire op spells, at this file's message type; its value stays the wire value it decoded to.
+let private wireUpdateProp (json: string) : TreeOp<Msg> =
+    match JsonDecode.decodeOp json with
+    | Ok(TreeOp.UpdateProp(target, path, value)) -> TreeOp.UpdateProp(target, path, value)
+    | other -> failtestf "not a decodable UpdateProp: %A" other
+
 let private childIdOf (root: Node<Msg>) (index: int) : string =
     match root.Kind with
     | NodeKind.Box(spec) -> idOf spec.Children[index].Id
@@ -938,4 +966,98 @@ let tests =
                   (ErrorRender.render op err)
                   "{\"op\":{\"kind\":\"RemoveNode\",\"id\":\"a<b\"},\"error\":{\"code\":\"NodeNotFound\",\"message\":\"x < y\\u000a\\\"q\\\" é\",\"hint\":{}}}"
                   "the §4d envelope in authored key order under the canonical escape"
+          }
+
+          // ─── Phase 2968 — a member typed by the message type (D57) ────────────
+
+          test "on a typed tree, a wire action holding no message replaces the in-process one" {
+              let op =
+                  wireUpdateProp
+                      """{"$type":"UpdateProp","path":"OnClick","target":"save","value":{"$type":"Navigate","route":"/docs"}}"""
+
+              match (applyOk op typedButton).Kind with
+              | NodeKind.Button spec ->
+                  match spec.OnClick with
+                  | Action.Navigate(TextSource.Literal "/docs", _) -> ()
+                  | other -> failtestf "OnClick is %A" other
+              | other -> failtestf "Expected Button, got %A" other
+          }
+
+          test "on a typed tree, a wire action holding an in-process message is refused with KindMismatch" {
+              // The wire carries a message position only as its placeholder, which `Msg` cannot hold.
+              for node, path, value in
+                  [ typedButton, "OnClick", """{"$type":"Dispatch"}"""
+                    typedForm, "OnSubmit", """{"$type":"Call","endpoint":"/api/x","onResult":"<closure>"}"""
+                    typedModal, "OnDismiss", """{"$type":"Chain","ops":[{"$type":"Dispatch"}]}""" ] do
+                  let op =
+                      wireUpdateProp (
+                          sprintf """{"$type":"UpdateProp","path":"%s","target":"%s","value":%s}""" path node.Id value
+                      )
+
+                  match Apply.apply op node with
+                  | Error e ->
+                      Expect.equal e.Code ApplyErrorCode.KindMismatch (sprintf "%s is refused" path)
+                      Expect.stringContains e.Message "in-process message" "the refusal names why"
+                  | Ok _ -> failtestf "%s applied a message this tree cannot hold" path
+          }
+
+          test "on a typed tree, an in-process action is written as it is" {
+              let typed = Action.dispatch (SelectRow 3)
+
+              let op = TreeOp.UpdateProp(NodeId "save", "OnClick", PropValue.Native(nn typed))
+
+              match (applyOk op typedButton).Kind with
+              | NodeKind.Button spec ->
+                  Expect.isTrue (obj.ReferenceEquals(spec.OnClick, typed)) "the typed value itself is written"
+              | other -> failtestf "Expected Button, got %A" other
+          }
+
+          test "on a typed tree, a list member is written with inert handlers and the node's other members kept" {
+              let op =
+                  wireUpdateProp
+                      """{"$type":"UpdateProp","path":"Fields","target":"signup","value":[{"id":"email","kind":{"$type":"Text","onChange":"<closure>"},"label":"Email"}]}"""
+
+              match (applyOk op typedForm).Kind with
+              | NodeKind.Form spec ->
+                  match spec.Fields with
+                  | [ { Id = "email"
+                        Kind = FormFieldKind.Text(_, Some onChange) } ] ->
+                      match onChange (Fuaran.Core.JVal.JStr "x") with
+                      | Action.Chain [] -> ()
+                      | other -> failtestf "the decoded handler raised %A" other
+                  | other -> failtestf "Fields are %A" other
+
+                  match spec.OnSubmit with
+                  | Action.Chain _
+                  | Action.Navigate _ -> failtest "OnSubmit was rewritten"
+                  | _ -> ()
+              | other -> failtestf "Expected Form, got %A" other
+
+              let cleared =
+                  applyOk
+                      (wireUpdateProp """{"$type":"UpdateProp","path":"Columns","target":"channel-grid","value":[]}""")
+                      channelGrid
+
+              match cleared.Kind with
+              | NodeKind.DataGrid spec -> Expect.isEmpty spec.Columns "Columns is written"
+              | other -> failtestf "Expected DataGrid, got %A" other
+          }
+
+          test "on the wire-decoded tree, an action holding a message is written as its placeholder" {
+              let tree =
+                  """{"id":"save","kind":{"$type":"Button","label":"Save","onClick":{"$type":"Chain","ops":[]}}}"""
+
+              let op =
+                  """{"$type":"UpdateProp","path":"OnClick","target":"save","value":{"$type":"Dispatch"}}"""
+
+              match JsonDecode.decodeNodeObj tree, JsonDecode.decodeOp op with
+              | Ok root, Ok op ->
+                  match Apply.apply op root with
+                  | Ok applied ->
+                      Expect.equal
+                          (Fuaran.UI.OpStream.Abstractions.CanonicalJson.encodeNode applied)
+                          """{"id":"save","kind":{"$type":"Button","label":"Save","onClick":{"$type":"Dispatch"}}}"""
+                          "the same tree every host writes"
+                  | Error e -> failtestf "refused: %A" e
+              | other -> failtestf "the fixture does not decode: %A" other
           } ]

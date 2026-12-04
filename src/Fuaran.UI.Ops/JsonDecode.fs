@@ -1986,7 +1986,7 @@ let private decodeInvokeArgs (path: string) (j: Json) : Result<(string * string)
 
 // ─── Placeholder Node for OnError slot (encoder emits sentinel only) ────
 
-let private placeholderClosureNode: Node<obj> =
+let private placeholderClosureNode<'Msg> : Node<'Msg> =
     { Id = closureSentinel
       Kind =
         NodeKind.Markdown(
@@ -4195,11 +4195,14 @@ let private decodeBindingMarkerSeq (path: string) (j: Json) : Result<Binding<Map
 
     bindingGeneric<MapMarker list> path parseStatic Fuaran.UI.Types.Binding.projectSelectionField<MapMarker list> [] j
 
-// ─── Action<obj> decoder ────────────────────────────────────────────────
+// ─── Action decoder ─────────────────────────────────────────────────────
 //
 // Storage-shape erasure: every `Action<'Msg>` decodes to `Action<obj>`.
-// Closure-bearing slots (`Dispatch msg`, `Call onResult`) substitute a
-// `box closureSentinel` placeholder; non-closure slots decode fully.
+// Closure-bearing slots (`Dispatch msg`, `Call onResult`, `ReadFileBody onRead`)
+// substitute a `box closureSentinel` placeholder; non-closure slots decode fully.
+// The rule is one function, generic in the message type (`decodeActionAs`), so
+// an `UpdateProp` into a typed tree reads an action by the same rule and names
+// what a message position becomes there (Phase 2968, D57).
 //
 // Phase 1152 — `Action.Dispatch` is marked in-process-only by the IDL
 // annotation, which renders as `[<Obsolete(…, false)>]`: FS0044 at every
@@ -4227,7 +4230,11 @@ let private decodeCallInto (path: string) (intoJ: Json) : Result<CallResultTarge
             |> Result.map CallResultTarget.Query
         | Ok s -> unknownDuCase path s "State | Query"
 
-let rec private decodeAction (path: string) (j: Json) : Result<Action<obj>, DecodeError> =
+let rec private decodeActionAs<'Msg>
+    (message: string -> Result<'Msg, DecodeError>)
+    (path: string)
+    (j: Json)
+    : Result<Action<'Msg>, DecodeError> =
     // 0.2.2 DIDACTIC — a bare string in an Action slot (pilot-3: gemini wrote
     // the "<closure>" sentinel as the VALUE 9×). Never coerced — a sentinel
     // action would be a dead control passing the gate — but the error names
@@ -4248,17 +4255,17 @@ let rec private decodeAction (path: string) (j: Json) : Result<Action<obj>, Deco
         | Ok fields ->
             match requireDiscriminator path fields with
             | Error e -> Error e
-            | Ok "Dispatch" -> Ok(Action.Dispatch(box closureSentinel))
+            | Ok "Dispatch" -> message path |> Result.map Action.Dispatch
             | Ok "Call" ->
                 // Field alias: url — the fetch prior for the same concept.
                 let endpointR =
                     requireFieldAliased path fields "endpoint" [ "url" ] "ApiEndpoint string"
                     |> Result.bind (requireString (path + ".endpoint"))
 
-                let onResult =
+                let onResultR =
                     match tryField fields "onResult" with
-                    | Some _ -> Some(fun (_: obj) -> box closureSentinel)
-                    | None -> None
+                    | Some _ -> message (path + ".onResult") |> Result.map (fun m -> Some(fun (_: obj) -> m))
+                    | None -> Ok None
 
                 // `into` is a sibling of `endpoint`, decoded whatever it holds (WIRE_FORMAT §29.1).
                 let intoR =
@@ -4266,8 +4273,8 @@ let rec private decodeAction (path: string) (j: Json) : Result<Action<obj>, Deco
                     | None -> Ok None
                     | Some intoJ -> decodeCallInto (path + ".into") intoJ |> Result.map Some
 
-                both endpointR intoR
-                |> Result.map (fun (ep, into) -> Action.Call(ep, onResult, into))
+                both endpointR (both onResultR intoR)
+                |> Result.map (fun (ep, (onResult, into)) -> Action.Call(ep, onResult, into))
             | Ok "Notify" ->
                 both
                     (requireField path fields "channel" "notification channel string"
@@ -4344,7 +4351,7 @@ let rec private decodeAction (path: string) (j: Json) : Result<Action<obj>, Deco
                     match requireArray (path + ".ops") oJ with
                     | Error e -> Error e
                     | Ok xs ->
-                        traverseIndexed (fun i item -> decodeAction (sprintf "%s.ops[%d]" path i) item) xs
+                        traverseIndexed (fun i item -> decodeActionAs message (sprintf "%s.ops[%d]" path i) item) xs
                         |> Result.map Action.Chain
             | Ok "CommitLocal" ->
                 // Targets a Local-bound input by NodeId; the
@@ -4395,7 +4402,7 @@ let rec private decodeAction (path: string) (j: Json) : Result<Action<obj>, Deco
                 // closure sentinel exactly as it does anywhere else, and the
                 // transport refusal (FUARAN112) is what stops it from being
                 // SENT. One rule, one place.
-                let rec nestedConfirmPath (p: string) (a: Action<obj>) : string option =
+                let rec nestedConfirmPath (p: string) (a: Action<'Msg>) : string option =
                     match a with
                     | Action.Confirm _ -> Some p
                     | Action.Chain ops ->
@@ -4410,7 +4417,7 @@ let rec private decodeAction (path: string) (j: Json) : Result<Action<obj>, Deco
                         | None -> whenFalse |> Option.bind (nestedConfirmPath (p + ".whenFalse"))
                     | _ -> None
 
-                let refuseNested (p: string) (a: Action<obj>) : Result<Action<obj>, DecodeError> =
+                let refuseNested (p: string) (a: Action<'Msg>) : Result<Action<'Msg>, DecodeError> =
                     match nestedConfirmPath p a with
                     | Some found ->
                         err
@@ -4428,14 +4435,14 @@ let rec private decodeAction (path: string) (j: Json) : Result<Action<obj>, Deco
 
                 let onConfirmR =
                     requireField path fields "onConfirm" "Action to dispatch on acceptance"
-                    |> Result.bind (decodeAction (path + ".onConfirm"))
+                    |> Result.bind (decodeActionAs message (path + ".onConfirm"))
                     |> Result.bind (refuseNested (path + ".onConfirm"))
 
                 let onCancelR =
                     match tryField fields "onCancel" with
                     | None -> Ok None
                     | Some cancelJ ->
-                        decodeAction (path + ".onCancel") cancelJ
+                        decodeActionAs message (path + ".onCancel") cancelJ
                         |> Result.bind (refuseNested (path + ".onCancel"))
                         |> Result.map Some
 
@@ -4455,12 +4462,12 @@ let rec private decodeAction (path: string) (j: Json) : Result<Action<obj>, Deco
 
                 let whenTrueR =
                     requireField path fields "whenTrue" "Action run when the condition is true"
-                    |> Result.bind (decodeAction (path + ".whenTrue"))
+                    |> Result.bind (decodeActionAs message (path + ".whenTrue"))
 
                 let whenFalseR =
                     match tryField fields "whenFalse" with
                     | None -> Ok None
-                    | Some j -> decodeAction (path + ".whenFalse") j |> Result.map Some
+                    | Some j -> decodeActionAs message (path + ".whenFalse") j |> Result.map Some
 
                 let exitR =
                     match tryField fields "exit" with
@@ -4528,11 +4535,12 @@ let rec private decodeAction (path: string) (j: Json) : Result<Action<obj>, Deco
                      |> Result.bind (requireString (path + ".fileRef")))
                     (requireField path fields "encoding" "FileReadEncoding"
                      |> Result.bind (decodeFileReadEncoding (path + ".encoding")))
-                |> Result.map (fun (fileId, encoding) ->
+                |> Result.bind (fun (fileId, encoding) ->
                     // Positional since the swap: wire id + host-only
                     // handle (always None on a decoded tree) + the
                     // sentinel-restored onRead.
-                    Action.ReadFileBody(fileId, None, encoding, Some(fun _ -> box closureSentinel)))
+                    message (path + ".onRead")
+                    |> Result.map (fun m -> Action.ReadFileBody(fileId, None, encoding, Some(fun _ -> m))))
             | Ok "Invoke" ->
                 // Phase 283 — invoke a host-registered capability as an effect. `capabilityId` + scalar
                 // `(addr, value)` args; the body is never on the wire.
@@ -4552,6 +4560,11 @@ let rec private decodeAction (path: string) (j: Json) : Result<Action<obj>, Deco
                     path
                     s
                     "Dispatch | Call | Notify | Navigate | SetState | AiTool | Chain | CommitLocal | WriteToClipboard | ReadFileBody | Invoke | Print | Confirm | Focus | Choose | Require"
+
+/// The node decoder's reading of an action: an in-process message position (`Dispatch`, `Call.onResult`,
+/// `ReadFileBody.onRead`) holds the `"<closure>"` placeholder, the one value the wire carries there.
+let private decodeAction (path: string) (j: Json) : Result<Action<obj>, DecodeError> =
+    decodeActionAs (fun _ -> Ok(box closureSentinel)) path j
 
 #warnon "44"
 
@@ -6458,7 +6471,7 @@ let private decodeFormFieldKind
     (autoBind: ControlAutoBind)
     (path: string)
     (j: Json)
-    : Result<FormFieldKind<obj>, DecodeError> =
+    : Result<FormFieldKind<'Msg>, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
     | Ok fields ->
@@ -6467,7 +6480,7 @@ let private decodeFormFieldKind
         // placeholder (`Some (fun _ -> Chain [])` — a decoded F# closure never
         // dispatches, same dead behaviour as before); an absent field decodes
         // to `None`, the shape that arms the renderer's write-back default.
-        let inline handlerOpt (name: string) : ('v -> Action<obj>) option =
+        let inline handlerOpt (name: string) : ('v -> Action<'Msg>) option =
             match tryField fields name with
             | Some _ -> Some(fun _ -> Action.Chain [])
             | None -> None
@@ -7144,7 +7157,7 @@ let private formFieldNearMiss (path: string) (fields: Map<string, Json>) : Resul
     |> List.tryHead
     |> Option.defaultValue (Ok())
 
-let private decodeFormField (path: string) (j: Json) : Result<FormField<obj>, DecodeError> =
+let private decodeFormField (path: string) (j: Json) : Result<FormField<'Msg>, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
     | Ok fields ->
@@ -7253,7 +7266,7 @@ let private decodeFormSpec (path: string) (j: Json) : Result<FormSpec<obj>, Deco
         | _, _, Error e, _
         | _, _, _, Error e -> Error e
 
-let private decodeFilterSpec (path: string) (j: Json) : Result<FilterSpec<obj>, DecodeError> =
+let private decodeFilterSpec (path: string) (j: Json) : Result<FilterSpec<'Msg>, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
     | Ok fields ->
@@ -7747,7 +7760,7 @@ let private decodeToneMap (path: string) (j: Json) : Result<Map<string, ToneVari
 /// The shared body of the canonical `TonedPill` case and the `Pill`-tagged §16
 /// shorthand below — one reader, so the two spellings cannot drift apart in what
 /// they accept.
-let private decodeTonedPill (path: string) (fields: Map<string, Json>) : Result<CellKindErased<obj>, DecodeError> =
+let private decodeTonedPill (path: string) (fields: Map<string, Json>) : Result<CellKindErased<'Msg>, DecodeError> =
     let fieldR =
         requireField path fields "field" "TonedPill row-field name (drives the label and the map key)"
         |> Result.bind (requireString (path + ".field"))
@@ -7775,7 +7788,7 @@ let private decodeCellKindErased
     (columnField: string option)
     (path: string)
     (j: Json)
-    : Result<CellKindErased<obj>, DecodeError> =
+    : Result<CellKindErased<'Msg>, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
     | Ok fields ->
@@ -7821,7 +7834,7 @@ let private decodeCellKindErased
                                 { Label = label
                                   OnClick =
                                     tryField bf "onClick" |> Option.map (fun _ -> fun (_: Row) -> Action.Chain []) }
-                                : ButtonGroupItem<obj>))
+                                : ButtonGroupItem<'Msg>))
                     xs)
             |> Result.map CellKindErased.ButtonGroup
         | Ok "Link" ->
@@ -7921,7 +7934,7 @@ let private checkNearMisses
     |> List.tryHead
     |> Option.defaultValue (Ok())
 
-let private decodeColumnErased (path: string) (j: Json) : Result<ColumnErased<obj>, DecodeError> =
+let private decodeColumnErased (path: string) (j: Json) : Result<ColumnErased<'Msg>, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
     | Ok fields ->
@@ -11204,6 +11217,44 @@ module Coerce =
     /// Each row under the Tree decoder's nesting bound, the root list counting as depth 1.
     let internal tryTreeItemList (v: obj) : Result<TreeItem list, DecodeError> =
         viaJson (viaWalk (Bridge.list (treeItemAt 1 policy))) v
+
+    // The members typed by the host's message type (Phase 2968, D57), read by the node decoder's own rules at the
+    // tree's message type. The three list members' decoded forms hold no message: each handler slot is read as
+    // presence, an inert closure returning `Action.Chain []`. Only an action can hold one.
+
+    /// A message position of a decoded action (`Dispatch`, `Call.onResult`, `ReadFileBody.onRead`), on the tree an
+    /// `UpdateProp` writes into. The wire holds only the `"<closure>"` placeholder there, so it is written where the
+    /// tree's message type can hold the placeholder (the wire-decoded tree, at `obj`) and refused where it cannot (a
+    /// typed tree). Under Fable, which erases the message type, the two trees are one runtime type and the
+    /// placeholder is written, as a cast-guarded binding payload is (Phase 191).
+    let private messageOnTree<'Msg> (path: string) : Result<'Msg, DecodeError> =
+#if FABLE_COMPILER
+        Ok(unbox<'Msg> (box closureSentinel))
+#else
+        try
+            Ok(unbox<'Msg> (box closureSentinel))
+        with :? System.InvalidCastException ->
+            err
+                DecodeErrorCode.WRONG_TYPE
+                path
+                "the action holds an in-process message (a Dispatch, a Call's onResult or a ReadFileBody's onRead), which the wire carries only as the \"<closure>\" placeholder, and this tree's message type cannot hold the placeholder. Write an action that holds no message, or set the typed action in process"
+                (Some "an action holding no in-process message")
+#endif
+
+    let internal tryAction<'Msg> (v: obj) : Result<Action<'Msg>, DecodeError> =
+        viaJson (decodeActionAs messageOnTree) v
+
+    let internal tryActionOption<'Msg> (v: obj) : Result<Action<'Msg> option, DecodeError> =
+        viaJsonOpt (decodeActionAs messageOnTree) v
+
+    let internal tryColumnErasedList<'Msg> (v: obj) : Result<ColumnErased<'Msg> list, DecodeError> =
+        viaJson (listOf decodeColumnErased) v
+
+    let internal tryFormFieldList<'Msg> (v: obj) : Result<FormField<'Msg> list, DecodeError> =
+        viaJson (listOf decodeFormField) v
+
+    let internal tryFilterSpecList<'Msg> (v: obj) : Result<FilterSpec<'Msg> list, DecodeError> =
+        viaJson (listOf decodeFilterSpec) v
 
 // ─── Public surface ─────────────────────────────────────────────────────
 

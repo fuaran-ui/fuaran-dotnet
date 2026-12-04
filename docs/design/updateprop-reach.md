@@ -1,7 +1,8 @@
 # Which members `UpdateProp` reaches — the design and its ruling
 
 **Status:** design for Phase 2948, **ruled 2026-12-03** (section 6). The implementation, on every host, is
-Phase 2949, whose table is section 7. This document changes no host and no corpus vector; the ruled
+Phase 2949, whose table is section 7. Section 9 rules the members typed by the reference host's message type
+(Phase 2968, ruled 2026-12-04). This document changes no host and no corpus vector; the ruled
 sentences are in `WIRE_FORMAT.md` section 3.4, *Which members `UpdateProp` reaches*.
 
 The question has two parts:
@@ -440,6 +441,94 @@ owns it. None was fixed here.
 5. **The refusal codes split.** At a member no host reaches, the hosts split between `FieldNotFound` and
    `PathNotSupportedYet`, and a closure value is refused at decode on three hosts and at apply on two. Those are
    Phases 2950 and 2951. The ruled text names no code: it says "refused" and points to the error mapping.
+
+## 9. The members typed by the message type (Phase 2968)
+
+Section 6 reaches six members whose type the reference host makes generic in its message type `'Msg`:
+`Button.OnClick`, `Form.OnSubmit` and `Modal.OnDismiss` (`Action<'Msg>`), `DataGrid.Columns`
+(`ColumnErased<'Msg> list`), `Form.Fields` (`FormField<'Msg> list`) and `Filters.Items` (`FilterSpec<'Msg> list`).
+The other four hosts hold untyped wire trees and write all six. The reference host holds two kinds of tree: a
+wire-decoded tree (`'Msg = obj`, what its decoder produces) and a typed tree (an application's own `'Msg`, holding
+in-process messages and closures). The ruled sentence names no exception, so this section rules what an `UpdateProp`
+at one of the six does to each.
+
+### 9.1 What was measured
+
+The probe re-ran the six corpus vectors and nine more values on the same trees, on all five hosts, and on the
+reference host on both kinds of tree (the typed tree holding an in-process `Dispatch` at each action member):
+
+- **Before this phase the reference host wrote none of the six**, on either tree: every case was refused with
+  `PathNotSupportedYet`, and the in-process value was left as it was.
+- **The other four hosts write all six and agree byte for byte**, including the values that hold an in-process
+  message (a `Dispatch`, a `Call` with `onResult`, a `Chain` holding a `Dispatch`) and the handler placeholders in a
+  column, a form field and a filter. A wrongly shaped value is `KindMismatch` on all four.
+- **Only an action can hold a message in its decoded form.** The node decoder reads each handler of a column cell,
+  form field or filter as presence only, to an inert closure returning `Chain []`, and a `Custom` cell to a
+  placeholder node. So the three lists' decoded forms hold no message, and they mean the same at any `'Msg`. An
+  action is decoded whole except at three positions, `Dispatch`, `Call.onResult` and `ReadFileBody.onRead`, which
+  hold the in-process message as the `"<closure>"` placeholder; they are reachable through `Chain`, `Confirm` and
+  `Choose`.
+
+So the question narrows to one case: an action whose decoded form holds the placeholder, written into a typed tree
+whose message type cannot hold it.
+
+### 9.2 The options
+
+**Option 1: written on a wire-decoded tree, refused on a typed tree with a named code.**
+
+- *Cost.* The typed tree, which is the reference host's authoring surface, loses all six to `UpdateProp`, even where
+  the value means the same on every tree (a `Navigate`, an empty column list). One op stream applies to a document's
+  wire-decoded tree and not to its typed tree. The engine has to tell the two trees apart at run time; under Fable,
+  which erases generics, it cannot, so the Fable build would have to give both trees one answer. No new code can
+  name the refusal, because `ApplyError`'s codes are a public closed union; it would reuse `PathNotSupportedYet`.
+- *Gain.* A short statement about typed trees.
+
+**Option 2: written on both trees; the wire action's decoded form replaces the in-process value where the member's
+type admits it, and is refused otherwise.**
+
+- *Cost.* On a typed tree a wire write replaces in-process handlers with inert ones (a column's `onEdit`, a field's
+  `onChange`), because that is what the wire value says. A caller who wants to keep them passes the typed value in
+  process (`PropValue.Native`, written as it is), or edits one item through the nested legs of section 3.4. The
+  decoders of the four member types become generic in the message type, so one rule reads the value at the tree's
+  type; they are private, and no public type moves. Under Fable the two trees are one runtime type, so the
+  placeholder is written there, as a cast-guarded binding payload is (Phase 191). The typed-tree refusal is
+  `KindMismatch`: the value's decoded form is not a value of the member's type on that tree, which is that code's
+  meaning.
+- *Gain.* No host loses a member, and the reference host reaches all six on every tree for every value that means
+  the same on every tree. The refusal falls only on an action holding a message, and only on a typed tree, where the
+  message could not be held in any case. The corpus pins the wire half on all five hosts.
+
+**Option 3: excluded from reach on every host, by amending the ruled sentence.**
+
+- *Cost.* The TypeScript, Python, Go and Rust hosts lose six members they write today, and a stored stream that
+  applies there stops applying. Phase 2948's principle (section 5, reason 2) forbids that unless ruled. The amended
+  sentence would carry an exception that exists because of one host's type system, in a specification that is
+  otherwise host-neutral.
+- *Gain.* No typed-tree question to answer.
+
+### 9.3 The ruling
+
+Option 2, because it is the only one under which no host loses anything: the four hosts keep the six, the reference
+host gains them on both its trees, and the one refusal it keeps is of a message its typed tree could not hold by any
+route.
+
+**Ruled (Phase 2968): a member typed by the reference host's message type is reached on every tree, and a typed tree refuses only a message the wire cannot carry.** Six reached members have a type the reference host makes generic in its message type: `Button.OnClick`, `Form.OnSubmit` and `Modal.OnDismiss` (an `Action`), and `DataGrid.Columns`, `Form.Fields` and `Filters.Items` (lists whose cells and controls carry handlers). An `UpdateProp` at one of them reads its value by the member's own decode rule, as at any member, and writes the decoded form. A handler in a column, a form field or a filter is read as present and inert, so the three lists' decoded forms hold no message and are written on every tree. An action can hold one: a `Dispatch`, a `Call`'s `onResult` and a `ReadFileBody`'s `onRead` hold an in-process message, which the wire carries only as the `"<closure>"` placeholder. A wire tree holds the placeholder as written. A tree typed by a message type that cannot hold the placeholder refuses such an action with `KindMismatch` and is unchanged; an action that holds no message is written there, replacing the one it held. Ruled under the operator's standing autonomous approval of 2026-12-03 (driver drv-t2-2968); the operator may overturn it, for option 1 (a typed tree refuses all six) or option 3 (no host reaches them).
+
+The ruled paragraph is committed to `WIRE_FORMAT.md` section 3.4, under *Which members `UpdateProp` reaches*, and to
+`docs/DECISIONS.md` as D57, in the same words.
+
+### 9.4 What landed with it
+
+- The generated table (`UpdatePropReach.fs`, from `WireShapes.fs`) writes the six, through new internal readers in
+  `JsonDecode.Coerce`: the action reader (`decodeActionAs`) is the node decoder's own rule, generic in the message
+  type and told what a message position becomes on the tree; the three list readers are the node decoder's
+  column, form-field and filter rules, generic in the message type. `Apply.fs`'s hand arms for the six go.
+- The corpus gains three vectors at the six whose value holds a message or a handler (a `Dispatch` at
+  `Button.OnClick`, a `Call`'s `onResult` at `Form.OnSubmit`, an `Editable` cell's `onEdit` in `DataGrid.Columns`),
+  the agreement of all five hosts; and the reference host's `proposed` list loses the six ids. The typed-tree
+  behaviour is pinned by host tests in `OpsApplyTests.fs`.
+- After this phase the reference host reaches every member of the ruled table except the binding-typed members,
+  which are Phase 2966's.
 
 ## Appendix: the probe
 
