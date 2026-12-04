@@ -1085,49 +1085,14 @@ let private updateImage (field: string) (v: obj) (spec: ImageSpec) : UpdateResul
     // `Src` is a Binding with no ReplaceBinding slot declared for Image, so it
     // is reachable only via EditNode today. Deliberately not advertised.
     | "Src" -> NotSupportedYet
-    // Phase 1080 — `SrcSet` is a list of records each holding a `Binding`, so it
-    // is reachable only via EditNode, exactly as `Src` is and for the same
-    // reason: there is no field-level coercion from an untyped `obj` to a
-    // binding-bearing structure, and inventing one for this slot alone would put
-    // a bespoke parser on the update path. Named rather than left to fall
-    // through to `UnknownField`, so the answer is "not yet" rather than "no such
-    // field" — the distinction the two results exist to make.
-    | "SrcSet" -> NotSupportedYet
     | _ -> UnknownField
 
-/// Phase 1076 — the `Media` field surface. `Label`, `Controls` and `Loop` are
-/// ordinary coercible scalars and take the shapes `ImageSpec.Alt` /
-/// `CodeBlockSpec.Copyable` already established.
-///
-/// `Src` and `Kind` are both named rather than left to fall through, and for
-/// the two DIFFERENT reasons the `NotSupportedYet` / `UnknownField` split
-/// exists to record. `Src` is a `Binding` with no coercion from an untyped
-/// `obj`, exactly as `ImageSpec.Src` is. `Kind` is a discriminated union
-/// carrying its own payload, so setting it from a scalar would mean either
-/// inventing a spelling for "Video with these two slots" or silently resetting
-/// the video-only slots to their defaults on every switch — a whole-node
-/// `EditNode` says what the author means without either.
 /// Phase 1111 — the `Embed` field surface. `Title` is an ordinary coercible
 /// `TextSource` and takes `MediaSpec.Label`'s shape exactly. `Src` is a
 /// `Binding` with no coercion from an untyped `obj`, the `ImageSpec.Src`
 /// disposition. `AspectRatio` and `Permissions` are written by the generated
 /// reach table (Phase 2965, D56), each read by its member's own decode rule, so
 /// a permission token the decoder does not know is refused, never widened.
-/// Phase 1120 — the `Tree` field surface. `Items` is the recursive row
-/// structure: coercing a whole hierarchy out of an untyped `obj` is the shape
-/// where a lenient parse silently drops a subtree, so a rows edit is a
-/// whole-node `EditNode` where the author states the tree and the pre-emit
-/// validator sees it — `Form.Fields`' disposition exactly. The two State keys
-/// are written by the generated reach table (Phase 2965, D56: §3.4 reaches
-/// every declared member that is neither closure-typed nor node-holding).
-let private updateTree (field: string) (v: obj) (spec: TreeSpec<'Msg>) : UpdateResult<'Msg> =
-    ignore v
-    ignore spec
-
-    match field with
-    | "Items" -> NotSupportedYet
-    | _ -> UnknownField
-
 let private updateEmbed (field: string) (v: obj) (spec: EmbedSpec) : UpdateResult<'Msg> =
     match field with
     | "Title" ->
@@ -1137,6 +1102,12 @@ let private updateEmbed (field: string) (v: obj) (spec: EmbedSpec) : UpdateResul
     | "Src" -> NotSupportedYet
     | _ -> UnknownField
 
+/// Phase 1076 — the `Media` field surface. `Label`, `Controls` and `Loop` are
+/// ordinary coercible scalars and take the shapes `ImageSpec.Alt` /
+/// `CodeBlockSpec.Copyable` already established. `Src` is named rather than left
+/// to fall through: a `Binding` with no coercion from an untyped `obj`, exactly
+/// as `ImageSpec.Src` is. `Kind` and `Tracks` are written by the generated reach
+/// table (Phase 2967, D56), each read by the Media decoder's own reader.
 let private updateMedia (field: string) (v: obj) (spec: MediaSpec) : UpdateResult<'Msg> =
     let wrap f =
         match f v with
@@ -1164,15 +1135,7 @@ let private updateMedia (field: string) (v: obj) (spec: MediaSpec) : UpdateResul
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSourceOption v
             |> Result.map (fun x -> { spec with Transcript = x }))
-    | "Src"
-    // Phase 1110 - `Tracks` is a list of records each holding a `Binding` and a
-    // `TextSource`, so it takes the `ImageSpec.SrcSet` disposition: a real field
-    // with no coercion from an untyped `obj`, which is `NotSupportedYet` and not
-    // `UnknownField`. The distinction is the whole point of the split - an
-    // author told the field does not exist looks for a different one, where an
-    // author told it is not reachable this way reaches for `EditNode`.
-    | "Tracks"
-    | "Kind" -> NotSupportedYet
+    | "Src" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateToast (field: string) (v: obj) (spec: ToastSpec) : UpdateResult<'Msg> =
@@ -1386,10 +1349,9 @@ let private updateGridTop (field: string) (v: obj) (spec: GridSpec<'Msg>) : Upda
             coerceField JsonDecode.Coerce.tryBool v
             |> Result.map (fun x -> { spec with Reorderable = x }))
     // `Columns` is addressed through the nested surface (`Columns[i].Label`);
-    // `Source` is a ReplaceBinding slot; `StaticRows` is not written yet.
+    // `Source` is a ReplaceBinding slot.
     | "Source"
-    | "Columns"
-    | "StaticRows" -> NotSupportedYet
+    | "Columns" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateMapTop (field: string) (v: obj) (spec: MapSpec<'Msg>) : UpdateResult<'Msg> =
@@ -1442,7 +1404,6 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     | NodeKind.Media spec -> updateMedia field v spec
     | NodeKind.Embed spec -> updateEmbed field v spec
     | NodeKind.List spec -> updateList field v spec
-    | NodeKind.Tree spec -> updateTree field v spec
     | NodeKind.Toast spec -> updateToast field v spec
     // The old justification here claimed the spec is "mostly literal
     // strings, not the bound surface UpdateProp targets". That had it
@@ -1467,6 +1428,7 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     // other name (`applyOne`). A node-holding member (ErrorBoundary's `Child`, Switch's `Cases`)
     // is swapped with EditNode.
     | NodeKind.Sparkline _
+    | NodeKind.Tree _
     | NodeKind.Drawing _
     | NodeKind.Filters _
     | NodeKind.Custom _

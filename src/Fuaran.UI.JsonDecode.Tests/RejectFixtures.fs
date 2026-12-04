@@ -2907,7 +2907,174 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.columns[2].kind.map.404"
         IsOp = false
         Description =
-          "WIRE_FORMAT §6, §29.3 — a TonedPill map keyed by the status code `404` carries a tone that is not a ToneVariant. An array index is always bracketed, so a dotted segment is a member name or a map key as written, digits included: the defect is at `$.kind.columns[2].kind.map.404`, the key's own spelling" } ]
+          "WIRE_FORMAT §6, §29.3 — a TonedPill map keyed by the status code `404` carries a tone that is not a ToneVariant. An array index is always bracketed, so a dotted segment is a member name or a map key as written, digits included: the defect is at `$.kind.columns[2].kind.map.404`, the key's own spelling" }
+      // Phase 2967 — one wrongly shaped value per structured member an UpdateProp reaches on
+      // the reference host, each refused by the reader that member's UpdateProp reads by.
+      { Id = "reject-2967-box-layout-not-object"
+        Json = """{"id":"dash-empty","kind":{"$type":"Box","children":[],"layout":true,"role":"Dashboard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.layout"
+        IsOp = false
+        Description =
+          "a Box whose `layout` is a JSON boolean where the member is a BoxLayout object. The reader that refuses it is the one an UpdateProp at `Layout` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-button-affordance-not-object"
+        Json =
+          """{"id":"action-navigate-target","kind":{"$type":"Button","label":"Read the documentation","onClick":{"$type":"Navigate","route":"/docs/orders","target":"Blank"},"affordance":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.affordance"
+        IsOp = false
+        Description =
+          "a Button whose `affordance` is a JSON boolean where the member is an Affordance object. The reader that refuses it is the one an UpdateProp at `Affordance` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-chart-value-format-not-object"
+        Json =
+          """{"id":"chart-state-rows","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"State","defaultValue":[{"month":"Jan","revenue":980},{"month":"Feb","revenue":1105}],"key":"planRows"},"xField":"month","yFields":["revenue"],"valueFormat":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.valueFormat"
+        IsOp = false
+        Description =
+          "a Chart whose `valueFormat` is a JSON boolean where the member is a Format object. The reader that refuses it is the one an UpdateProp at `ValueFormat` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-chart-annotations-not-list"
+        Json =
+          """{"id":"chart-state-rows","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"State","defaultValue":[{"month":"Jan","revenue":980},{"month":"Feb","revenue":1105}],"key":"planRows"},"xField":"month","yFields":["revenue"],"annotations":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.annotations"
+        IsOp = false
+        Description =
+          "a Chart whose `annotations` is a JSON boolean where the member is a list of ChartAnnotation. The reader that refuses it is the one an UpdateProp at `Annotations` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-chart-scale-not-object"
+        Json =
+          """{"id":"chart-state-rows","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"State","defaultValue":[{"month":"Jan","revenue":980},{"month":"Feb","revenue":1105}],"key":"planRows"},"xField":"month","yFields":["revenue"],"scale":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.scale"
+        IsOp = false
+        Description =
+          "a Chart whose `scale` is a JSON boolean where the member is a ChartScale object. The reader that refuses it is the one an UpdateProp at `Scale` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-chart-interval-not-object"
+        Json =
+          """{"id":"chart-state-rows","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"State","defaultValue":[{"month":"Jan","revenue":980},{"month":"Feb","revenue":1105}],"key":"planRows"},"xField":"month","yFields":["revenue"],"interval":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.interval"
+        IsOp = false
+        Description =
+          "a Chart whose `interval` is a JSON boolean where the member is a ChartInterval object. The reader that refuses it is the one an UpdateProp at `Interval` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-chart-sort-by-not-object"
+        Json =
+          """{"id":"chart-state-rows","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"State","defaultValue":[{"month":"Jan","revenue":980},{"month":"Feb","revenue":1105}],"key":"planRows"},"xField":"month","yFields":["revenue"],"sortBy":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.sortBy"
+        IsOp = false
+        Description =
+          "a Chart whose `sortBy` is a JSON boolean where the member is a ChartSort object. The reader that refuses it is the one an UpdateProp at `SortBy` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-data-grid-default-sort-not-object"
+        Json =
+          """{"id":"grid-repeat-header-1","kind":{"$type":"DataGrid","columns":[{"field":"line","kind":{"$type":"Text"},"label":"Line"}],"repeatHeader":true,"rowKeyField":"line","source":{"$type":"Query","name":"lines"},"defaultSort":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.defaultSort"
+        IsOp = false
+        Description =
+          "a DataGrid whose `defaultSort` is a JSON boolean where the member is a DefaultSort object. The reader that refuses it is the one an UpdateProp at `DefaultSort` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-drawing-shapes-not-list"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","shapes":true,"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.shapes"
+        IsOp = false
+        Description =
+          "a Drawing whose `shapes` is a JSON boolean where the member is a list of Shape. The reader that refuses it is the one an UpdateProp at `Shapes` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-drawing-style-not-object"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","shapes":[],"style":true,"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.style"
+        IsOp = false
+        Description =
+          "a Drawing whose `style` is a JSON boolean where the member is a DrawStyle object. The reader that refuses it is the one an UpdateProp at `Style` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-drawing-view-box-not-object"
+        Json = """{"id":"drawing-empty","kind":{"$type":"Drawing","shapes":[],"style":{},"viewBox":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.viewBox"
+        IsOp = false
+        Description =
+          "a Drawing whose `viewBox` is a JSON boolean where the member is a ViewBox object. The reader that refuses it is the one an UpdateProp at `ViewBox` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-image-src-set-not-list"
+        Json =
+          """{"id":"image-1","kind":{"$type":"Image","alt":"User avatar","src":{"$type":"Static","value":"/avatar.png"},"variant":"Avatar","srcSet":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.srcSet"
+        IsOp = false
+        Description =
+          "a Image whose `srcSet` is a JSON boolean where the member is a list of SrcSetEntry. The reader that refuses it is the one an UpdateProp at `SrcSet` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-markdown-citations-not-list"
+        Json = """{"id":"markdown-1","kind":{"$type":"Markdown","text":"Updated hourly.","citations":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.citations"
+        IsOp = false
+        Description =
+          "a Markdown whose `citations` is a JSON boolean where the member is a list of MarkdownCitation. The reader that refuses it is the one an UpdateProp at `Citations` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-media-kind-not-object"
+        Json =
+          """{"id":"media-video-1","kind":{"$type":"Media","kind":true,"label":"Studio walkthrough","src":{"$type":"Static","value":"/walkthrough.mp4"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.kind"
+        IsOp = false
+        Description =
+          "a Media whose `kind` is a JSON boolean where the member is a MediaKind object. The reader that refuses it is the one an UpdateProp at `Kind` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-media-tracks-not-list"
+        Json =
+          """{"id":"media-video-1","kind":{"$type":"Media","kind":{"$type":"Video"},"label":"Studio walkthrough","src":{"$type":"Static","value":"/walkthrough.mp4"},"tracks":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.tracks"
+        IsOp = false
+        Description =
+          "a Media whose `tracks` is a JSON boolean where the member is a list of TrackEntry. The reader that refuses it is the one an UpdateProp at `Tracks` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-metric-comparisons-not-list"
+        Json =
+          """{"id":"tooltip-metric-1","kind":{"$type":"Metric","label":"Median latency","trendPolarity":"LowerIsBetter","value":{"$type":"Static","value":128},"comparisons":true},"tooltip":{"$type":"I18n","args":{},"key":"metric.latency.hint"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.comparisons"
+        IsOp = false
+        Description =
+          "a Metric whose `comparisons` is a JSON boolean where the member is a list of MetricComparison. The reader that refuses it is the one an UpdateProp at `Comparisons` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-mount-channel-not-object"
+        Json =
+          """{"id":"mount-no-onbubble","kind":{"$type":"Mount","capabilities":[],"channel":true,"scopeId":"guest-sidebar"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.channel"
+        IsOp = false
+        Description =
+          "a Mount whose `channel` is a JSON boolean where the member is a GuestChannel object. The reader that refuses it is the one an UpdateProp at `Channel` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-select-affordance-not-object"
+        Json =
+          """{"id":"multiselect-1","kind":{"$type":"Select","label":"Tags","multiple":true,"onChange":"<closure>","source":{"$type":"Static","value":[{"label":"Red","value":"red"},{"label":"Green","value":"green"}]},"values":{"$type":"Static","value":["red","green"]},"affordance":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.affordance"
+        IsOp = false
+        Description =
+          "a Select whose `affordance` is a JSON boolean where the member is an Affordance object. The reader that refuses it is the one an UpdateProp at `Affordance` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-select-groups-not-list"
+        Json =
+          """{"id":"select-option-groups","kind":{"$type":"Select","groups":true,"label":"Chart","source":{"$type":"Static","value":[{"label":"Revenue","value":"revenue-trend"},{"label":"Orders","value":"orders-trend"},{"label":"By region","value":"region-breakdown"},{"label":"By channel","value":"channel-breakdown"}]},"value":{"$type":"Static","value":"revenue-trend"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.groups"
+        IsOp = false
+        Description =
+          "a Select whose `groups` is a JSON boolean where the member is a list of SelectOptionGroup. The reader that refuses it is the one an UpdateProp at `Groups` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-tabs-tab-headers-not-list"
+        Json =
+          """{"id":"tabs-1","kind":{"$type":"Tabs","children":[{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","tone":"Brand","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}}}],"onSelect":"<closure>","tabHeaders":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.tabHeaders"
+        IsOp = false
+        Description =
+          "a Tabs whose `tabHeaders` is a JSON boolean where the member is a list of TabHeader. The reader that refuses it is the one an UpdateProp at `TabHeaders` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-tree-items-not-list"
+        Json =
+          """{"id":"tree-selection-1","kind":{"$type":"Tree","items":true,"onSelect":"<closure>","selectionStateKey":"selectedRow"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.items"
+        IsOp = false
+        Description =
+          "a Tree whose `items` is a JSON boolean where the member is a list of TreeItem. The reader that refuses it is the one an UpdateProp at `Items` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

@@ -6019,6 +6019,40 @@ module private Bridge =
             else
                 decode ov j
 
+    /// A list position the generated structure reads, read as its own `cList` reads one: every
+    /// item is read, and each item's refusals are carried under its index (Phase 2967).
+    let list
+        (item: JVal -> Result<'T, Fuaran.Core.DecodeError list>)
+        (j: JVal)
+        : Result<'T list, Fuaran.Core.DecodeError list> =
+        match j with
+        | JVal.JArr xs ->
+            let results =
+                xs
+                |> List.mapi (fun i x ->
+                    item x
+                    |> Result.mapError (
+                        List.map (fun e ->
+                            { e with
+                                Path = Fuaran.Core.PathSegment.Index i :: e.Path })
+                    ))
+
+            match
+                results
+                |> List.collect (function
+                    | Error es -> es
+                    | Ok _ -> [])
+            with
+            | [] ->
+                Ok(
+                    results
+                    |> List.choose (function
+                        | Ok v -> Some v
+                        | Error _ -> None)
+                )
+            | errors -> Error errors
+        | _ -> run (fun () -> wrongType "" "JSON array")
+
 /// What each required member of a moved spec expected, in the words the hand
 /// structure used — keyed by the holder's F# name and the member's key. The
 /// generated structure knows the member is required; only this decoder knows
@@ -6109,6 +6143,23 @@ let private isCitationsStep (e: Fuaran.Core.DecodeError) : bool =
     | Fuaran.Core.PathSegment.Key "citations" :: _ -> true
     | _ -> false
 
+/// `Markdown.citations`' two list rules, at the list's path `at` below the value the walk was
+/// handed: a present list is non-empty, and its names are unique. The Markdown decoder and an
+/// `UpdateProp` at `Citations` (Phase 2967) read both.
+let private emptyCitations (at: string) =
+    Bridge.run (fun () -> wrongType at "a non-empty citation list, or no member at all")
+
+let private uniqueCitationNames (at: string) (citations: MarkdownCitation list) =
+    let names = citations |> List.map (fun c -> c.Name)
+
+    match names |> List.countBy id |> List.tryFind (fun (_, n) -> n > 1) with
+    | Some(name, _) ->
+        let i = names |> List.findIndexBack ((=) name)
+
+        Bridge.run (fun () ->
+            wrongType (sprintf "%s[%d].name" at i) "a citation name no other citation in this list uses")
+    | None -> Ok citations
+
 /// `Markdown.citations`: present, the list is non-empty and its names are
 /// unique; a defect in it is answered before `text` is read, as the hand
 /// structure answered it.
@@ -6119,22 +6170,12 @@ let private markdownSpec (ov: Fuaran.UI.Generated.CollectingDecoders) (j: JVal) 
         | _ -> None
 
     match citations with
-    | Some(JVal.JArr []) ->
-        Bridge.run (fun () -> wrongType ".citations" "a non-empty citation list, or no member at all")
+    | Some(JVal.JArr []) -> emptyCitations ".citations"
     | _ ->
         match Fuaran.UI.Generated.collectingDecoders.MarkdownSpec ov j with
         | Error es when List.exists isCitationsStep es -> Error(List.filter isCitationsStep es)
         | Error es -> Error es
-        | Ok spec ->
-            let names = spec.Citations |> List.map (fun c -> c.Name)
-
-            match names |> List.countBy id |> List.tryFind (fun (_, n) -> n > 1) with
-            | Some(name, _) ->
-                let at = names |> List.findIndexBack ((=) name)
-
-                Bridge.run (fun () ->
-                    wrongType (sprintf ".citations[%d].name" at) "a citation name no other citation in this list uses")
-            | None -> Ok spec
+        | Ok spec -> uniqueCitationNames ".citations" spec.Citations |> Result.map (fun _ -> spec)
 
 /// Phase 1120 — one `Tree` row at item depth `depth`. Item nesting consumes no
 /// NODE depth (a whole hierarchy lives inside one node), so it is bounded on its
@@ -7300,10 +7341,13 @@ let private decodeButtonSpec (path: string) (j: Json) : Result<ButtonSpec<obj>, 
 /// more than once (by two groups, or twice by one), and — over STATIC options
 /// only — a value naming no option. A bound source resolves at render, where a
 /// value its rows do not hold is reported, never here.
+///
+/// `gp` is the list's own path, so an `UpdateProp` at `Groups` (Phase 2967) reads a present
+/// value by this rule, against the Select's source, exactly as the Select decoder does.
 let private decodeSelectOptionGroups
-    (path: string)
-    (fields: Map<string, Json>)
+    (gp: string)
     (source: Result<Binding<SelectOption list>, DecodeError>)
+    (v: Json)
     : Result<SelectOptionGroup list, DecodeError> =
     let decodeGroup (p: string) (g: Json) : Result<SelectOptionGroup, DecodeError> =
         match requireObject p g with
@@ -7317,63 +7361,58 @@ let private decodeSelectOptionGroups
                  |> Result.bind (traverseIndexed (fun i v -> requireString (sprintf "%s.values[%d]" p i) v)))
             |> Result.map (fun (label, values) -> { Label = label; Values = values })
 
-    match tryField fields "groups" with
-    | None -> Ok []
-    | Some v ->
-        let gp = path + ".groups"
+    match
+        requireArray gp v
+        |> Result.bind (traverseIndexed (fun i g -> decodeGroup (sprintf "%s[%d]" gp i) g))
+    with
+    | Error e -> Error e
+    | Ok groups ->
+        // Static options only: a bound source's rows are not in the document.
+        let known =
+            match source with
+            | Ok(Binding.Static(Some opts)) when not (opts |> List.exists (fun o -> o.Value = opaqueSentinel)) ->
+                Some(opts |> List.map (fun o -> o.Value) |> Set.ofList)
+            | Ok(Binding.Static None) -> Some Set.empty
+            | _ -> None
 
-        match
-            requireArray gp v
-            |> Result.bind (traverseIndexed (fun i g -> decodeGroup (sprintf "%s[%d]" gp i) g))
-        with
-        | Error e -> Error e
-        | Ok groups ->
-            // Static options only: a bound source's rows are not in the document.
-            let known =
-                match source with
-                | Ok(Binding.Static(Some opts)) when not (opts |> List.exists (fun o -> o.Value = opaqueSentinel)) ->
-                    Some(opts |> List.map (fun o -> o.Value) |> Set.ofList)
-                | Ok(Binding.Static None) -> Some Set.empty
-                | _ -> None
+        let named =
+            groups
+            |> List.mapi (fun gi g -> g.Values |> List.mapi (fun vi value -> gi, vi, value))
+            |> List.concat
 
-            let named =
-                groups
-                |> List.mapi (fun gi g -> g.Values |> List.mapi (fun vi value -> gi, vi, value))
-                |> List.concat
+        let rec check (seen: Map<string, int * string>) rest =
+            match rest with
+            | [] -> Ok groups
+            | (gi, vi, value) :: tail ->
+                let at = sprintf "%s[%d].values[%d]" gp gi vi
 
-            let rec check (seen: Map<string, int * string>) rest =
-                match rest with
-                | [] -> Ok groups
-                | (gi, vi, value) :: tail ->
-                    let at = sprintf "%s[%d].values[%d]" gp gi vi
-
-                    match Map.tryFind value seen with
-                    | Some(firstGroup, firstLabel) ->
+                match Map.tryFind value seen with
+                | Some(firstGroup, firstLabel) ->
+                    err
+                        DecodeErrorCode.WRONG_TYPE
+                        at
+                        (sprintf
+                            "option value '%s' is already named by group %d ('%s'): an option belongs to at most one group"
+                            value
+                            firstGroup
+                            firstLabel)
+                        (Some "a value no other group (and no earlier entry of this group) names")
+                | None ->
+                    match known with
+                    | Some values when not (Set.contains value values) ->
                         err
                             DecodeErrorCode.WRONG_TYPE
                             at
                             (sprintf
-                                "option value '%s' is already named by group %d ('%s'): an option belongs to at most one group"
-                                value
-                                firstGroup
-                                firstLabel)
-                            (Some "a value no other group (and no earlier entry of this group) names")
-                    | None ->
-                        match known with
-                        | Some values when not (Set.contains value values) ->
-                            err
-                                DecodeErrorCode.WRONG_TYPE
-                                at
-                                (sprintf
-                                    "option value '%s' names no option of this Select: a group can only gather the options its Select carries"
-                                    value)
-                                (Some(
-                                    "the value of one of this Select's options: "
-                                    + (values |> Set.toList |> List.map (sprintf "'%s'") |> String.concat ", ")
-                                ))
-                        | _ -> check (Map.add value (gi, groups.[gi].Label) seen) tail
+                                "option value '%s' names no option of this Select: a group can only gather the options its Select carries"
+                                value)
+                            (Some(
+                                "the value of one of this Select's options: "
+                                + (values |> Set.toList |> List.map (sprintf "'%s'") |> String.concat ", ")
+                            ))
+                    | _ -> check (Map.add value (gi, groups.[gi].Label) seen) tail
 
-            check Map.empty named
+        check Map.empty named
 
 let private decodeSelectSpec (path: string) (j: Json) : Result<SelectSpec<obj>, DecodeError> =
     match requireObject path j with
@@ -7444,7 +7483,10 @@ let private decodeSelectSpec (path: string) (j: Json) : Result<SelectSpec<obj>, 
         let affordanceR = decodeOptionalAffordance AffordanceSlotRule.Required path fields
 
         // Phase 2571 — the option groups, checked against the static options.
-        let groupsR = decodeSelectOptionGroups path fields sourceR
+        let groupsR =
+            match tryField fields "groups" with
+            | None -> Ok []
+            | Some v -> decodeSelectOptionGroups (path + ".groups") sourceR v
 
         match labelR, sourceR, valueR, placeholderR, disabledR, multipleR, valuesR, both affordanceR groupsR with
         | Ok label, Ok source, Ok value, Ok placeholder, Ok disabled, Ok multiple, Ok values, Ok(affordance, groups) ->
@@ -8666,6 +8708,36 @@ let private decodeChartAnnotation (path: string) (j: Json) : Result<ChartAnnotat
             | _, Error e -> Error e
         | Ok s -> unknownDuCase path s "ReferenceLine, EventMarker, RangeBand, ReferenceLineX"
 
+/// A required column-name member of one of `Chart`'s mark-channel records (Phase 2654, D39).
+let private requiredColumn (at: string) (recordFields: Map<string, Json>) (name: string) (what: string) =
+    requireField at recordFields name what
+    |> Result.bind (requireString (at + "." + name))
+
+/// `Chart.interval`, read by the Chart decoder and by an `UpdateProp` at `Interval` (Phase 2967).
+let private decodeChartInterval (at: string) (v: Json) : Result<ChartInterval, DecodeError> =
+    requireObject at v
+    |> Result.bind (fun rf ->
+        match
+            requiredColumn at rf "low" "the low-end column name",
+            requiredColumn at rf "high" "the high-end column name"
+        with
+        | Ok low, Ok high -> Ok { Low = low; High = high }
+        | Error e, _
+        | _, Error e -> Error e)
+
+/// `Chart.sortBy`, read by the Chart decoder and by an `UpdateProp` at `SortBy` (Phase 2967).
+let private decodeChartSort (at: string) (v: Json) : Result<ChartSort, DecodeError> =
+    requireObject at v
+    |> Result.bind (fun rf ->
+        let directionR =
+            requireField at rf "direction" "asc | desc"
+            |> Result.bind (decodeSortDirection (at + ".direction"))
+
+        match requiredColumn at rf "field" "the column to order by", directionR with
+        | Ok field, Ok direction -> Ok { Field = field; Direction = direction }
+        | Error e, _
+        | _, Error e -> Error e)
+
 let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
@@ -8804,42 +8876,15 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             | None -> Ok None
             | Some v -> requireString (path + "." + name) v |> Result.map Some
 
-        let requiredString (at: string) (recordFields: Map<string, Json>) (name: string) (what: string) =
-            requireField at recordFields name what
-            |> Result.bind (requireString (at + "." + name))
-
         let intervalR: Result<ChartInterval option, DecodeError> =
             match tryField fields "interval" with
             | None -> Ok None
-            | Some v ->
-                let at = path + ".interval"
-
-                requireObject at v
-                |> Result.bind (fun rf ->
-                    match
-                        requiredString at rf "low" "the low-end column name",
-                        requiredString at rf "high" "the high-end column name"
-                    with
-                    | Ok low, Ok high -> Ok(Some { Low = low; High = high })
-                    | Error e, _
-                    | _, Error e -> Error e)
+            | Some v -> decodeChartInterval (path + ".interval") v |> Result.map Some
 
         let sortByR: Result<ChartSort option, DecodeError> =
             match tryField fields "sortBy" with
             | None -> Ok None
-            | Some v ->
-                let at = path + ".sortBy"
-
-                requireObject at v
-                |> Result.bind (fun rf ->
-                    let directionR =
-                        requireField at rf "direction" "asc | desc"
-                        |> Result.bind (decodeSortDirection (at + ".direction"))
-
-                    match requiredString at rf "field" "the column to order by", directionR with
-                    | Ok field, Ok direction -> Ok(Some { Field = field; Direction = direction })
-                    | Error e, _
-                    | _, Error e -> Error e)
+            | Some v -> decodeChartSort (path + ".sortBy") v |> Result.map Some
 
         let channelsR =
             match intervalR, optString "sizeField", sortByR, optString "pathField" with
@@ -9222,6 +9267,173 @@ let private refuseKeptUnderPolicy
                     w.Policy.Identity)
                 (Some(DecodePolicy.hint w.Policy))
 
+/// `Box.layout` - the `Flex | Grid | Masonry | Auto` union - read by the Box decoder and by an
+/// `UpdateProp` at `Layout` (Phase 2967), so the two read one rule.
+let private decodeBoxLayout (lpath: string) (j: Json) : Result<BoxLayout, DecodeError> =
+    requireObject lpath j
+    |> Result.bind (fun lfields ->
+        requireDiscriminator lpath lfields
+        |> Result.bind (fun ldisc ->
+            match ldisc with
+            | "Flex" ->
+                let dirR =
+                    requireField lpath lfields "direction" "Orientation"
+                    |> Result.bind (decodeOrientation (lpath + ".direction"))
+
+                let wrapR = fieldOrDefault lfields "wrap" false (requireBool (lpath + ".wrap"))
+
+                let gapR =
+                    match tryField lfields "gap" with
+                    | None -> Ok Option.None
+                    | Some v -> requireInt (lpath + ".gap") v |> Result.map Some
+
+                match dirR, wrapR, gapR with
+                | Ok d, Ok w, Ok g -> Ok(BoxLayout.Flex(d, w, g))
+                | Error e, _, _
+                | _, Error e, _
+                | _, _, Error e -> Error e
+            | "Grid" when
+                tryField lfields "cols" |> Option.isNone
+                && tryField lfields "columns" |> Option.isNone
+                && tryField lfields "templateColumns" |> Option.isNone
+                ->
+                // Lenient AI-ingest (WIRE_FORMAT.md §3.6, 2026-07-17): a
+                // Grid with NO column spec is the CSS auto-grid prior
+                // (35 launch-eval cells, 8 tasks, every provider) — the
+                // language already has the concept the author meant:
+                // `Auto` (responsive auto-tile). Accept-and-canonicalise;
+                // re-encode emits {"$type":"Auto"}.
+                Ok BoxLayout.Auto
+            | "Grid" ->
+                let colsR =
+                    // `TemplateColumns` present ⇒ `Cols` is documented-ignored,
+                    // so an absent cols defaults to 1 rather than MISSING_FIELD
+                    // (the 0.1.6 pilot's residual Grid failure shape).
+                    match tryField lfields "cols", tryField lfields "columns" with
+                    | None, None when (tryField lfields "templateColumns").IsSome -> Ok 1
+                    | _ ->
+                        requireFieldAliased lpath lfields "cols" [ "columns" ] "cols integer"
+                        |> Result.bind (requireInt (lpath + ".cols"))
+
+                let tcR =
+                    match tryField lfields "templateColumns" with
+                    | None -> Ok Option.None
+                    | Some v -> requireString (lpath + ".templateColumns") v |> Result.map Some
+
+                let gapR =
+                    match tryField lfields "gap" with
+                    | None -> Ok Option.None
+                    | Some v -> requireInt (lpath + ".gap") v |> Result.map Some
+
+                match colsR, tcR, gapR with
+                | Ok c, Ok tc, Ok g -> Ok(BoxLayout.Grid(c, tc, g))
+                | Error e, _, _
+                | _, Error e, _
+                | _, _, Error e -> Error e
+            | "Masonry" ->
+                // Phase 1082 — column-FILL. `cols` is REQUIRED
+                // and must be a POSITIVE integer, following the
+                // `srcSet` width floor: a masonry container with
+                // zero or negative columns names a layout no
+                // renderer can realise, and `0` reads as
+                // "unspecified" to anyone who has not read the
+                // spec, which is exactly why it must not decode.
+                //
+                // There is deliberately NO auto-column leniency
+                // here of the kind `Grid` carries: a `Grid` with
+                // no column spec canonicalises to `Auto` because
+                // the language already owns that concept, whereas
+                // a masonry with no column count has no existing
+                // case to mean — silently rewriting it to `Auto`
+                // would discard the author's whole intent.
+                let colsR =
+                    requireFieldAliased lpath lfields "cols" [ "columns" ] "positive integer column count"
+                    |> Result.bind (fun v ->
+                        match v with
+                        | JNumber n when n > 0.0 && n = floor n -> Ok(int n)
+                        | _ -> wrongType (lpath + ".cols") "JSON number (positive integer column count)")
+
+                let gapR =
+                    match tryField lfields "gap" with
+                    | None -> Ok Option.None
+                    | Some v -> requireInt (lpath + ".gap") v |> Result.map Some
+
+                match colsR, gapR with
+                | Ok c, Ok g -> Ok(BoxLayout.Masonry(c, g))
+                | Error e, _
+                | _, Error e -> Error e
+            | "Auto" -> Ok BoxLayout.Auto
+            | other -> unknownDuCase lpath other "Flex | Grid | Masonry | Auto"))
+
+/// One `Tabs.tabHeaders` entry (§29.1), read by the Tabs decoder and by an `UpdateProp` at
+/// `TabHeaders` (Phase 2967).
+let private decodeTabHeader (path: string) (j: Json) : Result<TabHeader, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok hFields ->
+        // `label`, `icon` and `disabled` are sibling members (§29.1).
+        let labelR =
+            requireField path hFields "label" "TabHeader.label TextSource"
+            |> Result.bind (decodeTextSource (path + ".label"))
+
+        let iconR =
+            // Bare string since the swap (the IconSource wrapper
+            // unwraps at this boundary).
+            match tryField hFields "icon" with
+            | None -> Ok Option.None
+            | Some v -> decodeIconSource (path + ".icon") v |> Result.map (fun (IconSource s) -> Some s)
+
+        let disabledR =
+            match tryField hFields "disabled" with
+            | None -> Ok Option.None
+            | Some v -> decodeBindingBool (path + ".disabled") v |> Result.map Some
+
+        match labelR, iconR, disabledR with
+        | Error e, _, _ -> Error e
+        | Ok label, Ok icon, Ok disabled ->
+            Ok(
+                { Label = label
+                  Icon = icon
+                  Disabled = disabled }
+                : TabHeader
+            )
+        | _, Error e, _
+        | _, _, Error e -> Error e
+
+/// `Mount.channel`, read by the Mount decoder and by an `UpdateProp` at `Channel` (Phase 2967).
+let private decodeGuestChannel (path: string) (j: Json) : Result<GuestChannel, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok chanFields ->
+        let directionR =
+            requireField path chanFields "direction" "channel direction string"
+            |> Result.bind (requireString (path + ".direction"))
+            |> Result.bind (fun s ->
+                match s with
+                | "OutOnly" -> Ok ChannelDirection.OutOnly
+                | "TwoWay" -> Ok ChannelDirection.TwoWay
+                | other ->
+                    err
+                        DecodeErrorCode.UNKNOWN_DU_CASE
+                        (path + ".direction")
+                        (sprintf "unknown ChannelDirection '%s'" other)
+                        (Some "OutOnly | TwoWay"))
+
+        let messageShapeR =
+            match tryField chanFields "messageShape" with
+            | None -> Ok None
+            | Some v -> requireString (path + ".messageShape") v |> Result.map Some
+
+        match directionR, messageShapeR with
+        | Ok direction, Ok messageShape ->
+            Ok(
+                { Direction = direction
+                  MessageShape = messageShape }
+                : GuestChannel
+            )
+        | Error e, _
+        | _, Error e -> Error e
+
 let rec private decodeChildren
     (w: Walk)
     (path: string)
@@ -9275,108 +9487,7 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
 
                 let layoutR =
                     requireField specPath specFields "layout" "layout object"
-                    |> Result.bind (fun lv -> requireObject (specPath + ".layout") lv)
-                    |> Result.bind (fun lfields ->
-                        let lpath = specPath + ".layout"
-
-                        requireDiscriminator lpath lfields
-                        |> Result.bind (fun ldisc ->
-                            match ldisc with
-                            | "Flex" ->
-                                let dirR =
-                                    requireField lpath lfields "direction" "Orientation"
-                                    |> Result.bind (decodeOrientation (lpath + ".direction"))
-
-                                let wrapR = fieldOrDefault lfields "wrap" false (requireBool (lpath + ".wrap"))
-
-                                let gapR =
-                                    match tryField lfields "gap" with
-                                    | None -> Ok Option.None
-                                    | Some v -> requireInt (lpath + ".gap") v |> Result.map Some
-
-                                match dirR, wrapR, gapR with
-                                | Ok d, Ok w, Ok g -> Ok(BoxLayout.Flex(d, w, g))
-                                | Error e, _, _
-                                | _, Error e, _
-                                | _, _, Error e -> Error e
-                            | "Grid" when
-                                tryField lfields "cols" |> Option.isNone
-                                && tryField lfields "columns" |> Option.isNone
-                                && tryField lfields "templateColumns" |> Option.isNone
-                                ->
-                                // Lenient AI-ingest (WIRE_FORMAT.md §3.6, 2026-07-17): a
-                                // Grid with NO column spec is the CSS auto-grid prior
-                                // (35 launch-eval cells, 8 tasks, every provider) — the
-                                // language already has the concept the author meant:
-                                // `Auto` (responsive auto-tile). Accept-and-canonicalise;
-                                // re-encode emits {"$type":"Auto"}.
-                                Ok BoxLayout.Auto
-                            | "Grid" ->
-                                let colsR =
-                                    // `TemplateColumns` present ⇒ `Cols` is documented-ignored,
-                                    // so an absent cols defaults to 1 rather than MISSING_FIELD
-                                    // (the 0.1.6 pilot's residual Grid failure shape).
-                                    match tryField lfields "cols", tryField lfields "columns" with
-                                    | None, None when (tryField lfields "templateColumns").IsSome -> Ok 1
-                                    | _ ->
-                                        requireFieldAliased lpath lfields "cols" [ "columns" ] "cols integer"
-                                        |> Result.bind (requireInt (lpath + ".cols"))
-
-                                let tcR =
-                                    match tryField lfields "templateColumns" with
-                                    | None -> Ok Option.None
-                                    | Some v -> requireString (lpath + ".templateColumns") v |> Result.map Some
-
-                                let gapR =
-                                    match tryField lfields "gap" with
-                                    | None -> Ok Option.None
-                                    | Some v -> requireInt (lpath + ".gap") v |> Result.map Some
-
-                                match colsR, tcR, gapR with
-                                | Ok c, Ok tc, Ok g -> Ok(BoxLayout.Grid(c, tc, g))
-                                | Error e, _, _
-                                | _, Error e, _
-                                | _, _, Error e -> Error e
-                            | "Masonry" ->
-                                // Phase 1082 — column-FILL. `cols` is REQUIRED
-                                // and must be a POSITIVE integer, following the
-                                // `srcSet` width floor: a masonry container with
-                                // zero or negative columns names a layout no
-                                // renderer can realise, and `0` reads as
-                                // "unspecified" to anyone who has not read the
-                                // spec, which is exactly why it must not decode.
-                                //
-                                // There is deliberately NO auto-column leniency
-                                // here of the kind `Grid` carries: a `Grid` with
-                                // no column spec canonicalises to `Auto` because
-                                // the language already owns that concept, whereas
-                                // a masonry with no column count has no existing
-                                // case to mean — silently rewriting it to `Auto`
-                                // would discard the author's whole intent.
-                                let colsR =
-                                    requireFieldAliased
-                                        lpath
-                                        lfields
-                                        "cols"
-                                        [ "columns" ]
-                                        "positive integer column count"
-                                    |> Result.bind (fun v ->
-                                        match v with
-                                        | JNumber n when n > 0.0 && n = floor n -> Ok(int n)
-                                        | _ ->
-                                            wrongType (lpath + ".cols") "JSON number (positive integer column count)")
-
-                                let gapR =
-                                    match tryField lfields "gap" with
-                                    | None -> Ok Option.None
-                                    | Some v -> requireInt (lpath + ".gap") v |> Result.map Some
-
-                                match colsR, gapR with
-                                | Ok c, Ok g -> Ok(BoxLayout.Masonry(c, g))
-                                | Error e, _
-                                | _, Error e -> Error e
-                            | "Auto" -> Ok BoxLayout.Auto
-                            | other -> unknownDuCase lpath other "Flex | Grid | Masonry | Auto"))
+                    |> Result.bind (decodeBoxLayout (specPath + ".layout"))
 
                 match childrenR, headingR, roleR, layoutR, keepTogetherR, breakBeforeR with
                 | Ok children, Ok heading, Ok role, Ok layout, Ok keepTogether, Ok breakBefore ->
@@ -9427,39 +9538,6 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                 // sentinel decodes to the inert placeholder `Some`; an
                 // absent key decodes to `None` — the shape that arms the
                 // renderer's ActiveIndex/ActiveTag write-back default.
-                let decodeTabHeaderEntry (path: string) (j: Json) =
-                    match requireObject path j with
-                    | Error e -> Error e
-                    | Ok hFields ->
-                        // `label`, `icon` and `disabled` are sibling members (§29.1).
-                        let labelR =
-                            requireField path hFields "label" "TabHeader.label TextSource"
-                            |> Result.bind (decodeTextSource (path + ".label"))
-
-                        let iconR =
-                            // Bare string since the swap (the IconSource wrapper
-                            // unwraps at this boundary).
-                            match tryField hFields "icon" with
-                            | None -> Ok Option.None
-                            | Some v -> decodeIconSource (path + ".icon") v |> Result.map (fun (IconSource s) -> Some s)
-
-                        let disabledR =
-                            match tryField hFields "disabled" with
-                            | None -> Ok Option.None
-                            | Some v -> decodeBindingBool (path + ".disabled") v |> Result.map Some
-
-                        match labelR, iconR, disabledR with
-                        | Error e, _, _ -> Error e
-                        | Ok label, Ok icon, Ok disabled ->
-                            Ok(
-                                { Label = label
-                                  Icon = icon
-                                  Disabled = disabled }
-                                : TabHeader
-                            )
-                        | _, Error e, _
-                        | _, _, Error e -> Error e
-
                 let tabHeadersR =
                     match tryField specFields "tabHeaders" with
                     | None -> Ok Option.None
@@ -9468,8 +9546,7 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                         |> Result.bind (fun items ->
                             items
                             |> List.mapi (fun i it -> i, it)
-                            |> traverse (fun (i, it) ->
-                                decodeTabHeaderEntry (sprintf "%s.tabHeaders[%d]" specPath i) it))
+                            |> traverse (fun (i, it) -> decodeTabHeader (sprintf "%s.tabHeaders[%d]" specPath i) it))
                         |> Result.map Some
 
                 let tabTagsR =
@@ -9971,40 +10048,8 @@ and private decodeNodeKind (w: Walk) (path: string) (j: Json) : Result<NodeKind<
                 |> Result.bind (requireString (path + ".scopeId"))
 
             let channelR =
-                match requireField path fields "channel" "Mount channel object" with
-                | Error e -> Error e
-                | Ok chanJson ->
-                    match requireObject (path + ".channel") chanJson with
-                    | Error e -> Error e
-                    | Ok chanFields ->
-                        let directionR =
-                            requireField (path + ".channel") chanFields "direction" "channel direction string"
-                            |> Result.bind (requireString (path + ".channel.direction"))
-                            |> Result.bind (fun s ->
-                                match s with
-                                | "OutOnly" -> Ok ChannelDirection.OutOnly
-                                | "TwoWay" -> Ok ChannelDirection.TwoWay
-                                | other ->
-                                    err
-                                        DecodeErrorCode.UNKNOWN_DU_CASE
-                                        (path + ".channel.direction")
-                                        (sprintf "unknown ChannelDirection '%s'" other)
-                                        (Some "OutOnly | TwoWay"))
-
-                        let messageShapeR =
-                            match tryField chanFields "messageShape" with
-                            | None -> Ok None
-                            | Some v -> requireString (path + ".channel.messageShape") v |> Result.map Some
-
-                        match directionR, messageShapeR with
-                        | Ok direction, Ok messageShape ->
-                            Ok(
-                                { Direction = direction
-                                  MessageShape = messageShape }
-                                : GuestChannel
-                            )
-                        | Error e, _
-                        | _, Error e -> Error e
+                requireField path fields "channel" "Mount channel object"
+                |> Result.bind (decodeGuestChannel (path + ".channel"))
 
             let capabilitiesR =
                 match requireField path fields "capabilities" "Mount capabilities array" with
@@ -10973,30 +11018,24 @@ module Coerce =
     /// only swappable wholesale via `EditNode`.
     let tryButtonVariant (v: obj) : Result<ButtonVariant, DecodeError> = viaJson decodeButtonVariant v
 
+    /// A JSON array, each element read by `item` at its index, as the node decoder reads a list.
+    let private listOf (item: string -> Json -> Result<'T, DecodeError>) (path: string) (j: Json) =
+        requireArray path j
+        |> Result.bind (traverseIndexed (fun i x -> item (sprintf "%s[%d]" path i) x))
+
+    /// A value the generated structure reads, read through it under this decoder's policy.
+    let private viaWalk (decode: JVal -> Result<'T, Fuaran.Core.DecodeError list>) (path: string) (j: Json) =
+        Bridge.decodeAt path decode j
+
     /// `FileUpload.Accept : string list` / `Chart.YFields : string list` — a
     /// JSON array of strings.
-    let tryStringList (v: obj) : Result<string list, DecodeError> =
-        let decodeStringList (path: string) (j: Json) =
-            requireArray path j
-            |> Result.bind (traverseIndexed (fun i item -> requireString (sprintf "%s[%d]" path i) item))
-
-        viaJson decodeStringList v
+    let tryStringList (v: obj) : Result<string list, DecodeError> = viaJson (listOf requireString) v
 
     /// `CodeBlock.HighlightLines : int list`.
-    let tryIntList (v: obj) : Result<int list, DecodeError> =
-        let decodeIntList (path: string) (j: Json) =
-            requireArray path j
-            |> Result.bind (traverseIndexed (fun i item -> requireInt (sprintf "%s[%d]" path i) item))
-
-        viaJson decodeIntList v
+    let tryIntList (v: obj) : Result<int list, DecodeError> = viaJson (listOf requireInt) v
 
     /// `List.Items : TextSource list`.
-    let tryTextSourceList (v: obj) : Result<TextSource list, DecodeError> =
-        let decodeTextSourceList (path: string) (j: Json) =
-            requireArray path j
-            |> Result.bind (traverseIndexed (fun i item -> decodeTextSource (sprintf "%s[%d]" path i) item))
-
-        viaJson decodeTextSourceList v
+    let tryTextSourceList (v: obj) : Result<TextSource list, DecodeError> = viaJson (listOf decodeTextSource) v
 
     // The remaining closed-enum twins, added with the Display / Layout /
     // Visualisation field-level UpdateProp surface.
@@ -11067,11 +11106,7 @@ module Coerce =
         viaJsonOpt decodeChartXScale v
 
     let internal tryEmbedPermissionList (v: obj) : Result<EmbedPermission list, DecodeError> =
-        let decodeList (path: string) (j: Json) =
-            requireArray path j
-            |> Result.bind (traverseIndexed (fun i item -> decodeEmbedPermission (sprintf "%s[%d]" path i) item))
-
-        viaJson decodeList v
+        viaJson (listOf decodeEmbedPermission) v
 
     let internal tryStringListOption (v: obj) : Result<string list option, DecodeError> =
         match v with
@@ -11089,6 +11124,86 @@ module Coerce =
         |> Result.map (function
             | Some [] -> None
             | ids -> ids)
+
+    // Phase 2967 - the structured members' readers the generated table names (group 3 of
+    // DECISIONS.md D56): each is the reader the node decoder applies to that member, so an
+    // `UpdateProp` admits exactly what a decode admits there. Internal, as 2965's are.
+    let internal tryBoxLayout (v: obj) : Result<BoxLayout, DecodeError> = viaJson decodeBoxLayout v
+
+    let internal tryButtonAffordanceOption (v: obj) : Result<Affordance option, DecodeError> =
+        viaJsonOpt (decodeAffordance AffordanceSlotRule.Forbidden) v
+
+    let internal trySelectAffordanceOption (v: obj) : Result<Affordance option, DecodeError> =
+        viaJsonOpt (decodeAffordance AffordanceSlotRule.Required) v
+
+    let internal tryFormatOption (v: obj) : Result<Format option, DecodeError> = viaJsonOpt decodeFormat v
+
+    let internal tryChartAnnotationListOption (v: obj) : Result<ChartAnnotation list option, DecodeError> =
+        viaJsonOpt (listOf decodeChartAnnotation) v
+
+    let internal tryChartScaleOption (v: obj) : Result<ChartScale option, DecodeError> = viaJsonOpt decodeChartScale v
+
+    let internal tryChartIntervalOption (v: obj) : Result<ChartInterval option, DecodeError> =
+        viaJsonOpt decodeChartInterval v
+
+    let internal tryChartSortOption (v: obj) : Result<ChartSort option, DecodeError> = viaJsonOpt decodeChartSort v
+
+    let internal tryJValMap (v: obj) : Result<Map<string, JVal>, DecodeError> = viaJson decodeJValMap v
+
+    let internal tryContentHashOption (v: obj) : Result<ContentHash option, DecodeError> =
+        viaJsonOpt (viaWalk (policy.ContentHash policy)) v
+
+    let internal tryDefaultSortOption (v: obj) : Result<DefaultSort option, DecodeError> =
+        viaJsonOpt decodeDefaultSort v
+
+    let internal tryStaticRowsOption (v: obj) : Result<StaticRows option, DecodeError> = viaJsonOpt decodeStaticRows v
+
+    let internal tryShapeList (v: obj) : Result<Shape list, DecodeError> = viaJson (listOf decodeShape) v
+
+    let internal tryDrawStyle (v: obj) : Result<DrawStyle, DecodeError> = viaJson decodeDrawStyle v
+
+    let internal tryViewBox (v: obj) : Result<ViewBox, DecodeError> = viaJson decodeViewBox v
+
+    let internal tryHoleDeclList (v: obj) : Result<HoleDecl list, DecodeError> = viaJson (listOf decodeHoleDecl) v
+
+    let internal tryEffectClass (v: obj) : Result<EffectClass, DecodeError> = viaJson decodeEffectClass v
+
+    let internal trySrcSetEntryList (v: obj) : Result<SrcSetEntry list, DecodeError> =
+        viaJson (listOf decodeSrcSetEntry) v
+
+    /// The Markdown decoder's two list rules hold here too: a present list is non-empty, and
+    /// its names are unique.
+    let internal tryMarkdownCitationList (v: obj) : Result<MarkdownCitation list, DecodeError> =
+        let citations (j: JVal) =
+            match j with
+            | JVal.JArr [] -> emptyCitations ""
+            | _ -> Bridge.list (markdownCitation policy) j |> Result.bind (uniqueCitationNames "")
+
+        viaJson (viaWalk citations) v
+
+    let internal tryMediaKind (v: obj) : Result<MediaKind, DecodeError> = viaJson decodeMediaKind v
+
+    let internal tryTrackEntryList (v: obj) : Result<TrackEntry list, DecodeError> = viaJson (listOf decodeTrackEntry) v
+
+    let internal tryMetricComparisonList (v: obj) : Result<MetricComparison list, DecodeError> =
+        viaJson (listOf decodeMetricComparison) v
+
+    let internal tryGuestChannel (v: obj) : Result<GuestChannel, DecodeError> = viaJson decodeGuestChannel v
+
+    /// Read against the Select's source, as the Select decoder reads `groups`: a value naming
+    /// no static option is refused.
+    let internal trySelectOptionGroupListOf
+        (source: Binding<SelectOption list>)
+        (v: obj)
+        : Result<SelectOptionGroup list, DecodeError> =
+        viaJson (fun path j -> decodeSelectOptionGroups path (Ok source) j) v
+
+    let internal tryTabHeaderListOption (v: obj) : Result<TabHeader list option, DecodeError> =
+        viaJsonOpt (listOf decodeTabHeader) v
+
+    /// Each row under the Tree decoder's nesting bound, the root list counting as depth 1.
+    let internal tryTreeItemList (v: obj) : Result<TreeItem list, DecodeError> =
+        viaJson (viaWalk (Bridge.list (treeItemAt 1 policy))) v
 
 // ─── Public surface ─────────────────────────────────────────────────────
 

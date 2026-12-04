@@ -1,7 +1,7 @@
 // GENERATED from src/Fuaran.UI.Idl/idl.json by src/Fuaran.UI.Idl/WireShapes.fs. Do not edit by hand:
 // FUARAN_REGEN=1 dotnet run --project src/Fuaran.UI.Idl.Tests rewrites it, and the same suite fails
 // when it drifts. Which members a top-level UpdateProp reaches (WIRE_FORMAT §3.4), and the typed
-// write of each member this table owns (Phase 2965, DECISIONS.md D56).
+// write of each member this table owns (Phases 2965 and 2967, DECISIONS.md D56).
 module internal Fuaran.UI.Ops.UpdatePropReach
 
 open Fuaran.UI.Types
@@ -78,15 +78,35 @@ type IRead =
 /// member `field` of the kind, and otherwise the written kind, or why the value does not read.
 let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result<NodeKind<'Msg>, string> option =
     match kind, field with
+    | NodeKind.Box spec, "Layout" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryBoxLayout, v)
+            |> Result.map (fun x -> NodeKind.Box { spec with Layout = x })
+        )
     | NodeKind.Box spec, "Role" ->
         Some(
             read.Read(JsonDecode.Coerce.tryBoxRole, v)
             |> Result.map (fun x -> NodeKind.Box { spec with Role = x })
         )
+    | NodeKind.Button spec, "Affordance" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryButtonAffordanceOption, v)
+            |> Result.map (fun x -> NodeKind.Button { spec with Affordance = x })
+        )
+    | NodeKind.Chart spec, "Annotations" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryChartAnnotationListOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with Annotations = x })
+        )
     | NodeKind.Chart spec, "DataLabels" ->
         Some(
             read.Read(JsonDecode.Coerce.tryChartDataLabelsOption, v)
             |> Result.map (fun x -> NodeKind.Chart { spec with DataLabels = x })
+        )
+    | NodeKind.Chart spec, "Interval" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryChartIntervalOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with Interval = x })
         )
     | NodeKind.Chart spec, "LegendPosition" ->
         Some(
@@ -98,15 +118,30 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryStringOption, v)
             |> Result.map (fun x -> NodeKind.Chart { spec with PathField = x })
         )
+    | NodeKind.Chart spec, "Scale" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryChartScaleOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with Scale = x })
+        )
     | NodeKind.Chart spec, "SizeField" ->
         Some(
             read.Read(JsonDecode.Coerce.tryStringOption, v)
             |> Result.map (fun x -> NodeKind.Chart { spec with SizeField = x })
         )
+    | NodeKind.Chart spec, "SortBy" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryChartSortOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with SortBy = x })
+        )
     | NodeKind.Chart spec, "Subtitle" ->
         Some(
             read.Read(JsonDecode.Coerce.tryTextSourceOption, v)
             |> Result.map (fun x -> NodeKind.Chart { spec with Subtitle = x })
+        )
+    | NodeKind.Chart spec, "ValueFormat" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryFormatOption, v)
+            |> Result.map (fun x -> NodeKind.Chart { spec with ValueFormat = x })
         )
     | NodeKind.Chart spec, "WithheldField" ->
         Some(
@@ -133,6 +168,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryString, v)
             |> Result.map (fun x -> NodeKind.Custom { spec with ComponentId = x })
         )
+    | NodeKind.Custom spec, "ContentHash" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryContentHashOption, v)
+            |> Result.map (fun x -> NodeKind.Custom { spec with ContentHash = x })
+        )
     | NodeKind.Custom spec, "ExposedNodeIds" ->
         Some(
             read.Read(JsonDecode.Coerce.tryExposedNodeIdsOption, v)
@@ -142,6 +182,16 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
         Some(
             read.Read(JsonDecode.Coerce.tryString, v)
             |> Result.map (fun x -> NodeKind.Custom { spec with ModuleId = x })
+        )
+    | NodeKind.Custom spec, "Props" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryJValMap, v)
+            |> Result.map (fun x -> NodeKind.Custom { spec with Props = x })
+        )
+    | NodeKind.DataGrid spec, "DefaultSort" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryDefaultSortOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with DefaultSort = x })
         )
     | NodeKind.DataGrid spec, "EditOpKey" ->
         Some(
@@ -168,6 +218,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryStringOption, v)
             |> Result.map (fun x -> NodeKind.DataGrid { spec with SortStateKey = x })
         )
+    | NodeKind.DataGrid spec, "StaticRows" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStaticRowsOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with StaticRows = x })
+        )
     | NodeKind.DataGrid spec, "TransferInKey" ->
         Some(
             read.Read(JsonDecode.Coerce.tryStringOption, v)
@@ -188,10 +243,25 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryTextSourceOption, v)
             |> Result.map (fun x -> NodeKind.Drawing { spec with Description = x })
         )
+    | NodeKind.Drawing spec, "Shapes" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryShapeList, v)
+            |> Result.map (fun x -> NodeKind.Drawing { spec with Shapes = x })
+        )
+    | NodeKind.Drawing spec, "Style" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryDrawStyle, v)
+            |> Result.map (fun x -> NodeKind.Drawing { spec with Style = x })
+        )
     | NodeKind.Drawing spec, "Title" ->
         Some(
             read.Read(JsonDecode.Coerce.tryTextSourceOption, v)
             |> Result.map (fun x -> NodeKind.Drawing { spec with Title = x })
+        )
+    | NodeKind.Drawing spec, "ViewBox" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryViewBox, v)
+            |> Result.map (fun x -> NodeKind.Drawing { spec with ViewBox = x })
         )
     | NodeKind.Embed spec, "AspectRatio" ->
         Some(
@@ -203,20 +273,70 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryEmbedPermissionList, v)
             |> Result.map (fun x -> NodeKind.Embed { spec with Permissions = x })
         )
+    | NodeKind.FragmentDecl spec, "Effect" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryEffectClass, v)
+            |> Result.map (fun x -> NodeKind.FragmentDecl { spec with Effect = x })
+        )
+    | NodeKind.FragmentDecl spec, "Holes" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryHoleDeclList, v)
+            |> Result.map (fun x -> NodeKind.FragmentDecl { spec with Holes = x })
+        )
+    | NodeKind.Image spec, "SrcSet" ->
+        Some(
+            read.Read(JsonDecode.Coerce.trySrcSetEntryList, v)
+            |> Result.map (fun x -> NodeKind.Image { spec with SrcSet = x })
+        )
     | NodeKind.Link spec, "Protection" ->
         Some(
             read.Read(JsonDecode.Coerce.tryLinkProtectionOption, v)
             |> Result.map (fun x -> NodeKind.Link { spec with Protection = x })
+        )
+    | NodeKind.Markdown spec, "Citations" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryMarkdownCitationList, v)
+            |> Result.map (fun x -> NodeKind.Markdown { spec with Citations = x })
+        )
+    | NodeKind.Media spec, "Kind" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryMediaKind, v)
+            |> Result.map (fun x -> NodeKind.Media { spec with Kind = x })
+        )
+    | NodeKind.Media spec, "Tracks" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryTrackEntryList, v)
+            |> Result.map (fun x -> NodeKind.Media { spec with Tracks = x })
+        )
+    | NodeKind.Metric spec, "Comparisons" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryMetricComparisonList, v)
+            |> Result.map (fun x -> NodeKind.Metric { spec with Comparisons = x })
         )
     | NodeKind.Mount spec, "Capabilities" ->
         Some(
             read.Read(JsonDecode.Coerce.tryStringList, v)
             |> Result.map (fun x -> NodeKind.Mount { spec with Capabilities = x })
         )
+    | NodeKind.Mount spec, "Channel" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryGuestChannel, v)
+            |> Result.map (fun x -> NodeKind.Mount { spec with Channel = x })
+        )
     | NodeKind.Mount spec, "ScopeId" ->
         Some(
             read.Read(JsonDecode.Coerce.tryString, v)
             |> Result.map (fun x -> NodeKind.Mount { spec with ScopeId = x })
+        )
+    | NodeKind.Select spec, "Affordance" ->
+        Some(
+            read.Read(JsonDecode.Coerce.trySelectAffordanceOption, v)
+            |> Result.map (fun x -> NodeKind.Select { spec with Affordance = x })
+        )
+    | NodeKind.Select spec, "Groups" ->
+        Some(
+            read.Read(JsonDecode.Coerce.trySelectOptionGroupListOf spec.Source, v)
+            |> Result.map (fun x -> NodeKind.Select { spec with Groups = x })
         )
     | NodeKind.Select spec, "Multiple" ->
         Some(
@@ -234,6 +354,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryString, v)
             |> Result.map (fun x -> NodeKind.Switch { spec with On = Binding.State(x, None) })
         )
+    | NodeKind.Tabs spec, "TabHeaders" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryTabHeaderListOption, v)
+            |> Result.map (fun x -> NodeKind.Tabs { spec with TabHeaders = x })
+        )
     | NodeKind.Tabs spec, "TabTags" ->
         Some(
             read.Read(JsonDecode.Coerce.tryStringListOption, v)
@@ -243,6 +368,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
         Some(
             read.Read(JsonDecode.Coerce.tryStringOption, v)
             |> Result.map (fun x -> NodeKind.Tree { spec with ExpandedStateKey = x })
+        )
+    | NodeKind.Tree spec, "Items" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryTreeItemList, v)
+            |> Result.map (fun x -> NodeKind.Tree { spec with Items = x })
         )
     | NodeKind.Tree spec, "SelectionStateKey" ->
         Some(

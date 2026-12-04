@@ -264,7 +264,8 @@ let rec private holdsNode
 let private pascal (name: string) =
     string (System.Char.ToUpperInvariant name.[0]) + name.Substring 1
 
-/// A member whose decode rule is not its type's alone: the reader that names the rule; where
+/// A member whose decode rule is not its type's alone: the reader that names the rule (applied to
+/// a neighbour, as `spec.Source`, where the rule reads one); where
 /// this host folds the member into another (`Switch.stateKey` is the `State` form of `on`), or the
 /// decoder normalises a neighbour on it (a multi-select drops its `value`), the record update that
 /// writes it; and where the decoder refuses the value against a neighbour, that refusal as a
@@ -274,11 +275,12 @@ type private Rule =
       Assign: string option
       Refuse: (string * string) option }
 
-/// The members whose typed write this table owns, as `(kind, wire member, rule)`: group 1 of the
-/// four the reference host's reach lands in (DECISIONS.md D56) - the scalar and scalar-list
-/// members no hand arm of `Apply.fs` wrote. Every other reached member is written by its hand arm,
-/// or by none yet (groups 2 to 4), and a member named here has no hand arm. A member with no rule
-/// reads through its type's reader.
+/// The members whose typed write this table owns, as `(kind, wire member, rule)`: groups 1 and 3
+/// of the four the reference host's reach lands in (DECISIONS.md D56) - the scalar and scalar-list
+/// members no hand arm of `Apply.fs` wrote (Phase 2965), and the structured members, each read by
+/// the node decoder's own reader for it (Phase 2967). Every other reached member is written by its
+/// hand arm, or by none yet (groups 2 and 4), and a member named here has no hand arm. A member
+/// with no rule reads through its type's reader.
 let private written: (string * string * Rule option) list =
     let plain kind names = [ for n in names -> kind, n, None ]
 
@@ -328,11 +330,29 @@ let private written: (string * string * Rule option) list =
           rule "Switch" "autoAdvanceMs" "AutoAdvanceMsOption" None
           rule "Switch" "stateKey" "String" (Some "On = Binding.State(x, None)")
           plain "Tabs" [ "tabTags" ]
-          plain "Tree" [ "expandedStateKey"; "selectionStateKey" ] ]
+          plain "Tree" [ "expandedStateKey"; "selectionStateKey" ]
+          // Group 3 (Phase 2967): the structured members.
+          plain "Box" [ "layout" ]
+          rule "Button" "affordance" "ButtonAffordanceOption" None
+          plain "Chart" [ "valueFormat"; "annotations"; "scale"; "interval"; "sortBy" ]
+          plain "Custom" [ "props"; "contentHash" ]
+          plain "DataGrid" [ "defaultSort"; "staticRows" ]
+          plain "Drawing" [ "shapes"; "style"; "viewBox" ]
+          plain "FragmentDecl" [ "holes"; "effect" ]
+          plain "Image" [ "srcSet" ]
+          plain "Markdown" [ "citations" ]
+          plain "Media" [ "kind"; "tracks" ]
+          plain "Metric" [ "comparisons" ]
+          plain "Mount" [ "channel" ]
+          rule "Select" "affordance" "SelectAffordanceOption" None
+          rule "Select" "groups" "SelectOptionGroupListOf spec.Source" None
+          plain "Tabs" [ "tabHeaders" ]
+          plain "Tree" [ "items" ] ]
 
 /// The `JsonDecode.Coerce` reader of a member's type: the type's name (`String`, `Int`, `Bool`,
-/// `Float`, an enum's or a union's own), then `List` per list level, then `Option` where the
-/// member is optional. A type with no such name has no typed write here.
+/// `Float`, `JVal` for verbatim JSON, an enum's, a union's or a record's own), then `List` per list
+/// level or `Map` per map level, then `Option` where the member is optional. A type with no such
+/// name has no typed write here.
 let rec private readerName (t: JsonElement) : string =
     match str t "$type" with
     | "str" -> "String"
@@ -340,8 +360,11 @@ let rec private readerName (t: JsonElement) : string =
     | "float" -> "Float"
     | "bool" -> "Bool"
     | "enum" -> str t "name"
+    | "json" -> "JVal"
     | "union" when str t "name" <> "Binding" -> str t "name"
+    | "record" -> str t "name"
     | "list" -> readerName (t.GetProperty "of") + "List"
+    | "map" -> readerName (t.GetProperty "values") + "Map"
     | other -> failwithf "UpdatePropReach: no typed write for a member of type '%s'" other
 
 /// The F# source of `src/Fuaran.UI.Ops/UpdatePropReach.fs` for the given `idl.json` text.
@@ -379,7 +402,7 @@ let renderUpdatePropReach (idlJson: string) : string =
     [ "// GENERATED from src/Fuaran.UI.Idl/idl.json by src/Fuaran.UI.Idl/WireShapes.fs. Do not edit by hand:"
       "// FUARAN_REGEN=1 dotnet run --project src/Fuaran.UI.Idl.Tests rewrites it, and the same suite fails"
       "// when it drifts. Which members a top-level UpdateProp reaches (WIRE_FORMAT §3.4), and the typed"
-      "// write of each member this table owns (Phase 2965, DECISIONS.md D56)."
+      "// write of each member this table owns (Phases 2965 and 2967, DECISIONS.md D56)."
       "module internal Fuaran.UI.Ops.UpdatePropReach"
       ""
       "open Fuaran.UI.Types"
