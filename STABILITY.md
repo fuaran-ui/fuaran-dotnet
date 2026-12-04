@@ -8067,6 +8067,22 @@ TypeScript, Go, Rust and Python hosts change to match.
   and package manifest unchanged. The embedded client's op applier now refuses such an op as this host's does; it
   applied a `State` or scalar `Static` binding, writing a `value` beside `values`.
 
+### Phase 2952 — a `Switch.on` State with no default is `stateKey` on every host (no change here; embedded asset re-synced)
+
+No public F# surface moves, and no F# code moves. This host already wrote a `Switch` whose `on` is a `State` with no
+default (the member missing, `null`, or a `null` alias) as the compact `"stateKey":"k"` (WIRE_FORMAT §3.2, §5), and
+already seeded nothing for a `State` with no default at every position (§24.4 rule 1); the TypeScript host changes to
+match on both.
+
+- **Certified by** two new `kept-member` decode vectors (`switch-on-state-default-null`, `-absent`), run by
+  `src/Fuaran.UI.OpStream.Tests/KeptMemberCorpusTests.fs`, and five `default-resolution` `absent-*` vectors, run by
+  `src/Fuaran.UI.Tests/DefaultResolutionCorpusTests.fs`; they held here before any change.
+- **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree
+  carrying the TypeScript host's change, via `scripts/sync-renderer-web.ps1 -Sync`, then `-Check`: sha256
+  `1BC8294C30134502C8E0E5DB94045206EE2534D858293FEE0033B9ECFE17E947`, vocabulary fingerprint `fv1:cc3c94f07393da30`
+  and package manifest unchanged. The embedded client now writes such a switch as `stateKey` and seeds nothing for an
+  undeclared default, as this host does.
+
 ### Phase 2951 — an `UpdateProp` whose value is the closure placeholder is refused at decode (no change in decode here; reject vector emitted; schema refuses it; embedded asset re-synced)
 
 No public F# surface moves, and no decode code in `Fuaran.UI.Ops` moves. `decodeOp` already refused an `UpdateProp` whose
@@ -8083,7 +8099,7 @@ refused it.
   does. A document that validated against the old schema with that value no longer validates; no other shape moves.
 - **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree
   carrying the TypeScript host's change, via `scripts/sync-renderer-web.ps1 -Sync -SkipBuild`, then `-Check`: sha256
-  `535FB29E3AAD511532FCBF9562A8751B8E67E2A83D6208409CFC1ADFD002E1B7`, vocabulary fingerprint `fv1:cc3c94f07393da30`
+  `9F5D03D20901E85DD60A5C320B735C70ACC44A1DE0D9DA08FFB93A3E9880528D`, vocabulary fingerprint `fv1:cc3c94f07393da30`
   and package manifest unchanged. The embedded client's op decoder now refuses such an op as this host's does.
 
 ---
