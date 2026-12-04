@@ -8102,6 +8102,27 @@ refused it.
   `9F5D03D20901E85DD60A5C320B735C70ACC44A1DE0D9DA08FFB93A3E9880528D`, vocabulary fingerprint `fv1:cc3c94f07393da30`
   and package manifest unchanged. The embedded client's op decoder now refuses such an op as this host's does.
 
+
+### Phase 2949 — which members `UpdateProp` reaches: the four derivable hosts and the corpus (no change in apply here; vectors `proposed`; embedded asset re-synced)
+
+No public F# surface moves, and no code in `Fuaran.UI.Ops` moves: this host's `UpdateProp` reach is unchanged here and
+is Phases 2965 to 2968's. WIRE_FORMAT §3.4 (ruled in Phase 2948) has `UpdateProp` reach every member a kind declares
+except a closure-typed one and one that holds a node, with a binding-typed member applied as `ReplaceBinding`; the
+TypeScript, Go, Rust and Python hosts now derive that from their IDL tables, and the retired `Box` names
+(`Orientation`, `Wrap`, `Cols`, `TemplateColumns`) stay reached on every host.
+
+- **The corpus gains `apply/update-prop-reach-apply.json`** (the `updatePropReachApply` family, AUTHORED, 242
+  vectors). This host passes 154 of them today. The other 88 are recorded `proposed` for this host in the corpus's
+  `corpus-producers.json`: the 86 members this host does not yet reach, the `DataGrid` `Columns[i].Field` nested leg,
+  and `Button.Tooltip`, a host-only closure member this host applies a non-closure value to where the other four refuse
+  it. The family's adoption for this host is `proposed` in `apply/manifest.json`, and this host's suite does not run it
+  yet: the test-side skip of the proposed vectors is a `.fs` change, left to Phase 2965 with the leg that flips them.
+  `host-capability-manifest.json` names the family `pending`.
+- **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree
+  carrying the TypeScript host's change, via `scripts/sync-renderer-web.ps1 -Sync`: sha256
+  `4A37B0D046BD1F1D586B7A3B7906704050FDA4464B6F97730120843C3C469DA2`, vocabulary fingerprint `fv1:cc3c94f07393da30`
+  and package manifest unchanged. The embedded client's `UpdateProp` now reaches the ruled members as the TypeScript
+  host does.
 ---
 
 ## 0.112.0 (RELEASED — tagged v0.112.0 at de04adf3, 2026-12-01) — the slot opened after v0.111.0 was released, by Phase 2916 (a `Custom` refusal names its reason, and its per-component class is sanitised), whose change is breaking
