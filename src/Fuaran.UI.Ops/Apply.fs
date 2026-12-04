@@ -725,7 +725,9 @@ let private updateTabs (field: string) (v: obj) (spec: TabsSpec<'Msg>) : UpdateR
         match coerceField JsonDecode.Coerce.tryOrientation v with
         | Ok x -> Updated(NodeKind.Tabs({ spec with Orientation = x }))
         | Error msg -> TypeMismatch msg
-    | "Children" -> NotSupportedYet
+    | "Children"
+    | "OnSelect"
+    | "OnSelectTag" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateStepper (field: string) (v: obj) (spec: StepperSpec<'Msg>) : UpdateResult<'Msg> =
@@ -734,7 +736,8 @@ let private updateStepper (field: string) (v: obj) (spec: StepperSpec<'Msg>) : U
         match coerceField JsonDecode.Coerce.tryBindingInt v with
         | Ok x -> Updated(NodeKind.Stepper({ spec with ActiveStep = x }))
         | Error msg -> TypeMismatch msg
-    | "Children" -> NotSupportedYet
+    | "Children"
+    | "OnSelect" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateSummaryList (field: string) (v: obj) (spec: SummaryListSpec<'Msg>) : UpdateResult<'Msg> =
@@ -751,8 +754,8 @@ let private updateSummaryList (field: string) (v: obj) (spec: SummaryListSpec<'M
 
 let private updateDisclosure (field: string) (v: obj) (spec: DisclosureSpec<'Msg>) : UpdateResult<'Msg> =
     // Disclosure carries Heading (required) + Open binding +
-    // DefaultOpen bool + Children list. OnToggle is a closure — the apply
-    // engine doesn't expose it as a field (mirrors Tabs.OnSelect).
+    // DefaultOpen bool + Children list. OnToggle is a closure, refused as
+    // PathNotSupportedYet like Children (Phase 2950; mirrors Tabs.OnSelect).
     match field with
     | "Heading" ->
         match coerceField JsonDecode.Coerce.tryTextSource v with
@@ -766,7 +769,8 @@ let private updateDisclosure (field: string) (v: obj) (spec: DisclosureSpec<'Msg
         match coerceField JsonDecode.Coerce.tryBool v with
         | Ok x -> Updated(NodeKind.Disclosure({ spec with DefaultOpen = x }))
         | Error msg -> TypeMismatch msg
-    | "Children" -> NotSupportedYet
+    | "Children"
+    | "OnToggle" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateLabelValueRow (field: string) (v: obj) (spec: LabelValueRowSpec) : UpdateResult<'Msg> =
@@ -846,6 +850,7 @@ let private updateFragmentDecl (field: string) (v: obj) (spec: FragmentDeclSpec<
         match coerceField JsonDecode.Coerce.tryString v with
         | Ok name -> Updated(NodeKind.FragmentDecl { spec with Name = name })
         | Error msg -> TypeMismatch msg
+    | "Body" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateFragmentRef (field: string) (v: obj) (spec: FragmentRefSpec<'Msg>) : UpdateResult<'Msg> =
@@ -858,6 +863,7 @@ let private updateFragmentRef (field: string) (v: obj) (spec: FragmentRefSpec<'M
         match coerceField JsonDecode.Coerce.tryString v with
         | Ok name -> Updated(NodeKind.FragmentRef { spec with Name = name })
         | Error msg -> TypeMismatch msg
+    | "Args" -> NotSupportedYet
     | _ -> UnknownField
 
 // ─── Input-family field updates ────────────────────────────────────────────
@@ -932,6 +938,7 @@ let private updateSelect (field: string) (v: obj) (spec: SelectSpec<'Msg>) : Upd
     | "Source"
     | "Value"
     | "OnChange"
+    | "OnChangeMulti"
     | "Disabled" -> NotSupportedYet
     | _ -> UnknownField
 
@@ -1147,7 +1154,8 @@ let private updateTree (field: string) (v: obj) (spec: TreeSpec<'Msg>) : UpdateR
     match field with
     | "Items"
     | "ExpandedStateKey"
-    | "SelectionStateKey" -> NotSupportedYet
+    | "SelectionStateKey"
+    | "OnSelect" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateEmbed (field: string) (v: obj) (spec: EmbedSpec) : UpdateResult<'Msg> =
@@ -1445,6 +1453,16 @@ let private updateMapTop (field: string) (v: obj) (spec: MapSpec<'Msg>) : Update
     | "OnMarkerClick" -> NotSupportedYet
     | _ -> UnknownField
 
+/// A kind this dispatch writes no member of still declares its members: a
+/// refusal at one is `NotSupportedYet`, and at any other name `UnknownField`
+/// (WIRE_FORMAT 3.4's error mapping; Phase 2950). The names are the kind's
+/// `idl.json` fields, PascalCased.
+let private declaredOnly (declared: string list) (field: string) : UpdateResult<'Msg> =
+    if List.contains field declared then
+        NotSupportedYet
+    else
+        UnknownField
+
 let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) : UpdateResult<'Msg> =
     match kind with
     // -- Layout --
@@ -1471,7 +1489,7 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     // ever refuse. Do NOT cite this as a reason to skip another kind:
     // check whether that kind has settable fields, which is a question
     // about that kind and not about this one.
-    | NodeKind.Sparkline _ -> NotSupportedYet
+    | NodeKind.Sparkline _ -> declaredOnly [ "Source" ] field
     | NodeKind.Callout spec -> updateCallout field v spec
     | NodeKind.Progress spec -> updateProgress field v spec
     | NodeKind.Skeleton spec -> updateSkeleton field v spec
@@ -1494,7 +1512,7 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     | NodeKind.Math spec -> updateMath field v spec
     // Phase 524 — Drawing field-level UpdateProp not wired (a Drawing is a
     // whole-artefact swap via EditNode); whole-node swap remains available.
-    | NodeKind.Drawing _ -> NotSupportedYet
+    | NodeKind.Drawing _ -> declaredOnly [ "Description"; "Shapes"; "Style"; "Title"; "ViewBox" ] field
     // -- Input --
     | NodeKind.Button spec -> updateButton field v spec
     | NodeKind.Select spec -> updateSelect field v spec
@@ -1503,29 +1521,29 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     // Filters carries a bare `FilterSpec list`, not a record, so it has no
     // top-level field surface at all — `Introspect.availableFields` already
     // reports `[]` for it, and the two agree.
-    | NodeKind.Filters _ -> NotSupportedYet
+    | NodeKind.Filters _ -> declaredOnly [ "Items" ] field
     // -- Visualisation --
     | NodeKind.Chart spec -> updateChartTop field v spec
     | NodeKind.DataGrid spec -> updateGridTop field v spec
     | NodeKind.Map spec -> updateMapTop field v spec
-    | NodeKind.Custom _ -> NotSupportedYet
+    | NodeKind.Custom _ -> declaredOnly [ "ModuleId"; "ComponentId"; "Props"; "ContentHash"; "ExposedNodeIds" ] field
     // ErrorBoundary's `Child` + `Fallback` are
     // Node subtrees, not field-shaped values — the AI swaps them via
     // EditNode (kind-level wholesale swap) rather than UpdateProp. No
     // field-level surface exists for the boundary.
-    | NodeKind.ErrorBoundary _ -> NotSupportedYet
+    | NodeKind.ErrorBoundary _ -> declaredOnly [ "Child"; "Fallback" ] field
     // Switch (Phase 392): `StateKey` is a string and `Cases` / `Default` are
     // Node subtrees — field-level UpdateProp not wired, and (like ErrorBoundary)
     // the switch is opaque to the apply engine's structural walkers. Swap the
     // whole switch via EditNode.
-    | NodeKind.Switch _ -> NotSupportedYet
+    | NodeKind.Switch _ -> declaredOnly [ "AutoAdvanceMs"; "Cases"; "Default"; "On"; "StateKey" ] field
     | NodeKind.FragmentDecl spec -> updateFragmentDecl field v spec
     | NodeKind.FragmentRef spec -> updateFragmentRef field v spec
     // Mount (§4o) is an opaque isolation boundary — no field-level UpdateProp
     // surface (the guest interior is a scope reference, not editable fields).
     // The whole node is swappable via EditNode; guest-side edits route through
     // the guest's own scoped apply engine, not the host's.
-    | NodeKind.Mount _ -> NotSupportedYet
+    | NodeKind.Mount _ -> declaredOnly [ "Capabilities"; "Channel"; "Inputs"; "OnBubble"; "ScopeId" ] field
 
 // ─── UpdateProp path parser (WIRE_FORMAT.md §3.4 grammar — Phase 364) ──────
 //

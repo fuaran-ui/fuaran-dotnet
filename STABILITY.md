@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload), Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's), Phase 2946 (a Switch.on State keeps its carried default), Phase 2944 (a ReplaceBinding's Static value is written as carried), Phase 2942 (`ReplaceBinding` reaches every binding-typed field), Phase 2951 (an `UpdateProp` whose value is the closure placeholder is refused at decode) and Phase 2953 (a ReplaceBinding's State default still holding a null is not written) ride as patches, and Phases 2943, 2954 and 2952 record that nothing here changed (each certified by its vectors)
+## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload), Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's), Phase 2946 (a Switch.on State keeps its carried default), Phase 2944 (a ReplaceBinding's Static value is written as carried), Phase 2942 (`ReplaceBinding` reaches every binding-typed field), Phase 2951 (an `UpdateProp` whose value is the closure placeholder is refused at decode) Phase 2953 (a ReplaceBinding's State default still holding a null is not written) and Phase 2950 (`UpdateProp` refuses with one code on every host) ride as patches, and Phases 2943, 2954 and 2952 record that nothing here changed (each certified by its vectors)
 
 **Class: patch** (behavioural; no public signature changes). `v0.112.0` is tagged, so nothing rides it. The version
 ledger cut `<Version>` to 0.112.1 for this slot: a patch takes the next patch number.
@@ -8142,6 +8142,31 @@ TypeScript, Go, Rust and Python hosts now derive that from their IDL tables, and
   `4A37B0D046BD1F1D586B7A3B7906704050FDA4464B6F97730120843C3C469DA2`, vocabulary fingerprint `fv1:cc3c94f07393da30`
   and package manifest unchanged. The embedded client's `UpdateProp` now reaches the ruled members as the TypeScript
   host does.
+
+### Phase 2950 — `UpdateProp` refuses with one code on every host (patch; behaviour change in apply: a refusal code)
+
+No public type, member or signature moves, and no op moves between applied and refused: an op this host refused is
+refused with another code. Package `Fuaran.UI.Ops` (`Apply`'s top-level `UpdateProp` dispatch). A consumer that
+branches on `ApplyError.Code` meets the new code at exactly these paths.
+
+- **WIRE_FORMAT §3.4's error mapping, two rows ruled (D55).** A top-level `UpdateProp` at a member that holds a node
+  or at a closure-typed member answers `PathNotSupportedYet`, and one at a name the kind does not declare answers
+  `FieldNotFound`. This host answered `FieldNotFound` at `Disclosure.OnToggle`, `FragmentDecl.Body`,
+  `FragmentRef.Args`, `Select.OnChangeMulti`, `Stepper.OnSelect`, `Tabs.OnSelect`, `Tabs.OnSelectTag` and
+  `Tree.OnSelect`; it now answers `PathNotSupportedYet` there. At the seven kinds whose dispatch writes no member
+  (`Custom`, `Drawing`, `ErrorBoundary`, `Filters`, `Mount`, `Sparkline`, `Switch`) it answered
+  `PathNotSupportedYet` at every name; it now answers `FieldNotFound` at a name the kind does not declare and
+  `PathNotSupportedYet` at a declared one, as before.
+- **Unchanged here:** the code at a declared member this host does not reach yet (Phases 2965 to 2968), and
+  `Button.Tooltip`, which this host applies where the rule refuses it (Phase 2965).
+- **Certified by** the coded refusal vectors of `apply/update-prop-reach-apply.json` (72: the 28 excluded members all
+  five hosts refuse, and an undeclared name at each of the 44 kinds), run by a test in
+  `src/Fuaran.UI.Ops.Tests/OpsApplyTests.fs` (red here before the change, at 15 of them). The family's other vectors
+  stay `proposed` for this host.
+- **`Fuaran.UI.Renderer.Web`'s embedded bundle** is re-synced from `@fuaran-ui/renderer` 0.30.1 built from a tree
+  carrying the TypeScript host's change, via `scripts/sync-renderer-web.ps1 -Sync`, then `-Check`: sha256
+  `08D8698CF41E6F00DFB3F2A8B6E38338777BF0EE427CE4F4BCDE65A05B51EC15`, vocabulary fingerprint `fv1:cc3c94f07393da30`
+  and package manifest unchanged. The embedded client's `UpdateProp` refuses with the same codes.
 
 ---
 

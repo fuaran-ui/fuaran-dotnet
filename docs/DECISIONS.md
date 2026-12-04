@@ -10,6 +10,38 @@ consequence.
 
 ---
 
+## 2026-12-04 — D55: an `UpdateProp` at a member that holds a node or at a closure-typed member is refused with `PathNotSupportedYet`, and at an undeclared name with `FieldNotFound`
+
+**Decided (Phase 2950; WIRE_FORMAT §3.4, the apply-time error mapping).** Section 3.4's rule (Phase 2948) refuses a
+top-level `UpdateProp` at an undeclared name, at a closure-typed member and at a member that holds a node, and named
+the codes only as "those of the error mapping". The mapping decides the first (an unknown root field is
+`FieldNotFound`) and not the other two. Measured on the five codec hosts after Phase 2949: at the 29 excluded members
+the hosts answered `PathNotSupportedYet` or `FieldNotFound` member by member (all five `FieldNotFound` at
+`Disclosure.OnToggle`, `FragmentDecl.Body`, `FragmentRef.Args`, `Stepper.OnSelect`, `Tabs.OnSelect` and
+`Tabs.OnSelectTag`; the TypeScript and Rust hosts `FieldNotFound` at `Modal.Children`, `ScrollArea.Children` and
+`Tree.OnSelect`; this host `FieldNotFound` at `Select.OnChangeMulti` and `Tree.OnSelect`), and at an undeclared name
+24 of 44 kinds answered `PathNotSupportedYet` on at least one host. **Ruled under the operator's standing approval of
+2026-12-03:** a member that holds a node and a closure-typed member, top level or nested, answer
+`PathNotSupportedYet`; an undeclared top-level name answers `FieldNotFound` at every kind. Both ruled cases are
+declared members, so `FieldNotFound` (whose remedy is another field, or another node that has it) misleads; no value
+satisfies either, so `KindMismatch` invites a retry that cannot succeed; `PathNotSupportedYet`'s hint names the
+reachable members and its remedy the structural ops, where a node position's edit lives and where `EditNode` of the
+whole kind is the only edit of a closure; and it is the code every host already gave a closure-bearing nested
+sub-field (`Columns[i].Kind`). **Rejected:** a new code (it would move `ApplyErrorCode`, a public type); `FieldNotFound`
+at the ruled cases (a consumer would hunt for a field that exists); different codes for the two ruled cases (both
+route the consumer to the same ops). **To overturn:** change the two ruled rows of WIRE_FORMAT §3.4's error mapping
+and the codes of the excluded-member vectors in `apply/update-prop-reach-apply.json`; every host reads the table, so
+no host keeps a second copy of the ruling.
+
+**Consequence.** This host's top-level dispatch answers `NotSupportedYet` at `Disclosure.OnToggle`,
+`FragmentDecl.Body`, `FragmentRef.Args`, `Select.OnChangeMulti`, `Stepper.OnSelect`, `Tabs.OnSelect`,
+`Tabs.OnSelectTag` and `Tree.OnSelect`, and the seven kinds it writes no member of (`Custom`, `Drawing`,
+`ErrorBoundary`, `Filters`, `Mount`, `Sparkline`, `Switch`) answer `FieldNotFound` at a name the kind does not declare
+instead of `PathNotSupportedYet` at every name. No op moves between applied and refused, and no public type moves. The
+code at a declared member this host does not reach yet (Phases 2965 to 2968) is unchanged, and `Button.Tooltip`, which
+this host applies where the rule refuses it, is left to Phase 2965. A nested `Children[i]` path answers
+`FieldNotFound` on all five hosts and is not one of the ruled cases.
+
 ## 2026-12-04 — D54: a ReplaceBinding's State default still holding a null is not written, as its Static value is not
 
 **Decided (Phase 2953; WIRE_FORMAT §5 rule 4 and §15.8 rule 3).** A `State` default a `ReplaceBinding` decoded that
