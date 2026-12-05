@@ -7813,6 +7813,35 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.113.0 — the 0.112.1 slot advanced to minor by Phase 2976 (a derived chart draws its series in the order its source states, additive) (DRAFT — untagged)
+
+**Class: minor** (additive surface). `v0.112.0` is tagged and no 0.112.1 is tagged. The open slot carried patches
+only; Phase 2976 adds public members, which a patch may not do, so pre-1.0 it takes the next minor: `<Version>` is
+0.113.0 and the 0.112.1 entries below ship in it. The derived emit (`version-derives.json`) was run with the advance.
+
+### Phase 2976 — a derived chart draws its series in the column order its source states (additive)
+
+Packages `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Charts` and `Fuaran.UI.Renderer`. WIRE_FORMAT §3.6.29; decision D58.
+
+- **Additive surface.** `BindingResolver.TableRows` (a sealed class: rows read off a table with its schema; a
+  `Row seq`; `Schema`, `Columns`, `Rows`, `TableRows.OfTable`), `BindingResolver.statedColumns` and
+  `BindingResolver.truncateRows`; `Charts.derivedSeriesFieldsIn`. No signature changes, no record field or union
+  case added.
+- **Behaviour.** A chart whose `yFields` is empty, over rows read off a table, draws its series in the table's
+  column order: a `Transform` result, or a `Query` result a host supplies as `TableRows`. Listed series first,
+  non-series names skipped, unlisted series after, Ordinal. Rows with no stated order (every row-object source)
+  draw exactly as before, so every existing golden is byte-identical. The data table, the provenance-stamped
+  render and the AG adapter follow the same order.
+- **Rows a `Transform` resolves to are now a `TableRows`.** A reader that enumerates them sees the same rows in
+  the same order; a reader that type-tested them as an F# `list` no longer matches (the chart memo keyed such
+  rows by identity, and a `Transform`'s rows were fresh on every render, so no memo hit is lost).
+- **`resolveRowsWithFields`** returns a `Query` result's schema beside its rows when the result is a `TableRows`,
+  so §3.6.27's bound-field metadata applies to it as to a `Transform`.
+- **Embedded renderer re-synced** (`Fuaran.UI.Renderer.Web`): the bundled `@fuaran-ui/renderer` carries the same rule
+  (`scripts/sync-renderer-web.ps1 -Sync`).
+
+---
+
 ## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload), Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's), Phase 2946 (a Switch.on State keeps its carried default), Phase 2944 (a ReplaceBinding's Static value is written as carried), Phase 2942 (`ReplaceBinding` reaches every binding-typed field), Phase 2951 (an `UpdateProp` whose value is the closure placeholder is refused at decode) Phase 2953 (a ReplaceBinding's State default still holding a null is not written), Phase 2950 (`UpdateProp` refuses with one code on every host) Phase 2965 (`UpdateProp` reaches the ruled scalar members from a generated table), Phase 2967 (`UpdateProp` reaches the ruled structured members with new readers) and Phase 2968 (`UpdateProp` reaches the members typed by the message type) ride as patches, and Phases 2943, 2954 and 2952 record that nothing here changed (each certified by its vectors)
 
 **Class: patch** (behavioural; no public signature changes). `v0.112.0` is tagged, so nothing rides it. The version

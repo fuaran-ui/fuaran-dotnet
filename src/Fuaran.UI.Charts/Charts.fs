@@ -2178,18 +2178,28 @@ let sortedRows<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Row list =
 // and a date is an axis, and plotting either as a series would draw a number the
 // table never stated.
 //
-// ORDER IS ORDINAL BY COLUMN NAME. A row reaches the lowering as a `Map`, and the
-// canonical wire writes an object's members Ordinal-sorted, so no host holds a
-// column order other than that one; Ordinal is therefore the only order every
-// host derives alike. It is also the order a comparison's ISO-dated columns read
-// in — chronologically.
+// ORDER IS THE SOURCE'S, ELSE ORDINAL (Phase 2976). A row reaches the lowering as
+// a `Map`, and the canonical wire writes an object's members Ordinal-sorted, so a
+// row holds no column order of its own. A TABLE does, in its schema: rows read off
+// one — a `Transform` result, including a host's resolved request drawn as a
+// Transform over the table it returned — carry it (`BindingResolver.TableRows`),
+// and the series follow it, a trend's subjects in the order its source wrote them.
+// Where the rows state no order the series are Ordinal by column name, the one
+// order every host derives alike, and the one a comparison's ISO-dated columns
+// read in — chronologically.
 //
 // A non-empty `YFields` is returned as authored, so every authored chart lowers to
 // the bytes it lowered to before.
 
-/// The numeric columns of `rows` other than `xField`, Ordinal-ordered — the series
-/// an empty `YFields` derives (Phase 2568).
-let derivedSeriesFields (xField: string) (rows: Row seq) : string list =
+/// The numeric columns of `rows` other than `xField`, in `columns`' order and then
+/// Ordinal — the series an empty `YFields` derives (Phase 2568, Phase 2976).
+///
+/// `columns` is the column order the rows' source states. A listed column that is a
+/// series takes its place in that order (a name listed twice, its first); a listed
+/// name that is not a series — the x column, a text column, a column no row holds —
+/// is skipped, never an error; a series the list omits follows the listed ones,
+/// Ordinal. An empty list is the Ordinal order.
+let derivedSeriesFieldsIn (columns: string list) (xField: string) (rows: Row seq) : string list =
     let numeric, disqualified =
         rows
         |> Seq.fold
@@ -2208,9 +2218,23 @@ let derivedSeriesFields (xField: string) (rows: Row seq) : string list =
                     (numeric, disqualified))
             (Set.empty, Set.empty)
 
-    Set.difference numeric disqualified
-    |> Set.toList
-    |> List.sortWith (fun a b -> System.String.CompareOrdinal(a, b))
+    let series = Set.difference numeric disqualified
+
+    let listed =
+        columns |> List.filter (fun c -> Set.contains c series) |> List.distinct
+
+    let rest =
+        Set.difference series (Set.ofList listed)
+        |> Set.toList
+        |> List.sortWith (fun a b -> System.String.CompareOrdinal(a, b))
+
+    listed @ rest
+
+/// The series an empty `YFields` derives from `rows`, in the column order the rows
+/// state (`BindingResolver.statedColumns`: rows read off a table keep its schema's
+/// order), else Ordinal — `derivedSeriesFieldsIn` over that order.
+let derivedSeriesFields (xField: string) (rows: Row seq) : string list =
+    derivedSeriesFieldsIn (BindingResolver.statedColumns rows) xField rows
 
 /// The series a chart plots over `rows`: its authored `YFields`, or — when the
 /// list is empty — the columns `derivedSeriesFields` reads off the rows.
@@ -6333,10 +6357,12 @@ let private admit<'Msg>
     // point cap is applied first; a table with more numeric columns than
     // `MaxSeries` is the same typed refusal an authored list that long is, never a
     // truncation to the first `MaxSeries` columns.
+    // Phase 2976 — the order is read off the source before it is capped: the
+    // capped copy is a plain list.
     | _, [] ->
         capRows ()
         |> Result.bind (fun capped ->
-            capSeries (derivedSeriesFields spec.XField capped)
+            capSeries (derivedSeriesFieldsIn (BindingResolver.statedColumns rows) spec.XField capped)
             |> Result.map (fun fields -> Admitted.Series({ spec with YFields = fields }, capped)))
     | _, authored ->
         capSeries authored
@@ -7124,11 +7150,13 @@ let renderSvgVia<'Msg>
         | Error refusal -> DrawingSvg.render sources textOf (refusalDrawingWithStyle style spec refusal)
     | _ ->
 
+        // Phase 2976 — the capped copy keeps the column order the rows state, so a
+        // derived chart draws the same series order with provenance on as off.
         let capped =
             if limits.MaxPointsPerSeries = System.Int32.MaxValue then
-                List.ofSeq rows
+                BindingResolver.truncateRows System.Int32.MaxValue rows
             else
-                rows |> Seq.truncate (limits.MaxPointsPerSeries + 1) |> List.ofSeq
+                BindingResolver.truncateRows (limits.MaxPointsPerSeries + 1) rows
 
         match lowerUnder limits style spec capped with
         | Error refusal -> DrawingSvg.render sources textOf (refusalDrawingWithStyle style spec refusal)

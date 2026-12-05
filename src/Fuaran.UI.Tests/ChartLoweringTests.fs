@@ -5491,6 +5491,281 @@ let derivedSeriesTests =
            } ]
          @ fixtureTests)
 
+// ── Phase 2976 — the order a source states (`chart-lowering/derived-order/`) ──
+//
+// Where the rows a chart derives its series from were read off a table, the
+// table's column order is the series order (WIRE_FORMAT §3.6.29): the listed
+// columns that are series come first, in list order; a listed column that is not
+// a series is skipped; a series the list omits follows, Ordinal. No list is the
+// Ordinal order of Phase 2568, unchanged. A vector's input states the order as
+// `columns` beside `data` — an order of the ROWS, never a member of the chart —
+// and omits it where the source states none. A SUBFAMILY again, so a host that
+// derives series but has not adopted the stated order is not reddened by it.
+
+type private OrderCase =
+    {
+        Table: DerivedCase
+        /// The column order the rows' source states, or none.
+        Stated: string list option
+        /// The series the chart draws, in order — written here by hand, so the
+        /// rule is pinned independently of the lowering that emits the golden.
+        Series: string list
+    }
+
+let private trendTable (name: string) : DerivedCase =
+    { Name = name
+      Kind = ChartKind.Line
+      XField = "day"
+      Title = "Revenue by store"
+      Columns = [ "day"; "store-c"; "store-a"; "store-b" ]
+      Rows =
+        [ [ box "2026-10-28"; box 120.0; box 80.0; box 45.0 ]
+          [ box "2026-10-29"; box 132.0; box 76.0; box 52.0 ]
+          [ box "2026-10-30"; box 128.0; box 90.0; box 61.0 ] ] }
+
+let private orderCases: OrderCase list =
+    [ // The source's own order: the trend builder's first-appearance subjects.
+      { Table = trendTable "derived-order-stated"
+        Stated = Some [ "day"; "store-c"; "store-a"; "store-b" ]
+        Series = [ "store-c"; "store-a"; "store-b" ] }
+      // No order stated: Ordinal, exactly as the derived-series family draws it.
+      { Table = trendTable "derived-order-absent"
+        Stated = None
+        Series = [ "store-a"; "store-b"; "store-c" ] }
+      // A partial list: the listed series first, the rest after it, Ordinal.
+      { Table = trendTable "derived-order-partial"
+        Stated = Some [ "store-b" ]
+        Series = [ "store-b"; "store-a"; "store-c" ] }
+      // A list naming columns that are not series — the x column, a text column,
+      // a boolean column, a column the rows do not hold, and one series twice:
+      // each non-series name is skipped and a repeat counts at its first place.
+      { Table =
+          { Name = "derived-order-non-series"
+            Kind = ChartKind.Bar
+            XField = "region"
+            Title = "Orders and revenue"
+            Columns = [ "region"; "label"; "revenue"; "flagged"; "orders" ]
+            Rows =
+              [ [ box "East"; box "steady"; box 52.0; box false; box 12.0 ]
+                [ box "Central"; box "rising"; box 61.0; box true; emptyCell ]
+                [ box "Coast"; box "flat"; box 47.0; box false; box 9.0 ] ] }
+        Stated = Some [ "region"; "label"; "revenue"; "flagged"; "absent"; "revenue"; "orders" ]
+        Series = [ "revenue"; "orders" ] } ]
+
+/// The rows as the chart reads them: a `TableRows` carrier where the source
+/// states an order, plain row maps where it does not.
+let private orderRows (case: OrderCase) : Row seq =
+    match case.Stated with
+    | Some columns ->
+        let schema =
+            columns |> List.map (fun c -> Fuaran.Core.Field.create c Fuaran.Core.FloatType)
+
+        BindingResolver.TableRows(schema, derivedRows case.Table) :> Row seq
+    | None -> Seq.ofList (derivedRows case.Table)
+
+let private orderJsonWith (case: OrderCase) (yFields: string list) (rows: Row seq) : string =
+    let ds = Charts.lower (derivedSpecWith case.Table yFields) rows
+    let node: Node<obj> = Fuaran.drawingSpec (sprintf "chart-%s" case.Table.Name) ds
+    CanonicalJson.encodeNode node
+
+/// The derived-series input with the stated order as `columns`, written before
+/// `data`; absent where the source states none.
+let private orderInputJson (case: OrderCase) : string =
+    let derived = derivedInputJson case.Table
+
+    match case.Stated with
+    | None -> derived
+    | Some columns ->
+        let listed =
+            columns
+            |> List.map (fun c -> "\"" + c.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"")
+            |> String.concat ","
+
+        derived.Replace(",\"data\":[", sprintf ",\"columns\":[%s],\"data\":[" listed)
+
+[<Tests>]
+let derivedOrderTests =
+    let find name =
+        orderCases |> List.find (fun c -> c.Table.Name = name)
+
+    let fixtureTests =
+        match tryFindFixtures () with
+        | None ->
+            [ test "derived-order fixtures absent — skipped (standalone checkout)" {
+                  Expect.isTrue true "wire-format-fixtures/ not found"
+              } ]
+        | Some fixturesRoot ->
+            let dir = Path.Combine(fixturesRoot, "chart-lowering", "derived-order")
+
+            if Environment.GetEnvironmentVariable "FUARAN_EMIT_CHART_LOWERING" = "1" then
+                Directory.CreateDirectory dir |> ignore
+
+                for case in orderCases do
+                    File.WriteAllText(Path.Combine(dir, case.Table.Name + ".input.json"), orderInputJson case)
+
+                    File.WriteAllText(
+                        Path.Combine(dir, case.Table.Name + ".expected.json"),
+                        orderJsonWith case [] (orderRows case)
+                    )
+
+            [ test "every derived-order case lowers byte-identically to its committed golden" {
+                  for case in orderCases do
+                      let expectedFile = Path.Combine(dir, case.Table.Name + ".expected.json")
+
+                      Expect.isTrue
+                          (File.Exists expectedFile)
+                          (sprintf "%s: golden missing (regenerate with FUARAN_EMIT_CHART_LOWERING=1)" case.Table.Name)
+
+                      Expect.equal
+                          (File.ReadAllText(Path.Combine(dir, case.Table.Name + ".input.json")))
+                          (orderInputJson case)
+                          (sprintf "%s: input drifted" case.Table.Name)
+
+                      Expect.equal
+                          (orderJsonWith case [] (orderRows case))
+                          (File.ReadAllText expectedFile)
+                          (sprintf "%s: lowering drifted from golden" case.Table.Name)
+              } ]
+
+    testList
+        "Chart lowering — the order a source states (Phase 2976)"
+        ([ test "the derived series follow the stated order, then the rest Ordinal" {
+               for case in orderCases do
+                   Expect.equal
+                       (Charts.derivedSeriesFields case.Table.XField (orderRows case))
+                       case.Series
+                       (sprintf "%s: series order" case.Table.Name)
+           }
+
+           test "the order is read off the rows, so an explicit list gives the same answer" {
+               for case in orderCases do
+                   Expect.equal
+                       (Charts.derivedSeriesFieldsIn
+                           (Option.defaultValue [] case.Stated)
+                           case.Table.XField
+                           (derivedRows case.Table))
+                       case.Series
+                       (sprintf "%s: explicit order" case.Table.Name)
+           }
+
+           test "a stated order lowers to the bytes of the authored chart naming the same columns in that order" {
+               // Legend order, colour assignment, the accessible summary and every
+               // mark id follow the series order, so equality with the authored
+               // chart is the whole claim.
+               for case in orderCases do
+                   Expect.equal
+                       (orderJsonWith case [] (orderRows case))
+                       (orderJsonWith case case.Series (Seq.ofList (derivedRows case.Table)))
+                       (sprintf "%s: derived and authored differ" case.Table.Name)
+           }
+
+           test "an absent order draws what the derived-series family draws" {
+               let absent = find "derived-order-absent"
+
+               let phase2568 =
+                   derivedCases |> List.find (fun c -> c.Name = "derived-trend-subjects")
+
+               let encoded (ds: DrawingSpec) =
+                   CanonicalJson.encodeNode (Fuaran.drawingSpec "chart" ds: Node<obj>)
+
+               Expect.equal
+                   (encoded (Charts.lower (derivedSpecWith absent.Table []) (orderRows absent)))
+                   (encoded (Charts.lower (derivedSpecWith phase2568 []) (Seq.ofList (derivedRows phase2568))))
+                   "Ordinal, as before"
+           }
+
+           test "an authored list still wins over a stated order" {
+               let case = find "derived-order-stated"
+               let spec = derivedSpecWith case.Table [ "store-b"; "store-a" ]
+
+               Expect.equal (Charts.seriesFieldsOf spec (orderRows case)) [ "store-b"; "store-a" ] "authored wins"
+           }
+
+           test "the data table's columns follow the stated order" {
+               let case = find "derived-order-stated"
+
+               match Charts.tableModel (derivedSpecWith case.Table []) (orderRows case) with
+               | Some table -> Expect.equal table.Columns ("day" :: case.Series) "x, then the series in order"
+               | None -> failtest "the stated-order chart has a data table"
+           }
+
+           test "a capped copy keeps the order the rows state" {
+               let case = find "derived-order-stated"
+               let capped = BindingResolver.truncateRows 2 (orderRows case)
+               Expect.equal (BindingResolver.statedColumns capped) case.Stated.Value "the order survives the cap"
+               Expect.equal (Seq.length capped) 2 "capped"
+           }
+
+           test "a source read off a table draws its series in the table's column order, on the server renderer" {
+               // The two shapes a stored page's resolved request takes: drawn in place
+               // as a Transform over the table the host returned, or left a Query whose
+               // host-fed result is that table.
+               let table =
+                   match
+                       Fuaran.Core.ColumnCodec.decode (
+                           "{\"columns\":{\"day\":{\"validity\":[true,true],\"values\":[\"2026-10-29\",\"2026-10-30\"]},"
+                           + "\"store-a\":{\"validity\":[true,true],\"values\":[76,90]},"
+                           + "\"store-b\":{\"validity\":[true,true],\"values\":[52,61]},"
+                           + "\"store-c\":{\"validity\":[true,true],\"values\":[132,128]}},"
+                           + "\"schema\":[{\"name\":\"day\",\"type\":\"string\"},{\"name\":\"store-c\",\"type\":\"float\"},"
+                           + "{\"name\":\"store-a\",\"type\":\"float\"},{\"name\":\"store-b\",\"type\":\"float\"}]}"
+                       )
+                   with
+                   | Ok(Fuaran.Core.Embedded t) -> t
+                   | other -> failwithf "the table did not decode: %A" other
+
+               let querySources =
+                   { BindingResolver.empty with
+                       QueryResults = Map.ofList [ "trend", box (BindingResolver.TableRows.OfTable table) ] }
+
+               let shapes: (string * BindingResolver.BindingSources * Binding<Row seq>) list =
+                   [ ("Transform",
+                      BindingResolver.empty,
+                      Binding.Transform(TransformSource.Data(Fuaran.Core.Embedded table), [], None))
+                     ("Query", querySources, Binding.Query("trend", unbox, None)) ]
+
+               for shape, sources, source in shapes do
+                   match BindingResolver.resolveRowsWithFields sources source with
+                   | BindingResolver.Resolved rows, fields ->
+                       Expect.equal
+                           (BindingResolver.statedColumns rows)
+                           [ "day"; "store-c"; "store-a"; "store-b" ]
+                           (sprintf "%s: the rows carry the schema's order" shape)
+
+                       Expect.equal fields table.Schema (sprintf "%s: the schema rides beside the rows" shape)
+                   | other, _ -> failtestf "%s did not resolve: %A" shape other
+
+                   let tree: Node<obj> =
+                       { Id = "trend"
+                         Kind =
+                           NodeKind.Chart
+                               { Defaults.chart with
+                                   Kind = ChartKind.Line
+                                   Source = source
+                                   XField = "day"
+                                   YFields = []
+                                   Title = Some(TextSource.Literal "Revenue by store") }
+                         State = None
+                         Style = None
+                         Accessibility = None
+                         Motion = Defaults.Motion.none
+                         Fallback = None
+                         ExtraAttributes = None
+                         KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
+                         Tooltip = None
+                         Visible = None }
+
+                   let html = Fuaran.UI.Renderer.Server.Render.render sources tree
+
+                   let at (name: string) =
+                       html.IndexOf(name, StringComparison.Ordinal)
+
+                   Expect.isGreaterThan (at "store-c") -1 (sprintf "%s: store-c drawn" shape)
+                   Expect.isLessThan (at "store-c") (at "store-a") (sprintf "%s: store-c before store-a" shape)
+                   Expect.isLessThan (at "store-a") (at "store-b") (sprintf "%s: store-a before store-b" shape)
+           } ]
+         @ fixtureTests)
+
 // ── Phase 2068 — the lowering memo, and the provenance scope a render declares ──
 //
 // The lowering is a pure function of its limits, style, spec and rows, so the

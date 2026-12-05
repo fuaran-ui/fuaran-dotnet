@@ -855,8 +855,14 @@
          from RenderPolicy.defaults does not). The number stays, because in
          this 0.x line a breaking change takes a minor and 0.108.0 is already
          one minor ahead of the last tag. An UNTAGGED DRAFT: changes of this
-         class or lower ride it. See STABILITY.md "0.108.0". -->
-    <Version>0.112.1</Version>
+         class or lower ride it. See STABILITY.md "0.108.0".
+         0.113.0 (Phase 2976, 2026-12-05) - v0.112.0 is TAGGED and the
+         0.112.1 slot carried patches only. Phase 2976 adds public members
+         (BindingResolver.TableRows and two functions, Charts.
+         derivedSeriesFieldsIn), so the slot advances to the next minor. An
+         UNTAGGED DRAFT: changes of this class or lower ride it. See
+         STABILITY.md "0.113.0". -->
+    <Version>0.113.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

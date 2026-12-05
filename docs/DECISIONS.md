@@ -10,6 +10,49 @@ consequence.
 
 ---
 
+## 2026-12-05 — D58: a derived chart draws its series in the column order its source states, read off the table the rows came from
+
+**Decided (Phase 2976; WIRE_FORMAT §3.6.29).** A chart whose `yFields` is empty reads its series off its rows
+(Phase 2568), and drew them Ordinal by column name, because a decoded row is a map and holds no other order. A trend
+whose columns are subjects then disagreed with the same trend authored with its series named: the source writes its
+subjects in first-appearance order, and the legend, the colour each series takes and the accessible summary all
+follow the series order. First appearance by ROW cannot recover it, since every subject is present in the first row.
+So the order has to be stated, and it has to travel with the DATA: the series are data-named, and a list on the
+chart would name data the author did not write, which is what an empty `yFields` exists to avoid.
+
+**The order is the column order of the table the rows were read off — its schema.** No member is added anywhere.
+The ordered list already exists on the wire: canonical columnar data's `schema` is an array, decoded as an ordered
+list by every host. What changes is that the rows a renderer reads off a table keep it:
+
+- a `Transform` result (and so a resolved request a host draws in place as a `Transform` over the embedded table
+  it returned, which is how a stored page reaches its chart);
+- a `Query` result the host supplies as a table: canonical columnar data on a host that resolves raw values, and on
+  this host rows carried as `BindingResolver.TableRows` (`TableRows.OfTable`), which the decoded wire accessor
+  reads as any `Row seq`. A `Query` result's population was always the host's (§5), so this is the host stating
+  the order, not the tree.
+
+Against that list the derivation is: listed series first, in list order (a name listed twice counts at its first
+place); a listed column that is not a series (`xField`, a column the 2568 rule disqualifies, a name no row holds) is
+skipped, never an error; a series the list omits follows, Ordinal. No list, or an empty schema, is Ordinal, so
+every existing document and golden is unchanged. A `Query` result supplied as row objects states no order.
+
+**Rejected:** an authored order on the chart (it defeats §3.6.29: the author would be naming data); an optional
+ordered-column member on a query-result envelope (there is no such envelope; population is a host concern, and
+the table form already carries the order); a member of the page document (§32.6: a page carries no rows, so no
+row order, and the demanded document is a read-set that does not depend on one); inferring the order from the rows
+(first appearance by row ties on a wide trend, as above); and threading an explicit order argument through each
+renderer's chart callback (a signature change at four public seams, where the rows already pass through them).
+
+**Consequence.** `Charts.derivedSeriesFieldsIn columns xField rows` is the rule; `derivedSeriesFields` applies it
+to the order its rows state (`BindingResolver.statedColumns`). Rows read off a table are `TableRows`, a `Row seq`
+to every other reader. `resolveRowsWithFields` returns a `Query` table's schema beside its rows as it does a
+`Transform`'s, so §3.6.27's bound-field metadata reads the same way for both. The lowering, the data table
+(`tableModel`), the provenance-stamped render's capped copy (`truncateRows`) and the AG adapter all read the order.
+The corpus pins it in `chart-lowering/derived-order/` (stated, absent, partial, non-series). A host that draws a
+stored page by substituting each resolved request as a `Transform` over the table it returned needs no change of
+its own for a stored trend to equal the compiled one, provided its resolver writes the table's columns in the
+source's order; a host that feeds a `Query` with row objects must feed the table instead. Hosts that derive series but read no order (Python, Rust) are pending in §11.0.
+
 ## 2026-12-04 — D57: a member typed by the host's message type is reached on every tree, and a typed tree refuses only a message the wire cannot carry
 
 **Decided (Phase 2968; WIRE_FORMAT §3.4).** D56 left group 4 waiting on a ruling of its own: six reached members whose

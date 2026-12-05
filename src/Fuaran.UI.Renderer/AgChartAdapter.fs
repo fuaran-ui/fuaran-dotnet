@@ -268,20 +268,21 @@ let renderChartWithReady<'Msg>
     match stateNode with
     | Some node -> Some(context.RecurseRender node)
     | None ->
-        let rows =
+        let stated, rows =
             match resolution with
-            | BindingResolver.Resolved seq -> Seq.toList seq
-            | _ -> []
+            | BindingResolver.Resolved seq -> BindingResolver.statedColumns seq, Seq.toList seq
+            | _ -> [], []
 
         // Phase 2568 — an empty `YFields` reads its series off the rows: one AG
-        // series per numeric column other than `XField`, Ordinal-ordered and named
-        // by the column, exactly the set the first-party lowering derives. A table
-        // with more such columns than the series cap is not truncated here: the
-        // adapter declines (`None`), and the first-party path draws the typed
-        // refusal. An authored list is passed through as before.
+        // series per numeric column other than `XField`, named by the column, in
+        // the order the rows' source states and else Ordinal (Phase 2976) — exactly
+        // the set and order the first-party lowering derives. A table with more
+        // such columns than the series cap is not truncated here: the adapter
+        // declines (`None`), and the first-party path draws the typed refusal. An
+        // authored list is passed through as before.
         let derived =
             match spec.YFields with
-            | [] -> Some(Fuaran.UI.Charts.derivedSeriesFields spec.XField rows)
+            | [] -> Some(Fuaran.UI.Charts.derivedSeriesFieldsIn stated spec.XField rows)
             | _ -> None
 
         match rows, context.State.OnEmpty, derived with

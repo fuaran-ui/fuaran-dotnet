@@ -381,6 +381,59 @@ let private rowsOfTable (table: Fuaran.Core.Table) : Row list =
               n, cellToRowObj cell)
           |> Map.ofList ]
 
+/// Phase 2976 — rows read off a table, which keep the table's schema: its column order and each
+/// column's field.
+///
+/// A `Row` is a map, so a row holds no column order of its own (WIRE_FORMAT §3.6.29); a table
+/// does, in its schema. Rows read off a table — a `Transform` result, or a `Query` result a host
+/// supplies as a table (`TableRows.OfTable`) — are this carrier, a plain `Row seq` to every reader
+/// that only enumerates them. A chart that derives its series from its rows draws them in the
+/// schema's order (`statedColumns`), and a slot that shows a bound field's label or unit
+/// (§3.6.27) reads the schema as it does a `Transform`'s. What a reader does with a column that is
+/// not one of its series is the reader's rule, not this type's.
+[<Sealed>]
+type TableRows(schema: Fuaran.Core.Field list, rows: Row list) =
+    /// The table's schema, in column order.
+    member _.Schema = schema
+    /// The column order the source states: the schema's names.
+    member _.Columns = schema |> List.map (fun (f: Fuaran.Core.Field) -> f.Name)
+    /// The rows, in source order.
+    member _.Rows = rows
+
+    /// A table's rows over its schema — the form a host gives a `Query` result whose column order
+    /// it states.
+    static member OfTable(table: Fuaran.Core.Table) : TableRows =
+        TableRows(table.Schema, rowsOfTable table)
+
+    interface System.Collections.Generic.IEnumerable<Row> with
+        member _.GetEnumerator() = (rows :> Row seq).GetEnumerator()
+
+    interface System.Collections.IEnumerable with
+        member _.GetEnumerator() =
+            (rows :> System.Collections.IEnumerable).GetEnumerator()
+
+/// The column order a row source states: a `TableRows` carrier's columns, and none for every other
+/// sequence (row objects state no order).
+let statedColumns (rows: Row seq) : string list =
+    match box rows with
+    | :? TableRows as stated -> stated.Columns
+    | _ -> []
+
+/// The schema a row source carries: a `TableRows` carrier's, and none for every other sequence.
+let private carriedSchema (rows: Row seq) : Fuaran.Core.Field list =
+    match box rows with
+    | :? TableRows as stated -> stated.Schema
+    | _ -> []
+
+/// The first `count` rows of `rows`, keeping the schema it carries: a capped copy of a
+/// `TableRows` carrier is a carrier over the same schema, so capping never drops the order.
+let truncateRows (count: int) (rows: Row seq) : Row seq =
+    let capped = rows |> Seq.truncate count |> List.ofSeq
+
+    match carriedSchema rows with
+    | [] -> Seq.ofList capped
+    | schema -> TableRows(schema, capped) :> Row seq
+
 /// Phase 1891 — a State value as the resolver reads it: a prepared version (an edited grid's
 /// live table, written whole by a host's edit log) reads as its rows, the shape every other
 /// writer of a grid's key stores; every other value is itself.
@@ -1000,10 +1053,9 @@ let rec resolve<'T> (sources: BindingSources) (binding: Binding<'T>) : Resolutio
         match evalTransformFrame sources source pipeline (defaultArg parameters []) with
         | Error m -> Errored m
         | Ok result ->
-            let rows = rowsOfTable result
-
+            // Phase 2976 — the rows keep the result's column order (`TableRows`).
             try
-                Resolved(unbox<'T> (box (Seq.ofList rows)))
+                Resolved(unbox<'T> (box (TableRows.OfTable result)))
             with ex ->
                 Errored(
                     sprintf
@@ -1762,8 +1814,9 @@ let resolveScalarBool (sources: BindingSources) (binding: Binding<bool>) : Resol
 /// result schema its columns are read from (Phase 2209). A `Binding.Transform`
 /// evaluates ONCE, through the same frame machinery `resolve` uses, and its
 /// result's schema rides beside the rows; every other binding case resolves
-/// exactly as `resolve` does and has no fields — so a slot that is not a
-/// `Transform` has no bound field and renders as before.
+/// exactly as `resolve` does, and has fields only where its value is rows read
+/// off a table (`TableRows`, Phase 2976) — so a slot whose source resolves to
+/// row objects has no bound field and renders as before.
 let resolveRowsWithFields
     (sources: BindingSources)
     (binding: Binding<Row seq>)
@@ -1772,8 +1825,13 @@ let resolveRowsWithFields
     | Binding.Transform(source, pipeline, parameters) ->
         match evalTransformFrame sources source pipeline (defaultArg parameters []) with
         | Error m -> Errored m, []
-        | Ok result -> Resolved(Seq.ofList (rowsOfTable result)), result.Schema
-    | other -> resolve<Row seq> sources other, []
+        | Ok result -> Resolved(TableRows.OfTable result :> Row seq), result.Schema
+    // Phase 2976 — a `Query` (or any other source) whose value is rows read off a table carries
+    // that table's schema, as a `Transform`'s result does.
+    | other ->
+        match resolve<Row seq> sources other with
+        | Resolved rows as resolved -> resolved, carriedSchema rows
+        | unresolved -> unresolved, []
 
 // ─── A bound field's metadata at the read sites (Phase 2209) ─────────────────
 //
