@@ -10,6 +10,29 @@ consequence.
 
 ---
 
+## 2026-12-05 — D62: a State default at an I18n argument still holding a null is no default, and `TabHeader.disabled` seeds as every Binding<bool> slot does
+
+**Decided (Phase 2959; WIRE_FORMAT §5's *An unreadable `defaultValue` is a VALUE*, rule 4, and §24.4).** The rule: **A `State` default at an I18n argument, on the `Binding.I18n` and the `TextSource.I18n` form alike, is read as a `State` default is read anywhere else: a member that is or holds a `null` is not written, and a default that still holds a `null` (an array element) is no default: it seeds no `$state.<key>` and is not written.**
+This host read every I18n argument through the `Binding<JVal>` parser, whose bridge turns a JSON `null` into an empty
+string, so a default of `[null]` seeded and wrote `[""]` and `["a",null]` seeded and wrote `["a",""]`: values the
+author never wrote, which the TypeScript, Go and Rust hosts never produced. The argument decoder now applies §5 rule 4
+to a `State` argument's default before that parser sees it. Nothing else about how a `null` is read moves: the bridge
+is shared, and a `Static` argument, a `Transform` parameter and every other position keep their decode. The Python host
+kept the `null` on the `Binding.I18n` form and wrote it; it is fixed in the same change-set. The phase's other
+premise, that this host and the TypeScript host do not seed a right-typed `TabHeader.disabled` default, was measured
+false on all five hosts: each seeds `true` and `false` and nothing for any other default (this host has walked the
+slot since Phase 2381). No host changes for it; the corpus now pins it. **Rejected:** mapping a `null` to "no value"
+in the shared bridge (it reaches every `Binding<JVal>` and structural position, a wider change than the ruling asks
+for); writing the default back as carried (rule 4 says a default still holding a `null` is not written).
+
+**Consequence.** A stored tree whose I18n argument is a `State` with a `null`-holding default re-encodes to different
+bytes on this host (the default is gone, or loses its `null`-holding members), and so to a different content hash,
+and seeds nothing where it seeded `[""]`. Every other tree is byte-unchanged. No public type, member or signature
+moves. Pinned by the `default-resolution/` family's `tab-header-disabled-*`, `binding-i18n-argument-*` and
+`text-source-i18n-argument-*` vectors and the `kept-member/` family's `i18n-state-default-*` decode vectors.
+
+---
+
 ## 2026-12-05 — D61: a binding in the lenient `Bound` wrapper keeps its carried default
 
 **Decided (Phase 2958; WIRE_FORMAT §16 and §5's *An unreadable `defaultValue` is a VALUE*).** The rule: **A binding that arrives in the lenient `Bound` wrapper at a binding position is written as that binding, unwrapped, with every member it carries at the binding's own path: a `State`, `Filter` or `Selection` default its slot cannot read is written back as carried, exactly as the same binding written without the wrapper.**

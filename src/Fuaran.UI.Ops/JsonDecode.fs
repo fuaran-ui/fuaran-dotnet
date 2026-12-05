@@ -1569,16 +1569,17 @@ let rec private holdsNull (j: Json) =
     | JObject m -> m |> Map.exists (fun _ v -> holdsNull v)
     | _ -> false
 
+/// §15.8 rule 3 inside a value: a member that is or holds a null goes, at any depth.
+let rec private pruneNull (j: Json) =
+    match j with
+    | JObject m -> JObject(m |> Map.filter (fun _ v -> not (holdsNull v)))
+    | JArray xs -> JArray(List.map pruneNull xs)
+    | other -> other
+
 /// Phase 2911 — a carried `defaultValue` as the slot holds it (WIRE_FORMAT §5, ruled
 /// 2026-11-30): rule 3 applied inside it as to a kept value, so a member that is or holds a
 /// null goes, and a default still holding a null is not carried.
 let private carriedValue (j: Json) : Fuaran.Core.JVal option =
-    let rec pruneNull (j: Json) =
-        match j with
-        | JObject m -> JObject(m |> Map.filter (fun _ v -> not (holdsNull v)))
-        | JArray xs -> JArray(List.map pruneNull xs)
-        | other -> other
-
     let pruned = pruneNull j
 
     if holdsNull pruned then
@@ -3091,6 +3092,34 @@ and private decodeBindingJVal (path: string) (j: Json) : Result<Binding<JVal>, D
         (JStr closureSentinel)
         j
 
+/// Phase 2959 — an I18n argument (either form) as a binding. A `State` argument's default
+/// is read by WIRE_FORMAT §5 rule 4 before the slot's parser sees it: a member that is or
+/// holds a null goes, and a default still holding a null (an array element) is no default
+/// and is not written. The `Binding<JVal>` parser alone reads such a null as `""`, so `[null]`
+/// seeded and wrote `[""]`, a value the author never wrote. Nothing else about a null moves.
+and private decodeI18nArgBinding (path: string) (j: Json) : Result<Binding<JVal>, DecodeError> =
+    let arg =
+        match j with
+        | JObject fields when Map.tryFind "$type" fields = Some(JString "State") ->
+            [ "defaultValue"; "initialValue"; "default" ]
+            |> List.fold
+                (fun (acc: Map<string, Json>) name ->
+                    match Map.tryFind name acc with
+                    | Some JNull -> acc
+                    | Some dv when holdsNull dv ->
+                        let pruned = pruneNull dv
+
+                        if holdsNull pruned then
+                            Map.remove name acc
+                        else
+                            Map.add name pruned acc
+                    | _ -> acc)
+                fields
+            |> JObject
+        | other -> other
+
+    decodeBindingJVal path arg
+
 /// Fuaran-UI Phase 1661 — a `TextSource.I18n` argument bag, discriminated BY
 /// INSPECTION (WIRE_FORMAT.md §5).
 ///
@@ -3146,7 +3175,7 @@ and private decodeI18nArgMap (path: string) (j: Json) : Result<Map<string, Bindi
                     // spelling below.
                     | Some(JString "Static"), Some raw ->
                         decodeJVal (argPath + ".value") raw |> Result.map (Some >> Binding.Static)
-                    | _ -> decodeBindingJVal argPath v
+                    | _ -> decodeI18nArgBinding argPath v
                 | literal -> decodeJVal argPath literal |> Result.map (Some >> Binding.Static)
 
             decoded |> Result.map (fun b -> k, b))
@@ -3807,7 +3836,7 @@ and private decodeBindingObjArgs (path: string) (j: Json) : Result<Map<string, B
         let entries = fields |> Map.toList
 
         let mapped =
-            traverse (fun (k, v) -> decodeBindingJVal (path + "." + k) v |> Result.map (fun b -> k, b)) entries
+            traverse (fun (k, v) -> decodeI18nArgBinding (path + "." + k) v |> Result.map (fun b -> k, b)) entries
 
         mapped |> Result.map Map.ofList
 

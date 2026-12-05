@@ -7819,6 +7819,20 @@ document that declares no ceiling is exactly the control it was.
 only; Phase 2976 adds public members, which a patch may not do, so pre-1.0 it takes the next minor: `<Version>` is
 0.113.0 and the 0.112.1 entries below ship in it. The derived emit (`version-derives.json`) was run with the advance.
 
+### Phase 2959 — a State default at an I18n argument still holding a null is no default (behavioural; breaking on re-encode)
+
+Package `Fuaran.UI.Ops`. WIRE_FORMAT §5 rule 4 and §24.4; decision D62. No public type, member or signature moves; it
+rides the open 0.113.0 slot, which pre-1.0 admits a behaviour change.
+
+- **The rule (D62).** **A `State` default at an I18n argument, on the `Binding.I18n` and the `TextSource.I18n` form alike, is read as a `State` default is read anywhere else: a member that is or holds a `null` is not written, and a default that still holds a `null` (an array element) is no default: it seeds no `$state.<key>` and is not written.**
+- **Behaviour.** A `State` argument with `"defaultValue":[null]` now seeds nothing and re-encodes without the default,
+  where this host seeded and wrote `[""]` (`["a",null]` wrote `["a",""]`); a stored tree of that shape re-encodes to
+  different bytes and a different content hash. How a `null` is read at every other position is unchanged.
+  `TabHeader.disabled` needed no change: this host already seeds a boolean default there and nothing else.
+- **Corpus.** `default-resolution/default-resolution-vectors.json` gains ten vectors (`tab-header-disabled-*`,
+  `binding-i18n-argument-*`, `text-source-i18n-argument-*`); `kept-member/kept-member-vectors.json` gains four decode
+  vectors, `i18n-state-default-*`.
+
 ### Phase 2958 — a binding in the lenient `Bound` wrapper keeps its carried default (behavioural; breaking on re-encode)
 
 Package `Fuaran.UI.Ops`. WIRE_FORMAT §16 and §5; decision D61. No public type, member or signature moves; it rides the
