@@ -321,8 +321,8 @@ let rec private mapBinding<'T> (conv: obj -> 'T) (readDefault: obj -> 'T option)
     // host-produced `Deferred`). Pass through; the resolver dispatches at resolution time.
     | Binding.Invoke(capabilityId, args) -> Binding.Invoke(capabilityId, args)
 
-/// A default the cast takes as it is (an in-process value of the slot's type), else the one the
-/// slot's decode rule `read` reads from it.
+/// A default, or a `Static` value (Phase 2955), the cast takes as it is (an in-process value of the
+/// slot's type), else the one the slot's decode rule `read` reads from it.
 let private castDefault (conv: obj -> 'T) (read: obj -> 'T option) (v: obj) : 'T option =
     try
         Some(conv v)
