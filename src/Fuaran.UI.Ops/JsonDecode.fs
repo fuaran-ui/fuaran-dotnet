@@ -1636,6 +1636,10 @@ let internal compactBindingAt (rev: Fuaran.Core.PathSegment list) (typed: Fuaran
 /// typed decode, `typed` (the root's generated encoding), holds no default at that path.
 /// Inside it rule 3 applies as to a kept value: a member that is or holds a null goes, and a
 /// default still holding a null is not recorded.
+///
+/// Phase 2958 — a lenient `Bound` wrapper at a binding position (§16) re-encodes as its
+/// binding, so the binding is walked at the wrapper's own path: a default it carries is
+/// recorded where the encoder writes it, as for the same binding written strictly.
 let private keptEntriesUnder
     (log: ReadLog)
     (typed: Lazy<Fuaran.Core.JVal> option)
@@ -1698,6 +1702,10 @@ let private keptEntriesUnder
                     match carriedValue v with
                     | Some jv -> kept.Add(List.rev (Fuaran.Core.PathSegment.Key "defaultValue" :: rev), jv, true)
                     | None -> ()
+                elif k = "binding" && owner = Some("Binding", "Bound") then
+                    // Phase 2958 — the lenient `Bound` wrapper at a binding position (§16) is not
+                    // written: its binding is, at the wrapper's own path, so it is walked there.
+                    value rev (WireShapes.Shape.Union "Binding") v
                 else
                     match owner |> Option.bind (fun (u, tag) -> Map.tryFind (u, tag, k) hostedJsonShapes) with
                     | Some h -> hosted at h v

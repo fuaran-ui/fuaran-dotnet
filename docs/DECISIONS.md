@@ -10,6 +10,29 @@ consequence.
 
 ---
 
+## 2026-12-05 — D61: a binding in the lenient `Bound` wrapper keeps its carried default
+
+**Decided (Phase 2958; WIRE_FORMAT §16 and §5's *An unreadable `defaultValue` is a VALUE*).** The rule: **A binding that arrives in the lenient `Bound` wrapper at a binding position is written as that binding, unwrapped, with every member it carries at the binding's own path: a `State`, `Filter` or `Selection` default its slot cannot read is written back as carried, exactly as the same binding written without the wrapper.**
+§16 says a shorthand "re-encodes to the verbose canonical bytes", and the wrapper's verbose form is the binding it
+wraps; §5 rule 1 says an unreadable default is never dropped. This host decoded the wrapper by decoding its binding in
+place, but its kept-member walk, which records a default the slot cannot read at the binding's `defaultValue` path,
+walked the wrapped binding one level down, at `<slot>.binding`, a path the typed encoding does not hold. So nothing was
+recorded and the default was dropped; written without the wrapper, the same binding kept it. The TypeScript, Go, Rust
+and Python hosts already wrote it carried, byte for byte, at a `Binding<string>`, `Binding<bool>`, `Binding<int>` and
+`Binding<float>` slot and at a `Range` pair (measured before the change). The walk now enters the wrapped binding at
+the wrapper's own path. **Rejected:** writing the wrapper back (it is decode-only, and the other four hosts unwrap it);
+recording the default alone at the unwrapped path and leaving the binding's other members where they were (they are
+members of the same written object, so they belong at the same path; an undeclared member inside the wrapped binding
+is now kept on the unwrapped binding, as the Go, Rust and Python hosts keep it).
+
+**Consequence.** A stored tree holding a binding in the `Bound` wrapper whose default its slot cannot read re-encodes
+to different bytes on this host (the default is written), and so to a different content hash; an undeclared member
+inside such a wrapped binding is now written too. A tree without the wrapper is byte-unchanged. No public type, member
+or signature moves. Pinned by the `kept-member/` family's `bound-wrapper-unreadable-default-{string,bool,float}` decode
+vectors.
+
+---
+
 ## 2026-12-05 — D60: `Switch.on` reads and writes one way on every host
 
 **Decided (Phase 2956; the decode half ruled 2026-12-03).** The rule: **`Switch.on` is a `Binding<string>` read one way on every host, and an op writes it as the node path does: a `Static` whose value is not a string (`null` and no value included) is refused, `WRONG_TYPE` at `$.kind.on.value` on decode and `KindMismatch` on apply; a `ReplaceBinding` or `UpdateProp` at `On` whose `State` carries a default writes `on` with that default (a default the string reading refuses is carried), never the compact `stateKey`; and a `Static` holding `null` is refused with `KindMismatch` at any slot whose rule refuses it, never written.** This host

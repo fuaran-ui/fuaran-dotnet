@@ -7819,6 +7819,19 @@ document that declares no ceiling is exactly the control it was.
 only; Phase 2976 adds public members, which a patch may not do, so pre-1.0 it takes the next minor: `<Version>` is
 0.113.0 and the 0.112.1 entries below ship in it. The derived emit (`version-derives.json`) was run with the advance.
 
+### Phase 2958 — a binding in the lenient `Bound` wrapper keeps its carried default (behavioural; breaking on re-encode)
+
+Package `Fuaran.UI.Ops`. WIRE_FORMAT §16 and §5; decision D61. No public type, member or signature moves; it rides the
+open 0.113.0 slot, which pre-1.0 admits a behaviour change.
+
+- **The rule (D61).** **A binding that arrives in the lenient `Bound` wrapper at a binding position is written as that binding, unwrapped, with every member it carries at the binding's own path: a `State`, `Filter` or `Selection` default its slot cannot read is written back as carried, exactly as the same binding written without the wrapper.**
+- **Behaviour.** A `{"$type":"Bound","binding":{"$type":"State","defaultValue":<unreadable>,"key":k}}` at a binding
+  slot now re-encodes as the `State` with its default carried, where this host dropped the default; a stored tree of
+  that shape re-encodes to different bytes and a different content hash. An undeclared member inside the wrapped
+  binding is now kept on the unwrapped binding. Trees without the wrapper are byte-identical.
+- **Corpus.** `kept-member/kept-member-vectors.json` gains three decode vectors,
+  `bound-wrapper-unreadable-default-{string,bool,float}`.
+
 ### Phase 2956 — `Switch.on` reads and writes one way on every host (behavioural; breaking on apply)
 
 Package `Fuaran.UI.Ops`. WIRE_FORMAT §3.2 and §3.4 (the decode half ruled 2026-12-03); decision D60. No public type,
