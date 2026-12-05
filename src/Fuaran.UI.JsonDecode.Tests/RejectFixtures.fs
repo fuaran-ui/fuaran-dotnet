@@ -3146,7 +3146,55 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.capabilities[1]"
         IsOp = false
         Description =
-          "a Mount whose `capabilities` list holds a JSON number where each element is a capability name string. The path carries the element's index, below the member (WIRE_FORMAT §29, an array element's path carries its index), on decode and on an UpdateProp at `Capabilities` (Phase 2967)" } ]
+          "a Mount whose `capabilities` list holds a JSON number where each element is a capability name string. The path carries the element's index, below the member (WIRE_FORMAT §29, an array element's path carries its index), on decode and on an UpdateProp at `Capabilities` (Phase 2967)" }
+      { Id = "reject-2956-switch-on-static-number"
+        Json =
+          """{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"on":{"$type":"Static","value":2}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.on.value"
+        IsOp = false
+        Description =
+          "a Switch whose `on` is a `Static` holding a JSON number. `Switch.on` is a `Binding<string>` and is decoded as every other `Binding<string>` slot is (`Link.href` refuses the same value at `$.kind.href.value` on every host), so a `Static` whose value is not a string is refused, never kept, coerced or written as a stand-in (ruled 2026-12-03, Phase 2956)" }
+      { Id = "reject-2956-switch-on-static-boolean"
+        Json =
+          """{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"on":{"$type":"Static","value":true}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.on.value"
+        IsOp = false
+        Description =
+          "a Switch whose `on` is a `Static` holding a JSON boolean. `Switch.on` is a `Binding<string>` and is decoded as every other `Binding<string>` slot is (`Link.href` refuses the same value at `$.kind.href.value` on every host), so a `Static` whose value is not a string is refused, never kept, coerced or written as a stand-in (ruled 2026-12-03, Phase 2956)" }
+      { Id = "reject-2956-switch-on-static-object"
+        Json =
+          """{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"on":{"$type":"Static","value":{"a":"x"}}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.on.value"
+        IsOp = false
+        Description =
+          "a Switch whose `on` is a `Static` holding a JSON object. `Switch.on` is a `Binding<string>` and is decoded as every other `Binding<string>` slot is (`Link.href` refuses the same value at `$.kind.href.value` on every host), so a `Static` whose value is not a string is refused, never kept, coerced or written as a stand-in (ruled 2026-12-03, Phase 2956)" }
+      { Id = "reject-2956-switch-on-static-array"
+        Json =
+          """{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"on":{"$type":"Static","value":["a"]}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.on.value"
+        IsOp = false
+        Description =
+          "a Switch whose `on` is a `Static` holding a JSON array (of strings). `Switch.on` is a `Binding<string>` and is decoded as every other `Binding<string>` slot is (`Link.href` refuses the same value at `$.kind.href.value` on every host), so a `Static` whose value is not a string is refused, never kept, coerced or written as a stand-in (ruled 2026-12-03, Phase 2956)" }
+      { Id = "reject-2956-switch-on-static-null"
+        Json =
+          """{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"on":{"$type":"Static","value":null}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.on.value"
+        IsOp = false
+        Description =
+          "a Switch whose `on` is a `Static` holding JSON null. `Switch.on` is a `Binding<string>` and is decoded as every other `Binding<string>` slot is (`Link.href` refuses the same value at `$.kind.href.value` on every host), so a `Static` whose value is not a string is refused, never kept, coerced or written as a stand-in (ruled 2026-12-03, Phase 2956)" }
+      { Id = "reject-2956-switch-on-static-no-value"
+        Json =
+          """{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"on":{"$type":"Static"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.on.value"
+        IsOp = false
+        Description =
+          "a Switch whose `on` is a `Static` holding no `value` member at all. `Switch.on` is a `Binding<string>` and is decoded as every other `Binding<string>` slot is (`Link.href` refuses the same value at `$.kind.href.value` on every host), so a `Static` whose value is not a string is refused, never kept, coerced or written as a stand-in (ruled 2026-12-03, Phase 2956)" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

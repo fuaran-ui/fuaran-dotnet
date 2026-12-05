@@ -841,6 +841,14 @@ let generatedLayerTests =
                     // reads either document whole.
                     "reject-2571-select-group-value-twice.json"
                     "reject-2571-select-group-value-unknown.json"
+                    // Fuaran-UI Phase 2956 — `Switch.on` is a `Binding<string>`, and a
+                    // `Static` there with NO value is refused (as at `Link.href`). The
+                    // generated decoder reads a `Static`'s value as optional, so it
+                    // accepts the absence; that a string slot demands one is the policy
+                    // decoder's rule (`schema.json` states it as `required`). Its five
+                    // siblings (a number, a boolean, an object, an array, `null`) are
+                    // wrong-TYPED values, which structure judges, so they stay off it.
+                    "reject-2956-switch-on-static-no-value.json"
                     "reject-action-print-with-payload.json"
                     "reject-box-masonry-nonpositive-cols.json"
                     "reject-chart-annotation-date-unparseable.json"
