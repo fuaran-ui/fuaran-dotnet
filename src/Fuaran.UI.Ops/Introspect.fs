@@ -77,15 +77,15 @@ let kindName (kind: NodeKind<'Msg>) : string = Kind.name kind
 //      `Columns[i].Label`), or the literal `Children`, whose route is
 //      InsertChild / RemoveNode / MoveNode / ReorderChildren.
 //
-// `Action` fields (`OnClick`, `OnSubmit`, `OnChange`, `OnSelect`, `OnRowClick`,
-// …) are on NONE of those routes: a closure is not expressible as a wire value,
-// so no op sets one and `EditNode` replaces the whole kind instead. They were
-// listed here and are not any more. Advertising an unreachable field is worse
+// Three `Action` members are reached: `Button.OnClick`, `Form.OnSubmit` and
+// `Modal.OnDismiss` are written by the generated reach table (D57, Phase 2968),
+// so they are advertised through it like any other member it writes. Every
+// other handler (`OnChange`, `OnSelect`, `OnRowClick`, …) is excluded by the
+// table and on NONE of the routes above, so no op sets one and `EditNode`
+// replaces the whole kind instead. Advertising an unreachable field is worse
 // than omitting it, because the author believes the hint, tries the path, and
 // gets a refusal that reads as a bug in their own emission — which is exactly
-// what two independent model families did against `Button.Label`. If actions
-// ever need describing, they want their own enumeration beside
-// `availableBindingSlots`, not a slot on this one.
+// what two independent model families did against `Button.Label`.
 //
 // TWO SOURCES, ONE LIST. A top-level `UpdateProp` asks the generated reach table
 // first (`UpdatePropReach.write`, Phases 2965 and 2967, D56) and falls back to
@@ -93,13 +93,14 @@ let kindName (kind: NodeKind<'Msg>) : string = Kind.name kind
 // below lists what the hand dispatch sets, and `tableFields` asks the table which
 // members it writes, so a member a regeneration adds is advertised without an
 // edit here. `HintHonestyTests` holds both directions: every advertised name is
-// reachable, and every member the table writes is advertised.
+// reachable, and every member the table writes is advertised; it also holds the
+// two lists disjoint, so a member that moves into the table leaves the hand list.
 
 /// The members the generated reach table writes for this kind, in the table's
 /// order. A member is written when its typed write claims it: the probe reader
 /// refuses every value, so `write` answers `Some` exactly for the members it owns
 /// and never builds a kind.
-let private tableFields (kind: NodeKind<'Msg>) : string list =
+let internal tableFields (kind: NodeKind<'Msg>) : string list =
     let refuse =
         { new UpdatePropReach.IRead with
             member _.Read<'T>(_read: obj -> Result<'T, JsonDecode.DecodeError>, _value: obj) = Error "probe" }
@@ -116,7 +117,7 @@ let private tableFields (kind: NodeKind<'Msg>) : string list =
 
 /// The members `Apply`'s hand dispatch sets, per kind (and the structural
 /// signpost `Children`). The table's members are added by `availableFields`.
-let private handFields (kind: NodeKind<'Msg>) : string list =
+let internal handFields (kind: NodeKind<'Msg>) : string list =
     match kind with
     // -- Layout --
     | NodeKind.Box spec ->
@@ -199,10 +200,10 @@ let private handFields (kind: NodeKind<'Msg>) : string list =
     // per-item identity, so there is no nested path into it.
     | NodeKind.Drawing _ -> []
     // -- Input --
-    | NodeKind.Form _ -> [ "Fields"; "SubmitLabel" ]
-    // No hand arm in `Apply`, and the reach table declares `Items` but writes
-    // no arm for it yet, so an `UpdateProp` naming it answers
-    // `PathNotSupportedYet` and nothing is advertised.
+    // `Fields` and `OnSubmit` are written by the reach table (Phase 2968).
+    | NodeKind.Form _ -> [ "SubmitLabel" ]
+    // No hand arm in `Apply`: `Items` is written by the reach table (Phase
+    // 2968), its controls' handlers read as present and inert.
     | NodeKind.Filters _ -> []
     // `Tooltip` is the superseded host-only hint, closure-typed in the IDL,
     // so `UpdateProp` refuses it with `PathNotSupportedYet` (D56) and it is
@@ -230,9 +231,10 @@ let private handFields (kind: NodeKind<'Msg>) : string list =
     // `Editable`. Advertised because they ARE settable: a name here that
     // `Apply` answered `UnknownField` to would be an introspection surface
     // naming a field it cannot set.
+    // `Columns` is written by the reach table (Phase 2968); `Source` is a
+    // ReplaceBinding slot.
     | NodeKind.DataGrid _ ->
         [ "Source"
-          "Columns"
           "Editable"
           "RowKeyField"
           "KeepRowsTogether"

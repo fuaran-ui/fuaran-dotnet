@@ -268,6 +268,29 @@ let hintHonestyTests =
                       (String.concat "\n" failures)
           }
 
+          test "the hand list names only what the hand dispatch sets, never a table member" {
+              // Phase 2968 finding F10. `availableFields` is the hand list plus the
+              // members the generated reach table writes, and `Apply` asks the
+              // table first, so a hand entry the table also writes is a stale
+              // copy: the hand arm that once set it is gone. The hint still reads
+              // right (the union dedupes), which is why nothing else catches it.
+              let failures =
+                  samplesByKind ()
+                  |> List.collect (fun (kindName, node, _) ->
+                      let table = Introspect.tableFields node.Kind
+
+                      Introspect.handFields node.Kind
+                      |> List.filter (fun name -> List.contains name table)
+                      |> List.map (fun name -> $"  {kindName}.{name}"))
+                  |> List.distinct
+
+              if not failures.IsEmpty then
+                  failtestf
+                      "handFields names %d member(s) the reach table writes:\n%s"
+                      (List.length failures)
+                      (String.concat "\n" failures)
+          }
+
           test "coverage report — which kinds the corpus exercises" {
               // Not an assertion, a visible inventory. The count is the thing a
               // reader should sanity-check when a new kind lands: if the corpus
