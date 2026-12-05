@@ -1598,19 +1598,23 @@ let rec internal jvalAt (path: Fuaran.Core.PathSegment list) (j: Fuaran.Core.JVa
         jvalAt rest (List.item i items)
     | _ -> None
 
-/// Phase 2946 — whether the generated encoding `typed` wrote the binding at `rev` (reversed) in
-/// a compact spelling: a `Switch` writes its `on` State with no default as `stateKey` (§3.2), so
-/// a default carried there has no binding object to sit in, and the canonical writer writes the
-/// binding in full around it.
-let private writtenCompact (rev: Fuaran.Core.PathSegment list) (typed: Fuaran.Core.JVal) : bool =
+/// Phase 2946 — the binding the generated encoding `typed` wrote at `rev` (reversed) in a compact
+/// spelling, as that spelling stands for it: a `Switch` writes its `on` State with no default as
+/// `stateKey` (§3.2), so a default carried there has no binding object to sit in, and the
+/// canonical writer writes the binding in full around it. Phase 2956 — the apply engine reads the
+/// member a `ReplaceBinding` or an `UpdateProp` writes at `Switch.On` through it too.
+let internal compactBindingAt (rev: Fuaran.Core.PathSegment list) (typed: Fuaran.Core.JVal) : Fuaran.Core.JVal option =
     match rev with
     | Fuaran.Core.PathSegment.Key "on" :: parent ->
         match jvalAt (List.rev parent) typed with
-        | Some(Fuaran.Core.JObj members) ->
-            List.contains ("$type", Fuaran.Core.JStr "Switch") members
-            && List.exists (fst >> (=) "stateKey") members
-        | _ -> false
-    | _ -> false
+        | Some(Fuaran.Core.JObj members) when List.contains ("$type", Fuaran.Core.JStr "Switch") members ->
+            members
+            |> List.tryPick (function
+                | "stateKey", (Fuaran.Core.JStr _ as key) ->
+                    Some(Fuaran.Core.JObj [ "$type", Fuaran.Core.JStr "State"; "key", key ])
+                | _ -> None)
+        | _ -> None
+    | _ -> None
 
 /// Phase 2880 — the members of an object's JSON (a node, a decoded op, a value an op writes)
 /// that its shape does not declare (WIRE_FORMAT §15.8), by path inside that object. A member is undeclared when the declared-member table
@@ -1678,7 +1682,11 @@ let private keptEntriesUnder
                         && not (List.exists (fst >> (=) "defaultValue") members)
                         ->
                         n
-                    | Some n, None when tag = "State" && Map.tryFind n m <> Some JNull && writtenCompact rev t.Value ->
+                    | Some n, None when
+                        tag = "State"
+                        && Map.tryFind n m <> Some JNull
+                        && (compactBindingAt rev t.Value).IsSome
+                        ->
                         n
                     | _ -> null
                 | _ -> null

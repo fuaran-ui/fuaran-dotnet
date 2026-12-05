@@ -249,6 +249,16 @@ let inline private isCastMismatch (ex: exn) : bool =
     (ex :? System.InvalidCastException)
 #endif
 
+/// The cast refusal of a `Static` holding `null` (Phase 2956): an `unbox` of `null` to a
+/// reference type does not throw, and to a value type throws a `NullReferenceException`, so the
+/// refusal is raised here, as the exception `isCastMismatch` recovers into `KindMismatch`.
+let private nullIsNoValue<'T> () : 'T =
+#if FABLE_COMPILER
+    failwith "a Static holding null is not a value of the slot's type"
+#else
+    raise (System.InvalidCastException "a Static holding null is not a value of the slot's type")
+#endif
+
 /// Throws on Static / State whose inner value is not actually the right
 /// runtime type; the apply engine catches and surfaces as KindMismatch.
 /// `mapBinding` is the converter-parametric walker; `castBinding` composes it
@@ -263,6 +273,9 @@ let inline private isCastMismatch (ex: exn) : bool =
 /// written as the typed value it reads (a decoded integer arrives as a float, a list as an
 /// `obj list`), and only one it cannot read falls through to `conv`, whose cast refusal is the
 /// op's `KindMismatch` (Phase 2943).
+///
+/// Phase 2956 (D60) — a `Static` holding `null`, or no value, is a value no slot's rule reads, so it
+/// is that refusal too, at every slot: never a null string written, nor a cast that throws.
 let rec private mapBinding<'T> (conv: obj -> 'T) (readDefault: obj -> 'T option) (b: Binding<obj>) : Binding<'T> =
     match b with
     | Binding.Static v ->
@@ -271,6 +284,7 @@ let rec private mapBinding<'T> (conv: obj -> 'T) (readDefault: obj -> 'T option)
             |> Option.map (fun x ->
                 match readDefault x with
                 | Some t -> t
+                | None when isNull x -> nullIsNoValue ()
                 | None -> conv x)
         )
     | Binding.Query(name, accessor, dependsOn) -> Binding.Query(name, accessor >> conv, dependsOn)
@@ -324,10 +338,13 @@ let rec private mapBinding<'T> (conv: obj -> 'T) (readDefault: obj -> 'T option)
 /// A default, or a `Static` value (Phase 2955), the cast takes as it is (an in-process value of the
 /// slot's type), else the one the slot's decode rule `read` reads from it.
 let private castDefault (conv: obj -> 'T) (read: obj -> 'T option) (v: obj) : 'T option =
-    try
-        Some(conv v)
-    with ex when isCastMismatch ex ->
+    if isNull v then
         read v
+    else
+        try
+            Some(conv v)
+        with ex when isCastMismatch ex ->
+            read v
 
 /// What a binding slot is written with: the binding a `ReplaceBinding` carries, or the value an
 /// `UpdateProp` writes at a binding-typed member, which applies as the `ReplaceBinding` naming the
@@ -2288,9 +2305,16 @@ let private writtenMember (kind: NodeKind<'Msg>) (segs: PathSeg list) : (PathSeg
     |> Option.bind (fun members -> walk members segs [ PathSegment.Key "kind" ])
 
 /// The written member's typed encoding in `written`, at its wire path `at`, encoded only when
-/// a default is to be judged.
+/// a default is to be judged. A member written in a compact spelling is the binding that spelling
+/// stands for (Phase 2956): a `State` at `Switch.On` with no default is written `stateKey` (§3.2),
+/// so a default its slot could not read is carried there, and written with the binding (§5).
 let private typedAt (written: Node<'Msg>) (at: PathSegment list) : Lazy<JVal option> =
-    lazy (JsonDecode.jvalAt at (Fuaran.UI.Generated.encodeNodeJson written))
+    lazy
+        (let typed = Fuaran.UI.Generated.encodeNodeJson written
+
+         match JsonDecode.jvalAt at typed with
+         | Some _ as found -> found
+         | None -> JsonDecode.compactBindingAt (List.rev at) typed)
 
 /// What an `UpdateProp` value brings: the undeclared members of a structured wire value,
 /// against the declared shape of the member it is written to, and the defaults the field's

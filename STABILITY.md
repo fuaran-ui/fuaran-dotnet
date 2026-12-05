@@ -7819,6 +7819,23 @@ document that declares no ceiling is exactly the control it was.
 only; Phase 2976 adds public members, which a patch may not do, so pre-1.0 it takes the next minor: `<Version>` is
 0.113.0 and the 0.112.1 entries below ship in it. The derived emit (`version-derives.json`) was run with the advance.
 
+### Phase 2956 — `Switch.on` reads and writes one way on every host (behavioural; breaking on apply)
+
+Package `Fuaran.UI.Ops`. WIRE_FORMAT §3.2 and §3.4 (the decode half ruled 2026-12-03); decision D60. No public type,
+member or signature moves; it rides the open 0.113.0 slot, which pre-1.0 admits a behaviour change.
+
+- **The rule (D60).** **`Switch.on` is a `Binding<string>` read one way on every host, and an op writes it as the node path does: a `Static` whose value is not a string (`null` and no value included) is refused, `WRONG_TYPE` at `$.kind.on.value` on decode and `KindMismatch` on apply; a `ReplaceBinding` or `UpdateProp` at `On` whose `State` carries a default writes `on` with that default (a default the string reading refuses is carried), never the compact `stateKey`; and a `Static` holding `null` is refused with `KindMismatch` at any slot whose rule refuses it, never written.**
+- **Behaviour.** A `ReplaceBinding` or `UpdateProp` at `On` whose `State` carries a default the string reading
+  refuses (a number, a boolean, an object, an array) now writes `on` with that default carried where this host wrote
+  `stateKey` and dropped it; a stored op of that shape re-applies to different bytes. A `Static` holding `null` is
+  now refused with `KindMismatch` at every slot where it threw (a `NullReferenceException` at a string slot's encode,
+  or a failed unbox at a value-type slot). Node decode is unchanged on this host, which already refused a non-string
+  `Static` at `Switch.on`.
+- **Corpus.** `reject/` gains six `reject-2956-switch-on-static-*` fixtures; `kept-member/kept-member-vectors.json`
+  gains eleven apply vectors and one op vector.
+- **Embedded renderer re-synced** (`Fuaran.UI.Renderer.Web`): the bundled `@fuaran-ui/renderer` decodes `Switch.on`
+  by the same rule (`scripts/sync-renderer-web.ps1 -Sync`).
+
 ### Phase 2976 — a derived chart draws its series in the column order its source states (additive)
 
 Packages `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Charts` and `Fuaran.UI.Renderer`. WIRE_FORMAT §3.6.29; decision D58.

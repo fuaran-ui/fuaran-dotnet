@@ -10,6 +10,31 @@ consequence.
 
 ---
 
+## 2026-12-05 — D60: `Switch.on` reads and writes one way on every host
+
+**Decided (Phase 2956; the decode half ruled 2026-12-03).** The rule: **`Switch.on` is a `Binding<string>` read one way on every host, and an op writes it as the node path does: a `Static` whose value is not a string (`null` and no value included) is refused, `WRONG_TYPE` at `$.kind.on.value` on decode and `KindMismatch` on apply; a `ReplaceBinding` or `UpdateProp` at `On` whose `State` carries a default writes `on` with that default (a default the string reading refuses is carried), never the compact `stateKey`; and a `Static` holding `null` is refused with `KindMismatch` at any slot whose rule refuses it, never written.** This host
+already refused a non-string `Static` at `on` on decode, as `Link.href` does on all five hosts; the TypeScript, Go, Rust
+and Python decoders read `on` through a looser `Static` reader that kept a number, a boolean or a structure, so one
+document decoded on four hosts and was refused on the reference host. Those four now read `on` through the same
+`Binding<string>` reader as `Link.href`, and their op paths, which re-decode the node to read a `ReplaceBinding`'s
+`Static` value (D59), refuse it as `KindMismatch` too. On the op path this host wrote a `State` at `On` from the
+op's typed binding, which drops a default the string reading refuses, so the compact `stateKey` was written where a
+decode of the same node writes `on` with the default carried (D52); the carried default is now found under the compact
+spelling's binding, and `on` is written as the node path writes it. A `Static` holding `null` unboxed to a null string
+(a `NullReferenceException` at encode) or failed a value-type unbox, at every slot; it is now the cast refusal, so
+the op's `KindMismatch`. **Rejected:** keeping the accepting hosts' reading (a selector is compared with a case's
+`match` string, so a non-string selector can never match, and a document that means nothing should not decode on four
+hosts and fail on one); reading `null` as "no selector" (an absent selector is spelled by omitting `on`, and
+`Link.href` already refuses `null` on every host).
+
+**Consequence.** A document holding a non-string `Static` at `Switch.on` that four hosts decoded is now refused on
+all five, with the same code and path. A stored `ReplaceBinding` or `UpdateProp` at `On` whose `State` carries a
+default the string reading refuses re-applies to different bytes on this host (`on` with the default, not `stateKey`).
+No public type, member or signature moves. Pinned by `reject/reject-2956-switch-on-static-*.json` and the `kept-member/`
+family's `replacebinding-at-switch-on-*` and `updateprop-at-switch-on-*` apply vectors.
+
+---
+
 ## 2026-12-05 — D59: a ReplaceBinding's Static value is read by the slot's own decode rule, and a value it reads is written as the typed value
 
 **Decided (Phase 2955).** The rule: **a `ReplaceBinding`'s `Static` value is read by the slot's own decode rule when the
