@@ -7840,6 +7840,22 @@ Packages `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Charts` and `Fuaran.UI.Renderer`.
 - **Embedded renderer re-synced** (`Fuaran.UI.Renderer.Web`): the bundled `@fuaran-ui/renderer` carries the same rule
   (`scripts/sync-renderer-web.ps1 -Sync`).
 
+### Phase 2955 — a ReplaceBinding's readable Static value is applied (behavioural; breaking on apply)
+
+Package `Fuaran.UI.Ops`. WIRE_FORMAT §3.4; decision D59. No public type, member or signature moves; it rides the
+open 0.113.0 slot, which pre-1.0 admits a behaviour change.
+
+- **The rule (D59).** A `ReplaceBinding`'s `Static` value is read by the slot's own decode rule when the op is
+  applied, as its State default is; a value the rule reads is written as the typed value it reads, and a value it
+  cannot read is refused with `KindMismatch`.
+- **Behaviour.** An op this host refused with a cast `KindMismatch` now applies: an integer at `DataGrid.RowTotal`,
+  `Stepper.ActiveStep` and `Tabs.ActiveIndex`; a non-finite sentinel at `Metric.Value`, `Metric.Trend`,
+  `LabelValueRow.Value` and `Progress.Fraction`; an array at `Select.Values`, `Select.Source`, `Map.Source` and
+  `Sparkline.Source`. The applied tree holds what a decode of the node with that value holds (an integral `1.0` is
+  `1`, a bare option string is a `{label,value}` option). A caller that relied on the refusal now sees the op apply;
+  an unreadable value is still refused, and every op that applied before applies to the same tree.
+- **Corpus.** `apply/replace-binding-value-apply.json` gains eleven accepting vectors, one per slot.
+
 ---
 
 ## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload), Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's), Phase 2946 (a Switch.on State keeps its carried default), Phase 2944 (a ReplaceBinding's Static value is written as carried), Phase 2942 (`ReplaceBinding` reaches every binding-typed field), Phase 2951 (an `UpdateProp` whose value is the closure placeholder is refused at decode) Phase 2953 (a ReplaceBinding's State default still holding a null is not written), Phase 2950 (`UpdateProp` refuses with one code on every host) Phase 2965 (`UpdateProp` reaches the ruled scalar members from a generated table), Phase 2967 (`UpdateProp` reaches the ruled structured members with new readers) and Phase 2968 (`UpdateProp` reaches the members typed by the message type) ride as patches, and Phases 2943, 2954 and 2952 record that nothing here changed (each certified by its vectors)

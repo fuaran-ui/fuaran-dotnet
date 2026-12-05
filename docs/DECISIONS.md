@@ -10,6 +10,34 @@ consequence.
 
 ---
 
+## 2026-12-05 — D59: a ReplaceBinding's Static value is read by the slot's own decode rule, and a value it reads is written as the typed value
+
+**Decided (Phase 2955).** The rule: **a `ReplaceBinding`'s `Static` value is read by the slot's own decode rule when the
+op is applied, as its State default is; a value the rule reads is written as the typed value it reads, and a value it
+cannot read is refused with `KindMismatch`.** The op decodes its binding untyped, so a decoded integer arrives as a
+`float`, a non-finite sentinel as a `string`, and an array as an `obj list`. Applying the op used to `unbox` that
+value to the slot's type, so this host refused a value its own node decoder reads at eleven slots: an integer at
+`DataGrid.RowTotal`, `Stepper.ActiveStep` and `Tabs.ActiveIndex`; `"NaN"`, `"Infinity"` and `"-Infinity"` at
+`Metric.Value`, `Metric.Trend`, `LabelValueRow.Value` and `Progress.Fraction`; and an array at `Select.Values`,
+`Select.Source`, `Map.Source` and `Sparkline.Source`. The `Static` arm of the binding cast now reads through the same
+reading a default takes (D50, `JsonDecode.Coerce.default*`): an in-process value of the slot's type is taken as it is,
+any other is read by the slot's decoder, and only a value that reading refuses reaches the cast, whose failure stays
+the op's `KindMismatch` (Phase 2943). So the applied tree holds exactly what decoding the node with that value would
+hold: an integral `1.0` is the integer `1`, a bare `"a"` option row is `{"label":"a","value":"a"}`, a row cell holding
+an array or object is the `"<opaque>"` the rows reader makes of it, and a value equal to the slot's declared default
+is omitted on encode. **Rejected:** writing the value as carried into a typed slot (the tree would hold a value no
+decode of it could produce, and its re-encoding would differ from a decode of the same bytes); a cast per slot type
+(eleven special cases of one rule the decoder already states).
+
+**Consequence.** An op this host refused now applies; no op it applied changes, and no public type, member or
+signature moves (the change is inside the private `mapBinding`). The `apply/replace-binding-value-apply.json` family
+pins one accepting vector per slot that changed, at values every codec host writes alike. Measured beside it on
+2026-12-05: two hosts write a value as carried where every host's node decoder reads it otherwise (a row cell holding
+an array or object, a bare option string), and one writes a `Static` equal to an omit-default slot's declared default;
+those are unpinned until their hosts move.
+
+---
+
 ## 2026-12-05 — D58: a derived chart draws its series in the column order its source states, read off the table the rows came from
 
 **Decided (Phase 2976; WIRE_FORMAT §3.6.29).** A chart whose `yFields` is empty reads its series off its rows

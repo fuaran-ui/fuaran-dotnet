@@ -14,8 +14,9 @@ module Fuaran.UI.Tests.LimitsApplyCorpus
 //  (Phase 2942): `ReplaceBinding` reaches every binding-typed field of a kind and
 //  refuses any other name with `SlotNotFound`; and against
 //  `apply/replace-binding-value-apply.json` (Phase 2943): a `ReplaceBinding`'s `Static`
-//  value the slot cannot read is refused with `KindMismatch`, and an unreadable
-//  default is carried; and against `apply/update-prop-reach-apply.json` (Phase 2965):
+//  value the slot cannot read is refused with `KindMismatch`, one it can read is
+//  written as the typed value it reads (Phase 2955), and an unreadable default is
+//  carried; and against `apply/update-prop-reach-apply.json` (Phase 2965):
 //  a top-level `UpdateProp` reaches every declared member but a closure-typed one and
 //  one that holds a node, and refuses with the code each refusing vector names. A
 //  vector that pins `expected.tree` also requires the applied tree to re-encode to

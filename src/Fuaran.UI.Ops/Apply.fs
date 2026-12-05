@@ -258,9 +258,21 @@ let inline private isCastMismatch (ex: exn) : bool =
 ///
 /// Phase 2926 — a default is read by `readDefault`, the slot's own decode rule (§3.4): a
 /// default it cannot read is no default here, and `applyOne` carries it as written (§5).
+///
+/// Phase 2955 (D59) — a `Static` value is read by the same rule: one the slot can read is
+/// written as the typed value it reads (a decoded integer arrives as a float, a list as an
+/// `obj list`), and only one it cannot read falls through to `conv`, whose cast refusal is the
+/// op's `KindMismatch` (Phase 2943).
 let rec private mapBinding<'T> (conv: obj -> 'T) (readDefault: obj -> 'T option) (b: Binding<obj>) : Binding<'T> =
     match b with
-    | Binding.Static v -> Binding.Static(v |> Option.map conv)
+    | Binding.Static v ->
+        Binding.Static(
+            v
+            |> Option.map (fun x ->
+                match readDefault x with
+                | Some t -> t
+                | None -> conv x)
+        )
     | Binding.Query(name, accessor, dependsOn) -> Binding.Query(name, accessor >> conv, dependsOn)
     | Binding.Filter(name, dv) -> Binding.Filter(name, dv |> Option.bind readDefault)
     | Binding.Selection(id, accessor, dv, fld) ->
