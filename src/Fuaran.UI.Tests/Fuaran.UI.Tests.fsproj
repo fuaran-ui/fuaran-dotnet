@@ -524,6 +524,9 @@
     <!-- Phase 2749 - the derivation trace over the law corpus and the resolver, the
          fuaran.getDerivationTrace tool, and the renderer affordance under its policy. -->
     <Compile Include="DerivationTests.fs" />
+    <!-- Phase 2967 finding F8 - getNodeState's props block agrees with the UpdateProp hint,
+         over the corpus (here, not in the pure AiTools suite, because it reads files). -->
+    <Compile Include="PropsHintAgreementTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

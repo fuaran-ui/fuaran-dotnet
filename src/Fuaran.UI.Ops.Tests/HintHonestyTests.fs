@@ -221,6 +221,53 @@ let hintHonestyTests =
                           failures)
           }
 
+          test "every member an UpdateProp sets is advertised" {
+              // The forward obligation for the hand dispatch (Phase 2967 finding
+              // F7). The test above reads the reach table; this one asks `Apply`
+              // itself, so a member a per-kind hand arm sets is checked too. Every
+              // member the reach table declares as `Reached` is probed with the
+              // same ill-typed value the reverse check uses: `Ok`, or
+              // `KindMismatch`, proves the path resolves, and the member must
+              // then be in the hint.
+              let checkedMembers, failures =
+                  samplesByKind ()
+                  |> List.collect (fun (kindName, node, root) ->
+                      let advertised = Introspect.availableFields node.Kind
+
+                      UpdatePropReach.members
+                      |> Map.tryFind (Fuaran.UI.KindPolicy.wireKindName node.Kind)
+                      |> Option.map Map.toList
+                      |> Option.defaultValue []
+                      |> List.filter (fun (_, reach) -> reach = UpdatePropReach.Reach.Reached)
+                      |> List.filter (fun (name, _) ->
+                          let op = TreeOp.UpdateProp(NodeId node.Id, name, PropValue.Native(nn "probe"))
+
+                          match Apply.apply op root with
+                          | Ok _ -> true
+                          | Error err -> err.Code = ApplyErrorCode.KindMismatch)
+                      |> List.map (fun (name, _) ->
+                          $"{kindName}.{name}",
+                          if List.contains name advertised then
+                              None
+                          else
+                              Some $"  {kindName}.{name} — UpdateProp sets it, absent from the hint"))
+                  |> List.distinct
+                  |> List.unzip
+
+              Expect.isGreaterThan
+                  (List.length (List.distinct checkedMembers))
+                  100
+                  "expected the corpus samples to reach at least 100 settable members"
+
+              let failures = List.choose id failures |> List.distinct
+
+              if not failures.IsEmpty then
+                  failtestf
+                      "availableFields omits %d member(s) an UpdateProp sets:\n%s"
+                      (List.length failures)
+                      (String.concat "\n" failures)
+          }
+
           test "coverage report — which kinds the corpus exercises" {
               // Not an assertion, a visible inventory. The count is the thing a
               // reader should sanity-check when a new kind lands: if the corpus

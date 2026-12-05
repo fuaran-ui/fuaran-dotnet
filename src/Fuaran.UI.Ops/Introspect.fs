@@ -172,15 +172,15 @@ let private handFields (kind: NodeKind<'Msg>) : string list =
     | NodeKind.Skeleton _ -> [ "Rows" ]
     | NodeKind.Icon _ -> [ "Icon"; "Size"; "Tone"; "Label" ]
     | NodeKind.LabelValueRow _ -> [ "Label"; "Value"; "Format"; "Emphasis"; "Help" ]
-    | NodeKind.Fact _ -> [ "Label"; "Value"; "Icon"; "Tone"; "Emphasis"; "Help" ]
+    | NodeKind.Fact _ -> [ "Label"; "Value"; "Icon"; "Tone"; "Emphasis"; "Help"; "Reference" ]
     | NodeKind.Link _ -> [ "Href"; "Label"; "Rel"; "Target"; "Download" ]
     // `Src` is a Binding the hand dispatch refuses (`NotSupportedYet`), so it is
     // not advertised; `SrcSet` is written by the reach table.
-    | NodeKind.Image _ -> [ "Alt"; "Variant" ]
-    // Phase 1076 — the three coercible scalars `updateMedia` sets. `Src` (a
+    | NodeKind.Image _ -> [ "Alt"; "Variant"; "Fit"; "AspectRatio"; "Loading"; "Caption"; "Expandable" ]
+    // Phase 1076 — the coercible scalars `updateMedia` sets. `Src` (a
     // Binding) is refused there and not advertised; `Kind` and `Tracks` are
     // written by the reach table (Phase 2967).
-    | NodeKind.Media _ -> [ "Label"; "Controls"; "Loop" ]
+    | NodeKind.Media _ -> [ "Label"; "Controls"; "Loop"; "Transcript" ]
     // Phase 1111 — `updateEmbed` sets `Title` and refuses `Src` (a Binding).
     // `AspectRatio` and `Permissions` are written by the reach table (Phase
     // 2965), each read by its own decode rule, so a permission token the decoder
@@ -208,7 +208,16 @@ let private handFields (kind: NodeKind<'Msg>) : string list =
     // so `UpdateProp` refuses it with `PathNotSupportedYet` (D56) and it is
     // not advertised; the node-level tooltip trait is the wire's tooltip.
     | NodeKind.Button _ -> [ "Label"; "Variant"; "Icon" ]
-    | NodeKind.FileUpload _ -> [ "Label"; "Accept"; "Multiple" ]
+    | NodeKind.FileUpload _ ->
+        [ "Label"
+          "Accept"
+          "Multiple"
+          "DropTarget"
+          "AcceptPaste"
+          "Capture"
+          "Destination"
+          "MaxBytes"
+          "MaxFiles" ]
     // Phase 1962 — a multi-select carries `Values`, not `Value`.
     | NodeKind.Select s ->
         if s.Multiple then
@@ -231,7 +240,8 @@ let private handFields (kind: NodeKind<'Msg>) : string list =
           // Phase 1125 — advertised on the same reasoning: `Apply` sets it, so
           // withholding the name would leave an introspection surface hiding a
           // field it can in fact change.
-          "Exportable" ]
+          "Exportable"
+          "Reorderable" ]
     | NodeKind.Chart _ -> [ "Source"; "Kind"; "XField"; "YFields"; "Title"; "Stacked" ]
     | NodeKind.Map _ -> [ "Source"; "CentreLatitude"; "CentreLongitude"; "Zoom" ]
     // No hand arm in `Apply`: `ModuleId`, `ComponentId`, `Props`, `ContentHash`
