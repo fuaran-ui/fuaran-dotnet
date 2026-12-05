@@ -3074,7 +3074,79 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.items"
         IsOp = false
         Description =
-          "a Tree whose `items` is a JSON boolean where the member is a list of TreeItem. The reader that refuses it is the one an UpdateProp at `Items` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" } ]
+          "a Tree whose `items` is a JSON boolean where the member is a list of TreeItem. The reader that refuses it is the one an UpdateProp at `Items` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-custom-props-not-object"
+        Json =
+          """{"id":"custom-1","kind":{"$type":"Custom","componentId":"trend-card","moduleId":"analytics","props":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.props"
+        IsOp = false
+        Description =
+          "a Custom whose `props` is a JSON boolean where the member is a map of JSON values. The reader that refuses it is the one an UpdateProp at `Props` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-custom-content-hash-not-object"
+        Json =
+          """{"id":"custom-1","kind":{"$type":"Custom","componentId":"trend-card","moduleId":"analytics","props":{},"contentHash":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.contentHash"
+        IsOp = false
+        Description =
+          "a Custom whose `contentHash` is a JSON boolean where the member is a ContentHash object. The reader that refuses it is the one an UpdateProp at `ContentHash` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-data-grid-static-rows-not-object"
+        Json =
+          """{"id":"grid-repeat-header-1","kind":{"$type":"DataGrid","columns":[{"field":"line","kind":{"$type":"Text"},"label":"Line"}],"repeatHeader":true,"rowKeyField":"line","source":{"$type":"Query","name":"lines"},"staticRows":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.staticRows"
+        IsOp = false
+        Description =
+          "a DataGrid whose `staticRows` is a JSON boolean where the member is a StaticRows object. The reader that refuses it is the one an UpdateProp at `StaticRows` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-fragment-decl-holes-not-list"
+        Json =
+          """{"id":"frag-decl-1","kind":{"$type":"FragmentDecl","body":{"id":"frag-body","kind":{"$type":"Markdown","text":"Template body"}},"name":"card-template","holes":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.holes"
+        IsOp = false
+        Description =
+          "a FragmentDecl whose `holes` is a JSON boolean where the member is a list of HoleDecl. The reader that refuses it is the one an UpdateProp at `Holes` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-fragment-decl-effect-not-object"
+        Json =
+          """{"id":"frag-decl-1","kind":{"$type":"FragmentDecl","body":{"id":"frag-body","kind":{"$type":"Markdown","text":"Template body"}},"name":"card-template","effect":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.effect"
+        IsOp = false
+        Description =
+          "a FragmentDecl whose `effect` is a JSON boolean where the member is an EffectClass object. The reader that refuses it is the one an UpdateProp at `Effect` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-custom-exposed-node-ids-not-list"
+        Json =
+          """{"id":"custom-1","kind":{"$type":"Custom","componentId":"trend-card","moduleId":"analytics","props":{},"exposedNodeIds":true}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.exposedNodeIds"
+        IsOp = false
+        Description =
+          "a Custom whose `exposedNodeIds` is a JSON boolean where the member is a list of node ids. The reader that refuses it is the one an UpdateProp at `ExposedNodeIds` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-custom-exposed-node-ids-element-not-string"
+        Json =
+          """{"id":"custom-1","kind":{"$type":"Custom","componentId":"trend-card","moduleId":"analytics","props":{},"exposedNodeIds":["quality-ring-segment-1",true]}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.exposedNodeIds[1]"
+        IsOp = false
+        Description =
+          "a Custom whose `exposedNodeIds` list holds a JSON boolean where each element is a node id string. The path carries the element's index, below the member, so a host that refused at the member alone, or accepted the list because it is a list, would disagree with the reference host on decode and on an UpdateProp at `ExposedNodeIds` (Phase 2967)" }
+      { Id = "reject-2967-mount-capabilities-not-list"
+        Json =
+          """{"id":"mount-no-onbubble","kind":{"$type":"Mount","capabilities":true,"channel":{"direction":"OutOnly"},"scopeId":"guest-sidebar"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.capabilities"
+        IsOp = false
+        Description =
+          "a Mount whose `capabilities` is a JSON boolean where the member is a list of capability names. The reader that refuses it is the one an UpdateProp at `Capabilities` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
+      { Id = "reject-2967-mount-capabilities-element-not-string"
+        Json =
+          """{"id":"mount-no-onbubble","kind":{"$type":"Mount","capabilities":["net",1],"channel":{"direction":"OutOnly"},"scopeId":"guest-sidebar"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.capabilities[1]"
+        IsOp = false
+        Description =
+          "a Mount whose `capabilities` list holds a JSON number where each element is a capability name string. The path carries the element's index, below the member (WIRE_FORMAT §29, an array element's path carries its index), on decode and on an UpdateProp at `Capabilities` (Phase 2967)" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here
