@@ -203,13 +203,24 @@ let private probeReader (ctx: IntrospectionContext) : SlotReader<ResolvedBinding
 
 // ─── Per-NodeKind props extraction ─────────────────────────────────────────
 //
-// Mirrors `Fuaran.UI.Ops.Introspect.availableFields` but returns
-// (name, boxed-value) pairs. Function-typed slots (OnSubmit / OnChange /
-// OnSelect / OnRowClick / etc.) are surfaced as PropEntry with
-// `Value = None` + a TypeHint indicating the function shape — enough for
-// the orchestrator to know the slot is wired without us serialising a
-// closure. Children are omitted (the orchestrator queries those via
-// getRenderedDom + tree summary diff).
+// Reads (name, boxed-value) pairs per kind. It is NOT a copy of
+// `Fuaran.UI.Ops.Introspect.availableFields`, which is a list of names: the
+// values are read per kind without reflection (Fable). Each entry is one of
+// three things, and `PropsHintAgreementTests` holds it to that over the
+// canonical corpus (Phase 2967 finding F8):
+//
+//   * a field the UpdateProp hint advertises, under the same name;
+//   * an action slot (OnSubmit / OnChange / OnSelect / OnRowClick / etc.),
+//     surfaced with `Value = None` + a TypeHint indicating the function
+//     shape — enough for the orchestrator to know the slot is wired without
+//     us serialising a closure;
+//   * a read-only peek (a count, a length, a node id) under a name the hint
+//     does not advertise.
+//
+// The field entries are put in the hint's order by `inHintOrder` below, so the
+// order is derived from `availableFields` rather than kept in step by hand.
+// Children are omitted (the orchestrator queries those via getRenderedDom +
+// tree summary diff).
 
 /// F# 10 `box _` types as `obj | null`; PropEntry / ResolvedBinding
 /// require nonnull-obj. Launder via Unchecked.nonNull — same shape
@@ -633,6 +644,28 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
           valueEntry "Capabilities" (String.concat ", " capabilityTags)
           valueEntry "CapabilityCount" (List.length spec.Capabilities) ]
 
+/// The props block with its field entries in `availableFields`' order: each
+/// position a field entry holds is refilled with the fields in hint order, and
+/// every action slot and peek keeps its position.
+let private inHintOrder (fields: string list) (props: PropEntry list) : PropEntry list =
+    let rank (entry: PropEntry) =
+        List.tryFindIndex ((=) entry.Name) fields
+
+    let ordered =
+        props
+        |> List.choose (fun entry -> rank entry |> Option.map (fun i -> i, entry))
+        |> List.sortBy fst
+        |> List.map snd
+
+    props
+    |> List.mapFold
+        (fun remaining entry ->
+            match rank entry, remaining with
+            | Some _, next :: rest -> next, rest
+            | _ -> entry, remaining)
+        ordered
+    |> fst
+
 // ─── Include-key filtering ─────────────────────────────────────────────────
 
 let private hasInclude (keys: IncludeKey list) (key: IncludeKey) : bool =
@@ -670,7 +703,7 @@ let getNodeState
     | Some node ->
         let props =
             if hasInclude includeKeys IncludeKey.Props then
-                Some(extractProps node.Kind)
+                Some(extractProps node.Kind |> inHintOrder (availableFields node.Kind))
             else
                 None
 
