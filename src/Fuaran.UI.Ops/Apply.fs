@@ -329,8 +329,23 @@ let private castDefault (conv: obj -> 'T) (read: obj -> 'T option) (v: obj) : 'T
     with ex when isCastMismatch ex ->
         read v
 
-let private castBinding<'T> (read: obj -> 'T option) (b: Binding<obj>) : Binding<'T> =
-    mapBinding unbox<'T> (castDefault unbox<'T> read) b
+/// What a binding slot is written with: the binding a `ReplaceBinding` carries, or the value an
+/// `UpdateProp` writes at a binding-typed member, which applies as the `ReplaceBinding` naming the
+/// member as its slot (§3.4, Phase 2966).
+[<RequireQualifiedAccess>]
+type private SlotValue =
+    /// A `Binding<obj>`: the op's own, or an `UpdateProp` value read by the wire's binding rule.
+    | Carried of Binding<obj>
+    /// An `UpdateProp`'s in-process value no wire rule reads: written as it is when it is a binding
+    /// of the slot's type, else the cast's refusal is the op's `KindMismatch`. Never built under Fable.
+    | Native of obj
+
+let private castWith<'T> (conv: obj -> 'T) (read: obj -> 'T option) (value: SlotValue) : Binding<'T> =
+    match value with
+    | SlotValue.Carried b -> mapBinding conv (castDefault conv read) b
+    | SlotValue.Native v -> unbox<Binding<'T>> v
+
+let private castBinding<'T> (read: obj -> 'T option) (value: SlotValue) : Binding<'T> = castWith unbox<'T> read value
 
 /// fuaran#665 — reshape a boxed rows payload into the typed `Row seq`. A
 /// decoded `ReplaceBinding` payload carries rows as an `obj` list whose
@@ -342,8 +357,8 @@ let private castBinding<'T> (read: obj -> 'T option) (b: Binding<obj>) : Binding
 let private castRowSeq (v: obj) : Row seq =
     unbox<obj seq> v |> Seq.toList |> List.map unbox<Row> |> Seq.ofList
 
-let private castRows (b: Binding<obj>) : Binding<Row seq> =
-    mapBinding castRowSeq (castDefault castRowSeq JsonDecode.Coerce.defaultRows) b
+let private castRows (value: SlotValue) : Binding<Row seq> =
+    castWith castRowSeq JsonDecode.Coerce.defaultRows value
 
 // ─── UpdateProp dispatch — per spec-record top-level fields ────────────────
 //
@@ -365,6 +380,8 @@ type private UpdateResult<'Msg> =
     /// (Phase 1925). Kept apart from `TypeMismatch` so the refusal carries the
     /// shared `LimitExceeded` code the decode-side twin does.
     | OverLimit of string
+    /// The `ReplaceBinding` a binding-typed member applies as refused, with its own error (Phase 2966).
+    | Refused of ApplyError
 
 /// Coerce the boxed `obj` carried by an `UpdateProp` value into the
 /// dispatcher's expected typed `'T`. Native F# callers (typed orchestrator
@@ -425,10 +442,6 @@ let private updateMetric (field: string) (v: obj) (spec: MetricSpec) : UpdateRes
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSource v
             |> Result.map (fun x -> { spec with Label = x }))
-    | "Value" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryBindingFloat v
-            |> Result.map (fun x -> { spec with Value = x }))
     | "Format" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryCellFormat v
@@ -445,10 +458,6 @@ let private updateMetric (field: string) (v: obj) (spec: MetricSpec) : UpdateRes
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryEmphasis v
             |> Result.map (fun x -> { spec with Emphasis = x }))
-    | "Trend" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryBindingFloatOption v
-            |> Result.map (fun x -> { spec with Trend = x }))
     | "TrendFormat" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryCellFormatOption v
@@ -529,10 +538,6 @@ let private updateLink (field: string) (v: obj) (spec: LinkSpec) : UpdateResult<
         | Error msg -> TypeMismatch msg
 
     match field with
-    | "Href" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryBindingString v
-            |> Result.map (fun x -> { spec with Href = x }))
     | "Label" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSource v
@@ -629,10 +634,6 @@ let private updateProgress (field: string) (v: obj) (spec: ProgressSpec) : Updat
         | Error msg -> TypeMismatch msg
 
     match field with
-    | "Fraction" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryBindingFloat v
-            |> Result.map (fun x -> { spec with Fraction = x }))
     | "Label" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSourceOption v
@@ -742,14 +743,6 @@ let private updateTabs (field: string) (v: obj) (spec: TabsSpec<'Msg>) : UpdateR
         | Error msg -> TypeMismatch msg
     | _ -> UnknownField
 
-let private updateStepper (field: string) (v: obj) (spec: StepperSpec<'Msg>) : UpdateResult<'Msg> =
-    match field with
-    | "ActiveStep" ->
-        match coerceField JsonDecode.Coerce.tryBindingInt v with
-        | Ok x -> Updated(NodeKind.Stepper({ spec with ActiveStep = x }))
-        | Error msg -> TypeMismatch msg
-    | _ -> UnknownField
-
 let private updateSummaryList (field: string) (v: obj) (spec: SummaryListSpec<'Msg>) : UpdateResult<'Msg> =
     // SummaryList carries an optional section heading + a Children
     // list. Children holds nodes, so the reach table refuses it before
@@ -770,10 +763,6 @@ let private updateDisclosure (field: string) (v: obj) (spec: DisclosureSpec<'Msg
         match coerceField JsonDecode.Coerce.tryTextSource v with
         | Ok x -> Updated(NodeKind.Disclosure({ spec with Heading = x }))
         | Error msg -> TypeMismatch msg
-    | "Open" ->
-        match coerceField JsonDecode.Coerce.tryBindingBool v with
-        | Ok x -> Updated(NodeKind.Disclosure({ spec with Open = x }))
-        | Error msg -> TypeMismatch msg
     | "DefaultOpen" ->
         match coerceField JsonDecode.Coerce.tryBool v with
         | Ok x -> Updated(NodeKind.Disclosure({ spec with DefaultOpen = x }))
@@ -791,10 +780,6 @@ let private updateLabelValueRow (field: string) (v: obj) (spec: LabelValueRowSpe
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSource v
             |> Result.map (fun x -> { spec with Label = x }))
-    | "Value" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryBindingFloat v
-            |> Result.map (fun x -> { spec with Value = x }))
     | "Format" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryCellFormat v
@@ -882,22 +867,23 @@ let private updateFragmentRef (field: string) (v: obj) (spec: FragmentRefSpec<'M
 // hint that manufactures the retry it exists to prevent.
 //
 // The division of labour these arms follow is the one the rest of the engine
-// already uses, and it is why the handler and binding fields stay unsupported
-// rather than being wired here:
+// already uses, and it is why neither handler nor binding fields are wired here:
 //
 //   * UpdateProp      — literal, field-shaped values (a label, a variant, a
 //                       flag, an accept list).
 //   * ReplaceBinding  — `Binding<_>` slots (`Select.Source` / `Select.Value`,
 //                       and every kind's optional `Disabled`), which is what
-//                       `Introspect.bindingSlots` enumerates them for.
+//                       `Introspect.bindingSlots` enumerates them for. An
+//                       `UpdateProp` at one applies as that `ReplaceBinding`
+//                       before this dispatch (Phase 2966).
 //   * EditNode        — closure-typed fields (`OnChange`, `OnSelect`), which
 //                       are not expressible as a wire value at all. An
 //                       `Action<_>` member (`OnClick`, `OnSubmit`) is a wire
 //                       value, written by the generated table (Phase 2968, D57).
 //
-// A closure-bearing or binding field therefore reports `NotSupportedYet` (which
-// names the right op in its remediation) rather than `UnknownField` (which
-// would claim the field does not exist).
+// A closure-bearing field therefore reports `NotSupportedYet` (which names the
+// right op in its remediation) rather than `UnknownField` (which would claim the
+// field does not exist).
 
 let private updateButton (field: string) (v: obj) (spec: ButtonSpec<'Msg>) : UpdateResult<'Msg> =
     let wrap f =
@@ -918,7 +904,6 @@ let private updateButton (field: string) (v: obj) (spec: ButtonSpec<'Msg>) : Upd
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryStringOption v
             |> Result.map (fun x -> { spec with Icon = x }))
-    | "Disabled" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateSelect (field: string) (v: obj) (spec: SelectSpec<'Msg>) : UpdateResult<'Msg> =
@@ -936,9 +921,6 @@ let private updateSelect (field: string) (v: obj) (spec: SelectSpec<'Msg>) : Upd
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSourceOption v
             |> Result.map (fun x -> { spec with Placeholder = x }))
-    | "Source"
-    | "Value"
-    | "Disabled" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateFileUpload (field: string) (v: obj) (spec: FileUploadSpec<'Msg>) : UpdateResult<'Msg> =
@@ -1013,7 +995,6 @@ let private updateFileUpload (field: string) (v: obj) (spec: FileUploadSpec<'Msg
                 match x with
                 | Some n when n <= 0 -> Error "expected a positive integer ceiling"
                 | _ -> Ok { spec with MaxFiles = x }))
-    | "Disabled" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateForm (field: string) (v: obj) (spec: FormSpec<'Msg>) : UpdateResult<'Msg> =
@@ -1027,7 +1008,6 @@ let private updateForm (field: string) (v: obj) (spec: FormSpec<'Msg>) : UpdateR
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSource v
             |> Result.map (fun x -> { spec with SubmitLabel = x }))
-    | "Disabled" -> NotSupportedYet
     | _ -> UnknownField
 
 // ─── Display / Layout / Visualisation kinds added after the original table ──
@@ -1041,10 +1021,11 @@ let private updateForm (field: string) (v: obj) (spec: FormSpec<'Msg>) : UpdateR
 // phase numbers, and every individual instance looked reasonable beside the one
 // before it. None of them was blocked by anything structural.
 //
-// The division of labour is unchanged: `Binding` slots stay `ReplaceBinding`'s,
-// closure-typed handlers and child subtrees stay `EditNode`'s and the structural
-// ops', and both report `NotSupportedYet` so the refusal names the right op
-// rather than denying the field exists.
+// The division of labour is unchanged: a `Binding` slot is written by the
+// `ReplaceBinding` an `UpdateProp` there applies as (Phase 2966), and closure-typed
+// handlers and child subtrees stay `EditNode`'s and the structural ops', which
+// report `NotSupportedYet` so the refusal names the right op rather than denying
+// the field exists.
 
 let private updateImage (field: string) (v: obj) (spec: ImageSpec) : UpdateResult<'Msg> =
     let wrap f =
@@ -1089,9 +1070,6 @@ let private updateImage (field: string) (v: obj) (spec: ImageSpec) : UpdateResul
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryBool v
             |> Result.map (fun x -> { spec with Expandable = x }))
-    // `Src` is a Binding with no ReplaceBinding slot declared for Image, so it
-    // is reachable only via EditNode today. Deliberately not advertised.
-    | "Src" -> NotSupportedYet
     | _ -> UnknownField
 
 /// Phase 1111 — the `Embed` field surface. `Title` is an ordinary coercible
@@ -1106,7 +1084,6 @@ let private updateEmbed (field: string) (v: obj) (spec: EmbedSpec) : UpdateResul
         match coerceField JsonDecode.Coerce.tryTextSource v with
         | Ok x -> Updated(NodeKind.Embed { spec with Title = x })
         | Error msg -> TypeMismatch msg
-    | "Src" -> NotSupportedYet
     | _ -> UnknownField
 
 /// Phase 1076 — the `Media` field surface. `Label`, `Controls` and `Loop` are
@@ -1142,7 +1119,6 @@ let private updateMedia (field: string) (v: obj) (spec: MediaSpec) : UpdateResul
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSourceOption v
             |> Result.map (fun x -> { spec with Transcript = x }))
-    | "Src" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateToast (field: string) (v: obj) (spec: ToastSpec) : UpdateResult<'Msg> =
@@ -1164,7 +1140,6 @@ let private updateToast (field: string) (v: obj) (spec: ToastSpec) : UpdateResul
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryBool v
             |> Result.map (fun x -> { spec with Dismissable = x }))
-    | "Open" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateMath (field: string) (v: obj) (spec: MathSpec) : UpdateResult<'Msg> =
@@ -1257,9 +1232,7 @@ let private updateModal (field: string) (v: obj) (spec: ModalSpec<'Msg>) : Updat
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryStringOption v
             |> Result.map (fun x -> { spec with Anchor = x }))
-    // `Open` is a Binding, not written here yet; `Children` is the structural
-    // ops' surface, refused by the reach table.
-    | "Open" -> NotSupportedYet
+    // `Children` is the structural ops' surface, refused by the reach table.
     | _ -> UnknownField
 
 let private updateScrollArea (field: string) (v: obj) (spec: ScrollAreaSpec<'Msg>) : UpdateResult<'Msg> =
@@ -1310,7 +1283,6 @@ let private updateChartTop (field: string) (v: obj) (spec: ChartSpec<'Msg>) : Up
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryBool v
             |> Result.map (fun x -> { spec with Stacked = x }))
-    | "Source" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateGridTop (field: string) (v: obj) (spec: GridSpec<'Msg>) : UpdateResult<'Msg> =
@@ -1354,8 +1326,6 @@ let private updateGridTop (field: string) (v: obj) (spec: GridSpec<'Msg>) : Upda
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryBool v
             |> Result.map (fun x -> { spec with Reorderable = x }))
-    // `Source` is a ReplaceBinding slot.
-    | "Source" -> NotSupportedYet
     | _ -> UnknownField
 
 let private updateMapTop (field: string) (v: obj) (spec: MapSpec<'Msg>) : UpdateResult<'Msg> =
@@ -1377,7 +1347,6 @@ let private updateMapTop (field: string) (v: obj) (spec: MapSpec<'Msg>) : Update
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryInt v
             |> Result.map (fun x -> { spec with Zoom = x }))
-    | "Source" -> NotSupportedYet
     | _ -> UnknownField
 
 let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) : UpdateResult<'Msg> =
@@ -1386,7 +1355,6 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     | NodeKind.Box spec -> updateBox field v spec
     | NodeKind.SplitPanel spec -> updateSplitPanel field v spec
     | NodeKind.Tabs spec -> updateTabs field v spec
-    | NodeKind.Stepper spec -> updateStepper field v spec
     | NodeKind.SummaryList spec -> updateSummaryList field v spec
     | NodeKind.Disclosure spec -> updateDisclosure field v spec
     | NodeKind.Modal spec -> updateModal field v spec
@@ -1431,6 +1399,7 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     // generated table (`UpdatePropReach.write`) or by none yet, and the table classifies every
     // other name (`applyOne`). A node-holding member (ErrorBoundary's `Child`, Switch's `Cases`)
     // is swapped with EditNode.
+    | NodeKind.Stepper _
     | NodeKind.Sparkline _
     | NodeKind.Tree _
     | NodeKind.Drawing _
@@ -1753,7 +1722,7 @@ let private replaceBindingIn
 
 let private dispatchReplaceBinding
     (slot: string)
-    (b: Binding<obj>)
+    (b: SlotValue)
     (kind: NodeKind<'Msg>)
     : Result<NodeKind<'Msg>, ApplyError> =
     let asFloat () =
@@ -1807,8 +1776,6 @@ let private dispatchReplaceBinding
                             ActiveTag = Some(asString ()) }
                 )
             | _ -> None)
-    // `Open` is dual-surface (also an UpdateProp field); ReplaceBinding is the
-    // path for swapping the controlled-open binding.
     | NodeKind.Disclosure(spec) ->
         into [ "Open" ] (function
             | "Open" -> Some(NodeKind.Disclosure { spec with Open = asBool () })
@@ -1893,6 +1860,33 @@ let private dispatchReplaceBinding
             | "On" -> Some(NodeKind.Switch { spec with On = asString () })
             | _ -> None)
     | _ -> Error(slotNotFound kind (NodeId "_") slot)
+
+/// The kind a binding written at `slot` of `target` makes. `ReplaceBinding` writes through it, and so
+/// does an `UpdateProp` at a binding-typed member (§3.4, Phase 2966).
+let private replaceBindingAt
+    (target: NodeId)
+    (slot: string)
+    (value: SlotValue)
+    (kind: NodeKind<'Msg>)
+    : Result<NodeKind<'Msg>, ApplyError> =
+    match dispatchReplaceBinding slot value kind with
+    | Error err ->
+        // Repair the slotNotFound id placeholder with the real target id.
+        match err.Code with
+        | ApplyErrorCode.SlotNotFound -> Error(slotNotFound kind target slot)
+        | _ -> Error err
+    | written -> written
+
+/// An `UpdateProp` value at a binding-typed member, as the binding it writes: a wire value read by
+/// the rule a `ReplaceBinding`'s `binding` is decoded with, and an in-process value no wire rule
+/// reads (a typed binding) as it is.
+let private slotValueOf (value: PropValue) : Result<SlotValue, string> =
+    match JsonDecode.Coerce.tryBindingObj (PropValue.toObj value), value with
+    | Ok b, _ -> Ok(SlotValue.Carried b)
+#if !FABLE_COMPILER
+    | Error _, PropValue.Native o -> Ok(SlotValue.Native o)
+#endif
+    | Error e, _ -> Error e.Message
 
 // ─── Core.Ops delegation (Phase 379) ───────────────────────────────────────
 // The structural-five legs (InsertChild / RemoveNode / MoveNode / ReorderChildren,
@@ -2393,11 +2387,22 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
                         |> Option.bind (Map.tryFind field)
 
                     let outcome =
-                        match declared, UpdatePropReach.write reader field v targetNode.Kind with
-                        | Some UpdatePropReach.Reach.Excluded, _ -> NotSupportedYet
-                        | _, Some(Ok newKind) -> Updated newKind
-                        | _, Some(Error detail) -> TypeMismatch detail
-                        | _, None -> dispatchUpdateField field v targetNode.Kind
+                        match declared with
+                        | Some UpdatePropReach.Reach.Excluded -> NotSupportedYet
+                        // A binding-typed member applies as the ReplaceBinding naming it as its
+                        // slot (§3.4, Phase 2966): one write, so the two ops make one tree.
+                        | Some UpdatePropReach.Reach.Binding ->
+                            match slotValueOf value with
+                            | Error detail -> TypeMismatch detail
+                            | Ok slotValue ->
+                                match replaceBindingAt target field slotValue targetNode.Kind with
+                                | Ok newKind -> Updated newKind
+                                | Error err -> Refused err
+                        | _ ->
+                            match UpdatePropReach.write reader field v targetNode.Kind with
+                            | Some(Ok newKind) -> Updated newKind
+                            | Some(Error detail) -> TypeMismatch detail
+                            | None -> dispatchUpdateField field v targetNode.Kind
 
                     match outcome with
                     | Updated newKind -> finish newKind
@@ -2409,6 +2414,7 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
                         Error(fieldNotFound targetNode.Kind target field otherNodes)
                     | NotSupportedYet -> Error(pathNotSupportedYet targetNode.Kind target field)
                     | TypeMismatch detail -> valueTypeMismatch detail
+                    | Refused err -> Error err
                     | OverLimit detail ->
                         Error(
                             limitExceededWith
@@ -2436,8 +2442,8 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
     | TreeOp.ReplaceBinding(target, slot, binding) ->
         root
         |> rewriteNode target (fun targetNode ->
-            match dispatchReplaceBinding slot binding targetNode.Kind with
-            | Ok newKind ->
+            replaceBindingAt target slot (SlotValue.Carried binding) targetNode.Kind
+            |> Result.bind (fun newKind ->
                 let written = { targetNode with Kind = newKind }
 
                 match
@@ -2455,12 +2461,7 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
                            |> List.filter (fun (p, _) -> p <> [ PathSegment.Key "defaultValue" ]))
 
                     Ok(rekeep at brought written)
-                | None -> Ok written
-            | Error err ->
-                // Repair the slotNotFound id placeholder with the real target id.
-                match err.Code with
-                | ApplyErrorCode.SlotNotFound -> Error(slotNotFound targetNode.Kind target slot)
-                | _ -> Error err)
+                | None -> Ok written))
 
     | TreeOp.UpdateStyle(target, style) ->
         // `Node.Style` is an option since the swap; `None` is the canonical

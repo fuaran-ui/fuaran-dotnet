@@ -137,6 +137,42 @@ let private wireUpdateProp (json: string) : TreeOp<Msg> =
     | Ok(TreeOp.UpdateProp(target, path, value)) -> TreeOp.UpdateProp(target, path, value)
     | other -> failtestf "not a decodable UpdateProp: %A" other
 
+/// Phase 2966 - each accepting `updatePropReachApply` vector at a binding-typed member (the generated
+/// table's `Reach.Binding`): its member, its wire tree and its wire value, read from the corpus.
+let private bindingMemberVectors () : (string * string * string * string * string) list =
+    let root = Fuaran.Tests.CorpusRoot.find ()
+
+    // A vector's tree may nest deeper than the reader's default bound of 64.
+    let parse (json: string) =
+        System.Text.Json.JsonDocument.Parse(json, System.Text.Json.JsonDocumentOptions(MaxDepth = 1024)).RootElement
+
+    let vectors =
+        parse (System.IO.File.ReadAllText(System.IO.Path.Combine(root, "apply", "update-prop-reach-apply.json")))
+
+    [ for v in vectors.GetProperty("vectors").EnumerateArray() do
+          let input = v.GetProperty("input")
+          let tree = input.GetProperty("tree").GetString() |> string
+          let op = parse (input.GetProperty("op").GetString() |> string)
+          let kind = (parse tree).GetProperty("kind")
+          let kindName = kind.GetProperty("$type").GetString() |> string
+
+          match op.GetProperty("$type").GetString(), op.TryGetProperty("path") with
+          | "UpdateProp", (true, path) ->
+              let path = path.GetString() |> string
+
+              match Map.tryFind kindName UpdatePropReach.members |> Option.bind (Map.tryFind path) with
+              | Some UpdatePropReach.Reach.Binding when
+                  v.GetProperty("expected").GetProperty("verdict").GetString() = "accept"
+                  ->
+                  yield
+                      (sprintf "%s.%s" kindName path,
+                       tree,
+                       op.GetProperty("target").GetString() |> string,
+                       path,
+                       op.GetProperty("value").GetRawText())
+              | _ -> ()
+          | _ -> () ]
+
 let private childIdOf (root: Node<Msg>) (index: int) : string =
     match root.Kind with
     | NodeKind.Box(spec) -> idOf spec.Children[index].Id
@@ -1060,4 +1096,91 @@ let tests =
                           "the same tree every host writes"
                   | Error e -> failtestf "refused: %A" e
               | other -> failtestf "the fixture does not decode: %A" other
+          }
+
+          // ─── Phase 2966 — UpdateProp at a binding-typed member is ReplaceBinding at that slot ──
+
+          test "at a binding-typed member, an in-process binding of the member's type is written as it is" {
+              let typed: Binding<float> = Binding.State("probe.native", None)
+
+              let op =
+                  TreeOp.UpdateProp(NodeId "revenue-metric", "Value", PropValue.Native(nn typed))
+
+              match (applyOk op revenueMetric).Kind with
+              | NodeKind.Metric spec ->
+                  Expect.isTrue (obj.ReferenceEquals(spec.Value, typed)) "the typed binding itself is written"
+              | other -> failtestf "Expected Metric, got %A" other
+
+              let mistyped =
+                  TreeOp.UpdateProp(NodeId "revenue-metric", "Value", PropValue.Native(nn System.Guid.Empty))
+
+              match Apply.apply mistyped revenueMetric with
+              | Error e -> Expect.equal e.Code ApplyErrorCode.KindMismatch "a value no binding reads is refused"
+              | Ok _ -> failtest "a Guid was written as a binding"
+          }
+
+          test "at each of the 27 binding-typed members, UpdateProp and ReplaceBinding write the same tree" {
+              let bindingMembers =
+                  [ for KeyValue(kind, ms) in UpdatePropReach.members do
+                        for KeyValue(m, reach) in ms do
+                            if reach = UpdatePropReach.Reach.Binding then
+                                yield sprintf "%s.%s" kind m ]
+                  |> Set.ofList
+
+              let vectors = bindingMemberVectors ()
+
+              Expect.equal bindingMembers.Count 27 "the table marks 27 binding-typed members"
+
+              Expect.equal
+                  (vectors |> List.map (fun (m, _, _, _, _) -> m) |> Set.ofList)
+                  bindingMembers
+                  "the corpus carries an accepting vector at every one"
+
+              // The corpus value (a scalar `Static` or a `State` binding), and a `State` binding at every member.
+              let state = """{"$type":"State","key":"probe.equivalence"}"""
+
+              let failures =
+                  [ for (memberName, tree, target, path, value) in vectors do
+                        for v in [ value; state ] do
+                            let applyWire (op: string) =
+                                match JsonDecode.decodeNodeObj tree, JsonDecode.decodeOp op with
+                                | Ok root, Ok op ->
+                                    Apply.apply op root
+                                    |> Result.map Fuaran.UI.OpStream.Abstractions.CanonicalJson.encodeNode
+                                    |> Result.mapError (fun e -> e.Code)
+                                | other -> failtestf "%s: the fixture does not decode: %A" memberName other
+
+                            let updated =
+                                applyWire (
+                                    sprintf
+                                        """{"$type":"UpdateProp","path":"%s","target":"%s","value":%s}"""
+                                        path
+                                        target
+                                        v
+                                )
+
+                            let replaced =
+                                applyWire (
+                                    sprintf
+                                        """{"$type":"ReplaceBinding","binding":%s,"slot":"%s","target":"%s"}"""
+                                        v
+                                        path
+                                        target
+                                )
+
+                            match updated, replaced with
+                            | Ok u, Ok r when u = r -> ()
+                            | _ ->
+                                yield
+                                    sprintf "%s with %s: UpdateProp %A, ReplaceBinding %A" memberName v updated replaced ]
+
+              if not failures.IsEmpty then
+                  failtestf
+                      "UpdateProp does not apply as ReplaceBinding at %d case(s):
+%s"
+                      failures.Length
+                      (String.concat
+                          "
+"
+                          failures)
           } ]

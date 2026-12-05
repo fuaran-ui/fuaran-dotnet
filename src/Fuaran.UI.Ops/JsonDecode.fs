@@ -10974,6 +10974,10 @@ module Coerce =
     let tryBindingFloatOption (v: obj) : Result<Binding<float> option, DecodeError> = viaJsonOpt decodeBindingFloat v
 
     let tryBindingInt (v: obj) : Result<Binding<int>, DecodeError> = viaJson decodeBindingInt v
+
+    /// Phase 2966 - an `UpdateProp` value at a binding-typed member, read as the `Binding<obj>` the
+    /// wire decoder reads a `ReplaceBinding`'s `binding` with: a bare scalar or array is a `Static`.
+    let internal tryBindingObj (v: obj) : Result<Binding<obj>, DecodeError> = viaJson decodeBindingObj v
     let tryBindingBool (v: obj) : Result<Binding<bool>, DecodeError> = viaJson decodeBindingBool v
 
     /// `Anchor.Href : Binding<string>` — wire shape is a Binding discriminator

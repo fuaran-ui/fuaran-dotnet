@@ -313,13 +313,18 @@ let divisionOfLabourTests =
               | Error err -> Expect.equal err.Code ApplyErrorCode.KindMismatch "Names the right refusal"
           }
 
-          test "a Binding slot reports NotSupportedYet — ReplaceBinding owns it" {
+          test "a Binding slot applies as the ReplaceBinding naming it as its slot" {
+              // Phase 2966 (§3.4): the value is written as the binding that op would write.
               let op =
                   TreeOp.UpdateProp(NodeId "region-select", "value", PropValue.Native(nn "north"))
 
-              match Apply.apply op controlPanel with
-              | Ok _ -> failtest "Expected NotSupportedYet for a Binding slot"
-              | Error err -> Expect.equal err.Code ApplyErrorCode.PathNotSupportedYet "Names the right refusal"
+              let replaced =
+                  TreeOp.ReplaceBinding(NodeId "region-select", "Value", Binding.Static(Some(nn "north")))
+
+              for applied in [ Apply.apply op controlPanel; Apply.apply replaced controlPanel ] do
+                  match applied |> Result.map (fun root -> (selectAt root "region-select").Value) with
+                  | Ok(Some(Binding.Static(Some "north"))) -> ()
+                  | other -> failtestf "Expected Value = Static \"north\", got %A" other
           }
 
           test "no field the Button hint advertises is unreachable" {

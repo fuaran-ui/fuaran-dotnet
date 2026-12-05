@@ -7856,6 +7856,28 @@ open 0.113.0 slot, which pre-1.0 admits a behaviour change.
   an unreadable value is still refused, and every op that applied before applies to the same tree.
 - **Corpus.** `apply/replace-binding-value-apply.json` gains eleven accepting vectors, one per slot.
 
+### Phase 2966 — `UpdateProp` at a binding-typed member applies as `ReplaceBinding` (behavioural; breaking on apply)
+
+Package `Fuaran.UI.Ops`. WIRE_FORMAT §3.4 (ruled in Phase 2948). No public type, member or signature moves; it
+rides the open 0.113.0 slot, which pre-1.0 admits a behaviour change.
+
+- **The rule.** At each of the 27 members the generated reach table marks binding-typed, an `UpdateProp` applies as
+  the `ReplaceBinding` naming the member as its slot: its wire value is read as that op's `binding` is (a bare
+  scalar or array is a `Static`, an envelope is the binding it spells), and the slot writes it, so the two ops make
+  the same tree. An in-process value no wire rule reads is written as it is when it is a binding of the member's
+  type, and is otherwise refused with `KindMismatch`.
+- **Behaviour.** An op this host refused with `PathNotSupportedYet` now applies at the twenty members it did not
+  write: `Button.Disabled`, `Chart.Source`, `DataGrid.RowTotal`, `DataGrid.Source`, `Embed.Src`,
+  `FileUpload.Disabled`, `Form.Disabled`, `Image.Src`, `Map.Source`, `Media.Src`, `Modal.Open`, `Select.Source`,
+  `Select.Value`, `Select.Disabled`, `Select.Values`, `Sparkline.Source`, `Switch.On`, `Tabs.ActiveIndex`,
+  `Tabs.ActiveTag` and `Toast.Open`. The seven it wrote by hand (`Metric.Value`, `Metric.Trend`,
+  `Progress.Fraction`, `LabelValueRow.Value`, `Stepper.ActiveStep`, `Disclosure.Open`, `Link.Href`) take the same
+  route and write the same trees; their hand arms are gone. A caller that relied on the refusal now sees the op
+  apply; every op that applied before applies to the same tree. A refusal at such a member is the
+  `ReplaceBinding`'s own (`KindMismatch`, or `SlotNotFound` at `Select.Value` of a multi-select).
+- **Corpus.** `corpus-producers.json` drops the family's `proposed` list: the twenty
+  `apply/update-prop-reach-apply.json` vectors it named run on this host.
+
 ---
 
 ## 0.112.1 — the slot opened after v0.112.0 was released (DRAFT — untagged), by Phase 2911 (an unreadable default is written back as carried), whose change is a patch, which Phase 2920 (the embedded browser renderer carries Phases 2911, 2919 and 2920), Phase 2929 (the embedded renderer's binding-failure ids are the reference ids), Phase 2928 (a pair value missing an end: the published schema types the slot), Phase 2930 (the embedded renderer takes a telemetry sink), Phase 2926 (the unreadable-default rule holds inside an op payload), Phase 2917 (the Custom placeholder is a corpus family; the embedded renderer's per-component class is the reference's), Phase 2946 (a Switch.on State keeps its carried default), Phase 2944 (a ReplaceBinding's Static value is written as carried), Phase 2942 (`ReplaceBinding` reaches every binding-typed field), Phase 2951 (an `UpdateProp` whose value is the closure placeholder is refused at decode) Phase 2953 (a ReplaceBinding's State default still holding a null is not written), Phase 2950 (`UpdateProp` refuses with one code on every host) Phase 2965 (`UpdateProp` reaches the ruled scalar members from a generated table), Phase 2967 (`UpdateProp` reaches the ruled structured members with new readers) and Phase 2968 (`UpdateProp` reaches the members typed by the message type) ride as patches, and Phases 2943, 2954 and 2952 record that nothing here changed (each certified by its vectors)
