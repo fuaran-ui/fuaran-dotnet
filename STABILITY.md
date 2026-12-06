@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.113.0 — the 0.112.1 slot advanced to minor by Phase 2976 (a derived chart draws its series in the order its source states, additive) (DRAFT — untagged)
+## 0.113.0 (RELEASED — tagged v0.113.0 at 70a01867, 2026-12-06) — the 0.112.1 slot advanced to minor by Phase 2976 (a derived chart draws its series in the order its source states, additive), and to the breaking class by Phase 2961 (three required members are refused at decode when absent)
 
 **Class: minor** (additive surface). `v0.112.0` is tagged and no 0.112.1 is tagged. The open slot carried patches
 only; Phase 2976 adds public members, which a patch may not do, so pre-1.0 it takes the next minor: `<Version>` is
