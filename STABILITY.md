@@ -7819,6 +7819,26 @@ document that declares no ceiling is exactly the control it was.
 only; Phase 2976 adds public members, which a patch may not do, so pre-1.0 it takes the next minor: `<Version>` is
 0.113.0 and the 0.112.1 entries below ship in it. The derived emit (`version-derives.json`) was run with the advance.
 
+### Phase 2960 — a Static-envelope State default seeds the value it wraps at the options slot (behavioural; breaking on re-encode)
+
+Package `Fuaran.UI.Ops`. WIRE_FORMAT §24.9 (ruled 2026-12-03). No public type, member or signature moves; it rides the
+open 0.113.0 slot, which pre-1.0 admits a behaviour change.
+
+- **The rule.** **A `State` default written as a `Static` envelope, `{"$type":"Static","value":v}`, seeds the unwrapped `v` where its slot can read `v`, and nothing otherwise, at every position, the options slot and `Switch.on` included; the envelope object is never seeded.**
+- **Behaviour.** This host already seeded the unwrapped value at every scalar slot and at `Switch.on`. At the options
+  slot (`Binding<SelectOption list>`: `Select.source`, a form `Choice`'s `options`) the decoder now reads an envelope
+  it cannot read as written through to the value it wraps, so a wrapped list of option objects or bare strings
+  becomes the binding's default and seeds that option list, where it seeded nothing. A wrapped string, number,
+  boolean or object still seeds nothing and is carried as before.
+- **Bytes.** A readable enveloped default at the options slot is now written as the typed reading, the bare option
+  list (a bare-string row as its option object), where this host wrote the envelope back as carried; a stored tree
+  of that shape re-encodes to different bytes and a different content hash. This is how the host already writes a
+  readable envelope at a scalar slot. Every other tree is byte-identical.
+- **Corpus.** `default-resolution/default-resolution-vectors.json` gains 19 `static-envelope-*` vectors; the corpus
+  runner renders a seeded option list as the option objects the encoder writes.
+- **Embedded renderer re-synced** (`Fuaran.UI.Renderer.Web`): the bundled `@fuaran-ui/renderer` seeds by the same rule
+  (`scripts/sync-renderer-web.ps1 -Sync`).
+
 ### Phase 2959 — a State default at an I18n argument still holding a null is no default (behavioural; breaking on re-encode)
 
 Package `Fuaran.UI.Ops`. WIRE_FORMAT §5 rule 4 and §24.4; decision D62. No public type, member or signature moves; it

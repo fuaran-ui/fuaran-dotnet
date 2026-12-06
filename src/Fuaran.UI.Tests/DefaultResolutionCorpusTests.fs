@@ -14,6 +14,7 @@ open System.Text.Json
 open Expecto
 open Fuaran.Core
 open Fuaran.UI
+open Fuaran.UI.Types
 
 let private vectors () : JsonElement list option =
     Fuaran.Tests.CorpusRoot.tryFind ()
@@ -32,8 +33,9 @@ let private expected (e: JsonElement) : string =
     | Ok v -> canonical v
     | Error why -> failtestf "an expected seed does not parse: %s" why
 
-/// A seed is the declared default as the decoder holds it: a `JVal`, or a
-/// boxed scalar at a slot the decoder types.
+/// A seed is the declared default as the decoder holds it: a `JVal`, a boxed
+/// scalar at a slot the decoder types, or an option list at the options slot
+/// (Phase 2960), written as the option objects the encoder writes.
 let private seedBytes (seed: obj) : string =
     match seed with
     | :? JVal as v -> canonical v
@@ -42,6 +44,10 @@ let private seedBytes (seed: obj) : string =
     | :? int as n -> canonical (JFloat(float n))
     | :? int64 as n -> canonical (JFloat(float n))
     | :? float as n -> canonical (JFloat n)
+    | :? (SelectOption list) as options ->
+        canonical (
+            JArr [ for o in options -> JObj [ "label", Generated.encodeTextSourceJson o.Label; "value", JStr o.Value ] ]
+        )
     | other -> sprintf "<not a JSON scalar: %A>" other
 
 let private check (v: JsonElement) : string option =

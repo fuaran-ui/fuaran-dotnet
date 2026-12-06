@@ -3364,13 +3364,30 @@ and private bindingGeneric<'T>
                             | Some JNull
                             | None -> None
                             | Some dv ->
-                                match quietly (fun () -> parseStatic (path + ".defaultValue") dv) with
+                                // Phase 2960 — a `Static` envelope the slot cannot read as written
+                                // is read as the value it wraps, as the slot reads that value
+                                // written bare (§24.9, ruled 2026-12-03). The scalar readers already
+                                // unwrap one; this reaches the slots whose parser reads a list.
+                                let readAt (j: Json) =
+                                    quietly (fun () -> parseStatic (path + ".defaultValue") j)
+
+                                match readAt dv with
                                 | Ok parsed -> Some parsed
                                 | Error _ ->
-                                    // Phase 2911 — an unreadable default is a VALUE (§5, ruled
-                                    // 2026-11-30): no default here, written back as carried.
-                                    logCarried fields
-                                    None
+                                    let wrapped = unwrapStaticEnvelope dv
+
+                                    match
+                                        (if obj.ReferenceEquals(wrapped, dv) then
+                                             None
+                                         else
+                                             readAt wrapped |> Result.toOption)
+                                    with
+                                    | Some parsed -> Some parsed
+                                    | None ->
+                                        // Phase 2911 — an unreadable default is a VALUE (§5, ruled
+                                        // 2026-11-30): no default here, written back as carried.
+                                        logCarried fields
+                                        None
 
                         Binding.State(key, defaultV))
             | Ok "Computed" ->
