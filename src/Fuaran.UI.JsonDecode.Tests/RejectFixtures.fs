@@ -3194,7 +3194,79 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.on.value"
         IsOp = false
         Description =
-          "a Switch whose `on` is a `Static` holding no `value` member at all. `Switch.on` is a `Binding<string>` and is decoded as every other `Binding<string>` slot is (`Link.href` refuses the same value at `$.kind.href.value` on every host), so a `Static` whose value is not a string is refused, never kept, coerced or written as a stand-in (ruled 2026-12-03, Phase 2956)" } ]
+          "a Switch whose `on` is a `Static` holding no `value` member at all. `Switch.on` is a `Binding<string>` and is decoded as every other `Binding<string>` slot is (`Link.href` refuses the same value at `$.kind.href.value` on every host), so a `Static` whose value is not a string is refused, never kept, coerced or written as a stand-in (ruled 2026-12-03, Phase 2956)" }
+      { Id = "reject-2961-format-locale-unknown-case"
+        Json =
+          """{"id":"format-since","kind":{"$type":"Box","children":[{"id":"since-auto","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since"},"locale":{"$type":"Invariant"},"source":{"$type":"Static","value":1700000000}}}}},{"id":"since-declared-hour","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since","unit":"Hour"},"locale":{"$type":"Explicit","tag":"en-GB"},"source":{"$type":"Static","value":1700000000}}}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.children[0].kind.text.binding.locale.$type"
+        IsOp = false
+        Description =
+          "a `Format` binding whose `locale` names a case `LocaleSource` does not have (`Invariant`, in `format-since`): UNKNOWN_DU_CASE at the discriminator. A `Binding.Format` locale is a `LocaleSource`: `Ambient`, or `Explicit` with a string `tag`, and nothing else (ruled 2026-12-03, Phase 2961)" }
+      { Id = "reject-2961-format-locale-string"
+        Json =
+          """{"id":"format-since","kind":{"$type":"Box","children":[{"id":"since-auto","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since"},"locale":"en-GB","source":{"$type":"Static","value":1700000000}}}}},{"id":"since-declared-hour","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since","unit":"Hour"},"locale":{"$type":"Explicit","tag":"en-GB"},"source":{"$type":"Static","value":1700000000}}}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.children[0].kind.text.binding.locale"
+        IsOp = false
+        Description =
+          "a `Format` binding whose `locale` is a bare JSON string (a BCP-47 tag written without its `Explicit` case): WRONG_TYPE at the member. A `Binding.Format` locale is a `LocaleSource`: `Ambient`, or `Explicit` with a string `tag`, and nothing else (ruled 2026-12-03, Phase 2961)" }
+      { Id = "reject-2961-format-locale-null"
+        Json =
+          """{"id":"format-since","kind":{"$type":"Box","children":[{"id":"since-auto","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since"},"locale":null,"source":{"$type":"Static","value":1700000000}}}}},{"id":"since-declared-hour","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since","unit":"Hour"},"locale":{"$type":"Explicit","tag":"en-GB"},"source":{"$type":"Static","value":1700000000}}}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.children[0].kind.text.binding.locale"
+        IsOp = false
+        Description =
+          "a `Format` binding whose `locale` is JSON null: WRONG_TYPE at the member, not read as absent and not passed through (a host that kept it wrote a tree it then refused). A `Binding.Format` locale is a `LocaleSource`: `Ambient`, or `Explicit` with a string `tag`, and nothing else (ruled 2026-12-03, Phase 2961)" }
+      { Id = "reject-2961-format-locale-missing-type"
+        Json =
+          """{"id":"format-since","kind":{"$type":"Box","children":[{"id":"since-auto","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since"},"locale":{"tag":"en-GB"},"source":{"$type":"Static","value":1700000000}}}}},{"id":"since-declared-hour","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since","unit":"Hour"},"locale":{"$type":"Explicit","tag":"en-GB"},"source":{"$type":"Static","value":1700000000}}}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.children[0].kind.text.binding.locale.$type"
+        IsOp = false
+        Description =
+          "a `Format` binding whose `locale` object carries a `tag` and no `$type`: MISSING_FIELD at the discriminator. A `Binding.Format` locale is a `LocaleSource`: `Ambient`, or `Explicit` with a string `tag`, and nothing else (ruled 2026-12-03, Phase 2961)" }
+      { Id = "reject-2961-format-locale-explicit-missing-tag"
+        Json =
+          """{"id":"format-since","kind":{"$type":"Box","children":[{"id":"since-auto","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since"},"locale":{"$type":"Explicit"},"source":{"$type":"Static","value":1700000000}}}}},{"id":"since-declared-hour","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since","unit":"Hour"},"locale":{"$type":"Explicit","tag":"en-GB"},"source":{"$type":"Static","value":1700000000}}}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.children[0].kind.text.binding.locale.tag"
+        IsOp = false
+        Description =
+          "a `Format` binding whose `locale` is `Explicit` with no `tag`: MISSING_FIELD at the case's required member. A `Binding.Format` locale is a `LocaleSource`: `Ambient`, or `Explicit` with a string `tag`, and nothing else (ruled 2026-12-03, Phase 2961)" }
+      { Id = "reject-2961-format-locale-explicit-tag-not-string"
+        Json =
+          """{"id":"format-since","kind":{"$type":"Box","children":[{"id":"since-auto","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since"},"locale":{"$type":"Explicit","tag":5},"source":{"$type":"Static","value":1700000000}}}}},{"id":"since-declared-hour","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Since","unit":"Hour"},"locale":{"$type":"Explicit","tag":"en-GB"},"source":{"$type":"Static","value":1700000000}}}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.children[0].kind.text.binding.locale.tag"
+        IsOp = false
+        Description =
+          "a `Format` binding whose `locale` is `Explicit` with a JSON number for its `tag`: WRONG_TYPE at the member. A `Binding.Format` locale is a `LocaleSource`: `Ambient`, or `Explicit` with a string `tag`, and nothing else (ruled 2026-12-03, Phase 2961)" }
+      { Id = "reject-2961-disclosure-missing-defaultopen"
+        Json =
+          """{"id":"discl-1","kind":{"$type":"Disclosure","children":[{"id":"markdown-1","kind":{"$type":"Markdown","text":"Updated hourly."}}],"heading":"Additional entitlements","open":{"$type":"Static","value":false}}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.defaultOpen"
+        IsOp = false
+        Description =
+          "the required `Disclosure.defaultOpen` absent from an otherwise canonical document (`discl-1` less that member): MISSING_FIELD at the member's own path. idl.json declares the member required with no default, so its absence is refused on every host and never read as a default (ruled 2026-12-03, Phase 2961)" }
+      { Id = "reject-2961-disclosure-missing-open"
+        Json =
+          """{"id":"discl-1","kind":{"$type":"Disclosure","children":[{"id":"markdown-1","kind":{"$type":"Markdown","text":"Updated hourly."}}],"defaultOpen":true,"heading":"Additional entitlements"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.open"
+        IsOp = false
+        Description =
+          "the required `Disclosure.open` absent from an otherwise canonical document (`discl-1` less that member): MISSING_FIELD at the member's own path. idl.json declares the member required with no default, so its absence is refused on every host and never read as a default (ruled 2026-12-03, Phase 2961)" }
+      { Id = "reject-2961-drawing-missing-style"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","shapes":[],"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.style"
+        IsOp = false
+        Description =
+          "the required `Drawing.style` absent from an otherwise canonical document (`drawing-empty` less that member; an empty style is written `{}`): MISSING_FIELD at the member's own path. idl.json declares the member required with no default, so its absence is refused on every host and never read as a default (ruled 2026-12-03, Phase 2961)" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

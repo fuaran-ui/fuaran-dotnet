@@ -7819,6 +7819,21 @@ document that declares no ceiling is exactly the control it was.
 only; Phase 2976 adds public members, which a patch may not do, so pre-1.0 it takes the next minor: `<Version>` is
 0.113.0 and the 0.112.1 entries below ship in it. The derived emit (`version-derives.json`) was run with the advance.
 
+### Phase 2961 — `Disclosure.defaultOpen`, `Disclosure.open` and `Drawing.style` are required at decode (breaking)
+
+Package `Fuaran.UI.Ops`. WIRE_FORMAT §3 and §6 (ruled 2026-12-03). No public type, member or signature moves; it rides
+the open 0.113.0 slot, which pre-1.0 admits a behaviour change.
+
+- **The rules.** **A member `idl.json` declares required, with no default, is refused with `MISSING_FIELD` at its own path when absent (ruled 2026-12-03, Phase 2961).** No host reads its absence as a value: the declared-default rule (§3.6) applies only to a member that declares a default. `Disclosure.defaultOpen`, `Disclosure.open` and `Drawing.style` are such members (an empty `DrawStyle` is written `{}`), and a stored tree lacking one of them does not decode. **A `Binding.Format` locale is `Ambient` or `Explicit` with a string `tag`, and anything else is refused (ruled 2026-12-03, Phase 2961):** another discriminator is `UNKNOWN_DU_CASE` at `locale.$type`, a value that is not an object (`null` included) is `WRONG_TYPE` at `locale`, an absent `locale`, `$type` or `tag` is `MISSING_FIELD` at that member, and a `tag` that is not a string is `WRONG_TYPE` at `locale.tag`.
+- **Behaviour.** `decodeNode` refused none of the three absent members: a `Disclosure` without `defaultOpen` decoded as
+  `false` and one without `open` as `Static false`, and a `Drawing` without `style` decoded with the empty style. Each
+  is now `MISSING_FIELD` at `$.kind.defaultOpen`, `$.kind.open` or `$.kind.style`, as on every other host. **A stored
+  tree lacking one of them stops decoding.** The encoder always wrote all three, so no canonical tree is affected and no
+  byte moves. This host already gave the ruled answer for every `Format` locale.
+- **Corpus.** `RejectFixtures.all` declares nine `reject-2961-*` fixtures (six locale, three required-member), emitted
+  into `reject/`; `tests/decoder-parity/` is re-recorded (nine reject rows, and the `defaultOpen` / `open` / `style`
+  `drop` mutations now refused). The walk-conformance `Disclosure` document gains `"defaultOpen":false`.
+
 ### Phase 2960 — a Static-envelope State default seeds the value it wraps at the options slot (behavioural; breaking on re-encode)
 
 Package `Fuaran.UI.Ops`. WIRE_FORMAT §24.9 (ruled 2026-12-03). No public type, member or signature moves; it rides the

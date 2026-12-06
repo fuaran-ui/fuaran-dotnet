@@ -5876,10 +5876,11 @@ let private decodeDrawingSpec (path: string) (j: Json) : Result<DrawingSpec, Dec
             |> Result.bind (requireArray (path + ".shapes"))
             |> Result.bind (traverseIndexed (fun i item -> decodeShape (sprintf "%s.shapes[%d]" path i) item))
 
+        // `style` is required (idl.json, no default): an empty style is
+        // written `{}`, and an absent one is MISSING_FIELD (Phase 2961).
         let styleR =
-            match tryField fields "style" with
-            | None -> Ok emptyDrawStyle
-            | Some v -> decodeDrawStyle (path + ".style") v
+            requireField path fields "style" "Drawing DrawStyle object"
+            |> Result.bind (decodeDrawStyle (path + ".style"))
 
         let titleR =
             match tryField fields "title" with
@@ -9715,11 +9716,11 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                 | Error e, _
                 | _, Error e -> Error e
             | "Disclosure" ->
-                // Additive typed accordion. `heading`
-                // is required (TextSource); `open` is optional (decodes via
-                // `decodeBindingBool`, defaulting to `Binding.Static false`
-                // when absent — mirrors the `Defaults.disclosure` shape);
-                // `defaultOpen` is an optional bool (defaults to `false`);
+                // Additive typed accordion. `heading` is required
+                // (TextSource); `open` (a `Binding<bool>`) and `defaultOpen`
+                // (a bool) are required too: idl.json declares both with no
+                // default, so an absent one is MISSING_FIELD at its own path,
+                // as on every other host (Phase 2961, ruled 2026-12-03);
                 // `onToggle` (Phase 426): a present `"<closure>"` sentinel
                 // decodes to the inert placeholder `Some`; an absent key
                 // decodes to `None`, arming the `Open` write-back default.
@@ -9730,14 +9731,12 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                     |> Result.bind (decodeTextSource (specPath + ".heading"))
 
                 let openR =
-                    match tryField specFields "open" with
-                    | None -> Ok(Binding.Static(Some false))
-                    | Some v -> decodeBindingBool (specPath + ".open") v
+                    requireField specPath specFields "open" "Binding<bool> open"
+                    |> Result.bind (decodeBindingBool (specPath + ".open"))
 
                 let defaultOpenR =
-                    match tryField specFields "defaultOpen" with
-                    | None -> Ok false
-                    | Some v -> requireBool (specPath + ".defaultOpen") v
+                    requireField specPath specFields "defaultOpen" "bool defaultOpen"
+                    |> Result.bind (requireBool (specPath + ".defaultOpen"))
 
                 match childrenR, headingR, openR, defaultOpenR with
                 | Ok children, Ok heading, Ok openB, Ok defOpen ->

@@ -1589,7 +1589,7 @@ controls-closure#kind/children/1/kind/children:null	dd9bbecfff1fc442
 controls-closure#kind/children/1/kind/children:bool	dd9bbecfff1fc442
 controls-closure#kind/children/1/kind/children:string	6b84fbcdf4114d4b
 controls-closure#kind/children/1/kind/children:float	6b84fbcdf4114d4b
-controls-closure#kind/children/1/kind/defaultOpen:drop	a1485e68a8bbf2f8
+controls-closure#kind/children/1/kind/defaultOpen:drop	5dc2a595b08f91c5
 controls-closure#kind/children/1/kind/defaultOpen:null	39578e481a69bf79
 controls-closure#kind/children/1/kind/defaultOpen:bool	98745d18cc140dc8
 controls-closure#kind/children/1/kind/defaultOpen:string	bd266ab9ce9cdb0d
@@ -1604,7 +1604,7 @@ controls-closure#kind/children/1/kind/onToggle:null	d36296327ef9ad3e
 controls-closure#kind/children/1/kind/onToggle:bool	d36296327ef9ad3e
 controls-closure#kind/children/1/kind/onToggle:string	7a06546a362eecb9
 controls-closure#kind/children/1/kind/onToggle:float	7a06546a362eecb9
-controls-closure#kind/children/1/kind/open:drop	25e102cf6a815237
+controls-closure#kind/children/1/kind/open:drop	1d671eb80dc733a5
 controls-closure#kind/children/1/kind/open:null	16b90640ca291200
 controls-closure#kind/children/1/kind/open:bool	282e34d01367ec91
 controls-closure#kind/children/1/kind/open:string	341735cd76fad61b
@@ -1699,7 +1699,7 @@ controls-declarative#kind/children/2/kind/children:null	d5b1fe3f4b514c00
 controls-declarative#kind/children/2/kind/children:bool	d5b1fe3f4b514c00
 controls-declarative#kind/children/2/kind/children:string	69225977eb204512
 controls-declarative#kind/children/2/kind/children:float	69225977eb204512
-controls-declarative#kind/children/2/kind/defaultOpen:drop	84d148522db946a0
+controls-declarative#kind/children/2/kind/defaultOpen:drop	50d0c4006fc334c6
 controls-declarative#kind/children/2/kind/defaultOpen:null	c5e9fcb286c888d6
 controls-declarative#kind/children/2/kind/defaultOpen:bool	18b18fdaa348797f
 controls-declarative#kind/children/2/kind/defaultOpen:string	88170ea6f362e910
@@ -1709,7 +1709,7 @@ controls-declarative#kind/children/2/kind/heading:null	a0046595a9b534f9
 controls-declarative#kind/children/2/kind/heading:bool	a0046595a9b534f9
 controls-declarative#kind/children/2/kind/heading:string	87a75290177b2e0e
 controls-declarative#kind/children/2/kind/heading:float	d7840db5e3eb4c41
-controls-declarative#kind/children/2/kind/open:drop	53baa915e87cdf4d
+controls-declarative#kind/children/2/kind/open:drop	04f83236b2fd30f2
 controls-declarative#kind/children/2/kind/open:null	8138bde7891ae6c7
 controls-declarative#kind/children/2/kind/open:bool	d394f7d19a65b42b
 controls-declarative#kind/children/2/kind/open:string	16098e6eeb24b84e
@@ -1834,7 +1834,7 @@ discl-1#kind/children:null	139b73af9edfea52
 discl-1#kind/children:bool	139b73af9edfea52
 discl-1#kind/children:string	89840a79626ce9da
 discl-1#kind/children:float	89840a79626ce9da
-discl-1#kind/defaultOpen:drop	b456f3463a6ef95c
+discl-1#kind/defaultOpen:drop	e924c98f6d3a7af1
 discl-1#kind/defaultOpen:null	387f0b226cf9c3e0
 discl-1#kind/defaultOpen:bool	20992573bda83ba1
 discl-1#kind/defaultOpen:string	d261d1707599a7eb
@@ -1844,7 +1844,7 @@ discl-1#kind/heading:null	ac460bbc524fa264
 discl-1#kind/heading:bool	ac460bbc524fa264
 discl-1#kind/heading:string	a4ceeef2bb4f9e8f
 discl-1#kind/heading:float	5a13672775adc971
-discl-1#kind/open:drop	be4ea9e233909614
+discl-1#kind/open:drop	e9dd15567eda62b3
 discl-1#kind/open:null	2c2b58a248c2512b
 discl-1#kind/open:bool	5a192fa53194938b
 discl-1#kind/open:string	31969fe97792eea8
@@ -1864,7 +1864,7 @@ drawing-1#kind/shapes:null	edb960cb6dfbd836
 drawing-1#kind/shapes:bool	edb960cb6dfbd836
 drawing-1#kind/shapes:string	30fe258f383ad005
 drawing-1#kind/shapes:float	30fe258f383ad005
-drawing-1#kind/style:drop	8ccdd8d47991b3ce
+drawing-1#kind/style:drop	eed13588a998a34b
 drawing-1#kind/style:null	1632881516540cb9
 drawing-1#kind/style:bool	1632881516540cb9
 drawing-1#kind/style:string	ea8860aff128e28d
@@ -1884,7 +1884,7 @@ drawing-empty#kind/shapes:null	5be08b53079f8dae
 drawing-empty#kind/shapes:bool	5be08b53079f8dae
 drawing-empty#kind/shapes:string	742ff608c8648b6b
 drawing-empty#kind/shapes:float	742ff608c8648b6b
-drawing-empty#kind/style:drop	729062ff2002ecc2
+drawing-empty#kind/style:drop	c14180907fe5bda0
 drawing-empty#kind/style:null	948e5b395b3edef5
 drawing-empty#kind/style:bool	948e5b395b3edef5
 drawing-empty#kind/style:string	d885ed892231984d
@@ -1899,7 +1899,7 @@ drawing-nonfinite-sentinels#kind/shapes:null	a8fef26bc64f0e17
 drawing-nonfinite-sentinels#kind/shapes:bool	a8fef26bc64f0e17
 drawing-nonfinite-sentinels#kind/shapes:string	04cd65013d88a229
 drawing-nonfinite-sentinels#kind/shapes:float	04cd65013d88a229
-drawing-nonfinite-sentinels#kind/style:drop	9f60b5fee0f93014
+drawing-nonfinite-sentinels#kind/style:drop	025b1768fdb351bd
 drawing-nonfinite-sentinels#kind/style:null	67ea68b89f02093a
 drawing-nonfinite-sentinels#kind/style:bool	67ea68b89f02093a
 drawing-nonfinite-sentinels#kind/style:string	c34c46180898fd4d
@@ -1919,7 +1919,7 @@ drawing-rotated-labels#kind/shapes:null	fa35e0f19a8d1b45
 drawing-rotated-labels#kind/shapes:bool	fa35e0f19a8d1b45
 drawing-rotated-labels#kind/shapes:string	b6de33b5cbeee029
 drawing-rotated-labels#kind/shapes:float	b6de33b5cbeee029
-drawing-rotated-labels#kind/style:drop	d75d0c96a20cb2f2
+drawing-rotated-labels#kind/style:drop	86e95551b970c14b
 drawing-rotated-labels#kind/style:null	fd2f59c2f1135829
 drawing-rotated-labels#kind/style:bool	fd2f59c2f1135829
 drawing-rotated-labels#kind/style:string	31ccc147c87e5372
@@ -1939,7 +1939,7 @@ drawing-tipped-shapes#kind/shapes:null	7de989ee6f95d369
 drawing-tipped-shapes#kind/shapes:bool	7de989ee6f95d369
 drawing-tipped-shapes#kind/shapes:string	26859cb3e78f6996
 drawing-tipped-shapes#kind/shapes:float	26859cb3e78f6996
-drawing-tipped-shapes#kind/style:drop	31066f3582716c55
+drawing-tipped-shapes#kind/style:drop	886794756efb70ac
 drawing-tipped-shapes#kind/style:null	6ee0f54de47df3f1
 drawing-tipped-shapes#kind/style:bool	6ee0f54de47df3f1
 drawing-tipped-shapes#kind/style:string	7c8bb2e1a25b329e

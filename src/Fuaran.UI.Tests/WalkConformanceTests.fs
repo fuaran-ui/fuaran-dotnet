@@ -463,7 +463,7 @@ module private DocumentOrder =
           "Disclosure",
           node (
               sprintf
-                  """{"$type":"Disclosure","children":[%s],"heading":%s,"open":%s}"""
+                  """{"$type":"Disclosure","children":[%s],"defaultOpen":false,"heading":%s,"open":%s}"""
                   (metric "c1")
                   (txt ())
                   (flag ())
