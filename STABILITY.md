@@ -7813,7 +7813,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.113.1 — the slot opened after v0.113.0 was released (DRAFT — untagged), by a cost fix in the markdown floor, whose change is a patch
+## 0.113.1 (RELEASED — tagged v0.113.1 at 8e94325d, 2026-12-07) — the slot opened after v0.113.0 was released, by a cost fix in the markdown floor, whose change is a patch
 
 **Class: patch** (no public signature changes, and no output byte changes). `v0.113.0` is tagged, so nothing rides
 it. The version ledger cut `<Version>` to 0.113.1 for this slot: a patch takes the next patch number.
