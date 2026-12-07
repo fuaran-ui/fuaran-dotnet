@@ -1004,29 +1004,33 @@ let private scanTag (s: string) (lt: int) (nameAt: int) : string * int =
 ///    never less.
 ///
 /// Everything else, separators included, is copied unit for unit.
+///
+/// The output is gathered in a builder. Appending to a string once per tag copies everything
+/// written so far each time, which made the pass quadratic in the document: a 600 KB markdown
+/// document with 24,000 tags took over twenty seconds here (found 2026-12-07).
 let private stripEventHandlers (s: string) : string =
     let n = s.Length
-    let mutable out = ""
+    let out = System.Text.StringBuilder(n)
     let mutable i = 0
 
     while i < n do
         let lt = s.IndexOf('<', i)
 
         if lt < 0 then
-            out <- out + s.Substring(i)
+            out.Append(s.Substring(i)) |> ignore
             i <- n
         else
             let nameAt = if lt + 1 < n && s[lt + 1] = '/' then lt + 2 else lt + 1
 
             if nameAt >= n || not (isAsciiLetter s[nameAt]) then
-                out <- out + s.Substring(i, lt + 1 - i)
+                out.Append(s.Substring(i, lt + 1 - i)) |> ignore
                 i <- lt + 1
             else
                 let tag, resume = scanTag s lt nameAt
-                out <- out + s.Substring(i, lt - i) + tag
+                out.Append(s.Substring(i, lt - i)).Append(tag) |> ignore
                 i <- resume
 
-    out
+    out.ToString()
 
 /// One pass of the sweep `sanitizeMarkdownHtml` repeats to a fixed point; its contract is
 /// documented there.

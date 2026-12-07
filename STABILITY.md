@@ -7813,6 +7813,27 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.113.1 — the slot opened after v0.113.0 was released (DRAFT — untagged), by a cost fix in the markdown floor, whose change is a patch
+
+**Class: patch** (no public signature changes, and no output byte changes). `v0.113.0` is tagged, so nothing rides
+it. The version ledger cut `<Version>` to 0.113.1 for this slot: a patch takes the next patch number.
+
+### The markdown floor's handler strip costs what the document costs (patch; no behaviour change)
+
+No public type, member or signature moves, and `Sanitize.sanitizeMarkdownHtml` returns the same string for every
+input. Package `Fuaran.UI.Renderer.Core`.
+
+- **What was wrong.** Since 0.109.1 (Phase 2804) the handler strip appended to a string once per tag, so each tag
+  copied the output written so far. The cost grew with the document's length times its tag count. A 619 KB markdown
+  document that renders to 24,401 tags spent about 26 seconds in the floor; small documents did not notice.
+- **What changed.** The strip gathers its output in a builder. The scan, the attributes it removes and the bytes it
+  writes are the same.
+- **The pin.** `RenderCostTests` bounds what the floor allocates on a 20,000-tag document to a small multiple of the
+  input, and checks the cleaned output. It measures bytes allocated, not time, so it holds on any machine. Against
+  the previous strip it fails by a factor of about 1,800.
+
+---
+
 ## 0.113.0 (RELEASED — tagged v0.113.0 at 70a01867, 2026-12-06) — the 0.112.1 slot advanced to minor by Phase 2976 (a derived chart draws its series in the order its source states, additive), and to the breaking class by Phase 2961 (three required members are refused at decode when absent)
 
 **Class: minor** (additive surface). `v0.112.0` is tagged and no 0.112.1 is tagged. The open slot carried patches

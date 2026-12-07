@@ -861,8 +861,12 @@
          (BindingResolver.TableRows and two functions, Charts.
          derivedSeriesFieldsIn), so the slot advances to the next minor. An
          UNTAGGED DRAFT: changes of this class or lower ride it. See
-         STABILITY.md "0.113.0". -->
-    <Version>0.113.0</Version>
+         STABILITY.md "0.113.0".
+         0.113.1 (2026-12-07) - v0.113.0 is TAGGED. The markdown floor's
+         handler strip gathers its output in a builder: no surface and no
+         output byte moves, so it takes the next patch number. An UNTAGGED
+         DRAFT: patches ride it. See STABILITY.md "0.113.1". -->
+    <Version>0.113.1</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

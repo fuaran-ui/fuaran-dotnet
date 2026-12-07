@@ -166,6 +166,28 @@ let tests =
                     Expect.equal (Sanitize.sanitizeMarkdownHtml html) html "the producer has already applied the floor"
                 }
 
+                // Measured in bytes allocated, not in time, so the bound holds on any machine. The
+                // handler strip once appended to a string per tag, which copied the output so far each
+                // time: on this input that was over a thousand times the input, and it made a 600 KB
+                // markdown page take twenty seconds (found 2026-12-07).
+                test "the floor's cost grows with the document, not with the document times its tags" {
+                    let html =
+                        String.replicate 20000 "<p class=\"note\" onclick=\"x()\">a <em>b</em> c</p>\n"
+
+                    let expected = String.replicate 20000 "<p class=\"note\">a <em>b</em> c</p>\n"
+                    let before = GC.GetAllocatedBytesForCurrentThread()
+                    let cleaned = Sanitize.sanitizeMarkdownHtml html
+                    let allocated = GC.GetAllocatedBytesForCurrentThread() - before
+                    let inputBytes = int64 html.Length * 2L
+
+                    Expect.equal cleaned expected "the strip still removes every handler and nothing else"
+
+                    Expect.isLessThan
+                        allocated
+                        (inputBytes * 64L)
+                        "the floor allocates a small multiple of its input, however many tags the input holds"
+                }
+
                 test "a theme's stylesheet applies the floor itself, for both renderers" {
                     let theme =
                         { Defaults.theme with
