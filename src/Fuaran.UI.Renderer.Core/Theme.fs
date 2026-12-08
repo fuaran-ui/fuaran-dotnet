@@ -614,7 +614,16 @@ let nodeClassName (kind: NodeKind<'Msg>) (style: SemanticStyle) : string =
 /// Project a `ColorVar` to its CSS value string.
 let colorVarToCss (color: ColorVar) : string =
     match color with
-    | ColorVar.Hex value -> value
+    // Phase 3029 — the typed colour case is held to the closed colour grammar
+    // (`EmissionGrammar.isColourValue`: a hex, an ident, or a named colour
+    // function), so a value that is not a colour emits empty exactly as a
+    // refused `CssRaw` does. A theme that needs any other CSS value states it
+    // through `CssRaw`, the declared hatch below.
+    | ColorVar.Hex value ->
+        if Fuaran.UI.EmissionGrammar.isColourValue value then
+            value
+        else
+            Fuaran.UI.EmissionGrammar.cssRefusalValue
     | ColorVar.OKLCH(l, c, h, alpha) ->
         let lStr = invariantFloat l
         let cStr = invariantFloat c
@@ -629,8 +638,9 @@ let colorVarToCss (color: ColorVar) : string =
     // fetches on render. The hatch stays a hatch — `var(…)`, `clamp(…)`,
     // `color-mix(…)` and every future colour function pass, because the rule is
     // a character-and-two-functions denylist, not a colour grammar — but it can
-    // no longer leave its own declaration. A refused value emits empty, so the
-    // variable falls back to the reference stylesheet's own `:root` value.
+    // no longer leave its own declaration. A refused value emits empty, and
+    // `toCss` omits an empty declaration, so the variable falls back to the
+    // reference stylesheet's own `:root` value.
     | ColorVar.CssRaw raw -> Sanitize.sanitizeCssValue raw
 
 /// The 7 ToneVariant cases in stable order matching the
@@ -678,9 +688,27 @@ let chartCssVariables (charts: ChartTokens) : (string * string) list =
       "--fuaran-chart-negative", colorVarToCss charts.Negative
       "--fuaran-chart-neutral", colorVarToCss charts.Neutral ]
 
+/// Phase 3029 — the floor every theme token meets on its way into the
+/// `<style>` element: the raw-`<style>`-content rule both raw-style producers
+/// share (`Sanitize.isSafeStyleContentValue` — no `;` `{` `}` `\`, no C0, no
+/// `url(` or `expression(`, no `<` or `>`), plus a refused `/*`. A comment
+/// opener is harmless in an attribute, where it ends with the attribute, but in
+/// a stylesheet an unclosed one swallows every following declaration and the
+/// closing brace, so one token would erase the rest of the theme. A refused
+/// token emits empty, which `toCss` omits.
+let private themeToken (value: string) : string =
+    if Sanitize.isSafeStyleContentValue value && not (value.Contains "/*") then
+        value
+    else
+        Fuaran.UI.EmissionGrammar.cssRefusalValue
+
 /// Emit the `(name, value)` pairs for every CSS variable a `Theme` projects.
 /// Exposed as a separate helper so the test suite can diff against the
 /// reference CSS's parsed pairs without re-parsing `Theme.toCss`'s output.
+///
+/// Every value has met `themeToken`'s floor, so each consumer of the pairs —
+/// the stylesheet, and a design-system card that prints a token — reads the
+/// same refused-as-empty value rather than the raw string.
 let toCssVariables (theme: Theme) : (string * string) list =
     [
       // Tone palette (7 × 3 = 21 vars)
@@ -768,6 +796,7 @@ let toCssVariables (theme: Theme) : (string * string) list =
       // and overriding one in CSS recolours no chart. For that reason no rule in
       // the reference stylesheet declares or reads them.
       yield! chartCssVariables theme.Charts ]
+    |> List.map (fun (name, value) -> name, themeToken value)
 
 /// Emit a `:root { --fuaran-...: value; ... }` block from a Theme. The
 /// renderer mounts this into a `<style>` element it maintains. Apps that
@@ -782,13 +811,23 @@ let toCssVariables (theme: Theme) : (string * string) list =
 /// Phase 2069 — the stylesheet rides a raw `<style>` sink and most of a theme's
 /// values are host strings, so this producer applies the floor to its own output
 /// and both renderers mount the same bytes.
+///
+/// Phase 3029 — the floor is per TOKEN (`toCssVariables`), because a sweep over
+/// the finished sheet cannot tell a token's `;` or `}` from the sheet's own: the
+/// markup sweep that stood here removed `<script>` blocks and left `</style>`,
+/// `; } body { … }` and `/*` live. A refused token's declaration is OMITTED,
+/// never emitted empty — `--x: ;` is a valid empty value under the current
+/// custom-property grammar and would override the reference stylesheet's
+/// `:root` value rather than fall back to it. Last, `<` and `>` are written as
+/// CSS escapes, so the `<style>` element cannot be ended from inside it even by
+/// a slot added later without the token floor.
 let toCss (theme: Theme) : string =
     let lines =
         toCssVariables theme
+        |> List.filter (fun (_, value) -> value <> Fuaran.UI.EmissionGrammar.cssRefusalValue)
         |> List.map (fun (name, value) -> sprintf "  %s: %s;" name value)
 
-    String.concat "\n" ([ ":root {" ] @ lines @ [ "}" ])
-    |> Sanitize.sanitizeMarkdownHtml
+    (String.concat "\n" ([ ":root {" ] @ lines @ [ "}" ])).Replace("<", "\\3c ").Replace(">", "\\3e ")
 
 // ─── Theme JSON round-trip ─────────────────────────────────────────────────
 //

@@ -188,6 +188,39 @@ let sanitizeCssValueForSlot (slot: string) (value: string) : string * (string * 
     else
         Fuaran.UI.EmissionGrammar.cssRefusalValue, [ cssRefusalAttribute, slot ]
 
+/// Is this value safe to write into raw `<style>` element CONTENT?
+///
+/// Two gates, and the second is the one this sink adds. `isSafeCssValue` is the
+/// shared emission grammar (`Fuaran.UI.EmissionGrammar`) every host agrees on:
+/// it denies `;`, `{`, `}`, `\` and the C0 range, which is what stops a value
+/// closing its own declaration or its rule. It does NOT deny `<`, and
+/// deliberately so — in an ATTRIBUTE value `<` is escaped by React and by
+/// ViewEngine, so it can neither open a tag nor end one.
+///
+/// A `<style>` element's content is not escaped, and the HTML parser looks for
+/// `</style` inside it BEFORE any CSS parser sees the text. So a value carrying
+/// that sequence would end the element and put the remainder of the stylesheet
+/// into the document as markup — the Phase 1523 resume-envelope `</script`
+/// finding, at a new sink. `<` and `>` are therefore refused here on top of the
+/// shared grammar, and a null is refused rather than passed, because a raw sink
+/// has no attribute to omit.
+///
+/// Both raw-`<style>` producers read this one rule: the strict-CSP collector
+/// (`Csp.isCollectableValue`) and the theme stylesheet (`Theme.toCss`).
+let isSafeStyleContentValue (value: string) : bool =
+    if isNull value then
+        false
+    elif not (isSafeCssValue value) then
+        false
+    else
+        let mutable ok = true
+
+        for ch in value do
+            if ch = '<' || ch = '>' then
+                ok <- false
+
+        ok
+
 /// The SVG paint (`fill` / `stroke`) to emit: the value when it is a colour in
 /// the closed grammar, `"none"` when it is not.
 ///

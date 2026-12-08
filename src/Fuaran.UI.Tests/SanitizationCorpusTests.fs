@@ -20,9 +20,12 @@ module Fuaran.UI.Tests.SanitizationCorpus
 open System
 open System.IO
 open System.Text.Json
+open System.Text.Json.Nodes
 open System.Text.RegularExpressions
 open Expecto
 
+open Fuaran.UI
+open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 
 let private manifestPath () : string option =
@@ -102,6 +105,44 @@ let private inertFailures (label: string) (rendered: string) (c: Case) : string 
 
     matched @ missing
 
+/// Phase 3029 — the default theme with `payload` in every slot the case's
+/// `target` names (`colour`, `length`, or `every-slot`), colours spelled as
+/// `colourKind` (`hex` or `cssRaw`, the two string-carrying representations).
+/// Built by rewriting the default theme's JSON form rather than by naming record
+/// fields, so a slot added to `Theme` later is substituted here unchanged — a
+/// colour is the object that carries a `kind`, and every other string leaf is a
+/// dimension.
+let private themeWith (target: string) (colourKind: string) (payload: string) : Theme =
+    let colours = target = "colour" || target = "every-slot"
+    let lengths = target = "length" || target = "every-slot"
+
+    let rec rewrite (node: JsonNode | null) : JsonNode | null =
+        match node with
+        | null -> null
+        | :? JsonObject as o when o.ContainsKey "kind" && colours ->
+            let colour = JsonObject()
+            colour["kind"] <- JsonValue.Create colourKind
+            colour["value"] <- JsonValue.Create payload
+            colour
+        | :? JsonObject as o when not (o.ContainsKey "kind") ->
+            let copy = JsonObject()
+
+            for KeyValue(key, value) in o do
+                copy[key] <- rewrite value
+
+            copy
+        | :? JsonValue as v when lengths && v.GetValueKind() = JsonValueKind.String -> JsonValue.Create payload
+        | other -> other.DeepClone()
+
+    let json =
+        match rewrite (JsonNode.Parse(Theme.toJson Defaults.theme)) with
+        | null -> failwith "theme-css: the default theme's JSON form is empty"
+        | node -> node.ToJsonString()
+
+    match Theme.fromJson json with
+    | Ok theme -> theme
+    | Error e -> failwithf "theme-css: the rewritten default theme does not decode: %s" e
+
 [<Tests>]
 let sanitizationCorpusTests =
     let all = groups ()
@@ -124,7 +165,9 @@ let sanitizationCorpusTests =
               // A group added to the corpus that no leg runs would be silently
               // untested here while reading as covered in the family — the exact
               // shape §22.2 refuses. Fail rather than pass by omission.
-              let known = set [ "url-floor"; "markdown-body"; "text-source"; "extra-attributes" ]
+              let known =
+                  set [ "url-floor"; "markdown-body"; "text-source"; "extra-attributes"; "theme-css" ]
+
               let unclaimed = all |> List.map _.Id |> List.filter (known.Contains >> not)
 
               Expect.isEmpty
@@ -214,4 +257,28 @@ let sanitizationCorpusTests =
                   | "accept", true -> None
                   | other, _ -> Some $"{c.Id}: unknown invariant %A{other}")
               |> report "extra-attributes"
+          }
+
+          test "theme-css — no theme token leaves its declaration or the <style> element (§22)" {
+              let cases = groupCases "theme-css"
+
+              if List.isEmpty cases then
+                  skiptest "sanitization corpus not found"
+
+              printfn "── sanitization/theme-css: %d cases ──" cases.Length
+
+              // `Theme.toCss` is the text both renderers mount in the `<style>`
+              // element, so it is the output the invariant is over. A colour case
+              // runs once per string-carrying colour representation: the typed hex
+              // case and the raw-CSS hatch reach the same sink by different rules.
+              cases
+              |> List.collect (fun c ->
+                  let target = c.Target |> Option.defaultValue "every-slot"
+
+                  let kinds = if target = "length" then [ "hex" ] else [ "hex"; "cssRaw" ]
+
+                  kinds
+                  |> List.collect (fun kind ->
+                      inertFailures $"{target}/{kind}" (Theme.toCss (themeWith target kind c.Input)) c))
+              |> report "theme-css"
           } ]

@@ -46,10 +46,11 @@ module Fuaran.UI.Renderer.Csp
 
 open System.Collections.Generic
 
-// `isCollectableValue` and `generatedClass` `isNull`-test a `string` parameter as
-// their first act — the same defence-in-depth floor `Sanitize.fs` keeps beside
-// them, since a hand-built or wire-decoded record can carry a null the type says
-// cannot exist, and this module writes into a raw `<style>` sink. F# 10's
+// `generatedClass` `isNull`-tests a `string` parameter as its first act, and
+// `isCollectableValue` does through `Sanitize.isSafeStyleContentValue` — the same
+// defence-in-depth floor `Sanitize.fs` keeps, since a hand-built or
+// wire-decoded record can carry a null the type says cannot exist, and this
+// module writes into a raw `<style>` sink. F# 10's
 // nullness checker rejects that test on a non-nullable `string` (FS3261). This
 // project declares the posture project-wide via `<Nullable>disable</Nullable>`,
 // but under Fable it is the ENTRY project's property that governs the whole
@@ -90,38 +91,15 @@ let nonce (mode: CspMode) : string option =
 
 // ─── The declaration text ──────────────────────────────────────────────────
 
-/// Is this value safe to write into raw `<style>` element CONTENT?
-///
-/// Two gates, and the second is the one this sink adds. `Sanitize.isSafeCssValue`
-/// is the shared emission grammar (`Fuaran.UI.EmissionGrammar`) every host
-/// agrees on: it denies `;`, `{`, `}`, `\` and the C0 range, which is what stops
-/// a value closing its own declaration or its rule. It does NOT deny `<`, and
-/// deliberately so — in an ATTRIBUTE value `<` is escaped by React and by
-/// ViewEngine, so it can neither open a tag nor end one.
-///
-/// A `<style>` element's content is not escaped, and the HTML parser looks for
-/// `</style` inside it BEFORE any CSS parser sees the text. So a value carrying
-/// that sequence would end the element and put the remainder of the stylesheet
-/// into the document as markup — the Phase 1523 resume-envelope `</script`
-/// finding, at a new sink. `<` and `>` are therefore refused here on top of the
-/// shared grammar.
+/// Is this value safe to write into raw `<style>` element CONTENT? The rule is
+/// `Sanitize.isSafeStyleContentValue` — the shared CSS grammar plus a refusal of
+/// `<` and `>` — which the theme stylesheet reads too, so the two raw-`<style>`
+/// producers cannot disagree about what that element may carry.
 ///
 /// In practice this never fires: every value that reaches the collector has
 /// already passed its own emission-site gate or is a renderer-formatted number.
 /// It is the floor that makes that true by construction rather than by audit.
-let isCollectableValue (value: string) : bool =
-    if isNull value then
-        false
-    elif not (Sanitize.isSafeCssValue value) then
-        false
-    else
-        let mutable ok = true
-
-        for ch in value do
-            if ch = '<' || ch = '>' then
-                ok <- false
-
-        ok
+let isCollectableValue (value: string) : bool = Sanitize.isSafeStyleContentValue value
 
 /// The canonical declaration text for a rule body — `prop:value;prop:value`,
 /// in the order the emission site listed them. This is both what the class name
