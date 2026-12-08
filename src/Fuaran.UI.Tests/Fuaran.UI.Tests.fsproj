@@ -255,6 +255,11 @@
          family (with the sibling-permutation falsifier run both ways), and
          the acceptance criterion that no render path reads it. -->
     <Compile Include="WiringGraphTests.fs" />
+    <!-- Phase 2007: the binding read-set against declared table schemas — the
+         corpus fixtures that bind to named tables, lineage through a Derive, a
+         predicate and a join's rename, the opaque bindings, the four verdicts,
+         and a sweep over the whole nodes/ family. -->
+    <Compile Include="BindingReadSetTests.fs" />
     <!-- Phase 1785 — the filter-channel write direction the walk now records:
          the closed list of write-back positions, and the projection it grounds. -->
     <Compile Include="FilterWriteWalkTests.fs" />
