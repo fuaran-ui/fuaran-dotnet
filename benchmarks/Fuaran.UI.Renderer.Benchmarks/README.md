@@ -1,6 +1,6 @@
 # Fuaran.UI.Renderer.Benchmarks (Phase 2529)
 
-The Fable client render path, timed in a real browser. Four surfaces, four operations, a breakdown per stage.
+The Fable client render path, timed in a real browser. Five surfaces, four operations, a breakdown per stage.
 The reading it produced, with the method and the decisions taken on it, is
 [`docs/CLIENT-RENDER-COST.md`](../../docs/CLIENT-RENDER-COST.md).
 
@@ -14,6 +14,10 @@ pwsh ./run.ps1 -SkipBuild -Out ./second.json -Samples 30 -Compare ./reading.json
 
 The second form compares two readings against the stated tolerance and fails if they disagree. Take a reading on
 a quiet machine: load moves these figures by more than the tolerance.
+
+`FUARAN_BENCH_SURFACES=catalog,table-200-text` runs only the named surfaces. `FUARAN_BENCH_MARKUP_DIR=<dir>` writes
+each surface's first-render markup there as `<surface>.html`; the reading always carries its SHA-256 and length under
+`markup`, so two readings say whether a renderer change moved a byte of any surface.
 
 ## The operations
 
@@ -54,3 +58,20 @@ entry subscribes nothing, which is what makes the probe able to fail.
 `mutationsPerUpdate` counts DOM mutation records for one update, tallied by kind, in a separate unsampled pass,
 because an observer is a cost on the path it watches. `FUARAN_BENCH_TRUSTED_TYPES=off` runs with the Trusted
 Types API absent.
+
+## The per-node floor (Phase 2548)
+
+`perNode` prices what the renderer does for each node, off the render path over the surface's own nodes, beside
+`constructWhole` (the floor) taken in the same sample:
+
+| Key | Meaning |
+|---|---|
+| `route` | `ElementPlan.NodePlan.route` over every node: the wrapper's class, tooltip, accessibility and extras |
+| `kindPlan` | The kind's plan for every `Box`, `Text` and `Button` node, children planned as nothing (`planned` counts them) |
+| `literalText` | `BindingResolver.resolveTextSource` over every literal text source the nodes carry (`literals` counts them) |
+| `emitKind` | `Render.emitPlan` over the kind plans |
+| `emitWrapper` | `Render.emitPlan` over every node's wrapper plan |
+
+`feliz`, on `table-200-text` only, is the control: the same surface written directly in Feliz, mounted the way
+`fullRender` mounts. `felizMatches` says its markup is byte-identical to the surface's first render, and `drive.mjs`
+refuses a run in which it is not.

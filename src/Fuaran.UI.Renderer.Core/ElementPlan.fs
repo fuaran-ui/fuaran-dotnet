@@ -154,7 +154,7 @@ let voidTags: Set<string> =
 
 /// `foo-bar-baz` → `fooBarBaz`: a canonical CSS property name in the spelling
 /// React's style object requires. Custom properties (`--x`) pass unchanged.
-let camelCaseProperty (property: string) : string =
+let private camelCased (property: string) : string =
     if property.StartsWith "--" then
         property
     else
@@ -167,6 +167,32 @@ let camelCaseProperty (property: string) : string =
             else
                 string (System.Char.ToUpperInvariant part.[0]) + part.Substring 1)
         |> String.concat ""
+
+// Phase 2548 — the client asks for the same few property names on every render of
+// every styled element, so it keeps each answer. Browser-only: the client is its one
+// caller and is single-threaded. Bounded by a clear at the bound, as the client's
+// markup prop cache is: a stream of distinct custom properties is the case it is for.
+#if FABLE_COMPILER
+let private camelCaseCache = System.Collections.Generic.Dictionary<string, string>()
+
+[<Literal>]
+let private CamelCaseCacheBound = 1024
+#endif
+
+let camelCaseProperty (property: string) : string =
+#if FABLE_COMPILER
+    match camelCaseCache.TryGetValue property with
+    | true, spelled -> spelled
+    | _ ->
+        if camelCaseCache.Count >= CamelCaseCacheBound then
+            camelCaseCache.Clear()
+
+        let spelled = camelCased property
+        camelCaseCache[property] <- spelled
+        spelled
+#else
+    camelCased property
+#endif
 
 // ─── Continuous-value style sites (Phase 1545, shared since Phase 2108) ──────
 
