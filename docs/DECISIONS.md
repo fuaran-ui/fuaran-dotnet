@@ -16,7 +16,6 @@ consequence.
 
 <!-- slot D65: Phase 2819 replaces this line with its entry, or deletes it -->
 
-<!-- slot D64: Phase 2548 replaces this line with its entry, or deletes it -->
 
 <!-- slot D63: Phase 2007 replaces this line with its entry, or deletes it -->
 

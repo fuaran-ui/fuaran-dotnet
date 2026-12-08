@@ -7819,7 +7819,7 @@ document that declares no ceiling is exactly the control it was.
 
 <!-- slot 2007: Phase 2007 replaces this line with its entry, or deletes it -->
 
-<!-- slot 2548: Phase 2548 replaces this line with its entry, or deletes it -->
+**Phase 2548 — additive:** `Fuaran.UI.Renderer` gains `Render.emitPlan`, the plan emitter exposed for the client render benchmark's stage timers (not a rendering entry point). The client's plan emitter now writes each element's props object in one pass and `ElementPlan.camelCaseProperty` keeps its answers on the client; no signature moves and every benchmark surface's first-render markup is byte-identical before and after (`docs/CLIENT-RENDER-COST.md`, "The per-node floor").
 
 <!-- slot 2819: Phase 2819 replaces this line with its entry, or deletes it -->
 
