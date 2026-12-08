@@ -7825,7 +7825,7 @@ document that declares no ceiling is exactly the control it was.
 
 <!-- slot 2822: Phase 2822 replaces this line with its entry, or deletes it -->
 
-<!-- slot 2888: Phase 2888 replaces this line with its entry, or deletes it -->
+**Phase 2888 — additive:** the op-stream envelope codecs gain a kept path for an op's own undeclared members (WIRE_FORMAT §15.8; `docs/DECISIONS.md` D67, which amends D46). `Fuaran.UI.OpStream.Abstractions` gains `KeptStreamEntry` and `StreamEntry.encodeKept`, `decodeKept`, `chainHashKept` and `coreWitnessKeptWith`; `OpJsonCodec.decodeOpKept`; `DecodedKeptTeleport` and `Teleport.encodeKept`, `decodeKeptWith` and `decodeKept`. `Fuaran.UI.OpStream.Dag.Abstractions` gains `KeptDagOpRecord` and `DagWire.encodeRecordKept` and `decodeRecordKept`. No existing signature or wire byte moves: each plain entry point shares one private body with its kept twin, and an op with no kept member writes as before. The record types that hold a bare op (`OpRecord`, `DagOpRecord`, `LayerOp.Tree`, the program state witness) are unchanged and still drop an op's own member (D67).
 
 ---
 

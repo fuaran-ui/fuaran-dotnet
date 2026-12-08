@@ -54,6 +54,16 @@ open Fuaran.UI.OpStream.Abstractions
 //  corpus all move together (the additive forward-coupling for this artifact).
 // ============================================================================
 
+/// A DAG record whose op keeps the members its JSON carried that its shape does not declare
+/// (WIRE_FORMAT §15.8, Phase 2888): `Record` as `DagOpRecord` holds it, and the op's one
+/// host-only slot beside it, exactly as `KeptOp` holds it beside a `TreeOp`. Read by
+/// `DagWire.decodeRecordKept`, written by `DagWire.encodeRecordKept`, so a replicated record
+/// re-encodes to its producer's bytes. `DagOpRecord` keeps its shape; its address
+/// (`DagOpRecord.recomputeHash`) is over the plain envelope and does not read this slot.
+type KeptDagOpRecord<'Msg> =
+    { Record: DagOpRecord<'Msg>
+      KeptMembers: Fuaran.UI.HostPrelude.KeptMembers }
+
 module DagWire =
 
     /// A string as a JSON string literal, through Core's canonical escape (Phase 2026).
@@ -72,20 +82,9 @@ module DagWire =
             escapeInto sb message
             sb.Append '}' |> ignore
 
-    /// Encode a `DagOpRecord` to its canonical JSON wire form. Keys are emitted
-    /// in Ordinal-sorted order; `promptId` is omitted when
-    /// `None`. `op` nests `encodeOp`'s output verbatim and `actor` nests
-    /// `Actor.encode` verbatim (both pinned encodings, embedded as-is).
-    ///
-    /// **`encodeOp` is the host's — the codec's `EncodeOp`, exactly as
-    /// `decodeRecord` below takes the codec's `DecodeOp`** (Phase 1587). This
-    /// function used to hardwire the tier's own canonical op encoder while its
-    /// inverse was parameterised, so the DAG wire had a host-owned path in one
-    /// direction and a tier-owned one in the other, and a host whose codec
-    /// encoded anything else could not round-trip its own records through this
-    /// envelope. `OpJsonCodec.canonical`'s encode IS that same function, so a
-    /// caller that wants what this always did passes it and nothing changes.
-    let encodeRecord<'Msg> (encodeOp: TreeOp<'Msg> -> string) (record: DagOpRecord<'Msg>) : string =
+    /// The record's envelope around an op already encoded: the one body `encodeRecord` and
+    /// `encodeRecordKept` share.
+    let private encodeWith<'Msg> (opJson: string) (record: DagOpRecord<'Msg>) : string =
         let sb = StringBuilder()
         sb.Append '{' |> ignore
 
@@ -98,7 +97,7 @@ module DagWire =
         escapeInto sb record.Hash
 
         sb.Append ",\"op\":" |> ignore
-        sb.Append(encodeOp record.Op) |> ignore
+        sb.Append opJson |> ignore
 
         sb.Append ",\"parents\":[" |> ignore
 
@@ -130,6 +129,32 @@ module DagWire =
 
         sb.Append '}' |> ignore
         sb.ToString()
+
+    /// Encode a `DagOpRecord` to its canonical JSON wire form. Keys are emitted
+    /// in Ordinal-sorted order; `promptId` is omitted when
+    /// `None`. `op` nests `encodeOp`'s output verbatim and `actor` nests
+    /// `Actor.encode` verbatim (both pinned encodings, embedded as-is).
+    ///
+    /// **`encodeOp` is the host's — the codec's `EncodeOp`, exactly as
+    /// `decodeRecord` below takes the codec's `DecodeOp`** (Phase 1587). This
+    /// function used to hardwire the tier's own canonical op encoder while its
+    /// inverse was parameterised, so the DAG wire had a host-owned path in one
+    /// direction and a tier-owned one in the other, and a host whose codec
+    /// encoded anything else could not round-trip its own records through this
+    /// envelope. `OpJsonCodec.canonical`'s encode IS that same function, so a
+    /// caller that wants what this always did passes it and nothing changes.
+    let encodeRecord<'Msg> (encodeOp: TreeOp<'Msg> -> string) (record: DagOpRecord<'Msg>) : string =
+        encodeWith (encodeOp record.Op) record
+
+    /// `encodeRecord` with the op's kept members: `encodeOp` is the host's kept op encoder
+    /// (`CanonicalJson.encodeOpKept`), so a record `decodeRecordKept` read is written back to
+    /// the bytes it was read from (§15.8, Phase 2888).
+    let encodeRecordKept<'Msg> (encodeOp: KeptOp<'Msg> -> string) (record: KeptDagOpRecord<'Msg>) : string =
+        encodeWith
+            (encodeOp
+                { Op = record.Record.Op
+                  KeptMembers = record.KeptMembers })
+            record.Record
 
     // ── Decode ────────────────────────────────────────────────────────────
     //
@@ -314,13 +339,14 @@ module DagWire =
             | Some other -> Error(sprintf "'resultEnvelope' has an unrecognised $type '%s'" other)
             | None -> Error(sprintf "'resultEnvelope' carries no '$type' discriminator: %s" trimmed)
 
-    /// Decode a canonical DAG-record envelope. `decodeOp` is the host's op
-    /// decoder for the nested `op` object (the `'Msg` shape is host-owned).
-    /// Returns the reconstructed `DagOpRecord<'Msg>` or a parse error string.
-    let decodeRecord<'Msg>
-        (decodeOp: string -> Result<TreeOp<'Msg>, string>)
+    /// The envelope's one reading, over the op decoder's own result type: the decoded op beside
+    /// the record built from `opOf` of it. `decodeRecord` and `decodeRecordKept` differ only in
+    /// what the op decodes to.
+    let private decodeWith<'Op, 'Msg>
+        (decodeOp: string -> Result<'Op, string>)
+        (opOf: 'Op -> TreeOp<'Msg>)
         (json: string)
-        : Result<DagOpRecord<'Msg>, string> =
+        : Result<'Op * DagOpRecord<'Msg>, string> =
         try
             let f = topLevelFields json
             let req k = Map.tryFind k f
@@ -342,7 +368,7 @@ module DagWire =
                                 actorRaw
                         )
                     | _, Error e -> Error(sprintf "DagWire.decodeRecord: op decode failed: %s" e)
-                    | Some actor, Ok op ->
+                    | Some actor, Ok decoded ->
                         // An ABSENT `resultEnvelope` still defaults to `Success` — the
                         // member is optional in the sense that a hand-written envelope
                         // may omit it, and "not stated" has always meant success here.
@@ -357,14 +383,15 @@ module DagWire =
                         match envelopeResult with
                         | Error e -> Error("DagWire.decodeRecord: " + e)
                         | Ok envelope ->
-                            Ok
+                            Ok(
+                                decoded,
                                 { StreamId = unquote streamRaw
                                   Node =
                                     { Id = unquote hashRaw
                                       Parents = parseStringArray parentsRaw
                                       Actor = actor
                                       Op =
-                                        { Op = op
+                                        { Op = opOf decoded
                                           PromptId = f |> Map.tryFind "promptId" |> Option.map unquote
                                           // `int64 (s: string)` is FSharp.Core's invariant-culture
                                           // parse and is Fable-supported; the explicit
@@ -373,6 +400,7 @@ module DagWire =
                                           // ships in the Fable-packed abstractions.
                                           Timestamp = System.DateTimeOffset.FromUnixTimeSeconds(int64 tsRaw)
                                           ResultEnvelope = envelope } } }
+                            )
                 | _ when (Map.containsKey "userId" f) && not (Map.containsKey "actor" f) ->
                     // A pre-1144 envelope. Refused BY NAME rather than lifted: the actor
                     // is inside the content address, so a lifted record would carry a
@@ -385,3 +413,25 @@ module DagWire =
                         "DagWire.decodeRecord: missing one of the required fields (hash/op/parents/streamId/timestamp/actor)"
         with ex ->
             Error(sprintf "DagWire.decodeRecord: %s" ex.Message)
+
+    /// Decode a canonical DAG-record envelope. `decodeOp` is the host's op
+    /// decoder for the nested `op` object (the `'Msg` shape is host-owned).
+    /// Returns the reconstructed `DagOpRecord<'Msg>` or a parse error string.
+    let decodeRecord<'Msg>
+        (decodeOp: string -> Result<TreeOp<'Msg>, string>)
+        (json: string)
+        : Result<DagOpRecord<'Msg>, string> =
+        decodeWith decodeOp id json |> Result.map snd
+
+    /// `decodeRecord` with the op's kept members (§15.8, Phase 2888): `decodeOp` is the host's
+    /// kept op decoder (`JsonDecode.decodeOpKept`, or `OpJsonCodec.decodeOpKept` for a host's
+    /// `'Msg`), and `encodeRecordKept` writes the result back to the bytes it was read from.
+    /// Refuses exactly what `decodeRecord` refuses.
+    let decodeRecordKept<'Msg>
+        (decodeOp: string -> Result<KeptOp<'Msg>, string>)
+        (json: string)
+        : Result<KeptDagOpRecord<'Msg>, string> =
+        decodeWith decodeOp (fun (kept: KeptOp<'Msg>) -> kept.Op) json
+        |> Result.map (fun (kept, record) ->
+            { Record = record
+              KeptMembers = kept.KeptMembers })

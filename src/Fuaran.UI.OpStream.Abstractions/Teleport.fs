@@ -144,6 +144,14 @@ type DecodedTeleport =
       Digest: string
       Defects: PreEmitValidate.PreEmitDefect list }
 
+/// A decoded bundle whose history window keeps each op's own undeclared members (WIRE_FORMAT
+/// §15.8, Phase 2888): `Decoded` exactly as `Teleport.decodeWith` returns it, and `KeptHistory`
+/// its `History` with each op's slot, in the same order. `Teleport.encodeKept` writes the
+/// window back to the bytes it was read from, so a re-teleported bundle keeps its digest.
+type DecodedKeptTeleport =
+    { Decoded: DecodedTeleport
+      KeptHistory: KeptOp<obj> list }
+
 module Teleport =
 
     module JsonDecode = Fuaran.UI.Ops.JsonDecode
@@ -196,12 +204,12 @@ module Teleport =
         | Ok v -> Ok v
         | Error e -> Error(TeleportError.InvalidFormat(context + " is not wire-representable: " + e))
 
-    let private historyJVals (ops: TreeOp<'Msg> list) : Result<JVal list, TeleportError> =
+    let private historyJVals (encodeOp: 'Op -> string) (ops: 'Op list) : Result<JVal list, TeleportError> =
         let rec go acc i rest =
             match rest with
             | [] -> Ok(List.rev acc)
             | op :: tail ->
-                match reparse (sprintf "history[%d]" i) (CanonicalJson.encodeOp op) with
+                match reparse (sprintf "history[%d]" i) (encodeOp op) with
                 | Ok jv -> go (jv :: acc) (i + 1) tail
                 | Error e -> Error e
 
@@ -210,15 +218,16 @@ module Teleport =
     let private digestOf (coreFields: (string * JVal) list) : string =
         Fuaran.Core.Hash.sha256Hex (DigestPreimageTag + Canonical.write Rendering.CrossHost (JObj coreFields))
 
-    /// Encode `bundle` as a teleport string: canonical envelope → deflate →
-    /// base64url, prefixed `FT1.`. Deterministic — the same bundle produces
-    /// the same string on every host and pipeline. Fails only when a payload
-    /// is not wire-representable (e.g. an integer beyond the wire's int53
-    /// range — the same boundary the canonical parser enforces).
-    let encode (bundle: TeleportBundle<'Msg>) : Result<string, TeleportError> =
+    /// `encode` over a `history` window of any op type: `encode` and `encodeKept` differ only in
+    /// what a history op is and how it is written.
+    let private encodeWith
+        (encodeOp: 'Op -> string)
+        (history: 'Op list)
+        (bundle: TeleportBundle<'Msg>)
+        : Result<string, TeleportError> =
         reparse "tree" (CanonicalJson.encodeNode bundle.Tree)
         |> Result.bind (fun treeJv ->
-            historyJVals bundle.History
+            historyJVals encodeOp history
             |> Result.map (fun historyJv ->
                 let coreFields =
                     [ yield "bundle", JStr Version
@@ -239,6 +248,21 @@ module Teleport =
                     Canonical.write Rendering.CrossHost (JObj(("digest", JStr(digestOf coreFields)) :: coreFields))
 
                 FormatPrefix + Base64Url.encode (Deflate.compress (Utf8.encode envelope))))
+
+    /// Encode `bundle` as a teleport string: canonical envelope → deflate →
+    /// base64url, prefixed `FT1.`. Deterministic — the same bundle produces
+    /// the same string on every host and pipeline. Fails only when a payload
+    /// is not wire-representable (e.g. an integer beyond the wire's int53
+    /// range — the same boundary the canonical parser enforces).
+    let encode (bundle: TeleportBundle<'Msg>) : Result<string, TeleportError> =
+        encodeWith CanonicalJson.encodeOp bundle.History bundle
+
+    /// `encode` with `history` as the window in place of `bundle.History`, each op written with
+    /// its kept members (`CanonicalJson.encodeOpKept`, §15.8, Phase 2888): a bundle
+    /// `decodeKeptWith` read re-encodes to its producer's string, and so to its digest. With
+    /// every slot empty it writes `encode`'s string.
+    let encodeKept (history: KeptOp<'Msg> list) (bundle: TeleportBundle<'Msg>) : Result<string, TeleportError> =
+        encodeWith CanonicalJson.encodeOpKept history bundle
 
     /// `encode` under a size budget (encoded characters — see
     /// `TeleportBudget`). Over budget is a typed `Oversize` naming the
@@ -272,12 +296,15 @@ module Teleport =
         | Some _ -> Error(TeleportError.InvalidEnvelope("$." + name, "expected a string"))
         | None -> Error(TeleportError.InvalidEnvelope("$." + name, "missing required field"))
 
-    let private decodeHistory (items: JVal list) : Result<TreeOp<obj> list, TeleportError> =
+    let private decodeHistory
+        (decodeOp: JVal -> Result<'Op, JsonDecode.DecodeError>)
+        (items: JVal list)
+        : Result<'Op list, TeleportError> =
         let rec go acc i rest =
             match rest with
             | [] -> Ok(List.rev acc)
             | jv :: tail ->
-                match JsonDecode.decodeOpJVal jv with
+                match decodeOp jv with
                 | Ok op -> go (op :: acc) (i + 1) tail
                 | Error e -> Error(TeleportError.HistoryDecode(i, e))
 
@@ -289,25 +316,15 @@ module Teleport =
         | PreEmitValidate.PreEmitDefect.EmptyNodeId -> true
         | _ -> false
 
-    /// Decode, integrity-verify, and validate a teleport string produced by
-    /// `encode`. The pipeline: size gate → base64url → bounded inflate →
-    /// UTF-8 → JSON parse → envelope shape + version → digest verification
-    /// (any tamper, chain head included, is `DigestMismatch`) → standard wire
-    /// decode of tree + history → `PreEmitValidate` (identity defects refuse;
-    /// the rest surface as `Defects`). The decoded tree's closures are inert
-    /// placeholders by construction (FGP 3); dispatch of the surviving
-    /// wire-survivable actions goes through the host's standard
-    /// `CanDispatch` gate exactly as for any decoded tree.
-    ///
-    /// The `FT1.` format-prefix test is ORDINAL (Phase 1525). It is a wire-tag
-    /// comparison, not a human-text one: the prefix is the four bytes the
-    /// encoder emitted, and the culture-sensitive default overload can answer
-    /// differently on a machine whose culture collates them differently — so a
-    /// bundle that decodes here would be refused as "not a teleport bundle"
-    /// there, or a non-bundle would get past the tag check into the base64url
-    /// decoder. The `Substring` below then slices at that same fixed byte count,
-    /// so agreement between the test and the slice is the property at stake.
-    let decodeWith (limits: TeleportLimits) (encoded: string) : Result<DecodedTeleport, TeleportError> =
+    /// The bundle's one reading, over the history op decoder's own result type: the decoded
+    /// window beside the `DecodedTeleport` whose `History` is `opOf` of it. `decodeWith` and
+    /// `decodeKeptWith` differ only in what a history op decodes to.
+    let private decodeCore
+        (decodeOp: JVal -> Result<'Op, JsonDecode.DecodeError>)
+        (opOf: 'Op -> TreeOp<obj>)
+        (limits: TeleportLimits)
+        (encoded: string)
+        : Result<'Op list * DecodedTeleport, TeleportError> =
         if encoded.Length > limits.MaxEncodedChars then
             Error(
                 TeleportError.Oversize(
@@ -367,7 +384,7 @@ module Teleport =
                                 match JsonDecode.decodeNodeJVal treeJv with
                                 | Error e -> Error(TeleportError.TreeDecode e)
                                 | Ok wire ->
-                                    decodeHistory historyItems
+                                    decodeHistory decodeOp historyItems
                                     |> Result.bind (fun history ->
                                         let tree = WireTree.reify wire
 
@@ -379,15 +396,56 @@ module Teleport =
                                         if defects |> List.exists identityBroken then
                                             Error(TeleportError.TreeInvalid defects)
                                         else
-                                            Ok
+                                            Ok(
+                                                history,
                                                 { Tree = tree
                                                   State = state
-                                                  History = history
+                                                  History = List.map opOf history
                                                   ChainHead = chainHead
                                                   Digest = carried
-                                                  Defects = defects }))
+                                                  Defects = defects }
+                                            )))
                 | _ -> Error(TeleportError.InvalidEnvelope("$", "expected a JSON object envelope")))
+
+    /// Decode, integrity-verify, and validate a teleport string produced by
+    /// `encode`. The pipeline: size gate → base64url → bounded inflate →
+    /// UTF-8 → JSON parse → envelope shape + version → digest verification
+    /// (any tamper, chain head included, is `DigestMismatch`) → standard wire
+    /// decode of tree + history → `PreEmitValidate` (identity defects refuse;
+    /// the rest surface as `Defects`). The decoded tree's closures are inert
+    /// placeholders by construction (FGP 3); dispatch of the surviving
+    /// wire-survivable actions goes through the host's standard
+    /// `CanDispatch` gate exactly as for any decoded tree.
+    ///
+    /// The `FT1.` format-prefix test is ORDINAL (Phase 1525). It is a wire-tag
+    /// comparison, not a human-text one: the prefix is the four bytes the
+    /// encoder emitted, and the culture-sensitive default overload can answer
+    /// differently on a machine whose culture collates them differently — so a
+    /// bundle that decodes here would be refused as "not a teleport bundle"
+    /// there, or a non-bundle would get past the tag check into the base64url
+    /// decoder. The `Substring` below then slices at that same fixed byte count,
+    /// so agreement between the test and the slice is the property at stake.
+    let decodeWith (limits: TeleportLimits) (encoded: string) : Result<DecodedTeleport, TeleportError> =
+        decodeCore JsonDecode.decodeOpJVal id limits encoded |> Result.map snd
+
+    /// `decodeWith`, keeping each history op's own undeclared members (§15.8, Phase 2888): the
+    /// window is read with `JsonDecode.decodeOpKept` over the op's canonical text, so
+    /// `encodeKept` writes it back to the producer's bytes. Refuses exactly what `decodeWith`
+    /// refuses; the digest is verified over the bytes received, before any op is decoded.
+    let decodeKeptWith (limits: TeleportLimits) (encoded: string) : Result<DecodedKeptTeleport, TeleportError> =
+        decodeCore
+            (fun jv -> JsonDecode.decodeOpKept (Canonical.write Rendering.CrossHost jv))
+            (fun (kept: KeptOp<obj>) -> kept.Op)
+            limits
+            encoded
+        |> Result.map (fun (history, decoded) ->
+            { Decoded = decoded
+              KeptHistory = history })
 
     /// `decodeWith` under `TeleportLimits.defaults`.
     let decode (encoded: string) : Result<DecodedTeleport, TeleportError> =
         decodeWith TeleportLimits.defaults encoded
+
+    /// `decodeKeptWith` under `TeleportLimits.defaults`.
+    let decodeKept (encoded: string) : Result<DecodedKeptTeleport, TeleportError> =
+        decodeKeptWith TeleportLimits.defaults encoded

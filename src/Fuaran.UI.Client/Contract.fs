@@ -49,7 +49,10 @@ module SurfaceContract =
 
 /// One op the turn applied to reach the produced tree. Mirrors the surface's
 /// applied-op record: a dedup `OpId` and the canonical wire JSON of the op.
-/// Decode `OpJson` with `Fuaran.UI.Ops.JsonDecode.decodeOp` for a typed `TreeOp`.
+/// Decode `OpJson` with `Fuaran.UI.Ops.JsonDecode.decodeOp` for a typed `TreeOp`. A caller that
+/// re-encodes, hashes or forwards the op decodes with `JsonDecode.decodeOpKept` and writes with
+/// `Fuaran.UI.OpStream.Abstractions.CanonicalJson.encodeOpKept`, which keep a member the op does
+/// not declare (WIRE_FORMAT §15.8); `decodeOp` drops it.
 type AppliedOp = { OpId: string; OpJson: string }
 
 /// The loop stage at which a turn failed — distinguishes a rejected access
