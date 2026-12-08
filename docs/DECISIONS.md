@@ -18,7 +18,6 @@ consequence.
 
 <!-- slot D64: Phase 2548 replaces this line with its entry, or deletes it -->
 
-<!-- slot D63: Phase 2007 replaces this line with its entry, or deletes it -->
 
 ## 2026-12-05 — D62: a State default at an I18n argument still holding a null is no default, and `TabHeader.disabled` seeds as every Binding<bool> slot does
 
