@@ -7823,7 +7823,6 @@ document that declares no ceiling is exactly the control it was.
 
 <!-- slot 2819: Phase 2819 replaces this line with its entry, or deletes it -->
 
-<!-- slot 2822: Phase 2822 replaces this line with its entry, or deletes it -->
 
 <!-- slot 2888: Phase 2888 replaces this line with its entry, or deletes it -->
 

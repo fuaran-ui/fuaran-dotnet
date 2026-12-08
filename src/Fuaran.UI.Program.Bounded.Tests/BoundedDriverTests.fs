@@ -449,3 +449,614 @@ let tests =
               Expect.isNone out.Rejected "a within-budget tree drives normally"
               Expect.isNonEmpty out.Patches "and still produces patches, so resolveTree ran"
           } ]
+
+// ============================================================================
+//  Phase 2822 — the bounded driver's step on the live board, measured before a
+//  cone restriction is built.
+//
+//  Phase 1762 measured the hand-authored `Driver` step and named the bounded
+//  driver as the place a cone-restricted re-resolve could be sound: there the
+//  tree is fixed and bound, every step re-resolves the whole base tree against
+//  the new store, and the update IS the state write. This is that port: 1762's
+//  24-site board over one shared orders table, held BOUND as the bounded driver
+//  holds a decoded tree, stepped by the bounded driver's own stages.
+//
+//  `measureStepCost` is the timing harness behind
+//  `docs/SERVER-DRIVEN-STEP-COST.md` ("The bounded driver"). It runs only when
+//  `FUARAN_STEP_COST` is set. The structural legs below run on every gate and
+//  pin the facts the decision stands on.
+// ============================================================================
+
+/// 1762's board, bound: each site's target is a one-key `State` read and its
+/// league table a live `Transform` over the shared `$state.orders`.
+module private LiveBoard =
+    open Fuaran.Core
+    open Fuaran.Compute
+    open Fuaran.UI.Renderer
+
+    let sites = 24
+    let topN = 10
+    let ordersKey = "orders"
+    let targetKey (site: int) = sprintf "target-%02d" site
+    let valueOf (row: int) = float ((row * 7919) % 10000) / 10.0
+
+    let ordersTable (rows: int) (edits: Map<int, float>) : Table =
+        { Schema =
+            [ Field.create "id" IntType
+              Field.create "site" IntType
+              Field.create "value" FloatType ]
+          Columns =
+            [ Column.ofInts "id" (Vector.init rows id) AllValid
+              Column.ofInts "site" (Vector.init rows (fun i -> i % sites)) AllValid
+              Column.ofFloats
+                  "value"
+                  (Vector.init rows (fun i -> Map.tryFind i edits |> Option.defaultWith (fun () -> valueOf i)))
+                  AllValid ] }
+
+    /// One site's league table: its own orders, highest value first, top ten.
+    let siteBinding (site: int) : Binding<Row seq> =
+        Binding.Transform(
+            TransformSource.Live(Binding.State(ordersKey, None), Embedded { Schema = []; Columns = [] }),
+            [ Filter(Binary(Eq, Col "site", Lit(Int site)))
+              Sort [ Slot.Lit "value", Desc ]
+              Limit(Slot.Lit topN, Slot.Lit 0) ],
+            None
+        )
+
+    let private metricNode (id: string) (value: Binding<float>) : Node<obj> =
+        let node = Fuaran.markdown id ""
+
+        { node with
+            Kind =
+                NodeKind.Metric
+                    { Defaults.metric with
+                        Label = TextSource.Literal "Target"
+                        Value = value } }
+
+    let private gridNode (id: string) (source: Binding<Row seq>) : Node<obj> =
+        let node = Fuaran.table id Defaults.table
+
+        match node.Kind with
+        | NodeKind.DataGrid grid ->
+            { node with
+                Kind =
+                    NodeKind.DataGrid
+                        { grid with
+                            Source = source
+                            StaticRows = None
+                            Columns = [ TableColumn.text "id"; TableColumn.text "value" ] } }
+        | _ -> node
+
+    /// The one-key write, as the bounded driver takes it: a click whose action
+    /// writes site 3's target.
+    let setTarget: Action<obj> = Action.SetState(targetKey 3, Some(JFloat 250.0), None)
+
+    /// The board as a decoded tree: the write's button, then one card per site
+    /// holding its title, its target and its league table.
+    let tree: Node<obj> =
+        Fuaran.dashboard
+            "board"
+            { Defaults.dashboard<obj> with
+                Children =
+                    [ yield
+                          Fuaran.button
+                              "set-target"
+                              { Defaults.button<obj> with
+                                  OnClick = setTarget }
+                      for site in 0 .. sites - 1 do
+                          yield
+                              Fuaran.card
+                                  (sprintf "site-%02d" site)
+                                  { Defaults.card with
+                                      Children =
+                                          [ Fuaran.markdown (sprintf "site-%02d-title" site) (sprintf "Site %02d" site)
+                                            metricNode
+                                                (sprintf "site-%02d-target" site)
+                                                (Binding.State(targetKey site, None))
+                                            gridNode (sprintf "site-%02d-top" site) (siteBinding site) ] } ] }
+
+    let private nonNull (x: 'a) : obj = Unchecked.nonNull (box x)
+
+    /// The store the board starts from: the orders table as a prepared version
+    /// and every site's target.
+    let store (rows: int) : BindingSources =
+        { BindingSources.empty with
+            State =
+                Map.ofList
+                    [ yield ordersKey, nonNull (DataFrame.prepare (ordersTable rows Map.empty))
+                      for site in 0 .. sites - 1 do
+                          yield targetKey site, nonNull 100.0 ] }
+
+    /// Site 5's best order, the row the shared-table write raises.
+    let editedRow (rows: int) : int =
+        [ 5..sites .. rows - 1 ] |> List.maxBy valueOf
+
+    /// The shared-table write: a new orders table with site 5's best order
+    /// raised, handed to the store whole, as a host writes a table.
+    let orderWrite (rows: int) (s: BindingSources) : BindingSources =
+        let row = editedRow rows
+
+        { s with
+            State =
+                Map.add
+                    ordersKey
+                    (nonNull (DataFrame.prepare (ordersTable rows (Map.ofList [ row, valueOf row + 0.5 ]))))
+                    s.State }
+
+    /// The one-key write's store, as the interpreter leaves it.
+    let targetWrite (s: BindingSources) : BindingSources =
+        { s with
+            State = Map.add (targetKey 3) (nonNull 250.0) s.State }
+
+    /// The tables a write moves, as a host handed them: before and after.
+    let tablesOf (s: BindingSources) : Table =
+        match Map.tryFind ordersKey s.State with
+        | Some(:? Prepared as p) -> DataFrame.toTable p
+        | _ -> failwith "the board's store holds no prepared orders table"
+
+    /// What resolving every league table costs, as a bounded step would pay it
+    /// if its re-resolution covered a `DataGrid`.
+    let resolveTables (s: BindingSources) (only: int seq) : Row list list =
+        [ for site in only ->
+              match BindingResolver.resolve<Row seq> s (siteBinding site) with
+              | BindingResolver.Resolved rows -> List.ofSeq rows
+              | other -> failwithf "site %d did not resolve: %A" site other ]
+
+    /// The ordinal row delta between two tables (the board's rows never move).
+    let delta (before: Table) (after: Table) : TableDelta = Delta.diffByOrdinal before after
+
+    /// The row-aware cone of a delta: the sites whose rows it touched, read off
+    /// each touched row's `site` cell at both ends. A delta that cannot name
+    /// its rows (`FullRefresh`) touches every site — the conservative verdict.
+    let rowAwareSites (before: Table) (after: Table) (d: TableDelta) : Set<int> =
+        match d with
+        | FullRefresh -> Set.ofList [ 0 .. sites - 1 ]
+        | RowSet rs ->
+            let siteAt (t: Table) (i: int) =
+                match Table.tryColumn "site" t with
+                | Some c when i < Table.rowCount t ->
+                    match Column.cell i c with
+                    | Cell.Int s -> Some(int s)
+                    | _ -> None
+                | _ -> None
+
+            rs.Rows
+            |> List.collect (fun (r, _) ->
+                match r with
+                | ByOrdinal i -> [ siteAt before i; siteAt after i ]
+                | ByKey _ -> [ None ])
+            |> List.fold
+                (fun acc s ->
+                    match acc, s with
+                    | None, _
+                    | _, None -> None
+                    | Some set, Some site -> Some(Set.add site set))
+                (Some Set.empty)
+            |> Option.defaultValue (Set.ofList [ 0 .. sites - 1 ])
+
+/// The counterfactual restricted step (Phase 2822): re-resolve only the readers
+/// in a write's binding cone and diff only the subtrees holding one. Measured
+/// here, against the whole step, before anything is built.
+module private ConeStep =
+    open Fuaran.UI.Renderer
+
+    /// The parent of every node of a base tree, by id — built once per tree.
+    let parents (root: Node<obj>) : Map<string, string> =
+        let rec go (acc: Map<string, string>) (n: Node<obj>) =
+            UiWitness.nodes.Children n
+            |> List.fold (fun acc c -> go (Map.add c.Id n.Id acc) c) acc
+
+        go Map.empty root
+
+    /// The readers and every ancestor of one: the nodes a restricted walk enters.
+    let hot (parents: Map<string, string>) (readers: Set<string>) : Set<string> =
+        let rec up (acc: Set<string>) (id: string) =
+            if Set.contains id acc then
+                acc
+            else
+                let acc = Set.add id acc
+
+                match Map.tryFind id parents with
+                | Some p -> up acc p
+                | None -> acc
+
+        readers |> Set.fold up Set.empty
+
+    /// The state keys a write changed, as the graph's inputs.
+    let changed (before: BindingSources) (after: BindingSources) : BindingGraph.Input list =
+        Set.union (before.State |> Map.keys |> Set.ofSeq) (after.State |> Map.keys |> Set.ofSeq)
+        |> Seq.filter (fun k ->
+            match Map.tryFind k before.State, Map.tryFind k after.State with
+            | Some a, Some b -> not (obj.ReferenceEquals(a, b) || a.Equals b)
+            | None, None -> false
+            | _ -> true)
+        |> Seq.map BindingGraph.Input.State
+        |> List.ofSeq
+
+    /// Re-resolve the cone's readers against `store` and keep every other node
+    /// of the previous resolved tree. Returns the tree and the (before, after)
+    /// pair of each outermost reader, in walk order.
+    let resolve
+        (store: BindingSources)
+        (readers: Set<string>)
+        (hot: Set<string>)
+        (baseTree: Node<obj>)
+        (prev: Node<obj>)
+        : Node<obj> * (Node<obj> * Node<obj>) list =
+        let pairs = ResizeArray()
+
+        let rec go (inReader: bool) (b: Node<obj>) (p: Node<obj>) : Node<obj> =
+            if not (Set.contains b.Id hot) then
+                p
+            else
+                let isReader = Set.contains b.Id readers
+                let own = if isReader then UiWitness.resolveOwnFields store b else p
+
+                let n =
+                    match UiWitness.nodes.Children b with
+                    | [] -> own
+                    | kids ->
+                        UiWitness.nodes.ReplaceChildren
+                            own
+                            (List.map2 (go (inReader || isReader)) kids (UiWitness.nodes.Children p))
+
+                if isReader && not inReader then
+                    pairs.Add(p, n)
+
+                n
+
+        let tree = go false baseTree prev
+        tree, List.ofSeq pairs
+
+    /// The restricted step end to end: the write's cone over `graph`, its
+    /// readers re-resolved, the outermost readers' subtrees diffed. Returns the
+    /// resolved tree, the ops, the cone's readers and the re-resolved pairs.
+    let step
+        (graph: BindingGraph.Graph)
+        (parents: Map<string, string>)
+        (baseTree: Node<obj>)
+        (before: BindingSources)
+        (after: BindingSources)
+        (prev: Node<obj>)
+        =
+        let readers =
+            BindingGraph.dirty graph (changed before after)
+            |> BindingGraph.sitesOf
+            |> BindingGraph.readersOf
+
+        let tree, pairs = resolve after readers (hot parents readers) baseTree prev
+
+        let ops =
+            pairs
+            |> List.collect (fun (a, b) -> Fuaran.UI.OpStream.Replay.TreeOpDiff.diff a b)
+
+        tree, ops, readers, pairs
+
+// ─── The timing harness (FUARAN_STEP_COST=1) ────────────────────────────────
+
+let private warmRuns, sampleRuns = 25, 51
+
+/// Median wall time of `f` in milliseconds over `sampleRuns` after `warmRuns`.
+let private timeMs (f: unit -> 'a) : float =
+    for _ in 1..warmRuns do
+        f () |> ignore
+
+    [ for _ in 1..sampleRuns ->
+          let sw = System.Diagnostics.Stopwatch.StartNew()
+          f () |> ignore
+          sw.Elapsed.TotalMilliseconds ]
+    |> List.sort
+    |> fun s -> s[List.length s / 2]
+
+/// The patches a script lowers to, each fragment the node's canonical encoding,
+/// so two scripts lower to equal patches only when they patch the same bytes.
+let private canonicalRender (n: Node<obj>) : string = CanonicalJson.encodeNode n
+
+let private boardServices = BoundedServices.createPermissive canonicalRender
+
+/// One write on the bounded board: the whole step's stages, the counterfactual
+/// channel-cone step, and the counterfactual row-aware cone over the league
+/// tables a covered `DataGrid` would resolve.
+let private measureWrite (rows: int) (write: BindingSources -> BindingSources) =
+    let before = LiveBoard.store rows
+    let after = write before
+    let baseTree = LiveBoard.tree
+    let prev = Resolve.resolveTree before baseTree
+
+    // The whole step after the interpreter: re-resolve, diff, lower.
+    let wholeStep () =
+        let next = Resolve.resolveTree after baseTree
+        let ops = Fuaran.UI.OpStream.Replay.TreeOpDiff.diff prev next
+        next, ops, Lowering.lowerScript canonicalRender prev ops
+
+    let next, ops, patches = wholeStep ()
+
+    // The channel cone, over a graph built once per base tree and cached.
+    let graph = Fuaran.UI.Renderer.BindingGraph.ofTree baseTree
+    let parents = ConeStep.parents baseTree
+
+    // The restricted step lowers what it diffed, as the whole step does.
+    let coneStep (graph: Fuaran.UI.Renderer.BindingGraph.Graph) (parents: Map<string, string>) =
+        let tree, coneOps, _, _ = ConeStep.step graph parents baseTree before after prev
+        tree, Lowering.lowerScript canonicalRender prev coneOps
+
+    let coneTree, coneOps, readers, conePairs =
+        ConeStep.step graph parents baseTree before after prev
+
+    let hot = ConeStep.hot parents readers
+
+    let identical =
+        CanonicalJson.encodeNode coneTree = CanonicalJson.encodeNode next
+        && Lowering.lowerScript canonicalRender prev coneOps = patches
+
+    // The row-aware cone, counterfactual: what resolving the league tables
+    // costs if the bounded re-resolution covered a `DataGrid`, whole and
+    // restricted to the sites the delta's touched rows belong to.
+    let tBefore = LiveBoard.tablesOf before
+    let tAfter = LiveBoard.tablesOf after
+    let allSites = [ 0 .. LiveBoard.sites - 1 ]
+
+    let rowAware () =
+        let d = LiveBoard.delta tBefore tAfter
+        LiveBoard.rowAwareSites tBefore tAfter d
+
+    let touched = rowAware ()
+
+    let wholeTables = LiveBoard.resolveTables after allSites
+    let priorTables = LiveBoard.resolveTables before allSites
+
+    // Sound only if every site outside the row-aware cone resolves as it did.
+    let rowAwareSound =
+        allSites
+        |> List.forall (fun s -> Set.contains s touched || wholeTables[s] = priorTables[s])
+
+    {| Nodes = Budget.treeCost System.Int32.MaxValue baseTree
+       Ops = List.length ops
+       Patches = List.length patches
+       Resolve = timeMs (fun () -> Resolve.resolveTree after baseTree)
+       Diff = timeMs (fun () -> Fuaran.UI.OpStream.Replay.TreeOpDiff.diff prev next)
+       Lower = timeMs (fun () -> Lowering.lowerScript canonicalRender prev ops)
+       Whole = timeMs wholeStep
+       Readers = Set.count readers
+       OuterReaders = List.length conePairs
+       GraphBuild = timeMs (fun () -> Fuaran.UI.Renderer.BindingGraph.ofTree baseTree, ConeStep.parents baseTree)
+       Cone = timeMs (fun () -> Fuaran.UI.Renderer.BindingGraph.dirty graph (ConeStep.changed before after))
+       ResolveCone = timeMs (fun () -> ConeStep.resolve after readers hot baseTree prev)
+       DiffCone =
+        timeMs (fun () ->
+            conePairs
+            |> List.collect (fun (a, b) -> Fuaran.UI.OpStream.Replay.TreeOpDiff.diff a b))
+       StepCached = timeMs (fun () -> coneStep graph parents)
+       StepUncached =
+        timeMs (fun () -> coneStep (Fuaran.UI.Renderer.BindingGraph.ofTree baseTree) (ConeStep.parents baseTree))
+       Identical = identical
+       TablesAll = timeMs (fun () -> LiveBoard.resolveTables after allSites)
+       Delta = timeMs (fun () -> LiveBoard.delta tBefore tAfter)
+       RowAwareDecide = timeMs rowAware
+       TablesRowAware = timeMs (fun () -> LiveBoard.resolveTables after touched)
+       TouchedSites = Set.count touched
+       RowAwareSound = rowAwareSound |}
+
+/// The full `BoundedDriver.step` for the one-key write, event to patches.
+let private measureFullStep (rows: int) : float * int =
+    let session =
+        BoundedDriver.init boardServices (LiveBoard.store rows) (WireTree.ofDecoded LiveBoard.tree)
+
+    let ev = clickEv "set-target"
+    let _, out = BoundedDriver.step session ev
+    timeMs (fun () -> BoundedDriver.step session ev), List.length out.Patches
+
+/// Print the tables `docs/SERVER-DRIVEN-STEP-COST.md` records. Not a test: the
+/// timings are evidence for the document, never an assertion.
+let measureStepCost () =
+    let writes rows =
+        [ "one key (target-03)", LiveBoard.targetWrite
+          "one order (site 05)", LiveBoard.orderWrite rows ]
+
+    let results =
+        [ for rows in [ 1000; 10000 ] do
+              for name, write in writes rows -> rows, name, measureWrite rows write ]
+
+    printfn "Bounded step, whole and channel cone (ms):"
+
+    printfn
+        "| rows | write | nodes | resolve | diff | lower | whole | ops / patches | readers (outermost) | graph build | cone (cached graph) | resolve (cone) | diff (cone) | step (cone, cached) | step (cone, uncached) | identical |"
+
+    printfn "|---:|---|---:|---:|---:|---:|---:|---|---|---:|---:|---:|---:|---:|---:|---|"
+
+    for rows, name, c in results do
+        printfn
+            "| %d | %s | %d | %.3f | %.3f | %.3f | %.3f | %d / %d | %d (%d) | %.3f | %.3f | %.3f | %.3f | %.3f | %.3f | %b |"
+            rows
+            name
+            c.Nodes
+            c.Resolve
+            c.Diff
+            c.Lower
+            c.Whole
+            c.Ops
+            c.Patches
+            c.Readers
+            c.OuterReaders
+            c.GraphBuild
+            c.Cone
+            c.ResolveCone
+            c.DiffCone
+            c.StepCached
+            c.StepUncached
+            c.Identical
+
+    printfn ""
+    printfn "League tables if a bounded step resolved a DataGrid (ms):"
+
+    printfn
+        "| rows | write | all 24 tables | delta (ordinal diff) | row-aware decide | row-aware tables | sites touched | sound |"
+
+    printfn "|---:|---|---:|---:|---:|---:|---:|---|"
+
+    for rows, name, c in results do
+        printfn
+            "| %d | %s | %.3f | %.3f | %.3f | %.3f | %d | %b |"
+            rows
+            name
+            c.TablesAll
+            c.Delta
+            c.RowAwareDecide
+            c.TablesRowAware
+            c.TouchedSites
+            c.RowAwareSound
+
+    printfn ""
+    printfn "Full BoundedDriver.step, one-key write (ms):"
+
+    for rows in [ 1000; 10000 ] do
+        let ms, patches = measureFullStep rows
+        printfn "| %d | %.3f | %d patches |" rows ms patches
+
+// ─── The structural legs (every gate) ───────────────────────────────────────
+
+let private boardCone (inputs: Fuaran.UI.Renderer.BindingGraph.Input list) =
+    Fuaran.UI.Renderer.BindingGraph.dirty (Fuaran.UI.Renderer.BindingGraph.ofTree LiveBoard.tree) inputs
+
+/// The counterfactual restricted step on one board write — re-resolve the
+/// write's cone, diff the outermost readers, lower — against the whole step.
+let private coneMatchesWhole (write: BindingSources -> BindingSources) : bool =
+    let before = LiveBoard.store 1000
+    let after = write before
+    let prev = Resolve.resolveTree before LiveBoard.tree
+    let next = Resolve.resolveTree after LiveBoard.tree
+    let ops = Fuaran.UI.OpStream.Replay.TreeOpDiff.diff prev next
+
+    let coneTree, coneOps, _, _ =
+        ConeStep.step
+            (Fuaran.UI.Renderer.BindingGraph.ofTree LiveBoard.tree)
+            (ConeStep.parents LiveBoard.tree)
+            LiveBoard.tree
+            before
+            after
+            prev
+
+    CanonicalJson.encodeNode coneTree = CanonicalJson.encodeNode next
+    && Lowering.lowerScript canonicalRender prev coneOps = Lowering.lowerScript canonicalRender prev ops
+
+/// A readout showing the answer of a host capability, beside a button that
+/// writes a state key nothing on the page reads.
+let private invokeTree: Node<obj> =
+    let answer = Fuaran.markdown "answer" "placeholder"
+
+    Fuaran.dashboard
+        "root"
+        { Defaults.dashboard<obj> with
+            Children =
+                [ Fuaran.button
+                      "set"
+                      { Defaults.button<obj> with
+                          OnClick = Action.SetState("msg", Some(jv "x"), None) }
+                  { answer with
+                      Kind =
+                          NodeKind.Markdown(
+                              { Citations = []
+                                Text = TextSource.Bound(Binding.Invoke("count", [])) }
+                          ) } ] }
+
+[<Tests>]
+let stepCostTests =
+    testList
+        "Phase 2822 — the bounded step on the live board"
+        [ test "a one-key write's cone is site 3's target alone, and the verdict is exact" {
+              match boardCone [ Fuaran.UI.Renderer.BindingGraph.Input.State(LiveBoard.targetKey 3) ] with
+              | Fuaran.UI.Renderer.BindingGraph.Dirty.Exact sites ->
+                  Expect.equal
+                      (Fuaran.UI.Renderer.BindingGraph.readersOf sites)
+                      (Set.singleton "site-03-target")
+                      "the one reader of target-03"
+              | other -> failtestf "expected an exact verdict, got %A" other
+          }
+
+          test "a shared-table write's cone is every league table, and its rows touch site 5 alone" {
+              let readers =
+                  boardCone [ Fuaran.UI.Renderer.BindingGraph.Input.State LiveBoard.ordersKey ]
+                  |> Fuaran.UI.Renderer.BindingGraph.sitesOf
+                  |> Fuaran.UI.Renderer.BindingGraph.readersOf
+
+              Expect.equal
+                  readers
+                  (Set.ofList [ for site in 0 .. LiveBoard.sites - 1 -> sprintf "site-%02d-top" site ])
+                  "the channel cone is all 24 league tables"
+
+              let before = LiveBoard.store 1000
+              let tBefore = LiveBoard.tablesOf before
+              let tAfter = LiveBoard.tablesOf (LiveBoard.orderWrite 1000 before)
+
+              Expect.equal
+                  (LiveBoard.rowAwareSites tBefore tAfter (LiveBoard.delta tBefore tAfter))
+                  (Set.singleton 5)
+                  "the row-aware cone is site 5's table"
+          }
+
+          test "the bounded driver re-resolves no league table, so a shared-table write patches nothing" {
+              // The fact the row-aware no-go stands on: the bounded re-resolution
+              // passes a `DataGrid` through (`UiWitness.resolveOwnFields`), so the
+              // write that moves site 5's top ten moves nothing a bounded step
+              // shows. Goes red when the re-resolution covers a grid, which is
+              // when the row-aware cone has something to restrict.
+              let before = LiveBoard.store 1000
+              let after = LiveBoard.orderWrite 1000 before
+              let prev = Resolve.resolveTree before LiveBoard.tree
+              let next = Resolve.resolveTree after LiveBoard.tree
+
+              Expect.isEmpty (Fuaran.UI.OpStream.Replay.TreeOpDiff.diff prev next) "no op on the board"
+
+              let moved =
+                  [ 0 .. LiveBoard.sites - 1 ]
+                  |> List.filter (fun site ->
+                      LiveBoard.resolveTables before [ site ]
+                      <> LiveBoard.resolveTables after [ site ])
+
+              Expect.equal moved [ 5 ] "while the write did move site 5's top ten"
+          }
+
+          test "the counterfactual cone step is identical to the whole step on both board writes" {
+              Expect.isTrue (coneMatchesWhole LiveBoard.targetWrite) "the one-key write"
+              Expect.isTrue (coneMatchesWhole (LiveBoard.orderWrite 1000)) "the shared-table write"
+          }
+
+          test "an Invoke reader is in no write's cone, yet the whole re-resolve asks its invoker every step" {
+              // The fact the channel cone's no-go stands on: the graph records no
+              // read for a `Binding.Invoke`, whose answer can change with no
+              // write at all (a `Deferred` turns `Ready`), while the whole
+              // re-resolve asks the host again on every step. A cone-restricted
+              // step would keep the answer it last showed; the whole step shows
+              // the new one. Goes red when the graph names the read.
+              let mutable asked = 0
+
+              let store =
+                  { empty with
+                      CapabilityInvoker =
+                          fun _ _ ->
+                              asked <- asked + 1
+                              Deferred.Ready(o (string asked)) }
+
+              let session =
+                  BoundedDriver.init (BoundedServices.createPermissive stubRender) store (WireTree.ofDecoded invokeTree)
+
+              let askedAtInit = asked
+              let _, out = BoundedDriver.step session (clickEv "set")
+
+              Expect.isGreaterThan asked askedAtInit "the whole re-resolve asked the invoker again"
+              Expect.isTrue (out.Patches |> List.exists (isReplaceOf "answer")) "and patched the new answer"
+
+              Expect.equal
+                  (Fuaran.UI.Renderer.BindingGraph.dirty
+                      (Fuaran.UI.Renderer.BindingGraph.ofTree invokeTree)
+                      [ Fuaran.UI.Renderer.BindingGraph.Input.State "msg" ])
+                  (Fuaran.UI.Renderer.BindingGraph.Dirty.Exact Set.empty)
+                  "while the write's cone is empty, and claimed exact"
+          }
+
+          test "the step cost harness runs when asked" {
+              match System.Environment.GetEnvironmentVariable "FUARAN_STEP_COST" with
+              | null
+              | "" -> skiptest "set FUARAN_STEP_COST=1 to print the bounded step cost breakdown"
+              | _ -> measureStepCost ()
+          } ]
