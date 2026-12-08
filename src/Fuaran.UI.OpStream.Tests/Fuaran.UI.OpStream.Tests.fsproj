@@ -46,6 +46,8 @@
     <Compile Include="TreeOpDiffPre2063.fs" />
     <Compile Include="TreeOpDiffEquivalenceTests.fs" />
     <Compile Include="KeptMemberCorpusTests.fs" />
+    <!-- Phase 2888: the envelope codecs (stream entry, DAG record, teleport) carry an op's own kept members. -->
+    <Compile Include="KeptOpEnvelopeTests.fs" />
     <Compile Include="CheckpointTests.fs" />
     <Compile Include="CoreSnapshotTests.fs" />
     <Compile Include="ChainMigrationTests.fs" />

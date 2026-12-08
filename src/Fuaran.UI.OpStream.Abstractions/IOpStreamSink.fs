@@ -113,6 +113,22 @@ module OpJsonCodec =
     /// duplicated in test code.
     let canonicalObj () : IOpJsonCodec<obj> = canonical<obj> Some
 
+    /// `canonical mapper`'s decode with the op's kept members (WIRE_FORMAT §15.8, Phase 2888):
+    /// the tier's `JsonDecode.decodeOpKept`, its op retyped by `TreeOp.mapMsg mapper` and its
+    /// slot carried as read. The encoding twin is `CanonicalJson.encodeOpKept`, which is
+    /// `'Msg`-invariant as `EncodeOp` is. This is the op decoder the kept envelope paths
+    /// (`StreamEntry.decodeKept`, `DagWire.decodeRecordKept`) take for a host's `'Msg`; the
+    /// sinks persist `OpRecord`, whose op holds no slot, and keep `IOpJsonCodec`.
+    let decodeOpKept<'Msg> (mapper: obj -> 'Msg option) (json: string) : Result<KeptOp<'Msg>, CodecError> =
+        Fuaran.UI.Ops.JsonDecode.decodeOpKept json
+        |> Result.mapError CodecError.Decode
+        |> Result.bind (fun kept ->
+            Fuaran.UI.Ops.TreeOpMap.TreeOp.mapMsg mapper kept.Op
+            |> Result.mapError CodecError.Unmapped
+            |> Result.map (fun op ->
+                { Op = op
+                  KeptMembers = kept.KeptMembers }))
+
 /// The durable sink contract. All methods are `Async`; concrete sinks
 /// implement either truly asynchronously (Sqlite I/O) or synchronously
 /// inside `async { ... }` (InMemory). Sinks reject duplicate

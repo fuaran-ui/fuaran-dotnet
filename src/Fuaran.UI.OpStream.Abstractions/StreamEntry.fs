@@ -39,6 +39,16 @@ type StreamEntry<'Msg> =
       PromptId: string option
       ResultEnvelope: OpResultEnvelope }
 
+/// A provenance envelope whose op keeps the members its JSON carried that its shape does not
+/// declare (WIRE_FORMAT §15.8, Phase 2888): `Entry` as `StreamEntry` holds it, and the op's
+/// one host-only slot beside it, exactly as `KeptOp` holds it beside a `TreeOp`. Read by
+/// `StreamEntry.decodeKept`, written by `StreamEntry.encodeKept`, so a replicated entry
+/// re-encodes to its producer's bytes and its chain hash recomputes. `StreamEntry` keeps its
+/// shape; an entry with an empty slot encodes exactly as `StreamEntry.encode` writes it.
+type KeptStreamEntry<'Msg> =
+    { Entry: StreamEntry<'Msg>
+      KeptMembers: Fuaran.UI.HostPrelude.KeptMembers }
+
 module StreamEntry =
 
     /// The chain FORMAT version, folded into the hash pre-image (the first field
@@ -73,16 +83,12 @@ module StreamEntry =
             + jstr message
             + "}"
 
-    /// The pinned cross-host encoding of the provenance envelope. Field order —
-    /// **v** / op / ts / promptId / result — is pinned; `v` is the chain format
-    /// version (`chainFormatVersion`) and sorts first so a reader can lift it
-    /// with a minimal parse. `ts` is unix SECONDS (matching the pre-406
-    /// pre-image's timestamp resolution); `promptId` is `null` when absent.
-    let encode (entry: StreamEntry<'Msg>) : string =
+    /// The envelope around an op already encoded: the one body `encode` and `encodeKept` share.
+    let private envelope (opJson: string) (entry: StreamEntry<'Msg>) : string =
         "{\"v\":"
         + string chainFormatVersion
         + ",\"op\":"
-        + CanonicalJson.encodeOp entry.Op
+        + opJson
         + ",\"ts\":"
         + string (entry.Timestamp.ToUnixTimeSeconds())
         + ",\"promptId\":"
@@ -92,6 +98,23 @@ module StreamEntry =
         + ",\"result\":"
         + encodeResult entry.ResultEnvelope
         + "}"
+
+    /// The pinned cross-host encoding of the provenance envelope. Field order —
+    /// **v** / op / ts / promptId / result — is pinned; `v` is the chain format
+    /// version (`chainFormatVersion`) and sorts first so a reader can lift it
+    /// with a minimal parse. `ts` is unix SECONDS (matching the pre-406
+    /// pre-image's timestamp resolution); `promptId` is `null` when absent.
+    let encode (entry: StreamEntry<'Msg>) : string =
+        envelope (CanonicalJson.encodeOp entry.Op) entry
+
+    /// `encode` with the op's kept members written back (`CanonicalJson.encodeOpKept`, §15.8):
+    /// the producer's bytes for an entry `decodeKept` read.
+    let encodeKept (entry: KeptStreamEntry<'Msg>) : string =
+        envelope
+            (CanonicalJson.encodeOpKept
+                { Op = entry.Entry.Op
+                  KeptMembers = entry.KeptMembers })
+            entry.Entry
 
     /// Read the chain format version from a persisted / encoded envelope without
     /// verifying it — for a host that wants to reject an unrecognised format with
@@ -415,37 +438,14 @@ module StreamEntry =
                     | _ -> Error "StreamEntry.decode: a failure result must carry both 'code' and 'message' as strings"
                 | Some k -> Error(sprintf "StreamEntry.decode: unrecognised result kind %s" k)
 
-    /// Parse an envelope produced by `encode` back to a `StreamEntry`.
-    /// `decodeOp` is the host's op decoder for the nested `op` payload — the
-    /// `'Msg` shape is host-owned, exactly as for the sinks' `IOpJsonCodec`.
-    ///
-    /// The format version is CHECKED, not merely readable: an envelope tagged
-    /// with a version this host does not implement is refused by name rather
-    /// than half-parsed into a plausible-looking record. That is the whole point
-    /// of `chainFormatVersion` leading the pre-image (see `formatVersion`) — a
-    /// reader that silently accepted an unknown `v` would give the self-describing
-    /// format nothing to describe.
-    ///
-    /// Round-trips `encode` exactly: `decode d (encode e) = Ok e` for any entry
-    /// whose `Timestamp` is on a whole second, `d` inverting
-    /// `CanonicalJson.encodeOp`. The second granularity is the ENCODER's (`ts` is
-    /// unix seconds, matching the pre-406 pre-image resolution), not a decode
-    /// loss — sub-second precision never reaches the wire and so is never in the
-    /// hash either.
-    ///
-    /// TOTAL (Phase 1525): truncated or malformed input is always a named
-    /// `Error`. Not a throw — the signature promises a `Result`, and a caller
-    /// reading a partial record off disk or a bounded transport has no reason to
-    /// wrap the call — and not a mis-read record either, which is the worse of
-    /// the two failures: a `StreamEntry` is the chain PRE-IMAGE, so a record
-    /// assembled from a mis-spanned field would re-hash to something no other
-    /// host can reproduce, and the break would surface later as a chain error
-    /// nowhere near the truncation that caused it.
-    let decode<'Msg>
-        (decodeOp: string -> Result<TreeOp<'Msg>, string>)
+    /// The envelope's one reading, over the op decoder's own result type: `decode` and
+    /// `decodeKept` differ only in what the op decodes to.
+    let private decodeWith<'Op, 'Entry>
+        (decodeOp: string -> Result<'Op, string>)
+        (assemble: 'Op -> DateTimeOffset -> string option -> OpResultEnvelope -> 'Entry)
         (encoded: string)
-        : Result<StreamEntry<'Msg>, string> =
-        let decodeFields (fields: Map<string, string>) : Result<StreamEntry<'Msg>, string> =
+        : Result<'Entry, string> =
+        let decodeFields (fields: Map<string, string>) : Result<'Entry, string> =
             let version =
                 match Map.tryFind "v" fields with
                 | Some raw ->
@@ -491,14 +491,68 @@ module StreamEntry =
                                 match promptId with
                                 | Error e -> Error e
                                 | Ok promptId ->
-                                    Ok
-                                        { Op = op
-                                          Timestamp = DateTimeOffset.FromUnixTimeSeconds unixSeconds
-                                          PromptId = promptId
-                                          ResultEnvelope = envelope }
+                                    Ok(assemble op (DateTimeOffset.FromUnixTimeSeconds unixSeconds) promptId envelope)
                 | _ -> Error "StreamEntry.decode: missing one of the required fields (op/ts/result)"
 
         tryTopLevelFields encoded |> Result.bind decodeFields
+
+    /// Parse an envelope produced by `encode` back to a `StreamEntry`.
+    /// `decodeOp` is the host's op decoder for the nested `op` payload — the
+    /// `'Msg` shape is host-owned, exactly as for the sinks' `IOpJsonCodec`.
+    ///
+    /// The format version is CHECKED, not merely readable: an envelope tagged
+    /// with a version this host does not implement is refused by name rather
+    /// than half-parsed into a plausible-looking record. That is the whole point
+    /// of `chainFormatVersion` leading the pre-image (see `formatVersion`) — a
+    /// reader that silently accepted an unknown `v` would give the self-describing
+    /// format nothing to describe.
+    ///
+    /// Round-trips `encode` exactly: `decode d (encode e) = Ok e` for any entry
+    /// whose `Timestamp` is on a whole second, `d` inverting
+    /// `CanonicalJson.encodeOp`. The second granularity is the ENCODER's (`ts` is
+    /// unix seconds, matching the pre-406 pre-image resolution), not a decode
+    /// loss — sub-second precision never reaches the wire and so is never in the
+    /// hash either.
+    ///
+    /// TOTAL (Phase 1525): truncated or malformed input is always a named
+    /// `Error`. Not a throw — the signature promises a `Result`, and a caller
+    /// reading a partial record off disk or a bounded transport has no reason to
+    /// wrap the call — and not a mis-read record either, which is the worse of
+    /// the two failures: a `StreamEntry` is the chain PRE-IMAGE, so a record
+    /// assembled from a mis-spanned field would re-hash to something no other
+    /// host can reproduce, and the break would surface later as a chain error
+    /// nowhere near the truncation that caused it.
+    let decode<'Msg>
+        (decodeOp: string -> Result<TreeOp<'Msg>, string>)
+        (encoded: string)
+        : Result<StreamEntry<'Msg>, string> =
+        decodeWith
+            decodeOp
+            (fun op ts promptId result ->
+                { Op = op
+                  Timestamp = ts
+                  PromptId = promptId
+                  ResultEnvelope = result })
+            encoded
+
+    /// `decode` with the op's kept members (§15.8, Phase 2888): `decodeOp` is the host's kept
+    /// op decoder (`JsonDecode.decodeOpKept`, or `OpJsonCodec.decodeOpKept` for a host's
+    /// `'Msg`), and `encodeKept` writes the result back to the bytes it was read from. Refuses
+    /// exactly what `decode` refuses.
+    let decodeKept<'Msg>
+        (decodeOp: string -> Result<KeptOp<'Msg>, string>)
+        (encoded: string)
+        : Result<KeptStreamEntry<'Msg>, string> =
+        decodeWith
+            decodeOp
+            (fun (kept: KeptOp<'Msg>) ts promptId result ->
+                { Entry =
+                    { Op = kept.Op
+                      Timestamp = ts
+                      PromptId = promptId
+                      ResultEnvelope = result }
+                  KeptMembers = kept.KeptMembers })
+            encoded
 
     /// The SHA-256 `HashFn` (Phase 405) supplied to Core's chain —
     /// `sha256(prev | payload)`, mirroring Core's `defaultHash` shape but
@@ -519,6 +573,11 @@ module StreamEntry =
         let payload = Fuaran.Core.StreamConfig.canonical.Payload seq0 actor (encode entry)
 
         hashFn previousHash payload
+
+    /// The hash of one record over the kept envelope: `chainHash`'s pre-image with
+    /// `encodeKept`'s bytes, so a replicated entry hashes as its producer hashed it.
+    let chainHashKept (previousHash: string) (seq0: int) (actor: Actor) (entry: KeptStreamEntry<'Msg>) : string =
+        hashFn previousHash (Fuaran.Core.StreamConfig.canonical.Payload seq0 actor (encodeKept entry))
 
     /// The provenance envelope of a persisted record — the exact `'Op` its chain
     /// hash was computed over.
@@ -585,3 +644,19 @@ module StreamEntry =
     let coreWitness<'Msg> () : Fuaran.Core.StreamWitness<StreamEntry<'Msg>, Fuaran.UI.Types.Node<'Msg>, ApplyError> =
         coreWitnessWith (fun _ ->
             Error "StreamEntry.coreWitness: this witness does not decode — use coreWitnessWith <your op decoder>")
+
+    /// The Core `StreamWitness` over the kept envelope (Phase 2888): `Apply` installs what the
+    /// op's value brings (`Apply.applyKept`), `Encode` is `encodeKept` and `Decode` is
+    /// `decodeKept decodeOp`, so Core's chain, JSONL and DAG verbs carry an op's own kept
+    /// members and verify the bytes its producer hashed.
+    let coreWitnessKeptWith<'Msg>
+        (decodeOp: string -> Result<KeptOp<'Msg>, string>)
+        : Fuaran.Core.StreamWitness<KeptStreamEntry<'Msg>, Fuaran.UI.Types.Node<'Msg>, ApplyError> =
+        { Apply =
+            fun entry tree ->
+                Fuaran.UI.Ops.Apply.applyKept
+                    { Op = entry.Entry.Op
+                      KeptMembers = entry.KeptMembers }
+                    tree
+          Encode = encodeKept
+          Decode = decodeKept decodeOp }
