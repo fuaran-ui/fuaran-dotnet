@@ -179,3 +179,88 @@ The parse is the difference: construction falls by 3.6 ms on a full render and 3
 reactive write that touches neither text costs the same on both. `RenderContext.create` is a quarter of a
 millisecond on both surfaces, beside the 1,809 µs Phase 2069 recorded for the stage on a consumer's table surface;
 on this surface the context is not the cost, and the Markdown parse was. A consumer's own surface is measured by that consumer.
+
+## The per-node floor on the 200-row table (Phase 2548)
+
+The study priced the plain table at about 9 µs a node and named what runs per node without pricing any of it. This
+section prices it, decides the fast paths the shard offered against the price, and reads the table again after the
+one change the price justified.
+
+**The surface.** `table-200-text` (Phase 2536) is already the study's table: a dashboard of 200 card rows, each two
+running `Text` nodes and a button, plus one metric, 802 nodes and 1,806 DOM elements. No fourth surface was added. The
+control beside it is the same markup written directly in Feliz (`feliz` in the reading), and the run refuses itself
+unless the control's markup is byte-identical to the surface's first render, so the two arms build the same DOM.
+
+**The method.** Stage timers off the render path, over the surface's own nodes (`perNode`, defined in the
+benchmark's README): `NodePlan.route` over every node, the kind's plan over every `Box`, `Text` and `Button` node with
+children planned as nothing, `BindingResolver.resolveTextSource` over the 600 literal text sources, and the plan
+emitter over the kind plans and over every wrapper plan, each beside the whole tree's construction (the floor) in the
+same sample. Shares are of the floor. The stages are timed one at a time, so they read high against it and do not sum
+to it: read them as shares, not as a ledger.
+
+**The machine and its load.** Snapdragon X1E80100, 12 logical cores, 16 GiB, Windows 11 build 26300, Edge 158,
+Node 24.16, headless, 30 samples. Every reading here was taken while other builds held the machine at 100 percent
+load, which this page's method warns against. The before and after arms were therefore run interleaved, before, after,
+before, after, from two saved bundles of one tree. Within-sample shares are robust to the load; absolute figures and
+React's own render are not (the Feliz control's React render read 3 ms on an idle probe and 55 ms to 71 ms here).
+The readings are `benchmarks/Fuaran.UI.Renderer.Benchmarks/reading-2548-before.json` and `reading-2548-after.json`
+(the first interleaved pair); the figures below are run 1 / run 2.
+
+### Before: where a node's time goes
+
+Medians in milliseconds, `table-200-text`.
+
+| Stage | Time | Share of the floor |
+|---|---|---|
+| The floor (whole construction, off the path) | 6.2 / 7.3 | |
+| `NodePlan.route`, 802 nodes | 0.46 / 0.49 | 7 percent |
+| The kind plans, 801 nodes | 1.94 / 1.91 | 31 / 26 percent |
+| `resolveTextSource` over 600 literals | 0.06 / 0.06 | 1 percent |
+| Emitting the kind plans | 2.69 / 2.76 | |
+| Emitting the wrapper plans | 2.04 / 2.11 | |
+| Emission, both | 4.73 / 4.87 | 76 / 67 percent |
+
+### The decisions
+
+- **The literal fast path: not taken.** The resolver over every literal on the surface is 1 percent of the floor,
+  against the shard's threshold of a quarter. `resolveTextSource` already returns a `Literal` from its first match
+  arm, so there was no resolver detour to remove.
+- **The routing short-cut: not taken.** Routing is 7 percent of the floor before and 17 to 19 percent after the
+  emission change shrank the floor under it: under a quarter in both readings.
+- **Emission: taken, as the F9 clause names it.** Emission was two thirds to three quarters of the floor. The plan
+  emitter built each element's props as an F# list through sequence expressions, searched it for `children`, filtered
+  it and converted it to an object. It now writes the props object in one pass over the plan and hands the children
+  straight to React's child arguments. `ElementPlan.camelCaseProperty` keeps its answers on the client, bounded.
+- **Container delegation for repeated row handlers: not taken.** React 17 and later attach one native listener per
+  event type at the root and dispatch from there, so a per-row `onClick` adds no DOM listener; what it costs is one
+  closure per row per render, which is inside the emission figure above. Delegating would move row identity into a
+  DOM read and change the stop-propagation contract the grid's cell buttons rely on, for a cost this reading does not
+  show.
+
+**The byte-identity check.** Every surface's first-render markup, all five, is byte-identical before and after
+(SHA-256 per surface in both readings: `catalog` `52d617aa6bc0…`, `table-200-text` `dff62c8d4703…`), and the full
+markup files were compared byte for byte on both interleaved pairs.
+
+### After: the reading re-taken
+
+Medians in milliseconds, before → after, run 1 / run 2.
+
+| Surface, stage | Before | After |
+|---|---|---|
+| `table-200-text`, the floor (off the path) | 6.2 / 7.3 | 2.2 / 2.8 |
+| `table-200-text`, emission (both) | 4.73 / 4.87 | 0.92 / 1.05 |
+| `table-200-text`, full render construction | 9.8 / 9.6 | 4.8 / 6.1 |
+| `table-200-text`, structural change construction | 8.9 / 10.5 | 4.4 / 5.7 |
+| Feliz control, construction of the same DOM | 6.0 / 5.2 | 4.4 / 5.0 |
+| `table-200`, full render construction | 17.1 / 16.2 | 12.0 / 13.9 |
+| `catalog`, full render construction | 28.7 / 21.2 | 20.7 / 21.6 |
+| `catalog`, the floor (off the path) | 21.8 / 15.1 | 12.8 / 14.2 |
+
+Both instruments agree. The stage timers put emission at a fifth of its former cost on every surface, and the in-place
+construction of the plain table halves. The table's construction is now level with the Feliz control's construction of
+the same 1,806 elements: the control builds its element tree through the same list-then-object property pattern, so it
+is not the 0.7 ms the study's hand-written figure suggested. On the chart-bound surfaces the change is inside the noise,
+because chart lowering is their cost (above).
+
+**What is now the largest stage.** After the change, the kind plans are half the plain table's floor (1.4 ms over
+801 nodes). Neither of the shard's fast paths addresses it, and it is not priced further here.

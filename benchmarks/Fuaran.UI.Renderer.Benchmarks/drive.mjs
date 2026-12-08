@@ -1,8 +1,9 @@
 // Loads the built bundle in a real browser, runs the measurement, refuses a run
 // that did not do its work, and writes the reading. See README.md.
 //   node drive.mjs <out.json> [samples]
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { cpus, platform, release, totalmem } from "node:os";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +14,10 @@ const dist = join(here, "dist");
 const [out, samplesArg] = process.argv.slice(2);
 if (!out) throw new Error("usage: node drive.mjs <out.json> [samples]");
 const samples = Number(samplesArg ?? 40);
+// Phase 2548: FUARAN_BENCH_SURFACES narrows the run to named surfaces (comma-separated), and
+// FUARAN_BENCH_MARKUP_DIR writes each surface's first-render markup there, for a byte diff.
+const only = process.env.FUARAN_BENCH_SURFACES ?? "";
+const markupDir = process.env.FUARAN_BENCH_MARKUP_DIR;
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const server = createServer(async (req, res) => {
@@ -56,7 +61,7 @@ const environment = await page.evaluate(() => ({
   gc: typeof globalThis.gc === "function",
 }));
 page.setDefaultTimeout(0);
-const raw = await page.evaluate((n) => window.__runBench(n), samples);
+const raw = await page.evaluate(([n, o]) => window.__runBench(n, o), [samples, only]);
 const browserVersion = browser.version();
 await browser.close();
 server.close();
@@ -75,18 +80,26 @@ const summarise = (columns) =>
   );
 
 const mounted = ["writeReactive", "writePlain", "structural"];
-const surfaces = raw.map((s) => {
+if (markupDir) await mkdir(markupDir, { recursive: true });
+const surfaces = [];
+for (const s of raw) {
   const { samples: isolated, ...shape } = s.isolated;
-  return {
+  const { samples: perNode, ...perNodeShape } = s.perNode;
+  if (markupDir) await writeFile(join(markupDir, `${s.surface}.html`), s.markup);
+  surfaces.push({
     surface: s.surface,
     shape,
+    // Phase 2548: equal digests across two readings mean the first render drew the same bytes.
+    markup: { sha256: createHash("sha256").update(s.markup).digest("hex"), length: s.markup.length },
     isolated: summarise(isolated),
+    perNode: { ...perNodeShape, ...summarise(perNode) },
+    ...(s.feliz ? { feliz: { felizMatches: s.feliz.felizMatches, ...summarise(s.feliz.samples) } } : {}),
     fullRender: summarise(s.fullRender),
     ...Object.fromEntries(mounted.map((op) => [op, summarise(s[op].samples)])),
     mutationsPerUpdate: Object.fromEntries(mounted.map((op) => [op, s[op].mutations])),
     checks: Object.fromEntries(["writeReactive", "writePlain"].map((op) => [op, s[op].checks])),
-  };
-});
+  });
+}
 
 // A run that skipped its work measures nothing.
 const refuse = [];
@@ -104,6 +117,9 @@ for (const s of surfaces) {
   if (!r.matchesFresh) refuse.push(`${s.surface}: the reactive surface differs from a fresh render of the same stores`);
   if (r.focusKept === false) refuse.push(`${s.surface}: a reactive write moved focus out of the surface's first input`);
 }
+// Phase 2548: the Feliz control is a control only while it draws the surface's own markup.
+for (const s of surfaces)
+  if (s.feliz && !s.feliz.felizMatches) refuse.push(`${s.surface}: the Feliz control's markup differs from the surface's`);
 if (!environment.crossOriginIsolated) refuse.push("the page is not cross-origin isolated: the clock is coarse");
 if (!environment.gc) refuse.push("gc is not exposed: samples would carry each other's garbage");
 if (refuse.length) {
