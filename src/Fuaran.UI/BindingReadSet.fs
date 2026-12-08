@@ -478,12 +478,15 @@ let private siteEntries (declared: Declared) (node: Node<'Msg>) (site: BindingWa
 
 /// A grid's or a chart's row feed when it is not a Transform: a direct named
 /// table, a capability, or nothing this analysis reads.
+/// The named table a row feed reads directly, where it is one.
+let private directSource (feed: Binding<'T>) : TableSource option =
+    match feed with
+    | Binding.Query(name, _, _) -> Some(TableSource.Query name)
+    | Binding.State(key, _) -> Some(TableSource.State key)
+    | _ -> None
+
 let private directFeedEntries (declared: Declared) (node: Node<'Msg>) (feed: Binding<'T>) : Entry list =
-    let named =
-        match feed with
-        | Binding.Query(name, _, _) -> Some(TableSource.Query name)
-        | Binding.State(key, _) -> Some(TableSource.State key)
-        | _ -> None
+    let named = directSource feed
 
     match
         feed,
@@ -610,15 +613,9 @@ let sourcesOf (root: Node<'Msg>) : TableSource list =
     let feeds =
         nodesOf root
         |> List.collect (fun node ->
-            let direct (feed: Binding<'T>) =
-                match feed with
-                | Binding.Query(name, _, _) -> [ TableSource.Query name ]
-                | Binding.State(key, _) -> [ TableSource.State key ]
-                | _ -> []
-
             match node.Kind with
-            | NodeKind.DataGrid g -> direct g.Source
-            | NodeKind.Chart c -> direct c.Source
+            | NodeKind.DataGrid g -> Option.toList (directSource g.Source)
+            | NodeKind.Chart c -> Option.toList (directSource c.Source)
             | _ -> [])
 
     List.distinct (feeds @ fromSites)
