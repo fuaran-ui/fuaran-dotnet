@@ -30,8 +30,11 @@ app.UseWebSockets() |> ignore   // required
 let makeSession () =
     Driver.init (DriverServices.create renderFragment) update view initialModel
 
-mapFuaranLiveWebSocket app (defaultWsConfig makeSession)
+let registry = mapFuaranLiveWebSocket app (defaultWsConfig makeSession)
 ```
+
+`mapFuaranLiveWebSocket` returns the connection registry, as `mapFuaranLive` does
+for the SSE backend: its `Count` and `ReconnectGrace` are yours to read and set.
 
 ## Connecting: mint, then upgrade
 
@@ -73,19 +76,55 @@ closes the socket with `MessageTooBig` (1009). The budget itself lives in
 `Fuaran.UI.ServerDriven.LiveLimits`, shared with the SSE backend.
 
 `GET /live/ws` upgrades to a WebSocket; the same socket carries outbound frames
-(`FrameWire.encodeJson` — raw JSON, no SSE `id:`/`event:` framing) and inbound
-events (parsed → `LiveConnection.Handle` → G1 → driver → frames back). The
-client uses the shim's WebSocket transport adapter (a Track-B drop-in — only the
-`connect`/`send` adapter changes; the patch/effect/delegation core is identical).
+(`FrameWire.encodeJson` — raw JSON, no SSE `id:`/`event:` framing, each carrying
+its `seq`) and inbound events (parsed → `LiveConnection.Handle` → G1 → driver →
+frames back). The client's WebSocket adapter replaces only the `connect`/`send`
+half of a client; the patch/effect/delegation core is identical.
+
+## Reconnecting
+
+A connection outlives the socket that opened it, exactly as an SSE connection
+outlives its stream. When a socket ends — the client dropped, or the bounded
+frame queue closed it — its connection is held for `ReconnectGrace` (30 s by
+default; `TimeSpan.Zero` evicts at once), then evicted. To come back to it, the
+client opens the socket again naming the last frame it applied, and does **not**
+fetch a fresh tabless token first (that would mint a new connection id):
+
+```js
+const ws = new WebSocket(`wss://${location.host}/live/ws?lastSeq=${lastSeq}`)
+```
+
+An upgrade carrying `lastSeq` whose cookie re-verifies against the request's
+principal and names a registered connection re-attaches to it — the session the
+client had. It is replayed the frames after `lastSeq` when the replay buffer
+still holds every one of them, and otherwise re-baselined with one full-document
+frame of that session; never a partial replay. A reconnect that cannot re-attach
+(the connection was evicted, or the cookie does not verify) opens a fresh
+session, re-baselined because the client reported a sequence. A cookie presented
+under another principal is refused `401` and re-attaches nothing.
+
+**Several tabs.** Every tab of one browser shares the cookie. A client names its
+tab with `?tab=<id>` (1–64 characters of `[A-Za-z0-9_-]`; anything else is `400`)
+on the token request and on every upgrade: a tabbed token request keeps the id
+its cookie already carries, so the tabs share one principal-bound id and each
+gets its own connection, and a tabbed reconnect re-attaches to its own tab's
+connection even if the server has not yet noticed the old socket drop. Without a
+tab, a reconnect re-attaches only to a connection no socket holds, so two sockets
+sharing a cookie never take each other's streams.
+
+The query carries the resume point because the decision to open a session at all
+is made before the socket is accepted, and a browser `WebSocket` can set no
+header. The rules are the SSE backend's, run by the same registry type in
+`Fuaran.UI.ServerDriven` (`LiveConnectionRegistry`).
 
 ## SSE+POST vs WebSocket
 
 Default to **SSE+POST** (`Fuaran.UI.ServerDriven.AspNetCore`): it traverses infra
-natively, gets per-event HTTP governance for free, and reconnects via
-`Last-Event-ID`. Reach for **WebSocket** when a *measured* interaction pattern
-needs the lower per-message latency. The `IFuaranLiveChannel` seam makes that a
-swap, not a rewrite. WS owns its own reconnect + resequencing client-side (no
-EventSource freebie); the server half is `Frame.Seq` + `LiveConnection.Resync`.
-See `fuaran-dotnet/docs/SERVER_DRIVEN.md`.
+natively, gets per-event HTTP governance for free, and reconnects on its own via
+`EventSource` and `Last-Event-ID`. Reach for **WebSocket** when a *measured*
+interaction pattern needs the lower per-message latency. The `IFuaranLiveChannel`
+seam makes that a swap, not a rewrite, and the two give one answer to what
+survives a reconnect; the WebSocket client owns its backoff and sends `lastSeq`
+itself, which `EventSource` does for SSE. See `fuaran-dotnet/docs/SERVER_DRIVEN.md`.
 
 **No platform-SDK dependency.** Apache-2.0 licensed — see the repo [LICENSE](../../LICENSE).

@@ -21,23 +21,30 @@ open Fuaran.UI.ServerDriven.Validation
 //  socket carries both the outbound frames (this channel's queue) and the
 //  inbound events (the endpoint's receive loop → `LiveConnection.Handle`).
 //
+//  One `WsChannel` is ONE SOCKET's queue (Phase 2819). The connection is built
+//  over the core's `RelayChannel`, which relays every frame to the queue of the
+//  socket currently attached; a reconnect swaps in a fresh `WsChannel` and
+//  closes this one, which ends the socket still draining it.
+//
 //  ── Resource bound (Phase 212 tail) ─────────────────────────────────────────
 //  The queue is bounded (`WsDefaults.FrameQueueCapacity`, overridable per
 //  channel) — the same stalled-reader guard as the SSE backend's `SseChannel`.
 //  A stalled WS peer that keeps generating frames would otherwise grow this
 //  queue without limit — one connection, unbounded server memory. On overflow
 //  the channel CLOSES instead of growing: the send pump observes the completed
-//  queue and ends, the socket closes, and the client's WS adapter reconnects;
-//  `Frame.Seq` + `LiveConnection.Resync` replay the missed frames — a clean
-//  reconnect-replay, not silent frame loss.
+//  queue and ends, and the socket closes. The connection is detached, not lost
+//  (Phase 2819): a client that reconnects within the reconnect grace naming its
+//  last-applied `Frame.Seq` (`?lastSeq=`) re-attaches and is replayed the frames
+//  it missed, or re-baselined when the replay buffer no longer holds them all —
+//  a clean reconnect, not silent frame loss.
 // ============================================================================
 
 /// Documented caps for the WebSocket backend (Phase 212 tail).
 [<RequireQualifiedAccess>]
 module WsDefaults =
-    /// Default bound of the per-connection WS frame queue, in frames. A queue
-    /// this deep means the peer is stalled, not slow — on overflow the channel
-    /// closes and the client reconnect-replays via `Frame.Seq` / `Resync`.
+    /// Default bound of the per-socket WS frame queue, in frames. A queue this
+    /// deep means the peer is stalled, not slow — on overflow the channel closes
+    /// and the client reconnects with `?lastSeq=`, re-attaching to its session.
     [<Literal>]
     let FrameQueueCapacity = 256
 

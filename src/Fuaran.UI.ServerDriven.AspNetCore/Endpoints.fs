@@ -117,9 +117,11 @@ let defaultAsyncConfig<'Model, 'Msg> () : LiveAppConfig<'Model, 'Msg> =
         invalidOp
             "this LiveAppConfig was built by defaultAsyncConfig: map it with mapFuaranLiveAsync, which awaits its own session factory")
 
-/// Phase 1928 — the query parameter naming the tab a stream / event belongs to.
+/// Phase 1928 — the query parameter naming the tab a stream / event belongs to
+/// (the core's `LiveReconnect.TabQueryParameter`, shared with the WebSocket
+/// backend since Phase 2819).
 [<Literal>]
-let TabQueryParameter = "tab"
+let TabQueryParameter = LiveReconnect.TabQueryParameter
 
 /// Phase 1928 — the header naming the tab an event belongs to (a `fetch` POST
 /// can send a header; an `EventSource` GET cannot, so it uses the query).
@@ -127,9 +129,10 @@ let TabQueryParameter = "tab"
 let TabHeader = "X-Fuaran-Tab"
 
 /// The tab id a request names: the `tab` query parameter, else the
-/// `X-Fuaran-Tab` header. `Ok None` when it names none; `Error ()` for a value
-/// that is not 1–64 characters of `[A-Za-z0-9_-]` (a repeated parameter
-/// included), which the endpoints refuse 400.
+/// `X-Fuaran-Tab` header, checked by the core's `LiveReconnect.parseTab` (shared
+/// with the WebSocket backend): `Ok None` when it names none; `Error ()` for a
+/// malformed value (a repeated parameter included), which the endpoints refuse
+/// 400.
 let private tryTab (ctx: HttpContext) : Result<string option, unit> =
     let raw =
         match ctx.Request.Query.TryGetValue TabQueryParameter with
@@ -139,15 +142,7 @@ let private tryTab (ctx: HttpContext) : Result<string option, unit> =
             | true, v when v.Count > 0 -> Some(string v)
             | _ -> None
 
-    let wellFormed (t: string) =
-        t.Length >= 1
-        && t.Length <= 64
-        && t |> Seq.forall (fun c -> Char.IsAsciiLetterOrDigit c || c = '-' || c = '_')
-
-    match raw with
-    | None -> Ok None
-    | Some t when wellFormed t -> Ok(Some t)
-    | Some _ -> Error()
+    LiveReconnect.parseTab raw
 
 /// The id the request's correlation cookie binds to the request principal
 /// (Phase 211): `None` for a missing, forged or cross-principal cookie.
@@ -158,14 +153,6 @@ let private boundId (config: LiveAppConfig<'Model, 'Msg>) (principal: string) (c
         | null -> None
         | t -> ConnToken.verify config.Secret principal t
     | _ -> None
-
-/// The registry key of a connection: the cookie-bound id, scoped by the tab
-/// when the request names one (Phase 1928). A minted id is 32 hex digits, so
-/// no tabless key can equal a tabbed one.
-let private connKey (boundId: string) (tab: string option) =
-    match tab with
-    | None -> boundId
-    | Some t -> boundId + "." + t
 
 /// The client's last-applied `Frame.Seq`, from `Last-Event-ID`.
 let private lastEventId (ctx: HttpContext) : int option =
@@ -256,7 +243,7 @@ let private serveStream
             | Some _, Some id -> id
             | _ -> Guid.NewGuid().ToString("N")
 
-        let connId = connKey boundTo tab
+        let connId = LiveReconnect.connectionKey boundTo tab
         streamHeaders ctx
         // The signed token is the session-routing authz credential (the POST
         // handler reads it back from this cookie and verifies it to route inbound
@@ -314,7 +301,7 @@ let private serveStream
         // relay a reconnecting stream re-attaches to, and its effects run for the
         // CONNECTION's lifetime, which ends when the registry evicts it — not
         // when this request does.
-        let relay = RelayChannel()
+        let relay = RelayChannel(fun () -> SseChannel())
         // The queue THIS stream drains, taken before the connection is
         // registered: a reconnect that re-attaches later swaps in its own queue
         // and closes this one, which ends this stream rather than sharing it.
@@ -417,7 +404,7 @@ let private streamHandler
         let reattach =
             match cookieId, lastSeq with
             | Some id, Some last ->
-                let connId = connKey id tab
+                let connId = LiveReconnect.connectionKey id tab
 
                 registry.TryReattach(connId, stream, tab.IsSome)
                 |> Option.map (fun conn -> connId, conn, last)
@@ -447,7 +434,7 @@ let private eventHandler
         | None, _ -> ctx.Response.StatusCode <- 401 // Unauthorized — unbound / forged connId
         | Some _, Error() -> ctx.Response.StatusCode <- 400 // Bad Request — malformed tab id
         | Some id, Ok tab ->
-            let connId = connKey id tab
+            let connId = LiveReconnect.connectionKey id tab
             // Guard against an unbounded buffered read: a single inbound live event
             // is a small JSON envelope, so reject anything past a sane cap (1 MB)
             // with 413 before allocating the body. A client that advertises an
