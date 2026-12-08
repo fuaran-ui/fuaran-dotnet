@@ -52,6 +52,11 @@
          decode-side answer-conformance validation; value spaces reuse
          Fuaran.Core.Function's ValueSpace (see the Phase 465 design note). -->
     <Compile Include="Elicitation.fs" />
+    <!-- Phase 2551: the page layers fold (WIRE_FORMAT.md §36) — layers as op lists over a page
+         document, the conflict report and the per-prefix page rules. Here, not beside the page
+         document in Fuaran.UI, because it needs the op type, the apply engine, the op decoder and
+         this package's canonical op encoder. -->
+    <Compile Include="PageLayers.fs" />
     <!-- Phase 2058: the obsolete Fuaran.UI.Utf8 / Base64Url / Deflate forwards, for one
          release. LAST on purpose: a file here that opens Fuaran.UI must never resolve
          the obsolete modules ahead of the new home. -->

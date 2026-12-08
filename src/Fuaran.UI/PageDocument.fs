@@ -266,7 +266,8 @@ module PageDocument =
 
     // ─── the wire form ───────────────────────────────────────────────────────
 
-    let private requestJson (request: PageRequest) : JVal =
+    /// One request as its wire form writes it (`requests.<key>`, §32.1).
+    let requestJson (request: PageRequest) : JVal =
         JObj(
             [ "kind", JStr request.Kind; "payload", request.Payload ]
             @ (match List.distinct request.DependsOn |> List.sort with
@@ -396,7 +397,9 @@ module PageDocument =
                               Author = author
                               At = at })))))
 
-    let private request: Decoder<PageRequest> =
+    /// One request read back: exactly `kind`, `payload` and `dependsOn`, and a
+    /// declared kind's fields checked (`PageRequest.reach`).
+    let requestDecoder: Decoder<PageRequest> =
         Decoder.closed [ "dependsOn"; "kind"; "payload" ] (fun el ->
             Decoder.field "kind" PageRequest.nonEmptyString el
             |> Result.bind (fun kind ->
@@ -436,7 +439,7 @@ module PageDocument =
                                     )
                                 )
                             else
-                                request v |> Result.map (fun r -> Map.add k r m) |> Result.mapError at))
+                                requestDecoder v |> Result.map (fun r -> Map.add k r m) |> Result.mapError at))
                     (Ok Map.empty))
 
     let private tree: Decoder<Node<obj>> =

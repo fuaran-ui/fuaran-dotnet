@@ -107,11 +107,40 @@ that sources it — a chart's axis and series to its `Source` request, a scalar 
 resolved each request once checks the whole page in one call. A reference whose request has no schema in the
 map is not judged; an unresolved request is the host's refusal to render that source.
 
+## Layers
+
+A stored page is seen through layers: a platform default, a team's arrangement over it, an individual's over
+that. `PageLayer` (in `Fuaran.UI.OpStream.Abstractions`) is a named op list with its principal; each op is a
+tree op or one of three sidecar ops, `SetRequest`, `RemoveRequest` and `SetParameterDefault`.
+`PageLayers.encode` / `decode` are the canonical codec (`{"kind":"pageLayers","version":1,"layers":[...]}`),
+and `PageLayers.head` is a layer's `sha256:` address.
+
+`PageDocument.foldLayers layers base` folds them in list order, platform before team before individual:
+
+- **Conflicts are held, not applied.** A later layer's op that contradicts an earlier layer's act — moving a
+  node or reordering a parent again, addressing a node an earlier layer removed, removing a request an earlier
+  layer removed, or removing a request a node placed by the base or an earlier layer still names — does not
+  apply, and is reported as a `LayerConflict` naming both layers and the node or key. The fold continues.
+  Re-stating a value (a retitle, a request replaced, a default changed) is what a layer is for, not a conflict.
+- **Every prefix is a page.** The base and each layer's result are held to the rules a page is signed under:
+  the binding rule (`PageDocument.validate`) and the page rules (`PreEmitValidate.pageRuleDefects`). The first
+  prefix that breaks one refuses the fold, naming the layer; so does a layer out of principal order, a layer
+  named twice, and an op its own layer cannot apply (`FoldRefusal`).
+- **Provenance records each layer's head** in `opsHeads` under its name; the rest is the base's.
+
+`SetParameterDefault name value` sets the default of every `State` binding on `name` and every `Filter`
+binding on `name`; a `Switch` reading the key through `stateKey` is written out in full. The fold is pure and
+Fable-portable, and law 16 of `tests/fable-laws` folds every corpus vector on both pipelines. The normative
+text is `WIRE_FORMAT.md` §36.
+
 ## Corpus
 
 `page-document/page-document-vectors.json` in the specification repository is emitted by
 `src/Fuaran.UI.Tests/PageDocumentTests.fs` (`FUARAN_REGEN=1`, with `FUARAN_WIRE_FIXTURES` naming the corpus)
 and compared byte for byte on every run.
+
+`page-layers/page-layers-vectors.json` is emitted the same way by `src/Fuaran.UI.Tests/PageLayersTests.fs`:
+folds that hold nothing, folds that hold conflicting ops, and refused folds.
 
 `attestation/page-corpus.json` holds pages the .NET provider signed, beside the refusals any verifier must name
 (no key, a foreign key, drift, a moved tree, a forged signature, an impostor key, a key on another curve). ECDSA
