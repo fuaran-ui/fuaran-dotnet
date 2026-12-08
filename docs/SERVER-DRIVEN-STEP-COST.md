@@ -138,7 +138,7 @@ The restriction becomes the right work where all three of the following hold. No
   step re-resolves it against the state store, and the update *is* the state write. In that shape
   "resolve" is the whole board on every step, and the cone of a written key is exact. That is where a
   cone-restricted re-resolve and diff can be sound. Its cost should be measured on that driver before
-  anything is built.
+  anything is built. Phase 2822 measured it: see [The bounded driver](#the-bounded-driver-phase-2822) below.
 - **The cone is finer than a channel.** A write to a shared table dirties every reader of it. Only a
   row-aware cone could restrict the main write. The columnar substrate's incremental seam already knows
   which rows a delta touches. The binding graph does not.
@@ -161,3 +161,149 @@ board whose sites share a table.
 | a baked board carries no binding the cone can name | the cone over the tree the `Driver` holds is empty for both writes |
 | a Driver step renders, and consults the store for, only the nodes its diff changed | one rendered node, one patch, zero store consults on the one-key write |
 | a bound write the view does not reflect produces no op | no patch, no render, no store consult when the write reaches only the host's sources |
+
+## The bounded driver (Phase 2822)
+
+Phase 2822 measured the bounded driver's step on the same board before building anything.
+
+**Decision: no-go for each variant, for now.** Neither cone restriction is built. The channel cone would pay for
+itself on a one-key write, and it was identical on both writes measured. It is not identical in general, though:
+one kind of binding changes with no write, and the binding graph cannot see it. Making the cone sound, and caching its
+graph, both change a public type, and that is a decision for the maintainers, not for this phase. The row-aware cone
+has nothing to restrict, because the bounded step does not re-resolve a league table at all.
+
+### What was measured
+
+The board above, held the way the bounded driver holds a decoded tree. Its bindings stay in the tree: each target is
+a metric bound to `$state.target-<site>`, and each league table is a `DataGrid` whose source is the live `Transform`
+over `$state.orders`. A button whose `SetState` writes `target-03` makes the one-key write. The tree has 98 nodes. The
+shared-table write gives the store a new prepared orders table, whole, as a host writes a table. Site 5's best order
+is raised, as above.
+
+| stage | what is timed |
+|---|---|
+| resolve | `Resolve.resolveTree` over the base tree against the new store |
+| diff | `TreeOpDiff.diff` from the previous resolved tree to the new one |
+| lower | `Lowering.lowerScript` over the diff's ops; each fragment is the node's canonical encoding |
+| whole | the three together: the step after the interpreter has run |
+| full step | `BoundedDriver.step` from the click (the one-key write only) |
+
+The **channel cone** is a counterfactual restricted step, measured but not built. The binding graph is built over the
+base tree. The cone is `BindingGraph.dirty` over the state keys the write changed. Only the cone's readers are
+re-resolved, and every other node is kept from the previous resolved tree, as the same object. Only the outermost
+readers' subtrees are diffed. It is timed with the graph cached across steps and with the graph rebuilt on every
+step. "Identical" means that the resolved trees encode the same and that the patches are equal.
+
+The **row-aware cone** is a counterfactual for the league tables, for the case where the bounded step resolves them,
+which it does not do today (see below). The harness times what resolving all 24 tables would cost. It then times the
+row-aware restriction: deriving the delta (`Delta.diffByOrdinal`, because the host gave a whole table), finding the
+sites the delta touched from each touched row's `site` cell before and after the write, and resolving only those
+sites' tables.
+
+To reproduce:
+
+```powershell
+$env:FUARAN_STEP_COST = "1"
+dotnet run --project src/Fuaran.UI.Program.Bounded.Tests -c Release -- --filter "Phase 2822" --sequenced
+```
+
+The harness is the Phase 2822 section of `src/Fuaran.UI.Program.Bounded.Tests/BoundedDriverTests.fs`. Each figure is
+the median of 51 runs after 25 warm-up runs, in milliseconds.
+
+### The reading
+
+Two runs on one 12-thread development machine, 2026-12-08, Release build. Other builds were running on the machine
+during both runs, so read the **ratios**, not the absolute figures.
+
+The whole step and the channel cone:
+
+| run | rows | write | resolve | diff | lower | whole | ops / patches | readers in cone | graph build | step (cone, graph cached) | step (cone, graph rebuilt) | identical |
+|---|---:|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---|
+| 1 | 1000 | one key (target-03) | 0.044 | 2.479 | 0.012 | 2.509 | 1 / 1 | 1 | 0.423 | 0.178 | 0.699 | true |
+| 1 | 1000 | one order (site 05) | 0.022 | 2.179 | 0.000 | 2.075 | 0 / 0 | 24 | 0.423 | 0.800 | 1.452 | true |
+| 1 | 10000 | one key (target-03) | 0.012 | 1.496 | 0.008 | 1.656 | 1 / 1 | 1 | 0.149 | 0.090 | 0.352 | true |
+| 1 | 10000 | one order (site 05) | 0.012 | 1.224 | 0.000 | 1.528 | 0 / 0 | 24 | 0.158 | 0.602 | 0.655 | true |
+| 2 | 1000 | one key (target-03) | 0.037 | 2.480 | 0.009 | 1.362 | 1 / 1 | 1 | 0.366 | 0.198 | 0.547 | true |
+| 2 | 1000 | one order (site 05) | 0.016 | 1.116 | 0.000 | 1.181 | 0 / 0 | 24 | 0.282 | 0.534 | 0.978 | true |
+| 2 | 10000 | one key (target-03) | 0.009 | 1.006 | 0.008 | 1.075 | 1 / 1 | 1 | 0.126 | 0.082 | 0.211 | true |
+| 2 | 10000 | one order (site 05) | 0.009 | 0.893 | 0.000 | 0.968 | 0 / 0 | 24 | 0.118 | 0.368 | 0.538 | true |
+
+The full `BoundedDriver.step` for the one-key write took 1.609 and 1.359 ms in run 1 and 1.202 and 1.114 ms in run 2.
+That matches the whole step above, so the interpreter's share is negligible.
+
+The league tables, if the bounded step resolved them:
+
+| run | rows | write | all 24 tables | delta | delta and sites touched | tables in the row-aware cone | sites touched | sound |
+|---|---:|---|---:|---:|---:|---:|---:|---|
+| 1 | 1000 | one order (site 05) | 1.030 | 0.153 | 0.165 | 0.030 | 1 | true |
+| 1 | 10000 | one order (site 05) | 0.536 | 0.503 | 0.637 | 0.025 | 1 | true |
+| 2 | 1000 | one order (site 05) | 0.701 | 0.122 | 0.128 | 0.026 | 1 | true |
+| 2 | 10000 | one order (site 05) | 0.460 | 0.417 | 0.419 | 0.021 | 1 | true |
+
+"Sound" means that every site outside the row-aware cone resolved to the same top ten before and after the write.
+
+### What the reading says
+
+1. **On the bounded driver the diff is the step.** Resolution takes 0.01 to 0.04 ms, and lowering 0.01 ms or less.
+   The diff takes 0.9 to 2.5 ms, which is nearly all of the step. The row count does not move it, because nothing
+   that the bounded step resolves on this board reads the table.
+2. **The bounded step does not re-resolve a league table.** Its re-resolution (`UiWitness.resolveOwnFields`, the
+   coverage floor) passes a `DataGrid` through. The shared-table write moves site 5's top ten, yet it produces no op
+   and no patch. So on the bounded driver the board's main write never reaches the screen. The phase's premise was
+   that this write puts 24 tables of resolution into the step. That premise does not hold here: the step does none of
+   that work.
+3. **The channel cone was identical on both writes, and cheaper.** On the one-key write it costs 0.08 to 0.20 ms with
+   the graph cached, so the whole step costs 7 to 18 times as much. With the graph rebuilt on every step the cone
+   costs 0.21 to 0.70 ms, and the whole step 2.5 to 5 times as much. On the shared-table write the cone is all 24
+   grids, and the whole step costs 2.2 to 2.6 times as much as the cone with the graph cached, and 1.2 to 2.3 times
+   as much with it rebuilt. Building the graph costs 0.12 to 0.42 ms per tree.
+4. **The row-aware cone pays only when the write carries its delta.** If the bounded step resolved the grids, all 24
+   tables would cost 0.46 to 1.03 ms. The row-aware cone resolves one table in about 0.03 ms. Deriving the delta from
+   a whole new table, though, costs 0.12 to 0.62 ms. At 10,000 rows that is about as much as resolving every table.
+   The restriction saves time only when the write states its delta, as an edit recorded as an op does, and not when a
+   host gives a new table.
+
+### Why no-go
+
+- **The channel cone is not sound in general.** A `Binding.Invoke` asks a host capability for its value. Its answer
+  can change with no write at all: a `Deferred` answer becomes `Ready`. The binding walk records no read for it, so it
+  is in no write's cone, and the graph still calls that cone `Exact`. The whole re-resolve asks the host again on every
+  step. A cone-restricted step would keep showing the answer it last showed. The decoder admits the binding, so a
+  decoded tree, which is what the bounded driver runs, can carry one. The board carries none, so its two identical
+  writes say nothing about this case. Two changes would make the cone sound and cheap, and both change a public type:
+  - The walk has to name the read as an **opaque read**, so that an `Invoke` reader falls back to the whole
+    re-resolve as a `Computed` reader does. That means a new case in `BindingGraph.OpaqueRead` and a new use in
+    `BindingWalk`. A closed union that gains a case is a breaking change.
+  - The graph needs **somewhere to be cached** between steps. The only place a step keeps state is the session
+    record (`BoundedSession`, and `Program` for the client placement). A record that gains a field is a breaking
+    change.
+
+  Without the cache, the whole step costs 2.5 to 5 times as much as the cone on a one-key write, and less than that
+  on a shared write. Neither change was made here. Each one would make the version being drafted a breaking release,
+  and that is a call for the maintainers, not for a performance phase.
+- **The row-aware cone has nothing to restrict.** The bounded step does not resolve the league tables, so restricting
+  which tables it resolves saves nothing. Once it does resolve them, the cone pays only for a write that carries its
+  delta.
+
+### What would change the answer
+
+- **The channel cone can be built** once `Invoke` is an opaque read in the graph and the graph has a home in the
+  session. The restricted step should then fall back to the whole re-resolve, and say why, in each of these cases:
+  a store member other than `State` moved (the graph names only state channels); the verdict is not `Exact` (a
+  `Computed`, a `Custom` node, an unnamed live source, an unlocated opaque read, or an `Invoke`); two nodes share an id
+  (the cone is keyed by id); or a reader's subtree diff would replace its root (only the whole diff can place it). The
+  harness's `ConeStep` is that restricted step, without those fallbacks.
+- **The row-aware cone is worth measuring again** once the bounded re-resolution covers a `DataGrid`, and then for a
+  write that carries its delta.
+
+### The facts the decision stands on
+
+The Phase 2822 section of `BoundedDriverTests.fs` pins them on every run:
+
+| test | what it pins |
+|---|---|
+| a one-key write's cone is site 3's target alone, and the verdict is exact | `target-03` dirties `site-03-target` alone |
+| a shared-table write's cone is every league table, and its rows touch site 5 alone | the channel cone is 24 grids; the row-aware cone is one |
+| the bounded driver re-resolves no league table, so a shared-table write patches nothing | no op on the board, while site 5's top ten did move |
+| the counterfactual cone step is identical to the whole step on both board writes | the restriction gives the same tree and patches as the whole step on the board |
+| an Invoke reader is in no write's cone, yet the whole re-resolve asks its invoker every step | the gap that makes the cone unsound in general |

@@ -537,6 +537,29 @@ module private Emit =
         prop.dangerouslySetInnerHTML (TrustedTypes.html markup)
 #endif
 
+    // Phase 2548 — the props object is written in one pass over the plan. Emission
+    // was most of the per-node floor: a property list built through sequence
+    // expressions, searched for `children`, filtered and converted per element.
+    // A property is a `(name, value)` pair at runtime, so it is assigned as it
+    // is produced; the children go straight to React's child arguments.
+    [<Fable.Core.Emit("{}")>]
+    let private newProps () : obj = Fable.Core.Util.jsNative
+
+    [<Fable.Core.Emit("$0[$1] = $2")>]
+    let private assign (target: obj) (name: string) (value: obj) : unit = Fable.Core.Util.jsNative
+
+    let private put (target: obj) (property: IReactProperty) : unit =
+        let name, value = unbox<string * obj> property
+        assign target name value
+
+    let private putProperty (target: obj) (attach: Attach) (p: ElementPlan.Prop) : unit =
+        match p with
+        | ElementPlan.Prop.Attr(name, value) -> put target (attr name value)
+        | ElementPlan.Prop.Flag name -> put target (flag name)
+        | _ ->
+            for property in property attach p do
+                put target property
+
     /// Emit a plan, binding its attachment points through `attach` (Phase 2278).
     let rec planWith (attach: Attach) (p: ElementPlan.Plan<RenderedElement>) : RenderedElement =
         match p with
@@ -544,21 +567,35 @@ module private Emit =
         | ElementPlan.Plan.Nothing -> Html.none
         | ElementPlan.Plan.TextNode text -> Html.text text
         | ElementPlan.Plan.Element spec ->
-            let props =
-                [ match spec.Key with
-                  | Some key -> prop.key key
-                  | None -> ()
-                  yield! spec.Props |> List.collect (property attach)
-                  match spec.Content with
-                  | ElementPlan.Content.Empty -> ()
-                  | ElementPlan.Content.Text text -> prop.text text
-                  | ElementPlan.Content.Children children -> prop.children (children |> List.map (planWith attach))
-                  | ElementPlan.Content.InnerHtml markup -> innerHtml markup ]
+            let props = newProps ()
 
-            ReactInterop.createElement spec.Tag props
+            match spec.Key with
+            | Some key -> assign props "key" (box key)
+            | None -> ()
+
+            for p in spec.Props do
+                putProperty props attach p
+
+            match spec.Content with
+            | ElementPlan.Content.Empty -> ReactInterop.createElementWithProps (box spec.Tag, props)
+            | ElementPlan.Content.Text text ->
+                ReactInterop.createElementWithChildren (box spec.Tag, props, unbox<RenderedElement[]> [| text |])
+            | ElementPlan.Content.Children children ->
+                ReactInterop.createElementWithChildren (
+                    box spec.Tag,
+                    props,
+                    children |> List.map (planWith attach) |> Array.ofList
+                )
+            | ElementPlan.Content.InnerHtml markup ->
+                put props (innerHtml markup)
+                ReactInterop.createElementWithProps (box spec.Tag, props)
 
     /// Emit a plan that declares no attachment point.
     let plan (p: ElementPlan.Plan<RenderedElement>) : RenderedElement = planWith unbound p
+
+/// Phase 2548 — the plan emitter, exposed for the client render benchmark's stage
+/// timers, which price emission apart from planning. Not a rendering entry point.
+let emitPlan (p: ElementPlan.Plan<RenderedElement>) : RenderedElement = Emit.plan p
 
 // ─── Reconciliation keys for repeated children ─────────────────────────────
 //

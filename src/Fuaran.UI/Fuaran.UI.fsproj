@@ -125,6 +125,12 @@
          one; compiled after BindingWalk (the sole input) and depending on
          nothing else in the tier. -->
     <Compile Include="WiringGraph.fs" />
+    <!-- Phase 2007: a tree's binding read-set against declared table schemas —
+         which bindings read which columns at which types, through the compute
+         strand's SchemaWalk — and its verdict against a candidate schema. Reads
+         BindingWalk (the sites and opaque readers), NodeChildren, KindPolicy
+         and GridColumn; nothing reads it. -->
+    <Compile Include="BindingReadSet.fs" />
     <!-- Phase 924: the decode-side inertness report — which of a DECODED
          tree's affordances are inert, derived from WireSurvivability's verdicts
          and SlotCapability's postures rather than a second list. Compiles last

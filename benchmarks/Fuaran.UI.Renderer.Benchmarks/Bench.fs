@@ -26,7 +26,7 @@ let private createRoot (container: Browser.Types.Element) : obj = jsNative
 let private flushSync (work: unit -> unit) : unit = jsNative
 
 [<Import("createElement", "react")>]
-let private createElement (kind: obj) (props: obj) (child: ReactElement) : ReactElement = jsNative
+let private createElement (kind: obj) (props: obj) (child: obj) : obj = jsNative
 
 [<Import("Profiler", "react")>]
 let private profilerKind: obj = jsNative
@@ -43,13 +43,15 @@ let private onRenderOf (record: float -> unit) : obj = jsNative
 let mutable private renderPhaseMs = 0.0
 let mutable private commitCount = 0
 
-let private profiled (element: ReactElement) : ReactElement =
+/// Any React element: the renderer's opaque `RenderedElement` (Phase 2514) or the
+/// control's Feliz `ReactElement`.
+let private profiled (element: 'E) : obj =
     let onRender =
         onRenderOf (fun actual ->
             renderPhaseMs <- renderPhaseMs + actual
             commitCount <- commitCount + 1)
 
-    createElement profilerKind (createObj [ "id" ==> "bench"; "onRender" ==> onRender ]) element
+    createElement profilerKind (createObj [ "id" ==> "bench"; "onRender" ==> onRender ]) (box element)
 
 let private resetProfile () =
     renderPhaseMs <- 0.0
@@ -72,7 +74,7 @@ let private newContainer () : Browser.Types.HTMLElement =
     Browser.Dom.document.body.appendChild el |> ignore
     el
 
-let private mount (element: ReactElement) : obj * Browser.Types.HTMLElement =
+let private mount (element: 'E) : obj * Browser.Types.HTMLElement =
     let container = newContainer ()
     let root = createRoot container
     flushSync (fun () -> root?render (profiled element))
@@ -188,7 +190,7 @@ let private freshMarkup (surface: Surface) : string =
     unmount (root, container)
     markup
 
-let private writeOperation (surface: Surface) (samples: int) (element: ReactElement) : obj =
+let private writeOperation (surface: Surface) (samples: int) (element: RenderedElement) : obj =
     let first, second = surface.Values
     let mounted = mount element
     let container = snd mounted
@@ -423,6 +425,187 @@ let private isolatedStages (surface: Surface) (samples: int) : obj =
           "stateKeys" ==> (Render.collectStateKeys surface.Tree).Count
           "filterKeys" ==> (Render.collectFilterKeys surface.Tree).Count ]
 
+// ─── The per-node floor (Phase 2548) ───────────────────────────────────────
+
+/// What a node costs, stage by stage, off the render path over the surface's own
+/// nodes: the wrapper routing, the kind's plan (children planned as nothing, so a
+/// box prices itself and not its subtree), the literal text sources through the
+/// resolver, and the emission of every plan the path emits (the kind body's and the
+/// wrapper's). `planned` counts the nodes whose kind this covers; a node of
+/// another kind is routed and wrapped but not planned. The floor is `constructWhole`.
+let private nodeStages (surface: Surface) (samples: int) : obj =
+    let nodes = nodesOf surface.Tree
+    let sources = liveSources ()
+    let policy = (Render.RenderContext.create sources dispatch surface.Tree).Policy
+
+    let planContext (id: string) : ElementPlan.PlanContext<unit, RenderedElement> =
+        { Sources = sources
+          Csp = policy.Csp
+          Collector = None
+          Egress = policy.Egress
+          NodeId = id
+          Child = fun _ -> ElementPlan.Plan.Nothing }
+
+    let kindPlan (node: Node<unit>) : ElementPlan.Plan<RenderedElement> option =
+        match node.Kind with
+        | NodeKind.Box spec -> Some(ElementPlan.LayoutPlan.box (planContext node.Id) spec)
+        | NodeKind.Text spec -> Some(ElementPlan.DisplayPlan.text sources spec)
+        | NodeKind.Button spec -> Some(ElementPlan.InputPlan.button sources spec [])
+        | _ -> None
+
+    let literals =
+        nodes
+        |> List.collect (fun n ->
+            match n.Kind with
+            | NodeKind.Text spec -> [ spec.Text ]
+            | NodeKind.Button spec -> [ spec.Label ]
+            | NodeKind.Box spec -> Option.toList spec.Heading
+            | _ -> [])
+        |> List.filter (function
+            | TextSource.Literal _ -> true
+            | _ -> false)
+
+    let routings = nodes |> List.map (fun n -> n, ElementPlan.NodePlan.route sources n)
+    let plans = nodes |> List.choose kindPlan
+
+    let wrappers =
+        routings
+        |> List.map (fun (n, routing) ->
+            ElementPlan.NodePlan.wrapper n.Id routing (ElementPlan.Plan.Host(Render.emitPlan ElementPlan.Plan.Nothing)))
+
+    let timed (work: unit -> unit) : float =
+        let t0 = now ()
+        work ()
+        now () - t0
+
+    let stages =
+        sampled samples (fun () ->
+            [ "route",
+              timed (fun () ->
+                  for n in nodes do
+                      ElementPlan.NodePlan.route sources n |> ignore)
+              "kindPlan",
+              timed (fun () ->
+                  for n in nodes do
+                      kindPlan n |> ignore)
+              "literalText",
+              timed (fun () ->
+                  for t in literals do
+                      BindingResolver.resolveTextSource sources t |> ignore)
+              "emitKind",
+              timed (fun () ->
+                  for p in plans do
+                      Render.emitPlan p |> ignore)
+              "emitWrapper",
+              timed (fun () ->
+                  for p in wrappers do
+                      Render.emitPlan p |> ignore)
+              "constructWhole", construct sources surface.Tree ])
+
+    createObj
+        [ "samples" ==> stages
+          "nodes" ==> nodes.Length
+          "planned" ==> plans.Length
+          "literals" ==> literals.Length ]
+
+// ─── The control: the same table written in Feliz (Phase 2548) ─────────────
+
+/// The `table-200-text` surface's markup, byte for byte, written directly in Feliz:
+/// what React itself costs for the same DOM, with no routing, planning, resolving or
+/// plan emission. `felizMatches` in the reading is the check that it IS the same DOM.
+let private felizTable (rows: int) (tick: string) : ReactElement =
+    let nodeClass (kind: string) =
+        "fuaran-kind-"
+        + kind
+        + " fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"
+
+    let wrapper (id: string) (kind: string) (attrs: IReactProperty list) (body: ReactElement) =
+        Html.div
+            [ prop.id id
+              prop.custom ("data-fuaran-node-id", id)
+              prop.className (nodeClass kind)
+              yield! attrs
+              prop.children [ body ] ]
+
+    let words (id: string) (text: string) =
+        wrapper id "text" [] (Html.span [ prop.text text ])
+
+    let row (i: int) =
+        let id = "r" + string i
+
+        wrapper
+            id
+            "card"
+            [ prop.role "region" ]
+            (Html.section
+                [ prop.className "fuaran-layout-card"
+                  prop.children
+                      [ Html.div
+                            [ prop.className "fuaran-card-body"
+                              prop.children
+                                  [ words (id + "-label") ("Row " + string i)
+                                    words (id + "-value") (string (i * 7))
+                                    wrapper
+                                        (id + "-bump")
+                                        "button"
+                                        []
+                                        (Html.button
+                                            [ prop.className "fuaran-button fuaran-button-secondary"
+                                              prop.role "button"
+                                              prop.onClick ignore
+                                              prop.text "+" ]) ] ] ] ])
+
+    let metric =
+        wrapper
+            "tick"
+            "metric"
+            [ prop.custom ("aria-live", "polite") ]
+            (Html.div
+                [ prop.className "fuaran-metric fuaran-metric-default"
+                  prop.children
+                      [ Html.div [ prop.className "fuaran-metric-label"; prop.text "Tick" ]
+                        Html.div [ prop.className "fuaran-metric-value"; prop.text tick ] ] ])
+
+    wrapper
+        "table"
+        "dashboard"
+        [ prop.role "main" ]
+        (Html.div
+            [ prop.className "fuaran-layout-dashboard"
+              prop.children (metric :: [ for i in 0 .. rows - 1 -> row i ]) ])
+
+let private felizControl (samples: int) (markup: string) : obj =
+    let container = newContainer ()
+    let root = createRoot container
+    flushSync (fun () -> root?render (felizTable 200 "1"))
+    let matches = container.innerHTML = markup
+    unmount (root, container)
+
+    let timings =
+        sampled samples (fun () ->
+            let container = newContainer ()
+            let root = createRoot container
+            resetProfile ()
+            let t0 = now ()
+            let element = felizTable 200 "1"
+            let t1 = now ()
+            flushSync (fun () -> root?render (profiled element))
+            let t2 = now ()
+            container.offsetHeight |> ignore
+            let t3 = now ()
+            let phase = renderPhaseMs
+            let elements = elementCount container
+            unmount (root, container)
+
+            [ "total", t3 - t0
+              "construct", t1 - t0
+              "reactRender", phase
+              "commit", t2 - t1 - phase
+              "layout", t3 - t2
+              "elements", float elements ])
+
+    createObj [ "samples" ==> timings; "felizMatches" ==> matches ]
+
 let private seed (surface: Surface) : unit =
     StateStore.reset ()
     FilterStore.reset ()
@@ -430,7 +613,11 @@ let private seed (surface: Surface) : unit =
 
 let private runSurface (samples: int) (surface: Surface) : obj =
     seed surface
+    // Phase 2548 — the markup a first render draws, before any write: `drive.mjs` digests it,
+    // so two readings say whether a renderer change moved a byte of any surface.
+    let markup = freshMarkup surface
     let isolated = isolatedStages surface samples
+    let perNode = nodeStages surface samples
     let full = fullRender surface samples
 
     let writeReactive =
@@ -443,14 +630,27 @@ let private runSurface (samples: int) (surface: Surface) : obj =
 
     createObj
         [ "surface" ==> surface.Name
+          "markup" ==> markup
           "isolated" ==> isolated
+          "perNode" ==> perNode
+          "feliz"
+          ==> (if surface.Name = "table-200-text" then
+                   felizControl samples markup
+               else
+                   null)
           "fullRender" ==> full
           "writeReactive" ==> writeReactive
           "writePlain" ==> writePlain
           "structural" ==> change ]
 
-let private runBench (samples: int) : obj =
-    box (all |> List.map (runSurface samples) |> Array.ofList)
+/// `only` names the surfaces to run, comma-separated; empty runs all of them.
+let private runBench (samples: int) (only: string) : obj =
+    let wanted = only.Split ',' |> Array.filter (fun s -> s <> "") |> Set.ofArray
 
-Browser.Dom.window?__runBench <- runBench
+    let surfaces =
+        all |> List.filter (fun s -> wanted.IsEmpty || wanted.Contains s.Name)
+
+    box (surfaces |> List.map (runSurface samples) |> Array.ofList)
+
+Browser.Dom.window?__runBench <- System.Func<int, string, obj>(runBench)
 #endif

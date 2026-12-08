@@ -10,14 +10,54 @@ consequence.
 
 ---
 
-<!-- slot D67: Phase 2888 replaces this line with its entry, or deletes it -->
+## 2026-12-08 — D67: each op-stream envelope codec has a kept path beside it, and the record types that hold a bare op stay as they are
 
-<!-- slot D66: Phase 2822 replaces this line with its entry, or deletes it -->
+**Decided (Phase 2888, building D46's op slot).** The stream entry, the DAG record and the teleport bundle each gain a
+kept path that reads an op with `JsonDecode.decodeOpKept` and writes it with `CanonicalJson.encodeOpKept`, so an
+envelope whose op carries a member of its own re-encodes to its producer's bytes on this host. Each path is a sibling
+of the existing entry point over a twin that holds the op's slot beside the record it already had, as `KeptOp` holds
+it beside a `TreeOp`:
+
+1. **Stream entry.** `KeptStreamEntry` (`Entry`, `KeptMembers`); `StreamEntry.encodeKept`, `decodeKept`,
+   `chainHashKept` and `coreWitnessKeptWith`, the Core witness over it, so Core's chain, JSONL and replay verbs verify
+   the bytes the producer hashed.
+2. **DAG record.** `KeptDagOpRecord` (`Record`, `KeptMembers`); `DagWire.encodeRecordKept` and `decodeRecordKept`, each
+   taking the host's kept op codec as the plain pair takes its op codec.
+3. **The reference codec.** `OpJsonCodec.decodeOpKept mapper`, the kept twin of `canonical`'s decode for a host's
+   `'Msg`; its encoding twin is `CanonicalJson.encodeOpKept`, which is `'Msg`-invariant.
+4. **Teleport.** `DecodedKeptTeleport` (`Decoded`, `KeptHistory`); `Teleport.decodeKeptWith` / `decodeKept` read the
+   history window through the kept decoder after the digest is verified over the bytes received, and
+   `Teleport.encodeKept history bundle` writes a window of kept ops in place of `bundle.History`.
+
+Every existing function keeps its signature and its bytes: each pair shares one private body with its kept twin, and
+an op whose slot is empty writes as it did. A member holding `null` is dropped, as §15.8 rules.
+
+**What stays.** The types the plain codecs decode into hold a bare `TreeOp`: `OpRecord.Op` (so the linear sinks,
+`Verify.chain`, `Replay` and `GuestExport`), the `StreamEntry` inside `DagOpRecord` (so the DAG sinks, their address
+check and `DagReconcile`), `LayerOp.Tree` (so `PageLayers.head`), and the program state witness
+`StateWitness<Node<obj>, TreeOp<obj>>` (so `ProgramWire.encodeOp` / `decodeOp`). Each drops an op's own member, and a
+chain or head computed by a producer that kept it does not recompute there. Carrying the slot through them is a field
+on a published record or a case payload or a witness type changed, a breaking change, and is not made here.
+`DagReconcile` and `ChainMigration` read typed records only and decode nothing, so no kept member reaches them.
+
+**Rejected.** A field on `StreamEntry`, `DagOpRecord`, `OpRecord` or `TeleportBundle`: a record gaining a field is a
+breaking change for every consumer that constructs one, for a slot most callers never fill (D46's own reason for
+`KeptOp`). A kept teleport bundle with `TeleportBundle`'s member names: an unannotated record expression of those
+names would then infer the newer type. A kept twin of `IOpJsonCodec`: no sink can store what it would decode, so it
+would be an interface with no consumer; the decode function is what the envelope paths take.
+
+**Consequence.** A host that replicates ops and must reproduce a producer's chain decodes the stream with
+`StreamEntry.coreWitnessKeptWith` (or `decodeKept`) and keeps the `KeptStreamEntry` it reads; a DAG or teleport
+consumer does the same with its kept path. The bare-op carriers above are reported for a breaking cut, not changed.
+Pinned by `KeptOpEnvelopeTests` (a stream entry, a chain read back and replayed, a DAG record and a teleport bundle,
+each from a producer's bytes written by hand). No corpus vector moves: the `chain/` and `dag/` families hold no op
+with a member of its own.
+
+---
 
 
-<!-- slot D64: Phase 2548 replaces this line with its entry, or deletes it -->
 
-<!-- slot D63: Phase 2007 replaces this line with its entry, or deletes it -->
+
 
 ## 2026-12-05 — D62: a State default at an I18n argument still holding a null is no default, and `TabHeader.disabled` seeds as every Binding<bool> slot does
 
@@ -491,7 +531,11 @@ the `nodes/` fixtures, and join the corpus when every host keeps them.
 it is admitted. A caller that replays ops through the hash chain and must reproduce a producer's op bytes decodes with
 `decodeOpKept` and re-encodes with `encodeOpKept`. The op-stream envelope codecs take an injected `TreeOp` codec
 today, so an envelope decoded through them carries the nodes' kept members and not an op's own; routing them
-through the kept pair is a change to those codecs, not made here.
+through the kept pair is a change to those codecs, not made here. **Amended (Phase 2888, D67):** each envelope
+codec now has a kept path beside its plain one (`StreamEntry.decodeKept` / `encodeKept` / `chainHashKept` /
+`coreWitnessKeptWith`, `DagWire.decodeRecordKept` / `encodeRecordKept`, `Teleport.decodeKeptWith` / `encodeKept`,
+`OpJsonCodec.decodeOpKept`), which reproduces a producer's op bytes; the plain paths still drop an op's own member,
+and so do the record types that hold a bare op (D67's *What stays*).
 
 ## 2026-11-28 — D45: an undeclared member is kept on its object, canonically, in every identity, and behind every gate
 
