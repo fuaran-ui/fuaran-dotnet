@@ -223,6 +223,14 @@ let main _ =
     for line in fragments.Lines do
         printfn "%s" line
 
+    // ---- law 16: the page layers fold, byte-stable on both pipelines ----
+    // Phase 2551. Every page-layers/ vector folded here and held to its verdict;
+    // each line carries the digest of the bytes the fold produced.
+    let pageLayers = PageLayersLaw.pageLayersLaw ()
+
+    for line in pageLayers.Lines do
+        printfn "%s" line
+
     let violations =
         Laws.mergeViolations mergeVerdict
         + laneFailures
@@ -242,6 +250,7 @@ let main _ =
         + floatLayout.Violations
         + dagBatchProbeViolations
         + fragments.Violations
+        + pageLayers.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----
     // Phase 2570. Asynchronous, as WebCrypto is: the TOTAL line is printed once

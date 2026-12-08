@@ -70,6 +70,9 @@
     <!-- Law 15 (Phase 2874): the certified fragment library builds the same wire bytes on both
          pipelines. -->
     <Compile Include="FragmentsLaw.fs" />
+    <!-- Law 16 (Phase 2551): the page layers fold arrives at the same bytes, conflicts and
+         refusals on both pipelines, over the page-layers/ family. -->
+    <Compile Include="PageLayersLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

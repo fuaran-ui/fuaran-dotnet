@@ -51,16 +51,16 @@ let private fixturesVariable () : string = jsNative
 [<Emit("process.cwd()")>]
 let private workingDirectory () : string = jsNative
 
-let private read (path: string) = readFileSync (path, "utf8")
-let private exists (path: string) = existsSync path
+let internal read (path: string) = readFileSync (path, "utf8")
+let internal exists (path: string) = existsSync path
 
 let private parentOf (path: string) : string option =
     let p = dirname path in if p = path then None else Some p
 
-let private combine (a: string) (b: string) = joinPath (a, b)
+let internal combine (a: string) (b: string) = joinPath (a, b)
 #else
-let private read (path: string) = System.IO.File.ReadAllText path
-let private exists (path: string) = System.IO.File.Exists path
+let internal read (path: string) = System.IO.File.ReadAllText path
+let internal exists (path: string) = System.IO.File.Exists path
 
 let private parentOf (path: string) : string option =
     match System.IO.Path.GetDirectoryName path with
@@ -68,7 +68,7 @@ let private parentOf (path: string) : string option =
     | p when p = path -> None
     | p -> Some p
 
-let private combine (a: string) (b: string) = System.IO.Path.Combine(a, b)
+let internal combine (a: string) (b: string) = System.IO.Path.Combine(a, b)
 
 let private fixturesVariable () : string =
     System.Environment.GetEnvironmentVariable "FUARAN_WIRE_FIXTURES"
@@ -78,7 +78,7 @@ let private workingDirectory () : string =
 #endif
 
 /// The corpus root, or why there is none.
-let private corpusRoot () : Result<string, string> =
+let internal corpusRoot () : Result<string, string> =
     match fixturesVariable () with
     | null -> None
     | raw when raw.Trim() = "" -> None
