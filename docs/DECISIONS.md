@@ -10,6 +10,16 @@ consequence.
 
 ---
 
+<!-- slot D67: Phase 2888 replaces this line with its entry, or deletes it -->
+
+<!-- slot D66: Phase 2822 replaces this line with its entry, or deletes it -->
+
+<!-- slot D65: Phase 2819 replaces this line with its entry, or deletes it -->
+
+<!-- slot D64: Phase 2548 replaces this line with its entry, or deletes it -->
+
+<!-- slot D63: Phase 2007 replaces this line with its entry, or deletes it -->
+
 ## 2026-12-05 — D62: a State default at an I18n argument still holding a null is no default, and `TabHeader.disabled` seeds as every Binding<bool> slot does
 
 **Decided (Phase 2959; WIRE_FORMAT §5's *An unreadable `defaultValue` is a VALUE*, rule 4, and §24.4).** The rule: **A `State` default at an I18n argument, on the `Binding.I18n` and the `TextSource.I18n` form alike, is read as a `State` default is read anywhere else: a member that is or holds a `null` is not written, and a default that still holds a `null` (an array element) is no default: it seeds no `$state.<key>` and is not written.**
