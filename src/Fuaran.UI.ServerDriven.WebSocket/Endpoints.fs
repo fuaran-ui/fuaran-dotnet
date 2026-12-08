@@ -438,67 +438,84 @@ let private serveFresh
     }
     :> Task
 
+/// A socket that opens a session: the first visit, or a reconnect that could
+/// not re-attach. Phase 2170 — the session is opened (`openSession`, which may
+/// await) BEFORE the socket is accepted: a factory that never answers then holds
+/// an un-upgraded request that ends with its client, never an accepted socket
+/// with no session behind it.
+let private openFresh
+    (config: LiveWsConfig<'Model, 'Msg>)
+    (openSession: CancellationToken -> Task<(LiveSession<'Model, 'Msg> * EffectOutbox<'Msg> option) option>)
+    (registry: LiveConnectionRegistry<WsConnection>)
+    (ctx: HttpContext)
+    (key: string)
+    (tab: string option)
+    (stream: obj)
+    (lastSeq: int option)
+    : Task =
+    task {
+        match! openSession ctx.RequestAborted with
+        | None -> () // the client went away before its session existed
+        | Some(session, outbox) -> do! serveFresh config registry ctx key tab stream lastSeq session outbox
+    }
+    :> Task
+
+/// The upgrade handler. Not a `task` itself: every branch that awaits is its own
+/// `Task`-returning function, so each state machine stays statically compilable
+/// (FS3511 in an optimised build otherwise).
 let private handle
     (config: LiveWsConfig<'Model, 'Msg>)
     (openSession: CancellationToken -> Task<(LiveSession<'Model, 'Msg> * EffectOutbox<'Msg> option) option>)
     (registry: LiveConnectionRegistry<WsConnection>)
     (ctx: HttpContext)
     : Task =
-    task {
-        if not ctx.WebSockets.IsWebSocketRequest then
-            ctx.Response.StatusCode <- 400
-        else
-            match tryTab ctx with
-            | Error() -> ctx.Response.StatusCode <- 400 // Bad Request — malformed tab id
-            | Ok tab ->
-                // Verify the signed connId token against the request principal
-                // (Phase 787) BEFORE accepting the socket. Refusing pre-accept is
-                // load-bearing: once `AcceptWebSocketAsync` has run the response
-                // has been committed as a 101 and there is no status code left to
-                // send, so a post-accept check can only close an
-                // already-established socket. The same ordering lesson the Go
-                // helper's Origin check records — validate while the response is
-                // still yours to write.
-                //
-                // A missing / forged / cross-principal cookie yields no connId and
-                // is refused 401, never upgraded — and never re-attached. The
-                // connId is then TAKEN FROM THE TOKEN rather than freshly minted,
-                // which is what binds this socket to the principal the token was
-                // issued to; the tab scopes it (Phase 2819).
-                let principal = config.ResolvePrincipal ctx
+    let refuse (status: int) =
+        ctx.Response.StatusCode <- status
+        Task.CompletedTask
 
-                match boundId config principal ctx with
-                | None -> ctx.Response.StatusCode <- 401 // Unauthorized — unbound / forged connId
-                | Some id ->
-                    let key = LiveReconnect.connectionKey id tab
-                    let lastSeq = lastSeqOf ctx
-                    let stream = obj ()
+    if not ctx.WebSockets.IsWebSocketRequest then
+        refuse 400
+    else
+        match tryTab ctx with
+        | Error() -> refuse 400 // Bad Request — malformed tab id
+        | Ok tab ->
+            // Verify the signed connId token against the request principal
+            // (Phase 787) BEFORE accepting the socket. Refusing pre-accept is
+            // load-bearing: once `AcceptWebSocketAsync` has run the response
+            // has been committed as a 101 and there is no status code left to
+            // send, so a post-accept check can only close an
+            // already-established socket. The same ordering lesson the Go
+            // helper's Origin check records — validate while the response is
+            // still yours to write.
+            //
+            // A missing / forged / cross-principal cookie yields no connId and
+            // is refused 401, never upgraded — and never re-attached. The
+            // connId is then TAKEN FROM THE TOKEN rather than freshly minted,
+            // which is what binds this socket to the principal the token was
+            // issued to; the tab scopes it (Phase 2819).
+            let principal = config.ResolvePrincipal ctx
 
-                    // Phase 2819 — a reconnect re-attaches to the session the
-                    // client had: `lastSeq` present, the cookie re-verified, and
-                    // that id (scoped by the tab) registered. A tabless reconnect
-                    // takes over only a connection no socket holds. No session is
-                    // opened for it: the client's own is still here.
-                    let reattach =
-                        lastSeq
-                        |> Option.bind (fun last ->
-                            registry.TryReattach(key, stream, tab.IsSome, (fun _ -> true))
-                            |> Option.map (fun conn -> conn, last))
+            match boundId config principal ctx with
+            | None -> refuse 401 // Unauthorized — unbound / forged connId
+            | Some id ->
+                let key = LiveReconnect.connectionKey id tab
+                let lastSeq = lastSeqOf ctx
+                let stream = obj ()
 
-                    match reattach with
-                    | Some(conn, last) -> do! serveReattached config registry ctx key stream conn last
-                    | None ->
-                        // Phase 2170 — the session is opened (`openSession`, which
-                        // may await) BEFORE the socket is accepted: a factory that
-                        // never answers then holds an un-upgraded request that
-                        // ends with its client, never an accepted socket with no
-                        // session behind it.
-                        match! openSession ctx.RequestAborted with
-                        | None -> () // the client went away before its session existed
-                        | Some(session, outbox) ->
-                            do! serveFresh config registry ctx key tab stream lastSeq session outbox
-    }
-    :> Task
+                // Phase 2819 — a reconnect re-attaches to the session the
+                // client had: `lastSeq` present, the cookie re-verified, and
+                // that id (scoped by the tab) registered. A tabless reconnect
+                // takes over only a connection no socket holds. No session is
+                // opened for it: the client's own is still here.
+                let reattach =
+                    lastSeq
+                    |> Option.bind (fun last ->
+                        registry.TryReattach(key, stream, tab.IsSome, (fun _ -> true))
+                        |> Option.map (fun conn -> conn, last))
+
+                match reattach with
+                | Some(conn, last) -> serveReattached config registry ctx key stream conn last
+                | None -> openFresh config openSession registry ctx key tab stream lastSeq
 
 /// Map the Fuaran WebSocket live endpoints onto an `IEndpointRouteBuilder`. The
 /// host must have called `app.UseWebSockets()`. Returns the connection registry
