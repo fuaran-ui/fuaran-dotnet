@@ -4,9 +4,11 @@ module Fuaran.UI.ServerDriven.WebSocket.Tests.ReconnectTests
 //
 // Driven through the WebSocket backend's own token and upgrade
 // `RequestDelegate`s against `DefaultHttpContext`s whose upgrade hands the
-// handler a REAL `WebSocket` — the server end of an in-memory duplex pipe, the
-// test holding the client end — so what is under test is the shipped endpoint
-// glue and its two loops, not a re-statement of them. Every wait is a bounded,
+// handler a `WebSocket` — the server end of an in-memory socket pair, the test
+// holding the client end — so what is under test is the shipped endpoint glue
+// and its two loops, not a re-statement of them. The pair passes whole messages
+// through in-process queues: no socket, file or process is touched, so the
+// suite stays in the pure lane. Every wait is a bounded,
 // awaited signal that holds no thread (`AsyncFactoryTests.within`, the Phase
 // 2497 rule); the one exception is the registry's own eviction timer, which has
 // no signal to await and is re-read on an awaited timer instead.
@@ -15,12 +17,11 @@ module Fuaran.UI.ServerDriven.WebSocket.Tests.ReconnectTests
 
 open System
 open System.Collections.Concurrent
-open System.IO
-open System.IO.Pipelines
 open System.Net.WebSockets
 open System.Text
 open System.Text.Json
 open System.Threading
+open System.Threading.Channels
 open System.Threading.Tasks
 open Expecto
 open Microsoft.AspNetCore.Builder
@@ -49,56 +50,87 @@ let private view (count: int) : Node<Msg> =
 
 let private render (n: Node<Msg>) = $"<f id='{n.Id}'/>"
 
-/// One end of an in-memory duplex byte pipe: reads what the other end writes.
-/// Disposing it completes its writer, so the other end reads end-of-stream, as
-/// a dropped peer's does.
-type private PipeEnd(input: PipeReader, output: PipeWriter) =
-    inherit Stream()
-    let reader = input.AsStream()
-    let writer = output.AsStream()
+/// One end of an in-memory WebSocket pair: each `SendAsync` is delivered to the
+/// peer's inbox as one fragment, and `ReceiveAsync` reads its own inbox in order
+/// (a fragment longer than the caller's buffer is handed over in parts). A
+/// `CloseOutputAsync` or `Abort` ends the peer's inbox, which the peer reads as
+/// a close. Cancelling a pending receive throws, as a real socket's does.
+type private MemorySocket() =
+    inherit WebSocket()
+    let inbox = Channel.CreateUnbounded<byte[] * WebSocketMessageType * bool>()
+    let mutable peer: MemorySocket option = None
+    let mutable state = WebSocketState.Open
+    // The unread rest of a fragment the caller's buffer could not hold.
+    let mutable rest: (byte[] * int * WebSocketMessageType * bool) option = None
 
-    override _.CanRead = true
-    override _.CanSeek = false
-    override _.CanWrite = true
-    override _.Length = raise (NotSupportedException())
+    member _.Deliver(fragment: byte[] * WebSocketMessageType * bool) =
+        inbox.Writer.TryWrite fragment |> ignore
 
-    override _.Position
-        with get () = raise (NotSupportedException())
-        and set _ = raise (NotSupportedException())
+    member _.EndInbox() = inbox.Writer.TryComplete() |> ignore
+    member _.Connect(other: MemorySocket) = peer <- Some other
 
-    override _.Flush() = writer.Flush()
-    override _.FlushAsync(ct: CancellationToken) = writer.FlushAsync ct
-    override _.Read(buffer: byte[], offset: int, count: int) = reader.Read(buffer, offset, count)
+    override _.CloseStatus = Nullable()
+    override _.CloseStatusDescription = null
+    override _.State = state
+    override _.SubProtocol = null
 
-    override _.ReadAsync(buffer: byte[], offset: int, count: int, ct: CancellationToken) =
-        reader.ReadAsync(buffer, offset, count, ct)
+    override _.Abort() =
+        state <- WebSocketState.Aborted
+        peer |> Option.iter (fun p -> p.EndInbox())
 
-    override _.ReadAsync(buffer: Memory<byte>, ct: CancellationToken) = reader.ReadAsync(buffer, ct)
-    override _.Write(buffer: byte[], offset: int, count: int) = writer.Write(buffer, offset, count)
+    override _.CloseOutputAsync(_: WebSocketCloseStatus, _: string, _: CancellationToken) =
+        state <- WebSocketState.CloseSent
+        peer |> Option.iter (fun p -> p.EndInbox())
+        Task.CompletedTask
 
-    override _.WriteAsync(buffer: byte[], offset: int, count: int, ct: CancellationToken) =
-        writer.WriteAsync(buffer, offset, count, ct)
+    override this.CloseAsync(status: WebSocketCloseStatus, description: string, ct: CancellationToken) =
+        this.CloseOutputAsync(status, description, ct)
 
-    override _.WriteAsync(buffer: ReadOnlyMemory<byte>, ct: CancellationToken) = writer.WriteAsync(buffer, ct)
-    override _.Seek(_: int64, _: SeekOrigin) : int64 = raise (NotSupportedException())
-    override _.SetLength(_: int64) = raise (NotSupportedException())
+    override _.Dispose() = ()
 
-    override _.Dispose(disposing: bool) =
-        if disposing then
-            output.Complete()
-            input.Complete()
+    override _.SendAsync
+        (buffer: ArraySegment<byte>, kind: WebSocketMessageType, endOfMessage: bool, ct: CancellationToken)
+        =
+        ct.ThrowIfCancellationRequested()
+        peer |> Option.iter (fun p -> p.Deliver(buffer.ToArray(), kind, endOfMessage))
+        Task.CompletedTask
 
-        base.Dispose disposing
+    override _.ReceiveAsync(buffer: ArraySegment<byte>, ct: CancellationToken) : Task<WebSocketReceiveResult> =
+        task {
+            let! fragment =
+                match rest with
+                | Some pending ->
+                    rest <- None
+                    Task.FromResult(Some pending)
+                | None ->
+                    task {
+                        let! more = inbox.Reader.WaitToReadAsync(ct).AsTask()
 
-/// A connected server / client `WebSocket` pair over two in-memory pipes.
+                        match more, inbox.Reader.TryRead() with
+                        | true, (true, (bytes, kind, eom)) -> return Some(bytes, 0, kind, eom)
+                        | _ -> return None
+                    }
+
+            match fragment with
+            | None -> return WebSocketReceiveResult(0, WebSocketMessageType.Close, true)
+            | Some(bytes, offset, kind, eom) ->
+                let count = min (bytes.Length - offset) buffer.Count
+                Array.blit bytes offset (nonNull buffer.Array) buffer.Offset count
+
+                if offset + count < bytes.Length then
+                    rest <- Some(bytes, offset + count, kind, eom)
+                    return WebSocketReceiveResult(count, kind, false)
+                else
+                    return WebSocketReceiveResult(count, kind, eom)
+        }
+
+/// A connected server / client `WebSocket` pair.
 let private socketPair () : WebSocket * WebSocket =
-    let toServer = Pipe()
-    let toClient = Pipe()
-    let server = new PipeEnd(toServer.Reader, toClient.Writer)
-    let client = new PipeEnd(toClient.Reader, toServer.Writer)
-
-    WebSocket.CreateFromStream(server, WebSocketCreationOptions(IsServer = true)),
-    WebSocket.CreateFromStream(client, WebSocketCreationOptions(IsServer = false))
+    let server = new MemorySocket()
+    let client = new MemorySocket()
+    server.Connect client
+    client.Connect server
+    server, client
 
 /// A WebSocket request whose upgrade hands the handler `server`; `Accepted`
 /// completes at the accept.
@@ -243,13 +275,13 @@ let private next (s: Socket) : Task<int * string> =
     task {
         let read =
             task {
-                use message = new MemoryStream()
+                let message = ResizeArray<byte>()
                 let buffer = Array.zeroCreate<byte> 8192
                 let mutable finished = false
 
                 while not finished do
                     let! result = s.Client.ReceiveAsync(ArraySegment<byte>(buffer), CancellationToken.None)
-                    message.Write(buffer, 0, result.Count)
+                    message.AddRange(ArraySegment<byte>(buffer, 0, result.Count))
                     finished <- result.EndOfMessage
 
                 let text = Encoding.UTF8.GetString(message.ToArray())
