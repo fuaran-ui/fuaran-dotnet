@@ -13,7 +13,7 @@ consequence.
 ## 2026-12-09 — D68: a stored page states a value derived from its source's rows as a projection request, grounded in the chart that draws the rows
 
 **Decided (Phase 3014).** A chart card states values of the rows it draws — a headline total, a legend, a change
-table — and one consumer's translation of fourteen stored chart cards into page documents (diametrical#292) found no
+table — and one consumer's translation of fourteen stored chart cards into page documents found no
 way to state them: each card's numbers would have had to be recomputed by host code the page does not carry. That is
 the vocabulary charter's demand evidence (`VOCABULARY.md` §1.1(a), an expression gap met in a real translation,
 applied here by analogy since no `NodeKind` is admitted). The page wire gains a **projection**:
