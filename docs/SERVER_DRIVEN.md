@@ -328,7 +328,7 @@ unbounded memory-growth vectors. All three are now capped:
 | Queue | Cap (default) | On overflow |
 |---|---|---|
 | SSE frame queue (`SseChannel`) | `SseDefaults.FrameQueueCapacity` = **256 frames** | the channel **closes** – the drain loop ends the stream; `EventSource` auto-reconnects with `Last-Event-ID`, re-attaches to its connection and is replayed the missed frames (a clean reconnect-replay, not silent frame loss – Phase 1928) |
-| WS frame queue (`WsChannel`) | `WsDefaults.FrameQueueCapacity` = **256 frames** | the channel **closes** – the send pump ends and the socket closes; the client's WS adapter reconnects (the same stalled-reader guard as `SseChannel`, mirrored onto the WebSocket backend). The WebSocket backend does **not** re-attach: a connection lives and dies with its socket, so the reconnect opens a fresh session |
+| WS frame queue (`WsChannel`) | `WsDefaults.FrameQueueCapacity` = **256 frames** | the channel **closes** – the send pump ends and the socket closes; the client's WS adapter reconnects with `?lastSeq=`, re-attaches to its connection and is replayed the missed frames (the same stalled-reader guard as `SseChannel`, and the same re-attach – Phase 2819) |
 | Reconnect-replay buffer (`LiveConnection`) | `LiveConnectionDefaults.ReplayBufferCapacity` = **512 frames** | the **oldest** frame is evicted; a client re-attaching from behind the retained window is re-baselined with one full-document frame of its session (Phase 1928 – see [Reconnection + replay](#reconnection--replay)); the Phase 155 durable journal is the recovery across a restart |
 
 All three caps are per-channel/per-connection overridable (`SseChannel(capacity =
@@ -380,7 +380,9 @@ maturity. SSE+POST is the default for four *durable* reasons:
 3. **Browser-native reconnect that maps 1:1 onto the journal.** `EventSource`
    auto-reconnects and replays `Last-Event-ID`; set the SSE event `id:` to the
    `Frame.Seq` and reconnect-replay against `LiveConnection.Resync` is nearly
-   free. WS has no built-in reconnect – hand-rolled backoff + resequencing.
+   free. WS has no built-in reconnect – the client hand-rolls its backoff and
+   sends its last-applied `seq` itself; the server half (re-attach, replay or
+   re-baseline) is the same as SSE's since Phase 2819.
 4. **Smaller, debuggable surface** – plain HTTP (devtools-visible, curl-able, one
    access-log row per event); no ping/pong / close-frame / framing machinery.
 
@@ -471,8 +473,39 @@ connection:
   only to a connection no stream holds, so two tabless tabs never take each
   other's streams over.
 
-The WebSocket backend needs none of this: one socket is one tab, and its
-connection lives and dies with the socket.
+### What the WebSocket backend does on a reconnect (Phase 2819)
+
+The same, through the same registry type: the core's
+`LiveConnectionRegistry` (with `RelayChannel` and the `LiveReconnect` tab
+vocabulary, in `Fuaran.UI.ServerDriven`) holds the connections of both
+transports, and `ConnectionRegistry` is the SSE backend's surface over it. So a
+host can swap SSE for WebSocket and get one answer to what survives a reconnect.
+
+- **A connection outlives its socket.** When a socket ends – the client dropped,
+  or the bounded queue closed it – its queue is closed and the socket detaches
+  in a `finally`. The connection is held for `ReconnectGrace` on the registry
+  `mapFuaranLiveWebSocket` returns (default 30 s, `TimeSpan.Zero` evicts at
+  once), then evicted, which also stops its awaited-effect runner.
+- **The resume point travels on the query**: `?lastSeq=<n>`, the last
+  `Frame.Seq` the client applied (each JSON frame carries its `seq`), and an
+  optional `?tab=<id>` under the rule above. Not a first message: whether to open
+  a session at all is decided before the socket is accepted (Phase 2170), and a
+  browser `WebSocket` can set no header.
+- **An upgrade carrying `lastSeq` re-attaches** when its cookie re-verifies
+  against the request's principal and the id it binds (scoped by the tab) names
+  a registered connection: `LiveConnection.Reattach` replays or re-baselines it,
+  exactly as in the table above. One that cannot re-attach opens a fresh session,
+  re-baselined. A cookie presented under another principal is refused `401`
+  before any socket is accepted, and re-attaches nothing.
+- **Tabs.** A token request (`GET /live/ws-token`) naming its tab keeps the id the
+  cookie already carries, so the tabs of one browser share one principal-bound
+  id and are told apart by their tab; a tabbed upgrade replaces a connection of
+  its own tab. Without a tab, the token request mints a fresh id, and a socket
+  re-attaches to — or replaces — only a connection no socket holds; when another
+  socket holds it, the new socket's session lives and dies with that socket,
+  unregistered. So two sockets sharing a cookie never take each other's streams.
+- **A reconnecting client does not fetch a tabless token first**: that mints a
+  new id, which names no connection.
 
 The durable form promotes the `OpStream` journal (hash-chained `OpRecord`
 sequence) from audit log to **load-bearing transport-recovery layer**: replay

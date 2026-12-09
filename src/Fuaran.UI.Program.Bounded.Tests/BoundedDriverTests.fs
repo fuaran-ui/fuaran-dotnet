@@ -302,6 +302,46 @@ let tests =
               Expect.equal (markdownLiteral r1 "count") (Some "deterministic") "matches the store value"
           }
 
+          test "a scalar Transform in a Metric's value and text slots resolves through the scalar path" {
+              let rows =
+                  match
+                      Fuaran.Core.ColumnCodec.decode
+                          """{"columns":{"v":{"validity":[true,true,true],"values":[1,2,3]}},"schema":[{"name":"v","type":"int"}]}"""
+                  with
+                  | Ok(Fuaran.Core.Embedded t) -> t
+                  | other -> failtestf "fixture table did not decode: %A" other
+
+              let total () : Binding<'T> =
+                  Binding.Transform(
+                      TransformSource.Data(Fuaran.Core.Embedded rows),
+                      [ Fuaran.Compute.GroupBy(
+                            [],
+                            [ { Name = "total"
+                                Fn = Fuaran.Core.Sum
+                                Of = "v" } ]
+                        ) ],
+                      None
+                  )
+
+              let metric =
+                  Fuaran.metric
+                      "total"
+                      { Defaults.metric with
+                          Label = TextSource.Bound(total ())
+                          Value = total () }
+
+              match (UiWitness.resolveOwnFields BindingSources.empty metric).Kind with
+              | NodeKind.Metric s ->
+                  match s.Value with
+                  | Binding.Static(Some v) -> Expect.equal v 6.0 "the value is the pipeline's one cell"
+                  | other -> failtestf "the value slot was left unresolved: %A" other
+
+                  match s.Label with
+                  | TextSource.Literal t -> Expect.equal t "6" "the text slot is the pipeline's one cell"
+                  | other -> failtestf "the text slot was left unresolved: %A" other
+              | other -> failtestf "not a metric: %A" other
+          }
+
           // ── End-to-end: real wire JSON → decode → bounded driver ──────────
           test "end-to-end: a decoded wire tree drives a SetState click" {
               let authored = mkTreeNode (Action.SetState("msg", Some(jv "wire"), None))

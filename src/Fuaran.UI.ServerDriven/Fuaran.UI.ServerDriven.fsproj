@@ -43,6 +43,9 @@
          across state edits. -->
     <Compile Include="LiveTransform.fs" />
     <Compile Include="Channel.fs" />
+    <!-- Phase 2819: the connection registry, relay and tab vocabulary both live
+         transports share (server-only, under #if !FABLE_COMPILER). -->
+    <Compile Include="Reconnect.fs" />
     <Compile Include="FrameWire.fs" />
     <!-- Phase 1885: the board snapshot - a hash naming the tree, each live source's
          op-stream head, the bound parameters and the pinned clock, from which the

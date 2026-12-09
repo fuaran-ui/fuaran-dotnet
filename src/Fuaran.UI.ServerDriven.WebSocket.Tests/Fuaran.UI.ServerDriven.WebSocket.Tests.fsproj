@@ -9,6 +9,9 @@
     <Compile Include="WsTests.fs" />
     <Compile Include="TransportParityTests.fs" />
     <Compile Include="AsyncFactoryTests.fs" />
+    <!-- Phase 2819: a WebSocket reconnect re-attaches to its session; reuses the
+         signal helpers AsyncFactoryTests.fs defines, so it compiles after it. -->
+    <Compile Include="ReconnectTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

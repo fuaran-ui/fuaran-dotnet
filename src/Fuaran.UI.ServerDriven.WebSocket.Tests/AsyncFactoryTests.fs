@@ -27,11 +27,12 @@ open Fuaran.UI.ServerDriven.Driver
 open Fuaran.UI.ServerDriven.WebSocket
 open Fuaran.UI.ServerDriven.WebSocket.Endpoints
 
-let private bound = TimeSpan.FromSeconds 10.0
+let bound = TimeSpan.FromSeconds 10.0
 
 /// Await `signal` without holding a thread: true when it completes (in any
-/// state) before the bound, false when the bound expires first.
-let private within (signal: Task) : Task<bool> =
+/// state) before the bound, false when the bound expires first. Shared with the
+/// Phase 2819 reconnect suite, which compiles after this file.
+let within (signal: Task) : Task<bool> =
     task {
         use expiry = new CancellationTokenSource()
         let! first = Task.WhenAny(signal, Task.Delay(bound, expiry.Token))
@@ -39,7 +40,7 @@ let private within (signal: Task) : Task<bool> =
         return obj.ReferenceEquals(first, signal)
     }
 
-let private signal () =
+let signal () =
     TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
 
 /// Run `invoke` on its own thread, so a bounded check that it RETURNS takes no
@@ -79,7 +80,7 @@ type private RecordingUpgrade() =
 
 let private socketDelegate (config: LiveWsConfig<int, int>) (factory: AsyncSessionFactory<int, int>) =
     let app = WebApplication.CreateBuilder().Build()
-    Endpoints.mapFuaranLiveWebSocketAsync app config factory
+    Endpoints.mapFuaranLiveWebSocketAsync app config factory |> ignore
 
     (app :> IEndpointRouteBuilder).DataSources
     |> Seq.collect (fun source -> source.Endpoints)
