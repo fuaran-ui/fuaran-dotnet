@@ -6,6 +6,7 @@
     "docs/ADAPTIVE-CARD-PROJECTION.md",
     "docs/AI_AUTHORING_GUIDE.md",
     "docs/DECODER-ROBUSTNESS.md",
+    "docs/ERROR_CODES.md",
     "docs/core-conformance.md",
     "docs/prompt-pack/**",
     "docs/prompt-pack-lenient/**",
