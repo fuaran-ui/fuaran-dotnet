@@ -229,77 +229,175 @@ let private orderingMismatch (NodeId rawId) (expected: NodeId list) : ApplyError
             AvailableFields = expected |> List.map (fun (NodeId s) -> s)
             Suggestion = Some "Provide a permutation of the parent's current child ids." } }
 
-// ─── Binding-cast helper ───────────────────────────────────────────────────
+// ─── The binding type check (Phase 2683) ───────────────────────────────────
 
-/// Reshape a `Binding<obj>` (the wire-shape `ReplaceBinding` carries) into a
-/// typed `Binding<'T>` by composing each case's payload through `unbox<'T>`.
-/// Predicate gating the boxed-value cast-mismatch handlers below. The apply
-/// engine only ever wants to recover from an `InvalidCastException` thrown by
-/// `unbox` / `castBinding` on an inner-type mismatch; any other exception must
-/// propagate. Fable cannot type-test exceptions (`with :? InvalidCastException`
-/// is a compile error), so the handlers use `with ex when isCastMismatch ex`
-/// instead: under .NET this narrows to `InvalidCastException` exactly as before;
-/// under the Fable browser host it accepts any exception (equivalent in
-/// practice — Fable's `unbox` is a no-op that throws nothing, so the guarded
-/// recovery never fires there). (Phase 191 — Fable-portable apply engine.)
-let inline private isCastMismatch (ex: exn) : bool =
+/// What a binding slot holds, decided by an explicit test rather than a caught cast, so a value of
+/// the wrong type is refused alike on both pipelines. Until Phase 2683 the refusal was the
+/// `InvalidCastException` `unbox` raises on .NET; under Fable `unbox` is a no-op that raises
+/// nothing, so the same op was admitted there carrying, say, a string in a float slot.
+///
+/// - `Holds` tests that an in-process value already IS the slot's type, and takes it as it is.
+/// - `Read` is the slot's own decode rule (§3.4) over the shapes the wire decoder produces (a
+///   decoded integer arrives as a float, a list as an `obj list`, an object as a `Map`).
+/// - `Defer` is how a value a binding produces at RESOLUTION is taken (a `Query` accessor's result,
+///   a `Computed` value, a `Local` parse): that runs at render, not at apply, so it has no refusal
+///   to give here and keeps the cast it always had.
+type private SlotType<'T> =
+    { Name: string
+      Holds: obj -> 'T option
+      Read: obj -> 'T option
+      Defer: obj -> 'T }
+
+module private SlotType =
+    /// The decode rule only: every in-process value of the type is one the rule reads.
+    let viaRule (name: string) (read: obj -> 'T option) : SlotType<'T> =
+        { Name = name
+          Holds = fun _ -> None
+          Read = read
+          Defer = unbox<'T> }
+
+    let ofFloat: SlotType<float> =
+        { viaRule "float" JsonDecode.Coerce.defaultFloat with
+            Holds =
+                function
+                | :? float as f -> Some f
+                | _ -> None }
+
+    /// An integer the rule does not read (a fraction) is no int, so no in-process test is needed;
+    /// under Fable a type test against `int` would also admit every JavaScript number.
+    let ofInt: SlotType<int> = viaRule "int" JsonDecode.Coerce.defaultInt
+
+    let ofBool: SlotType<bool> =
+        { viaRule "bool" JsonDecode.Coerce.defaultBool with
+            Holds =
+                function
+                | :? bool as b -> Some b
+                | _ -> None }
+
+    let ofString: SlotType<string> =
+        { viaRule "string" JsonDecode.Coerce.defaultString with
+            Holds =
+                function
+                | :? string as s -> Some s
+                | _ -> None }
+
 #if FABLE_COMPILER
-    true
-#else
-    (ex :? System.InvalidCastException)
+    /// Fable refuses a type test against a generic type, so an F# list and a row are told by their
+    /// JavaScript constructor, as the decoder's own `objToJson` tells them (Phase 191).
+    let private emptyList: obj = box ([]: obj list)
+
+    let private isList (v: obj) : bool = JsonDecode.Coerce.sameCtor v emptyList
+
+    let private isRow (v: obj) : bool =
+        JsonDecode.Coerce.sameCtor v JsonDecode.Coerce.emptyStringMap
 #endif
 
-/// The cast refusal of a `Static` holding `null` (Phase 2956): an `unbox` of `null` to a
-/// reference type does not throw, and to a value type throws a `NullReferenceException`, so the
-/// refusal is raised here, as the exception `isCastMismatch` recovers into `KindMismatch`.
-let private nullIsNoValue<'T> () : 'T =
+    /// An in-process F# list of the slot's element type: on .NET the list's own type; under Fable,
+    /// whose type test cannot see a generic argument, the list and then each element.
+    let private listOf<'E> (isElement: obj -> bool) (v: obj) : 'E list option =
 #if FABLE_COMPILER
-    failwith "a Static holding null is not a value of the slot's type"
+        if isList v && List.forall isElement (unbox<obj list> v) then
+            Some(unbox<'E list> v)
+        else
+            None
 #else
-    raise (System.InvalidCastException "a Static holding null is not a value of the slot's type")
+        ignore isElement
+
+        match v with
+        | :? ('E list) as items -> Some items
+        | _ -> None
 #endif
 
-/// Throws on Static / State whose inner value is not actually the right
-/// runtime type; the apply engine catches and surfaces as KindMismatch.
-/// `mapBinding` is the converter-parametric walker; `castBinding` composes it
-/// with `unbox<'T>` (the historical shape), and the rows slot composes it with
-/// the structural `castRowSeq` (fuaran#665 — an element-wise reshape `unbox`
-/// alone cannot express).
-///
-/// Phase 2926 — a default is read by `readDefault`, the slot's own decode rule (§3.4): a
-/// default it cannot read is no default here, and `applyOne` carries it as written (§5).
-///
-/// Phase 2955 (D59) — a `Static` value is read by the same rule: one the slot can read is
-/// written as the typed value it reads (a decoded integer arrives as a float, a list as an
-/// `obj list`), and only one it cannot read falls through to `conv`, whose cast refusal is the
-/// op's `KindMismatch` (Phase 2943).
-///
-/// Phase 2956 (D60) — a `Static` holding `null`, or no value, is a value no slot's rule reads, so it
-/// is that refusal too, at every slot: never a null string written, nor a cast that throws.
-let rec private mapBinding<'T> (conv: obj -> 'T) (readDefault: obj -> 'T option) (b: Binding<obj>) : Binding<'T> =
+    let ofFloatList: SlotType<float list> =
+        { viaRule "float list" JsonDecode.Coerce.defaultFloatList with
+            Holds = listOf<float> (fun e -> e :? float) }
+
+    let ofStringList: SlotType<string list> =
+        { viaRule "string list" JsonDecode.Coerce.defaultStringList with
+            Holds = listOf<string> (fun e -> e :? string) }
+
+    let ofSelectOptions: SlotType<SelectOption list> =
+        { viaRule "SelectOption list" JsonDecode.Coerce.defaultSelectOptions with
+            Holds = listOf<SelectOption> (fun e -> e :? SelectOption) }
+
+    let ofMarkers: SlotType<MapMarker list> =
+        { viaRule "MapMarker list" JsonDecode.Coerce.defaultMarkers with
+            Holds = listOf<MapMarker> (fun e -> e :? MapMarker) }
+
+    /// fuaran#665 — a rows payload is a sequence of rows: the decoder's `obj list` of `Map`s, or a
+    /// host's own `Row seq`. Taken EAGERLY, so a value that is not one is refused here rather than
+    /// at first enumeration during render. A single row, or a string, is not a row sequence.
+    let private rowSeq (v: obj) : Row seq option =
+#if FABLE_COMPILER
+        match v with
+        | null
+        | :? string -> None
+        | _ when isRow v -> None
+        | :? System.Collections.IEnumerable as items ->
+            let all = [ for item in items -> item ]
+
+            if List.forall isRow all then
+                Some(all |> List.map unbox<Row> |> Seq.ofList)
+            else
+                None
+        | _ -> None
+#else
+        match v with
+        | :? System.Collections.Generic.IEnumerable<obj> as items ->
+            let all = Seq.toList items
+
+            if all |> List.forall (fun item -> item :? Row) then
+                Some(all |> List.map (fun item -> item :?> Row) |> Seq.ofList)
+            else
+                None
+        | _ -> None
+#endif
+
+    let ofRows: SlotType<Row seq> =
+        { Name = "Row seq"
+          Holds = rowSeq
+          Read = JsonDecode.Coerce.defaultRows
+          // A rows accessor's result is taken element-wise, as it always was.
+          Defer = fun v -> unbox<obj seq> v |> Seq.toList |> List.map unbox<Row> |> Seq.ofList }
+
+    /// A default (or a `Static` value) as the slot takes it: an in-process value of the type as it
+    /// is, else the one the slot's decode rule reads from it (Phase 2926, 2955).
+    let value (slot: SlotType<'T>) (v: obj) : 'T option =
+        match slot.Holds v with
+        | Some t -> Some t
+        | None -> slot.Read v
+
+    /// A `Static` value the slot cannot take is the op's refusal (Phase 2943), and so is a `Static`
+    /// holding `null`, or no value, at every slot (Phase 2956, D60).
+    let staticValue (slot: SlotType<'T>) (v: obj) : Result<'T, string> =
+        match value slot v with
+        | Some t -> Ok t
+        | None when isNull v -> Error "a Static holding null is not a value of the slot's type"
+        | None -> Error("a Static value that is not of type " + slot.Name)
+
+/// Reshape a `Binding<obj>` (the wire-shape `ReplaceBinding` carries) into the slot's typed
+/// `Binding<'T>`. A default the slot cannot take is no default here, and `applyOne` carries it as
+/// written (§5, Phase 2926); a `Static` value it cannot take is the op's refusal.
+let rec private mapBinding<'T> (slot: SlotType<'T>) (b: Binding<obj>) : Result<Binding<'T>, string> =
+    let conv = slot.Defer
+    let readDefault = SlotType.value slot
+
     match b with
-    | Binding.Static v ->
-        Binding.Static(
-            v
-            |> Option.map (fun x ->
-                match readDefault x with
-                | Some t -> t
-                | None when isNull x -> nullIsNoValue ()
-                | None -> conv x)
-        )
-    | Binding.Query(name, accessor, dependsOn) -> Binding.Query(name, accessor >> conv, dependsOn)
-    | Binding.Filter(name, dv) -> Binding.Filter(name, dv |> Option.bind readDefault)
+    | Binding.Static None -> Ok(Binding.Static None)
+    | Binding.Static(Some v) -> SlotType.staticValue slot v |> Result.map (Some >> Binding.Static)
+    | Binding.Query(name, accessor, dependsOn) -> Ok(Binding.Query(name, accessor >> conv, dependsOn))
+    | Binding.Filter(name, dv) -> Ok(Binding.Filter(name, dv |> Option.bind readDefault))
     | Binding.Selection(id, accessor, dv, fld) ->
-        Binding.Selection(id, accessor >> conv, dv |> Option.bind readDefault, fld)
-    | Binding.State(key, defaultValue) -> Binding.State(key, defaultValue |> Option.bind readDefault)
-    | Binding.Computed f -> Binding.Computed(f >> conv)
+        Ok(Binding.Selection(id, accessor >> conv, dv |> Option.bind readDefault, fld))
+    | Binding.State(key, defaultValue) -> Ok(Binding.State(key, defaultValue |> Option.bind readDefault))
+    | Binding.Computed f -> Ok(Binding.Computed(f >> conv))
     // Phase 765 — the host furnishes the instant; the accessor composes like
     // any other obj-erased source.
-    | Binding.Now(accessor, grain) -> Binding.Now(accessor >> conv, grain)
+    | Binding.Now(accessor, grain) -> Ok(Binding.Now(accessor >> conv, grain))
     // i18n bindings carry only string key + JVal-typed args, no
     // 'T payload to cast. Pass through; the resolver enforces 'T = string at
     // resolution time.
-    | Binding.I18n(key, args) -> Binding.I18n(key, args)
+    | Binding.I18n(key, args) -> Ok(Binding.I18n(key, args))
     // Local bindings carry an initialFrom of the same 'T plus
     // obj-erased onCommit / format / parse. Recurse initialFrom; box-wrap
     // 'T → obj on the obj-typed projections so the typed payload matches.
@@ -307,44 +405,35 @@ let rec private mapBinding<'T> (conv: obj -> 'T) (readDefault: obj -> 'T option)
     // so they carry across the erasure untouched: a cast that dropped them would
     // silently turn a declared buffer back into an inert one.
     | Binding.Local(flushOn, format, initialFrom, onCommit, parse, codec, commitTo) ->
-        Binding.Local(
-            flushOn,
-            (fun (t: 'T) -> format (box t)),
-            mapBinding conv readDefault initialFrom,
-            onCommit |> Option.map (fun oc -> fun (t: 'T) -> oc (box t)),
-            (fun s -> parse s |> Result.map conv),
-            codec,
-            commitTo
-        )
+        mapBinding slot initialFrom
+        |> Result.map (fun initial ->
+            Binding.Local(
+                flushOn,
+                (fun (t: 'T) -> format (box t)),
+                initial,
+                onCommit |> Option.map (fun oc -> fun (t: 'T) -> oc (box t)),
+                (fun s -> parse s |> Result.map conv),
+                codec,
+                commitTo
+            ))
     // Format bindings carry a `Binding<float>` source + bounded
     // Format / LocaleSource — no 'T payload to cast (the formatter always
     // produces a string). Pass through; the resolver enforces 'T = string
     // at resolution time (same posture as `Binding.I18n`).
-    | Binding.Format(source, format, locale) -> Binding.Format(source, format, locale)
+    | Binding.Format(source, format, locale) -> Ok(Binding.Format(source, format, locale))
     // Transform bindings carry a `Fuaran.Core` source + pipeline (no 'T payload — the rows are
     // produced obj-boxed by the evaluator). Pass through; the resolver evaluates it at resolution
     // time (same posture as `Binding.Format` / `Binding.I18n`).
     // `parameters` are `Binding<obj>` sources (no outer 'T payload — like I18n args), so they pass
     // through unchanged alongside the source + pipeline.
-    | Binding.Transform(source, pipeline, parameters) -> Binding.Transform(source, pipeline, parameters)
+    | Binding.Transform(source, pipeline, parameters) -> Ok(Binding.Transform(source, pipeline, parameters))
     // Fuaran-UI Phase 1534 — the expression yields a CELL, boxed by the evaluator,
     // so there is no 'T payload to cast here either. Pass through; the resolver
     // evaluates it at resolution time (the `Binding.Transform` posture above).
-    | Binding.Expr(expr, parameters) -> Binding.Expr(expr, parameters)
+    | Binding.Expr(expr, parameters) -> Ok(Binding.Expr(expr, parameters))
     // Invoke bindings carry a capability id + scalar args (no 'T payload — the resolved value is a
     // host-produced `Deferred`). Pass through; the resolver dispatches at resolution time.
-    | Binding.Invoke(capabilityId, args) -> Binding.Invoke(capabilityId, args)
-
-/// A default, or a `Static` value (Phase 2955), the cast takes as it is (an in-process value of the
-/// slot's type), else the one the slot's decode rule `read` reads from it.
-let private castDefault (conv: obj -> 'T) (read: obj -> 'T option) (v: obj) : 'T option =
-    if isNull v then
-        read v
-    else
-        try
-            Some(conv v)
-        with ex when isCastMismatch ex ->
-            read v
+    | Binding.Invoke(capabilityId, args) -> Ok(Binding.Invoke(capabilityId, args))
 
 /// What a binding slot is written with: the binding a `ReplaceBinding` carries, or the value an
 /// `UpdateProp` writes at a binding-typed member, which applies as the `ReplaceBinding` naming the
@@ -354,28 +443,21 @@ type private SlotValue =
     /// A `Binding<obj>`: the op's own, or an `UpdateProp` value read by the wire's binding rule.
     | Carried of Binding<obj>
     /// An `UpdateProp`'s in-process value no wire rule reads: written as it is when it is a binding
-    /// of the slot's type, else the cast's refusal is the op's `KindMismatch`. Never built under Fable.
+    /// of the slot's type, else the op's `KindMismatch`. Never built under Fable.
     | Native of obj
 
-let private castWith<'T> (conv: obj -> 'T) (read: obj -> 'T option) (value: SlotValue) : Binding<'T> =
+/// The slot's typed binding, or why the value is not one.
+let private slotBinding<'T> (slot: SlotType<'T>) (value: SlotValue) : Result<Binding<'T>, string> =
     match value with
-    | SlotValue.Carried b -> mapBinding conv (castDefault conv read) b
-    | SlotValue.Native v -> unbox<Binding<'T>> v
-
-let private castBinding<'T> (read: obj -> 'T option) (value: SlotValue) : Binding<'T> = castWith unbox<'T> read value
-
-/// fuaran#665 — reshape a boxed rows payload into the typed `Row seq`. A
-/// decoded `ReplaceBinding` payload carries rows as an `obj` list whose
-/// elements are boxed `Map<string,obj>` (`decodeObj`'s object shape), so the
-/// element-wise unbox is exact; a host-built payload already carrying a
-/// `Row seq` passes through the same route via `seq` covariance. EAGER by
-/// design: a mismatched element must throw here, inside the guarded `try`,
-/// not lazily at first enumeration during render.
-let private castRowSeq (v: obj) : Row seq =
-    unbox<obj seq> v |> Seq.toList |> List.map unbox<Row> |> Seq.ofList
-
-let private castRows (value: SlotValue) : Binding<Row seq> =
-    castWith castRowSeq JsonDecode.Coerce.defaultRows value
+    | SlotValue.Carried b -> mapBinding slot b
+#if FABLE_COMPILER
+    | SlotValue.Native _ -> Error("a value that is not a binding of type " + slot.Name)
+#else
+    | SlotValue.Native v ->
+        match v with
+        | :? Binding<'T> as typed -> Ok typed
+        | _ -> Error("a value that is not a binding of type " + slot.Name)
+#endif
 
 // ─── UpdateProp dispatch — per spec-record top-level fields ────────────────
 //
@@ -383,9 +465,10 @@ let private castRows (value: SlotValue) : Binding<Row seq> =
 // caught above and folded into `fieldNotFound` / `kindMismatch` /
 // `pathNotSupportedYet` as appropriate. The `PropValue` payload is lowered to
 // a single `obj` representation at the `applyOne` entry (see
-// `PropValue.toObj`): a `Native` carries a boxed F# value of the field's
-// expected type (the in-process fast path); a `Wire` lowers its `JVal` to the
-// structural shapes the `JsonDecode.Coerce.*` decoders parse.
+// `PropValue.toObj`): a `Wire` lowers its `JVal` to the structural shapes the
+// `JsonDecode.Coerce.*` decoders parse; a `Native` carries an in-process value,
+// which `coerceField` reads by the same decoder and takes as it is only when it
+// is no wire shape.
 
 type private UpdateResult<'Msg> =
     | Updated of NodeKind<'Msg>
@@ -400,40 +483,39 @@ type private UpdateResult<'Msg> =
     /// The `ReplaceBinding` a binding-typed member applies as refused, with its own error (Phase 2966).
     | Refused of ApplyError
 
-/// Coerce the boxed `obj` carried by an `UpdateProp` value into the
-/// dispatcher's expected typed `'T`. Native F# callers (typed orchestrator
-/// paths, `Action.CommitLocal` test fixtures, etc.) hand us a `box typedValue`
-/// which `unbox<'T>` resolves directly — the .NET fast path. The wire-decoder
-/// path (`Fuaran.UI.Ops.JsonDecode.decodeOp` → `UpdateProp`) emits primitives /
-/// `Map<string, obj>` shapes for DU / record / option values that direct unbox
-/// can't resolve (it throws `InvalidCastException`); the fallback runs the
-/// structural `JsonDecode.Coerce.*` decoder named explicitly at the call site.
-/// The `KindMismatch` surfaced by the apply engine when both paths fail carries
-/// the structural decoder's error message so the AI consumer gets a
-/// discriminator-shape-aware hint rather than a CLR cast string.
+/// An in-process value the field's type holds, taken as it is; under Fable, whose `unbox` checks
+/// nothing and whose type test cannot name a generic argument, it is taken unchecked.
+let private inProcess<'T> (why: string) (v: obj) : Result<'T, string> =
+#if FABLE_COMPILER
+    ignore why
+    Ok(unbox<'T> v)
+#else
+    match v with
+    | :? 'T as t -> Ok t
+    | _ -> Error why
+#endif
+
+/// Coerce the boxed `obj` carried by an `UpdateProp` value into the field's typed `'T`, by one
+/// path on both pipelines (Phase 2683): the field's decoder, named at the call site, reads the
+/// value first; a value it refuses that is no wire shape at all (a `Native` F# value, say a bound
+/// `TextSource` or a `CellFormat`, as `TreeOpDiff` emits) is taken as the in-process value it is.
+/// A wire-shaped value the decoder refuses keeps the decoder's refusal, whose message names the
+/// shape it wanted rather than a CLR cast string.
 ///
-/// **Why the coercer is named statically (not dispatched on `typeof<'T>`):**
-/// under Fable, `unbox` is a runtime no-op that never throws, so the
-/// `InvalidCastException`-guarded fallback below would be *dead code* and a
-/// wire value would pass through structurally un-coerced — silently mis-shaping
-/// every `TextSource` / `Binding<_>` / format field. And Fable erases generic
-/// type arguments, so the old `typeof<'T>` dispatch couldn't recover the right
-/// decoder there either. Naming the coercer at the call site makes coercion run
-/// identically on both pipelines: Fable runs it unconditionally; .NET keeps the
-/// fast-path-then-fallback shape. (Phase 191 — Fable-portable apply engine.)
+/// The decoder is named at the call site rather than dispatched on `typeof<'T>`, which Fable
+/// erases (Phase 191). Until Phase 2683 .NET tried `unbox` first and the decoder only on an
+/// `InvalidCastException`, while Fable ran the decoder alone and refused every in-process value
+/// it could not read, so the diff's field-level edit verified on .NET and fell to `EditNode` in
+/// the browser.
 ///
 /// The coercer refuses with its typed `DecodeError` (Phase 2065); the apply
 /// engine keeps only its `Message`, because the `KindMismatch` it re-frames into
 /// is an `ApplyError` whose §4d envelope has no slot for a decode code.
-let inline private coerceField (coerce: obj -> Result<'T, JsonDecode.DecodeError>) (v: obj) : Result<'T, string> =
-#if FABLE_COMPILER
-    coerce v |> Result.mapError (fun e -> e.Message)
-#else
-    try
-        Ok(unbox<'T> v)
-    with ex when isCastMismatch ex ->
-        coerce v |> Result.mapError (fun e -> e.Message)
-#endif
+let private coerceField (coerce: obj -> Result<'T, JsonDecode.DecodeError>) (v: obj) : Result<'T, string> =
+    match coerce v with
+    | Ok t -> Ok t
+    | Error e when JsonDecode.Coerce.readsAsWire v -> Error e.Message
+    | Error e -> inProcess<'T> e.Message v
 
 /// The generated reach table's typed writes read their value through `coerceField` too (Phase 2965).
 let private reader: UpdatePropReach.IRead =
@@ -1712,8 +1794,8 @@ let private dispatchNestedUpdate (segs: PathSeg list) (v: obj) (kind: NodeKind<'
 //
 // A kind's slots are exactly its binding-typed fields (WIRE_FORMAT §3.4,
 // Phase 2942), each named by its PascalCase field name; any other name is
-// SlotNotFound. Each arm reads a binding's default by the slot's own decode
-// rule (Phase 2926); an optional slot installs `Some`.
+// SlotNotFound. Each arm takes the binding by the slot's own type test
+// (Phase 2683) and decode rule (Phase 2926); an optional slot installs `Some`.
 
 /// Writes a binding at `slot` through `write` (None: the kind has no such
 /// slot), mapping a binding whose inner value the slot's type cannot hold to
@@ -1722,159 +1804,126 @@ let private replaceBindingIn
     (kind: NodeKind<'Msg>)
     (slots: string list)
     (slot: string)
-    (write: string -> NodeKind<'Msg> option)
+    (write: string -> Result<NodeKind<'Msg>, string> option)
     : Result<NodeKind<'Msg>, ApplyError> =
-    try
-        match write slot with
-        | Some k -> Ok k
-        | None -> Error(slotNotFound kind (NodeId "_") slot)
-    with ex when isCastMismatch ex ->
+    match write slot with
+    | Some(Ok k) -> Ok k
+    | Some(Error why) ->
         Error(
             kindMismatch
-                (sprintf "Binding inner value does not match %s.%s expected type: %s" (kindName kind) slot ex.Message)
+                (sprintf "Binding inner value does not match %s.%s expected type: %s" (kindName kind) slot why)
                 { ApplyHint.empty with
                     NodeKind = Some(kindName kind)
                     AvailableFields = slots }
         )
+    | None -> Error(slotNotFound kind (NodeId "_") slot)
 
 let private dispatchReplaceBinding
     (slot: string)
     (b: SlotValue)
     (kind: NodeKind<'Msg>)
     : Result<NodeKind<'Msg>, ApplyError> =
-    let asFloat () =
-        castBinding JsonDecode.Coerce.defaultFloat b
-
-    let asInt () =
-        castBinding JsonDecode.Coerce.defaultInt b
-
-    let asBool () =
-        castBinding JsonDecode.Coerce.defaultBool b
-
-    let asString () =
-        castBinding JsonDecode.Coerce.defaultString b
+    /// The binding the slot's type takes, written by `write`.
+    let take (slotType: SlotType<'T>) (write: Binding<'T> -> NodeKind<'Msg>) =
+        Some(slotBinding slotType b |> Result.map write)
 
     let into slots write = replaceBindingIn kind slots slot write
 
     match kind with
     | NodeKind.Metric(spec) ->
         into [ "Value"; "Trend" ] (function
-            | "Value" -> Some(NodeKind.Metric { spec with Value = asFloat () })
-            | "Trend" -> Some(NodeKind.Metric { spec with Trend = Some(asFloat ()) })
+            | "Value" -> take SlotType.ofFloat (fun v -> NodeKind.Metric { spec with Value = v })
+            | "Trend" -> take SlotType.ofFloat (fun v -> NodeKind.Metric { spec with Trend = Some v })
             | _ -> None)
     | NodeKind.Sparkline(spec) ->
         into [ "Source" ] (function
-            | "Source" ->
-                Some(
-                    NodeKind.Sparkline
-                        { spec with
-                            Source = castBinding JsonDecode.Coerce.defaultFloatList b }
-                )
+            | "Source" -> take SlotType.ofFloatList (fun v -> NodeKind.Sparkline { spec with Source = v })
             | _ -> None)
     | NodeKind.Progress(spec) ->
         into [ "Fraction" ] (function
-            | "Fraction" -> Some(NodeKind.Progress { spec with Fraction = asFloat () })
+            | "Fraction" -> take SlotType.ofFloat (fun v -> NodeKind.Progress { spec with Fraction = v })
             | _ -> None)
     | NodeKind.LabelValueRow(spec) ->
         into [ "Value" ] (function
-            | "Value" -> Some(NodeKind.LabelValueRow { spec with Value = asFloat () })
+            | "Value" -> take SlotType.ofFloat (fun v -> NodeKind.LabelValueRow { spec with Value = v })
             | _ -> None)
     | NodeKind.Stepper(spec) ->
         into [ "ActiveStep" ] (function
-            | "ActiveStep" -> Some(NodeKind.Stepper { spec with ActiveStep = asInt () })
+            | "ActiveStep" -> take SlotType.ofInt (fun v -> NodeKind.Stepper { spec with ActiveStep = v })
             | _ -> None)
     | NodeKind.Tabs(spec) ->
         into [ "ActiveIndex"; "ActiveTag" ] (function
-            | "ActiveIndex" -> Some(NodeKind.Tabs { spec with ActiveIndex = asInt () })
-            | "ActiveTag" ->
-                Some(
-                    NodeKind.Tabs
-                        { spec with
-                            ActiveTag = Some(asString ()) }
-                )
+            | "ActiveIndex" -> take SlotType.ofInt (fun v -> NodeKind.Tabs { spec with ActiveIndex = v })
+            | "ActiveTag" -> take SlotType.ofString (fun v -> NodeKind.Tabs { spec with ActiveTag = Some v })
             | _ -> None)
     | NodeKind.Disclosure(spec) ->
         into [ "Open" ] (function
-            | "Open" -> Some(NodeKind.Disclosure { spec with Open = asBool () })
+            | "Open" -> take SlotType.ofBool (fun v -> NodeKind.Disclosure { spec with Open = v })
             | _ -> None)
     | NodeKind.Modal(spec) ->
         into [ "Open" ] (function
-            | "Open" -> Some(NodeKind.Modal { spec with Open = asBool () })
+            | "Open" -> take SlotType.ofBool (fun v -> NodeKind.Modal { spec with Open = v })
             | _ -> None)
     | NodeKind.Toast(spec) ->
         into [ "Open" ] (function
-            | "Open" -> Some(NodeKind.Toast { spec with Open = asBool () })
+            | "Open" -> take SlotType.ofBool (fun v -> NodeKind.Toast { spec with Open = v })
             | _ -> None)
     | NodeKind.Button(spec) ->
         into [ "Disabled" ] (function
-            | "Disabled" -> Some(NodeKind.Button { spec with Disabled = Some(asBool ()) })
+            | "Disabled" -> take SlotType.ofBool (fun v -> NodeKind.Button { spec with Disabled = Some v })
             | _ -> None)
     | NodeKind.Select(spec) ->
         into [ "Source"; "Value"; "Values"; "Disabled" ] (function
-            | "Source" ->
-                Some(
-                    NodeKind.Select
-                        { spec with
-                            Source = castBinding JsonDecode.Coerce.defaultSelectOptions b }
-                )
+            | "Source" -> take SlotType.ofSelectOptions (fun v -> NodeKind.Select { spec with Source = v })
             // Phase 1962 — a multi-select has no `Value` slot (it carries
             // `Values`), so binding one there is refused rather than installed.
-            | "Value" when not spec.Multiple -> Some(NodeKind.Select { spec with Value = Some(asString ()) })
-            | "Values" ->
-                Some(
-                    NodeKind.Select
-                        { spec with
-                            Values = Some(castBinding JsonDecode.Coerce.defaultStringList b) }
-                )
-            | "Disabled" -> Some(NodeKind.Select { spec with Disabled = Some(asBool ()) })
+            | "Value" when not spec.Multiple ->
+                take SlotType.ofString (fun v -> NodeKind.Select { spec with Value = Some v })
+            | "Values" -> take SlotType.ofStringList (fun v -> NodeKind.Select { spec with Values = Some v })
+            | "Disabled" -> take SlotType.ofBool (fun v -> NodeKind.Select { spec with Disabled = Some v })
             | _ -> None)
     | NodeKind.Form(spec) ->
         into [ "Disabled" ] (function
-            | "Disabled" -> Some(NodeKind.Form { spec with Disabled = Some(asBool ()) })
+            | "Disabled" -> take SlotType.ofBool (fun v -> NodeKind.Form { spec with Disabled = Some v })
             | _ -> None)
     | NodeKind.FileUpload(spec) ->
         into [ "Disabled" ] (function
-            | "Disabled" -> Some(NodeKind.FileUpload { spec with Disabled = Some(asBool ()) })
+            | "Disabled" -> take SlotType.ofBool (fun v -> NodeKind.FileUpload { spec with Disabled = Some v })
             | _ -> None)
     | NodeKind.DataGrid(spec) ->
         into [ "Source"; "RowTotal" ] (function
-            | "Source" -> Some(NodeKind.DataGrid { spec with Source = castRows b })
-            | "RowTotal" -> Some(NodeKind.DataGrid { spec with RowTotal = Some(asInt ()) })
+            | "Source" -> take SlotType.ofRows (fun v -> NodeKind.DataGrid { spec with Source = v })
+            | "RowTotal" -> take SlotType.ofInt (fun v -> NodeKind.DataGrid { spec with RowTotal = Some v })
             | _ -> None)
     | NodeKind.Chart(spec) ->
         into [ "Source" ] (function
-            | "Source" -> Some(NodeKind.Chart { spec with Source = castRows b })
+            | "Source" -> take SlotType.ofRows (fun v -> NodeKind.Chart { spec with Source = v })
             | _ -> None)
     | NodeKind.Map(spec) ->
         into [ "Source" ] (function
-            | "Source" ->
-                Some(
-                    NodeKind.Map
-                        { spec with
-                            Source = castBinding JsonDecode.Coerce.defaultMarkers b }
-                )
+            | "Source" -> take SlotType.ofMarkers (fun v -> NodeKind.Map { spec with Source = v })
             | _ -> None)
     | NodeKind.Embed(spec) ->
         into [ "Src" ] (function
-            | "Src" -> Some(NodeKind.Embed { spec with Src = asString () })
+            | "Src" -> take SlotType.ofString (fun v -> NodeKind.Embed { spec with Src = v })
             | _ -> None)
     | NodeKind.Image(spec) ->
         into [ "Src" ] (function
-            | "Src" -> Some(NodeKind.Image { spec with Src = asString () })
+            | "Src" -> take SlotType.ofString (fun v -> NodeKind.Image { spec with Src = v })
             | _ -> None)
     | NodeKind.Media(spec) ->
         into [ "Src" ] (function
-            | "Src" -> Some(NodeKind.Media { spec with Src = asString () })
+            | "Src" -> take SlotType.ofString (fun v -> NodeKind.Media { spec with Src = v })
             | _ -> None)
     | NodeKind.Link(spec) ->
         into [ "Href" ] (function
-            | "Href" -> Some(NodeKind.Link { spec with Href = asString () })
+            | "Href" -> take SlotType.ofString (fun v -> NodeKind.Link { spec with Href = v })
             | _ -> None)
     // `On` is the switch's one selector; `stateKey` is only its compact wire
     // spelling, so writing `On` replaces a switch spelled either way.
     | NodeKind.Switch(spec) ->
         into [ "On" ] (function
-            | "On" -> Some(NodeKind.Switch { spec with On = asString () })
+            | "On" -> take SlotType.ofString (fun v -> NodeKind.Switch { spec with On = v })
             | _ -> None)
     | _ -> Error(slotNotFound kind (NodeId "_") slot)
 

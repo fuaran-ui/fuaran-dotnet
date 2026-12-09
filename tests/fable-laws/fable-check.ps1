@@ -1681,7 +1681,7 @@ $lawsOut = Join-Path $PSScriptRoot 'output'
 # prefixes are as printed. What stops a NEXT law falling outside it is the unshaped-line guard after
 # the Node run: the Node leg prints nothing but the harness's own lines, so any non-empty line there
 # that this pattern does not name fails the stage, naming the line.
-$lineShape = '^(MERGE|MERGELAW|MERGEFINDING|MERGEFAIL|ADEQUACY|KIT|KITFAIL|DEFLATE|DEFLATEFAIL|SELECTIONFIELD|DATESENTINEL|DAGCHECKPOINT|NUMBERFORMAT|BOARD-SNAPSHOT|ATTESTATION|FRAGMENTS|PAGE-LAYERS|escape|operability|SANITIZE|FLOATLAYOUT|law|TOTAL) '
+$lineShape = '^(MERGE|MERGELAW|MERGEFINDING|MERGEFAIL|ADEQUACY|KIT|KITFAIL|DEFLATE|DEFLATEFAIL|SELECTIONFIELD|DATESENTINEL|DAGCHECKPOINT|NUMBERFORMAT|BOARD-SNAPSHOT|ATTESTATION|FRAGMENTS|PAGE-LAYERS|BINDING-TYPE|NATIVE-DIFF|escape|operability|SANITIZE|FLOATLAYOUT|law|TOTAL) '
 # The ONLY lines the Node leg may print outside `$lineShape`: Node's own process warnings, which go
 # to stderr (merged by `Invoke-Leg`) as `(node:<pid>) …` plus a `(Use `node --trace-warnings …`)`
 # hint. They are the runtime's, not the harness's, and they vary with the Node version.

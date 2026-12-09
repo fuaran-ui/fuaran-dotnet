@@ -73,6 +73,13 @@
     <!-- Law 16 (Phase 2551): the page layers fold arrives at the same bytes, conflicts and
          refusals on both pipelines, over the page-layers/ family. -->
     <Compile Include="PageLayersLaw.fs" />
+    <!-- Law 17 (Phase 2683): a ReplaceBinding of the wrong inner type is refused with the same
+         code and message on both pipelines, over the cases the .NET suite pins, linked from it. -->
+    <Compile Include="..\..\src\Fuaran.UI.Ops.Tests\BindingTypeCases.fs" Link="BindingTypeCases.fs" />
+    <Compile Include="BindingTypeLaw.fs" />
+    <!-- Law 18 (Phase 2683): TreeOpDiff emits the same ops on both pipelines for an edit only the
+         in-process population carries (a non-Literal TextSource, a structured CellFormat). -->
+    <Compile Include="NativeDiffLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
@@ -83,6 +90,8 @@
          transpiles through it. -->
     <ProjectReference Include="..\..\src\Fuaran.UI.Renderer.Core\Fuaran.UI.Renderer.Core.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.OpStream.Abstractions\Fuaran.UI.OpStream.Abstractions.fsproj" />
+    <!-- Law 18's subject: the TreeOp-emitting diff. -->
+    <ProjectReference Include="..\..\src\Fuaran.UI.OpStream.Replay\Fuaran.UI.OpStream.Replay.fsproj" />
     <!-- The subject of the first law: the three-way merge that runs in the browser. -->
     <ProjectReference Include="..\..\src\Fuaran.UI.OpStream.Dag.Merge\Fuaran.UI.OpStream.Dag.Merge.fsproj" />
     <!-- Law 8's subject: the board snapshot, taken and reproduced on both pipelines. -->

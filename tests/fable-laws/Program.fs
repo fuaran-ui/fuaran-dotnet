@@ -231,6 +231,22 @@ let main _ =
     for line in pageLayers.Lines do
         printfn "%s" line
 
+    // ---- law 17: a wrongly-typed ReplaceBinding is refused alike on both pipelines ----
+    // Phase 2683. The refusal was an InvalidCastException .NET raised and Fable did
+    // not; each line carries the outcome's digest, so the comparison is the claim.
+    let bindingType = BindingTypeLaw.bindingTypeLaw ()
+
+    for line in bindingType.Lines do
+        printfn "%s" line
+
+    // ---- law 18: the in-process diff emits the same ops on both pipelines ----
+    // Phase 2683. A non-Literal TextSource and a CellFormat reach apply as
+    // `PropValue.Native`; the emitted op kinds and their digest are the claim.
+    let nativeDiff = NativeDiffLaw.nativeDiffLaw ()
+
+    for line in nativeDiff.Lines do
+        printfn "%s" line
+
     let violations =
         Laws.mergeViolations mergeVerdict
         + laneFailures
@@ -251,6 +267,8 @@ let main _ =
         + dagBatchProbeViolations
         + fragments.Violations
         + pageLayers.Violations
+        + bindingType.Violations
+        + nativeDiff.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----
     // Phase 2570. Asynchronous, as WebCrypto is: the TOTAL line is printed once

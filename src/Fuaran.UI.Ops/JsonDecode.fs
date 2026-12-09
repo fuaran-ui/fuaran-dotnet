@@ -10925,9 +10925,10 @@ module Coerce =
     // field-name assumption. The `.NET` branch keeps the direct `Map` test —
     // behaviour is byte-identical across pipelines. (Phase 191.)
     [<Fable.Core.Emit("$0 != null && $1 != null && $0.constructor === $1.constructor")>]
-    let private sameCtor (_a: obj) (_b: obj) : bool = Fable.Core.Util.jsNative
+    let internal sameCtor (_a: obj) (_b: obj) : bool = Fable.Core.Util.jsNative
 
-    let private emptyStringMap: obj = box (Map.empty<string, obj>)
+    /// Internal: the apply engine's binding type check tests a row by the same constructor (Phase 2683).
+    let internal emptyStringMap: obj = box (Map.empty<string, obj>)
 
     let rec private objToJson (v: obj) : Result<Json, DecodeError> =
         match v with
@@ -10951,6 +10952,10 @@ module Coerce =
         | :? System.Collections.IEnumerable as e -> arrayToJson e
         | _ -> Error(unreadable v)
 #endif
+
+    /// Internal: whether a value is one of the shapes a wire value lowers to, so the apply engine can
+    /// tell a wire value a decoder refused from an in-process value no decoder reads (Phase 2683).
+    and internal readsAsWire (v: obj) : bool = Result.isOk (objToJson v)
 
     and private objectToJson (m: Map<string, obj>) : Result<Json, DecodeError> =
         Map.foldBack

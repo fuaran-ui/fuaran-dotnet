@@ -26,6 +26,10 @@
     <Compile Include="ReorderMoveFootprintLawTests.fs" />
     <Compile Include="ChildListFootprintLawTests.fs" />
     <Compile Include="WireDecodeApplyTests.fs" />
+    <!-- Phase 2683: a wrongly-typed ReplaceBinding is refused the same way on both pipelines.
+         The cases are linked into tests/fable-laws, which runs them under Fable. -->
+    <Compile Include="BindingTypeCases.fs" />
+    <Compile Include="BindingTypeTests.fs" />
     <!-- Phase 192 — the shared, pipeline-neutral apply-parity core, linked from
          samples/apply-demo so the .NET test and the Fable host run byte-identical
          logic over the corpus. -->
