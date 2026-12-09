@@ -1216,6 +1216,30 @@ curve field '{fieldId}' on node '{nodeId}' declares a static value that is no kn
 curve field '{fieldId}' on node '{nodeId}' declares a static value whose {detail} — a knot the control cannot show where it is. The renderer draws inside the declared scales and clamps a moved knot into them. Move the knot inside, or widen the scale if the larger extent is what you meant (Phase 2755)
 ```
 
+#### `FUARAN181` — Error
+
+`ProjectionSourceUnbound` (Phase 3014)
+
+```text
+projection '{projection}' reads '{source}' through '{nodeId}', which is not a Chart whose source is a Binding.Query on that request — a projection states a value derived from the rows a chart on the page draws, and the chart grounds the columns it names; name the chart that draws the request, or bind the chart to it (Phase 3014)
+```
+
+#### `FUARAN182` — Error
+
+`ProjectionFieldUndeclared` (Phase 3014)
+
+```text
+projection '{projection}' reads '{field}', which chart '{nodeId}' does not declare — a projection names the chart's xField, one of its yFields, or one of the series it draws by position; name a column the chart states (Phase 3014)
+```
+
+#### `FUARAN183` — Error
+
+`ProjectionFieldNotNumeric` (Phase 3014)
+
+```text
+projection '{projection}' ({kind}) reads '{field}' as a number, but it is chart '{nodeId}''s xField, the axis the chart does not draw as a number — a sum or a difference reads one of the chart's series; name a yField or a series position (Phase 3014)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

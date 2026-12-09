@@ -97,8 +97,43 @@ walk, then two rules over the data-bearing slots (`Chart.source`, `DataGrid.sour
 - **FUARAN166** — the slot is not a `Binding.Query` naming a request in the sidecar.
 - **FUARAN167** — the slot carries inline data (a `Static` with a value, or `staticRows`).
 
-`pageRuleDefects` runs the two rules alone. `SignedPage.sign` refuses a page that breaks them, and
-`SignedPage.verify` refuses to load one.
+`pageRuleDefects` runs the two rules alone. `PageDocument.ruleDefects doc` runs them and then the projection
+rules (below) over a whole document; `SignedPage.sign` refuses a page that breaks either, `SignedPage.verify`
+refuses to load one, and the layers fold refuses a prefix that does.
+
+Inside a page, a `Query`'s `dependsOn` names page parameters — state keys and filter names alike — so the
+page-document mode does not raise the ordinary walk's FUARAN075 for a name there (Phase 3014). The ordinary
+walk keeps the rule.
+
+## Projections (Phase 3014)
+
+A chart card states values of the rows it draws: a headline total, a legend, a change table. A stored page
+states them as **projections** — requests of the declared kind `projection`, read by a node with a `Query` on
+the key like any other source:
+
+```json
+"change": { "kind": "projection",
+  "payload": { "kind": "difference", "source": "comparison", "node": "store-comparison",
+               "from": { "series": 0 }, "to": { "series": 1 }, "relative": true } }
+```
+
+`kind` is `sum`, `distinct` or `difference`; `source` the request whose rows it reads; `node` the `Chart` that
+draws them. A column is a `field` the chart names or a `series` by its position in the order the chart draws
+them (`ChartSeries.derivedIn` when its `yFields` is empty), which is how a comparison's two dated columns are
+named. The rules — FUARAN181 (the node is not a chart bound to the source), FUARAN182 (a column the chart does
+not declare) and FUARAN183 (a number read off the chart's `xField`) — are `PreEmitValidate.projectionDefects`.
+
+```fsharp
+PageDocument.project   : (obj -> Result<Row list * string list, string>) -> PageDocument -> Map<string, obj> -> SourceOutcome list
+PageDocument.reResolve : (obj -> Result<Row list * string list, string>) -> SourceResolver -> (string -> Schema -> string list)
+                         -> PageDocument -> BindingSources -> ParameterChange list -> SourceOutcome list
+```
+
+The host hands `project` its reading of a stored result — the rows, and the column order the source states —
+and folds the outcomes into its sources with `BindingSources.applyOutcomes`, as it does a request's. `reResolve`
+asks the host again for the requests a parameter change reaches and then recomputes their projections; a
+refused source refuses each of its projections by key. No host is asked for a projection. The normative text is
+`WIRE_FORMAT.md` §32.10, and the decision `docs/DECISIONS.md` D68.
 
 ### The rules at apply (Phase 2552)
 
@@ -162,7 +197,9 @@ text is `WIRE_FORMAT.md` §36.
 `page-document/page-document-vectors.json` in the specification repository is emitted by
 `src/Fuaran.UI.Tests/PageDocumentTests.fs` (`FUARAN_REGEN=1`, with `FUARAN_WIRE_FIXTURES` naming the corpus)
 and compared byte for byte on every run. Its `applyAccept` / `applyReject` vectors are op lists the page-aware
-apply admits and refuses, computed through `Apply.PageDocument.applyOps`.
+apply admits and refuses, computed through `Apply.PageDocument.applyOps`. Its `validate` vectors are pages the whole
+validator mode passes, and its `project` vectors (Phase 3014) the projection page's values over resolved rows,
+computed through `PageDocument.project`; its `rules` vectors include the projection rules.
 
 `page-layers/page-layers-vectors.json` is emitted the same way by `src/Fuaran.UI.Tests/PageLayersTests.fs`:
 folds that hold nothing, folds that hold conflicting ops, and refused folds.

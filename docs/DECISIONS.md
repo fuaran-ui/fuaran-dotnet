@@ -10,6 +10,52 @@ consequence.
 
 ---
 
+## 2026-12-09 — D68: a stored page states a value derived from its source's rows as a projection request, grounded in the chart that draws the rows
+
+**Decided (Phase 3014).** A chart card states values of the rows it draws — a headline total, a legend, a change
+table — and one consumer's translation of fourteen stored chart cards into page documents (diametrical#292) found no
+way to state them: each card's numbers would have had to be recomputed by host code the page does not carry. That is
+the vocabulary charter's demand evidence (`VOCABULARY.md` §1.1(a), an expression gap met in a real translation,
+applied here by analogy since no `NodeKind` is admitted). The page wire gains a **projection**:
+
+1. **A third declared request kind, `projection`** (WIRE_FORMAT §32.2, §32.10), whose closed payload names a `kind`
+   (`sum`, `distinct`, `difference`), the `source` request whose rows it reads, the `node` — the `Chart` that draws
+   those rows — and the columns it reads. A stored node reads it with a `Query` on its key, as it reads any source.
+2. **Columns are grounded in the chart, not in the request.** A column is a `field` the chart names (`xField` or a
+   `yFields` entry) or a `series` by position in the order the chart draws them. The request's `metrics` cannot ground
+   them: a trend's series and a comparison's two columns are named by their data (subjects, dates), which no payload
+   states before the rows resolve. The position reads the chart's own series rule, `ChartSeries.derivedIn` (moved from
+   `Fuaran.UI.Charts` so the two cannot disagree on which series is first).
+3. **Three validator rules** beside the page rules, wherever they run (sign, verify, the layers fold):
+   FUARAN181 (the node is not a `Chart` bound to the source, or the source is itself a projection), FUARAN182 (a column
+   the chart does not declare), FUARAN183 (a number read off the chart's `xField`). `PageDocument.ruleDefects` is the
+   one entry point.
+4. **The language tier computes it**, never a host: `PageDocument.project` over resolved rows, and
+   `PageDocument.reResolve`, which asks the host again for the requests a parameter change reaches (Phase 2523) and then
+   recomputes their projections. A refused source refuses its projections by key, so a slot never reads a stale value.
+   A projection carries no `dependsOn`; it re-resolves with its source.
+5. **FUARAN075 reads `dependsOn` as a page parameter inside a page.** The page-document mode no longer raises it for a
+   name in a `Query`'s `dependsOn` — state keys and filter names alike (§32.1) — while the ordinary walk keeps the
+   Phase 421 rule, where `dependsOn` is a filter edge, and a `Transform` parameter read from a filter keeps it
+   everywhere. Found as a false positive on the card pages, pinned red first.
+
+**Rejected.** A top-level `projections` member of the page document: a field on `PageDocument` and `DemandedPage` is a
+breaking change for every consumer that constructs one (D67's reason), and it would have needed its own binding rule,
+hash and signature coverage, all of which the sidecar already gives a request. Grounding columns in the request's
+`metrics`: data-named series could not be named at all. A host-evaluated request kind: the computation would be each
+host's to get right, and a host message on the wire is what this phase must not add. Holding the projection rules on
+the page-aware apply (§32.9): its breach vocabulary `Apply.PageRule` is a closed union, and widening it is a breaking
+change in another package for a rule the signing, verifying and fold paths already hold.
+
+**Consequence.** A page without a projection is byte for byte what it was, and every Phase 2522 vector stands. Other
+hosts mark the projection pending in §32.8 until they render a stored page (Phase 3015). An op that leaves a
+projection's chart drawing other rows is admitted by the page-aware apply and refused when the page is signed, verified
+or folded. Pinned by `PageDocumentTests` (each kind, each refusal, re-resolution and a refused source, the card's
+values against a compiled card's over the same rows, rendered byte for byte) and the `page-document` family's
+`rules`, `validate` and `project` vectors.
+
+---
+
 ## 2026-12-08 — D67: each op-stream envelope codec has a kept path beside it, and the record types that hold a bare op stay as they are
 
 **Decided (Phase 2888, building D46's op slot).** The stream entry, the DAG record and the teleport bundle each gain a

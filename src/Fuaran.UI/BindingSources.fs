@@ -218,6 +218,44 @@ type SourceOutcome = Result<string * obj, SourceRefusal>
 /// changed and the source's name, the fresh result or the reason it cannot be had.
 type SourceResolver = ParameterChange list -> string -> Result<ResolvedSource, string>
 
+/// A column a page projection reads (Phase 3014, WIRE_FORMAT §32.10): a field
+/// the chart drawing the projection's source names, or that chart's series by
+/// its position in the order the chart draws them — the one way to reach a
+/// series the source names by its data (a comparison's two dated columns).
+[<RequireQualifiedAccess>]
+type ProjectionOperand =
+    /// The field of this name: the chart's `xField` or one of its `yFields`.
+    | Field of name: string
+    /// The chart's series at this 0-based position: its `yFields`, or the
+    /// series it reads from its rows when `yFields` is empty (Phase 2568).
+    | Series of index: int
+
+/// What a page projection states of its source's rows (Phase 3014). Closed:
+/// the three a chart card computes from the rows it draws.
+[<RequireQualifiedAccess>]
+type ProjectionKind =
+    /// The total of a numeric column over every row.
+    | Sum of operand: ProjectionOperand
+    /// The values of a column, each once, in the order the rows hold them.
+    | Distinct of operand: ProjectionOperand
+    /// Per row, `toward` minus `from`; with `relative`, that change divided by
+    /// `from`.
+    | Difference of from: ProjectionOperand * toward: ProjectionOperand * relative: bool
+
+/// A value a page states as derived from one of its sources' rows (Phase
+/// 3014): the request whose rows it reads, the chart that draws those rows and
+/// grounds the columns it names, and what it computes. Carried in the page's
+/// sidecar as a request of the declared kind `projection`; the language tier
+/// computes it wherever the rows are resolved, and no host is asked for it.
+type PageProjection =
+    {
+        /// The key of the request whose rows the projection reads.
+        Source: string
+        /// The id of the `Chart` that draws `Source`'s rows.
+        Node: string
+        Kind: ProjectionKind
+    }
+
 /// Companion values for [[BindingSources]]. Data-only: the identity defaults
 /// and the empty record. Resolution lives in the renderer.
 [<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]

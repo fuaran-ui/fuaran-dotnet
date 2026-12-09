@@ -128,6 +128,13 @@ module PageRequestKind =
     [<Literal>]
     let Pipeline = "pipeline"
 
+    /// A projection (Phase 3014, WIRE_FORMAT §32.10): a value derived from
+    /// another request's rows, which the language tier computes and no host is
+    /// asked for. Its payload is closed: `kind` (`sum`, `distinct` or
+    /// `difference`), `source`, `node`, and the columns its kind reads.
+    [<Literal>]
+    let Projection = "projection"
+
 [<RequireQualifiedAccess>]
 module PageRequest =
 
@@ -198,15 +205,270 @@ module PageRequest =
                           Levels = []
                           Verbs = verbs })))
 
+    /// One column a projection reads: exactly one of `field` (a non-empty
+    /// string) and `series` (a non-negative integer).
+    let private operand: Decoder<ProjectionOperand> =
+        Decoder.closed [ "field"; "series" ] (fun el ->
+            Decoder.obj el
+            |> Result.bind (fun members ->
+                match members |> List.map fst with
+                | [ "field" ] -> Decoder.field "field" nonEmpty el |> Result.map ProjectionOperand.Field
+                | [ "series" ] ->
+                    Decoder.field "series" (Decoder.intRange 0 System.Int32.MaxValue) el
+                    |> Result.map ProjectionOperand.Series
+                | names ->
+                    Error(
+                        DecodeError.make
+                            DecodeCode.OutOfRange
+                            "exactly one of 'field' and 'series'"
+                            (match names with
+                             | [] -> "neither"
+                             | _ -> "both")
+                    )))
+
+    /// `relative`, when written, is `true`: a plain difference omits it.
+    let private relative: Decoder<bool> =
+        Decoder.bool
+        |> Decoder.andThen (fun b ->
+            if b then
+                Ok true
+            else
+                Error(RootDecodeCode.OutOfRange, "true, or the member omitted", "false"))
+
+    let private grounded (kind: Decoder<ProjectionKind>) : Decoder<PageProjection> =
+        fun el ->
+            Decoder.field "source" nonEmpty el
+            |> Result.bind (fun source ->
+                Decoder.field "node" nonEmpty el
+                |> Result.bind (fun node ->
+                    kind el
+                    |> Result.map (fun k ->
+                        { Source = source
+                          Node = node
+                          Kind = k })))
+
+    let private projectionPayload: Decoder<PageProjection> =
+        Decoder.kindDispatch
+            [ "sum",
+              Decoder.closed
+                  [ "kind"; "node"; "of"; "source" ]
+                  (grounded (Decoder.field "of" operand |> Decoder.map ProjectionKind.Sum))
+              "distinct",
+              Decoder.closed
+                  [ "kind"; "node"; "of"; "source" ]
+                  (grounded (Decoder.field "of" operand |> Decoder.map ProjectionKind.Distinct))
+              "difference",
+              Decoder.closed
+                  [ "from"; "kind"; "node"; "relative"; "source"; "to" ]
+                  (grounded (fun el ->
+                      Decoder.field "from" operand el
+                      |> Result.bind (fun from ->
+                          Decoder.field "to" operand el
+                          |> Result.bind (fun toward ->
+                              Decoder.fieldOr "relative" false relative el
+                              |> Result.map (fun r -> ProjectionKind.Difference(from, toward, r)))))) ]
+
+    /// The projection a request of kind `projection` states (Phase 3014):
+    /// `Ok None` for a request of any other kind; a refusal, its path from the
+    /// payload, when the payload is not a projection's closed shape.
+    let projection (request: PageRequest) : Result<PageProjection option, DecodeError> =
+        if request.Kind = PageRequestKind.Projection then
+            projectionPayload request.Payload |> Result.map Some
+        else
+            Ok None
+
     /// What a request reads, by the fields its kind declares: `Ok None` for a
-    /// kind the language tier does not declare, whose payload is opaque; a
-    /// refusal (its path from the payload) when a declared kind's field is
-    /// absent or ill-formed. Members a kind does not declare are never read.
+    /// kind the language tier does not declare, whose payload is opaque, and for
+    /// a projection, which reads nothing its source does not; a refusal (its
+    /// path from the payload) when a declared kind's field is absent or
+    /// ill-formed. Members a kind does not declare are never read.
     let reach (request: PageRequest) : Result<RequestReach option, DecodeError> =
         match request.Kind with
         | PageRequestKind.Presentation -> presentation request.Payload |> Result.map Some
         | PageRequestKind.Pipeline -> pipeline request.Payload |> Result.map Some
+        | PageRequestKind.Projection -> projection request |> Result.map (fun _ -> None)
         | _ -> Ok None
+
+    /// Every reason a request is not one the codec reads back, its path from the
+    /// request: a declared kind's payload (`reach`), then a projection carrying
+    /// `dependsOn` — it re-resolves with its source, never on a parameter of its
+    /// own, so a host is never asked for it.
+    let check (request: PageRequest) : Result<unit, DecodeError> =
+        reach request
+        |> Result.mapError (DecodeError.under (PathSegment.Key "payload"))
+        |> Result.bind (fun _ ->
+            if
+                request.Kind = PageRequestKind.Projection
+                && not (List.isEmpty request.DependsOn)
+            then
+                Error(
+                    DecodeError.under
+                        (PathSegment.Key "dependsOn")
+                        (DecodeError.make
+                            DecodeCode.OutOfRange
+                            "no dependsOn: a projection re-resolves with its source"
+                            "a parameter list")
+                )
+            else
+                Ok())
+
+/// The series a chart reads from its rows when its `yFields` is empty (Phase
+/// 2568, Phase 2976). The rule lives here, below the chart lowering that draws
+/// the series and the page projection that addresses them by position (Phase
+/// 3014), so the two read one rule and cannot disagree about which series is
+/// first.
+[<RequireQualifiedAccess>]
+module ChartSeries =
+
+    /// The numeric columns of `rows` other than `xField`, in `columns`' order and
+    /// then Ordinal.
+    ///
+    /// `columns` is the column order the rows' source states. A listed column
+    /// that is a series takes its place in that order (a name listed twice, its
+    /// first); a listed name that is not a series — the x column, a text column,
+    /// a column no row holds — is skipped, never an error; a series the list
+    /// omits follows the listed ones, Ordinal. An empty list is the Ordinal order.
+    let derivedIn (columns: string list) (xField: string) (rows: Row seq) : string list =
+        let numeric, disqualified =
+            rows
+            |> Seq.fold
+                (fun (numeric: Set<string>, disqualified: Set<string>) (row: Row) ->
+                    row
+                    |> Map.fold
+                        (fun (numeric: Set<string>, disqualified: Set<string>) column _ ->
+                            if column = xField then
+                                numeric, disqualified
+                            else
+                                match HostPrelude.RowProjection.value row column with
+                                | CellValue.Numeric _
+                                | CellValue.Decimal _ -> Set.add column numeric, disqualified
+                                | CellValue.Empty -> numeric, disqualified
+                                | _ -> numeric, Set.add column disqualified)
+                        (numeric, disqualified))
+                (Set.empty, Set.empty)
+
+        let series = Set.difference numeric disqualified
+
+        let listed =
+            columns |> List.filter (fun c -> Set.contains c series) |> List.distinct
+
+        let rest =
+            Set.difference series (Set.ofList listed)
+            |> Set.toList
+            |> List.sortWith (fun a b -> System.String.CompareOrdinal(a, b))
+
+        listed @ rest
+
+/// What the language tier computes for a page projection (Phase 3014, WIRE_FORMAT
+/// §32.10), from the rows its source resolved to and the chart that draws them.
+[<RequireQualifiedAccess; CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
+module PageProjection =
+
+    /// A cell read as a number: `None` when it is empty, a refusal naming the
+    /// column and the row when it holds anything but a number.
+    let private number (row: Row) (index: int) (column: string) : Result<float option, string> =
+        match HostPrelude.RowProjection.value row column with
+        | CellValue.Numeric f -> Ok(Some f)
+        | CellValue.Decimal text -> Ok(Some(float text))
+        | CellValue.Empty -> Ok None
+        | _ -> Error(sprintf "column '%s' holds a value that is not a number at row %d" column index)
+
+    let private collect (results: Result<'T, string> list) : Result<'T list, string> =
+        List.foldBack
+            (fun r acc ->
+                match r, acc with
+                | Ok x, Ok xs -> Ok(x :: xs)
+                | Error e, _ -> Error e
+                | _, Error e -> Error e)
+            results
+            (Ok [])
+
+    /// The value of projection `key` over `rows`, which chart `chart` draws;
+    /// `columns` is the column order the rows' source states (`[]` when it
+    /// states none), which orders the series a chart reads from its rows.
+    ///
+    /// - `sum` — a float: the total of the column's numbers, empty cells
+    ///   skipped (an empty column totals `0`).
+    /// - `distinct` — rows of one member, the column: each value once, in the
+    ///   order the rows first hold it; empty cells skipped.
+    /// - `difference` — one row per source row holding a number in both
+    ///   columns, in source order: the chart's `xField`, the two columns, and
+    ///   `key` holding `to - from` (`relative`: that divided by `from`, and absent
+    ///   where `from` is zero). A row missing either number is left out.
+    ///
+    /// A refusal names the cause: a series position past the series the chart
+    /// draws, or a non-number where a number is read.
+    let evaluate
+        (key: string)
+        (chart: ChartSpec<'Msg>)
+        (columns: string list)
+        (rows: Row list)
+        (projection: PageProjection)
+        : Result<obj, string> =
+        let column (operand: ProjectionOperand) : Result<string, string> =
+            match operand with
+            | ProjectionOperand.Field name -> Ok name
+            | ProjectionOperand.Series index ->
+                let series =
+                    match chart.YFields with
+                    | [] -> ChartSeries.derivedIn columns chart.XField rows
+                    | stated -> stated
+
+                match List.tryItem index series with
+                | Some name -> Ok name
+                | None -> Error(sprintf "the chart draws %d series, and series %d is not one" series.Length index)
+
+        let numbers (name: string) =
+            rows |> List.mapi (fun i row -> number row i name) |> collect
+
+        match projection.Kind with
+        | ProjectionKind.Sum operand ->
+            column operand
+            |> Result.bind numbers
+            |> Result.map (fun xs -> (xs |> List.sumBy (Option.defaultValue 0.0)) :> obj)
+        | ProjectionKind.Distinct operand ->
+            column operand
+            |> Result.map (fun name ->
+                rows
+                |> List.choose (fun row ->
+                    match HostPrelude.RowProjection.value row name with
+                    | CellValue.Empty -> None
+                    | value -> Some(value, row.[name]))
+                |> List.distinctBy fst
+                |> List.map (fun (_, raw) -> Map.ofList [ name, raw ]: Row)
+                :> obj)
+        | ProjectionKind.Difference(from, toward, relative) ->
+            column from
+            |> Result.bind (fun fromName ->
+                column toward
+                |> Result.bind (fun towardName ->
+                    numbers fromName
+                    |> Result.bind (fun befores ->
+                        numbers towardName
+                        |> Result.map (fun afters ->
+                            List.zip3 rows befores afters
+                            |> List.choose (fun (row, before, after) ->
+                                match before, after with
+                                | Some b, Some a ->
+                                    let change =
+                                        if not relative then Some(a - b)
+                                        elif b = 0.0 then None
+                                        else Some((a - b) / b)
+
+                                    let measured: Row = Map.ofList [ fromName, b :> obj; towardName, a :> obj ]
+
+                                    let keyed =
+                                        match Map.tryFind chart.XField row with
+                                        | Some x -> Map.add chart.XField x measured
+                                        | None -> measured
+
+                                    Some(
+                                        match change with
+                                        | Some c -> Map.add key (c :> obj) keyed
+                                        | None -> keyed
+                                    )
+                                | _ -> None)
+                            :> obj))))
 
 [<RequireQualifiedAccess>]
 module PageDocument =
@@ -266,6 +528,89 @@ module PageDocument =
                         Map.add parameter (Set.add key keys) acc)
                     acc)
             Map.empty
+
+    // ─── projections (Phase 3014, §32.10) ────────────────────────────────────
+
+    /// The page's projections, by key, in key order: every request of kind
+    /// `projection` whose payload reads as one.
+    let projections (doc: PageDocument) : (string * PageProjection) list =
+        doc.Requests
+        |> Map.toList
+        |> List.choose (fun (key, r) ->
+            match PageRequest.projection r with
+            | Ok(Some p) -> Some(key, p)
+            | _ -> None)
+
+    /// The rules a stored page is signed under, beyond the binding rule: the two
+    /// page rules (`PreEmitValidate.pageRuleDefects`, FUARAN166 / FUARAN167) over
+    /// every key of the sidecar, then the projection rules
+    /// (`PreEmitValidate.projectionDefects`, FUARAN181–183), each projection held
+    /// to the chart it names and to a request that is not itself a projection.
+    let ruleDefects (doc: PageDocument) : PreEmitValidate.PreEmitDefect list =
+        let keys = doc.Requests |> Map.toList |> List.map fst |> Set.ofList
+
+        let sources =
+            doc.Requests
+            |> Map.filter (fun _ r -> r.Kind <> PageRequestKind.Projection)
+            |> Map.toList
+            |> List.map fst
+            |> Set.ofList
+
+        PreEmitValidate.pageRuleDefects keys doc.Tree
+        @ PreEmitValidate.projectionDefects sources (projections doc) doc.Tree
+
+    /// Compute every projection whose source `results` holds (Phase 3014): each
+    /// one's value, or its refusal naming why, as the outcomes a host folds into
+    /// its sources (`BindingSources.applyOutcomes`) beside its requests' own. A
+    /// projection whose source `results` does not hold is not computed.
+    ///
+    /// `rowsOf` is the host's reading of a result it stored: the rows, and the
+    /// column order their source states (`[]` when it states none), or why the
+    /// result is not rows. A source the host refused (`SourceRefusal`) refuses
+    /// its projections, naming the source.
+    let project
+        (rowsOf: obj -> Result<Row list * string list, string>)
+        (doc: PageDocument)
+        (results: Map<string, obj>)
+        : SourceOutcome list =
+        let charts = PreEmitValidate.chartsById doc.Tree
+
+        projections doc
+        |> List.choose (fun (key, p) ->
+            let refuse reason = Error { Source = key; Reason = reason }
+
+            match Map.tryFind p.Source results with
+            | None -> None
+            | Some(:? SourceRefusal as refused) ->
+                Some(refuse (sprintf "its source '%s' was refused: %s" p.Source refused.Reason))
+            | Some raw ->
+                Some(
+                    match Map.tryFind p.Node charts, rowsOf raw with
+                    | None, _ -> refuse (sprintf "no chart '%s' draws its source '%s'" p.Node p.Source)
+                    | _, Error reason -> refuse (sprintf "its source '%s' does not read as rows: %s" p.Source reason)
+                    | Some chart, Ok(rows, columns) ->
+                        match PageProjection.evaluate key chart columns rows p with
+                        | Ok value -> Ok(key, value)
+                        | Error reason -> refuse reason
+                ))
+
+    /// Re-resolve a page after `changes` (Phase 2523, Phase 3014): the host's
+    /// resolver is asked again for exactly the requests that depend on them
+    /// (`BindingSources.reResolve`), and every projection over a request that
+    /// was asked is computed again from its fresh rows (`project`). The
+    /// requests' outcomes come first, then the projections', in key order; a
+    /// projection is never asked of the host.
+    let reResolve
+        (rowsOf: obj -> Result<Row list * string list, string>)
+        (resolve: SourceResolver)
+        (check: string -> Fuaran.Core.Schema -> string list)
+        (doc: PageDocument)
+        (sources: BindingSources)
+        (changes: ParameterChange list)
+        : SourceOutcome list =
+        let asked = BindingSources.reResolve resolve check sources changes
+        let fresh = (BindingSources.applyOutcomes BindingSources.empty asked).QueryResults
+        asked @ project rowsOf doc fresh
 
     // ─── the wire form ───────────────────────────────────────────────────────
 
@@ -401,7 +746,7 @@ module PageDocument =
                               At = at })))))
 
     /// One request read back: exactly `kind`, `payload` and `dependsOn`, and a
-    /// declared kind's fields checked (`PageRequest.reach`).
+    /// declared kind's fields checked (`PageRequest.check`).
     let requestDecoder: Decoder<PageRequest> =
         Decoder.closed [ "dependsOn"; "kind"; "payload" ] (fun el ->
             Decoder.field "kind" PageRequest.nonEmptyString el
@@ -415,9 +760,7 @@ module PageDocument =
                               Payload = payload
                               DependsOn = List.sort dependsOn }
 
-                        PageRequest.reach r
-                        |> Result.mapError (DecodeError.under (PathSegment.Key "payload"))
-                        |> Result.map (fun _ -> r)))))
+                        PageRequest.check r |> Result.map (fun () -> r)))))
 
     let private requests: Decoder<Map<string, PageRequest>> =
         Decoder.obj
@@ -491,14 +834,9 @@ module PageDocument =
             doc.Requests
             |> Map.toList
             |> List.tryPick (fun (key, r) ->
-                match PageRequest.reach r with
-                | Ok _ -> None
-                | Error e ->
-                    Some(
-                        DecodeError.within
-                            [ PathSegment.Key "requests"; PathSegment.Key key; PathSegment.Key "payload" ]
-                            e
-                    ))
+                match PageRequest.check r with
+                | Ok() -> None
+                | Error e -> Some(DecodeError.within [ PathSegment.Key "requests"; PathSegment.Key key ] e))
 
         match payloadFault with
         | Some e -> Error(PageRefusal.Malformed e)

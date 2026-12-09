@@ -2192,43 +2192,11 @@ let sortedRows<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Row list =
 // the bytes it lowered to before.
 
 /// The numeric columns of `rows` other than `xField`, in `columns`' order and then
-/// Ordinal — the series an empty `YFields` derives (Phase 2568, Phase 2976).
-///
-/// `columns` is the column order the rows' source states. A listed column that is a
-/// series takes its place in that order (a name listed twice, its first); a listed
-/// name that is not a series — the x column, a text column, a column no row holds —
-/// is skipped, never an error; a series the list omits follows the listed ones,
-/// Ordinal. An empty list is the Ordinal order.
+/// Ordinal — the series an empty `YFields` derives (Phase 2568, Phase 2976). The rule
+/// is `Fuaran.UI.ChartSeries.derivedIn`, which a page projection's series position
+/// reads too (Phase 3014); this name keeps the lowering's callers where they were.
 let derivedSeriesFieldsIn (columns: string list) (xField: string) (rows: Row seq) : string list =
-    let numeric, disqualified =
-        rows
-        |> Seq.fold
-            (fun (numeric: Set<string>, disqualified: Set<string>) (row: Row) ->
-                row
-                |> Map.fold
-                    (fun (numeric: Set<string>, disqualified: Set<string>) column _ ->
-                        if column = xField then
-                            numeric, disqualified
-                        else
-                            match BindingResolver.projectRowFieldValue row column with
-                            | CellValue.Numeric _
-                            | CellValue.Decimal _ -> Set.add column numeric, disqualified
-                            | CellValue.Empty -> numeric, disqualified
-                            | _ -> numeric, Set.add column disqualified)
-                    (numeric, disqualified))
-            (Set.empty, Set.empty)
-
-    let series = Set.difference numeric disqualified
-
-    let listed =
-        columns |> List.filter (fun c -> Set.contains c series) |> List.distinct
-
-    let rest =
-        Set.difference series (Set.ofList listed)
-        |> Set.toList
-        |> List.sortWith (fun a b -> System.String.CompareOrdinal(a, b))
-
-    listed @ rest
+    ChartSeries.derivedIn columns xField rows
 
 /// The series an empty `YFields` derives from `rows`, in the column order the rows
 /// state (`BindingResolver.statedColumns`: rows read off a table keep its schema's

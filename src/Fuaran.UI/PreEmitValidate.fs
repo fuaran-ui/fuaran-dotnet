@@ -1821,6 +1821,33 @@ type PreEmitDefect =
     ///
     /// Carries the node id, its wire kind and the slot.
     | PageInlineRows of nodeId: string * kind: string * slot: string
+    /// **FUARAN181 (Error)**. Inside a page document (Phase 3014, WIRE_FORMAT
+    /// §32.10), a projection over a source its node is not bound to: the node it
+    /// names is not a `Chart` whose `source` is a `Binding.Query` on the
+    /// projection's source, or that source is not one of the page's requests of
+    /// a kind other than `projection`. The chart is what grounds the columns a
+    /// projection names, so a projection whose chart draws other rows — or none
+    /// — would state a value derived from rows nothing on the page draws.
+    ///
+    /// Carries the projection's key, the node it names and the source it names.
+    | ProjectionSourceUnbound of projection: string * nodeId: string * source: string
+    /// **FUARAN182 (Error)**. A page projection names a column its source does
+    /// not declare (Phase 3014): a field that is neither the chart's `xField`
+    /// nor one of its `yFields`, or a series position at or past the number of
+    /// `yFields` the chart states. (A chart reading its series from its rows
+    /// states no count, so a position there is checked when the rows resolve.)
+    ///
+    /// Carries the projection's key, the chart's id and the column as written
+    /// (a series as `series[n]`).
+    | ProjectionFieldUndeclared of projection: string * nodeId: string * field: string
+    /// **FUARAN183 (Error)**. A page projection reads a column that is not a
+    /// series as a number (Phase 3014): a `sum`'s column, or either column of a
+    /// `difference`, is the chart's `xField` — its category or time axis, which
+    /// the chart does not draw as a number.
+    ///
+    /// Carries the projection's key, the chart's id, the field and the
+    /// projection's kind.
+    | ProjectionFieldNotNumeric of projection: string * nodeId: string * field: string * kind: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3136,6 +3163,27 @@ module DefectCodes =
               Severity.Error,
               "{kind} '{nodeId}' {slot} carries inline data — a page document's numbers come from its requests, never from the tree, so the read-set cannot name inline rows; move the data behind a request and bind the slot as a Binding.Query on its key (Phase 2522)",
               "Phase 2522"
+          )
+          row (
+              "ProjectionSourceUnbound",
+              "FUARAN181",
+              Severity.Error,
+              "projection '{projection}' reads '{source}' through '{nodeId}', which is not a Chart whose source is a Binding.Query on that request — a projection states a value derived from the rows a chart on the page draws, and the chart grounds the columns it names; name the chart that draws the request, or bind the chart to it (Phase 3014)",
+              "Phase 3014"
+          )
+          row (
+              "ProjectionFieldUndeclared",
+              "FUARAN182",
+              Severity.Error,
+              "projection '{projection}' reads '{field}', which chart '{nodeId}' does not declare — a projection names the chart's xField, one of its yFields, or one of the series it draws by position; name a column the chart states (Phase 3014)",
+              "Phase 3014"
+          )
+          row (
+              "ProjectionFieldNotNumeric",
+              "FUARAN183",
+              Severity.Error,
+              "projection '{projection}' ({kind}) reads '{field}' as a number, but it is chart '{nodeId}''s xField, the axis the chart does not draw as a number — a sum or a difference reads one of the chart's series; name a yField or a series position (Phase 3014)",
+              "Phase 3014"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -3813,6 +3861,12 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
         "PageSourceNotRequest", [ "nodeId", nodeId; "kind", kind; "slot", slot; "found", found ]
     | PreEmitDefect.PageInlineRows(nodeId, kind, slot) ->
         "PageInlineRows", [ "nodeId", nodeId; "kind", kind; "slot", slot ]
+    | PreEmitDefect.ProjectionSourceUnbound(projection, nodeId, source) ->
+        "ProjectionSourceUnbound", [ "projection", projection; "nodeId", nodeId; "source", source ]
+    | PreEmitDefect.ProjectionFieldUndeclared(projection, nodeId, field) ->
+        "ProjectionFieldUndeclared", [ "projection", projection; "nodeId", nodeId; "field", field ]
+    | PreEmitDefect.ProjectionFieldNotNumeric(projection, nodeId, field, kind) ->
+        "ProjectionFieldNotNumeric", [ "projection", projection; "nodeId", nodeId; "field", field; "kind", kind ]
 
 /// Render a defect as its stable (code, severity, message) triple — the ONE
 /// projection every consumer shares (the .NET validator oracle, certification
@@ -7288,16 +7342,108 @@ let pageRuleDefects (requestKeys: Set<string>) (node: Node<'Msg>) : PreEmitDefec
     walk node
     List.ofSeq acc
 
+/// Every `Chart` of a tree by node id, at any position the tree holds a node
+/// (Phase 3014): the chart a page projection names is found here, by the rules
+/// and by the computation alike. An id held twice keeps its first chart in walk
+/// order.
+let chartsById (node: Node<'Msg>) : Map<string, ChartSpec<'Msg>> =
+    let rec walk (acc: Map<string, ChartSpec<'Msg>>) (n: Node<'Msg>) =
+        let acc =
+            match n.Kind with
+            | NodeKind.Chart spec when not (Map.containsKey n.Id acc) -> Map.add n.Id spec acc
+            | _ -> acc
+
+        NodeChildren.children NodeChildren.Reach.keyed n |> List.fold walk acc
+
+    walk Map.empty node
+
+/// The projection rules (Phase 3014, WIRE_FORMAT §32.10): each of a page's
+/// projections, in key order, held to the chart it names. `requestKeys` is the
+/// page's sidecar keys of every kind but `projection`; `projections` the
+/// projection requests by key. FUARAN181 when the chart does not draw the
+/// projection's source (and nothing further is asked of that projection), then
+/// for each column it names, in the order written, FUARAN182 when the chart
+/// does not declare it and FUARAN183 when a number is read off its `xField`.
+let projectionDefects
+    (requestKeys: Set<string>)
+    (projections: (string * PageProjection) list)
+    (node: Node<'Msg>)
+    : PreEmitDefect list =
+    let charts = chartsById node
+
+    let kindName (k: ProjectionKind) =
+        match k with
+        | ProjectionKind.Sum _ -> "sum"
+        | ProjectionKind.Distinct _ -> "distinct"
+        | ProjectionKind.Difference _ -> "difference"
+
+    projections
+    |> List.sortWith (fun (a, _) (b, _) -> System.String.CompareOrdinal(a, b))
+    |> List.collect (fun (key, p) ->
+        let bound =
+            match Map.tryFind p.Node charts with
+            | Some spec ->
+                match spec.Source with
+                | Binding.Query(name, _, _) when name = p.Source && Set.contains p.Source requestKeys -> Some spec
+                | _ -> None
+            | _ -> None
+
+        match bound with
+        | None -> [ PreEmitDefect.ProjectionSourceUnbound(key, p.Node, p.Source) ]
+        | Some spec ->
+            let judge (numeric: bool) (operand: ProjectionOperand) =
+                match operand with
+                | ProjectionOperand.Field name when name = spec.XField && not (List.contains name spec.YFields) ->
+                    if numeric then
+                        [ PreEmitDefect.ProjectionFieldNotNumeric(key, p.Node, name, kindName p.Kind) ]
+                    else
+                        []
+                | ProjectionOperand.Field name when not (List.contains name spec.YFields) ->
+                    [ PreEmitDefect.ProjectionFieldUndeclared(key, p.Node, name) ]
+                | ProjectionOperand.Series index when not (List.isEmpty spec.YFields) && index >= spec.YFields.Length ->
+                    [ PreEmitDefect.ProjectionFieldUndeclared(key, p.Node, sprintf "series[%d]" index) ]
+                | _ -> []
+
+            match p.Kind with
+            | ProjectionKind.Sum operand -> judge true operand
+            | ProjectionKind.Distinct operand -> judge false operand
+            | ProjectionKind.Difference(from, toward, _) -> judge true from @ judge true toward)
+
 /// The page-document mode: `validateWith options` over the tree, then the two
 /// page rules (`pageRuleDefects`) under the page's sidecar key set, every
 /// defect of both in one list.
+///
+/// Phase 3014 — inside a page, a `Query`'s `dependsOn` names PAGE PARAMETERS,
+/// state keys and filter names alike (WIRE_FORMAT §32.1), so the ordinary
+/// walk's FUARAN075, which reads it as a filter edge a chip must declare, is not
+/// raised for it here. A `Transform` param read from a filter keeps the rule: it
+/// is a filter edge in a page as everywhere else.
 let validatePage
     (options: ValidateOptions)
     (requestKeys: Set<string>)
     (node: Node<'Msg>)
     : Result<unit, PreEmitDefect list> =
+    let facts = BindingWalk.collect node
+
+    let edges (pick: BindingWalk.BindingUse -> string list) =
+        facts.Uses
+        |> List.collect (fun u -> pick u.Use |> List.map (fun name -> u.Reader, name))
+        |> Set.ofList
+
+    let pageParameters =
+        Set.difference
+            (edges (function
+                | BindingWalk.BindingUse.Query(_, dependsOn) -> dependsOn
+                | _ -> []))
+            (edges (function
+                | BindingWalk.BindingUse.TransformParamFilter name -> [ name ]
+                | _ -> []))
+
     let ordinary =
-        (validateLocated options (BindingWalk.collect node) None node).Defects
+        (validateLocated options facts None node).Defects
+        |> List.filter (function
+            | PreEmitDefect.DanglingFilterReference(reader, name) -> not (Set.contains (reader, name) pageParameters)
+            | _ -> true)
 
     asResult (ordinary @ pageRuleDefects requestKeys node)
 

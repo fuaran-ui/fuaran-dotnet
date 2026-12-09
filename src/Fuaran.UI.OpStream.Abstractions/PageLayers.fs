@@ -32,8 +32,9 @@ open Fuaran.UI.Ops.Types
 //  ── What a refusal is ────────────────────────────────────────────────────────
 //  Every prefix of the fold is a page some reader renders, so the base and each
 //  layer's result is held to the rules a page is signed under: the codec's
-//  binding rule (`PageDocument.validate`) and the two page rules of the
-//  validator's page-document mode (`PreEmitValidate.pageRuleDefects`). The first
+//  binding rule (`PageDocument.validate`), the two page rules of the
+//  validator's page-document mode and the projection rules
+//  (`PageDocument.ruleDefects`, Phase 3014). The first
 //  prefix that breaks one refuses the fold, naming the layer. So does a layer out of
 //  principal order, a layer named twice, and an op its own layer cannot apply.
 //
@@ -96,8 +97,9 @@ type FoldRefusal =
     | OpRefused of layer: string * index: int * code: string * message: string
     /// The prefix up to `layer` is not a page document the codec accepts.
     | Invalid of layer: string option * PageRefusal
-    /// The prefix up to `layer` breaks the page rules
-    /// (`PreEmitValidate.pageRuleDefects`), every defect in walk order.
+    /// The prefix up to `layer` breaks the page rules or the projection rules
+    /// (`PageDocument.ruleDefects`): the page rules' defects in walk order, then
+    /// the projection rules' by projection key.
     | PageRulesBroken of layer: string option * PreEmitValidate.PreEmitDefect list
 
 /// The page a fold arrives at, and every op it held.
@@ -571,14 +573,13 @@ module PageDocument =
 
     /// The rules over one prefix of the fold — the rules a page is signed under
     /// (`SignedPage.sign`): the codec's binding rule, then the page-document
-    /// rules (`PreEmitValidate.pageRuleDefects`, FUARAN166 / FUARAN167).
+    /// rules (`PageDocument.ruleDefects`: FUARAN166 / FUARAN167, and the
+    /// projection rules FUARAN181–183).
     let private check (layer: string option) (doc: PageDocument) : Result<unit, FoldRefusal> =
         match Fuaran.UI.PageDocument.validate doc with
         | Error r -> Error(FoldRefusal.Invalid(layer, r))
         | Ok() ->
-            let keys = doc.Requests |> Map.toList |> List.map fst |> Set.ofList
-
-            match PreEmitValidate.pageRuleDefects keys doc.Tree with
+            match Fuaran.UI.PageDocument.ruleDefects doc with
             | [] -> Ok()
             | defects -> Error(FoldRefusal.PageRulesBroken(layer, defects))
 
