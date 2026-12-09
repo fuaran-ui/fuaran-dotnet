@@ -37,7 +37,10 @@
     "took it off this roster). The client render suite (`tests/fable-render/FableRender.fsproj`,",
     "Phase 2550) is Fable-only: it is compiled by Fable and run under Node with a DOM, and its inputs",
     "are that project, its `drive.mjs` and its `package-lock.json`. A claim about client-renderer",
-    "ELEMENTS or a mounted DOM goes there; on .NET the elements do not build."
+    "ELEMENTS or a mounted DOM goes there; on .NET the elements do not build. The apply parity leg",
+    "(`tests/fable-laws/apply-parity.ps1`, Phase 2683) is the Fable half of `Fuaran.UI.Ops.Tests`'s",
+    "`ApplyParityTests`: it compiles `samples/apply-demo` and runs `parity-runner.mjs` against the",
+    "same golden, from the Fable stage and from CI's `fable-parity` job alike."
   ],
   "suites": [
     {

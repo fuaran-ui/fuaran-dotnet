@@ -55,6 +55,11 @@
   (section 2c). That corpus is a sibling clone of the public specification repository, and its
   absence FAILS the stage (Phase 2014).
 
+  AND, SINCE PHASE 2683, THE APPLY PARITY LEG (section 2c'). `samples/apply-demo` Fable-compiled
+  and run under node against `src/Fuaran.UI.Ops.Tests/apply-parity.golden.json`, the oracle the .NET
+  suite asserts every corpus op's apply outcome against. It is `apply-parity.ps1` beside this
+  script, which CI's `fable-parity` job runs too; skipped by `-SkipApplyParity` or `-SkipLaws`.
+
   AND A FIFTH, SINCE PHASE 2128: THE PACKED-CONSUMER LEG (section 2d). Every compile above enters a
   project and reaches the rest by ProjectReference, which Fable always compiles from SOURCE, so none of
   them can see a package that ships no `fable/` sources. `tests/fable-pack-consumer/` packs
@@ -450,6 +455,9 @@ param(
     # Skip the watch-mode leg (`tests/fable-watch-consumer/`, Phase 2174) — a switch, never a lane,
     # for the same reason.
     [switch] $SkipWatchConsumer,
+    # Skip the apply parity leg (`apply-parity.ps1`, Phase 2683) alone — a switch, never a lane.
+    # `-SkipLaws` skips it too: it is behaviour run under Node, like the laws.
+    [switch] $SkipApplyParity,
     # Keep the emitted JavaScript and the two captured outputs for inspection.
     [switch] $KeepOutput,
     # Print the derived portability set — entries, why each is one, what they cover, and every
@@ -2163,6 +2171,69 @@ else {
 
         if (-not $KeepOutput) {
             Remove-Item -Recurse -Force $programParityOut -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+# ── 2c'. The apply parity leg (Phase 2683) ───────────────────────────────────
+#
+# The .NET suite (src/Fuaran.UI.Ops.Tests/ApplyParityTests.fs) asserts every corpus op's apply
+# outcome against the committed golden; this leg replays the same golden through the apply engine
+# compiled by Fable and requires the same bytes. The work is `apply-parity.ps1`, one entry point
+# that CI's `fable-parity` job runs as well. It reads no corpus (the golden embeds each op), so it
+# needs only Node. A narrow lane may skip it by content address; the full lane always runs it. Not
+# run under a redirected -SrcRoot, for 2b's reason.
+
+$applyParityScript = Join-Path $scriptRoot 'apply-parity.ps1'
+$applyParityProject = Join-Path $repoRoot 'samples' 'apply-demo' 'ApplyDemo.fsproj'
+$applyParityRunner = Join-Path $repoRoot 'samples' 'apply-demo' 'parity-runner.mjs'
+$applyParityGolden = Join-Path $repoRoot 'src' 'Fuaran.UI.Ops.Tests' 'apply-parity.golden.json'
+
+if ($SkipApplyParity -or $SkipLaws) {
+    Write-Host ''
+    Write-Host '  the apply parity leg: skipped (-SkipApplyParity or -SkipLaws)' -ForegroundColor DarkGray
+}
+elseif ($PSBoundParameters.ContainsKey('SrcRoot')) {
+    Write-Host ''
+    Write-Host '  the apply parity leg: not run under a redirected -SrcRoot' -ForegroundColor DarkGray
+}
+elseif (-not (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) {
+    Write-Host ''
+    Write-Host '  the apply parity leg: SKIPPED - no `node` on PATH; the leg needs a JS runtime.' -ForegroundColor Yellow
+}
+else {
+    $applyParityLabel = ConvertTo-RepoRelative $applyParityProject
+    Write-Stage "the apply parity leg — $applyParityLabel"
+
+    $applyParitySemantics = @(
+        "dotnet fable -o output --noCache + node $(Get-NodeVersionTag) over the apply golden"
+        "runner $(Get-CachedFileSha256 $applyParityRunner)"
+        "golden $(Get-CachedFileSha256 $applyParityGolden)"
+        "script $(Get-CachedFileSha256 $applyParityScript)"
+    ) -join ' + '
+    $applyParityAddress = Get-CompileAddress $applyParityProject $applyParitySemantics
+    $applyParityRecorded = if ($laneMaySkip) { Test-RecordedGreen 'ApplyParity' $applyParityAddress $applyParitySemantics } else { $null }
+
+    if ($applyParityRecorded) {
+        Add-Timing $applyParityLabel 'skipped' 0
+        Write-Host "  SKIPPED BY ADDRESS $applyParityLabel" -ForegroundColor Yellow
+        Write-Host "    address $applyParityAddress" -ForegroundColor DarkGray
+        Write-Host "    recorded green in lane '$($applyParityRecorded.lane)' at $($applyParityRecorded.recordedUtc)" -ForegroundColor DarkGray
+    }
+    else {
+        $applyParityArguments = @('-NoProfile', '-File', $applyParityScript)
+        if ($KeepOutput) { $applyParityArguments += '-KeepOutput' }
+
+        $applyParityLeg = Invoke-Leg -Exe 'pwsh' -Arguments $applyParityArguments
+
+        if ($applyParityLeg.Exit -eq 0) {
+            Add-Timing $applyParityLabel 'compiled' $applyParityLeg.Seconds
+            Write-RecordedGreen 'ApplyParity' $applyParityAddress $applyParitySemantics
+        }
+        else {
+            Add-Timing $applyParityLabel 'FAILED' $applyParityLeg.Seconds
+            Clear-RecordedGreen 'ApplyParity'
+            $failures.Add((Write-LegFailure -Leg 'apply parity (Fable compile + node against the golden)' -Command $applyParityLeg.Command -Exit $applyParityLeg.Exit -Seconds $applyParityLeg.Seconds -Output $applyParityLeg.Output))
         }
     }
 }

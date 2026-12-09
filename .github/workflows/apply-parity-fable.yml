@@ -4,12 +4,12 @@
 #
 # The .NET half (src/Fuaran.UI.Ops.Tests/ApplyParityTests.fs) asserts every
 # corpus op's apply outcome against the committed oracle
-# (src/Fuaran.UI.Ops.Tests/apply-parity.golden.json) and runs via the workspace
-# conformance gate. This lane closes the loop on the Fable side: it builds the
-# `samples/apply-demo` Fable output (which references the now-Fable-clean
-# Fuaran.UI.Ops decode + apply engine and the canonical encoder), then replays
-# every golden op through the Fable-compiled `ApplyParity.evalOp` and asserts
-# byte-identical results. A Fable-vs-.NET divergence — e.g. a float-formatter or
+# (src/Fuaran.UI.Ops.Tests/apply-parity.golden.json). This lane closes the loop
+# on the Fable side through tests/fable-laws/apply-parity.ps1, which the local
+# gate's Fable stage runs too (Phase 2683): it builds the `samples/apply-demo`
+# Fable output (the Fuaran.UI.Ops decode + apply engine and the canonical
+# encoder), then replays every golden op through the Fable-compiled
+# `ApplyParity.evalOp` and asserts byte-identical results. A Fable-vs-.NET divergence — e.g. a float-formatter or
 # coercion regression in the Fable mirror — fails the build, so the parity gate
 # is real CI, not just a manual browser session.
 #
@@ -92,20 +92,14 @@ jobs:
       - name: Create empty local-nuget-feed on the runner
         run: mkdir -p ../../../local-nuget-feed
 
-      - name: Restore .NET tools
-        run: dotnet tool restore
-
-      # Transpile the apply-demo sample. The build does NOT need DEBUG: the
-      # parity runner imports ApplyParity.evalOp directly (the DOM/REPL host in
-      # Main.fs is dead code for this lane). --noCache forces a clean compile so
-      # a stale .fable cache can't mask a real divergence.
-      - name: Fable-build the apply-parity module
-        working-directory: samples/apply-demo
-        run: dotnet fable ApplyDemo.fsproj -o output --noCache
-
+      # Phase 2683 — the SAME entry point the local gate's Fable stage runs
+      # (tests/fable-laws/fable-check.ps1, section 2c'), so the two cannot run
+      # different legs. It restores the .NET tools, Fable-compiles the apply-demo
+      # sample with --noCache (a stale .fable cache cannot mask a divergence),
+      # and runs parity-runner.mjs against the committed golden under Node.
       - name: Assert Fable apply parity against the golden
-        working-directory: samples/apply-demo
-        run: node parity-runner.mjs
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/fable-laws/apply-parity.ps1
 
   # ── The Fable portability guard ───────────────────────────────────────────
   #
@@ -202,7 +196,8 @@ jobs:
   # `Fuaran.sln` or joins this job. To find drift, diff the `*.?sproj` files on
   # disk against the ones the solution names.
   #
-  # apply-demo is deliberately absent — the parity job above already builds it.
+  # apply-demo is deliberately absent — the parity job above already builds it
+# (through tests/fable-laws/apply-parity.ps1, which the local gate runs too).
   # tests/core-fable is deliberately absent — the Fable stage the
   # `fable-portability` job runs compiles it (and builds it for .NET whenever
   # its value leg runs).

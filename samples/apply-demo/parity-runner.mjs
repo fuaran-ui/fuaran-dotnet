@@ -25,22 +25,30 @@
 //
 //  Pure Node ESM — `ApplyParity.js` imports only the Ops engine + canonical
 //  encoder + types (no React / DOM / Fuaran.MVU), so no JSDOM or browser is needed.
-//  Run after `dotnet fable ApplyDemo.fsproj -o output` has produced the output:
-//      node parity-runner.mjs
+//  The gate and CI run it through `tests/fable-laws/apply-parity.ps1`, which
+//  compiles the output first (Phase 2683). By hand, after
+//  `dotnet fable ApplyDemo.fsproj -o output`:
+//      node parity-runner.mjs [<fable output dir>] [<golden>]
+//  Both arguments default to `output/` here and the committed golden; a
+//  perturbed golden is how the leg's go-red proof is run.
 //  Exits non-zero on any divergence or an empty golden.
 // ============================================================================
 
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-// The Fable output module exposing the shared, pipeline-neutral `evalOp`.
-const fableOutput = join(here, "output", "ApplyParity.js");
+// The Fable output directory, and in it the module exposing the shared,
+// pipeline-neutral `evalOp`.
+const outDir = process.argv[2] ? resolve(process.argv[2]) : join(here, "output");
+const fableOutput = join(outDir, "ApplyParity.js");
 // The committed oracle both pipelines assert against (self-contained: each row
 // carries { name, op, expected }).
-const goldenPath = join(here, "..", "..", "src", "Fuaran.UI.Ops.Tests", "apply-parity.golden.json");
+const goldenPath = process.argv[3]
+  ? resolve(process.argv[3])
+  : join(here, "..", "..", "src", "Fuaran.UI.Ops.Tests", "apply-parity.golden.json");
 
 const { evalOp } = await import(pathToFileURL(fableOutput).href);
 
@@ -90,7 +98,7 @@ console.log("apply-parity Fable lane: PASS");
 
 // Fable writes each transpiled package to `fable_modules/<id>.<version>/`; the
 // version follows the pin, so the directory is found rather than named.
-const fableModules = join(here, "output", "fable_modules");
+const fableModules = join(outDir, "fable_modules");
 const coreTextDir = readdirSync(fableModules).find((d) => /^Fuaran\.Core\.Text\.\d/.test(d));
 if (!coreTextDir) {
   console.error(`no Fuaran.Core.Text package under ${fableModules} — was the Fable build run?`);

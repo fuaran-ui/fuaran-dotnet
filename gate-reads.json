@@ -13,6 +13,7 @@
     "docs/prompt-pack-variants/**",
     "docs/tools/**",
     "proofs.json",
+    "samples/apply-demo/parity-runner.mjs",
     "scripts/**",
     "test-suites.json",
     "validator-coverage.json"
@@ -32,6 +33,7 @@
     "Build.fsproj",
     "tests/core-fable/CoreFable.fsproj",
     "src/Fuaran.UI.Program.Parity.Fable/Fuaran.UI.Program.Parity.Fable.fsproj",
+    "samples/apply-demo/ApplyDemo.fsproj",
     "tests/fable-pack-consumer/FablePackConsumer.fsproj",
     "tests/fable-pack-consumer/scaffold-panel/ScaffoldPanel.fsproj",
     "tests/fable-watch-consumer/FableWatchConsumer.fsproj",
@@ -41,10 +43,6 @@
     {
       "path": "benchmarks/Fuaran.UI.Ops.Benchmarks/escape-node/EscapeNode.fsproj",
       "reason": "the node leg of the escape-rate benchmark: a timing that needs a Node runtime, deliberately outside Fuaran.sln and the gate; run by hand with run-escape-node.ps1"
-    },
-    {
-      "path": "samples/apply-demo/ApplyDemo.fsproj",
-      "reason": "the in-page apply host: outside Fuaran.sln and the local gate (run.ps1); CI's apply-parity-fable workflow Fable-compiles it and runs its parity job"
     },
     {
       "path": "samples/giraffe-ssr/GiraffeSsr.Sample.fsproj",
