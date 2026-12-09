@@ -558,7 +558,10 @@ let tests =
               let declaredRefines =
                   [ "Rating 'max' must be at least N — a scale with N positions cannot be rendered or announced"
                     "Tokens declares 'allowFreeText' false and no 'suggestions' source — the field could admit no token by any gesture. Give it a suggestion source, or leave 'allowFreeText' at its default of true"
-                    "autoAdvanceMs must be a positive integer" ]
+                    "autoAdvanceMs must be a positive integer"
+                    "Curve 'x' must be a domain with finite ends and 'min' below 'max'"
+                    "Curve 'y' must be a range with finite ends and 'min' below 'max'"
+                    "Curve 'value' is not a knot list an Interpolate accepts:" ]
 
               let observed = refinedAway |> Seq.sort |> List.ofSeq
 
