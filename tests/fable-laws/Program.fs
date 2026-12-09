@@ -247,6 +247,21 @@ let main _ =
     for line in nativeDiff.Lines do
         printfn "%s" line
 
+    // ---- law 19: a step's refusal and diagnostics agree on both pipelines ----
+    // Phase 2683. The corpus records the refusal flag only; these lines carry the
+    // code, the message and the diagnostics for the harness to compare.
+    let programDetail = ProgramDetailLaw.programDetailLaw ()
+
+    for line in programDetail.Lines do
+        printfn "%s" line
+
+    // ---- law 20: a theme's number is ECMA text on both pipelines ----
+    // Phase 2683. Each case states the text, so either leg strays alone.
+    let themeNumber = ThemeNumberLaw.themeNumberLaw ()
+
+    for line in themeNumber.Lines do
+        printfn "%s" line
+
     let violations =
         Laws.mergeViolations mergeVerdict
         + laneFailures
@@ -269,6 +284,8 @@ let main _ =
         + pageLayers.Violations
         + bindingType.Violations
         + nativeDiff.Violations
+        + programDetail.Violations
+        + themeNumber.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----
     // Phase 2570. Asynchronous, as WebCrypto is: the TOTAL line is printed once

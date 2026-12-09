@@ -76,11 +76,59 @@ type ScriptedEvent =
 /// this runner's own default declined would be a fact about a policy the corpus
 /// never named. `Some []` is the positive claim that it was consulted and
 /// declined nothing.
+///
+/// `Detail` is what the step said about itself (Phase 2683): which refusal, in
+/// its code and message, and the diagnostics it raised. A placement observes it;
+/// the corpus does not record it, so an expectation read from the corpus carries
+/// `None` and only two placements compare it. Without it two placements that
+/// refused the same event for different reasons agreed.
 type StepObservation =
     { ResolvedJson: string
       Effects: string list
       Refused: bool
-      Denials: EffectDenial list option }
+      Denials: EffectDenial list option
+      Detail: StepDetail option }
+
+/// A step's refusal as `<code>: <message>`, and its diagnostics, each described.
+and StepDetail =
+    { Refusal: string option
+      Diagnostics: string list }
+
+module StepDetail =
+    let private gate (reason: RejectReason) : string =
+        let code =
+            match reason with
+            | RejectReason.UnknownNode _ -> "UnknownNode"
+            | RejectReason.IllegitimateEvent _ -> "IllegitimateEvent"
+            | RejectReason.PayloadOutOfBounds _ -> "PayloadOutOfBounds"
+            | RejectReason.DispatchDenied _ -> "DispatchDenied"
+            | RejectReason.BodyReadRefused _ -> "BodyReadRefused"
+            | RejectReason.UploadCeilingExceeded _ -> "UploadCeilingExceeded"
+
+        code + ": " + RejectReason.describe reason
+
+    let private budget (detail: string) : string = "BudgetExceeded: " + detail
+
+    /// The server placement's step.
+    let ofBounded (rejected: BoundedReject option) (diagnostics: BoundedDiagnostic list) : StepDetail =
+        { Refusal =
+            rejected
+            |> Option.map (function
+                | BoundedReject.Gate reason -> gate reason
+                | BoundedReject.BudgetExceeded detail -> budget detail)
+          Diagnostics = diagnostics |> List.map BoundedDiagnostic.describe }
+
+    /// The client placement's step.
+    let ofProgram (rejected: ProgramReject option) (diagnostics: BoundedDiagnostic list) : StepDetail =
+        { Refusal =
+            rejected
+            |> Option.map (function
+                | ProgramReject.Gate reason -> gate reason
+                | ProgramReject.BudgetExceeded detail -> budget detail)
+          Diagnostics = diagnostics |> List.map BoundedDiagnostic.describe }
+
+    /// Step 0, before any event: nothing refused, nothing raised.
+    let initial: StepDetail = { Refusal = None; Diagnostics = [] }
 
 /// Where two placements stopped agreeing.
 type Divergence =
@@ -231,7 +279,8 @@ let runServerPlacement (fixture: Fixture) : Result<StepObservation list, string>
                         { ResolvedJson = canonical next.Resolved
                           Effects = out.Effects |> List.map ClientEffect.encode
                           Refused = out.Rejected.IsSome
-                          Denials = observeDenials fixture.HostPolicy registry out.Effects })
+                          Denials = observeDenials fixture.HostPolicy registry out.Effects
+                          Detail = Some(StepDetail.ofBounded out.Rejected out.Diagnostics) })
                 (session, None)
             |> List.choose snd
 
@@ -241,7 +290,8 @@ let runServerPlacement (fixture: Fixture) : Result<StepObservation list, string>
             { ResolvedJson = canonical session.Resolved
               Effects = []
               Refused = false
-              Denials = observeDenials fixture.HostPolicy registry [] }
+              Denials = observeDenials fixture.HostPolicy registry []
+              Detail = Some StepDetail.initial }
             :: observations
         )
 
@@ -282,7 +332,8 @@ let runClientPlacement (fixture: Fixture) : Result<StepObservation list, string>
                           // The loop's OWN denials on this placement — it holds
                           // the registry, so what it declined is what it says it
                           // declined, not something the runner recomputed.
-                          Denials = fixture.HostPolicy |> Option.map (fun _ -> out.Denials) })
+                          Denials = fixture.HostPolicy |> Option.map (fun _ -> out.Denials)
+                          Detail = Some(StepDetail.ofProgram out.Rejected out.Diagnostics) })
                 (program, None)
             |> List.choose snd
 
@@ -290,7 +341,8 @@ let runClientPlacement (fixture: Fixture) : Result<StepObservation list, string>
             { ResolvedJson = canonical program.Resolved
               Effects = []
               Refused = false
-              Denials = fixture.HostPolicy |> Option.map (fun _ -> []) }
+              Denials = fixture.HostPolicy |> Option.map (fun _ -> [])
+              Detail = Some StepDetail.initial }
             :: observations
         )
 
@@ -298,7 +350,8 @@ let runClientPlacement (fixture: Fixture) : Result<StepObservation list, string>
 
 /// Compare two placements' observations step by step, returning the FIRST
 /// divergence. Field order matters for the report's usefulness: the resolved
-/// tree first (the semantics), then the effects, then the refusal — a
+/// tree first (the semantics), then the effects, then the refusal and its
+/// detail (Phase 2683), then the denials — a
 /// divergence in the tree explains a later divergence in the effects, so
 /// reporting the effects first would name the symptom and hide the cause.
 let compare (fixture: string) (legA: string) (a: StepObservation list) (legB: string) (b: StepObservation list) =
@@ -335,16 +388,27 @@ let compare (fixture: string) (legA: string) (a: StepObservation list) (legB: st
                 | Some [] -> "[]"
                 | Some denials -> denials |> List.map EffectDenial.encodeWire |> String.concat ","
 
+            let describeRefusal (r: string option) = defaultArg r "(none)"
+
             if x.ResolvedJson <> y.ResolvedJson then
                 mismatch "resolved tree" x.ResolvedJson y.ResolvedJson
             elif x.Effects <> y.Effects then
                 mismatch "effects" (String.concat "," x.Effects) (String.concat "," y.Effects)
             elif x.Refused <> y.Refused then
                 mismatch "refusal" (string x.Refused) (string y.Refused)
-            elif x.Denials <> y.Denials then
-                mismatch "denials" (describeDenials x.Denials) (describeDenials y.Denials)
+            // The detail only where both placements observed it: an expectation
+            // read from the corpus records the refusal flag alone.
             else
-                None)
+                match x.Detail, y.Detail with
+                | Some dx, Some dy when dx.Refusal <> dy.Refusal ->
+                    mismatch "refusal detail" (describeRefusal dx.Refusal) (describeRefusal dy.Refusal)
+                | Some dx, Some dy when dx.Diagnostics <> dy.Diagnostics ->
+                    mismatch "diagnostics" (String.concat " | " dx.Diagnostics) (String.concat " | " dy.Diagnostics)
+                | _ ->
+                    if x.Denials <> y.Denials then
+                        mismatch "denials" (describeDenials x.Denials) (describeDenials y.Denials)
+                    else
+                        None)
 
 // ─── The expectation, made placement-independent ─────────────────────────────
 

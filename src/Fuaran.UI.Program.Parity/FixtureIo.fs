@@ -134,6 +134,8 @@ let private readExpectation (name: string) (json: string) : StepObservation list
           { ResolvedJson = el.GetProperty("tree").GetRawText()
             Effects = [ for e in el.GetProperty("effects").EnumerateArray() -> e.GetString() ]
             Refused = el.GetProperty("refused").GetBoolean()
+            // The corpus records the refusal flag, not its detail (Phase 2683).
+            Detail = None
             // ABSENT and EMPTY are different facts here (§10.3): absent means
             // the seam was not observed, empty means it was and declined
             // nothing. So the member is read as an option rather than defaulted

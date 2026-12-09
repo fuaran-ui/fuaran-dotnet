@@ -182,16 +182,71 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // them out and ring the toggle's focus.
 let vocabularyFingerprint = "fv1:cc3c94f07393da30"
 
-/// parity: format a float invariantly across both pipelines. The .NET branch
-/// pins InvariantCulture so a comma-decimal locale can't corrupt the CSS/JSON;
-/// the Fable branch uses `string`, which JS renders culture-invariantly already.
-/// Both yield shortest-round-trippable output, so emitted CSS/JSON is identical
-/// to the prior per-site `ToString(InvariantCulture)` calls.
-let inline private invariantFloat (v: float) : string =
+/// A float as JavaScript's `String(x)` spells it (ECMA-262 Number::toString), on both pipelines:
+/// the shortest round-trip digits, positional from 1e-6 up to (not including) 1e21 and exponential
+/// outside that (`1e-7`, `1.5e+300`), `-0` as `0`, and `NaN` / `Infinity` / `-Infinity`. The theme's
+/// CSS and JSON numbers are written with it, and so is `Formatting`'s `CellFormat` text (Phase 1941).
+/// Under Fable it is the JavaScript itself; on .NET it is read off the invariant `"R"` digits,
+/// since every BCL spelling switches to exponent form far below 1e21 (`1E-05`, `1E+15`) and keeps
+/// the sign of a negative zero (Phase 2683).
 #if FABLE_COMPILER
-    string v
+[<Fable.Core.Emit("String($0)")>]
+let internal jsNumberText (value: float) : string = Fable.Core.Util.jsNative
 #else
-    v.ToString(System.Globalization.CultureInfo.InvariantCulture)
+let internal jsNumberText (value: float) : string =
+    if System.Double.IsNaN value then
+        "NaN"
+    elif System.Double.IsPositiveInfinity value then
+        "Infinity"
+    elif System.Double.IsNegativeInfinity value then
+        "-Infinity"
+    elif value = 0.0 then
+        "0"
+    else
+        // The shortest round-trip digits and their decimal exponent, read off
+        // the invariant `"R"` spelling (`1234567.5`, `1E+21`, `1.234E-06`).
+        let r = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+        let negative = r.StartsWith "-"
+        let body = if negative then r.Substring 1 else r
+
+        let mantissa, exponent =
+            match body.IndexOf 'E' with
+            | -1 -> body, 0
+            | i ->
+                body.Substring(0, i),
+                System.Int32.Parse(body.Substring(i + 1), System.Globalization.CultureInfo.InvariantCulture)
+
+        let intPart, fracPart =
+            match mantissa.IndexOf '.' with
+            | -1 -> mantissa, ""
+            | i -> mantissa.Substring(0, i), mantissa.Substring(i + 1)
+
+        let all = intPart + fracPart
+        let leadingZeros = all.Length - all.TrimStart('0').Length
+        let digits = all.TrimStart('0').TrimEnd('0')
+        // ECMA-262 Number::toString: the value is 0.<digits> × 10^n.
+        let k = digits.Length
+        let n = intPart.Length + exponent - leadingZeros
+
+        let text =
+            if k <= n && n <= 21 then
+                digits + System.String('0', n - k)
+            elif 0 < n && n <= 21 then
+                digits.Substring(0, n) + "." + digits.Substring n
+            elif -6 < n && n <= 0 then
+                "0." + System.String('0', -n) + digits
+            else
+                let e = n - 1
+
+                let lead =
+                    if k = 1 then
+                        digits
+                    else
+                        digits.Substring(0, 1) + "." + digits.Substring 1
+
+                lead + "e" + (if e < 0 then "-" else "+") + string (abs e)
+
+        if negative then "-" + text else text
 #endif
 
 /// Sanitise an author-supplied (or AI-emitted) string for safe use as a
@@ -625,10 +680,10 @@ let colorVarToCss (color: ColorVar) : string =
         else
             Fuaran.UI.EmissionGrammar.cssRefusalValue
     | ColorVar.OKLCH(l, c, h, alpha) ->
-        let lStr = invariantFloat l
-        let cStr = invariantFloat c
-        let hStr = invariantFloat h
-        let aStr = invariantFloat alpha
+        let lStr = jsNumberText l
+        let cStr = jsNumberText c
+        let hStr = jsNumberText h
+        let aStr = jsNumberText alpha
         sprintf "oklch(%s %s %s / %s)" lStr cStr hStr aStr
     // Phase 1523 — `CssRaw` is the theme's declared escape hatch to an arbitrary
     // CSS value, and its output lands in a `:root { --fuaran-x: <value>; }`
@@ -672,10 +727,6 @@ let private interactionStatesInOrder (interaction: Interaction) : (string * Tone
       "focus", interaction.Focus
       "active", interaction.Active
       "disabled", interaction.Disabled ]
-
-/// Format a unitless float as the reference CSS does — invariant culture,
-/// no trailing zero past the meaningful precision (`1.5` not `1.50`).
-let private floatCss (value: float) : string = invariantFloat value
 
 /// Phase 2482 — the chart token group's CSS variables:
 /// `--fuaran-chart-series-{1..N}` in assignment order, then
@@ -740,9 +791,9 @@ let toCssVariables (theme: Theme) : (string * string) list =
       "--fuaran-font-weight-bold", string theme.FontWeight.Bold
 
       // Line heights (3)
-      "--fuaran-line-height-tight", floatCss theme.LineHeight.Tight
-      "--fuaran-line-height-normal", floatCss theme.LineHeight.Normal
-      "--fuaran-line-height-relaxed", floatCss theme.LineHeight.Relaxed
+      "--fuaran-line-height-tight", jsNumberText theme.LineHeight.Tight
+      "--fuaran-line-height-normal", jsNumberText theme.LineHeight.Normal
+      "--fuaran-line-height-relaxed", jsNumberText theme.LineHeight.Relaxed
 
       // Component dimensions (button pad 2 + radius 4 + border 1 = 7)
       "--fuaran-button-pad-y", theme.ButtonSize.PadY
@@ -864,8 +915,6 @@ let private escapeJsonString (s: string) : string =
 
 let private jsonString (value: string) : string = "\"" + escapeJsonString value + "\""
 
-let private jsonNumber (value: float) : string = invariantFloat value
-
 let private jsonInt (value: int) : string =
     value.ToString(System.Globalization.CultureInfo.InvariantCulture)
 
@@ -881,10 +930,10 @@ let private colorVarToJsonString (color: ColorVar) : string =
     | ColorVar.OKLCH(l, c, h, alpha) ->
         jsonObject
             [ "kind", jsonString "oklch"
-              "l", jsonNumber l
-              "c", jsonNumber c
-              "h", jsonNumber h
-              "alpha", jsonNumber alpha ]
+              "l", jsNumberText l
+              "c", jsNumberText c
+              "h", jsNumberText h
+              "alpha", jsNumberText alpha ]
     | ColorVar.CssRaw raw -> jsonObject [ "kind", jsonString "cssRaw"; "value", jsonString raw ]
 
 let private toneStopsToJsonString (stops: ToneStops) : string =
@@ -960,9 +1009,9 @@ let toJson (theme: Theme) : string =
                 "bold", jsonInt theme.FontWeight.Bold ]
           "lineHeight",
           jsonObject
-              [ "tight", jsonNumber theme.LineHeight.Tight
-                "normal", jsonNumber theme.LineHeight.Normal
-                "relaxed", jsonNumber theme.LineHeight.Relaxed ]
+              [ "tight", jsNumberText theme.LineHeight.Tight
+                "normal", jsNumberText theme.LineHeight.Normal
+                "relaxed", jsNumberText theme.LineHeight.Relaxed ]
           "radius",
           jsonObject
               [ "sm", jsonString theme.Radius.Sm

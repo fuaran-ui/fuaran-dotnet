@@ -120,6 +120,8 @@ let private parseExpectation (name: string) (json: string) : StepObservation lis
         { ResolvedJson = JS.JSON.stringify (el?tree)
           Effects = List.ofArray effects
           Refused = el?refused
+          // The corpus records the refusal flag, not its detail (Phase 2683).
+          Detail = None
           // Absent and empty are different facts (§10.3), which is exactly the
           // distinction `isNullOrUndefined` is here to preserve: an absent
           // member means the seam was unobserved, an empty array means it was

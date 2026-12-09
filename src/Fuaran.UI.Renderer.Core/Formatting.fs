@@ -468,6 +468,9 @@ let currencySymbol (isoCode: string) : string =
 //     digits by the same rounding, then spelled by `String(x)` — so `1234` at 3
 //     is `1230` and never `1.23E+03`.
 //
+// `jsNumberText` is `Theme.jsNumberText`, which the theme's CSS and JSON spell
+// numbers with too, defined there because `Theme.fs` compiles first.
+//
 // Fable emits the JavaScript itself. The .NET pipeline cannot lean on the BCL:
 // every `ToString` overload that takes no provider reads the CURRENT culture (a
 // de-DE host wrote `1,50` where the bundle hydrated `1.50`), `"G<n>"` and `%g`
@@ -485,10 +488,11 @@ let private fixedDigits (digits: int) : int = max 0 (min 100 digits)
 
 let private precisionDigits (digits: int) : int = max 1 (min 100 digits)
 
-#if FABLE_COMPILER
+/// `String(x)`, shared with the theme's own number text (Phase 2683).
+let private jsNumberText (value: float) : string =
+    Fuaran.UI.Renderer.Theme.jsNumberText value
 
-[<Fable.Core.Emit("String($0)")>]
-let private jsNumberText (value: float) : string = Fable.Core.Util.jsNative
+#if FABLE_COMPILER
 
 [<Fable.Core.Emit("$1.toFixed($0)")>]
 let private jsToFixed (digits: int) (value: float) : string = Fable.Core.Util.jsNative
@@ -499,59 +503,6 @@ let private jsSignificant (digits: int) (value: float) : string = Fable.Core.Uti
 #else
 
 let private invariant = System.Globalization.CultureInfo.InvariantCulture
-
-let private jsNumberText (value: float) : string =
-    if System.Double.IsNaN value then
-        "NaN"
-    elif System.Double.IsPositiveInfinity value then
-        "Infinity"
-    elif System.Double.IsNegativeInfinity value then
-        "-Infinity"
-    elif value = 0.0 then
-        "0"
-    else
-        // The shortest round-trip digits and their decimal exponent, read off
-        // the invariant `"R"` spelling (`1234567.5`, `1E+21`, `1.234E-06`).
-        let r = value.ToString("R", invariant)
-        let negative = r.StartsWith "-"
-        let body = if negative then r.Substring 1 else r
-
-        let mantissa, exponent =
-            match body.IndexOf 'E' with
-            | -1 -> body, 0
-            | i -> body.Substring(0, i), System.Int32.Parse(body.Substring(i + 1), invariant)
-
-        let intPart, fracPart =
-            match mantissa.IndexOf '.' with
-            | -1 -> mantissa, ""
-            | i -> mantissa.Substring(0, i), mantissa.Substring(i + 1)
-
-        let all = intPart + fracPart
-        let leadingZeros = all.Length - all.TrimStart('0').Length
-        let digits = all.TrimStart('0').TrimEnd('0')
-        // ECMA-262 Number::toString: the value is 0.<digits> × 10^n.
-        let k = digits.Length
-        let n = intPart.Length + exponent - leadingZeros
-
-        let text =
-            if k <= n && n <= 21 then
-                digits + System.String('0', n - k)
-            elif 0 < n && n <= 21 then
-                digits.Substring(0, n) + "." + digits.Substring n
-            elif -6 < n && n <= 0 then
-                "0." + System.String('0', -n) + digits
-            else
-                let e = n - 1
-
-                let lead =
-                    if k = 1 then
-                        digits
-                    else
-                        digits.Substring(0, 1) + "." + digits.Substring 1
-
-                lead + "e" + (if e < 0 then "-" else "+") + string (abs e)
-
-        if negative then "-" + text else text
 
 /// |value| as an exact ratio of integers (finite `value`).
 let private exactRatio (value: float) : System.Numerics.BigInteger * System.Numerics.BigInteger =

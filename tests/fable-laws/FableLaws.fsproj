@@ -80,6 +80,12 @@
     <!-- Law 18 (Phase 2683): TreeOpDiff emits the same ops on both pipelines for an edit only the
          in-process population carries (a non-Literal TextSource, a structured CellFormat). -->
     <Compile Include="NativeDiffLaw.fs" />
+    <!-- Law 19 (Phase 2683): the client placement reports the same refusal code, message and
+         diagnostics for each step on both pipelines, over the driver-semantics seeds. -->
+    <Compile Include="ProgramDetailLaw.fs" />
+    <!-- Law 20 (Phase 2683): a theme's number is spelled by ECMA-262 Number::toString on both
+         pipelines, across the exponent range. -->
+    <Compile Include="ThemeNumberLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
@@ -98,6 +104,8 @@
     <ProjectReference Include="..\..\src\Fuaran.UI.ServerDriven\Fuaran.UI.ServerDriven.fsproj" />
     <!-- Law 10's subject: UiWitness.ecdsaP256, the published page verifier. -->
     <ProjectReference Include="..\..\src\Fuaran.UI.Program\Fuaran.UI.Program.fsproj" />
+    <!-- Law 19's subject: the program parity runner and its seeds. -->
+    <ProjectReference Include="..\..\src\Fuaran.UI.Program.Parity\Fuaran.UI.Program.Parity.fsproj" />
     <!-- Law 13's subject: the AI wire writer (DrawingSvg comes with Renderer.Core above). -->
     <ProjectReference Include="..\..\src\Fuaran.UI.AiWire\Fuaran.UI.AiWire.fsproj" />
     <!-- Law 15's subject: the certified fragment library, offered to Fable consumers. -->

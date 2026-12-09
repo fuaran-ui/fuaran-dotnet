@@ -113,21 +113,25 @@ let private parityTests () =
                   [ { ResolvedJson = "same"
                       Effects = []
                       Refused = false
-                      Denials = None }
+                      Denials = None
+                      Detail = None }
                     { ResolvedJson = "left"
                       Effects = []
                       Refused = false
-                      Denials = None } ]
+                      Denials = None
+                      Detail = None } ]
 
               let b =
                   [ { ResolvedJson = "same"
                       Effects = []
                       Refused = false
-                      Denials = None }
+                      Denials = None
+                      Detail = None }
                     { ResolvedJson = "right"
                       Effects = []
                       Refused = false
-                      Denials = None } ]
+                      Denials = None
+                      Detail = None } ]
 
               match compare "probe" "A" a "B" b with
               | None -> failtest "the comparison missed a divergence it was handed"
@@ -141,9 +145,50 @@ let private parityTests () =
                   [ { ResolvedJson = "x"
                       Effects = []
                       Refused = false
-                      Denials = None } ]
+                      Denials = None
+                      Detail = None } ]
 
               Expect.isSome (compare "probe" "A" a "B" []) "a placement that stopped early is a divergence"
+          }
+
+          test "a refusal for a different reason, or a different diagnostic, is a divergence (Phase 2683)" {
+              // The go-red proof for the step detail, by perturbing a real run: the
+              // refused step keeps its flag and changes its reason, which the
+              // comparison could not see while it read the flag alone.
+              let refusing =
+                  fixtures
+                  |> List.tryPick (fun f ->
+                      match runClientPlacement f with
+                      | Ok steps when steps |> List.exists _.Refused -> Some(f.Name, steps)
+                      | _ -> None)
+
+              match refusing with
+              | None -> failtest "no scenario refuses an event, so the refusal detail is unexercised"
+              | Some(name, steps) ->
+                  let perturb (edit: StepDetail -> StepDetail) =
+                      steps
+                      |> List.map (fun s ->
+                          if s.Refused then
+                              { s with
+                                  Detail = s.Detail |> Option.map edit }
+                          else
+                              s)
+
+                  let byReason =
+                      perturb (fun d ->
+                          { d with
+                              Refusal = d.Refusal |> Option.map (fun r -> r + " (another reason)") })
+
+                  let byDiagnostic =
+                      perturb (fun d ->
+                          { d with
+                              Diagnostics = d.Diagnostics @ [ "a diagnostic the other placement did not raise" ] })
+
+                  match compare name "A" steps "B" byReason, compare name "A" steps "B" byDiagnostic with
+                  | Some reason, Some diagnostic ->
+                      Expect.equal reason.Field "refusal detail" "the reason is compared, not the flag alone"
+                      Expect.equal diagnostic.Field "diagnostics" "and so are the diagnostics"
+                  | _ -> failtest "a refusal whose reason or diagnostics differ passed the comparison"
           }
 
           test "a host that PERFORMS the denied effect fails exactly the scenario that records it" {
