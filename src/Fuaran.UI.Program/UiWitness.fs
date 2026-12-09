@@ -678,12 +678,22 @@ let private substB (sources: BindingSources) (b: Binding<'T>) : Binding<'T> =
 let private substBOpt (sources: BindingSources) (bo: Binding<'T> option) : Binding<'T> option =
     bo |> Option.map (substB sources)
 
+/// `substB` for a numeric SCALAR slot (a Metric / LabelValueRow value, a trend,
+/// a progress fraction): resolved through `resolveScalarFloat`, so a scalar
+/// `Binding.Transform` yields its one cell, as the renderers read it.
+let private substFloat (sources: BindingSources) (b: Binding<float>) : Binding<float> =
+    match BindingResolver.resolveScalarFloat sources b with
+    | Resolved v -> Binding.Static(Some v)
+    | NotResolved
+    | Errored _
+    | I18nUnresolved _ -> b
+
 /// Resolve a bound `TextSource` to its `Literal`; pass `Literal` / `I18n`
-/// through (stable under `SetState`).
+/// through (stable under `SetState`). A text slot is a scalar slot.
 let private resolveText (sources: BindingSources) (t: TextSource) : TextSource =
     match t with
     | TextSource.Bound b ->
-        match BindingResolver.resolve sources b with
+        match BindingResolver.resolveScalarText sources b with
         | Resolved s -> TextSource.Literal s
         | NotResolved
         | Errored _
@@ -727,14 +737,14 @@ let resolveOwnFields (sources: BindingSources) (node: Node<obj>) : Node<obj> =
             NodeKind.Metric
                 { s with
                     Label = resolveText sources s.Label
-                    Value = substB sources s.Value
-                    Trend = substBOpt sources s.Trend
+                    Value = substFloat sources s.Value
+                    Trend = s.Trend |> Option.map (substFloat sources)
                     Comparisons =
                         s.Comparisons
                         |> List.map (fun c ->
                             { c with
                                 Label = resolveText sources c.Label
-                                Value = substB sources c.Value })
+                                Value = substFloat sources c.Value })
                     Subtext = resolveTextOpt sources s.Subtext }
         | NodeKind.Callout s ->
             NodeKind.Callout
@@ -744,14 +754,14 @@ let resolveOwnFields (sources: BindingSources) (node: Node<obj>) : Node<obj> =
         | NodeKind.Progress s ->
             NodeKind.Progress
                 { s with
-                    Fraction = substB sources s.Fraction
+                    Fraction = substFloat sources s.Fraction
                     Label = resolveTextOpt sources s.Label
                     Caveat = resolveTextOpt sources s.Caveat }
         | NodeKind.LabelValueRow s ->
             NodeKind.LabelValueRow
                 { s with
                     Label = resolveText sources s.Label
-                    Value = substB sources s.Value
+                    Value = substFloat sources s.Value
                     Help = resolveTextOpt sources s.Help }
         | NodeKind.Link s ->
             NodeKind.Link
