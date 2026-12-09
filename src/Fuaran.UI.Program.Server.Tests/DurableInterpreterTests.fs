@@ -204,7 +204,9 @@ let private driveWith
                         { ResolvedJson = CanonicalJson.encodeNode out.Resolved
                           Effects = out.ClientEffects |> List.map ClientEffect.encode
                           Refused = out.Rejected.IsSome
-                          Denials = observeDenials fixture.HostPolicy registry out.ClientEffects })
+                          Denials = observeDenials fixture.HostPolicy registry out.ClientEffects
+                          // This placement's refusal detail is not observed (Phase 2683).
+                          Detail = None })
                 (session, None)
             |> List.choose snd
 
@@ -212,7 +214,8 @@ let private driveWith
             { ResolvedJson = CanonicalJson.encodeNode session.Resolved
               Effects = []
               Refused = false
-              Denials = observeDenials fixture.HostPolicy registry [] }
+              Denials = observeDenials fixture.HostPolicy registry []
+              Detail = None }
             :: observations
         )
 

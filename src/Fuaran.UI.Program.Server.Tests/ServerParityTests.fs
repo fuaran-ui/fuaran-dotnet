@@ -99,7 +99,9 @@ let private runServerLogicPlacement
                           // surface that will — so the seam is applied here, to
                           // what the loop emitted, through the same decision
                           // procedure every other placement uses.
-                          Denials = observeDenials fixture.HostPolicy registry out.ClientEffects })
+                          Denials = observeDenials fixture.HostPolicy registry out.ClientEffects
+                          // This placement's refusal detail is not observed (Phase 2683).
+                          Detail = None })
                 (session, None)
             |> List.choose snd
 
@@ -107,7 +109,8 @@ let private runServerLogicPlacement
             { ResolvedJson = CanonicalJson.encodeNode session.Resolved
               Effects = []
               Refused = false
-              Denials = observeDenials fixture.HostPolicy registry [] }
+              Denials = observeDenials fixture.HostPolicy registry []
+              Detail = None }
             :: observations
         )
 
