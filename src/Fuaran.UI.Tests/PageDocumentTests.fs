@@ -26,6 +26,9 @@ open Fuaran.UI.Types
 let private documentOf (tree: string) (requests: string) (provenance: string) : string =
     sprintf """{"kind":"pageDocument","version":1,"tree":%s,"requests":%s,"provenance":%s}""" tree requests provenance
 
+/// A row cell, boxed: a value never null.
+let private cell (v: 'T) : obj = Unchecked.nonNull (box v)
+
 let private provenance =
     """{"author":"team-admin","at":"2026-10-30T09:00:00Z","opsHeads":{"platform":"sha256:0000000000000000000000000000000000000000000000000000000000000001"},"seededFrom":"sales/overview@1.0.0"}"""
 
@@ -146,6 +149,54 @@ let private metricOnStateOp =
 
 let private removeMetric = """{"$type":"RemoveNode","target":"revenue-today"}"""
 
+// Phase 3014 - a chart card stored as a page: a breakdown chart and a
+// day-on-day comparison chart, and the three values the card states of their
+// rows - the headline total, the legend, the change table - as projections.
+// The comparison's two series are named by their data (the two dates), so the
+// change table reads them by position.
+let private projectionTree =
+    """{"id":"card","kind":{"$type":"Box","children":[{"id":"headline","kind":{"$type":"Metric","label":"Revenue","value":{"$type":"Query","name":"headline-total"}}},{"id":"store-breakdown","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"Query","name":"breakdown","dependsOn":["range"]},"title":"Revenue by store","xField":"subject","yFields":["revenue"]}},{"id":"store-comparison","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"Query","name":"comparison","dependsOn":["range"]},"title":"Day on day","xField":"subject","yFields":[]}},{"id":"legend","kind":{"$type":"DataGrid","columns":[{"field":"subject","kind":{"$type":"Text"},"label":"Store"}],"rowKeyField":"subject","source":{"$type":"Query","name":"stores"}}},{"id":"changes","kind":{"$type":"DataGrid","columns":[{"field":"subject","kind":{"$type":"Text"},"label":"Store"},{"field":"change","kind":{"$type":"Text"},"label":"Change"}],"rowKeyField":"subject","source":{"$type":"Query","name":"change"}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+
+let private headlineTotal =
+    """{"kind":"projection","payload":{"kind":"sum","node":"store-breakdown","of":{"field":"revenue"},"source":"breakdown"}}"""
+
+let private projectionRequestsWith (headline: string) =
+    """{"breakdown":{"dependsOn":["range"],"kind":"presentation","payload":{"kind":"breakdown","metrics":["revenue"],"period":{"day":"2026-10-30","rangeDays":1},"subjectLevel":"store","tableId":"sales.store"}},"change":{"kind":"projection","payload":{"from":{"series":0},"kind":"difference","node":"store-comparison","relative":true,"source":"comparison","to":{"series":1}}},"comparison":{"dependsOn":["range"],"kind":"presentation","payload":{"kind":"comparison","metrics":["revenue"],"period":{"day":"2026-10-30","rangeDays":2},"subjectLevel":"store","tableId":"sales.store"}},"headline-total":"""
+    + headline
+    + ""","stores":{"kind":"projection","payload":{"kind":"distinct","node":"store-comparison","of":{"field":"subject"},"source":"comparison"}}}"""
+
+/// The card as a stored page: three projections over two presentation requests.
+let projectionPage =
+    documentOf projectionTree (projectionRequestsWith headlineTotal) provenance
+
+/// The card page with its headline projection's payload replaced.
+let private headlineAs (payload: string) =
+    documentOf
+        projectionTree
+        (projectionRequestsWith (sprintf """{"kind":"projection","payload":%s}""" payload))
+        provenance
+
+/// The breakdown and comparison rows the card is drawn from, as a host resolves
+/// them: (rows, the column order the source states). East has no figure for
+/// the first day, and South's first day is zero.
+let private breakdownRows: Row list * string list =
+    [ Map.ofList [ "subject", cell "north"; "revenue", cell 120.0 ]
+      Map.ofList [ "subject", cell "south"; "revenue", cell 5.0 ]
+      Map.ofList [ "subject", cell "east"; "revenue", cell 42.5 ] ],
+    [ "subject"; "revenue" ]
+
+let private comparisonRows: Row list * string list =
+    [ Map.ofList [ "subject", cell "north"; "2026-10-29", cell 100.0; "2026-10-30", cell 120.0 ]
+      Map.ofList [ "subject", cell "south"; "2026-10-29", cell 0.0; "2026-10-30", cell 5.0 ]
+      Map.ofList [ "subject", cell "east"; "2026-10-30", cell 42.5 ] ],
+    [ "subject"; "2026-10-29"; "2026-10-30" ]
+
+/// The host's reading of a result it stored: the tests store (rows, columns).
+let private rowsOf (raw: obj) : Result<Row list * string list, string> =
+    match raw with
+    | :? (Row list * string list) as stated -> Ok stated
+    | _ -> Error "not a row source"
+
 // ─── the corpus family ───────────────────────────────────────────────────────
 
 /// The `page-document/` family (WIRE_FORMAT §32.7), computed by the reference.
@@ -162,7 +213,8 @@ module Vectors =
     let private accepts =
         [ "presentation-page", presentationPage
           "pipeline-page", pipelinePage
-          "derived-series-page", derivedSeriesPage ]
+          "derived-series-page", derivedSeriesPage
+          "projection-page", projectionPage ]
 
     /// Documents decode refuses: (id, input).
     let rejects =
@@ -182,14 +234,116 @@ module Vectors =
           "undeclared-member",
           presentationPage.Substring(0, presentationPage.Length - 1)
           + ",\"signature\":\"x\"}"
-          "wrong-version", presentationPage.Replace("\"version\":1", "\"version\":2") ]
+          "wrong-version", presentationPage.Replace("\"version\":1", "\"version\":2")
+          "projection-with-depends-on",
+          documentOf
+              projectionTree
+              (projectionRequestsWith (
+                  headlineTotal.Replace(
+                      "{\"kind\":\"projection\"",
+                      "{\"dependsOn\":[\"range\"],\"kind\":\"projection\""
+                  )
+              ))
+              provenance
+          "projection-unknown-kind",
+          headlineAs """{"kind":"mean","node":"store-breakdown","of":{"field":"revenue"},"source":"breakdown"}"""
+          "projection-undeclared-member",
+          headlineAs
+              """{"kind":"sum","label":"Total","node":"store-breakdown","of":{"field":"revenue"},"source":"breakdown"}"""
+          "projection-operand-names-both",
+          headlineAs
+              """{"kind":"sum","node":"store-breakdown","of":{"field":"revenue","series":0},"source":"breakdown"}"""
+          "projection-negative-series",
+          headlineAs """{"kind":"sum","node":"store-breakdown","of":{"series":-1},"source":"breakdown"}"""
+          "projection-relative-false",
+          headlineAs
+              """{"from":{"series":0},"kind":"difference","node":"store-breakdown","relative":false,"source":"breakdown","to":{"series":0}}"""
+          "projection-without-source", headlineAs """{"kind":"sum","node":"store-breakdown","of":{"field":"revenue"}}""" ]
 
     /// Documents decode accepts and the page rules refuse: (id, input).
     let rules =
         [ "chart-inline-rows", pageWith chartInlineRows []
           "metric-on-state", pageWith metricOnState []
           "grid-static-rows", pageWith gridStaticRows []
-          "chart-derived-inline-rows", pageWith chartDerivedInlineRows [] ]
+          "chart-derived-inline-rows", pageWith chartDerivedInlineRows []
+          "projection-source-not-the-charts",
+          headlineAs """{"kind":"sum","node":"store-breakdown","of":{"field":"revenue"},"source":"comparison"}"""
+          "projection-node-not-a-chart",
+          headlineAs """{"kind":"sum","node":"legend","of":{"field":"subject"},"source":"comparison"}"""
+          "projection-over-a-projection",
+          headlineAs """{"kind":"distinct","node":"changes","of":{"field":"subject"},"source":"change"}"""
+          "projection-field-undeclared",
+          headlineAs """{"kind":"sum","node":"store-breakdown","of":{"field":"orders"},"source":"breakdown"}"""
+          "projection-series-past-the-declared",
+          headlineAs """{"kind":"sum","node":"store-breakdown","of":{"series":1},"source":"breakdown"}"""
+          "projection-sum-of-the-axis",
+          headlineAs """{"kind":"sum","node":"store-breakdown","of":{"field":"subject"},"source":"breakdown"}"""
+          "projection-difference-from-the-axis",
+          headlineAs
+              """{"from":{"field":"subject"},"kind":"difference","node":"store-breakdown","source":"breakdown","to":{"field":"region"}}""" ]
+
+    /// Phase 3014 - documents the page-document validator mode (`validatePage`)
+    /// passes whole: (id, input). The card's charts re-resolve on `range`, a
+    /// state key no Filters chip declares (WIRE_FORMAT 32.1).
+    let validates =
+        [ "depends-on-names-a-state-key", presentationPage
+          "projection-page", projectionPage ]
+
+    let private rowsJson ((rows, columns): Row list * string list) : JVal =
+        let cellJson (v: obj) =
+            match v with
+            | :? string as t -> JStr t
+            | :? float as f -> JFloat f
+            | other -> failwithf "an authored cell the vector cannot carry: %A" other
+
+        JObj
+            [ "columns", JArr(columns |> List.map JStr)
+              "rows",
+              JArr(
+                  rows
+                  |> List.map (fun r -> JObj(r |> Map.toList |> List.map (fun (k, v) -> k, cellJson v)))
+              ) ]
+
+    let private valueJson (v: obj) : JVal =
+        let cellJson (c: obj) =
+            match c with
+            | :? string as t -> JStr t
+            | :? float as f -> JFloat f
+            | other -> failwithf "a projected cell the vector cannot carry: %A" other
+
+        match v with
+        | :? float as f -> JFloat f
+        | :? (Row list) as rows ->
+            JArr(
+                rows
+                |> List.map (fun r -> JObj(r |> Map.toList |> List.map (fun (k, c) -> k, cellJson c)))
+            )
+        | other -> failwithf "a projected value the vector cannot carry: %A" other
+
+    let private outcomeJson (o: SourceOutcome) : JVal =
+        match o with
+        | Ok(key, v) -> JObj [ "key", JStr key; "value", valueJson v ]
+        | Error r -> JObj [ "key", JStr r.Source; "refused", JStr r.Reason ]
+
+    /// Phase 3014 - the projection page computed over resolved rows: (id, the
+    /// sources the host resolved, by key).
+    let projects =
+        [ "the-card", [ "breakdown", breakdownRows; "comparison", comparisonRows ]
+          "a-subject-twice",
+          [ "comparison",
+            (fst comparisonRows
+             @ [ Map.ofList [ "subject", cell "north"; "2026-10-29", cell 80.0; "2026-10-30", cell 60.0 ] ],
+             snd comparisonRows) ]
+          "series-in-the-stated-column-order",
+          [ "comparison", (fst comparisonRows, [ "subject"; "2026-10-30"; "2026-10-29" ]) ]
+          "series-in-ordinal-order-when-no-columns-are-stated", [ "comparison", (fst comparisonRows, []) ]
+          "a-non-number-in-a-summed-column",
+          [ "breakdown",
+            (fst breakdownRows
+             @ [ Map.ofList [ "subject", cell "west"; "revenue", cell "n/a" ] ],
+             []) ]
+          "a-comparison-with-one-series",
+          [ "comparison", ([ Map.ofList [ "subject", cell "north"; "2026-10-30", cell 1.0 ] ], []) ] ]
 
     /// Phase 2552 - op lists applied to the presentation page through the
     /// page-aware apply (`Apply.PageDocument.applyOps`) that it admits: (id, ops).
@@ -269,6 +423,19 @@ module Vectors =
         | PreEmitValidate.PreEmitDefect.PageSourceNotRequest(nodeId, _, slot, _)
         | PreEmitValidate.PreEmitDefect.PageInlineRows(nodeId, _, slot) ->
             JObj [ "code", JStr code; "nodeId", JStr nodeId; "slot", JStr slot ]
+        | PreEmitValidate.PreEmitDefect.ProjectionSourceUnbound(key, nodeId, source) ->
+            JObj
+                [ "code", JStr code
+                  "key", JStr key
+                  "nodeId", JStr nodeId
+                  "source", JStr source ]
+        | PreEmitValidate.PreEmitDefect.ProjectionFieldUndeclared(key, nodeId, field)
+        | PreEmitValidate.PreEmitDefect.ProjectionFieldNotNumeric(key, nodeId, field, _) ->
+            JObj
+                [ "code", JStr code
+                  "key", JStr key
+                  "nodeId", JStr nodeId
+                  "field", JStr field ]
         | other -> failwithf "a page rule vector raised a defect outside the page rules: %A" other
 
     /// The drift vector: the presentation page signed, then a request and a
@@ -285,7 +452,7 @@ module Vectors =
             )
 
     let private description =
-        "The page document (WIRE_FORMAT.md 32, Phase 2522). SELF-ENUMERATED (27.7): page-document/manifest.json names this file, so the directory is one corpus family, page-document. Emitted by the reference host (fuaran-dotnet: FUARAN_REGEN=1 over Fuaran.UI.Tests); the inputs are authored there and every answer is the reference's. accept: decode canonical with the host's page-document codec and re-encode it; the bytes must be equal (32.2). demanded is the canonical demanded document the host derives from it (32.4), treeHash and requestsHash its two content addresses and preimage the bytes a signature covers (32.5), each compared byte for byte. reject: decode input; the host must refuse it with expected (32.3: Malformed with the decode code and path, or Unbound with every defect in order). rules: decode input (it is accepted), run the page-document validator mode (32.6) and compare its findings, code, node id and slot in walk order, with expectedDefects. drift: verify document against a read-set signed over signedDemanded; the host must refuse it as drift, its excess and shortfall the canonical demanded documents given (32.5). applyAccept: apply ops in order to document through the host's page-aware apply; the result must be expected, byte for byte (32.9). applyReject: the same apply must refuse with expected - PageInvalid with every breach, OpRefused with the op's index and the apply engine's code, or RulesBroken with the op's index and every breach, each breach {code, key?, nodeId?, slot?} with the page rules in walk order and then the binding rule - and leave the document unchanged (32.9)."
+        "The page document (WIRE_FORMAT.md 32, Phase 2522). SELF-ENUMERATED (27.7): page-document/manifest.json names this file, so the directory is one corpus family, page-document. Emitted by the reference host (fuaran-dotnet: FUARAN_REGEN=1 over Fuaran.UI.Tests); the inputs are authored there and every answer is the reference's. accept: decode canonical with the host's page-document codec and re-encode it; the bytes must be equal (32.2). demanded is the canonical demanded document the host derives from it (32.4), treeHash and requestsHash its two content addresses and preimage the bytes a signature covers (32.5), each compared byte for byte. reject: decode input; the host must refuse it with expected (32.3: Malformed with the decode code and path, or Unbound with every defect in order). rules: decode input (it is accepted), run the page rules (32.6) and then the projection rules (32.10) and compare their findings with expectedDefects - a page rule as {code, nodeId, slot} in walk order, then a projection rule as {code, key, nodeId, source} or {code, key, nodeId, field} by projection key and, within one, in the order its columns are written. validate (Phase 3014): decode input and run the whole page-document validator mode, the ordinary walk included (32.6); it must find nothing - a source's dependsOn naming a state key is a page parameter there, not a dangling filter. project (Phase 3014): decode document, store each of sources (its rows, and the column order the source states) as that request's resolved result, and compute the page's projections over them (32.10); expected lists, by projection key, the value or the refusal of every projection whose source resolved - a sum a number, a distinct or a difference an array of rows. A host compares each key, value and the fact of a refusal; the refusal's text is the reference's wording. drift: verify document against a read-set signed over signedDemanded; the host must refuse it as drift, its excess and shortfall the canonical demanded documents given (32.5). applyAccept: apply ops in order to document through the host's page-aware apply; the result must be expected, byte for byte (32.9). applyReject: the same apply must refuse with expected - PageInvalid with every breach, OpRefused with the op's index and the apply engine's code, or RulesBroken with the op's index and every breach, each breach {code, key?, nodeId?, slot?} with the page rules in walk order and then the binding rule - and leave the document unchanged (32.9)."
 
     /// The whole family file, as the reference computes it.
     let emit () : string =
@@ -316,9 +483,8 @@ module Vectors =
             rules
             |> List.map (fun (id, json) ->
                 let doc = decodeOk json
-                let keys = doc.Requests |> Map.toList |> List.map fst |> Set.ofList
 
-                match PreEmitValidate.pageRuleDefects keys doc.Tree with
+                match PageDocument.ruleDefects doc with
                 | [] -> failwithf "%s: the page rules ACCEPTED a document the family says they refuse" id
                 | ds ->
                     JObj
@@ -339,6 +505,28 @@ module Vectors =
                         "excess", JStr(DemandedPage.encode d.Excess)
                         "shortfall", JStr(DemandedPage.encode d.Shortfall) ] ]
             | other -> failwithf "the drift vector did not drift: %A" other
+
+        let validate =
+            validates
+            |> List.map (fun (id, json) ->
+                let doc = decodeOk json
+                let keys = doc.Requests |> Map.toList |> List.map fst |> Set.ofList
+
+                match PreEmitValidate.validatePage PreEmitValidate.ValidateOptions.defaults keys doc.Tree with
+                | Error ds -> failwithf "%s: the validator mode REFUSED a page the family says it passes: %A" id ds
+                | Ok() -> JObj [ "id", JStr id; "input", JStr(PageDocument.encode doc) ])
+
+        let project =
+            projects
+            |> List.map (fun (id, sources) ->
+                let doc = decodeOk projectionPage
+                let results = sources |> List.map (fun (k, rows) -> k, cell rows) |> Map.ofList
+
+                JObj
+                    [ "id", JStr id
+                      "document", JStr(PageDocument.encode doc)
+                      "sources", JObj(sources |> List.map (fun (k, rows) -> k, rowsJson rows))
+                      "expected", JArr(PageDocument.project rowsOf doc results |> List.map outcomeJson) ])
 
         let opsJson (ops: string list) = JArr(ops |> List.map parse)
 
@@ -381,6 +569,8 @@ module Vectors =
                   "accept", JArr accept
                   "reject", JArr reject
                   "rules", JArr rule
+                  "validate", JArr validate
+                  "project", JArr project
                   "drift", JArr drift
                   "applyAccept", JArr applyAccept
                   "applyReject", JArr applyReject ]
@@ -396,7 +586,7 @@ module Vectors =
                 [ "version", JInt 1
                   "description",
                   JStr
-                      "The page document (WIRE_FORMAT.md 32, Phase 2522). SELF-ENUMERATED, so the directory is one corpus family (27.7): `page-document`. page-document-vectors.json carries accepted documents with their canonical bytes, demanded documents, content addresses and signing preimages (32.2, 32.4, 32.5), documents the codec refuses (32.3), documents the page-document validator mode refuses (32.6), a read-set drift (32.5), and op lists the page-aware apply admits and refuses (32.9). A host that renders a page document runs every vector through its own codec and derivation and compares byte for byte; a host that renders none declares the family not applicable (32.8). Emitted by the reference host (fuaran-dotnet, FUARAN_REGEN=1 over Fuaran.UI.Tests)."
+                      "The page document (WIRE_FORMAT.md 32, Phase 2522). SELF-ENUMERATED, so the directory is one corpus family (27.7): `page-document`. page-document-vectors.json carries accepted documents with their canonical bytes, demanded documents, content addresses and signing preimages (32.2, 32.4, 32.5), documents the codec refuses (32.3), documents the page and projection rules refuse (32.6, 32.10), documents the whole validator mode passes (32.6), projections computed over resolved rows (32.10), a read-set drift (32.5), and op lists the page-aware apply admits and refuses (32.9). A host that renders a page document runs every vector through its own codec and derivation and compares byte for byte; a host that renders none declares the family not applicable (32.8). Emitted by the reference host (fuaran-dotnet, FUARAN_REGEN=1 over Fuaran.UI.Tests)."
                   "files", JArr [ JStr FileName ] ])
         + "\n"
 
@@ -881,6 +1071,24 @@ let ruleTests =
                   (demandedOf derived)
                   (demandedOf (decodeOk presentationPage))
                   "a derived chart demands what the authored one does"
+          }
+
+          test "a source's dependsOn naming a state key is a page parameter, not a dangling filter (Phase 3014)" {
+              // The presentation page's chart re-resolves on `range`, a state key
+              // its selector writes: WIRE_FORMAT 32.1's page parameters are state
+              // keys and filter names, so no Filters chip need declare it.
+              let doc = decodeOk presentationPage
+              let keys = doc.Requests |> Map.toList |> List.map fst |> Set.ofList
+
+              match PreEmitValidate.validatePage PreEmitValidate.ValidateOptions.defaults keys doc.Tree with
+              | Error ds -> Expect.isFalse (List.contains "FUARAN075" (codesOf ds)) "no dangling filter in page mode"
+              | Ok() -> ()
+
+              // An ordinary tree keeps the rule: there a Query's dependsOn is a
+              // filter edge, and a name no chip declares is still a typo.
+              match PreEmitValidate.validate doc.Tree with
+              | Error ds -> Expect.contains (codesOf ds) "FUARAN075" "the ordinary walk still names it"
+              | Ok() -> failtest "the ordinary walk passed an undeclared filter edge"
           } ]
 
 [<Tests>]
@@ -901,6 +1109,253 @@ let schemaTests =
                   (defects |> List.map (fun d -> d.Code, d.Location.NodeId, d.Location.Column))
                   [ QueryBinding.ColumnAbsentCode, "revenue-trend", "orders" ]
                   "only the chart's absent series is a fault"
+          } ]
+
+/// The card's three values as a compiled chart card computes them from the same
+/// rows, written out by hand and independent of the projection code: the total of
+/// the breakdown's revenue, the comparison's subjects in row order, and each
+/// subject's relative change, a row without both days dropped and a zero first
+/// day stating no change.
+let private compiledCard () : obj * obj * obj =
+    let breakdown, _ = breakdownRows
+    let comparison, _ = comparisonRows
+
+    let total = breakdown |> List.sumBy (fun r -> unbox<float> r.["revenue"])
+
+    let legend: Row list =
+        comparison
+        |> List.map (fun r -> r.["subject"])
+        |> List.distinct
+        |> List.map (fun s -> Map.ofList [ "subject", s ])
+
+    let changes: Row list =
+        comparison
+        |> List.choose (fun r ->
+            match Map.tryFind "2026-10-29" r, Map.tryFind "2026-10-30" r with
+            | Some before, Some after ->
+                let b, a = unbox<float> before, unbox<float> after
+
+                let row =
+                    Map.ofList [ "subject", r.["subject"]; "2026-10-29", before; "2026-10-30", after ]
+
+                Some(
+                    if b = 0.0 then
+                        row
+                    else
+                        Map.add "change" (cell ((a - b) / b)) row
+                )
+            | _ -> None)
+
+    cell total, cell legend, cell changes
+
+let private applied (outcomes: SourceOutcome list) : BindingSources =
+    BindingSources.applyOutcomes BindingSources.empty outcomes
+
+[<Tests>]
+let projectionTests =
+    testList
+        "Phase 3014 - a per-key projection on the page wire"
+        [ test "a projection page round-trips byte for byte, and a page without one is unchanged" {
+              Expect.equal (canonicalOf (canonicalOf projectionPage)) (canonicalOf projectionPage) "idempotent"
+
+              let doc = decodeOk projectionPage
+
+              Expect.equal
+                  (PageDocument.projections doc |> List.map fst)
+                  [ "change"; "headline-total"; "stores" ]
+                  "the three projections, in key order"
+
+              // The Phase 2522 pages carry no projection, and their bytes are the
+              // committed accept vectors': nothing in the codec moved for them.
+              for page in [ presentationPage; pipelinePage; derivedSeriesPage ] do
+                  Expect.isEmpty (PageDocument.projections (decodeOk page)) "no projection"
+          }
+
+          test "the demanded document names the projection kind and no read of its own" {
+              let doc = decodeOk projectionPage
+              let demanded = demandedOf doc
+              Expect.contains demanded.RequestKinds "projection" "the kind is named"
+              Expect.isOk (SignedPage.sign (sinkFor "page-key") doc) "the card signs"
+          }
+
+          test "each refusal is a named finding (FUARAN181, FUARAN182, FUARAN183)" {
+              let codes json =
+                  PageDocument.ruleDefects (decodeOk json) |> codesOf
+
+              Expect.isEmpty (codes projectionPage) "the card is grounded"
+
+              for id, json in Vectors.rules |> List.filter (fun (id, _) -> id.StartsWith "projection-") do
+                  let found = codes json
+                  Expect.isNonEmpty found id
+
+                  Expect.all
+                      found
+                      (fun c -> List.contains c [ "FUARAN181"; "FUARAN182"; "FUARAN183" ])
+                      (sprintf "%s: only the projection rules fire, found %A" id found)
+
+              let expect payload code =
+                  Expect.equal (codes (headlineAs payload)) [ code ] payload
+
+              expect
+                  """{"kind":"sum","node":"store-breakdown","of":{"field":"revenue"},"source":"comparison"}"""
+                  "FUARAN181"
+
+              expect """{"kind":"distinct","node":"changes","of":{"field":"subject"},"source":"change"}""" "FUARAN181"
+
+              expect
+                  """{"kind":"sum","node":"store-breakdown","of":{"field":"orders"},"source":"breakdown"}"""
+                  "FUARAN182"
+
+              expect """{"kind":"sum","node":"store-breakdown","of":{"series":1},"source":"breakdown"}""" "FUARAN182"
+
+              expect
+                  """{"kind":"sum","node":"store-breakdown","of":{"field":"subject"},"source":"breakdown"}"""
+                  "FUARAN183"
+
+              // A distinct over the axis is the legend's own reading, not a fault.
+              Expect.isEmpty
+                  (codes (
+                      headlineAs
+                          """{"kind":"distinct","node":"store-breakdown","of":{"field":"subject"},"source":"breakdown"}"""
+                  ))
+                  "distinct reads the axis"
+          }
+
+          test "an ungrounded projection refuses signing" {
+              let broken =
+                  decodeOk (
+                      headlineAs
+                          """{"kind":"sum","node":"store-breakdown","of":{"field":"orders"},"source":"breakdown"}"""
+                  )
+
+              match SignedPage.sign (sinkFor "page-key") broken with
+              | Error(PageSignRefusal.PageRulesBroken ds) -> Expect.equal (codesOf ds) [ "FUARAN182" ] "named"
+              | other -> failtestf "signed an ungrounded projection: %A" other
+          }
+
+          test "the card's values are what a compiled card computes from the same rows" {
+              let doc = decodeOk projectionPage
+
+              let results =
+                  Map.ofList [ "breakdown", cell breakdownRows; "comparison", cell comparisonRows ]
+
+              let outcomes = PageDocument.project rowsOf doc results
+              let total, legend, changes = compiledCard ()
+
+              let value key =
+                  outcomes
+                  |> List.pick (function
+                      | Ok(k, v) when k = key -> Some v
+                      | _ -> None)
+
+              Expect.equal (unbox<float> (value "headline-total")) (unbox<float> total) "headline total"
+              Expect.equal (unbox<Row list> (value "stores")) (unbox<Row list> legend) "legend"
+              Expect.equal (unbox<Row list> (value "change")) (unbox<Row list> changes) "change table"
+
+              // Rendered: the page drawn from the projections is the page drawn
+              // from the compiled card's own values, byte for byte.
+              let render (extra: (string * obj) list) =
+                  let sources =
+                      { BindingSources.empty with
+                          QueryResults =
+                              Map.ofList (
+                                  [ "breakdown", cell (fst breakdownRows)
+                                    "comparison", cell (fst comparisonRows) ]
+                                  @ extra
+                              ) }
+
+                  Fuaran.UI.Renderer.Server.Render.render sources doc.Tree
+
+              let fromProjections = render (outcomes |> List.choose Result.toOption)
+
+              let fromCard =
+                  render [ "headline-total", total; "stores", legend; "change", changes ]
+
+              Expect.equal fromProjections fromCard "the rendered card"
+              Expect.notEqual (render []) fromProjections "the projections are what the card draws"
+              Expect.stringContains fromProjections "north" "the legend renders"
+          }
+
+          test "a projection re-resolves with its source, and a refused source refuses it by name" {
+              let doc = decodeOk projectionPage
+
+              let sources =
+                  { BindingSources.empty with
+                      ParameterDependents = PageDocument.parameterDependents doc }
+
+              Expect.isFalse
+                  (sources.ParameterDependents
+                   |> Map.exists (fun _ keys -> Set.contains "change" keys))
+                  "no parameter names a projection"
+
+              let resolve refuse : SourceResolver =
+                  fun _ key ->
+                      if Some key = refuse then
+                          Error "the store is offline"
+                      else
+                          match key with
+                          | "breakdown" ->
+                              Ok
+                                  { Value = cell breakdownRows
+                                    Schema = None }
+                          | "comparison" ->
+                              Ok
+                                  { Value = cell comparisonRows
+                                    Schema = None }
+                          | other -> failtestf "the host was asked for %s" other
+
+              let range =
+                  [ { Name = "range"
+                      Value = Some(JStr "7d") } ]
+
+              let keyOf (o: SourceOutcome) =
+                  match o with
+                  | Ok(k, _) -> k
+                  | Error r -> r.Source
+
+              let outcomes =
+                  PageDocument.reResolve rowsOf (resolve None) (fun _ _ -> []) doc sources range
+
+              Expect.equal
+                  (outcomes |> List.map keyOf)
+                  [ "breakdown"; "comparison"; "change"; "headline-total"; "stores" ]
+                  "the requests asked, then their projections computed"
+
+              Expect.all outcomes Result.isOk "all resolved"
+
+              let refused =
+                  PageDocument.reResolve rowsOf (resolve (Some "comparison")) (fun _ _ -> []) doc sources range
+
+              let byKey = refused |> List.map (fun o -> keyOf o, o) |> Map.ofList
+
+              Expect.isOk byKey.["headline-total"] "its source resolved"
+
+              for key in [ "change"; "stores" ] do
+                  match byKey.[key] with
+                  | Error r -> Expect.stringContains r.Reason "'comparison'" (key + " names its source")
+                  | Ok _ -> failtestf "%s was computed over a refused source" key
+
+              // Applied, a refused projection is a refusal the slot reads, never
+              // the value it held before.
+              let after = applied refused
+              Expect.isTrue (after.QueryResults.["change"] :? SourceRefusal) "stored as a refusal"
+          }
+
+          test "a series position the rows do not reach is refused when they resolve" {
+              let doc = decodeOk projectionPage
+
+              let oneSeries: Row list * string list =
+                  [ Map.ofList [ "subject", cell "north"; "2026-10-30", cell 1.0 ] ], []
+
+              match
+                  PageDocument.project rowsOf doc (Map.ofList [ "comparison", cell oneSeries ])
+                  |> List.find (fun o ->
+                      match o with
+                      | Error r -> r.Source = "change"
+                      | Ok(k, _) -> k = "change")
+              with
+              | Error r -> Expect.stringContains r.Reason "series 1" "named"
+              | Ok v -> failtestf "computed %A" v
           } ]
 
 [<Tests>]

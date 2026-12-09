@@ -345,7 +345,8 @@ type PageSignRefusal =
     /// The document is not a page `PageDocument.decode` would accept.
     | InvalidDocument of PageRefusal
     /// The page breaks the page rules (FUARAN166 / FUARAN167): a read-set over
-    /// a page with inline rows would attest numbers no request supplies.
+    /// a page with inline rows would attest numbers no request supplies; or a
+    /// projection is not grounded in the chart it names (FUARAN181–183).
     | PageRulesBroken of PreEmitValidate.PreEmitDefect list
     /// The sink answered `None` — the unattested posture. Nothing was signed.
     | SinkDeclined
@@ -377,7 +378,8 @@ type PageVerifyRefusal =
     | ForeignKey of signedBy: string * offered: string
     /// The document is not a page `PageDocument.decode` would accept.
     | InvalidDocument of PageRefusal
-    /// The page breaks the page rules (FUARAN166 / FUARAN167).
+    /// The page breaks the page rules (FUARAN166 / FUARAN167) or the projection
+    /// rules (FUARAN181–183).
     | PageRulesBroken of PreEmitValidate.PreEmitDefect list
     /// The recomputed read-set is not the signed one; the difference is named.
     | Drift of drift: PageDrift
@@ -421,8 +423,6 @@ module SignedPage =
     let preimage (treeHash: string) (requestsHash: string) (demanded: string) : string =
         Canonical.write Rendering.CrossHost (JObj(signedMembers treeHash requestsHash demanded))
 
-    let private pageRules (doc: PageDocument) : PreEmitValidate.PreEmitDefect list =
-        PreEmitValidate.pageRuleDefects (doc.Requests |> Map.toList |> List.map fst |> Set.ofList) doc.Tree
 
     /// Sign a page's read-set through a host-supplied sink: the demanded
     /// document is derived here, never taken from the caller. A document that is
@@ -431,7 +431,7 @@ module SignedPage =
         match DemandedPage.ofDocument doc with
         | Error r -> Error(PageSignRefusal.InvalidDocument r)
         | Ok demanded ->
-            match pageRules doc with
+            match PageDocument.ruleDefects doc with
             | _ :: _ as broken -> Error(PageSignRefusal.PageRulesBroken broken)
             | [] ->
                 let bytes = DemandedPage.encode demanded
@@ -485,7 +485,7 @@ module SignedPage =
                 match DemandedPage.ofDocument doc with
                 | Error r -> return Error(PageVerifyRefusal.InvalidDocument r)
                 | Ok demanded ->
-                    match pageRules doc with
+                    match PageDocument.ruleDefects doc with
                     | _ :: _ as broken -> return Error(PageVerifyRefusal.PageRulesBroken broken)
                     | [] ->
                         match driftOf demanded signed.Demanded with
