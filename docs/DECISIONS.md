@@ -24,6 +24,8 @@ consequence.
 
 **Consequence.** Phases 3076 and 3077 implement `manipulation` and `handles` across the canonical IDL, `wire-format-fixtures`, and all five conformant hosts (`fuaran-dotnet`, `fuaran-ts`, `fuaran-py`, `fuaran-go`, `fuaran-rs`), allocating new `FUARAN*` validator codes via `scripts/fuaran-codes.ps1 -Next` (`VOCABULARY.md` §5.1) and preserving byte-for-byte wire identity on all existing `Drawing` fixtures. Phase 3078 creates `Fuaran.UI.Drawing3D` pinned with an automated dependency and lexical guard confirming zero domain-algebra leakage. This charter phase touches zero `.fs`, `.cs`, `.vb`, `.json`, or corpus fixture files.
 
+**Implementation note (Phase 3076 — shipped 2026-12-09).** `DrawingAxisBinding`, `DrawingManipulation`, and optional `DrawingSpec.Manipulation` (omitted when `None`) are implemented verbatim under this ruling across the canonical IDL, `Fuaran.UI`, `Fuaran.UI.Ops`, `Fuaran.UI.Renderer.Core` (`DrawingManipulationModel`), `Fuaran.UI.Renderer` (`DrawingManipulationControl` + `fuaran-reference.css`), `Fuaran.UI.Renderer.Server` (inert byte-identical SVG), `Fuaran.UI.CSharp` (`DrawingManipulationOptions` / `DrawingAxisBindingOptions`), and `wire-format-fixtures` (`nodes/drawing-manipulation*.json`, `reject/reject-3076-drawing-manipulation-*.json`, WIRE_FORMAT §3.6.40), with `PreEmitValidate` codes `FUARAN184`–`FUARAN189`. No divergence from D69; reserved number D70 is left unused.
+
 ---
 
 ## 2026-12-09 — D68: a stored page states a value derived from its source's rows as a projection request, grounded in the chart that draws the rows

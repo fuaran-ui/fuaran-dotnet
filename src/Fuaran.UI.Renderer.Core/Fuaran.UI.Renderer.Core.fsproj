@@ -47,6 +47,7 @@
     <Compile Include="CurveModel.fs" />
     <Compile Include="SubmitPayload.fs" />
     <Compile Include="DrawingSvg.fs" />
+    <Compile Include="DrawingManipulationModel.fs" />
     <Compile Include="MathMl.fs" />
     <!-- Phase 1854 — the deterministic CodeBlock highlighting tier (F* / F#). -->
     <Compile Include="CodeHighlight.fs" />

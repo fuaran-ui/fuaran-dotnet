@@ -59,6 +59,8 @@ dash-empty	ok c5009fc1576a730d 101	steps=8 units=101 nesting=3 parses=1	ok c5009
 discl-1	ok bdbe159b6eb26c55 227	steps=15 units=227 nesting=5 parses=1	ok bdbe159b6eb26c55 227	recovered=	refused=	ok bdbe159b6eb26c55 227
 drawing-1	ok 3f8152edd1c18189 2182	steps=192 units=2182 nesting=7 parses=1	ok 3f8152edd1c18189 2182	recovered=	refused=	ok 3f8152edd1c18189 2182
 drawing-empty	ok dbbc5fcff5639867 127	steps=11 units=127 nesting=3 parses=1	ok dbbc5fcff5639867 127	recovered=	refused=	ok dbbc5fcff5639867 127
+drawing-manipulation	ok abefb5e39a8d54cb 790	steps=59 units=790 nesting=6 parses=1	ok abefb5e39a8d54cb 790	recovered=	refused=	ok abefb5e39a8d54cb 790
+drawing-manipulation-minimal	ok ad829d74841e8f19 187	steps=14 units=187 nesting=4 parses=1	ok ad829d74841e8f19 187	recovered=	refused=	ok ad829d74841e8f19 187
 drawing-nonfinite-sentinels	ok 115e06caffe6c391 269	steps=18 units=269 nesting=4 parses=1	ok 115e06caffe6c391 269	recovered=	refused=	ok 115e06caffe6c391 269
 drawing-rotated-labels	ok f5de7c13ab48d2ed 1624	steps=109 units=1624 nesting=6 parses=1	ok f5de7c13ab48d2ed 1624	recovered=	refused=	ok f5de7c13ab48d2ed 1624
 drawing-tipped-shapes	ok ba790af898a47c8c 1350	steps=111 units=1350 nesting=7 parses=1	ok ba790af898a47c8c 1350	recovered=	refused=	ok ba790af898a47c8c 1350

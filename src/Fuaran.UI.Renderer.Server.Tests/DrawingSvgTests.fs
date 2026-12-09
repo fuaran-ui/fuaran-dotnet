@@ -554,4 +554,46 @@ let drawingSvgTests =
                   DrawingSvg.defaultMaxOutputChars
                   System.Int32.MaxValue
                   "the default emitted-character ceiling is finite"
+          }
+
+          test
+              "DrawingSpec.Manipulation degrades inert on SSR with byte-identical SVG and zero state-key disclosure (Phase 3076)" {
+              let plainSpec =
+                  drawing [ Shape.Circle(50.0, 50.0, 20.0, noStyle) ] (Some(TextSource.Literal "Interactive figure"))
+
+              let manipSpec =
+                  { plainSpec with
+                      Manipulation =
+                          Some
+                              { Defaults.drawingManipulation with
+                                  X = Some(Defaults.drawingAxisBinding "canvas.x")
+                                  Y = Some(Defaults.drawingAxisBinding "canvas.y")
+                                  PanX = Some(Defaults.drawingAxisBinding "canvas.panX")
+                                  PanY = Some(Defaults.drawingAxisBinding "canvas.panY")
+                                  Zoom = Some(Defaults.drawingAxisBinding "canvas.zoom")
+                                  Reset = true } }
+
+              let svgPlain = render plainSpec
+              let svgManip = render manipSpec
+
+              Expect.equal
+                  svgManip
+                  svgPlain
+                  "DrawingSvg.render emits byte-identical SVG whether Manipulation is None or Some"
+
+              let htmlPlain =
+                  Fuaran.UI.Renderer.Server.Render.renderStatic (Fuaran.drawingSpec "dr-plain" plainSpec)
+
+              let htmlManip =
+                  Fuaran.UI.Renderer.Server.Render.renderStatic (Fuaran.drawingSpec "dr-plain" manipSpec)
+
+              Expect.equal
+                  htmlManip
+                  htmlPlain
+                  "Server SSR HTML for a Drawing with Manipulation is byte-identical to a static Drawing"
+
+              Expect.isFalse (contains "tabindex" htmlManip) "SSR emits no fake tabindex"
+              Expect.isFalse (contains "aria-keyshortcuts" htmlManip) "SSR emits no fake aria-keyshortcuts"
+              Expect.isFalse (contains "canvas.x" htmlManip) "SSR discloses no state keys in HTML"
+              Expect.isFalse (contains "canvas.zoom" htmlManip) "SSR discloses no zoom state key in HTML"
           } ]

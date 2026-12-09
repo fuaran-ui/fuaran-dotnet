@@ -1848,6 +1848,33 @@ type PreEmitDefect =
     /// Carries the projection's key, the chart's id, the field and the
     /// projection's kind.
     | ProjectionFieldNotNumeric of projection: string * nodeId: string * field: string * kind: string
+    /// **FUARAN184 (Error)**. A `Drawing` declares `Manipulation = Some m` with
+    /// all five channels (`X`, `Y`, `PanX`, `PanY`, `Zoom`) absent (Phase 3076,
+    /// charter R1). An empty manipulation slot is a fake affordance even when
+    /// `Reset = true`, and is refused at decode across all five hosts.
+    | DrawingManipulationEmpty of nodeId: string
+    /// **FUARAN185 (Error)**. A channel in `DrawingSpec.Manipulation` carries an
+    /// empty/whitespace `stateKey` or one starting with the host-reserved prefix
+    /// `"host."` (Phase 3076, charter R2).
+    | DrawingManipulationStateKeyInvalid of nodeId: string * channel: string * stateKey: string * reason: string
+    /// **FUARAN186 (Error)**. A channel in `DrawingSpec.Manipulation` carries a
+    /// non-finite limit/initial value, inverted bounds (`min > max`), an explicit
+    /// `initial` outside effective `[min, max]`, or invalid `zoom` bounds
+    /// (`min <= 0`, `max <= 0`, or effective `min > max` against `[0.25, 4.0]`)
+    /// (Phase 3076, charter R3/R4/R5).
+    | DrawingManipulationBoundsInvalid of nodeId: string * channel: string * detail: string
+    /// **FUARAN187 (Error)**. A channel in `DrawingSpec.Manipulation` carries
+    /// non-finite or zero `sensitivity`, or non-finite or non-positive `step`
+    /// (Phase 3076, charter R3/R6).
+    | DrawingManipulationParamInvalid of nodeId: string * channel: string * detail: string
+    /// **FUARAN188 (Error)**. Two or more channels in `DrawingSpec.Manipulation`
+    /// bind the same `stateKey` (Phase 3076, charter R10).
+    | DrawingManipulationDuplicateStateKey of nodeId: string * stateKey: string * channels: string list
+    /// **FUARAN189 (Error)**. A `Drawing` with `Manipulation = Some _` carries a
+    /// degenerate `ViewBox` (non-finite coordinates or `Width <= 0` or
+    /// `Height <= 0`), where pointer coordinate inversion would divide by zero
+    /// (Phase 3076, charter §3.2).
+    | DrawingManipulationViewBoxDegenerate of nodeId: string * width: float * height: float
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3184,6 +3211,48 @@ module DefectCodes =
               Severity.Error,
               "projection '{projection}' ({kind}) reads '{field}' as a number, but it is chart '{nodeId}''s xField, the axis the chart does not draw as a number — a sum or a difference reads one of the chart's series; name a yField or a series position (Phase 3014)",
               "Phase 3014"
+          )
+          row (
+              "DrawingManipulationEmpty",
+              "FUARAN184",
+              Severity.Error,
+              "drawing '{nodeId}' declares manipulation with no active channels (x, y, panX, panY and zoom are all absent) — declare at least one channel or omit manipulation (Phase 3076)",
+              "Phase 3076"
+          )
+          row (
+              "DrawingManipulationStateKeyInvalid",
+              "FUARAN185",
+              Severity.Error,
+              "drawing '{nodeId}' manipulation.{channel} has invalid stateKey '{stateKey}': {reason} — supply a non-empty state key outside the host-reserved 'host.' prefix (Phase 3076)",
+              "Phase 3076"
+          )
+          row (
+              "DrawingManipulationBoundsInvalid",
+              "FUARAN186",
+              Severity.Error,
+              "drawing '{nodeId}' manipulation.{channel} has invalid bounds: {detail} — supply finite ordered bounds (strictly positive for zoom) containing any explicit initial value (Phase 3076)",
+              "Phase 3076"
+          )
+          row (
+              "DrawingManipulationParamInvalid",
+              "FUARAN187",
+              Severity.Error,
+              "drawing '{nodeId}' manipulation.{channel} has invalid parameter: {detail} — sensitivity must be finite and non-zero, and step must be finite and strictly positive (Phase 3076)",
+              "Phase 3076"
+          )
+          row (
+              "DrawingManipulationDuplicateStateKey",
+              "FUARAN188",
+              Severity.Error,
+              "drawing '{nodeId}' manipulation binds stateKey '{stateKey}' on multiple channels ({channels}) — each manipulation channel on a drawing must target a distinct state key (Phase 3076)",
+              "Phase 3076"
+          )
+          row (
+              "DrawingManipulationViewBoxDegenerate",
+              "FUARAN189",
+              Severity.Error,
+              "drawing '{nodeId}' declares manipulation over a degenerate viewBox (width={width}, height={height}) — coordinate inversion requires a finite viewBox with strictly positive width and height (Phase 3076)",
+              "Phase 3076"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -3867,6 +3936,22 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
         "ProjectionFieldUndeclared", [ "projection", projection; "nodeId", nodeId; "field", field ]
     | PreEmitDefect.ProjectionFieldNotNumeric(projection, nodeId, field, kind) ->
         "ProjectionFieldNotNumeric", [ "projection", projection; "nodeId", nodeId; "field", field; "kind", kind ]
+    | PreEmitDefect.DrawingManipulationEmpty nodeId -> "DrawingManipulationEmpty", [ "nodeId", nodeId ]
+    | PreEmitDefect.DrawingManipulationStateKeyInvalid(nodeId, channel, stateKey, reason) ->
+        "DrawingManipulationStateKeyInvalid",
+        [ "nodeId", nodeId; "channel", channel; "stateKey", stateKey; "reason", reason ]
+    | PreEmitDefect.DrawingManipulationBoundsInvalid(nodeId, channel, detail) ->
+        "DrawingManipulationBoundsInvalid", [ "nodeId", nodeId; "channel", channel; "detail", detail ]
+    | PreEmitDefect.DrawingManipulationParamInvalid(nodeId, channel, detail) ->
+        "DrawingManipulationParamInvalid", [ "nodeId", nodeId; "channel", channel; "detail", detail ]
+    | PreEmitDefect.DrawingManipulationDuplicateStateKey(nodeId, stateKey, channels) ->
+        "DrawingManipulationDuplicateStateKey",
+        [ "nodeId", nodeId
+          "stateKey", stateKey
+          "channels", String.concat ", " channels ]
+    | PreEmitDefect.DrawingManipulationViewBoxDegenerate(nodeId, width, height) ->
+        "DrawingManipulationViewBoxDegenerate",
+        [ "nodeId", nodeId; "width", sprintf "%g" width; "height", sprintf "%g" height ]
 
 /// Render a defect as its stable (code, severity, message) triple — the ONE
 /// projection every consumer shares (the .NET validator oracle, certification
@@ -6106,6 +6191,219 @@ module private ContentRules =
         | Some LinkProtection.Email, Binding.Static None -> defects.Add(PreEmitDefect.ProtectedNonMailtoLink n.Id)
         | _ -> ()
 
+    // Phase 3076 — `DrawingSpec.Manipulation` pre-emit invariants (FUARAN184–FUARAN189).
+    let drawing (ctx: WalkContext) (n: Node<'Msg>) (spec: DrawingSpec) : unit =
+        let isFinite (v: float) =
+            not (System.Double.IsNaN v) && not (System.Double.IsInfinity v)
+
+        match spec.Manipulation with
+        | None -> ()
+        | Some m ->
+            let defects = ctx.Defects
+            let vb = spec.ViewBox
+
+            if
+                not (isFinite vb.MinX)
+                || not (isFinite vb.MinY)
+                || not (isFinite vb.Width)
+                || not (isFinite vb.Height)
+                || vb.Width <= 0.0
+                || vb.Height <= 0.0
+            then
+                defects.Add(PreEmitDefect.DrawingManipulationViewBoxDegenerate(n.Id, vb.Width, vb.Height))
+
+            let channels =
+                [ "x", m.X; "y", m.Y; "panX", m.PanX; "panY", m.PanY; "zoom", m.Zoom ]
+                |> List.choose (fun (name, opt) -> opt |> Option.map (fun b -> name, b))
+
+            if List.isEmpty channels then
+                defects.Add(PreEmitDefect.DrawingManipulationEmpty n.Id)
+            else
+                let seenKeys = System.Collections.Generic.Dictionary<string, ResizeArray<string>>()
+
+                for (channel, b) in channels do
+                    let key = b.StateKey
+
+                    if System.String.IsNullOrWhiteSpace key then
+                        defects.Add(
+                            PreEmitDefect.DrawingManipulationStateKeyInvalid(
+                                n.Id,
+                                channel,
+                                key,
+                                "stateKey must be non-empty"
+                            )
+                        )
+                    elif StateKeyPolicy.isHostReserved key then
+                        defects.Add(
+                            PreEmitDefect.DrawingManipulationStateKeyInvalid(
+                                n.Id,
+                                channel,
+                                key,
+                                "stateKey must not start with 'host.'"
+                            )
+                        )
+                    else
+                        match seenKeys.TryGetValue key with
+                        | true, list -> list.Add channel
+                        | false, _ ->
+                            let list = ResizeArray<string>()
+                            list.Add channel
+                            seenKeys[key] <- list
+
+                    let isZoom = channel = "zoom"
+
+                    let checkFiniteBound (fieldName: string) (v: float option) =
+                        match v with
+                        | Some x when not (isFinite x) ->
+                            defects.Add(
+                                PreEmitDefect.DrawingManipulationBoundsInvalid(
+                                    n.Id,
+                                    channel,
+                                    sprintf "%s must be a finite number" fieldName
+                                )
+                            )
+
+                            false
+                        | _ -> true
+
+                    let minFinite = checkFiniteBound "min" b.Min
+                    let maxFinite = checkFiniteBound "max" b.Max
+                    let initFinite = checkFiniteBound "initial" b.Initial
+
+                    if isZoom then
+                        let minPosOk =
+                            match b.Min with
+                            | Some lo when minFinite && lo <= 0.0 ->
+                                defects.Add(
+                                    PreEmitDefect.DrawingManipulationBoundsInvalid(
+                                        n.Id,
+                                        channel,
+                                        sprintf "zoom min (%g) must be strictly positive" lo
+                                    )
+                                )
+
+                                false
+                            | _ -> true
+
+                        let maxPosOk =
+                            match b.Max with
+                            | Some hi when maxFinite && hi <= 0.0 ->
+                                defects.Add(
+                                    PreEmitDefect.DrawingManipulationBoundsInvalid(
+                                        n.Id,
+                                        channel,
+                                        sprintf "zoom max (%g) must be strictly positive" hi
+                                    )
+                                )
+
+                                false
+                            | _ -> true
+
+                        if minFinite && maxFinite && minPosOk && maxPosOk then
+                            let effMin = b.Min |> Option.defaultValue 0.25
+                            let effMax = b.Max |> Option.defaultValue 4.0
+
+                            if effMin > effMax then
+                                defects.Add(
+                                    PreEmitDefect.DrawingManipulationBoundsInvalid(
+                                        n.Id,
+                                        channel,
+                                        sprintf "effective zoom bounds [%g, %g] have min > max" effMin effMax
+                                    )
+                                )
+                            else
+                                match b.Initial with
+                                | Some init when initFinite && (init < effMin || init > effMax) ->
+                                    defects.Add(
+                                        PreEmitDefect.DrawingManipulationBoundsInvalid(
+                                            n.Id,
+                                            channel,
+                                            sprintf
+                                                "initial (%g) lies outside effective zoom bounds [%g, %g]"
+                                                init
+                                                effMin
+                                                effMax
+                                        )
+                                    )
+                                | _ -> ()
+                    else
+                        let orderOk =
+                            match b.Min, b.Max with
+                            | Some lo, Some hi when minFinite && maxFinite && lo > hi ->
+                                defects.Add(
+                                    PreEmitDefect.DrawingManipulationBoundsInvalid(
+                                        n.Id,
+                                        channel,
+                                        sprintf "min (%g) is greater than max (%g)" lo hi
+                                    )
+                                )
+
+                                false
+                            | _ -> true
+
+                        if orderOk && initFinite then
+                            match b.Initial with
+                            | Some init ->
+                                let belowMin =
+                                    match b.Min with
+                                    | Some lo when minFinite && init < lo -> true
+                                    | _ -> false
+
+                                let aboveMax =
+                                    match b.Max with
+                                    | Some hi when maxFinite && init > hi -> true
+                                    | _ -> false
+
+                                if belowMin || aboveMax then
+                                    defects.Add(
+                                        PreEmitDefect.DrawingManipulationBoundsInvalid(
+                                            n.Id,
+                                            channel,
+                                            sprintf "initial (%g) lies outside declared bounds" init
+                                        )
+                                    )
+                            | None -> ()
+
+                    match b.Sensitivity with
+                    | Some s when not (isFinite s) ->
+                        defects.Add(
+                            PreEmitDefect.DrawingManipulationParamInvalid(
+                                n.Id,
+                                channel,
+                                "sensitivity must be a finite non-zero number"
+                            )
+                        )
+                    | Some s when s = 0.0 ->
+                        defects.Add(
+                            PreEmitDefect.DrawingManipulationParamInvalid(n.Id, channel, "sensitivity must be non-zero")
+                        )
+                    | _ -> ()
+
+                    match b.Step with
+                    | Some st when not (isFinite st) ->
+                        defects.Add(
+                            PreEmitDefect.DrawingManipulationParamInvalid(
+                                n.Id,
+                                channel,
+                                "step must be a finite strictly positive number"
+                            )
+                        )
+                    | Some st when st <= 0.0 ->
+                        defects.Add(
+                            PreEmitDefect.DrawingManipulationParamInvalid(
+                                n.Id,
+                                channel,
+                                sprintf "step (%g) must be strictly positive" st
+                            )
+                        )
+                    | _ -> ()
+
+                for kv in seenKeys do
+                    if kv.Value.Count > 1 then
+                        defects.Add(
+                            PreEmitDefect.DrawingManipulationDuplicateStateKey(n.Id, kv.Key, List.ofSeq kv.Value)
+                        )
+
 /// Custom kinds and `Switch`: the kinds that compose other subtrees.
 module private CompositionRules =
 
@@ -7132,8 +7430,8 @@ let private validateLocated
         | NodeKind.List _
         | NodeKind.Toast _
         | NodeKind.CodeBlock _
-        | NodeKind.Math _
-        | NodeKind.Drawing _ -> ()
+        | NodeKind.Math _ -> ()
+        | NodeKind.Drawing spec -> ContentRules.drawing ctx n spec
         | NodeKind.Media spec -> ContentRules.media ctx n spec
         | NodeKind.Embed spec -> ContentRules.embed ctx n spec
         | NodeKind.Tree spec -> ContentRules.tree ctx n spec

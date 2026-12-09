@@ -3102,7 +3102,35 @@ let rec private renderKind
         |> Option.bind (Fuaran.UI.Charts.tryLowerSparkline spec)
         |> ElementPlan.DisplayPlan.sparkline ctx.Sources
         |> Emit.plan
-    | NodeKind.Drawing spec -> Emit.plan (ElementPlan.DisplayPlan.drawing ctx.Sources spec)
+    | NodeKind.Drawing spec ->
+        let svgEl = Emit.plan (ElementPlan.DisplayPlan.drawing ctx.Sources spec)
+
+        match spec.Manipulation with
+        | None -> svgEl
+        | Some manip ->
+            let ariaLabel =
+                spec.Title
+                |> Option.map (BindingResolver.resolveTextSource ctx.Sources)
+                |> Option.filter (fun s -> not (System.String.IsNullOrWhiteSpace s))
+                |> Option.defaultValue "Interactive drawing"
+
+            let readNum (key: string) : float option =
+                match BindingResolver.resolveScalarFloat ctx.Sources (Binding.State(key, None)) with
+                | BindingResolver.Resolved v when not (System.Double.IsNaN v) && not (System.Double.IsInfinity v) ->
+                    Some v
+                | _ -> None
+
+            DrawingManipulationControl.surface
+                {| spec = spec
+                   manipulation = manip
+                   ariaLabel = ariaLabel
+                   svgElement = svgEl
+                   readCurrent = fun () -> DrawingManipulationModel.snapshotChannels manip readNum
+                   dispatchUpdates =
+                    fun updates ->
+                        match DrawingManipulationModel.updatesToAction updates with
+                        | Some action -> runAction ctx action
+                        | None -> () |}
     | NodeKind.LabelValueRow spec ->
         // Phase 632 — a scalar slot, as `Metric`'s.
         let resolution = BindingResolver.resolveScalarFloat ctx.Sources spec.Value

@@ -295,6 +295,28 @@ public static partial class Fuaran
             options.Id,
             new FsGen.MathSpec(options.Source, options.Display.ToFs())));
 
+    private static Microsoft.FSharp.Core.FSharpOption<FsGen.DrawingAxisBinding> MapDrawingAxis(DrawingAxisBindingOptions? axis) =>
+        axis is null
+            ? Fs.None<FsGen.DrawingAxisBinding>()
+            : Fs.Some(new FsGen.DrawingAxisBinding(
+                axis.Initial.HasValue ? Fs.Some(axis.Initial.Value) : Fs.None<double>(),
+                axis.Max.HasValue ? Fs.Some(axis.Max.Value) : Fs.None<double>(),
+                axis.Min.HasValue ? Fs.Some(axis.Min.Value) : Fs.None<double>(),
+                axis.Sensitivity.HasValue ? Fs.Some(axis.Sensitivity.Value) : Fs.None<double>(),
+                axis.StateKey,
+                axis.Step.HasValue ? Fs.Some(axis.Step.Value) : Fs.None<double>()));
+
+    private static Microsoft.FSharp.Core.FSharpOption<FsGen.DrawingManipulation> MapDrawingManipulation(DrawingManipulationOptions? manipulation) =>
+        manipulation is null
+            ? Fs.None<FsGen.DrawingManipulation>()
+            : Fs.Some(new FsGen.DrawingManipulation(
+                MapDrawingAxis(manipulation.PanX),
+                MapDrawingAxis(manipulation.PanY),
+                manipulation.Reset,
+                MapDrawingAxis(manipulation.X),
+                MapDrawingAxis(manipulation.Y),
+                MapDrawingAxis(manipulation.Zoom)));
+
     /// <summary>A bounded, typed vector-graphics drawing (Phase 524) — the shared
     /// render target charts lower to and the substrate for maps/diagrams. The
     /// closed <c>Shape</c> DU carries no raw SVG. This low-level veneer takes a
@@ -303,9 +325,10 @@ public static partial class Fuaran
         new(FsFactory.drawingSpec<object>(
             options.Id,
             // Generated DrawingSpec ctor is Generated.fs declaration order (Description,
-            // Shapes, Style, Title, ViewBox), not the old hand order (ViewBox-first).
+            // Manipulation, Shapes, Style, Title, ViewBox), not the old hand order (ViewBox-first).
             new FsGen.DrawingSpec(
                 options.Description is { } dsc ? Fs.Some(dsc.Inner) : Fs.None<FsGen.TextSource>(),
+                MapDrawingManipulation(options.Manipulation),
                 Fs.List(options.Shapes ?? Enumerable.Empty<FsGen.Shape>()),
                 // Generated DrawStyle declaration order: Emphasis, Fill, FontFamily, FontSize,
                 // MarkId (Phase 642 — inherited default: none), Opacity, Rotation (Phase 877 —
@@ -832,4 +855,51 @@ public sealed record DrawingOptions
 
     /// <summary>Optional long description (rendered as <c>&lt;desc&gt;</c> in Phase 525).</summary>
     public Text? Description { get; init; }
+
+    /// <summary>Optional declarative 2D surface manipulation binding drag/pan/zoom/reset channels to state keys (Phase 3076).</summary>
+    public DrawingManipulationOptions? Manipulation { get; init; }
+}
+
+/// <summary>One numeric surface manipulation channel on <see cref="DrawingManipulationOptions"/> (Phase 3076).</summary>
+public sealed record DrawingAxisBindingOptions
+{
+    /// <summary>Required non-empty reactive state key outside the host-reserved <c>host.</c> prefix.</summary>
+    public required string StateKey { get; init; }
+
+    /// <summary>Optional finite baseline value used when state is unset and on reset.</summary>
+    public double? Initial { get; init; }
+
+    /// <summary>Optional finite inclusive lower clamp bound (strictly positive for zoom).</summary>
+    public double? Min { get; init; }
+
+    /// <summary>Optional finite inclusive upper clamp bound.</summary>
+    public double? Max { get; init; }
+
+    /// <summary>Optional finite non-zero conversion factor (negative values invert axis direction).</summary>
+    public double? Sensitivity { get; init; }
+
+    /// <summary>Optional finite strictly-positive keyboard step increment.</summary>
+    public double? Step { get; init; }
+}
+
+/// <summary>Declarative 2D surface manipulation options for <see cref="DrawingOptions"/> (Phase 3076).</summary>
+public sealed record DrawingManipulationOptions
+{
+    /// <summary>Optional primary horizontal 2D drag channel.</summary>
+    public DrawingAxisBindingOptions? X { get; init; }
+
+    /// <summary>Optional primary vertical 2D drag channel.</summary>
+    public DrawingAxisBindingOptions? Y { get; init; }
+
+    /// <summary>Optional secondary horizontal 2D pan channel.</summary>
+    public DrawingAxisBindingOptions? PanX { get; init; }
+
+    /// <summary>Optional secondary vertical 2D pan channel.</summary>
+    public DrawingAxisBindingOptions? PanY { get; init; }
+
+    /// <summary>Optional bounded strictly-positive scalar zoom channel.</summary>
+    public DrawingAxisBindingOptions? Zoom { get; init; }
+
+    /// <summary>When true, enables double-click and <c>0</c>/<c>Home</c> reset of declared channels.</summary>
+    public bool Reset { get; init; }
 }

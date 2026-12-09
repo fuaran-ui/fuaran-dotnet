@@ -2957,11 +2957,13 @@ let displayKinds: IdlKind list =
             omit "tone" (TEnum "ToneVariant") (VEnum "Default") ] }
       // Phase 679 — `Drawing`. Its closure (Shape / DrawStyle / DrawPoint /
       // CurveCommand / ViewBox / TextAnchor) is declared above the meta kinds.
+      // Phase 3076 — additive optional `manipulation` slot (omitted when None).
       { Tag = "Drawing"
         Category = "Display"
         Annotations = Annotations.Empty
         Fields =
           [ opt "description" TS
+            opt "manipulation" (TRecord("DrawingManipulation", []))
             req "shapes" (TList(TUnion("Shape", [])))
             req "style" (TRecord("DrawStyle", []))
             opt "title" TS
@@ -3591,6 +3593,33 @@ let private drawStyle =
       Inline = false
       Params = [] }
 
+// Phase 3076 — declarative 2D surface manipulation records on `DrawingSpec`.
+let private drawingAxisBindingRecord =
+    { Name = "DrawingAxisBinding"
+      Fields =
+        [ opt "initial" TFloat
+          opt "max" TFloat
+          opt "min" TFloat
+          opt "sensitivity" TFloat
+          req "stateKey" TStr
+          opt "step" TFloat ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
+
+let private drawingManipulationRecord =
+    { Name = "DrawingManipulation"
+      Fields =
+        [ opt "panX" (TRecord("DrawingAxisBinding", []))
+          opt "panY" (TRecord("DrawingAxisBinding", []))
+          omit "reset" TBool (VBool false)
+          opt "x" (TRecord("DrawingAxisBinding", []))
+          opt "y" (TRecord("DrawingAxisBinding", []))
+          opt "zoom" (TRecord("DrawingAxisBinding", [])) ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
+
 let private curveCommand =
     { Name = "CurveCommand"
       Params = []
@@ -4199,6 +4228,8 @@ let private declared: Idl =
           drawPoint
           viewBoxRecord
           drawStyle
+          drawingAxisBindingRecord
+          drawingManipulationRecord
           invokeArgRecord
           affordanceAliasRecord
           affordanceRecord
@@ -4517,6 +4548,8 @@ let private docs: (string * string) list =
       "Display kind (§4b): a resolved vector drawing of shapes in a user-space coordinate box, the render target charts lower to."
       "kind-field:Drawing.description",
       "An optional long description, emitted as the drawing's `<desc>`. Omitted means none."
+      "kind-field:Drawing.manipulation",
+      "Optional declarative 2D surface manipulation binding drag, pan, zoom and reset gestures to numeric state keys; omitted when absent."
       "kind-field:Drawing.shapes", "The shapes to draw, in painter's order (later shapes paint over earlier ones)."
       "kind-field:Drawing.style",
       "The root `DrawStyle`, inherited by shapes that omit their own; an empty style is legitimate."
@@ -6055,6 +6088,29 @@ let private docs: (string * string) list =
       "How a text shape aligns to its position: start, middle or end. Omitted means the host default."
       "record-field:DrawStyle.tip",
       "The mark's hover tip, rendered as the native tooltip and accessible name of the shape. Omitted means no tip."
+      "record:DrawingAxisBinding",
+      "One delta- or factor-driven numeric manipulation channel on a `Drawing` bound to a reactive state key."
+      "record-field:DrawingAxisBinding.initial",
+      "Optional finite numeric baseline used when state is unset and as the target written on reset."
+      "record-field:DrawingAxisBinding.max",
+      "Optional finite inclusive upper clamp bound; defaults to 4.0 for `zoom` and unbounded for drag or pan channels."
+      "record-field:DrawingAxisBinding.min",
+      "Optional finite inclusive lower clamp bound; defaults to 0.25 (strictly positive) for `zoom` and unbounded for drag or pan channels."
+      "record-field:DrawingAxisBinding.sensitivity",
+      "Optional finite non-zero conversion factor from input movement to channel units (default 1.0; negative values invert polarity)."
+      "record-field:DrawingAxisBinding.stateKey",
+      "Required non-empty reactive state key outside the host-reserved prefix (`host.`) read for current value and written via `SetState`."
+      "record-field:DrawingAxisBinding.step", "Optional finite strictly-positive keyboard increment per press."
+      "record:DrawingManipulation",
+      "Declarative 2D surface manipulation capability on a `Drawing`, binding primary drag (`x`, `y`), secondary pan (`panX`, `panY`), bounded scalar `zoom` and optional `reset`."
+      "record-field:DrawingManipulation.panX", "Optional secondary horizontal 2D pan channel."
+      "record-field:DrawingManipulation.panY", "Optional secondary vertical 2D pan channel."
+      "record-field:DrawingManipulation.reset",
+      "When true, enables double-click and `0`/`Home` reset of all declared channels to their resolved initial values (omitted when false)."
+      "record-field:DrawingManipulation.x", "Optional primary horizontal 2D drag channel."
+      "record-field:DrawingManipulation.y", "Optional primary vertical 2D drag channel."
+      "record-field:DrawingManipulation.zoom",
+      "Optional bounded strictly-positive scalar zoom channel (effective bounds default to [0.25, 4.0])."
       "record:EffectClass",
       "A `FragmentDecl`'s two-axis effect class: what it does to the host and how deterministic it is. Omitted on the wire when pure and deterministic."
       "record-field:EffectClass.determinism",

@@ -849,6 +849,23 @@ let generatedLayerTests =
                     // siblings (a number, a boolean, an object, an array, `null`) are
                     // wrong-TYPED values, which structure judges, so they stay off it.
                     "reject-2956-switch-on-static-no-value.json"
+                    // Fuaran-UI Phase 3076 — `Drawing.manipulation` semantic/relational
+                    // constraints (non-empty channel set, non-empty/non-host stateKey,
+                    // finite bounds/params, ordered bounds, positive zoom bounds, non-zero
+                    // sensitivity, positive step, unique stateKey across channels) are
+                    // enforced by the policy decoder; the IDL structural decoder reads
+                    // plain records.
+                    "reject-3076-drawing-manipulation-duplicate-state-key.json"
+                    "reject-3076-drawing-manipulation-empty-state-key.json"
+                    "reject-3076-drawing-manipulation-empty.json"
+                    "reject-3076-drawing-manipulation-host-state-key.json"
+                    "reject-3076-drawing-manipulation-initial-out-of-bounds.json"
+                    "reject-3076-drawing-manipulation-inverted-bounds.json"
+                    "reject-3076-drawing-manipulation-nonfinite-min.json"
+                    "reject-3076-drawing-manipulation-nonpositive-step.json"
+                    "reject-3076-drawing-manipulation-zero-sensitivity.json"
+                    "reject-3076-drawing-manipulation-zoom-effective-inverted.json"
+                    "reject-3076-drawing-manipulation-zoom-nonpositive-min.json"
                     "reject-action-print-with-payload.json"
                     "reject-box-masonry-nonpositive-cols.json"
                     "reject-chart-annotation-date-unparseable.json"

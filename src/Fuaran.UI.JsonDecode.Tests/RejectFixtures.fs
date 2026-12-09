@@ -3266,7 +3266,91 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.style"
         IsOp = false
         Description =
-          "the required `Drawing.style` absent from an otherwise canonical document (`drawing-empty` less that member; an empty style is written `{}`): MISSING_FIELD at the member's own path. idl.json declares the member required with no default, so its absence is refused on every host and never read as a default (ruled 2026-12-03, Phase 2961)" } ]
+          "the required `Drawing.style` absent from an otherwise canonical document (`drawing-empty` less that member; an empty style is written `{}`): MISSING_FIELD at the member's own path. idl.json declares the member required with no default, so its absence is refused on every host and never read as a default (ruled 2026-12-03, Phase 2961)" }
+      // Phase 3076 — DrawingSpec.manipulation decode rejections (charter R1–R6, R10).
+      { Id = "reject-3076-drawing-manipulation-empty"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"reset":true},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation"
+        IsOp = false
+        Description =
+          "Drawing.manipulation with all five channels (x, y, panX, panY, zoom) absent even though reset=true — refused as a fake affordance (Phase 3076, R1)" }
+      { Id = "reject-3076-drawing-manipulation-empty-state-key"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"x":{"stateKey":"   "}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation.x.stateKey"
+        IsOp = false
+        Description = "Drawing.manipulation.x with whitespace-only stateKey — refused (Phase 3076, R2)" }
+      { Id = "reject-3076-drawing-manipulation-host-state-key"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"x":{"stateKey":"host.dragX"}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation.x.stateKey"
+        IsOp = false
+        Description = "Drawing.manipulation.x targeting host-reserved prefix 'host.' — refused (Phase 3076, R2)" }
+      { Id = "reject-3076-drawing-manipulation-nonfinite-min"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"x":{"min":"NaN","stateKey":"canvas.x"}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation.x.min"
+        IsOp = false
+        Description = "Drawing.manipulation.x with non-finite 'NaN' min bound — refused (Phase 3076, R3)" }
+      { Id = "reject-3076-drawing-manipulation-inverted-bounds"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"x":{"max":-10,"min":10,"stateKey":"canvas.x"}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation.x"
+        IsOp = false
+        Description = "Drawing.manipulation.x with min > max (10 > -10) — refused (Phase 3076, R4)" }
+      { Id = "reject-3076-drawing-manipulation-initial-out-of-bounds"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"x":{"initial":20,"max":10,"min":-10,"stateKey":"canvas.x"}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation.x.initial"
+        IsOp = false
+        Description =
+          "Drawing.manipulation.x with explicit initial (20) outside declared bounds [-10, 10] — refused (Phase 3076, R4)" }
+      { Id = "reject-3076-drawing-manipulation-zoom-nonpositive-min"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"zoom":{"min":0,"stateKey":"canvas.zoom"}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation.zoom.min"
+        IsOp = false
+        Description =
+          "Drawing.manipulation.zoom with non-positive min (0) — zoom requires strictly positive bounds (Phase 3076, R5)" }
+      { Id = "reject-3076-drawing-manipulation-zoom-effective-inverted"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"zoom":{"max":0.1,"stateKey":"canvas.zoom"}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation.zoom"
+        IsOp = false
+        Description =
+          "Drawing.manipulation.zoom with max=0.1 below default min=0.25 (effective bounds [0.25, 0.1] inverted) — refused (Phase 3076, R5)" }
+      { Id = "reject-3076-drawing-manipulation-zero-sensitivity"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"x":{"sensitivity":0,"stateKey":"canvas.x"}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation.x.sensitivity"
+        IsOp = false
+        Description =
+          "Drawing.manipulation.x with zero sensitivity — sensitivity must be finite and non-zero (Phase 3076, R6)" }
+      { Id = "reject-3076-drawing-manipulation-nonpositive-step"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"x":{"stateKey":"canvas.x","step":0}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation.x.step"
+        IsOp = false
+        Description = "Drawing.manipulation.x with step=0 — step must be finite and strictly positive (Phase 3076, R6)" }
+      { Id = "reject-3076-drawing-manipulation-duplicate-state-key"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","manipulation":{"x":{"stateKey":"canvas.shared"},"y":{"stateKey":"canvas.shared"}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.manipulation.y.stateKey"
+        IsOp = false
+        Description =
+          "Drawing.manipulation binding two channels (x and y) to the same stateKey — refused (Phase 3076, R10)" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

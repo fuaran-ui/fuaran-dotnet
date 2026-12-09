@@ -180,7 +180,9 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // `fuaran-chart-table-toggle`, the table `fuaran-chart-table-grid` and the
 // row-limit line `fuaran-chart-table-limit` — with the reference rules that lay
 // them out and ring the toggle's focus.
-let vocabularyFingerprint = "fv1:cc3c94f07393da30"
+// Phase 3076 — interactive drawing surface hooks (`fuaran-drawing-interactive`,
+// `fuaran-drawing-surface`, `fuaran-drawing-surface--dragging`).
+let vocabularyFingerprint = "fv1:4fd8ef5c259c1597"
 
 /// A float as JavaScript's `String(x)` spells it (ECMA-262 Number::toString), on both pipelines:
 /// the shortest round-trip digits, positional from 1e-6 up to (not including) 1e21 and exponential

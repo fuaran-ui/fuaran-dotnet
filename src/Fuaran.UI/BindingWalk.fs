@@ -2365,6 +2365,28 @@ let private walkTree<'Msg>
             d.Shapes |> List.iter shape
             style d.Style
             recordTextOpt inUses readerId d.Title
+
+            // Phase 3076 — `DrawingSpec.Manipulation` binds plain state-key
+            // strings that the interactive renderer reads as gesture baselines
+            // and writes via `Action.SetState` (mirroring DataGrid's
+            // `sortStateKey` / `pageStateKey` / `windowStateKey`).
+            match d.Manipulation with
+            | Some m ->
+                let visitAxis (axis: DrawingAxisBinding option) =
+                    match axis with
+                    | Some b when not (System.String.IsNullOrWhiteSpace b.StateKey) ->
+                        noteStateRead inUses b.StateKey
+
+                        if analysis then
+                            stateWriteKeys.Add b.StateKey |> ignore
+                    | _ -> ()
+
+                visitAxis m.X
+                visitAxis m.Y
+                visitAxis m.PanX
+                visitAxis m.PanY
+                visitAxis m.Zoom
+            | None -> ()
         // ── Input ──
         | NodeKind.Button b ->
             recordBindingOpt inUses readerId b.Disabled

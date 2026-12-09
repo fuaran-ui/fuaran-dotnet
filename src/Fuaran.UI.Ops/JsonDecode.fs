@@ -5863,6 +5863,170 @@ let rec private decodeShape (path: string) (j: Json) : Result<Shape, DecodeError
             | s ->
                 unknownDuCase path s "Group | Rectangle | Line | Polyline | Polygon | Curve | Circle | Ellipse | Label"
 
+let private decodeDrawingAxisBinding (isZoom: bool) (path: string) (j: Json) : Result<DrawingAxisBinding, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let stateKeyR =
+            requireField path fields "stateKey" "DrawingAxisBinding stateKey string"
+            |> Result.bind (requireString (path + ".stateKey"))
+            |> Result.bind (fun key ->
+                if String.IsNullOrWhiteSpace key then
+                    wrongType (path + ".stateKey") "a non-empty stateKey string"
+                elif Fuaran.UI.StateKeyPolicy.isHostReserved key then
+                    wrongType (path + ".stateKey") "a stateKey outside the host-reserved 'host.' prefix"
+                else
+                    Ok key)
+
+        let optFinite (name: string) : Result<float option, DecodeError> =
+            match tryField fields name with
+            | None -> Ok None
+            | Some v ->
+                match requireFloat (path + "." + name) v with
+                | Error e -> Error e
+                | Ok f when Double.IsNaN f || Double.IsInfinity f ->
+                    wrongType
+                        (path + "." + name)
+                        "a finite JSON number (NaN and Infinity are not valid manipulation parameters)"
+                | Ok f -> Ok(Some f)
+
+        let initialR = optFinite "initial"
+        let minR = optFinite "min"
+        let maxR = optFinite "max"
+
+        let sensitivityR =
+            optFinite "sensitivity"
+            |> Result.bind (function
+                | Some s when s = 0.0 -> wrongType (path + ".sensitivity") "a finite non-zero sensitivity factor"
+                | ok -> Ok ok)
+
+        let stepR =
+            optFinite "step"
+            |> Result.bind (function
+                | Some st when st <= 0.0 -> wrongType (path + ".step") "a finite strictly-positive step (> 0)"
+                | ok -> Ok ok)
+
+        match stateKeyR, initialR, minR, maxR, sensitivityR, stepR with
+        | Ok stateKey, Ok initial, Ok minVal, Ok maxVal, Ok sensitivity, Ok step ->
+            let boundsCheck =
+                if isZoom then
+                    match minVal, maxVal with
+                    | Some lo, _ when lo <= 0.0 -> wrongType (path + ".min") "a strictly-positive zoom minimum (> 0)"
+                    | _, Some hi when hi <= 0.0 -> wrongType (path + ".max") "a strictly-positive zoom maximum (> 0)"
+                    | _ ->
+                        let effMin = minVal |> Option.defaultValue 0.25
+                        let effMax = maxVal |> Option.defaultValue 4.0
+
+                        if effMin > effMax then
+                            wrongType
+                                path
+                                (sprintf
+                                    "ordered effective zoom bounds (min <= max; defaults are [0.25, 4.0], got [%g, %g])"
+                                    effMin
+                                    effMax)
+                        else
+                            match initial with
+                            | Some init when init < effMin || init > effMax ->
+                                wrongType
+                                    (path + ".initial")
+                                    (sprintf "a zoom initial value inside effective bounds [%g, %g]" effMin effMax)
+                            | _ -> Ok()
+                else
+                    match minVal, maxVal with
+                    | Some lo, Some hi when lo > hi ->
+                        wrongType path (sprintf "ordered bounds (min <= max; got [%g, %g])" lo hi)
+                    | _ ->
+                        match initial with
+                        | Some init ->
+                            let belowMin = minVal |> Option.exists (fun lo -> init < lo)
+                            let aboveMax = maxVal |> Option.exists (fun hi -> init > hi)
+
+                            if belowMin || aboveMax then
+                                wrongType (path + ".initial") "an initial value within declared [min, max] bounds"
+                            else
+                                Ok()
+                        | None -> Ok()
+
+            boundsCheck
+            |> Result.map (fun () ->
+                { Initial = initial
+                  Max = maxVal
+                  Min = minVal
+                  Sensitivity = sensitivity
+                  StateKey = stateKey
+                  Step = step })
+        | Error e, _, _, _, _, _
+        | _, Error e, _, _, _, _
+        | _, _, Error e, _, _, _
+        | _, _, _, Error e, _, _
+        | _, _, _, _, Error e, _
+        | _, _, _, _, _, Error e -> Error e
+
+let private decodeDrawingManipulation (path: string) (j: Json) : Result<DrawingManipulation, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let optAxis (name: string) (isZoom: bool) : Result<DrawingAxisBinding option, DecodeError> =
+            match tryField fields name with
+            | None -> Ok None
+            | Some v -> decodeDrawingAxisBinding isZoom (path + "." + name) v |> Result.map Some
+
+        let xR = optAxis "x" false
+        let yR = optAxis "y" false
+        let panXR = optAxis "panX" false
+        let panYR = optAxis "panY" false
+        let zoomR = optAxis "zoom" true
+
+        let resetR =
+            match tryField fields "reset" with
+            | None -> Ok false
+            | Some v -> requireBool (path + ".reset") v
+
+        match xR, yR, panXR, panYR, zoomR, resetR with
+        | Ok x, Ok y, Ok panX, Ok panY, Ok zoom, Ok reset ->
+            let declared =
+                [ "x", x; "y", y; "panX", panX; "panY", panY; "zoom", zoom ]
+                |> List.choose (fun (name, opt) -> opt |> Option.map (fun b -> name, b))
+
+            if List.isEmpty declared then
+                wrongType
+                    path
+                    "at least one manipulation channel ('x', 'y', 'panX', 'panY', or 'zoom') — an empty manipulation object is rejected"
+            else
+                let seen = System.Collections.Generic.Dictionary<string, string>()
+
+                let duplicate =
+                    declared
+                    |> List.tryPick (fun (name, b) ->
+                        match seen.TryGetValue b.StateKey with
+                        | true, first -> Some(b.StateKey, first, name)
+                        | false, _ ->
+                            seen[b.StateKey] <- name
+                            None)
+
+                match duplicate with
+                | Some(key, first, second) ->
+                    wrongType
+                        (path + "." + second + ".stateKey")
+                        (sprintf
+                            "a unique stateKey across manipulation channels ('%s' is already bound by '%s')"
+                            key
+                            first)
+                | None ->
+                    Ok
+                        { PanX = panX
+                          PanY = panY
+                          Reset = reset
+                          X = x
+                          Y = y
+                          Zoom = zoom }
+        | Error e, _, _, _, _, _
+        | _, Error e, _, _, _, _
+        | _, _, Error e, _, _, _
+        | _, _, _, Error e, _, _
+        | _, _, _, _, Error e, _
+        | _, _, _, _, _, Error e -> Error e
+
 let private decodeDrawingSpec (path: string) (j: Json) : Result<DrawingSpec, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
@@ -5892,19 +6056,26 @@ let private decodeDrawingSpec (path: string) (j: Json) : Result<DrawingSpec, Dec
             | None -> Ok None
             | Some v -> decodeTextSource (path + ".description") v |> Result.map Some
 
-        match viewBoxR, shapesR, styleR, titleR, descriptionR with
-        | Ok viewBox, Ok shapes, Ok style, Ok title, Ok description ->
+        let manipulationR =
+            match tryField fields "manipulation" with
+            | None -> Ok None
+            | Some v -> decodeDrawingManipulation (path + ".manipulation") v |> Result.map Some
+
+        match viewBoxR, shapesR, styleR, titleR, descriptionR, manipulationR with
+        | Ok viewBox, Ok shapes, Ok style, Ok title, Ok description, Ok manipulation ->
             Ok
                 { ViewBox = viewBox
                   Shapes = shapes
                   Style = style
                   Title = title
-                  Description = description }
-        | Error e, _, _, _, _
-        | _, Error e, _, _, _
-        | _, _, Error e, _, _
-        | _, _, _, Error e, _
-        | _, _, _, _, Error e -> Error e
+                  Description = description
+                  Manipulation = manipulation }
+        | Error e, _, _, _, _, _
+        | _, Error e, _, _, _, _
+        | _, _, Error e, _, _, _
+        | _, _, _, Error e, _, _
+        | _, _, _, _, Error e, _
+        | _, _, _, _, _, Error e -> Error e
 
 // ─── The policy record over the generated collecting decoders (Phase 2639) ──
 //
@@ -11272,6 +11443,9 @@ module Coerce =
         viaJson (listOf decodeMetricComparison) v
 
     let internal tryGuestChannel (v: obj) : Result<GuestChannel, DecodeError> = viaJson decodeGuestChannel v
+
+    let internal tryDrawingManipulationOption (v: obj) : Result<DrawingManipulation option, DecodeError> =
+        viaJsonOpt decodeDrawingManipulation v
 
     /// Read against the Select's source, as the Select decoder reads `groups`: a value naming
     /// no static option is refused.

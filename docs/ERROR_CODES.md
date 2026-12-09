@@ -1240,6 +1240,54 @@ projection '{projection}' reads '{field}', which chart '{nodeId}' does not decla
 projection '{projection}' ({kind}) reads '{field}' as a number, but it is chart '{nodeId}''s xField, the axis the chart does not draw as a number — a sum or a difference reads one of the chart's series; name a yField or a series position (Phase 3014)
 ```
 
+#### `FUARAN184` — Error
+
+`DrawingManipulationEmpty` (Phase 3076)
+
+```text
+drawing '{nodeId}' declares manipulation with no active channels (x, y, panX, panY and zoom are all absent) — declare at least one channel or omit manipulation (Phase 3076)
+```
+
+#### `FUARAN185` — Error
+
+`DrawingManipulationStateKeyInvalid` (Phase 3076)
+
+```text
+drawing '{nodeId}' manipulation.{channel} has invalid stateKey '{stateKey}': {reason} — supply a non-empty state key outside the host-reserved 'host.' prefix (Phase 3076)
+```
+
+#### `FUARAN186` — Error
+
+`DrawingManipulationBoundsInvalid` (Phase 3076)
+
+```text
+drawing '{nodeId}' manipulation.{channel} has invalid bounds: {detail} — supply finite ordered bounds (strictly positive for zoom) containing any explicit initial value (Phase 3076)
+```
+
+#### `FUARAN187` — Error
+
+`DrawingManipulationParamInvalid` (Phase 3076)
+
+```text
+drawing '{nodeId}' manipulation.{channel} has invalid parameter: {detail} — sensitivity must be finite and non-zero, and step must be finite and strictly positive (Phase 3076)
+```
+
+#### `FUARAN188` — Error
+
+`DrawingManipulationDuplicateStateKey` (Phase 3076)
+
+```text
+drawing '{nodeId}' manipulation binds stateKey '{stateKey}' on multiple channels ({channels}) — each manipulation channel on a drawing must target a distinct state key (Phase 3076)
+```
+
+#### `FUARAN189` — Error
+
+`DrawingManipulationViewBoxDegenerate` (Phase 3076)
+
+```text
+drawing '{nodeId}' declares manipulation over a degenerate viewBox (width={width}, height={height}) — coordinate inversion requires a finite viewBox with strictly positive width and height (Phase 3076)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

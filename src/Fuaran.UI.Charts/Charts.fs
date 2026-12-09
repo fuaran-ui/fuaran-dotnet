@@ -6150,7 +6150,8 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
       Style = emptyStyle
       Title = spec.Title
       Description =
-        Some(TextSource.Literal(clampText summaryMaxChars (String.concat summaryClauseSeparator clauses + "."))) }
+        Some(TextSource.Literal(clampText summaryMaxChars (String.concat summaryClauseSeparator clauses + ".")))
+      Manipulation = None }
 
 /// The core lowering: an ALREADY-CAPPED row list to a canonical `DrawingSpec`,
 /// under an explicit `ChartStyle` (Phase 885 — every colour, size, weight and
@@ -6246,7 +6247,8 @@ let private lowerRows<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (rows: R
       Title = spec.Title
       Description =
         accessibleSummaryOf spec data valueAxis categoryAxis frame
-        |> Option.map TextSource.Literal }
+        |> Option.map TextSource.Literal
+      Manipulation = None }
 
 /// The drawing a refused lowering produces (Phase 790) under an explicit style:
 /// the style's canvas, no shapes, and the refusal as the a11y `<desc>` — bounded
@@ -6260,7 +6262,8 @@ let refusalDrawingWithStyle<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (r
       Shapes = []
       Style = emptyStyle
       Title = spec.Title
-      Description = Some(TextSource.Literal(describeRefusal refusal)) }
+      Description = Some(TextSource.Literal(describeRefusal refusal))
+      Manipulation = None }
 
 /// The refusal drawing under the shipped default style.
 let refusalDrawing<'Msg> (spec: ChartSpec<'Msg>) (refusal: ChartRefusal) : DrawingSpec =
@@ -6653,6 +6656,7 @@ let tryLowerSparkline (_spec: SparklineSpec) (series: float list) : DrawingSpec 
             { ViewBox = sparklineViewBox
               Title = None
               Description = None
+              Manipulation = None
               Style = emptyStyle
               Shapes = [ Shape.Polyline(points, styleStroke "currentColor" sparklineStrokeWidth) ] }
 
@@ -6667,6 +6671,7 @@ let lowerSparkline (spec: SparklineSpec) (series: float list) : DrawingSpec =
         { ViewBox = sparklineViewBox
           Title = None
           Description = None
+          Manipulation = None
           Style = emptyStyle
           Shapes = [] }
 

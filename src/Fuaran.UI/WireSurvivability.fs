@@ -122,7 +122,7 @@ let all: Classification list =
       sv "NodeKind.Toast"
       sv "NodeKind.CodeBlock"
       sv "NodeKind.Math"
-      sv "NodeKind.Drawing" // closed/typed Shape DU; geometry static, colours are survivable Bindings (Phase 524)
+      sv "NodeKind.Drawing" // closed/typed Shape DU; geometry static, colours are survivable Bindings (Phase 524), Manipulation is pure wire-survivable data with zero closures (Phase 3076)
 
       // ── Input kinds ──────────────────────────────────────────────────────
       sv "NodeKind.Form" // OnSubmit is an Action (wire-survivable)

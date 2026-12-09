@@ -1665,14 +1665,47 @@ let private defs: (string * J) list =
                 [ "style"; "text"; "x"; "y" ]
                 [ "style", ref "DrawStyle"; "text", ref "TextSource"; "x", number; "y", number ] ]
 
+      "DrawingAxisBinding",
+      record
+          [ "stateKey" ]
+          [ "initial", JObj [ "type", JStr "number" ]
+            "max", JObj [ "type", JStr "number" ]
+            "min", JObj [ "type", JStr "number" ]
+            "sensitivity", JObj [ "type", JStr "number" ]
+            "stateKey", JObj [ "type", JStr "string"; "minLength", JInt 1 ]
+            "step", JObj [ "type", JStr "number"; "exclusiveMinimum", JInt 0 ] ]
+
+      "DrawingManipulation",
+      (match
+          record
+              []
+              [ "panX", ref "DrawingAxisBinding"
+                "panY", ref "DrawingAxisBinding"
+                "reset", boolean
+                "x", ref "DrawingAxisBinding"
+                "y", ref "DrawingAxisBinding"
+                "zoom", ref "DrawingAxisBinding" ]
+       with
+       | JObj fields ->
+           JObj(
+               fields
+               @ [ "anyOf",
+                   JArr(
+                       [ "x"; "y"; "panX"; "panY"; "zoom" ]
+                       |> List.map (fun n -> JObj [ "required", JArr [ JStr n ] ])
+                   ) ]
+           )
+       | other -> other)
+
       "DrawingSpec",
       record
           [ "shapes"; "style"; "viewBox" ]
-          [ "shapes", arrayOf (ref "Shape")
+          [ "description", ref "TextSource"
+            "manipulation", ref "DrawingManipulation"
+            "shapes", arrayOf (ref "Shape")
             "style", ref "DrawStyle"
-            "viewBox", ref "ViewBox"
             "title", ref "TextSource"
-            "description", ref "TextSource" ]
+            "viewBox", ref "ViewBox" ]
 
       "DisplayKind",
       union

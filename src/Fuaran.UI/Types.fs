@@ -1406,13 +1406,23 @@ and DrawStyle = Generated.DrawStyle
 /// which overloads `FormFieldKind.Text` / `TextSource`).
 and Shape = Generated.Shape
 
+/// Phase 3076 — one delta- or factor-driven numeric surface manipulation channel
+/// bound to a reactive `StateStore` key on `DrawingSpec.Manipulation`.
+and DrawingAxisBinding = Generated.DrawingAxisBinding
+
+/// Phase 3076 — declarative 2D surface manipulation slot on `DrawingSpec`
+/// binding primary drag (`X`, `Y`), secondary pan (`PanX`, `PanY`), bounded
+/// strictly-positive `Zoom`, and optional `Reset` to numeric state keys.
+and DrawingManipulation = Generated.DrawingManipulation
+
 /// §4b — `NodeKind.Drawing`'s typed spec (Phase 524). `ViewBox` is the
 /// user-space coordinate box; `Shapes` is the ordered draw list (painter's
 /// order); `Style` is the root style inherited by shapes that omit their own;
 /// `Title` / `Description` are the optional accessible name / long description
-/// the renderer (Phase 525) emits as `role="img"` + `<title>` / `<desc>`. This
-/// is the shared render target every chart lowers to (Phase 526). Defaults in
-/// `Defaults.drawing`.
+/// the renderer (Phase 525) emits as `role="img"` + `<title>` / `<desc>`;
+/// `Manipulation` (Phase 3076) is the optional declarative 2D drag/pan/zoom/reset
+/// slot (strictly omitted on the wire when `None`). This is the shared render
+/// target every chart lowers to (Phase 526). Defaults in `Defaults.drawing`.
 and DrawingSpec = Generated.DrawingSpec
 
 and SkeletonSpec = Generated.SkeletonSpec

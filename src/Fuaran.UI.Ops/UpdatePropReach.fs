@@ -32,7 +32,7 @@ let members: Map<string, Map<string, Reach>> =
             "Custom", Map.ofList [ "ComponentId", Reach.Reached; "ContentHash", Reach.Reached; "ExposedNodeIds", Reach.Reached; "ModuleId", Reach.Reached; "Props", Reach.Reached ]
             "DataGrid", Map.ofList [ "Columns", Reach.Reached; "DefaultSort", Reach.Reached; "EditOpKey", Reach.Reached; "EditStateKey", Reach.Reached; "Editable", Reach.Reached; "Exportable", Reach.Reached; "KeepRowsTogether", Reach.Reached; "OnRowClick", Reach.Excluded; "PageSize", Reach.Reached; "PageStateKey", Reach.Reached; "Reorderable", Reach.Reached; "RepeatHeader", Reach.Reached; "RowKey", Reach.Excluded; "RowKeyField", Reach.Reached; "RowTotal", Reach.Binding; "SortStateKey", Reach.Reached; "Source", Reach.Binding; "StaticRows", Reach.Reached; "TransferInKey", Reach.Reached; "TransferOutKey", Reach.Reached; "WindowStateKey", Reach.Reached ]
             "Disclosure", Map.ofList [ "Children", Reach.Excluded; "DefaultOpen", Reach.Reached; "Heading", Reach.Reached; "OnToggle", Reach.Excluded; "Open", Reach.Binding ]
-            "Drawing", Map.ofList [ "Description", Reach.Reached; "Shapes", Reach.Reached; "Style", Reach.Reached; "Title", Reach.Reached; "ViewBox", Reach.Reached ]
+            "Drawing", Map.ofList [ "Description", Reach.Reached; "Manipulation", Reach.Reached; "Shapes", Reach.Reached; "Style", Reach.Reached; "Title", Reach.Reached; "ViewBox", Reach.Reached ]
             "Embed", Map.ofList [ "AspectRatio", Reach.Reached; "Permissions", Reach.Reached; "Src", Reach.Binding; "Title", Reach.Reached ]
             "ErrorBoundary", Map.ofList [ "Child", Reach.Excluded; "Fallback", Reach.Excluded ]
             "Fact", Map.ofList [ "Emphasis", Reach.Reached; "Help", Reach.Reached; "Icon", Reach.Reached; "Label", Reach.Reached; "Reference", Reach.Reached; "Tone", Reach.Reached; "Value", Reach.Reached ]
@@ -252,6 +252,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
         Some(
             read.Read(JsonDecode.Coerce.tryTextSourceOption, v)
             |> Result.map (fun x -> NodeKind.Drawing { spec with Description = x })
+        )
+    | NodeKind.Drawing spec, "Manipulation" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryDrawingManipulationOption, v)
+            |> Result.map (fun x -> NodeKind.Drawing { spec with Manipulation = x })
         )
     | NodeKind.Drawing spec, "Shapes" ->
         Some(

@@ -338,7 +338,7 @@ let private written: (string * string * Rule option) list =
           plain "Chart" [ "valueFormat"; "annotations"; "scale"; "interval"; "sortBy" ]
           plain "Custom" [ "props"; "contentHash" ]
           plain "DataGrid" [ "defaultSort"; "staticRows" ]
-          plain "Drawing" [ "shapes"; "style"; "viewBox" ]
+          plain "Drawing" [ "manipulation"; "shapes"; "style"; "viewBox" ]
           plain "FragmentDecl" [ "holes"; "effect" ]
           plain "Image" [ "srcSet" ]
           plain "Markdown" [ "citations" ]

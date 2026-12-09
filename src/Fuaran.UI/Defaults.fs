@@ -369,6 +369,21 @@ let sparkline: SparklineSpec = { Source = noBinding<float list> }
 /// Phase 2039 — the generated `Generated.defaultDrawStyle`.
 let drawStyle: DrawStyle = Generated.defaultDrawStyle
 
+/// Phase 3076 — a minimal `DrawingAxisBinding` targeting `stateKey` with every
+/// optional parameter omitted (default sensitivity 1.0, unbounded drag/pan or
+/// `[0.25, 4.0]` zoom, default initial 0.0 / 1.0).
+let drawingAxisBinding (stateKey: string) : DrawingAxisBinding =
+    { StateKey = stateKey
+      Initial = Option.None
+      Min = Option.None
+      Max = Option.None
+      Sensitivity = Option.None
+      Step = Option.None }
+
+/// Phase 3076 — an empty `DrawingManipulation` record; callers populate at
+/// least one channel (`X`, `Y`, `PanX`, `PanY`, `Zoom`) before attaching.
+let drawingManipulation: DrawingManipulation = Generated.defaultDrawingManipulation
+
 /// An empty drawing over a unit-square viewBox (Phase 524). Authors set
 /// `ViewBox` + `Shapes`; a chart lowering (Phase 526) produces both.
 let drawing: DrawingSpec =
@@ -380,7 +395,8 @@ let drawing: DrawingSpec =
       Shapes = []
       Style = drawStyle
       Title = Option.None
-      Description = Option.None }
+      Description = Option.None
+      Manipulation = Option.None }
 
 let skeleton: SkeletonSpec = { Rows = 3 }
 

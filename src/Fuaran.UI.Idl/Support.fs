@@ -558,6 +558,136 @@ let private canonicaliseEnvelopeFields (kindTag: string) (envelope: (string * Id
         else
             n, fv)
 
+/// Narrow a sampled `Drawing.manipulation` into the canonical valid space
+/// (Phase 3076): at least one declared channel, distinct non-empty non-`host.`
+/// state keys, finite ordered bounds (strictly positive for `zoom`), non-zero
+/// sensitivity, and positive step.
+let private canonicaliseDrawingAxisBinding (channel: string) (v: IdlValue) : IdlValue =
+    match v with
+    | VRecord fields ->
+        let isZoom = channel = "zoom"
+
+        let getFloat name =
+            fields
+            |> List.tryFind (fun (n, fv) -> n = name && fv <> VAbsent)
+            |> Option.bind (fun (_, fv) ->
+                match fv with
+                | VFloat x when System.Double.IsFinite x -> Some x
+                | _ -> None)
+
+        let rawMin = getFloat "min"
+        let rawMax = getFloat "max"
+
+        let lo, hi =
+            if isZoom then
+                let lo0 = rawMin |> Option.map (fun x -> if x > 0.0 then x else 0.25)
+                let hi0 = rawMax |> Option.map (fun x -> if x > 0.0 then x else 4.0)
+                let effLo = lo0 |> Option.defaultValue 0.25
+                let effHi = hi0 |> Option.defaultValue 4.0
+
+                if effLo <= effHi then
+                    lo0, hi0
+                else
+                    Some(min effLo effHi), Some(max effLo effHi)
+            else
+                match rawMin, rawMax with
+                | Some a, Some b when a > b -> Some b, Some a
+                | _ -> rawMin, rawMax
+
+        let effLo =
+            if isZoom then
+                lo |> Option.defaultValue 0.25
+            else
+                lo |> Option.defaultValue System.Double.NegativeInfinity
+
+        let effHi =
+            if isZoom then
+                hi |> Option.defaultValue 4.0
+            else
+                hi |> Option.defaultValue System.Double.PositiveInfinity
+
+        let rewrite (n, fv) =
+            if fv = VAbsent then
+                n, VAbsent
+            else
+                match n with
+                | "stateKey" -> n, VStr("draw." + channel)
+                | "min" ->
+                    match lo with
+                    | Some x -> n, VFloat x
+                    | None -> n, VAbsent
+                | "max" ->
+                    match hi with
+                    | Some x -> n, VFloat x
+                    | None -> n, VAbsent
+                | "initial" ->
+                    match fv with
+                    | VFloat x when System.Double.IsFinite x ->
+                        let clamped = max effLo (min effHi x)
+                        n, VFloat clamped
+                    | _ ->
+                        n,
+                        VFloat(
+                            if isZoom then
+                                max effLo (min effHi 1.0)
+                            else
+                                max effLo (min effHi 0.0)
+                        )
+                | "sensitivity" ->
+                    match fv with
+                    | VFloat x when System.Double.IsFinite x && x <> 0.0 -> n, VFloat x
+                    | _ -> n, VFloat 1.0
+                | "step" ->
+                    match fv with
+                    | VFloat x when System.Double.IsFinite x && x > 0.0 -> n, VFloat x
+                    | _ -> n, VFloat 1.0
+                | _ -> n, fv
+
+        VRecord(fields |> List.map rewrite)
+    | _ -> v
+
+let private canonicaliseDrawingManipulation (v: IdlValue) : IdlValue =
+    match v with
+    | VRecord fields ->
+        let channels = set [ "panX"; "panY"; "x"; "y"; "zoom" ]
+
+        let rewritten =
+            fields
+            |> List.map (fun (n, fv) ->
+                if channels.Contains n && fv <> VAbsent then
+                    n, canonicaliseDrawingAxisBinding n fv
+                else
+                    n, fv)
+
+        let hasAny =
+            rewritten |> List.exists (fun (n, fv) -> channels.Contains n && fv <> VAbsent)
+
+        if hasAny then
+            VRecord rewritten
+        else
+            let fallbackAxis =
+                VRecord
+                    [ "initial", VAbsent
+                      "max", VAbsent
+                      "min", VAbsent
+                      "sensitivity", VAbsent
+                      "stateKey", VStr "draw.x"
+                      "step", VAbsent ]
+
+            VRecord(
+                rewritten
+                |> List.map (fun (n, fv) -> if n = "x" then n, fallbackAxis else n, fv)
+            )
+    | _ -> v
+
+let private canonicaliseDrawingFields (fields: (string * IdlValue) list) : (string * IdlValue) list =
+    fields
+    |> List.map (fun (n, fv) ->
+        if n = "manipulation" && fv <> VAbsent then
+            n, canonicaliseDrawingManipulation fv
+        else
+            n, fv)
+
 /// Narrow a sampled vector into the canonical space — see the note above.
 let rec canonicaliseVector (v: IdlValue) : IdlValue =
     let inFields fields =
@@ -572,6 +702,8 @@ let rec canonicaliseVector (v: IdlValue) : IdlValue =
             kindTag,
             (if kindTag = "Switch" then
                  canonicaliseSwitchFields fields
+             elif kindTag = "Drawing" then
+                 canonicaliseDrawingFields fields
              else
                  fields)
         )
@@ -584,6 +716,8 @@ let rec canonicaliseVector (v: IdlValue) : IdlValue =
             kindTag,
             (if kindTag = "Switch" then
                  canonicaliseSwitchFields fields
+             elif kindTag = "Drawing" then
+                 canonicaliseDrawingFields fields
              else
                  fields)
         )

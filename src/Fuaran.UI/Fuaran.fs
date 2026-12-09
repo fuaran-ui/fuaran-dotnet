@@ -2054,6 +2054,22 @@ module Fuaran =
     let drawingSpec (id: string) (spec: DrawingSpec) : Node<'Msg> =
         buildNode id (NodeKind.Drawing(spec)) Defaults.Accessibility.none
 
+    /// Phase 3076 — construct a `DrawingAxisBinding` targeting `stateKey` with
+    /// all optional fields at their defaults; refine with record update syntax.
+    let drawingAxis (stateKey: string) : DrawingAxisBinding = Defaults.drawingAxisBinding stateKey
+
+    /// Phase 3076 — attach declarative 2D surface manipulation to a `Drawing`
+    /// node; leaves any other node kind unchanged.
+    let withManipulation (manipulation: DrawingManipulation) (node: Node<'Msg>) : Node<'Msg> =
+        match node.Kind with
+        | NodeKind.Drawing spec ->
+            { node with
+                Kind =
+                    NodeKind.Drawing
+                        { spec with
+                            Manipulation = Some manipulation } }
+        | _ -> node
+
     /// Two-tier API per §4c: positional text for the 80% case
     /// (`Fuaran.markdown "id" "body"`), full record form via the `markdownSpec`
     /// twin (`Fuaran.markdownSpec "id" { Defaults.markdown with Text = ... }`).

@@ -339,7 +339,7 @@ DisplayKind =
 | Toast { message:TextSource; open:Binding_bool; dismissable?:bool; tone?:ToneVariant }
 | CodeBlock { code:str; language:str; copyable?:bool; highlightLines?:int[]; lineNumbers?:bool }
 | Math { display:"Inline"|"Block"; source:str }
-| Drawing { shapes:Shape[]; style:DrawStyle; viewBox:ViewBox; description?:TextSource; title?:TextSource }
+| Drawing { shapes:Shape[]; style:DrawStyle; viewBox:ViewBox; description?:TextSource; manipulation?:DrawingManipulation; title?:TextSource }
 InputKind =
 | Form { fields:FormField[]; onSubmit:Action; submitLabel:TextSource; disabled?:Binding_bool }
 | Filters { items:FilterSpec[] }
@@ -734,6 +734,8 @@ ContentHash { algorithm:str; hash:str; strictness:"StrictReplay"|"AdvisoryWarnin
 DateTimeRangePair { from:str; to:str }
 DrawPoint { x:num; y:num }
 DrawStyle { emphasis?:Emphasis; fill?:Binding_str; fontFamily?:str; fontSize?:num; markId?:str; opacity?:Binding_float; rotation?:num; stroke?:Binding_str; strokeWidth?:Binding_float; textAnchor?:"Start"|"Middle"|"End"; tip?:TextSource }
+DrawingAxisBinding { stateKey:str; initial?:num; max?:num; min?:num; sensitivity?:num; step?:num }
+DrawingManipulation { panX?:DrawingAxisBinding; panY?:DrawingAxisBinding; reset?:bool; x?:DrawingAxisBinding; y?:DrawingAxisBinding; zoom?:DrawingAxisBinding }
 EffectClass { determinism:"Deterministic"|"Clock"|"Random"|"Network"; hostEffect:"Pure"|"ReadsHost"|"WritesHost" }
 FieldRule { compare?:CompareRule; format?:"email"|"url"|"tel"; maxLength?:int; message?:TextSource; minLength?:int; pattern?:str }
 FilterSpec { kind:FormFieldKind; label:TextSource; name:str }

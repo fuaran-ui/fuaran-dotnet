@@ -1170,6 +1170,80 @@ let drawingMinimal: Node<obj> =
         ))
         None
 
+[<NodeFixture "Display/Drawing (Phase 3076 — full 2D surface manipulation: drag, pan, zoom, reset)">]
+let drawingManipulation: Node<obj> =
+    node
+        "drawing-manipulation"
+        (NodeKind.Drawing(
+            { Defaults.drawing with
+                ViewBox =
+                    { MinX = 0.0
+                      MinY = 0.0
+                      Width = 100.0
+                      Height = 68.0 }
+                Shapes = [ Shape.Circle(50.0, 34.0, 12.0, styledDraw "#3366cc" "#102040") ]
+                Style = bareDrawStyle
+                Title = Some(TextSource.Literal "Interactive 2D surface")
+                Manipulation =
+                    Some
+                        { X =
+                            Some
+                                { StateKey = "canvas.x"
+                                  Initial = Some 0.0
+                                  Min = None
+                                  Max = None
+                                  Sensitivity = Some 0.0314
+                                  Step = Some 0.05 }
+                          Y =
+                            Some
+                                { StateKey = "canvas.y"
+                                  Initial = Some 0.4
+                                  Min = Some -1.48
+                                  Max = Some 1.48
+                                  Sensitivity = Some -0.0314
+                                  Step = Some 0.05 }
+                          PanX =
+                            Some
+                                { StateKey = "canvas.panX"
+                                  Initial = Some 0.0
+                                  Min = Some -50.0
+                                  Max = Some 50.0
+                                  Sensitivity = None
+                                  Step = None }
+                          PanY =
+                            Some
+                                { StateKey = "canvas.panY"
+                                  Initial = Some 0.0
+                                  Min = Some -50.0
+                                  Max = Some 50.0
+                                  Sensitivity = None
+                                  Step = None }
+                          Zoom =
+                            Some
+                                { StateKey = "canvas.zoom"
+                                  Initial = Some 1.0
+                                  Min = Some 0.25
+                                  Max = Some 4.0
+                                  Sensitivity = None
+                                  Step = None }
+                          Reset = true } }
+        ))
+        None
+
+[<NodeFixture "Display/Drawing (Phase 3076 — minimal single-axis manipulation omitting optional fields)">]
+let drawingManipulationMinimal: Node<obj> =
+    node
+        "drawing-manipulation-minimal"
+        (NodeKind.Drawing(
+            { Defaults.drawing with
+                Style = bareDrawStyle
+                Manipulation =
+                    Some
+                        { Defaults.drawingManipulation with
+                            X = Some(Defaults.drawingAxisBinding "canvas.x") } }
+        ))
+        None
+
 [<NodeFixture "Display/Drawing (Phase 877 — rotated Labels, incl. explicit 0 and 2-dp fraction)">]
 let drawingRotatedLabels: Node<obj> =
     // Phase 877 — `Label` rotation. Pins the optional `rotation` field

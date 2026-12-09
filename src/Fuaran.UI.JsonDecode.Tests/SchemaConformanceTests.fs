@@ -152,6 +152,18 @@ let private schemaInexpressibleRejects: Set<string> =
           // `min` below its `max`: both relations between values, which no keyword states.
           "reject-curve-scale-empty"
           "reject-curve-x-not-increasing"
+          // Phase 3076 — cross-field / semantic relations on DrawingManipulation /
+          // DrawingAxisBinding (min <= max, initial in [min, max], channel-specific
+          // zoom min > 0 / default bounds [0.25, 4.0], whitespace/host-prefix
+          // stateKey, non-zero sensitivity, and cross-channel stateKey uniqueness).
+          "reject-3076-drawing-manipulation-empty-state-key"
+          "reject-3076-drawing-manipulation-host-state-key"
+          "reject-3076-drawing-manipulation-zero-sensitivity"
+          "reject-3076-drawing-manipulation-inverted-bounds"
+          "reject-3076-drawing-manipulation-initial-out-of-bounds"
+          "reject-3076-drawing-manipulation-zoom-nonpositive-min"
+          "reject-3076-drawing-manipulation-zoom-effective-inverted"
+          "reject-3076-drawing-manipulation-duplicate-state-key"
           "reject-daterange-unordered"
           // Phase 2591 — a name unique across a list of records: `uniqueItems` compares whole
           // items, and two citations with one name differ in their references.

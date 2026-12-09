@@ -282,7 +282,7 @@ let lint<'Msg> (root: Node<'Msg>) : LintFinding list =
         | NodeKind.Toast _
         | NodeKind.CodeBlock _
         | NodeKind.Math _
-        | NodeKind.Drawing _
+        | NodeKind.Drawing _ // Phase 3076: `Manipulation` carries only pure data / state keys, zero closures.
         | NodeKind.Custom _
         | NodeKind.FragmentRef _
         | NodeKind.Mount _ -> ()
