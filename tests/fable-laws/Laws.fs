@@ -12,8 +12,7 @@ module FableLaws.Laws
 //     merge the same pair of branches in the opposite order must reach the same
 //     tree AND mint the same node, or they have diverged while both believing they
 //     converged. Here it is a law over GENERATED branch pairs, run on both
-//     pipelines (it replaced the tree merge's `merge3Way` law at the cut), beside
-//     law 2c, the policy's own symmetry.
+//     pipelines, beside law 2c, the policy's own symmetry.
 //
 //  2. THE PINNED KIT, UNDER FABLE. `FoldConfluence.laneFoldLawsAt` is run over this
 //     tier's own reducer, op codec and footprint projection — the same

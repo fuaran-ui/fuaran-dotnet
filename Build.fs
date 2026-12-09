@@ -948,18 +948,15 @@ let private registerTargets (args: string array) =
     // All/Check so the inner loop stays lean.
     Target.create "Catalog" (fun _ -> dotnet [ "fable"; "-o"; "output"; "--noCache" ] catalogDir)
 
-    // ─── Phase 1488 — the Fable stage of the gate ──────────────────────────
+    // ─── The Fable stage of the gate (Phase 1488) ──────────────────────────
     //
     // `Catalog` above is a TRANSPILE of a sample: it is run standalone, it is
-    // deliberately outside `Check`, and it executes no assertions. So until this
-    // target landed the gate made no claim about the client tier at all — a
-    // server-only API leaking into a Fable-consumed file, or an F# 10 nullness
-    // cascade through a pre-nullable Fable library, passed `Check` whole and
-    // surfaced in a consumer's browser. And nothing anywhere said whether the
-    // TRANSPILED algebra still behaves: `TreeMerge.merge3Way` ships in a package
-    // that runs in a browser, and its order-independence was demonstrated by two
-    // examples on .NET and certified on neither pipeline. (Since Phase 2645 the
-    // browser merge is `DagMerge.mergeDag`, and the law is restated over it.)
+    // deliberately outside `Check`, and it executes no assertions. This target is
+    // the gate's claim about the client tier: that it compiles under Fable (a
+    // server-only API in a Fable-consumed file, or a nullness cascade through a
+    // pre-nullable Fable library, fails here), and that the TRANSPILED algebra
+    // behaves as the .NET one does — `DagMerge.mergeDag`, which runs in a
+    // browser, is order-independent on both pipelines.
     //
     // The work is in `tests/fable-laws/fable-check.ps1` rather than here, the
     // same split `RendererWeb` takes and for the same reason: the stage shells a
