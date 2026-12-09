@@ -118,3 +118,23 @@ let render (op: TreeOp<'Msg>) (error: ApplyError) : string =
           "hint", hintValue error.Hint ]
 
     Canonical.write Rendering.Declared (JObj [ "op", JObj(opFields op); "error", JObj errorFields ])
+
+/// Render a page-rule breach at `op` (Phase 2552, `Apply.PageDocument.applyOps`)
+/// to the same §4d envelope: the code is the rule's name (`PageRule.name`), the
+/// message the breach's, and the hint names the rule and its repair
+/// (`PageRule.hint`), with the node's kind when the breach is at a node.
+let renderPageBreach (op: TreeOp<'Msg>) (breach: Apply.PageRuleBreach) : string =
+    let hint =
+        { ApplyHint.empty with
+            NodeKind = breach.Kind
+            Suggestion = Some(Apply.PageRule.hint breach.Rule) }
+
+    Canonical.write
+        Rendering.Declared
+        (JObj
+            [ "op", JObj(opFields op)
+              "error",
+              JObj
+                  [ "code", JStr(Apply.PageRule.name breach.Rule)
+                    "message", JStr breach.Message
+                    "hint", hintValue hint ] ])

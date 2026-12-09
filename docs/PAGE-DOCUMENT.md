@@ -100,6 +100,30 @@ walk, then two rules over the data-bearing slots (`Chart.source`, `DataGrid.sour
 `pageRuleDefects` runs the two rules alone. `SignedPage.sign` refuses a page that breaks them, and
 `SignedPage.verify` refuses to load one.
 
+### The rules at apply (Phase 2552)
+
+```fsharp
+Apply.PageDocument.applyOps : TreeOp<obj> list -> PageDocument -> Result<PageDocument, PageApplyRefusal>  // Fuaran.UI.Ops
+```
+
+An op applied to a stored page's tree could still give a data-bearing node inline rows, point it at state or a
+static value, or remove the node that named a request. `applyOps` applies the ops in order through `Apply.apply`
+and, after every op, re-runs the page rules (`pageRuleDefects`) and the binding rule (`PageDocument.defects`) over
+the result. The first op that breaks one refuses the whole call with the document unchanged:
+
+- `RulesBroken (index, breaches)` — op `index` applied and the page it left breaks a rule; every breach, the
+  page rules in walk order and then the binding rule, each a `PageRuleBreach` naming its `PageRule`
+  (`PageSourceNotRequest` FUARAN166, `PageInlineRows` FUARAN167, `DanglingRequestKey`, `UnnamedRequest`).
+- `OpRefused (index, error)` — the tree engine refused op `index`; the engine's own `ApplyError`.
+- `PageInvalid breaches` — the page handed in already breaks a rule; nothing was applied.
+
+`ErrorRender.renderPageBreach op breach` renders a breach as the §4d envelope, its code the rule's name and its
+hint the repair naming the rule (`docs/ERROR_CODES.md`). The rules re-run are the page's own, not the whole
+`validatePage` mode, whose ordinary walk judges more than a page rests on. Only tree ops pass through here, so
+a node that names a request cannot be removed alone: remove it and its request together, as a page layer does
+(`RemoveRequest`). A tree that is not a page goes through `Apply.apply` exactly as before. The normative text is
+`WIRE_FORMAT.md` §32.9.
+
 ## Typing each source against its request
 
 `QueryBinding.checkSources schemas tree` holds every query-bound reference to the resolved schema of the query
@@ -137,7 +161,8 @@ text is `WIRE_FORMAT.md` §36.
 
 `page-document/page-document-vectors.json` in the specification repository is emitted by
 `src/Fuaran.UI.Tests/PageDocumentTests.fs` (`FUARAN_REGEN=1`, with `FUARAN_WIRE_FIXTURES` naming the corpus)
-and compared byte for byte on every run.
+and compared byte for byte on every run. Its `applyAccept` / `applyReject` vectors are op lists the page-aware
+apply admits and refuses, computed through `Apply.PageDocument.applyOps`.
 
 `page-layers/page-layers-vectors.json` is emitted the same way by `src/Fuaran.UI.Tests/PageLayersTests.fs`:
 folds that hold nothing, folds that hold conflicting ops, and refused folds.

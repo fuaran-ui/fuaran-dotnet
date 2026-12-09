@@ -34,6 +34,27 @@ Surfaced when `Fuaran.UI.Ops.Apply.apply : TreeOp<'Msg> -> Node<'Msg> -> Result<
 | `NodesWithField: (string * NodeId list) option` | `FieldNotFound` when the field exists on *some* other node. | `("MaxValue", [NodeId "metric-revenue"; NodeId "metric-margin"])` – pivot to one of these. |
 | `Suggestion: string option` | When the engine can name a likely fix. | Free-text – e.g. `"Use 'Tone' instead of 'Status' for callout styling."` |
 
+### The page apply path – `Fuaran.UI.Ops.Apply.PageRule`
+
+Surfaced when `Apply.PageDocument.applyOps : TreeOp<obj> list -> PageDocument -> Result<PageDocument, PageApplyRefusal>`
+refuses an op because the stored page it would leave breaks a rule the page rests on (Phase 2552, `WIRE_FORMAT.md`
+§32.9). One code per rule; the refusal carries every breach, and `ErrorRender.renderPageBreach op breach` renders
+one as the envelope below, with the rule's name as `error.code` and the repair, naming the rule, as
+`error.hint.suggestion`. An op the tree engine itself refuses keeps its `ApplyErrorCode` (`OpRefused`). The table
+is **generated** from `Apply.PageRule` and checked by a test in `Fuaran.UI.Ops.Tests`; regenerate with
+`FUARAN_REGEN_ERROR_CODES=1` set while running that suite.
+
+<!-- BEGIN GENERATED: Apply.PageRule — do not edit by hand -->
+
+| Code | Rule | Repair hint (`error.hint.suggestion`) |
+|---|---|---|
+| **`PageSourceNotRequest`** | FUARAN166, WIRE_FORMAT §32.6 | PageSourceNotRequest (FUARAN166, WIRE_FORMAT §32.6): a data-bearing source in a page names a request; bind the slot as a Query on a key the page's sidecar holds |
+| **`PageInlineRows`** | FUARAN167, WIRE_FORMAT §32.6 | PageInlineRows (FUARAN167, WIRE_FORMAT §32.6): a page carries no inline rows; keep the slot's Query on its request, and change the data behind the request instead |
+| **`DanglingRequestKey`** | the binding rule, WIRE_FORMAT §32.3 | DanglingRequestKey (the binding rule, WIRE_FORMAT §32.3): every Query in a page names a request; name a key the sidecar holds, or add the request first |
+| **`UnnamedRequest`** | the binding rule, WIRE_FORMAT §32.3 | UnnamedRequest (the binding rule, WIRE_FORMAT §32.3): every request in a page is named by some Query; keep a node that names it, or remove the node and its request together, as a page layer does |
+
+<!-- END GENERATED: Apply.PageRule -->
+
 ---
 
 ## 2. `Fuaran.UI.AiTools.IntrospectErrorCode` – runtime-introspection tools

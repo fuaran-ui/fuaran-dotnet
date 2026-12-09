@@ -2858,3 +2858,184 @@ let apply (op: TreeOp<'Msg>) (root: Node<'Msg>) : Result<Node<'Msg>, ApplyError>
 /// `UpdateTooltip` or `ReplaceBinding` the ones of the record or case it writes.
 let applyKept (op: KeptOp<'Msg>) (root: Node<'Msg>) : Result<Node<'Msg>, ApplyError> =
     applyWith (Fuaran.UI.HostPrelude.KeptMembers.entries op.KeptMembers) op.Op root
+
+// ─── The page apply path (Phase 2552, WIRE_FORMAT §32.9) ──────────────────
+//
+// A stored page (`Fuaran.UI.PageDocument`) is signed and loaded under the binding
+// rule (§32.3: every query names a request, every request is named) and the page
+// rules (§32.6: a data-bearing source names a request, and carries no inline
+// rows). An op applied to the page's tree afterwards could break either, and the
+// tree engine above does not know it is holding a page. `PageDocument.applyOps`
+// does: it applies through `apply`, re-runs both rules over the result after each
+// op, and refuses the first op that breaks one, by the rule's name, with the
+// document unchanged. A tree that is not a page goes through `apply` exactly as
+// before.
+//
+// Here rather than beside `Fuaran.UI.PageDocument` because the op type and its
+// engine live in this package, which references the tier; the rules it re-runs
+// are the tier's own (`PageDocument.defects`, `PreEmitValidate.pageRuleDefects`)
+// and not the validator's whole page mode, whose ordinary walk judges more than a
+// page rests on. Fable-clean.
+
+/// A rule a stored page rests on, as the apply path names it. The name is the
+/// rule's existing token: the validator case for the two page rules (FUARAN166,
+/// FUARAN167), the codec's defect for the two halves of the binding rule.
+[<RequireQualifiedAccess>]
+type PageRule =
+    /// §32.6, FUARAN166: a data-bearing slot is not a `Query` naming a request.
+    | PageSourceNotRequest
+    /// §32.6, FUARAN167: a data-bearing slot carries inline data.
+    | PageInlineRows
+    /// §32.3: a `Query` names a key the sidecar does not hold.
+    | DanglingRequestKey
+    /// §32.3: the sidecar holds a key no `Query` names.
+    | UnnamedRequest
+
+[<RequireQualifiedAccess>]
+module PageRule =
+
+    /// Every rule, in the order a refusal reports them: the page rules in walk
+    /// order, then the binding rule.
+    let all: PageRule list =
+        [ PageRule.PageSourceNotRequest
+          PageRule.PageInlineRows
+          PageRule.DanglingRequestKey
+          PageRule.UnnamedRequest ]
+
+    /// The rule's code, the token an error envelope carries.
+    let name (rule: PageRule) : string =
+        match rule with
+        | PageRule.PageSourceNotRequest -> "PageSourceNotRequest"
+        | PageRule.PageInlineRows -> "PageInlineRows"
+        | PageRule.DanglingRequestKey -> "DanglingRequestKey"
+        | PageRule.UnnamedRequest -> "UnnamedRequest"
+
+    /// Where the rule is stated.
+    let source (rule: PageRule) : string =
+        match rule with
+        | PageRule.PageSourceNotRequest -> "FUARAN166, WIRE_FORMAT §32.6"
+        | PageRule.PageInlineRows -> "FUARAN167, WIRE_FORMAT §32.6"
+        | PageRule.DanglingRequestKey
+        | PageRule.UnnamedRequest -> "the binding rule, WIRE_FORMAT §32.3"
+
+    /// The repair, naming the rule: the suggestion an error envelope carries.
+    let hint (rule: PageRule) : string =
+        let repair =
+            match rule with
+            | PageRule.PageSourceNotRequest ->
+                "a data-bearing source in a page names a request; bind the slot as a Query on a key the page's sidecar holds"
+            | PageRule.PageInlineRows ->
+                "a page carries no inline rows; keep the slot's Query on its request, and change the data behind the request instead"
+            | PageRule.DanglingRequestKey ->
+                "every Query in a page names a request; name a key the sidecar holds, or add the request first"
+            | PageRule.UnnamedRequest ->
+                "every request in a page is named by some Query; keep a node that names it, or remove the node and its request together, as a page layer does"
+
+        name rule + " (" + source rule + "): " + repair
+
+/// One break of a page rule, by name: the node and slot it is at, or the
+/// request key it concerns, and the message that describes it.
+type PageRuleBreach =
+    {
+        Rule: PageRule
+        NodeId: string option
+        /// The node's wire kind, when the breach is at a node's slot.
+        Kind: string option
+        Slot: string option
+        Key: string option
+        Message: string
+    }
+
+/// Why `PageDocument.applyOps` refused. The document is unchanged in every case.
+[<RequireQualifiedAccess>]
+type PageApplyRefusal =
+    /// The page handed in already breaks a rule; no op was applied.
+    | PageInvalid of breaches: PageRuleBreach list
+    /// The tree engine refused op `index` (0-based).
+    | OpRefused of index: int * error: ApplyError
+    /// Op `index` (0-based) applied, and the page it leaves breaks a rule:
+    /// every breach, the page rules in walk order, then the binding rule.
+    | RulesBroken of index: int * breaches: PageRuleBreach list
+
+[<RequireQualifiedAccess>]
+module PageDocument =
+
+    let private ofDefect (d: Fuaran.UI.PreEmitValidate.PreEmitDefect) : PageRuleBreach option =
+        let _, _, message = Fuaran.UI.PreEmitValidate.describe d
+
+        let at rule nodeId kind slot =
+            Some
+                { Rule = rule
+                  NodeId = Some nodeId
+                  Kind = Some kind
+                  Slot = Some slot
+                  Key = None
+                  Message = message }
+
+        match d with
+        | Fuaran.UI.PreEmitValidate.PreEmitDefect.PageSourceNotRequest(nodeId, kind, slot, _) ->
+            at PageRule.PageSourceNotRequest nodeId kind slot
+        | Fuaran.UI.PreEmitValidate.PreEmitDefect.PageInlineRows(nodeId, kind, slot) ->
+            at PageRule.PageInlineRows nodeId kind slot
+        // `pageRuleDefects` raises the two page rules and nothing else.
+        | _ -> None
+
+    let private ofUnbound (d: Fuaran.UI.PageDocumentDefect) : PageRuleBreach =
+        match d with
+        | Fuaran.UI.PageDocumentDefect.DanglingRequestKey(nodeId, key) ->
+            { Rule = PageRule.DanglingRequestKey
+              NodeId = Some nodeId
+              Kind = None
+              Slot = None
+              Key = Some key
+              Message =
+                "node '"
+                + nodeId
+                + "' reads the Query '"
+                + key
+                + "', and the page's sidecar holds no such request" }
+        | Fuaran.UI.PageDocumentDefect.UnnamedRequest key ->
+            { Rule = PageRule.UnnamedRequest
+              NodeId = None
+              Kind = None
+              Slot = None
+              Key = Some key
+              Message =
+                "the page's sidecar holds the request '"
+                + key
+                + "', and no Query in the tree names it" }
+
+    /// Every break of the rules a stored page rests on: the page rules
+    /// (`PreEmitValidate.pageRuleDefects`) in walk order, then the binding rule
+    /// (`PageDocument.defects`). Empty for a page that holds to both.
+    let breaches (doc: Fuaran.UI.PageDocument) : PageRuleBreach list =
+        let keys = doc.Requests |> Map.toList |> List.map fst |> Set.ofList
+
+        (Fuaran.UI.PreEmitValidate.pageRuleDefects keys doc.Tree |> List.choose ofDefect)
+        @ (Fuaran.UI.PageDocument.defects doc |> List.map ofUnbound)
+
+    /// Apply `ops` to the page's tree in order, through `apply`, holding the page
+    /// to its rules after every op. The first op the engine refuses, or whose
+    /// result breaks a rule, refuses the whole call by index and by the rule's
+    /// name, and nothing is applied: the caller's document is the document. The
+    /// sidecar and the provenance are carried unchanged.
+    let applyOps
+        (ops: TreeOp<obj> list)
+        (doc: Fuaran.UI.PageDocument)
+        : Result<Fuaran.UI.PageDocument, PageApplyRefusal> =
+        let rec go (index: int) (current: Fuaran.UI.PageDocument) (rest: TreeOp<obj> list) =
+            match rest with
+            | [] -> Ok current
+            | op :: tail ->
+                match apply op current.Tree with
+                | Error e -> Error(PageApplyRefusal.OpRefused(index, e))
+                | Ok tree ->
+                    let next = { current with Tree = tree }
+
+                    match breaches next with
+                    | [] -> go (index + 1) next tail
+                    | found -> Error(PageApplyRefusal.RulesBroken(index, found))
+
+        match breaches doc with
+        | [] -> go 0 doc ops
+        | found -> Error(PageApplyRefusal.PageInvalid found)

@@ -1184,3 +1184,208 @@ let tests =
 "
                           failures)
           } ]
+
+// ─── Phase 2552 — the page rules hold on the apply path ─────────────────────
+
+/// A stored page: a metric and a chart, each on its own request.
+let private pageJson =
+    """{"kind":"pageDocument","version":1,"tree":{"id":"page","kind":{"$type":"Box","children":[{"id":"revenue-today","kind":{"$type":"Metric","label":"Revenue today","value":{"$type":"Query","name":"revenue-today"}}},{"id":"revenue-trend","kind":{"$type":"Chart","kind":"Line","source":{"$type":"Query","name":"revenue-by-store"},"title":"Revenue by store","xField":"day","yFields":["revenue"]}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}},"requests":{"revenue-today":{"kind":"presentation","payload":{"metrics":["revenue"],"tableId":"sales.store"}},"revenue-by-store":{"kind":"presentation","payload":{"metrics":["revenue"],"tableId":"sales.store"}}},"provenance":{"author":"team-admin","at":"2026-10-30T09:00:00Z"}}"""
+
+let private pageOf (json: string) : PageDocument =
+    match PageDocument.decode json with
+    | Ok doc -> doc
+    | Error r -> failtestf "authored page refused: %A" r
+
+let private wireOp (json: string) : TreeOp<obj> =
+    match JsonDecode.decodeOp json with
+    | Ok op -> op
+    | Error e -> failtestf "authored op refused: %A" e
+
+let private insertInlineChart =
+    """{"$type":"InsertChild","child":{"id":"inline-chart","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"Static","value":[{"day":"Mon","revenue":10}]},"xField":"day","yFields":["revenue"]}},"parentId":"page"}"""
+
+let private metricOnStatic =
+    """{"$type":"ReplaceBinding","binding":{"$type":"Static","value":5},"slot":"Value","target":"revenue-today"}"""
+
+let private metricOnState =
+    """{"$type":"ReplaceBinding","binding":{"$type":"State","key":"total"},"slot":"Value","target":"revenue-today"}"""
+
+let private removeMetric = """{"$type":"RemoveNode","target":"revenue-today"}"""
+
+let private retitle =
+    """{"$type":"UpdateProp","path":"Title","target":"revenue-trend","value":"Revenue"}"""
+
+/// (rule, node, slot, key) of each breach, the shape the assertions read.
+let private shapeOf (breaches: Apply.PageRuleBreach list) =
+    breaches
+    |> List.map (fun b -> Apply.PageRule.name b.Rule, b.NodeId, b.Slot, b.Key)
+
+let private refusedBy (ops: string list) : int * Apply.PageRuleBreach list =
+    let doc = pageOf pageJson
+    let before = PageDocument.encode doc
+
+    match Apply.PageDocument.applyOps (ops |> List.map wireOp) doc with
+    | Error(Apply.PageApplyRefusal.RulesBroken(index, breaches)) ->
+        Expect.equal (PageDocument.encode doc) before "the document is byte-unchanged"
+        index, breaches
+    | other -> failtestf "expected the page rules to refuse, got %A" other
+
+[<Literal>]
+let private PageGeneratedBegin =
+    "<!-- BEGIN GENERATED: Apply.PageRule — do not edit by hand -->"
+
+[<Literal>]
+let private PageGeneratedEnd = "<!-- END GENERATED: Apply.PageRule -->"
+
+/// The `docs/ERROR_CODES.md` block for the page apply path, from the rule table.
+let private pageRuleMarkdown () : string =
+    [ yield "| Code | Rule | Repair hint (`error.hint.suggestion`) |"
+      yield "|---|---|---|"
+      for rule in Apply.PageRule.all do
+          yield
+              sprintf
+                  "| **`%s`** | %s | %s |"
+                  (Apply.PageRule.name rule)
+                  (Apply.PageRule.source rule)
+                  (Apply.PageRule.hint rule) ]
+    |> String.concat "\n"
+
+[<Tests>]
+let pageApplyTests =
+    testList
+        "Phase 2552 - the page rules hold on the apply path"
+        [ test "an op giving a chart inline rows is refused by name" {
+              Expect.equal
+                  (refusedBy [ insertInlineChart ] |> fun (i, b) -> i, shapeOf b)
+                  (0, [ "PageInlineRows", Some "inline-chart", Some "source", None ])
+                  "FUARAN167 at the inserted chart"
+          }
+
+          test "an op pointing a metric at a static source is refused, and so is the request it leaves unnamed" {
+              Expect.equal
+                  (refusedBy [ metricOnStatic ] |> fun (i, b) -> i, shapeOf b)
+                  (0,
+                   [ "PageInlineRows", Some "revenue-today", Some "value", None
+                     "UnnamedRequest", None, None, Some "revenue-today" ])
+                  "the page rule first, then the binding rule"
+          }
+
+          test "an op pointing a metric at state is refused as a source that names no request" {
+              Expect.equal
+                  (refusedBy [ metricOnState ] |> fun (i, b) -> i, shapeOf b)
+                  (0,
+                   [ "PageSourceNotRequest", Some "revenue-today", Some "value", None
+                     "UnnamedRequest", None, None, Some "revenue-today" ])
+                  "FUARAN166"
+          }
+
+          test "a RemoveNode that leaves a request unnamed is refused" {
+              Expect.equal
+                  (refusedBy [ removeMetric ] |> fun (i, b) -> i, shapeOf b)
+                  (0, [ "UnnamedRequest", None, None, Some "revenue-today" ])
+                  "the sidecar invariant holds at apply"
+          }
+
+          test "the refusal names the op that broke the rule, and the ops before it are not applied either" {
+              let index, breaches = refusedBy [ retitle; insertInlineChart ]
+              Expect.equal index 1 "the second op"
+              Expect.equal (shapeOf breaches |> List.map (fun (r, _, _, _) -> r)) [ "PageInlineRows" ] "by name"
+          }
+
+          test "an op the engine refuses is refused with the engine's error, at its index" {
+              match
+                  Apply.PageDocument.applyOps
+                      [ wireOp retitle; wireOp """{"$type":"RemoveNode","target":"nope"}""" ]
+                      (pageOf pageJson)
+              with
+              | Error(Apply.PageApplyRefusal.OpRefused(1, e)) ->
+                  Expect.equal e.Code ApplyErrorCode.NodeNotFound "NodeNotFound"
+              | other -> failtestf "expected the engine's refusal, got %A" other
+          }
+
+          test "an op that keeps the page whole applies, and the sidecar and provenance are carried" {
+              let doc = pageOf pageJson
+
+              match Apply.PageDocument.applyOps [ wireOp retitle ] doc with
+              | Ok applied ->
+                  Expect.equal applied.Requests doc.Requests "sidecar"
+                  Expect.equal applied.Provenance doc.Provenance "provenance"
+
+                  Expect.stringContains (PageDocument.encode applied) "\"title\":\"Revenue\"" "the op applied"
+              | Error r -> failtestf "a whole page was refused: %A" r
+          }
+
+          test "a page that already breaks a rule is refused before any op applies" {
+              let inline' =
+                  pageOf (
+                      pageJson
+                          .Replace(
+                              "{\"$type\":\"Query\",\"name\":\"revenue-by-store\"}",
+                              "{\"$type\":\"Static\",\"value\":[{\"day\":\"Mon\",\"revenue\":1}]}"
+                          )
+                          .Replace(
+                              ",\"revenue-by-store\":{\"kind\":\"presentation\",\"payload\":{\"metrics\":[\"revenue\"],\"tableId\":\"sales.store\"}}",
+                              ""
+                          )
+                  )
+
+              match Apply.PageDocument.applyOps [ wireOp retitle ] inline' with
+              | Error(Apply.PageApplyRefusal.PageInvalid breaches) ->
+                  Expect.equal
+                      (shapeOf breaches)
+                      [ "PageInlineRows", Some "revenue-trend", Some "source", None ]
+                      "named"
+              | other -> failtestf "expected the page to be refused, got %A" other
+          }
+
+          test "a tree that is not a page applies exactly as before" {
+              let doc = pageOf pageJson
+
+              match Apply.apply (wireOp insertInlineChart) doc.Tree with
+              | Ok tree ->
+                  Expect.equal
+                      (List.length (Fuaran.UI.NodeChildren.children Fuaran.UI.NodeChildren.Reach.keyed tree))
+                      3
+                      "inserted"
+              | Error e -> failtestf "the ordinary apply refused: %A" e
+          }
+
+          test "a breach renders as the §4d envelope, its code the rule and its hint the repair" {
+              let _, breaches = refusedBy [ metricOnState ]
+
+              Expect.equal
+                  (ErrorRender.renderPageBreach (wireOp metricOnState) breaches.Head)
+                  ("{\"op\":{\"kind\":\"ReplaceBinding\",\"id\":\"revenue-today\",\"slot\":\"Value\"},\"error\":{\"code\":\"PageSourceNotRequest\",\"message\":\""
+                   + breaches.Head.Message
+                   + "\",\"hint\":{\"node_kind\":\"Metric\",\"suggestion\":\""
+                   + Apply.PageRule.hint Apply.PageRule.PageSourceNotRequest
+                   + "\"}}}")
+                  "the envelope"
+
+              for rule in Apply.PageRule.all do
+                  Expect.stringStarts
+                      (Apply.PageRule.hint rule)
+                      (Apply.PageRule.name rule + " (")
+                      "the hint names the rule"
+          }
+
+          test "docs/ERROR_CODES.md carries the page apply codes as the table generates them" {
+              let path =
+                  match Fuaran.Tests.CorpusRoot.tryRepoRoot () with
+                  | Some root -> System.IO.Path.Combine(root, "docs", "ERROR_CODES.md")
+                  | None -> failtestf "the repo root was not found walking up from %s" System.AppContext.BaseDirectory
+
+              let text = System.IO.File.ReadAllText path
+              let first = text.IndexOf PageGeneratedBegin
+              let last = text.IndexOf PageGeneratedEnd
+              Expect.isTrue (first >= 0 && last > first) "the generated block is present"
+              let expected = PageGeneratedBegin + "\n\n" + pageRuleMarkdown () + "\n\n"
+
+              if System.Environment.GetEnvironmentVariable "FUARAN_REGEN_ERROR_CODES" = "1" then
+                  System.IO.File.WriteAllText(path, text.Substring(0, first) + expected + text.Substring last)
+              else
+                  Expect.equal
+                      (text.Substring(first, last - first))
+                      expected
+                      "regenerate with FUARAN_REGEN_ERROR_CODES=1"
+          } ]

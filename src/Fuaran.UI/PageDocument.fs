@@ -23,7 +23,10 @@ open Fuaran.UI.Types
 //  safety rests on — a data-bearing node names a request, and carries no inline
 //  rows — is the validator's page-document mode (`PreEmitValidate.validatePage`,
 //  FUARAN166 / FUARAN167), because it is a judgement over the tree's slots
-//  rather than over the document's shape.
+//  rather than over the document's shape. Both rules hold on the apply path too
+//  (Phase 2552, WIRE_FORMAT §32.9): `Apply.PageDocument.applyOps` in
+//  `Fuaran.UI.Ops`, where the op type and its engine live, re-runs them after
+//  every op and refuses the op that breaks one.
 //
 //  ── Request kinds are the host's ─────────────────────────────────────────────
 //  The language tier does not know what a request means. It carries each one as

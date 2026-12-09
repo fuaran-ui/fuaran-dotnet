@@ -9,8 +9,8 @@ module Fuaran.UI.Tests.PageDocumentTests
 //  (hand-stated answers, not the implementation's), the signed read-set
 //  (sign, verify by recomputation, and each refusal named apart: no key, a
 //  foreign key, drift with the excess named, a bad signature), the validator's
-//  page-document mode (FUARAN166, FUARAN167), the per-source schema check, and
-//  the `page-document/` corpus family, which this suite emits with
+//  page-document mode (FUARAN166, FUARAN167), the per-source schema check, the
+//  page rules on the apply path (Phase 2552), and the `page-document/` corpus family, which this suite emits with
 //  `FUARAN_REGEN=1` and otherwise compares byte for byte.
 // ============================================================================
 
@@ -128,6 +128,24 @@ let private metricOnState =
 let private gridStaticRows =
     """{"id":"g","kind":{"$type":"DataGrid","columns":[{"field":"a","kind":{"$type":"Text"},"label":"A"}],"source":{"$type":"Static"},"staticRows":{"headers":["A"],"rows":[["1"]]}}}"""
 
+// Phase 2552 - ops over the presentation page, as the wire writes them.
+let private retitleChart =
+    """{"$type":"UpdateProp","path":"Title","target":"revenue-trend","value":"Revenue"}"""
+
+let private retitleInlineChart =
+    """{"$type":"UpdateProp","path":"Title","target":"inline-chart","value":"Inline"}"""
+
+let private insertInlineChart =
+    """{"$type":"InsertChild","child":{"id":"inline-chart","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"Static","value":[{"day":"Mon","revenue":10}]},"xField":"day","yFields":["revenue"]}},"parentId":"page"}"""
+
+let private metricOnStatic =
+    """{"$type":"ReplaceBinding","binding":{"$type":"Static","value":5},"slot":"Value","target":"revenue-today"}"""
+
+let private metricOnStateOp =
+    """{"$type":"ReplaceBinding","binding":{"$type":"State","key":"total"},"slot":"Value","target":"revenue-today"}"""
+
+let private removeMetric = """{"$type":"RemoveNode","target":"revenue-today"}"""
+
 // ─── the corpus family ───────────────────────────────────────────────────────
 
 /// The `page-document/` family (WIRE_FORMAT §32.7), computed by the reference.
@@ -173,6 +191,56 @@ module Vectors =
           "grid-static-rows", pageWith gridStaticRows []
           "chart-derived-inline-rows", pageWith chartDerivedInlineRows [] ]
 
+    /// Phase 2552 - op lists applied to the presentation page through the
+    /// page-aware apply (`Apply.PageDocument.applyOps`) that it admits: (id, ops).
+    let applyAccepts = [ "retitle-the-chart", [ retitleChart ] ]
+
+    /// Op lists the page-aware apply refuses, over the presentation page unless a
+    /// base is named: (id, base, ops).
+    let applyRejects =
+        [ "insert-chart-with-inline-rows", presentationPage, [ insertInlineChart ]
+          "metric-on-static-source", presentationPage, [ metricOnStatic ]
+          "metric-on-state", presentationPage, [ metricOnStateOp ]
+          "remove-node-leaves-request-unnamed", presentationPage, [ removeMetric ]
+          "second-op-breaks-a-rule", presentationPage, [ retitleChart; insertInlineChart ]
+          "engine-refuses-the-op", presentationPage, [ """{"$type":"RemoveNode","target":"nope"}""" ]
+          "page-already-broken", pageWith chartInlineRows [], [ retitleInlineChart ] ]
+
+    let private breachJson (b: Fuaran.UI.Ops.Apply.PageRuleBreach) : JVal =
+        JObj
+            [ yield "code", JStr(Fuaran.UI.Ops.Apply.PageRule.name b.Rule)
+              match b.Key with
+              | Some k -> yield "key", JStr k
+              | None -> ()
+              match b.NodeId with
+              | Some n -> yield "nodeId", JStr n
+              | None -> ()
+              match b.Slot with
+              | Some s -> yield "slot", JStr s
+              | None -> () ]
+
+    let private applyRefusalJson (r: Fuaran.UI.Ops.Apply.PageApplyRefusal) : JVal =
+        match r with
+        | Fuaran.UI.Ops.Apply.PageApplyRefusal.PageInvalid bs ->
+            JObj [ "refusal", JStr "PageInvalid"; "breaches", JArr(bs |> List.map breachJson) ]
+        | Fuaran.UI.Ops.Apply.PageApplyRefusal.OpRefused(index, e) ->
+            JObj
+                [ "refusal", JStr "OpRefused"
+                  "index", JInt index
+                  "code", JStr(Fuaran.UI.Ops.Types.ApplyErrorCode.name e.Code) ]
+        | Fuaran.UI.Ops.Apply.PageApplyRefusal.RulesBroken(index, bs) ->
+            JObj
+                [ "refusal", JStr "RulesBroken"
+                  "index", JInt index
+                  "breaches", JArr(bs |> List.map breachJson) ]
+
+    let private opsOf (ops: string list) : Fuaran.UI.Ops.Types.TreeOp<obj> list =
+        ops
+        |> List.map (fun json ->
+            match Fuaran.UI.Ops.JsonDecode.decodeOp json with
+            | Ok op -> op
+            | Error e -> failwithf "authored op refused: %A" e)
+
     let private refusalJson (r: PageRefusal) : JVal =
         match r with
         | PageRefusal.Malformed e ->
@@ -217,7 +285,7 @@ module Vectors =
             )
 
     let private description =
-        "The page document (WIRE_FORMAT.md 32, Phase 2522). SELF-ENUMERATED (27.7): page-document/manifest.json names this file, so the directory is one corpus family, page-document. Emitted by the reference host (fuaran-dotnet: FUARAN_REGEN=1 over Fuaran.UI.Tests); the inputs are authored there and every answer is the reference's. accept: decode canonical with the host's page-document codec and re-encode it; the bytes must be equal (32.2). demanded is the canonical demanded document the host derives from it (32.4), treeHash and requestsHash its two content addresses and preimage the bytes a signature covers (32.5), each compared byte for byte. reject: decode input; the host must refuse it with expected (32.3: Malformed with the decode code and path, or Unbound with every defect in order). rules: decode input (it is accepted), run the page-document validator mode (32.6) and compare its findings, code, node id and slot in walk order, with expectedDefects. drift: verify document against a read-set signed over signedDemanded; the host must refuse it as drift, its excess and shortfall the canonical demanded documents given (32.5)."
+        "The page document (WIRE_FORMAT.md 32, Phase 2522). SELF-ENUMERATED (27.7): page-document/manifest.json names this file, so the directory is one corpus family, page-document. Emitted by the reference host (fuaran-dotnet: FUARAN_REGEN=1 over Fuaran.UI.Tests); the inputs are authored there and every answer is the reference's. accept: decode canonical with the host's page-document codec and re-encode it; the bytes must be equal (32.2). demanded is the canonical demanded document the host derives from it (32.4), treeHash and requestsHash its two content addresses and preimage the bytes a signature covers (32.5), each compared byte for byte. reject: decode input; the host must refuse it with expected (32.3: Malformed with the decode code and path, or Unbound with every defect in order). rules: decode input (it is accepted), run the page-document validator mode (32.6) and compare its findings, code, node id and slot in walk order, with expectedDefects. drift: verify document against a read-set signed over signedDemanded; the host must refuse it as drift, its excess and shortfall the canonical demanded documents given (32.5). applyAccept: apply ops in order to document through the host's page-aware apply; the result must be expected, byte for byte (32.9). applyReject: the same apply must refuse with expected - PageInvalid with every breach, OpRefused with the op's index and the apply engine's code, or RulesBroken with the op's index and every breach, each breach {code, key?, nodeId?, slot?} with the page rules in walk order and then the binding rule - and leave the document unchanged (32.9)."
 
     /// The whole family file, as the reference computes it.
     let emit () : string =
@@ -272,6 +340,40 @@ module Vectors =
                         "shortfall", JStr(DemandedPage.encode d.Shortfall) ] ]
             | other -> failwithf "the drift vector did not drift: %A" other
 
+        let opsJson (ops: string list) = JArr(ops |> List.map parse)
+
+        let applyAccept =
+            applyAccepts
+            |> List.map (fun (id, ops) ->
+                let doc = decodeOk presentationPage
+
+                match Fuaran.UI.Ops.Apply.PageDocument.applyOps (opsOf ops) doc with
+                | Error r -> failwithf "%s: the page-aware apply REFUSED ops the family says it admits: %A" id r
+                | Ok applied ->
+                    JObj
+                        [ "id", JStr id
+                          "document", JStr(PageDocument.encode doc)
+                          "ops", opsJson ops
+                          "expected", JStr(PageDocument.encode applied) ])
+
+        let applyReject =
+            applyRejects
+            |> List.map (fun (id, json, ops) ->
+                let doc = decodeOk json
+                let before = PageDocument.encode doc
+
+                match Fuaran.UI.Ops.Apply.PageDocument.applyOps (opsOf ops) doc with
+                | Ok _ -> failwithf "%s: the page-aware apply ADMITTED ops the family says it refuses" id
+                | Error r ->
+                    if PageDocument.encode doc <> before then
+                        failwithf "%s: the refused apply moved the document" id
+
+                    JObj
+                        [ "id", JStr id
+                          "document", JStr before
+                          "ops", opsJson ops
+                          "expected", applyRefusalJson r ])
+
         let file =
             JObj
                 [ "version", JInt 1
@@ -279,7 +381,9 @@ module Vectors =
                   "accept", JArr accept
                   "reject", JArr reject
                   "rules", JArr rule
-                  "drift", JArr drift ]
+                  "drift", JArr drift
+                  "applyAccept", JArr applyAccept
+                  "applyReject", JArr applyReject ]
 
         Canonical.write Rendering.CrossHost file + "\n"
 
@@ -292,7 +396,7 @@ module Vectors =
                 [ "version", JInt 1
                   "description",
                   JStr
-                      "The page document (WIRE_FORMAT.md 32, Phase 2522). SELF-ENUMERATED, so the directory is one corpus family (27.7): `page-document`. page-document-vectors.json carries accepted documents with their canonical bytes, demanded documents, content addresses and signing preimages (32.2, 32.4, 32.5), documents the codec refuses (32.3), documents the page-document validator mode refuses (32.6), and a read-set drift (32.5). A host that renders a page document runs every vector through its own codec and derivation and compares byte for byte; a host that renders none declares the family not applicable (32.8). Emitted by the reference host (fuaran-dotnet, FUARAN_REGEN=1 over Fuaran.UI.Tests)."
+                      "The page document (WIRE_FORMAT.md 32, Phase 2522). SELF-ENUMERATED, so the directory is one corpus family (27.7): `page-document`. page-document-vectors.json carries accepted documents with their canonical bytes, demanded documents, content addresses and signing preimages (32.2, 32.4, 32.5), documents the codec refuses (32.3), documents the page-document validator mode refuses (32.6), a read-set drift (32.5), and op lists the page-aware apply admits and refuses (32.9). A host that renders a page document runs every vector through its own codec and derivation and compares byte for byte; a host that renders none declares the family not applicable (32.8). Emitted by the reference host (fuaran-dotnet, FUARAN_REGEN=1 over Fuaran.UI.Tests)."
                   "files", JArr [ JStr FileName ] ])
         + "\n"
 
