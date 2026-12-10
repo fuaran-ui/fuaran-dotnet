@@ -2070,6 +2070,27 @@ module Fuaran =
                             Manipulation = Some manipulation } }
         | _ -> node
 
+    /// Phase 3077 — construct a `DrawingHandle` with `id` and literal `label`,
+    /// binding `xStateKey` and/or `yStateKey` (at least one must be `Some`).
+    let drawingHandle
+        (id: string)
+        (label: string)
+        (xStateKey: string option)
+        (yStateKey: string option)
+        : DrawingHandle =
+        { Defaults.drawingHandle id (TextSource.Literal label) with
+            XStateKey = xStateKey
+            YStateKey = yStateKey }
+
+    /// Phase 3077 — attach declarative 2D draggable handles to a `Drawing`
+    /// node; leaves any other node kind unchanged.
+    let withHandles (handles: DrawingHandle list) (node: Node<'Msg>) : Node<'Msg> =
+        match node.Kind with
+        | NodeKind.Drawing spec ->
+            { node with
+                Kind = NodeKind.Drawing { spec with Handles = handles } }
+        | _ -> node
+
     /// Two-tier API per §4c: positional text for the 80% case
     /// (`Fuaran.markdown "id" "body"`), full record form via the `markdownSpec`
     /// twin (`Fuaran.markdownSpec "id" { Defaults.markdown with Text = ... }`).

@@ -3105,9 +3105,9 @@ let rec private renderKind
     | NodeKind.Drawing spec ->
         let svgEl = Emit.plan (ElementPlan.DisplayPlan.drawing ctx.Sources spec)
 
-        match spec.Manipulation with
-        | None -> svgEl
-        | Some manip ->
+        if spec.Manipulation.IsNone && List.isEmpty spec.Handles then
+            svgEl
+        else
             let ariaLabel =
                 spec.Title
                 |> Option.map (BindingResolver.resolveTextSource ctx.Sources)
@@ -3120,12 +3120,22 @@ let rec private renderKind
                     Some v
                 | _ -> None
 
+            let resolvedHandles: DrawingManipulationControl.ResolvedHandle list =
+                spec.Handles
+                |> List.map (fun h ->
+                    let label =
+                        let raw = BindingResolver.resolveTextSource ctx.Sources h.Label
+                        if System.String.IsNullOrWhiteSpace raw then h.Id else raw
+
+                    { Handle = h; Label = label })
+
             DrawingManipulationControl.surface
                 {| spec = spec
-                   manipulation = manip
+                   manipulation = spec.Manipulation
+                   handles = resolvedHandles
                    ariaLabel = ariaLabel
                    svgElement = svgEl
-                   readCurrent = fun () -> DrawingManipulationModel.snapshotChannels manip readNum
+                   readNum = readNum
                    dispatchUpdates =
                     fun updates ->
                         match DrawingManipulationModel.updatesToAction updates with

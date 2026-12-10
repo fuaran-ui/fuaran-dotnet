@@ -866,6 +866,27 @@ let generatedLayerTests =
                     "reject-3076-drawing-manipulation-zero-sensitivity.json"
                     "reject-3076-drawing-manipulation-zoom-effective-inverted.json"
                     "reject-3076-drawing-manipulation-zoom-nonpositive-min.json"
+                    // Fuaran-UI Phase 3077 — `Drawing.handles` semantic/relational
+                    // constraints (non-empty/unique id, at least one bound axis,
+                    // non-empty/non-host stateKey, finite coords/bounds, ordered
+                    // bounds containing x/y, positive step/hitRadius, MaxHandles=64,
+                    // unique stateKey within handles & across manipulation+handles)
+                    // are enforced by the policy decoder; the IDL structural decoder
+                    // reads plain records.
+                    "reject-3077-drawing-handles-coord-out-of-bounds.json"
+                    "reject-3077-drawing-handles-cross-slot-state-key.json"
+                    "reject-3077-drawing-handles-duplicate-id.json"
+                    "reject-3077-drawing-handles-duplicate-state-key.json"
+                    "reject-3077-drawing-handles-empty-id.json"
+                    "reject-3077-drawing-handles-empty-state-key.json"
+                    "reject-3077-drawing-handles-host-state-key.json"
+                    "reject-3077-drawing-handles-inverted-bounds.json"
+                    "reject-3077-drawing-handles-no-bound-axis.json"
+                    "reject-3077-drawing-handles-nonfinite-x.json"
+                    "reject-3077-drawing-handles-nonpositive-hit-radius.json"
+                    "reject-3077-drawing-handles-nonpositive-step.json"
+                    "reject-3077-drawing-handles-same-axis-state-key.json"
+                    "reject-3077-drawing-handles-too-many.json"
                     "reject-action-print-with-payload.json"
                     "reject-box-masonry-nonpositive-cols.json"
                     "reject-chart-annotation-date-unparseable.json"

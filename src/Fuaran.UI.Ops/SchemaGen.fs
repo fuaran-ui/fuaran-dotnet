@@ -1675,6 +1675,32 @@ let private defs: (string * J) list =
             "stateKey", JObj [ "type", JStr "string"; "minLength", JInt 1 ]
             "step", JObj [ "type", JStr "number"; "exclusiveMinimum", JInt 0 ] ]
 
+      "DrawingHandle",
+      (match
+          record
+              [ "id"; "label" ]
+              [ "hitRadius", JObj [ "type", JStr "number"; "exclusiveMinimum", JInt 0 ]
+                "id", JObj [ "type", JStr "string"; "minLength", JInt 1 ]
+                "label", ref "TextSource"
+                "step", JObj [ "type", JStr "number"; "exclusiveMinimum", JInt 0 ]
+                "x", JObj [ "type", JStr "number" ]
+                "xBounds", ref "RangePair"
+                "xStateKey", JObj [ "type", JStr "string"; "minLength", JInt 1 ]
+                "y", JObj [ "type", JStr "number" ]
+                "yBounds", ref "RangePair"
+                "yStateKey", JObj [ "type", JStr "string"; "minLength", JInt 1 ] ]
+       with
+       | JObj fields ->
+           JObj(
+               fields
+               @ [ "anyOf",
+                   JArr(
+                       [ "xStateKey"; "yStateKey" ]
+                       |> List.map (fun n -> JObj [ "required", JArr [ JStr n ] ])
+                   ) ]
+           )
+       | other -> other)
+
       "DrawingManipulation",
       (match
           record
@@ -1701,6 +1727,11 @@ let private defs: (string * J) list =
       record
           [ "shapes"; "style"; "viewBox" ]
           [ "description", ref "TextSource"
+            "handles",
+            JObj
+                [ "type", JStr "array"
+                  "items", ref "DrawingHandle"
+                  "maxItems", JInt Fuaran.UI.Defaults.maxDrawingHandles ]
             "manipulation", ref "DrawingManipulation"
             "shapes", arrayOf (ref "Shape")
             "style", ref "DrawStyle"

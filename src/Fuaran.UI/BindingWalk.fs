@@ -2387,6 +2387,23 @@ let private walkTree<'Msg>
                 visitAxis m.PanY
                 visitAxis m.Zoom
             | None -> ()
+
+            // Phase 3077 — `DrawingSpec.Handles` binds `xStateKey` / `yStateKey`
+            // (read as coordinates and written via `Action.SetState`) and a
+            // `TextSource` accessible `label`.
+            let visitHandleKey (keyOpt: string option) =
+                match keyOpt with
+                | Some k when not (System.String.IsNullOrWhiteSpace k) ->
+                    noteStateRead inUses k
+
+                    if analysis then
+                        stateWriteKeys.Add k |> ignore
+                | _ -> ()
+
+            for h in d.Handles do
+                recordText inUses readerId h.Label
+                visitHandleKey h.XStateKey
+                visitHandleKey h.YStateKey
         // ── Input ──
         | NodeKind.Button b ->
             recordBindingOpt inUses readerId b.Disabled

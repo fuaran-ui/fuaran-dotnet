@@ -596,4 +596,70 @@ let drawingSvgTests =
               Expect.isFalse (contains "aria-keyshortcuts" htmlManip) "SSR emits no fake aria-keyshortcuts"
               Expect.isFalse (contains "canvas.x" htmlManip) "SSR discloses no state keys in HTML"
               Expect.isFalse (contains "canvas.zoom" htmlManip) "SSR discloses no zoom state key in HTML"
+          }
+
+          test
+              "DrawingSpec.Handles degrades inert on SSR with byte-identical SVG, zero role=slider, and zero state-key disclosure (Phase 3077)" {
+              let plainSpec =
+                  drawing [ Shape.Circle(50.0, 50.0, 20.0, noStyle) ] (Some(TextSource.Literal "Figure with handles"))
+
+              let handlesSpec =
+                  { plainSpec with
+                      Handles =
+                          [ { Defaults.drawingHandle "pA" (TextSource.Literal "Point A") with
+                                XStateKey = Some "pt.a.x"
+                                YStateKey = Some "pt.a.y"
+                                X = Some 20.0
+                                Y = Some 30.0
+                                XBounds = Some { Min = 0.0; Max = 100.0 }
+                                YBounds = Some { Min = 0.0; Max = 100.0 }
+                                Step = Some 2.0
+                                HitRadius = Some 5.0 } ] }
+
+              let combinedSpec =
+                  { handlesSpec with
+                      Manipulation =
+                          Some
+                              { Defaults.drawingManipulation with
+                                  X = Some(Defaults.drawingAxisBinding "canvas.x")
+                                  Reset = true } }
+
+              let svgPlain = render plainSpec
+              let svgHandles = render handlesSpec
+              let svgCombined = render combinedSpec
+
+              Expect.equal
+                  svgHandles
+                  svgPlain
+                  "DrawingSvg.render emits byte-identical SVG whether Handles is empty or populated"
+
+              Expect.equal
+                  svgCombined
+                  svgPlain
+                  "DrawingSvg.render emits byte-identical SVG when both Manipulation and Handles are populated"
+
+              let htmlPlain =
+                  Fuaran.UI.Renderer.Server.Render.renderStatic (Fuaran.drawingSpec "dr-handles" plainSpec)
+
+              let htmlHandles =
+                  Fuaran.UI.Renderer.Server.Render.renderStatic (Fuaran.drawingSpec "dr-handles" handlesSpec)
+
+              let htmlCombined =
+                  Fuaran.UI.Renderer.Server.Render.renderStatic (Fuaran.drawingSpec "dr-handles" combinedSpec)
+
+              Expect.equal
+                  htmlHandles
+                  htmlPlain
+                  "Server SSR HTML for a Drawing with Handles is byte-identical to a static Drawing"
+
+              Expect.equal
+                  htmlCombined
+                  htmlPlain
+                  "Server SSR HTML for a Drawing with Manipulation + Handles is byte-identical to a static Drawing"
+
+              Expect.isFalse (contains "tabindex" htmlHandles) "SSR emits no fake tabindex"
+              Expect.isFalse (contains "role=\"slider\"" htmlHandles) "SSR emits no fake role=slider"
+              Expect.isFalse (contains "data-fuaran-handle-id" htmlHandles) "SSR emits no inert handle DOM"
+              Expect.isFalse (contains "pt.a.x" htmlHandles) "SSR discloses no xStateKey in HTML"
+              Expect.isFalse (contains "pt.a.y" htmlHandles) "SSR discloses no yStateKey in HTML"
           } ]

@@ -2958,11 +2958,13 @@ let displayKinds: IdlKind list =
       // Phase 679 — `Drawing`. Its closure (Shape / DrawStyle / DrawPoint /
       // CurveCommand / ViewBox / TextAnchor) is declared above the meta kinds.
       // Phase 3076 — additive optional `manipulation` slot (omitted when None).
+      // Phase 3077 — additive optional `handles` list (omitted when empty).
       { Tag = "Drawing"
         Category = "Display"
         Annotations = Annotations.Empty
         Fields =
           [ opt "description" TS
+            omit "handles" (TList(TRecord("DrawingHandle", []))) (VList [])
             opt "manipulation" (TRecord("DrawingManipulation", []))
             req "shapes" (TList(TUnion("Shape", [])))
             req "style" (TRecord("DrawStyle", []))
@@ -3607,6 +3609,24 @@ let private drawingAxisBindingRecord =
       Inline = false
       Params = [] }
 
+// Phase 3077 — declarative 2D draggable handle record on `DrawingSpec`.
+let private drawingHandleRecord =
+    { Name = "DrawingHandle"
+      Fields =
+        [ opt "hitRadius" TFloat
+          req "id" TStr
+          req "label" TS
+          opt "step" TFloat
+          opt "x" TFloat
+          opt "xBounds" (TRecord("RangePair", []))
+          opt "xStateKey" TStr
+          opt "y" TFloat
+          opt "yBounds" (TRecord("RangePair", []))
+          opt "yStateKey" TStr ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
+
 let private drawingManipulationRecord =
     { Name = "DrawingManipulation"
       Fields =
@@ -4229,6 +4249,7 @@ let private declared: Idl =
           viewBoxRecord
           drawStyle
           drawingAxisBindingRecord
+          drawingHandleRecord
           drawingManipulationRecord
           invokeArgRecord
           affordanceAliasRecord
@@ -4548,6 +4569,8 @@ let private docs: (string * string) list =
       "Display kind (§4b): a resolved vector drawing of shapes in a user-space coordinate box, the render target charts lower to."
       "kind-field:Drawing.description",
       "An optional long description, emitted as the drawing's `<desc>`. Omitted means none."
+      "kind-field:Drawing.handles",
+      "Optional bounded list (max 64) of named draggable 2D control points inside the drawing's viewBox; omitted when empty."
       "kind-field:Drawing.manipulation",
       "Optional declarative 2D surface manipulation binding drag, pan, zoom and reset gestures to numeric state keys; omitted when absent."
       "kind-field:Drawing.shapes", "The shapes to draw, in painter's order (later shapes paint over earlier ones)."
@@ -6101,6 +6124,28 @@ let private docs: (string * string) list =
       "record-field:DrawingAxisBinding.stateKey",
       "Required non-empty reactive state key outside the host-reserved prefix (`host.`) read for current value and written via `SetState`."
       "record-field:DrawingAxisBinding.step", "Optional finite strictly-positive keyboard increment per press."
+      "record:DrawingHandle",
+      "One named draggable 2D control point inside a `Drawing`'s viewBox, binding its x and/or y coordinates to reactive numeric state keys."
+      "record-field:DrawingHandle.hitRadius",
+      "Optional finite strictly-positive pointer hit-target radius in viewBox units (default `max(viewBox.width, viewBox.height) * 0.04`)."
+      "record-field:DrawingHandle.id",
+      "Required non-empty identifier unique within the owning `DrawingSpec.handles` list."
+      "record-field:DrawingHandle.label",
+      "Required accessible name of the handle emitted as `aria-label` (empty literal refused)."
+      "record-field:DrawingHandle.step",
+      "Optional finite strictly-positive keyboard arrow-nudge step in viewBox units (default `max(viewBox.width, viewBox.height) / 100.0`)."
+      "record-field:DrawingHandle.x",
+      "Optional finite baseline X coordinate in viewBox units used when state is unset and as the `Home` reset target."
+      "record-field:DrawingHandle.xBounds",
+      "Optional inclusive `[min, max]` clamp bounds for X in viewBox units (defaults to `[viewBox.minX, viewBox.minX + viewBox.width]`)."
+      "record-field:DrawingHandle.xStateKey",
+      "Optional non-empty reactive state key outside `host.` for the handle's X coordinate (at least one of `xStateKey` or `yStateKey` must be present)."
+      "record-field:DrawingHandle.y",
+      "Optional finite baseline Y coordinate in viewBox units used when state is unset and as the `Home` reset target."
+      "record-field:DrawingHandle.yBounds",
+      "Optional inclusive `[min, max]` clamp bounds for Y in viewBox units (defaults to `[viewBox.minY, viewBox.minY + viewBox.height]`)."
+      "record-field:DrawingHandle.yStateKey",
+      "Optional non-empty reactive state key outside `host.` for the handle's Y coordinate (at least one of `xStateKey` or `yStateKey` must be present)."
       "record:DrawingManipulation",
       "Declarative 2D surface manipulation capability on a `Drawing`, binding primary drag (`x`, `y`), secondary pan (`panX`, `panY`), bounded scalar `zoom` and optional `reset`."
       "record-field:DrawingManipulation.panX", "Optional secondary horizontal 2D pan channel."

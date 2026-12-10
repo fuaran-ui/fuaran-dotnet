@@ -380,6 +380,24 @@ let drawingAxisBinding (stateKey: string) : DrawingAxisBinding =
       Sensitivity = Option.None
       Step = Option.None }
 
+/// Phase 3077 — bounded ceiling on `DrawingSpec.Handles` (charter §2.3, R9).
+let maxDrawingHandles: int = 64
+
+/// Phase 3077 — a minimal `DrawingHandle` with `id` and `label`; callers
+/// populate at least one of `XStateKey` or `YStateKey` and optional baselines,
+/// bounds, `Step`, and `HitRadius`.
+let drawingHandle (id: string) (label: TextSource) : DrawingHandle =
+    { Id = id
+      Label = label
+      XStateKey = Option.None
+      YStateKey = Option.None
+      X = Option.None
+      Y = Option.None
+      XBounds = Option.None
+      YBounds = Option.None
+      Step = Option.None
+      HitRadius = Option.None }
+
 /// Phase 3076 — an empty `DrawingManipulation` record; callers populate at
 /// least one channel (`X`, `Y`, `PanX`, `PanY`, `Zoom`) before attaching.
 let drawingManipulation: DrawingManipulation = Generated.defaultDrawingManipulation
@@ -396,6 +414,7 @@ let drawing: DrawingSpec =
       Style = drawStyle
       Title = Option.None
       Description = Option.None
+      Handles = []
       Manipulation = Option.None }
 
 let skeleton: SkeletonSpec = { Rows = 3 }

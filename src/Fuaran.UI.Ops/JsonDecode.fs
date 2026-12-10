@@ -6027,6 +6027,183 @@ let private decodeDrawingManipulation (path: string) (j: Json) : Result<DrawingM
         | _, _, _, _, Error e, _
         | _, _, _, _, _, Error e -> Error e
 
+let private decodeRangePairFinite (path: string) (j: Json) : Result<RangePair, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let reqFinite (name: string) : Result<float, DecodeError> =
+            requireField path fields name (sprintf "RangePair %s number" name)
+            |> Result.bind (requireFloat (path + "." + name))
+            |> Result.bind (fun f ->
+                if Double.IsNaN f || Double.IsInfinity f then
+                    wrongType (path + "." + name) "a finite JSON number (NaN and Infinity are not valid handle bounds)"
+                else
+                    Ok f)
+
+        match reqFinite "min", reqFinite "max" with
+        | Ok minVal, Ok maxVal ->
+            if minVal > maxVal then
+                wrongType path (sprintf "ordered bounds (min <= max, got [%g, %g])" minVal maxVal)
+            else
+                Ok { Min = minVal; Max = maxVal }
+        | Error e, _
+        | _, Error e -> Error e
+
+let private decodeDrawingHandle (path: string) (j: Json) : Result<DrawingHandle, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let idR =
+            requireField path fields "id" "DrawingHandle id string"
+            |> Result.bind (requireString (path + ".id"))
+            |> Result.bind (fun s ->
+                if String.IsNullOrWhiteSpace s then
+                    wrongType (path + ".id") "a non-empty handle id string"
+                else
+                    Ok s)
+
+        let labelR =
+            requireField path fields "label" "DrawingHandle label TextSource"
+            |> Result.bind (decodeTextSource (path + ".label"))
+
+        let optStateKey (name: string) : Result<string option, DecodeError> =
+            match tryField fields name with
+            | None -> Ok None
+            | Some v ->
+                requireString (path + "." + name) v
+                |> Result.bind (fun key ->
+                    if String.IsNullOrWhiteSpace key then
+                        wrongType (path + "." + name) "a non-empty stateKey string"
+                    elif Fuaran.UI.StateKeyPolicy.isHostReserved key then
+                        wrongType (path + "." + name) "a stateKey outside the host-reserved 'host.' prefix"
+                    else
+                        Ok(Some key))
+
+        let optFinite (name: string) : Result<float option, DecodeError> =
+            match tryField fields name with
+            | None -> Ok None
+            | Some v ->
+                match requireFloat (path + "." + name) v with
+                | Error e -> Error e
+                | Ok f when Double.IsNaN f || Double.IsInfinity f ->
+                    wrongType
+                        (path + "." + name)
+                        "a finite JSON number (NaN and Infinity are not valid handle parameters)"
+                | Ok f -> Ok(Some f)
+
+        let optPosFinite (name: string) : Result<float option, DecodeError> =
+            optFinite name
+            |> Result.bind (function
+                | Some v when v <= 0.0 ->
+                    wrongType (path + "." + name) (sprintf "a finite strictly-positive %s (> 0)" name)
+                | ok -> Ok ok)
+
+        let optRangePair (name: string) : Result<RangePair option, DecodeError> =
+            match tryField fields name with
+            | None -> Ok None
+            | Some v -> decodeRangePairFinite (path + "." + name) v |> Result.map Some
+
+        let xStateKeyR = optStateKey "xStateKey"
+        let yStateKeyR = optStateKey "yStateKey"
+        let xR = optFinite "x"
+        let yR = optFinite "y"
+        let xBoundsR = optRangePair "xBounds"
+        let yBoundsR = optRangePair "yBounds"
+        let stepR = optPosFinite "step"
+        let hitRadiusR = optPosFinite "hitRadius"
+
+        match idR, labelR, xStateKeyR, yStateKeyR, xR, yR, xBoundsR, yBoundsR, stepR, hitRadiusR with
+        | Ok id, Ok label, Ok xStateKey, Ok yStateKey, Ok x, Ok y, Ok xBounds, Ok yBounds, Ok step, Ok hitRadius ->
+            if xStateKey.IsNone && yStateKey.IsNone then
+                wrongType path "at least one bound axis ('xStateKey' or 'yStateKey')"
+            else
+                match xStateKey, yStateKey with
+                | Some xk, Some yk when xk = yk ->
+                    wrongType
+                        (path + ".yStateKey")
+                        (sprintf "a unique stateKey ('%s' is already bound by 'xStateKey')" yk)
+                | _ ->
+                    match x, xBounds with
+                    | Some xv, Some xb when xv < xb.Min || xv > xb.Max ->
+                        wrongType (path + ".x") (sprintf "x (%g) within xBounds [%g, %g]" xv xb.Min xb.Max)
+                    | _ ->
+                        match y, yBounds with
+                        | Some yv, Some yb when yv < yb.Min || yv > yb.Max ->
+                            wrongType (path + ".y") (sprintf "y (%g) within yBounds [%g, %g]" yv yb.Min yb.Max)
+                        | _ ->
+                            Ok
+                                { HitRadius = hitRadius
+                                  Id = id
+                                  Label = label
+                                  Step = step
+                                  X = x
+                                  XBounds = xBounds
+                                  XStateKey = xStateKey
+                                  Y = y
+                                  YBounds = yBounds
+                                  YStateKey = yStateKey }
+        | Error e, _, _, _, _, _, _, _, _, _
+        | _, Error e, _, _, _, _, _, _, _, _
+        | _, _, Error e, _, _, _, _, _, _, _
+        | _, _, _, Error e, _, _, _, _, _, _
+        | _, _, _, _, Error e, _, _, _, _, _
+        | _, _, _, _, _, Error e, _, _, _, _
+        | _, _, _, _, _, _, Error e, _, _, _
+        | _, _, _, _, _, _, _, Error e, _, _
+        | _, _, _, _, _, _, _, _, Error e, _
+        | _, _, _, _, _, _, _, _, _, Error e -> Error e
+
+let private decodeDrawingHandles (path: string) (j: Json) : Result<DrawingHandle list, DecodeError> =
+    match requireArray path j with
+    | Error e -> Error e
+    | Ok items ->
+        if items.Length > Fuaran.UI.Defaults.maxDrawingHandles then
+            wrongType
+                path
+                (sprintf "at most %d drawing handles (got %d)" Fuaran.UI.Defaults.maxDrawingHandles items.Length)
+        else
+            traverseIndexed (fun i item -> decodeDrawingHandle (sprintf "%s[%d]" path i) item) items
+            |> Result.bind (fun handles ->
+                let seenIds = System.Collections.Generic.Dictionary<string, int>()
+                let seenKeys = System.Collections.Generic.Dictionary<string, string>()
+
+                let rec check (idx: int) (rest: DrawingHandle list) : Result<DrawingHandle list, DecodeError> =
+                    match rest with
+                    | [] -> Ok handles
+                    | h :: tl ->
+                        match seenIds.TryGetValue h.Id with
+                        | true, firstIdx ->
+                            wrongType
+                                (sprintf "%s[%d].id" path idx)
+                                (sprintf "a unique handle id ('%s' is already declared at handles[%d])" h.Id firstIdx)
+                        | false, _ ->
+                            seenIds[h.Id] <- idx
+
+                            let checkKey (axisField: string) (keyOpt: string option) : Result<unit, DecodeError> =
+                                match keyOpt with
+                                | None -> Ok()
+                                | Some k ->
+                                    match seenKeys.TryGetValue k with
+                                    | true, firstOwner ->
+                                        wrongType
+                                            (sprintf "%s[%d].%s" path idx axisField)
+                                            (sprintf
+                                                "a unique stateKey across handles ('%s' is already bound by '%s')"
+                                                k
+                                                firstOwner)
+                                    | false, _ ->
+                                        seenKeys[k] <- sprintf "handles[%d].%s" idx axisField
+                                        Ok()
+
+                            match checkKey "xStateKey" h.XStateKey with
+                            | Error e -> Error e
+                            | Ok() ->
+                                match checkKey "yStateKey" h.YStateKey with
+                                | Error e -> Error e
+                                | Ok() -> check (idx + 1) tl
+
+                check 0 handles)
+
 let private decodeDrawingSpec (path: string) (j: Json) : Result<DrawingSpec, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
@@ -6061,21 +6238,62 @@ let private decodeDrawingSpec (path: string) (j: Json) : Result<DrawingSpec, Dec
             | None -> Ok None
             | Some v -> decodeDrawingManipulation (path + ".manipulation") v |> Result.map Some
 
-        match viewBoxR, shapesR, styleR, titleR, descriptionR, manipulationR with
-        | Ok viewBox, Ok shapes, Ok style, Ok title, Ok description, Ok manipulation ->
-            Ok
-                { ViewBox = viewBox
-                  Shapes = shapes
-                  Style = style
-                  Title = title
-                  Description = description
-                  Manipulation = manipulation }
-        | Error e, _, _, _, _, _
-        | _, Error e, _, _, _, _
-        | _, _, Error e, _, _, _
-        | _, _, _, Error e, _, _
-        | _, _, _, _, Error e, _
-        | _, _, _, _, _, Error e -> Error e
+        let handlesR =
+            match tryField fields "handles" with
+            | None -> Ok []
+            | Some v -> decodeDrawingHandles (path + ".handles") v
+
+        match viewBoxR, shapesR, styleR, titleR, descriptionR, manipulationR, handlesR with
+        | Ok viewBox, Ok shapes, Ok style, Ok title, Ok description, Ok manipulation, Ok handles ->
+            let crossSlotError =
+                match manipulation with
+                | None -> None
+                | Some m ->
+                    let manipKeys =
+                        [ "manipulation.x", m.X
+                          "manipulation.y", m.Y
+                          "manipulation.panX", m.PanX
+                          "manipulation.panY", m.PanY
+                          "manipulation.zoom", m.Zoom ]
+                        |> List.choose (fun (owner, opt) -> opt |> Option.map (fun b -> b.StateKey, owner))
+                        |> Map.ofList
+
+                    handles
+                    |> List.indexed
+                    |> List.tryPick (fun (idx, h) ->
+                        let tryAxis (axisField: string) (keyOpt: string option) =
+                            keyOpt
+                            |> Option.bind (fun k ->
+                                Map.tryFind k manipKeys |> Option.map (fun owner -> idx, axisField, k, owner))
+
+                        match tryAxis "xStateKey" h.XStateKey with
+                        | Some hit -> Some hit
+                        | None -> tryAxis "yStateKey" h.YStateKey)
+
+            match crossSlotError with
+            | Some(idx, axisField, key, owner) ->
+                wrongType
+                    (sprintf "%s.handles[%d].%s" path idx axisField)
+                    (sprintf
+                        "a unique stateKey across manipulation and handles ('%s' is already bound by '%s')"
+                        key
+                        owner)
+            | None ->
+                Ok
+                    { ViewBox = viewBox
+                      Shapes = shapes
+                      Style = style
+                      Title = title
+                      Description = description
+                      Handles = handles
+                      Manipulation = manipulation }
+        | Error e, _, _, _, _, _, _
+        | _, Error e, _, _, _, _, _
+        | _, _, Error e, _, _, _, _
+        | _, _, _, Error e, _, _, _
+        | _, _, _, _, Error e, _, _
+        | _, _, _, _, _, Error e, _
+        | _, _, _, _, _, _, Error e -> Error e
 
 // ─── The policy record over the generated collecting decoders (Phase 2639) ──
 //
@@ -11443,6 +11661,9 @@ module Coerce =
         viaJson (listOf decodeMetricComparison) v
 
     let internal tryGuestChannel (v: obj) : Result<GuestChannel, DecodeError> = viaJson decodeGuestChannel v
+
+    let internal tryDrawingHandleList (v: obj) : Result<DrawingHandle list, DecodeError> =
+        viaJson decodeDrawingHandles v
 
     let internal tryDrawingManipulationOption (v: obj) : Result<DrawingManipulation option, DecodeError> =
         viaJsonOpt decodeDrawingManipulation v

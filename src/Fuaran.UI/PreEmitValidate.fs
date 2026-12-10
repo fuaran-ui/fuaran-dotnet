@@ -1875,6 +1875,49 @@ type PreEmitDefect =
     /// `Height <= 0`), where pointer coordinate inversion would divide by zero
     /// (Phase 3076, charter §3.2).
     | DrawingManipulationViewBoxDegenerate of nodeId: string * width: float * height: float
+    /// **FUARAN190 (Error)**. A `Drawing` declares more than `Defaults.maxDrawingHandles`
+    /// (64) entries in `DrawingSpec.Handles` (Phase 3077, charter R9).
+    | DrawingHandlesLimitExceeded of nodeId: string * count: int * maxHandles: int
+    /// **FUARAN191 (Error)**. A handle in `DrawingSpec.Handles` has an
+    /// empty/whitespace `Id` or duplicates another handle's `Id` on the same
+    /// drawing (Phase 3077, charter R7).
+    | DrawingHandleIdInvalid of nodeId: string * handleIndex: int * handleId: string * reason: string
+    /// **FUARAN192 (Error)**. A handle in `DrawingSpec.Handles` carries an
+    /// empty or whitespace `TextSource.Literal` accessible `Label` (Phase 3077,
+    /// charter §3.2).
+    | DrawingHandleLabelEmpty of nodeId: string * handleIndex: int * handleId: string
+    /// **FUARAN193 (Error)**. A handle in `DrawingSpec.Handles` omits both
+    /// `XStateKey` and `YStateKey`, leaving no bound coordinate axis (Phase 3077,
+    /// charter R8).
+    | DrawingHandleNoBoundAxis of nodeId: string * handleIndex: int * handleId: string
+    /// **FUARAN194 (Error)**. A handle in `DrawingSpec.Handles` carries an
+    /// empty/whitespace `XStateKey` or `YStateKey`, or one starting with the
+    /// host-reserved prefix `"host."` (Phase 3077, charter R8).
+    | DrawingHandleStateKeyInvalid of
+        nodeId: string *
+        handleIndex: int *
+        handleId: string *
+        axis: string *
+        stateKey: string *
+        reason: string
+    /// **FUARAN195 (Error)**. A handle in `DrawingSpec.Handles` carries a
+    /// non-finite coordinate or bound, inverted `XBounds`/`YBounds` (`min > max`),
+    /// or an explicit `X`/`Y` coordinate outside its declared bounds (Phase 3077,
+    /// charter R3/R4).
+    | DrawingHandleBoundsInvalid of nodeId: string * handleIndex: int * handleId: string * axis: string * detail: string
+    /// **FUARAN196 (Error)**. A handle in `DrawingSpec.Handles` carries a
+    /// non-finite or non-positive `Step` or `HitRadius` (Phase 3077, charter R3/R6).
+    | DrawingHandleParamInvalid of nodeId: string * handleIndex: int * handleId: string * detail: string
+    /// **FUARAN197 (Error)**. Two or more handle axes on one `Drawing` share
+    /// the same `stateKey` (including `xStateKey = yStateKey` on one handle), or
+    /// a handle axis collides with a `DrawingSpec.Manipulation` channel `stateKey`
+    /// on the same drawing (Phase 3077, charter R10/§3.2).
+    | DrawingHandleDuplicateStateKey of nodeId: string * stateKey: string * owners: string list
+    /// **FUARAN198 (Error)**. A `Drawing` with non-empty `Handles` carries a
+    /// degenerate `ViewBox` (non-finite coordinates or `Width <= 0` or
+    /// `Height <= 0`), where pointer coordinate inversion would divide by zero
+    /// (Phase 3077, charter §3.2).
+    | DrawingHandlesViewBoxDegenerate of nodeId: string * width: float * height: float
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3253,6 +3296,69 @@ module DefectCodes =
               Severity.Error,
               "drawing '{nodeId}' declares manipulation over a degenerate viewBox (width={width}, height={height}) — coordinate inversion requires a finite viewBox with strictly positive width and height (Phase 3076)",
               "Phase 3076"
+          )
+          row (
+              "DrawingHandlesLimitExceeded",
+              "FUARAN190",
+              Severity.Error,
+              "drawing '{nodeId}' declares {count} handles, exceeding the ceiling of {maxHandles} — keep handles within the bounded limit (Phase 3077)",
+              "Phase 3077"
+          )
+          row (
+              "DrawingHandleIdInvalid",
+              "FUARAN191",
+              Severity.Error,
+              "drawing '{nodeId}' handles[{handleIndex}] has invalid id '{handleId}': {reason} — supply a unique non-empty handle id (Phase 3077)",
+              "Phase 3077"
+          )
+          row (
+              "DrawingHandleLabelEmpty",
+              "FUARAN192",
+              Severity.Error,
+              "drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') has an empty accessible literal label — supply a non-empty label for aria-label (Phase 3077)",
+              "Phase 3077"
+          )
+          row (
+              "DrawingHandleNoBoundAxis",
+              "FUARAN193",
+              Severity.Error,
+              "drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') binds neither xStateKey nor yStateKey — bind at least one coordinate axis (Phase 3077)",
+              "Phase 3077"
+          )
+          row (
+              "DrawingHandleStateKeyInvalid",
+              "FUARAN194",
+              Severity.Error,
+              "drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') {axis} has invalid stateKey '{stateKey}': {reason} — supply a non-empty state key outside the host-reserved 'host.' prefix (Phase 3077)",
+              "Phase 3077"
+          )
+          row (
+              "DrawingHandleBoundsInvalid",
+              "FUARAN195",
+              Severity.Error,
+              "drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') {axis} has invalid bounds: {detail} — supply finite ordered bounds containing any explicit coordinate baseline (Phase 3077)",
+              "Phase 3077"
+          )
+          row (
+              "DrawingHandleParamInvalid",
+              "FUARAN196",
+              Severity.Error,
+              "drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') has invalid parameter: {detail} — step and hitRadius must be finite and strictly positive (Phase 3077)",
+              "Phase 3077"
+          )
+          row (
+              "DrawingHandleDuplicateStateKey",
+              "FUARAN197",
+              Severity.Error,
+              "drawing '{nodeId}' binds stateKey '{stateKey}' on multiple interactive drawing slots ({owners}) — every handle axis and manipulation channel on a drawing must target a distinct state key (Phase 3077)",
+              "Phase 3077"
+          )
+          row (
+              "DrawingHandlesViewBoxDegenerate",
+              "FUARAN198",
+              Severity.Error,
+              "drawing '{nodeId}' declares handles over a degenerate viewBox (width={width}, height={height}) — coordinate inversion requires a finite viewBox with strictly positive width and height (Phase 3077)",
+              "Phase 3077"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -3951,6 +4057,45 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
           "channels", String.concat ", " channels ]
     | PreEmitDefect.DrawingManipulationViewBoxDegenerate(nodeId, width, height) ->
         "DrawingManipulationViewBoxDegenerate",
+        [ "nodeId", nodeId; "width", sprintf "%g" width; "height", sprintf "%g" height ]
+    | PreEmitDefect.DrawingHandlesLimitExceeded(nodeId, count, maxHandles) ->
+        "DrawingHandlesLimitExceeded", [ "nodeId", nodeId; "count", string count; "maxHandles", string maxHandles ]
+    | PreEmitDefect.DrawingHandleIdInvalid(nodeId, handleIndex, handleId, reason) ->
+        "DrawingHandleIdInvalid",
+        [ "nodeId", nodeId
+          "handleIndex", string handleIndex
+          "handleId", handleId
+          "reason", reason ]
+    | PreEmitDefect.DrawingHandleLabelEmpty(nodeId, handleIndex, handleId) ->
+        "DrawingHandleLabelEmpty", [ "nodeId", nodeId; "handleIndex", string handleIndex; "handleId", handleId ]
+    | PreEmitDefect.DrawingHandleNoBoundAxis(nodeId, handleIndex, handleId) ->
+        "DrawingHandleNoBoundAxis", [ "nodeId", nodeId; "handleIndex", string handleIndex; "handleId", handleId ]
+    | PreEmitDefect.DrawingHandleStateKeyInvalid(nodeId, handleIndex, handleId, axis, stateKey, reason) ->
+        "DrawingHandleStateKeyInvalid",
+        [ "nodeId", nodeId
+          "handleIndex", string handleIndex
+          "handleId", handleId
+          "axis", axis
+          "stateKey", stateKey
+          "reason", reason ]
+    | PreEmitDefect.DrawingHandleBoundsInvalid(nodeId, handleIndex, handleId, axis, detail) ->
+        "DrawingHandleBoundsInvalid",
+        [ "nodeId", nodeId
+          "handleIndex", string handleIndex
+          "handleId", handleId
+          "axis", axis
+          "detail", detail ]
+    | PreEmitDefect.DrawingHandleParamInvalid(nodeId, handleIndex, handleId, detail) ->
+        "DrawingHandleParamInvalid",
+        [ "nodeId", nodeId
+          "handleIndex", string handleIndex
+          "handleId", handleId
+          "detail", detail ]
+    | PreEmitDefect.DrawingHandleDuplicateStateKey(nodeId, stateKey, owners) ->
+        "DrawingHandleDuplicateStateKey",
+        [ "nodeId", nodeId; "stateKey", stateKey; "owners", String.concat ", " owners ]
+    | PreEmitDefect.DrawingHandlesViewBoxDegenerate(nodeId, width, height) ->
+        "DrawingHandlesViewBoxDegenerate",
         [ "nodeId", nodeId; "width", sprintf "%g" width; "height", sprintf "%g" height ]
 
 /// Render a defect as its stable (code, severity, message) triple — the ONE
@@ -6196,20 +6341,24 @@ module private ContentRules =
         let isFinite (v: float) =
             not (System.Double.IsNaN v) && not (System.Double.IsInfinity v)
 
+        let defects = ctx.Defects
+        let vb = spec.ViewBox
+
+        let isViewBoxDegenerate =
+            not (isFinite vb.MinX)
+            || not (isFinite vb.MinY)
+            || not (isFinite vb.Width)
+            || not (isFinite vb.Height)
+            || vb.Width <= 0.0
+            || vb.Height <= 0.0
+
+        let manipSeenKeys =
+            System.Collections.Generic.Dictionary<string, ResizeArray<string>>()
+
         match spec.Manipulation with
         | None -> ()
         | Some m ->
-            let defects = ctx.Defects
-            let vb = spec.ViewBox
-
-            if
-                not (isFinite vb.MinX)
-                || not (isFinite vb.MinY)
-                || not (isFinite vb.Width)
-                || not (isFinite vb.Height)
-                || vb.Width <= 0.0
-                || vb.Height <= 0.0
-            then
+            if isViewBoxDegenerate then
                 defects.Add(PreEmitDefect.DrawingManipulationViewBoxDegenerate(n.Id, vb.Width, vb.Height))
 
             let channels =
@@ -6219,8 +6368,6 @@ module private ContentRules =
             if List.isEmpty channels then
                 defects.Add(PreEmitDefect.DrawingManipulationEmpty n.Id)
             else
-                let seenKeys = System.Collections.Generic.Dictionary<string, ResizeArray<string>>()
-
                 for (channel, b) in channels do
                     let key = b.StateKey
 
@@ -6243,12 +6390,12 @@ module private ContentRules =
                             )
                         )
                     else
-                        match seenKeys.TryGetValue key with
+                        match manipSeenKeys.TryGetValue key with
                         | true, list -> list.Add channel
                         | false, _ ->
                             let list = ResizeArray<string>()
                             list.Add channel
-                            seenKeys[key] <- list
+                            manipSeenKeys[key] <- list
 
                     let isZoom = channel = "zoom"
 
@@ -6398,11 +6545,201 @@ module private ContentRules =
                         )
                     | _ -> ()
 
-                for kv in seenKeys do
+                for kv in manipSeenKeys do
                     if kv.Value.Count > 1 then
                         defects.Add(
                             PreEmitDefect.DrawingManipulationDuplicateStateKey(n.Id, kv.Key, List.ofSeq kv.Value)
                         )
+
+        if not (List.isEmpty spec.Handles) then
+            if isViewBoxDegenerate then
+                defects.Add(PreEmitDefect.DrawingHandlesViewBoxDegenerate(n.Id, vb.Width, vb.Height))
+
+            if spec.Handles.Length > Defaults.maxDrawingHandles then
+                defects.Add(
+                    PreEmitDefect.DrawingHandlesLimitExceeded(n.Id, spec.Handles.Length, Defaults.maxDrawingHandles)
+                )
+
+            let seenIds = System.Collections.Generic.HashSet<string>()
+
+            let handleSeenKeys =
+                System.Collections.Generic.Dictionary<string, ResizeArray<string>>()
+
+            let recordHandleKey (idx: int) (h: DrawingHandle) (axisField: string) (keyOpt: string option) =
+                match keyOpt with
+                | None -> ()
+                | Some k ->
+                    if System.String.IsNullOrWhiteSpace k then
+                        defects.Add(
+                            PreEmitDefect.DrawingHandleStateKeyInvalid(
+                                n.Id,
+                                idx,
+                                h.Id,
+                                axisField,
+                                k,
+                                "stateKey must be non-empty"
+                            )
+                        )
+                    elif StateKeyPolicy.isHostReserved k then
+                        defects.Add(
+                            PreEmitDefect.DrawingHandleStateKeyInvalid(
+                                n.Id,
+                                idx,
+                                h.Id,
+                                axisField,
+                                k,
+                                "stateKey must not start with 'host.'"
+                            )
+                        )
+                    else
+                        let owner = sprintf "handles[%d].%s" idx axisField
+
+                        match handleSeenKeys.TryGetValue k with
+                        | true, list -> list.Add owner
+                        | false, _ ->
+                            let list = ResizeArray<string>()
+                            list.Add owner
+                            handleSeenKeys[k] <- list
+
+            let checkAxisBounds
+                (idx: int)
+                (h: DrawingHandle)
+                (axisName: string)
+                (coordOpt: float option)
+                (boundsOpt: RangePair option)
+                =
+                let coordFinite =
+                    match coordOpt with
+                    | Some c when not (isFinite c) ->
+                        defects.Add(
+                            PreEmitDefect.DrawingHandleBoundsInvalid(
+                                n.Id,
+                                idx,
+                                h.Id,
+                                axisName,
+                                sprintf "%s must be a finite number" axisName
+                            )
+                        )
+
+                        false
+                    | _ -> true
+
+                match boundsOpt with
+                | None -> ()
+                | Some b ->
+                    let minFinite = isFinite b.Min
+                    let maxFinite = isFinite b.Max
+
+                    if not minFinite || not maxFinite then
+                        defects.Add(
+                            PreEmitDefect.DrawingHandleBoundsInvalid(
+                                n.Id,
+                                idx,
+                                h.Id,
+                                axisName,
+                                sprintf "%sBounds min and max must be finite numbers" axisName
+                            )
+                        )
+                    elif b.Min > b.Max then
+                        defects.Add(
+                            PreEmitDefect.DrawingHandleBoundsInvalid(
+                                n.Id,
+                                idx,
+                                h.Id,
+                                axisName,
+                                sprintf "%sBounds min (%g) is greater than max (%g)" axisName b.Min b.Max
+                            )
+                        )
+                    else
+                        match coordOpt with
+                        | Some c when coordFinite && (c < b.Min || c > b.Max) ->
+                            defects.Add(
+                                PreEmitDefect.DrawingHandleBoundsInvalid(
+                                    n.Id,
+                                    idx,
+                                    h.Id,
+                                    axisName,
+                                    sprintf "%s (%g) lies outside %sBounds [%g, %g]" axisName c axisName b.Min b.Max
+                                )
+                            )
+                        | _ -> ()
+
+            for idx, h in spec.Handles |> List.indexed do
+                if System.String.IsNullOrWhiteSpace h.Id then
+                    defects.Add(PreEmitDefect.DrawingHandleIdInvalid(n.Id, idx, h.Id, "handle id must be non-empty"))
+                elif not (seenIds.Add h.Id) then
+                    defects.Add(PreEmitDefect.DrawingHandleIdInvalid(n.Id, idx, h.Id, "duplicate handle id on drawing"))
+
+                match h.Label with
+                | TextSource.Literal s when System.String.IsNullOrWhiteSpace s ->
+                    defects.Add(PreEmitDefect.DrawingHandleLabelEmpty(n.Id, idx, h.Id))
+                | _ -> ()
+
+                if h.XStateKey.IsNone && h.YStateKey.IsNone then
+                    defects.Add(PreEmitDefect.DrawingHandleNoBoundAxis(n.Id, idx, h.Id))
+
+                recordHandleKey idx h "xStateKey" h.XStateKey
+                recordHandleKey idx h "yStateKey" h.YStateKey
+
+                checkAxisBounds idx h "x" h.X h.XBounds
+                checkAxisBounds idx h "y" h.Y h.YBounds
+
+                match h.Step with
+                | Some st when not (isFinite st) ->
+                    defects.Add(
+                        PreEmitDefect.DrawingHandleParamInvalid(
+                            n.Id,
+                            idx,
+                            h.Id,
+                            "step must be a finite strictly positive number"
+                        )
+                    )
+                | Some st when st <= 0.0 ->
+                    defects.Add(
+                        PreEmitDefect.DrawingHandleParamInvalid(
+                            n.Id,
+                            idx,
+                            h.Id,
+                            sprintf "step (%g) must be strictly positive" st
+                        )
+                    )
+                | _ -> ()
+
+                match h.HitRadius with
+                | Some r when not (isFinite r) ->
+                    defects.Add(
+                        PreEmitDefect.DrawingHandleParamInvalid(
+                            n.Id,
+                            idx,
+                            h.Id,
+                            "hitRadius must be a finite strictly positive number"
+                        )
+                    )
+                | Some r when r <= 0.0 ->
+                    defects.Add(
+                        PreEmitDefect.DrawingHandleParamInvalid(
+                            n.Id,
+                            idx,
+                            h.Id,
+                            sprintf "hitRadius (%g) must be strictly positive" r
+                        )
+                    )
+                | _ -> ()
+
+            for kv in handleSeenKeys do
+                let allOwners = ResizeArray<string>()
+
+                match manipSeenKeys.TryGetValue kv.Key with
+                | true, mChannels ->
+                    for ch in mChannels do
+                        allOwners.Add("manipulation." + ch)
+                | false, _ -> ()
+
+                for hOwner in kv.Value do
+                    allOwners.Add hOwner
+
+                if allOwners.Count > 1 then
+                    defects.Add(PreEmitDefect.DrawingHandleDuplicateStateKey(n.Id, kv.Key, List.ofSeq allOwners))
 
 /// Custom kinds and `Switch`: the kinds that compose other subtrees.
 module private CompositionRules =

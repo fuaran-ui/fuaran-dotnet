@@ -317,6 +317,27 @@ public static partial class Fuaran
                 MapDrawingAxis(manipulation.Y),
                 MapDrawingAxis(manipulation.Zoom)));
 
+    private static Microsoft.FSharp.Core.FSharpOption<FsGen.RangePair> MapDrawingBounds(DrawingHandleBoundsOptions? bounds) =>
+        bounds is null
+            ? Fs.None<FsGen.RangePair>()
+            // Generated RangePair declares (Max, Min) — ctor is declaration order.
+            : Fs.Some(new FsGen.RangePair(bounds.Max, bounds.Min));
+
+    private static FsGen.DrawingHandle MapDrawingHandle(DrawingHandleOptions handle) =>
+        // Generated DrawingHandle declares (HitRadius, Id, Label, Step, X, XBounds,
+        // XStateKey, Y, YBounds, YStateKey) — ctor is declaration order.
+        new FsGen.DrawingHandle(
+            handle.HitRadius.HasValue ? Fs.Some(handle.HitRadius.Value) : Fs.None<double>(),
+            handle.Id,
+            handle.Label.Inner,
+            handle.Step.HasValue ? Fs.Some(handle.Step.Value) : Fs.None<double>(),
+            handle.X.HasValue ? Fs.Some(handle.X.Value) : Fs.None<double>(),
+            MapDrawingBounds(handle.XBounds),
+            handle.XStateKey is null ? Fs.None<string>() : Fs.Some(handle.XStateKey),
+            handle.Y.HasValue ? Fs.Some(handle.Y.Value) : Fs.None<double>(),
+            MapDrawingBounds(handle.YBounds),
+            handle.YStateKey is null ? Fs.None<string>() : Fs.Some(handle.YStateKey));
+
     /// <summary>A bounded, typed vector-graphics drawing (Phase 524) — the shared
     /// render target charts lower to and the substrate for maps/diagrams. The
     /// closed <c>Shape</c> DU carries no raw SVG. This low-level veneer takes a
@@ -325,9 +346,10 @@ public static partial class Fuaran
         new(FsFactory.drawingSpec<object>(
             options.Id,
             // Generated DrawingSpec ctor is Generated.fs declaration order (Description,
-            // Manipulation, Shapes, Style, Title, ViewBox), not the old hand order (ViewBox-first).
+            // Handles, Manipulation, Shapes, Style, Title, ViewBox), not the old hand order (ViewBox-first).
             new FsGen.DrawingSpec(
                 options.Description is { } dsc ? Fs.Some(dsc.Inner) : Fs.None<FsGen.TextSource>(),
+                Fs.List((options.Handles ?? Enumerable.Empty<DrawingHandleOptions>()).Select(MapDrawingHandle)),
                 MapDrawingManipulation(options.Manipulation),
                 Fs.List(options.Shapes ?? Enumerable.Empty<FsGen.Shape>()),
                 // Generated DrawStyle declaration order: Emphasis, Fill, FontFamily, FontSize,
@@ -858,6 +880,53 @@ public sealed record DrawingOptions
 
     /// <summary>Optional declarative 2D surface manipulation binding drag/pan/zoom/reset channels to state keys (Phase 3076).</summary>
     public DrawingManipulationOptions? Manipulation { get; init; }
+
+    /// <summary>Optional bounded list (max 64) of named draggable 2D control points inside the viewBox (Phase 3077).</summary>
+    public IEnumerable<DrawingHandleOptions>? Handles { get; init; }
+}
+
+/// <summary>Inclusive <c>[Min, Max]</c> bounds for a <see cref="DrawingHandleOptions"/> axis (Phase 3077).</summary>
+public sealed record DrawingHandleBoundsOptions
+{
+    /// <summary>Inclusive finite lower bound in viewBox units.</summary>
+    public required double Min { get; init; }
+
+    /// <summary>Inclusive finite upper bound in viewBox units.</summary>
+    public required double Max { get; init; }
+}
+
+/// <summary>One named draggable 2D control point on <see cref="DrawingOptions"/> (Phase 3077).</summary>
+public sealed record DrawingHandleOptions
+{
+    /// <summary>Required non-empty identifier unique within the owning drawing's handles list.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>Required accessible name emitted as <c>aria-label</c> (empty literal refused).</summary>
+    public required Text Label { get; init; }
+
+    /// <summary>Optional reactive state key outside <c>host.</c> for the X coordinate (at least one of XStateKey/YStateKey required).</summary>
+    public string? XStateKey { get; init; }
+
+    /// <summary>Optional reactive state key outside <c>host.</c> for the Y coordinate (at least one of XStateKey/YStateKey required).</summary>
+    public string? YStateKey { get; init; }
+
+    /// <summary>Optional finite baseline X coordinate in viewBox units.</summary>
+    public double? X { get; init; }
+
+    /// <summary>Optional finite baseline Y coordinate in viewBox units.</summary>
+    public double? Y { get; init; }
+
+    /// <summary>Optional inclusive X clamp bounds in viewBox units.</summary>
+    public DrawingHandleBoundsOptions? XBounds { get; init; }
+
+    /// <summary>Optional inclusive Y clamp bounds in viewBox units.</summary>
+    public DrawingHandleBoundsOptions? YBounds { get; init; }
+
+    /// <summary>Optional finite strictly-positive keyboard nudge step in viewBox units.</summary>
+    public double? Step { get; init; }
+
+    /// <summary>Optional finite strictly-positive pointer hit-target radius in viewBox units.</summary>
+    public double? HitRadius { get; init; }
 }
 
 /// <summary>One numeric surface manipulation channel on <see cref="DrawingManipulationOptions"/> (Phase 3076).</summary>

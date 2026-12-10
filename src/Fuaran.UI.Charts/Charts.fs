@@ -6151,6 +6151,7 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
       Title = spec.Title
       Description =
         Some(TextSource.Literal(clampText summaryMaxChars (String.concat summaryClauseSeparator clauses + ".")))
+      Handles = []
       Manipulation = None }
 
 /// The core lowering: an ALREADY-CAPPED row list to a canonical `DrawingSpec`,
@@ -6248,6 +6249,7 @@ let private lowerRows<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (rows: R
       Description =
         accessibleSummaryOf spec data valueAxis categoryAxis frame
         |> Option.map TextSource.Literal
+      Handles = []
       Manipulation = None }
 
 /// The drawing a refused lowering produces (Phase 790) under an explicit style:
@@ -6263,6 +6265,7 @@ let refusalDrawingWithStyle<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (r
       Style = emptyStyle
       Title = spec.Title
       Description = Some(TextSource.Literal(describeRefusal refusal))
+      Handles = []
       Manipulation = None }
 
 /// The refusal drawing under the shipped default style.
@@ -6656,6 +6659,7 @@ let tryLowerSparkline (_spec: SparklineSpec) (series: float list) : DrawingSpec 
             { ViewBox = sparklineViewBox
               Title = None
               Description = None
+              Handles = []
               Manipulation = None
               Style = emptyStyle
               Shapes = [ Shape.Polyline(points, styleStroke "currentColor" sparklineStrokeWidth) ] }
@@ -6671,6 +6675,7 @@ let lowerSparkline (spec: SparklineSpec) (series: float list) : DrawingSpec =
         { ViewBox = sparklineViewBox
           Title = None
           Description = None
+          Handles = []
           Manipulation = None
           Style = emptyStyle
           Shapes = [] }

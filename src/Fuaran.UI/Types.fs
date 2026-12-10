@@ -1410,6 +1410,10 @@ and Shape = Generated.Shape
 /// bound to a reactive `StateStore` key on `DrawingSpec.Manipulation`.
 and DrawingAxisBinding = Generated.DrawingAxisBinding
 
+/// Phase 3077 — one named draggable 2D control point inside a `Drawing`'s
+/// `ViewBox`, binding its `x` and/or `y` coordinates to reactive numeric state keys.
+and DrawingHandle = Generated.DrawingHandle
+
 /// Phase 3076 — declarative 2D surface manipulation slot on `DrawingSpec`
 /// binding primary drag (`X`, `Y`), secondary pan (`PanX`, `PanY`), bounded
 /// strictly-positive `Zoom`, and optional `Reset` to numeric state keys.
@@ -1421,8 +1425,10 @@ and DrawingManipulation = Generated.DrawingManipulation
 /// `Title` / `Description` are the optional accessible name / long description
 /// the renderer (Phase 525) emits as `role="img"` + `<title>` / `<desc>`;
 /// `Manipulation` (Phase 3076) is the optional declarative 2D drag/pan/zoom/reset
-/// slot (strictly omitted on the wire when `None`). This is the shared render
-/// target every chart lowers to (Phase 526). Defaults in `Defaults.drawing`.
+/// slot (strictly omitted on the wire when `None`); `Handles` (Phase 3077) is
+/// the optional bounded list (max 64) of named draggable 2D control points
+/// (strictly omitted on the wire when `[]`). This is the shared render target
+/// every chart lowers to (Phase 526). Defaults in `Defaults.drawing`.
 and DrawingSpec = Generated.DrawingSpec
 
 and SkeletonSpec = Generated.SkeletonSpec

@@ -164,6 +164,19 @@ let private schemaInexpressibleRejects: Set<string> =
           "reject-3076-drawing-manipulation-zoom-nonpositive-min"
           "reject-3076-drawing-manipulation-zoom-effective-inverted"
           "reject-3076-drawing-manipulation-duplicate-state-key"
+          // Phase 3077 — cross-field / semantic relations on DrawingHandle
+          // (whitespace id/stateKey, host-reserved stateKey, unique handle id,
+          // min <= max bounds, x/y inside xBounds/yBounds, and stateKey
+          // uniqueness within handles and across manipulation + handles).
+          "reject-3077-drawing-handles-empty-id"
+          "reject-3077-drawing-handles-duplicate-id"
+          "reject-3077-drawing-handles-empty-state-key"
+          "reject-3077-drawing-handles-host-state-key"
+          "reject-3077-drawing-handles-inverted-bounds"
+          "reject-3077-drawing-handles-coord-out-of-bounds"
+          "reject-3077-drawing-handles-same-axis-state-key"
+          "reject-3077-drawing-handles-duplicate-state-key"
+          "reject-3077-drawing-handles-cross-slot-state-key"
           "reject-daterange-unordered"
           // Phase 2591 — a name unique across a list of records: `uniqueItems` compares whole
           // items, and two citations with one name differ in their references.

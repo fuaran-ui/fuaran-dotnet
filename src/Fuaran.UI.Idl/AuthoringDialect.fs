@@ -323,6 +323,7 @@ let notChildAuthorable: (string * string) list =
       "Modal.onDismiss", "GAP — the VB tier spells no Action vocabulary, in either shape"
       "CodeBlock.highlightLines", "GAP — no VB spelling"
       "Custom.contentHash", "GAP — no VB spelling"
+      "Drawing.handles", "GAP — no VB spelling"
       "Drawing.manipulation", "GAP — no VB spelling"
       "Drawing.shapes", "GAP — no VB spelling; the XML dialect spells only a Drawing's viewBox and titling"
       "Drawing.style", "GAP — no VB spelling"

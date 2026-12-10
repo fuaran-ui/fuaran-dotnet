@@ -1288,6 +1288,78 @@ drawing '{nodeId}' manipulation binds stateKey '{stateKey}' on multiple channels
 drawing '{nodeId}' declares manipulation over a degenerate viewBox (width={width}, height={height}) — coordinate inversion requires a finite viewBox with strictly positive width and height (Phase 3076)
 ```
 
+#### `FUARAN190` — Error
+
+`DrawingHandlesLimitExceeded` (Phase 3077)
+
+```text
+drawing '{nodeId}' declares {count} handles, exceeding the ceiling of {maxHandles} — keep handles within the bounded limit (Phase 3077)
+```
+
+#### `FUARAN191` — Error
+
+`DrawingHandleIdInvalid` (Phase 3077)
+
+```text
+drawing '{nodeId}' handles[{handleIndex}] has invalid id '{handleId}': {reason} — supply a unique non-empty handle id (Phase 3077)
+```
+
+#### `FUARAN192` — Error
+
+`DrawingHandleLabelEmpty` (Phase 3077)
+
+```text
+drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') has an empty accessible literal label — supply a non-empty label for aria-label (Phase 3077)
+```
+
+#### `FUARAN193` — Error
+
+`DrawingHandleNoBoundAxis` (Phase 3077)
+
+```text
+drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') binds neither xStateKey nor yStateKey — bind at least one coordinate axis (Phase 3077)
+```
+
+#### `FUARAN194` — Error
+
+`DrawingHandleStateKeyInvalid` (Phase 3077)
+
+```text
+drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') {axis} has invalid stateKey '{stateKey}': {reason} — supply a non-empty state key outside the host-reserved 'host.' prefix (Phase 3077)
+```
+
+#### `FUARAN195` — Error
+
+`DrawingHandleBoundsInvalid` (Phase 3077)
+
+```text
+drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') {axis} has invalid bounds: {detail} — supply finite ordered bounds containing any explicit coordinate baseline (Phase 3077)
+```
+
+#### `FUARAN196` — Error
+
+`DrawingHandleParamInvalid` (Phase 3077)
+
+```text
+drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') has invalid parameter: {detail} — step and hitRadius must be finite and strictly positive (Phase 3077)
+```
+
+#### `FUARAN197` — Error
+
+`DrawingHandleDuplicateStateKey` (Phase 3077)
+
+```text
+drawing '{nodeId}' binds stateKey '{stateKey}' on multiple interactive drawing slots ({owners}) — every handle axis and manipulation channel on a drawing must target a distinct state key (Phase 3077)
+```
+
+#### `FUARAN198` — Error
+
+`DrawingHandlesViewBoxDegenerate` (Phase 3077)
+
+```text
+drawing '{nodeId}' declares handles over a degenerate viewBox (width={width}, height={height}) — coordinate inversion requires a finite viewBox with strictly positive width and height (Phase 3077)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

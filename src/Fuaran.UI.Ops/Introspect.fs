@@ -195,9 +195,9 @@ let internal handFields (kind: NodeKind<'Msg>) : string list =
     | NodeKind.Toast _ -> [ "Message"; "Tone"; "Dismissable" ]
     | NodeKind.CodeBlock _ -> [ "Code"; "Language"; "LineNumbers"; "HighlightLines"; "Copyable" ]
     | NodeKind.Math _ -> [ "Source"; "Display" ]
-    // No hand arm in `Apply`: `Manipulation`, `Shapes`, `Style`, `ViewBox`,
-    // `Title` and `Description` are written whole by the reach table. `Shapes`
-    // has no per-item identity, so there is no nested path into it.
+    // No hand arm in `Apply`: `Handles`, `Manipulation`, `Shapes`, `Style`,
+    // `ViewBox`, `Title` and `Description` are written whole by the reach table.
+    // `Shapes` has no per-item identity, so there is no nested path into it.
     | NodeKind.Drawing _ -> []
     // -- Input --
     // `Fields` and `OnSubmit` are written by the reach table (Phase 2968).

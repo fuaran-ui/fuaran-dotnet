@@ -182,7 +182,10 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // them out and ring the toggle's focus.
 // Phase 3076 — interactive drawing surface hooks (`fuaran-drawing-interactive`,
 // `fuaran-drawing-surface`, `fuaran-drawing-surface--dragging`).
-let vocabularyFingerprint = "fv1:4fd8ef5c259c1597"
+// Phase 3077 — interactive drawing handle overlay hooks (`fuaran-drawing-handles-overlay`,
+// `fuaran-drawing-handles`, `fuaran-drawing-handle`, `fuaran-drawing-handle--dragging`,
+// `fuaran-drawing-handle-hit`, `fuaran-drawing-handle-dot`).
+let vocabularyFingerprint = "fv1:aad124aea4f2ff95"
 
 /// A float as JavaScript's `String(x)` spells it (ECMA-262 Number::toString), on both pipelines:
 /// the shortest round-trip digits, positional from 1e-6 up to (not including) 1e21 and exponential

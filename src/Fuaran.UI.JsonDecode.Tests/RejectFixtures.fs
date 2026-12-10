@@ -3350,7 +3350,116 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.manipulation.y.stateKey"
         IsOp = false
         Description =
-          "Drawing.manipulation binding two channels (x and y) to the same stateKey — refused (Phase 3076, R10)" } ]
+          "Drawing.manipulation binding two channels (x and y) to the same stateKey — refused (Phase 3076, R10)" }
+      { Id = "reject-3077-drawing-handles-empty-id"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"   ","label":"Point A","xStateKey":"pt.a.x"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].id"
+        IsOp = false
+        Description = "Drawing.handles[0] with whitespace-only id — refused (Phase 3077, R7)" }
+      { Id = "reject-3077-drawing-handles-duplicate-id"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","xStateKey":"pt.a.x"},{"id":"pA","label":"Point B","xStateKey":"pt.b.x"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[1].id"
+        IsOp = false
+        Description = "Drawing.handles with duplicate handle id 'pA' — refused (Phase 3077, R7)" }
+      { Id = "reject-3077-drawing-handles-no-bound-axis"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","x":10,"y":20}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0]"
+        IsOp = false
+        Description =
+          "Drawing.handles[0] omitting both xStateKey and yStateKey — at least one axis must be bound (Phase 3077, R8)" }
+      { Id = "reject-3077-drawing-handles-empty-state-key"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","xStateKey":"   "}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].xStateKey"
+        IsOp = false
+        Description = "Drawing.handles[0] with whitespace-only xStateKey — refused (Phase 3077, R8)" }
+      { Id = "reject-3077-drawing-handles-host-state-key"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","xStateKey":"host.secret"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].xStateKey"
+        IsOp = false
+        Description = "Drawing.handles[0] targeting host-reserved prefix 'host.' — refused (Phase 3077, R8)" }
+      { Id = "reject-3077-drawing-handles-nonfinite-x"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","x":"NaN","xStateKey":"pt.a.x"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].x"
+        IsOp = false
+        Description = "Drawing.handles[0] with non-finite 'NaN' x coordinate — refused (Phase 3077, R3)" }
+      { Id = "reject-3077-drawing-handles-inverted-bounds"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","xBounds":{"max":10,"min":20},"xStateKey":"pt.a.x"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].xBounds"
+        IsOp = false
+        Description = "Drawing.handles[0] with xBounds min > max (20 > 10) — refused (Phase 3077, R4)" }
+      { Id = "reject-3077-drawing-handles-coord-out-of-bounds"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","x":99,"xBounds":{"max":50,"min":10},"xStateKey":"pt.a.x"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].x"
+        IsOp = false
+        Description = "Drawing.handles[0] with explicit x (99) outside xBounds [10, 50] — refused (Phase 3077, R4)" }
+      { Id = "reject-3077-drawing-handles-nonpositive-step"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","step":0,"xStateKey":"pt.a.x"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].step"
+        IsOp = false
+        Description = "Drawing.handles[0] with step=0 — step must be finite and strictly positive (Phase 3077, R6)" }
+      { Id = "reject-3077-drawing-handles-nonpositive-hit-radius"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"hitRadius":-2,"id":"pA","label":"Point A","xStateKey":"pt.a.x"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].hitRadius"
+        IsOp = false
+        Description =
+          "Drawing.handles[0] with hitRadius=-2 — hitRadius must be finite and strictly positive (Phase 3077, R6)" }
+      { Id = "reject-3077-drawing-handles-too-many"
+        Json =
+          let items =
+              [ 0..64 ]
+              |> List.map (fun i -> sprintf """{"id":"h%d","label":"Handle %d","xStateKey":"h.%d.x"}""" i i i)
+              |> String.concat ","
+
+          sprintf
+              """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[%s],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+              items
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles"
+        IsOp = false
+        Description = "Drawing.handles carrying 65 handles (exceeding MaxHandles = 64) — refused (Phase 3077, R9)" }
+      { Id = "reject-3077-drawing-handles-same-axis-state-key"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","xStateKey":"pt.shared","yStateKey":"pt.shared"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].yStateKey"
+        IsOp = false
+        Description =
+          "Drawing.handles[0] binding xStateKey and yStateKey to the same stateKey — refused (Phase 3077, R10)" }
+      { Id = "reject-3077-drawing-handles-duplicate-state-key"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","xStateKey":"pt.shared"},{"id":"pB","label":"Point B","xStateKey":"pt.shared"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[1].xStateKey"
+        IsOp = false
+        Description = "Drawing.handles binding two handles to the same stateKey — refused (Phase 3077, R10)" }
+      { Id = "reject-3077-drawing-handles-cross-slot-state-key"
+        Json =
+          """{"id":"drawing-empty","kind":{"$type":"Drawing","handles":[{"id":"pA","label":"Point A","xStateKey":"canvas.x"}],"manipulation":{"x":{"stateKey":"canvas.x"}},"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].xStateKey"
+        IsOp = false
+        Description =
+          "Drawing.handles[0] colliding with Drawing.manipulation.x on stateKey 'canvas.x' — refused (Phase 3077, R10/§3.2)" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

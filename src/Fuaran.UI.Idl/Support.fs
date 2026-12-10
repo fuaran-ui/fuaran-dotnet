@@ -680,11 +680,124 @@ let private canonicaliseDrawingManipulation (v: IdlValue) : IdlValue =
             )
     | _ -> v
 
+/// Narrow a sampled `DrawingHandle` into the canonical valid space
+/// (Phase 3077): unique non-empty id, at least one bound non-empty non-`host.`
+/// state key distinct from manipulation keys, finite ordered bounds containing
+/// any explicit x/y, and positive step/hitRadius.
+let private canonicaliseDrawingHandle (index: int) (v: IdlValue) : IdlValue =
+    match v with
+    | VRecord fields ->
+        let canonRangePair (rv: IdlValue) : (float * float) option * IdlValue =
+            match rv with
+            | VRecord rfs ->
+                let getF name =
+                    rfs
+                    |> List.tryFind (fun (n, fv) -> n = name && fv <> VAbsent)
+                    |> Option.bind (fun (_, fv) ->
+                        match fv with
+                        | VFloat x when System.Double.IsFinite x -> Some x
+                        | _ -> None)
+
+                let rawLo = getF "min" |> Option.defaultValue 0.0
+                let rawHi = getF "max" |> Option.defaultValue 100.0
+                let lo = min rawLo rawHi
+                let hi = max rawLo rawHi
+                Some(lo, hi), VRecord [ "max", VFloat hi; "min", VFloat lo ]
+            | _ -> None, rv
+
+        let xBoundsVal =
+            fields
+            |> List.tryFind (fun (n, fv) -> n = "xBounds" && fv <> VAbsent)
+            |> Option.map (fun (_, fv) -> canonRangePair fv)
+
+        let yBoundsVal =
+            fields
+            |> List.tryFind (fun (n, fv) -> n = "yBounds" && fv <> VAbsent)
+            |> Option.map (fun (_, fv) -> canonRangePair fv)
+
+        let hasXKey =
+            fields |> List.exists (fun (n, fv) -> n = "xStateKey" && fv <> VAbsent)
+
+        let hasYKey =
+            fields |> List.exists (fun (n, fv) -> n = "yStateKey" && fv <> VAbsent)
+
+        let forceXKey = not hasXKey && not hasYKey
+
+        let clampOpt (bounds: (float * float) option) (x: float) =
+            match bounds with
+            | Some(lo, hi) -> max lo (min hi x)
+            | None -> x
+
+        let rewrite (n, fv) =
+            match n with
+            | "id" -> n, VStr("h" + string index)
+            | "xStateKey" ->
+                if fv <> VAbsent || forceXKey then
+                    n, VStr("handle." + string index + ".x")
+                else
+                    n, VAbsent
+            | "yStateKey" ->
+                if fv <> VAbsent then
+                    n, VStr("handle." + string index + ".y")
+                else
+                    n, VAbsent
+            | "xBounds" ->
+                match xBoundsVal with
+                | Some(_, r) -> n, r
+                | None -> n, VAbsent
+            | "yBounds" ->
+                match yBoundsVal with
+                | Some(_, r) -> n, r
+                | None -> n, VAbsent
+            | "x" ->
+                if fv = VAbsent then
+                    n, VAbsent
+                else
+                    let bounds = xBoundsVal |> Option.bind fst
+
+                    match fv with
+                    | VFloat x when System.Double.IsFinite x -> n, VFloat(clampOpt bounds x)
+                    | _ -> n, VFloat(clampOpt bounds 0.0)
+            | "y" ->
+                if fv = VAbsent then
+                    n, VAbsent
+                else
+                    let bounds = yBoundsVal |> Option.bind fst
+
+                    match fv with
+                    | VFloat y when System.Double.IsFinite y -> n, VFloat(clampOpt bounds y)
+                    | _ -> n, VFloat(clampOpt bounds 0.0)
+            | "step" ->
+                if fv = VAbsent then
+                    n, VAbsent
+                else
+                    match fv with
+                    | VFloat s when System.Double.IsFinite s && s > 0.0 -> n, VFloat s
+                    | _ -> n, VFloat 1.0
+            | "hitRadius" ->
+                if fv = VAbsent then
+                    n, VAbsent
+                else
+                    match fv with
+                    | VFloat r when System.Double.IsFinite r && r > 0.0 -> n, VFloat r
+                    | _ -> n, VFloat 4.0
+            | _ -> n, fv
+
+        VRecord(fields |> List.map rewrite)
+    | _ -> v
+
+let private canonicaliseDrawingHandles (v: IdlValue) : IdlValue =
+    match v with
+    | VList xs -> xs |> List.truncate 64 |> List.mapi canonicaliseDrawingHandle |> VList
+    | _ -> v
+
 let private canonicaliseDrawingFields (fields: (string * IdlValue) list) : (string * IdlValue) list =
     fields
     |> List.map (fun (n, fv) ->
         if n = "manipulation" && fv <> VAbsent then
             n, canonicaliseDrawingManipulation fv
+        elif n = "handles" && fv <> VAbsent then
+            n, canonicaliseDrawingHandles fv
         else
             n, fv)
 

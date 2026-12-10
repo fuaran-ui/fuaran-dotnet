@@ -1244,6 +1244,100 @@ let drawingManipulationMinimal: Node<obj> =
         ))
         None
 
+[<NodeFixture "Display/Drawing (Phase 3077 — named 2D draggable handles with bounds, step and hitRadius)">]
+let drawingHandles: Node<obj> =
+    node
+        "drawing-handles"
+        (NodeKind.Drawing(
+            { Defaults.drawing with
+                ViewBox =
+                    { MinX = 0.0
+                      MinY = 0.0
+                      Width = 100.0
+                      Height = 64.0 }
+                Shapes = [ Shape.Line(18.0, 20.0, 74.0, 44.0, styledDraw "#3366cc" "#102040") ]
+                Style = bareDrawStyle
+                Title = Some(TextSource.Literal "Draggable control points")
+                Handles =
+                    [ { Id = "pA"
+                        Label = TextSource.Literal "Point A"
+                        XStateKey = Some "pt.a.x"
+                        YStateKey = Some "pt.a.y"
+                        X = Some 18.0
+                        Y = Some 20.0
+                        XBounds = Some { Min = 4.0; Max = 96.0 }
+                        YBounds = Some { Min = 4.0; Max = 60.0 }
+                        Step = Some 1.0
+                        HitRadius = Some 4.5 }
+                      { Id = "pB"
+                        Label = TextSource.Bound(Binding.State("pt.b.label", Some "Point B"))
+                        XStateKey = Some "pt.b.x"
+                        YStateKey = Some "pt.b.y"
+                        X = Some 74.0
+                        Y = Some 44.0
+                        XBounds = Some { Min = 4.0; Max = 96.0 }
+                        YBounds = Some { Min = 4.0; Max = 60.0 }
+                        Step = None
+                        HitRadius = None } ] }
+        ))
+        None
+
+[<NodeFixture "Display/Drawing (Phase 3077 — 1D horizontal and vertical constrained handles)">]
+let drawingHandles1d: Node<obj> =
+    node
+        "drawing-handles-1d"
+        (NodeKind.Drawing(
+            { Defaults.drawing with
+                ViewBox =
+                    { MinX = 0.0
+                      MinY = 0.0
+                      Width = 100.0
+                      Height = 64.0 }
+                Style = bareDrawStyle
+                Handles =
+                    [ { Defaults.drawingHandle "hx" (TextSource.Literal "Horizontal guide") with
+                          XStateKey = Some "guide.x"
+                          X = Some 25.0
+                          Y = Some 32.0
+                          XBounds = Some { Min = 10.0; Max = 90.0 } }
+                      { Defaults.drawingHandle "hy" (TextSource.Literal "Vertical guide") with
+                          YStateKey = Some "guide.y"
+                          X = Some 50.0
+                          Y = Some 16.0 } ] }
+        ))
+        None
+
+[<NodeFixture "Display/Drawing (Phase 3077 — combined surface manipulation and draggable handles)">]
+let drawingManipulationAndHandles: Node<obj> =
+    node
+        "drawing-manipulation-and-handles"
+        (NodeKind.Drawing(
+            { Defaults.drawing with
+                ViewBox =
+                    { MinX = 0.0
+                      MinY = 0.0
+                      Width = 100.0
+                      Height = 68.0 }
+                Shapes = [ Shape.Circle(50.0, 34.0, 10.0, styledDraw "#3366cc" "#102040") ]
+                Style = bareDrawStyle
+                Title = Some(TextSource.Literal "Surface with handles")
+                Manipulation =
+                    Some
+                        { Defaults.drawingManipulation with
+                            X = Some(Defaults.drawingAxisBinding "canvas.x")
+                            Y = Some(Defaults.drawingAxisBinding "canvas.y")
+                            Zoom = Some(Defaults.drawingAxisBinding "canvas.zoom")
+                            Reset = true }
+                Handles =
+                    [ { Defaults.drawingHandle "focus" (TextSource.Literal "Focus point") with
+                          XStateKey = Some "focus.x"
+                          YStateKey = Some "focus.y"
+                          X = Some 50.0
+                          Y = Some 34.0
+                          Step = Some 2.0 } ] }
+        ))
+        None
+
 [<NodeFixture "Display/Drawing (Phase 877 — rotated Labels, incl. explicit 0 and 2-dp fraction)">]
 let drawingRotatedLabels: Node<obj> =
     // Phase 877 — `Label` rotation. Pins the optional `rotation` field
