@@ -122,6 +122,7 @@ let private packableProjects =
       // Phase 526 — Chart → Drawing lowering. Renderer + Renderer.Server project-reference
       // it, so their nupkgs declare a dependency on it; it must pack alongside them.
       "Fuaran.UI.Charts"
+      "Fuaran.UI.Drawing3D"
       "Fuaran.UI.Renderer"
       // Phase 2514 — Feliz interop for the client renderer, which itself carries no
       // Feliz. Project-references the renderer; packs beside it.
