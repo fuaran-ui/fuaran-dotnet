@@ -162,6 +162,9 @@ $exemptionProperty
 $referenceItems
     <PackageReference Include="FSharp.Core" />
   </ItemGroup>
+  <Target Name="SelfTestLogRestore" BeforeTargets="Restore" Condition="'`$(FABLE_CHECK_SELFTEST_RESTORE_LOG)' != ''">
+    <WriteLinesToFile File="`$(FABLE_CHECK_SELFTEST_RESTORE_LOG)" Lines="`$(MSBuildProjectName) crack=`$(SkipCompilerExecution)" />
+  </Target>
 </Project>
 "@ | Set-Content -Path (Join-Path $dir "$name.fsproj") -Encoding utf8NoBOM
 
@@ -337,8 +340,21 @@ try {
     Assert 'the exemption is echoed with its reason' `
     ($listed.Text -match 'prove an exemption is honoured') $listed.Text
 
-    $green = Invoke-Gate
+    # Every scratch fsproj logs each Restore it runs, with `SkipCompilerExecution` — a property a
+    # Fable crack passes and the stage's own restore does not — so the log says WHO restored.
+    $restoreLog = Join-Path $scratch 'restore.log'
+    $green = Invoke-Gate -environment @{ FABLE_CHECK_SELFTEST_RESTORE_LOG = $restoreLog }
     Assert 'a clean scratch tree passes the gate' ($green.Exit -eq 0) $green.Text
+
+    # Every crack used to restore its entry's closure, so concurrent compiles restored a shared
+    # project at once and raced on its `obj/*.nuget.g.props` ("already exists"). The stage now
+    # restores serially before the compiles and compiles `--noRestore`: restores happened, and
+    # none of them was a crack's.
+    $restores = @(if (Test-Path $restoreLog) { Get-Content $restoreLog })
+    Assert 'the stage restores its entries before compiling them' `
+    ($restores.Count -ge 2) ($restores -join "`n")
+    Assert 'no concurrent compile restores (each crack runs --noRestore)' `
+    (@($restores | Where-Object { $_ -match 'crack=True' }).Count -eq 0) ($restores -join "`n")
 
     # That run cracked SelfTest.Armed twice at once: it is an entry AND SelfTest.Root references it.
     # A crack used to run the F# SDK's ILLink-substitutions target in every project of its closure,

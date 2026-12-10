@@ -212,6 +212,12 @@
   for its compiles (a trimming resource a Fable compile never uses), after which a crack of a
   restored tree writes nothing under `obj/`; `fable-check.tests.ps1` asserts no such file appears.
 
+  THE RESTORE WRITES THEM TOO, so it is not left to the compiles. Each `dotnet fable` restores its
+  entry's closure by default, and two concurrent restores of a shared project raced on writing its
+  `obj/*.nuget.g.props` ("already exists", intermittently, on Linux). The stage restores every queued
+  entry serially, under the restore properties Fable's crack uses, and compiles with `--noRestore`;
+  `fable-check.tests.ps1` asserts no compile's crack restores.
+
   THE TIMINGS ARE PRINTED because the stage's cost was invisible: it is ~65% of this repo's gate and
   nothing said so until someone measured a whole run by hand. Every compile reports its wall-clock
   beside Fable's OWN two figures — `parsed in Nms` (cracking the project graph) and `compilation
@@ -1548,6 +1554,29 @@ if (-not $SkipPortability) {
     if ($queue.Count -gt 0) {
         Write-Host "  parallelism $degree over $($queue.Count) compile(s)" -ForegroundColor DarkGray
 
+        # The RESTORE is serial, and done here, before any compile starts. Left to Fable, every
+        # compile restores its own entry's closure, and nearly every closure holds `Fuaran.UI`, so
+        # concurrent compiles restored that one project at once and raced on writing its
+        # `obj/*.nuget.g.props` ("The file ... already exists", intermittently, on Linux CI). Each
+        # queued entry is restored in turn with the restore-relevant properties Fable's own crack
+        # passes, and the compiles below run `--noRestore`, so nothing they do writes restore output.
+        # A failed restore is named on its own account; its compile then fails too, which is right.
+        $restoreClock = [Diagnostics.Stopwatch]::StartNew()
+        foreach ($job in $queue) {
+            $restoreLeg = Invoke-Leg -Exe 'dotnet' -Quiet -Arguments @(
+                'msbuild', $job.Path, '-t:Restore', '-nologo', '-v:q',
+                '-p:Configuration=Release', '-p:DesignTimeBuild=True',
+                '-p:RestoreUseStaticGraphEvaluation=False', '-p:RestoreLockedMode=false',
+                '-p:RestorePackagesWithLockFile=false', '-p:NuGetLockFilePath=Fable.lock',
+                '-p:FABLE_COMPILER=True', '-p:FABLE_COMPILER_5=True', '-p:FABLE_COMPILER_JAVASCRIPT=True')
+            if ($restoreLeg.Exit -ne 0) {
+                $failures.Add((Write-LegFailure -Leg "Fable portability restore $($job.Relative)" `
+                            -Command $restoreLeg.Command -Exit $restoreLeg.Exit -Seconds $restoreLeg.Seconds -Output $restoreLeg.Output))
+            }
+        }
+        $restoreClock.Stop()
+        Write-Host ("  restored {0} entr{1} serially in {2:N1}s; the compiles run --noRestore" -f $queue.Count, $(if ($queue.Count -eq 1) { 'y' } else { 'ies' }), $restoreClock.Elapsed.TotalSeconds) -ForegroundColor DarkGray
+
         # The compiles' OUTPUT is per-compile, but their CRACKS are not: each runs design-time
         # builds of every project in its closure, in that project's own `obj/`, and nearly every
         # entry's closure holds `Fuaran.UI`. The F# SDK's `GenerateFSharpILLinkSubstitutions` target
@@ -1595,7 +1624,7 @@ if (-not $SkipPortability) {
                     # Seeded `$null`, not left to whatever the runspace held: a compile that never
                     # started then reads as "no status" and fails, rather than as a zero.
                     $global:LASTEXITCODE = $null
-                    $output = & dotnet fable $job.Path -o $job.OutDir --noCache 2>&1
+                    $output = & dotnet fable $job.Path -o $job.OutDir --noCache --noRestore 2>&1
                     $exit = $LASTEXITCODE
                     $clock.Stop()
 
@@ -1604,7 +1633,7 @@ if (-not $SkipPortability) {
                         Exit    = $exit
                         Seconds = $clock.Elapsed.TotalSeconds
                         Output  = @($output | ForEach-Object { [string] $_ })
-                        Command = "dotnet fable $($job.Path) -o $($job.OutDir) --noCache"
+                        Command = "dotnet fable $($job.Path) -o $($job.OutDir) --noCache --noRestore"
                     }
                 })
         }
@@ -1632,7 +1661,7 @@ if (-not $SkipPortability) {
                 # A queued compile with NO result is a failure, never an absence. Nothing proves it
                 # succeeded, and the record is cleared for the same reason a red compile clears it.
                 $failures.Add((Write-LegFailure -Leg "Fable portability compile $($job.Relative)" `
-                            -Command "dotnet fable $($job.Path) -o $($job.OutDir) --noCache" -Exit $null -Seconds 0 `
+                            -Command "dotnet fable $($job.Path) -o $($job.OutDir) --noCache --noRestore" -Exit $null -Seconds 0 `
                             -Note 'the concurrent job returned no result, so it did not complete (its runspace died or was stopped)'))
                 Clear-RecordedGreen $job.Name
                 Add-Timing $job.Relative 'NO RESULT' 0
