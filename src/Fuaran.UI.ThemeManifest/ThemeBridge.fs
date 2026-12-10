@@ -13,7 +13,8 @@ module Fuaran.UI.ThemeManifest.ThemeBridge
 // adopting Fuaran chrome page-by-page inside an existing product.
 //
 // Three surfaces:
-//   - `emitCss` — the bridge stylesheet + a coverage report.
+//   - `emitCss` — the bridge stylesheet + a coverage report (`tryEmitCss`
+//     returns the scope refusal as a typed error rather than raising it).
 //   - `verify` — the deterministic half of the Phase 146 composition:
 //     resolve the manifest's declared contrast floors against the
 //     *emitted* values (no browser needed). Usage-budget / motion
@@ -28,6 +29,14 @@ module Fuaran.UI.ThemeManifest.ThemeBridge
 // dark-mode / theming variants flow through automatically. `Literal`
 // mode (copy the resolved value) is available for snapshotting and is
 // what the ingest→emit→re-project round-trip exercises.
+//
+// **Caller-supplied strings meet a floor (Phase 3091).** The bridge writes
+// three strings it does not own into a stylesheet a host mounts in a
+// `<style>` element: a token's value (literal mode), a token's name
+// (reference mode) and the scope selector. The value and the scope meet
+// `EmissionGrammar.isSafeStylesheetValue`, the rule the theme stylesheet
+// reads; the name must be a custom-property name. A refused value or name is
+// omitted and named in the coverage report; a refused scope emits nothing.
 //
 // **Targets the 12.H contract, does not extend it.** The emitter only
 // ever writes variables already in the host-styling contract; it never
@@ -69,6 +78,12 @@ type EmitMode =
 /// written under (`":root"` or a container selector for a scoped page);
 /// `Mode` picks reference-vs-literal; `Families` selects which 12.H
 /// contract families to emit.
+///
+/// `Scope` meets the stylesheet floor (`EmissionGrammar.isSafeStylesheetValue`)
+/// and must not be blank; one that does not is refused and nothing is emitted
+/// (Phase 3091). The floor refuses `<` and `>`, so a child combinator is
+/// refused with them: a descendant, class or attribute selector scopes the
+/// same block.
 type BridgeOptions =
     { Scope: string
       Mode: EmitMode
@@ -115,18 +130,52 @@ type FallbackEntry =
       ReferenceDefault: string
       Family: ContractFamily }
 
+/// Why a contract variable that resolved to a host token was not emitted
+/// (Phase 3091).
+[<RequireQualifiedAccess>]
+type RefusalReason =
+    /// Literal mode: the token's value fails the stylesheet floor
+    /// (`EmissionGrammar.isSafeStylesheetValue`).
+    | UnsafeValue
+    /// Reference mode: the token's name, normalised, is not a custom-property
+    /// name the bridge can write as `var(--name)` without an escape.
+    | InvalidName
+
+/// One contract variable that resolved to a host token the bridge refused to
+/// write. No declaration is emitted for it, so — like a fallback — it inherits
+/// its reference default through the cascade. The entry names the host token
+/// and why it was refused, never the refused value, because the refused value
+/// is the payload.
+type RefusedEntry =
+    { FuaranVar: string
+      HostToken: string
+      Reason: RefusalReason
+      ReferenceDefault: string
+      Family: ContractFamily }
+
 /// What the bridge did, in full: which contract variables resolved to a
-/// host token, which fell back to a reference default, and which host
-/// tokens were ingested but never bound to any contract variable.
+/// host token, which fell back to a reference default, which host tokens
+/// were ingested but never bound to any contract variable, and which
+/// resolved to a host token the bridge refused to write (Phase 3091).
 type CoverageReport =
     { Mapped: MappedEntry list
       Fallbacks: FallbackEntry list
-      UnusedHostTokens: string list }
+      UnusedHostTokens: string list
+      Refused: RefusedEntry list }
 
 /// The emitted bridge stylesheet + its coverage report.
 type BridgeResult =
     { Css: string
       Coverage: CoverageReport }
+
+/// Why the bridge emitted nothing (Phase 3091).
+[<RequireQualifiedAccess>]
+type BridgeError =
+    /// `BridgeOptions.Scope` is blank or fails the stylesheet floor.
+    | UnsafeScope
+
+/// Raised by `emitCss` and `emitAndVerify` where `tryEmitCss` returns `Error`.
+exception BridgeRefused of BridgeError
 
 // ─── Contract-variable catalogue (mirrors fuaran-reference.css) ──
 //
@@ -311,8 +360,44 @@ let private rhsFor (mode: EmitMode) (token: ManifestToken) : string =
     | EmitMode.Reference -> referenceRhs token
     | EmitMode.Literal -> token.Value
 
-/// Emit the bridge stylesheet + coverage report for a manifest.
-let emitCss (manifest: ThemeManifest) (options: BridgeOptions) : BridgeResult =
+/// `true` when `ident` — a normalised token name, the part after `--` — is a
+/// custom-property name the bridge can write as `var(--ident)` with no escape:
+/// non-empty, and every character an ident code point (an ASCII letter or
+/// digit, `-`, `_`, or a non-ASCII character, U+0080 and above).
+let private isCustomPropertyIdent (ident: string) : bool =
+    ident.Length > 0
+    && ident
+       |> Seq.forall (fun c ->
+           (c >= 'a' && c <= 'z')
+           || (c >= 'A' && c <= 'Z')
+           || (c >= '0' && c <= '9')
+           || c = '-'
+           || c = '_'
+           || c >= '\u0080')
+
+/// Phase 3091 — the one caller-supplied string each mode writes meets its
+/// floor: the value in literal mode, the name in reference mode.
+let private refusalFor (mode: EmitMode) (token: ManifestToken) : RefusalReason option =
+    match mode with
+    | EmitMode.Reference ->
+        if isCustomPropertyIdent (normaliseName token.Name) then
+            None
+        else
+            Some RefusalReason.InvalidName
+    | EmitMode.Literal ->
+        if Fuaran.UI.EmissionGrammar.isSafeStylesheetValue token.Value then
+            None
+        else
+            Some RefusalReason.UnsafeValue
+
+let private isSafeScope (scope: string) : bool =
+    not (System.String.IsNullOrWhiteSpace scope)
+    && Fuaran.UI.EmissionGrammar.isSafeStylesheetValue scope
+
+/// The bridge under a scope that has met its floor. A token value (literal
+/// mode) or name (reference mode) that fails its floor is omitted, so the
+/// reference default applies, and named in `CoverageReport.Refused`.
+let private emitUnderSafeScope (manifest: ThemeManifest) (options: BridgeOptions) : BridgeResult =
     let resolver = buildResolver manifest
 
     let entries =
@@ -323,27 +408,48 @@ let emitCss (manifest: ThemeManifest) (options: BridgeOptions) : BridgeResult =
 
             match resolveToken resolver stem with
             | Some token ->
-                Choice1Of2
-                    { FuaranVar = fuaranVar
-                      HostToken = token.Name
-                      Rhs = rhsFor options.Mode token
-                      Family = family }
+                match refusalFor options.Mode token with
+                | None ->
+                    Choice1Of3(
+                        { FuaranVar = fuaranVar
+                          HostToken = token.Name
+                          Rhs = rhsFor options.Mode token
+                          Family = family }
+                        : MappedEntry
+                    )
+                | Some reason ->
+                    Choice2Of3(
+                        { FuaranVar = fuaranVar
+                          HostToken = token.Name
+                          Reason = reason
+                          ReferenceDefault = dflt
+                          Family = family }
+                        : RefusedEntry
+                    )
             | None ->
-                Choice2Of2
+                Choice3Of3(
                     { FuaranVar = fuaranVar
                       ReferenceDefault = dflt
-                      Family = family })
+                      Family = family }
+                    : FallbackEntry
+                ))
 
     let mapped =
         entries
         |> List.choose (function
-            | Choice1Of2 m -> Some m
+            | Choice1Of3 m -> Some m
+            | _ -> None)
+
+    let refused =
+        entries
+        |> List.choose (function
+            | Choice2Of3 r -> Some r
             | _ -> None)
 
     let fallbacks =
         entries
         |> List.choose (function
-            | Choice2Of2 f -> Some f
+            | Choice3Of3 f -> Some f
             | _ -> None)
 
     let unused =
@@ -374,17 +480,54 @@ let emitCss (manifest: ThemeManifest) (options: BridgeOptions) : BridgeResult =
       Coverage =
         { Mapped = mapped
           Fallbacks = fallbacks
-          UnusedHostTokens = unused } }
+          UnusedHostTokens = unused
+          Refused = refused } }
+
+/// Emit the bridge stylesheet + coverage report for a manifest, or
+/// `BridgeError.UnsafeScope` — with nothing emitted — when the scope selector
+/// is blank or fails the stylesheet floor. A token value (literal mode) or name
+/// (reference mode) that fails its floor is omitted, so the reference default
+/// applies, and named in `CoverageReport.Refused` (Phase 3091).
+let tryEmitCss (manifest: ThemeManifest) (options: BridgeOptions) : Result<BridgeResult, BridgeError> =
+    if isSafeScope options.Scope then
+        Ok(emitUnderSafeScope manifest options)
+    else
+        Error BridgeError.UnsafeScope
+
+/// Emit the bridge stylesheet + coverage report for a manifest. Raises
+/// `BridgeRefused` where `tryEmitCss` returns `Error` — an unsafe scope
+/// selector — so nothing is emitted.
+let emitCss (manifest: ThemeManifest) (options: BridgeOptions) : BridgeResult =
+    match tryEmitCss manifest options with
+    | Ok result -> result
+    | Error e -> raise (BridgeRefused e)
 
 // ─── Coverage rendering ─────────────────────────────────────────
 
 module CoverageReport =
 
-    /// A compact, plain-text summary for a console / log line.
+    let private reasonText (reason: RefusalReason) : string =
+        match reason with
+        | RefusalReason.UnsafeValue -> "unsafe value"
+        | RefusalReason.InvalidName -> "invalid name"
+
+    /// A compact, plain-text summary for a console / log line. A report with
+    /// no refused entry renders as it did before Phase 3091.
     let toConsole (report: CoverageReport) : string =
         let mappedLines =
             report.Mapped
             |> List.map (fun m -> $"  mapped    {m.FuaranVar} -> {m.HostToken}")
+
+        let refusedCount =
+            if List.isEmpty report.Refused then
+                ""
+            else
+                $" {List.length report.Refused} refused,"
+
+        let refusedLines =
+            report.Refused
+            |> List.map (fun r ->
+                $"  refused   {r.FuaranVar} -> {r.HostToken} ({reasonText r.Reason}; reference default {r.ReferenceDefault})")
 
         let fallbackLines =
             report.Fallbacks
@@ -392,13 +535,16 @@ module CoverageReport =
 
         let unusedLines = report.UnusedHostTokens |> List.map (fun t -> $"  unused    {t}")
 
-        [ $"Theme-bridge coverage: {List.length report.Mapped} mapped, {List.length report.Fallbacks} fell back to reference defaults, {List.length report.UnusedHostTokens} host tokens unused."
+        [ $"Theme-bridge coverage: {List.length report.Mapped} mapped,{refusedCount} {List.length report.Fallbacks} fell back to reference defaults, {List.length report.UnusedHostTokens} host tokens unused."
           yield! mappedLines
+          yield! refusedLines
           yield! fallbackLines
           yield! unusedLines ]
         |> String.concat "\n"
 
-    /// A Markdown report — three tables, CI-artefact friendly.
+    /// A Markdown report — three tables, CI-artefact friendly, and a fourth
+    /// naming the refused entries when there are any. A report with no refused
+    /// entry renders as it did before Phase 3091.
     let toMarkdown (report: CoverageReport) : string =
         let mappedTable =
             [ "### Mapped contract variables"
@@ -408,6 +554,20 @@ module CoverageReport =
               yield!
                   report.Mapped
                   |> List.map (fun m -> $"| `{m.FuaranVar}` | `{m.HostToken}` | `{m.Rhs}` |") ]
+
+        let refusedTable =
+            if List.isEmpty report.Refused then
+                []
+            else
+                [ ""
+                  "### Refused host tokens"
+                  ""
+                  "| Contract variable | Host token | Reason | Reference default |"
+                  "| --- | --- | --- | --- |"
+                  yield!
+                      report.Refused
+                      |> List.map (fun r ->
+                          $"| `{r.FuaranVar}` | `{r.HostToken}` | {reasonText r.Reason} | `{r.ReferenceDefault}` |") ]
 
         let fallbackTable =
             [ "### Fell back to reference defaults"
@@ -428,10 +588,13 @@ module CoverageReport =
         [ "## Theme-bridge coverage"
           ""
           $"- **{List.length report.Mapped}** contract variables mapped to host tokens"
+          if not (List.isEmpty report.Refused) then
+              $"- **{List.length report.Refused}** refused: the host token's value or name fails the bridge's floor"
           $"- **{List.length report.Fallbacks}** fell back to reference defaults"
           $"- **{List.length report.UnusedHostTokens}** host tokens ingested but unbound"
           ""
           yield! mappedTable
+          yield! refusedTable
           ""
           yield! fallbackTable
           ""
@@ -698,6 +861,7 @@ let verify (manifest: ThemeManifest) : VerificationResult =
 /// emitted values in one call — the mechanical "project → emit → verify"
 /// close-out. The bridge's mapped values and the verification's resolved
 /// values come from the same resolver, so a contrast violation names the
-/// exact role + values the emitted bridge would render.
+/// exact role + values the emitted bridge would render. Raises
+/// `BridgeRefused` on an unsafe scope selector, as `emitCss` does.
 let emitAndVerify (manifest: ThemeManifest) (options: BridgeOptions) : BridgeResult * VerificationResult =
     emitCss manifest options, verify manifest

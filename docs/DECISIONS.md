@@ -10,6 +10,53 @@ consequence.
 
 ---
 
+## 2026-12-10 — D71: the stylesheet-content rule lives in `Fuaran.UI.EmissionGrammar`, and the theme-manifest bridge reads it with the theme stylesheet
+
+**Decided (Phase 3091).** `ThemeBridge.emitCss` writes three caller-supplied strings into a stylesheet a
+host may mount in a `<style>` element: a token's value (literal mode), a token's name (reference mode,
+inside `var(--…)`) and the scope selector. Each now meets a floor, and the floor is the tier's one rule
+rather than a copy of it.
+
+1. **Where the rule lives.** `isSafeStyleContentValue` (the shared CSS grammar plus a refused `<`, `>`
+   and null; Phase 3029) moves from `Fuaran.UI.Renderer.Core`'s `Sanitize` into
+   `Fuaran.UI.EmissionGrammar`, beside the grammar it extends. `Sanitize.isSafeStyleContentValue` stays
+   as a re-export, so the strict-CSP collector (`Csp.isCollectableValue`) reads the same definition, and
+   no caller's spelling changes. `Fuaran.UI.ThemeManifest` references `Fuaran.UI` and not the renderer,
+   so this is the one home every stylesheet producer can reach while the package keeps its no-renderer
+   dependency posture.
+2. **The whole-stylesheet floor is one function.** `EmissionGrammar.isSafeStylesheetValue` is
+   `isSafeStyleContentValue` plus a refused `/*`, which a producer that writes a whole sheet needs because
+   an unclosed comment swallows the rest of it. `Theme.toCss` carried exactly that conjunction privately;
+   it now calls this function, with identical verdicts, and the bridge calls it for a literal value and
+   for the scope. The collector keeps reading `isSafeStyleContentValue` alone, because its verdicts, like
+   `isSafeCssValue`'s and `isColourValue`'s, are pinned across hosts by the shared corpus.
+3. **What the bridge does with a refusal.** A value or name that fails is omitted, so the variable keeps
+   its reference default, and is named in the new `CoverageReport.Refused` with its host token and a
+   `RefusalReason` (`UnsafeValue`, `InvalidName`), never the value. A name must be a custom-property name
+   once normalised: not empty, and only ASCII letters and digits, `-`, `_`, or characters at or above
+   U+0080. A blank or unsafe scope emits nothing: `tryEmitCss` returns `Error BridgeError.UnsafeScope`, and
+   `emitCss` (whose signature is unchanged) raises `BridgeRefused` carrying the same error.
+
+**Rejected.** (a) A second copy of the rule in `Fuaran.UI.ThemeManifest`: two rules drift, and the
+acceptance is one rule in the tier. (b) A `Fuaran.UI.ThemeManifest` reference to
+`Fuaran.UI.Renderer.Core`: the manifest is Fable-portable on `FSharp.Core` and `Fuaran.Core.Wire` with
+`Fuaran.UI`, and a renderer dependency for one predicate inverts the layering. (c) Adding `/*` to
+`isSafeStyleContentValue` or `isSafeCssValue` here: it would move the strict-CSP collector's and the
+emission grammar's pinned cross-host verdicts in one host; Phase 3033 owns that change across all five.
+(d) Changing `emitCss` to return a `Result`: it would break its callers for a refusal that safe input
+never meets; `tryEmitCss` is the typed form beside it. (e) Admitting `>` in a scope as a child
+combinator: the floor refuses it, a descendant, class or attribute selector scopes the same block, and
+loosening later is additive where tightening is not.
+
+**Consequence.** One stylesheet-content rule, read by `Theme.toCss`, the strict-CSP collector and the
+bridge. A bridge from safe tokens emits the bytes it emitted before (pinned by SHA-256 in
+`ThemeBridgeTests.fs`). `CoverageReport` gains a field, a breaking change for a full record literal,
+recorded in `STABILITY.md` under 0.114.0. **When Phase 3033 lands** — `/*` refused by `isSafeCssValue`
+on every host — the `/*` clause of `isSafeStylesheetValue` becomes redundant and the function reduces to
+`isSafeStyleContentValue`; the bridge and `Theme.toCss` keep calling it unchanged.
+
+---
+
 ## 2026-12-09 — D69: `DrawingSpec` manipulation (`manipulation` and `handles`) is renderer-owned 2D capability vocabulary dispatching only `Action.SetState`, with 3D lowering isolated in opt-in `Fuaran.UI.Drawing3D`
 
 **Decided (Phase 3075 — drawing manipulation charter under Phase 866 O1-B; implementation in Phases 3076–3078).** Interactive manipulation on `NodeKind.Drawing` is admitted as two strictly optional, strictly additive §2.1 fields on `DrawingSpec` — never as raw pointer/event callbacks (O1-C), never as new `Action` cases (O1-A), and never carrying non-2D or domain-specific algebra vocabulary:

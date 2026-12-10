@@ -14,6 +14,11 @@ module Fuaran.UI.ThemeManifest.Tests.ThemeBridgeTests
 //   - Ingest → emit → re-project round-trips to an equivalent manifest
 //     (golden-locked, literal mode).
 
+open System.IO
+open System.Security.Cryptography
+open System.Text
+open System.Text.Json
+open System.Text.RegularExpressions
 open Expecto
 open Fuaran.UI.Types
 open Fuaran.UI.ThemeManifest
@@ -263,4 +268,339 @@ let tests =
 
               Expect.stringContains bridge.Css "--fuaran-tone-brand-fg" "the bridge was emitted"
               Expect.isTrue (ThemeBridge.VerificationResult.passed verification) "no declared floors to break"
+          } ]
+
+// ─── Phase 3091 — the emitter refuses unsafe values ─────────────
+//
+// The three caller-supplied strings the bridge writes into a stylesheet — a
+// token's value (literal mode), a token's name (reference mode) and the scope
+// selector — each meet a floor. The hostile values are the shared sanitization
+// corpus's `theme-css` group, read from the corpus rather than restated, so a
+// case the corpus gains is a case this suite runs. No corpus group is added:
+// one host has this emitter.
+
+/// One `theme-css` case: its id, its input and, for a hostile case, the
+/// patterns that must not match the emitted rule.
+type private ThemeCssCase =
+    { Id: string
+      Input: string
+      Forbidden: string list }
+
+let private themeCssCases: Lazy<ThemeCssCase list> =
+    lazy
+        (let root = Fuaran.Tests.CorpusRoot.find ()
+         let path = Path.Combine(root, "sanitization", "manifest.json")
+         use doc = JsonDocument.Parse(File.ReadAllText path)
+
+         let str (el: JsonElement) (name: string) =
+             match el.TryGetProperty name with
+             | true, v -> v.GetString() |> Option.ofObj |> Option.defaultValue ""
+             | _ -> ""
+
+         let cases =
+             [ for g in doc.RootElement.GetProperty("groups").EnumerateArray() do
+                   if str g "id" = "theme-css" then
+                       for c in g.GetProperty("cases").EnumerateArray() do
+                           { Id = str c "id"
+                             Input = str c "input"
+                             Forbidden =
+                               match c.TryGetProperty "forbiddenPattern" with
+                               | true, arr ->
+                                   [ for p in arr.EnumerateArray() do
+                                         match p.GetString() |> Option.ofObj with
+                                         | Some s -> s
+                                         | None -> () ]
+                               | _ -> [] } ]
+
+         if List.isEmpty cases then
+             failwithf "the sanitization corpus at %s carries no theme-css case" path
+
+         cases)
+
+/// A hostile case names what must not survive; a legitimate one names nothing.
+let private hostileCases () =
+    themeCssCases.Force() |> List.filter (fun c -> not (List.isEmpty c.Forbidden))
+
+let private legitimateCases () =
+    themeCssCases.Force() |> List.filter (fun c -> List.isEmpty c.Forbidden)
+
+/// The emitted RULE — everything after the generator's own header comment,
+/// which is the one `/*` the emitter writes itself.
+let private ruleOf (css: string) : string =
+    let headerEnd = css.IndexOf "*/\n"
+
+    if headerEnd < 0 then
+        failtest "the bridge lost its header comment"
+
+    css.Substring(headerEnd + 3)
+
+let private forbiddenIn (label: string) (css: string) (c: ThemeCssCase) : string list =
+    let rule = ruleOf css
+
+    c.Forbidden
+    |> List.filter (fun p -> Regex.IsMatch(rule, p, RegexOptions.IgnoreCase))
+    |> List.map (fun p -> $"{c.Id} [{label}]: the emitted rule matches forbidden pattern %A{p}")
+
+/// `brownfield` with the brand accent's VALUE replaced.
+let private withBrandValue (value: string) : ThemeManifest =
+    { brownfield with
+        Tokens =
+            brownfield.Tokens
+            |> List.map (fun t ->
+                if t.Name = "color-brand" then
+                    { t with Value = value }
+                else
+                    t) }
+
+/// `brownfield` with one more token, bound to the Warning tone, whose NAME is `name`.
+let private withWarningName (name: string) : ThemeManifest =
+    { brownfield with
+        Tokens =
+            brownfield.Tokens
+            @ [ { Name = name
+                  Type = "color"
+                  Value = "#b45309"
+                  Description = None
+                  Role = None } ]
+        Roles =
+            brownfield.Roles
+            @ [ { Role = ManifestRole.Tone ToneVariant.Warning
+                  TokenName = name } ] }
+
+let private sha256 (s: string) : string =
+    SHA256.HashData(Encoding.UTF8.GetBytes s)
+    |> Array.map (fun b -> b.ToString "x2")
+    |> String.concat ""
+
+let private literalTones =
+    { BridgeOptions.tonesOnly with
+        Mode = EmitMode.Literal }
+
+[<Tests>]
+let unsafeInputTests =
+    testList
+        "ThemeBridge — unsafe input (Phase 3091)"
+        [ test "literal mode: a hostile token value never reaches the stylesheet" {
+              let failures =
+                  hostileCases ()
+                  |> List.collect (fun c ->
+                      let result = ThemeBridge.emitCss (withBrandValue c.Input) literalTones
+
+                      [ yield! forbiddenIn "literal value" result.Css c
+                        if not (result.Css.Contains "--fuaran-tone-success-fg: #16a34a;") then
+                            $"{c.Id}: the safe neighbouring declaration was dropped"
+                        if result.Css.Contains "--fuaran-tone-brand-fg" then
+                            $"{c.Id}: the refused variable was still declared"
+                        if
+                            result.Coverage.Refused
+                            <> [ { FuaranVar = "--fuaran-tone-brand-fg"
+                                   HostToken = "color-brand"
+                                   Reason = RefusalReason.UnsafeValue
+                                   ReferenceDefault = "#1d4ed8"
+                                   Family = ContractFamily.Tones } ]
+                        then
+                            $"{c.Id}: the coverage report does not name the refused token: %A{result.Coverage.Refused}"
+                        if result.Coverage.Mapped |> List.exists (fun m -> m.HostToken = "color-brand") then
+                            $"{c.Id}: the refused token is also reported mapped" ])
+
+              Expect.isEmpty failures (String.concat "\n" failures)
+          }
+
+          test "reference mode: a hostile token name never reaches the stylesheet" {
+              let failures =
+                  hostileCases ()
+                  |> List.collect (fun c ->
+                      let result = ThemeBridge.emitCss (withWarningName c.Input) BridgeOptions.tonesOnly
+
+                      [ yield! forbiddenIn "reference name" result.Css c
+                        if not (result.Css.Contains "--fuaran-tone-brand-fg: var(--color-brand);") then
+                            $"{c.Id}: the safe neighbouring declaration was dropped"
+                        if result.Css.Contains "--fuaran-tone-warning-fg" then
+                            $"{c.Id}: the refused variable was still declared"
+                        if
+                            result.Coverage.Refused
+                            <> [ { FuaranVar = "--fuaran-tone-warning-fg"
+                                   HostToken = c.Input
+                                   Reason = RefusalReason.InvalidName
+                                   ReferenceDefault = "#b45309"
+                                   Family = ContractFamily.Tones } ]
+                        then
+                            $"{c.Id}: the coverage report does not name the refused token"
+                        if List.contains c.Input result.Coverage.UnusedHostTokens then
+                            $"{c.Id}: the refused token is also reported unused" ])
+
+              Expect.isEmpty failures (String.concat "\n" failures)
+          }
+
+          test "a hostile scope selector emits nothing" {
+              for c in hostileCases () do
+                  let options =
+                      { BridgeOptions.tonesOnly with
+                          Scope = c.Input }
+
+                  Expect.equal
+                      (ThemeBridge.tryEmitCss brownfield options)
+                      (Error BridgeError.UnsafeScope)
+                      $"{c.Id}: tryEmitCss refuses the scope"
+
+                  let raised =
+                      try
+                          ThemeBridge.emitCss brownfield options |> ignore
+                          None
+                      with BridgeRefused e ->
+                          Some e
+
+                  Expect.equal raised (Some BridgeError.UnsafeScope) $"{c.Id}: emitCss raises the same typed error"
+          }
+
+          test "a blank scope selector emits nothing" {
+              for scope in [ ""; "   " ] do
+                  Expect.equal
+                      (ThemeBridge.tryEmitCss
+                          brownfield
+                          { BridgeOptions.tonesOnly with
+                              Scope = scope })
+                      (Error BridgeError.UnsafeScope)
+                      $"%A{scope} is refused"
+          }
+
+          test "an ordinary scope selector is admitted unchanged" {
+              for scope in
+                  [ ":root"
+                    ".themed-region"
+                    "#app"
+                    "[data-theme=\"dark\"]"
+                    ":root, .dark main" ] do
+                  match
+                      ThemeBridge.tryEmitCss
+                          brownfield
+                          { BridgeOptions.tonesOnly with
+                              Scope = scope }
+                  with
+                  | Ok result -> Expect.stringContains result.Css $"\n{scope} {{\n" $"%A{scope} opens the block"
+                  | Error e -> failtest $"%A{scope} was refused: %A{e}"
+          }
+
+          test "reference mode: a custom-property name survives normalisation" {
+              for name, var in
+                  [ "--Brand.Accent", "var(--brand-accent)"
+                    "color_brand_2", "var(--color_brand_2)"
+                    "couleur-\u00e9lev\u00e9e", "var(--couleur-\u00e9lev\u00e9e)"
+                    "2xl", "var(--2xl)" ] do
+                  let result = ThemeBridge.emitCss (withWarningName name) BridgeOptions.tonesOnly
+                  Expect.stringContains result.Css $"--fuaran-tone-warning-fg: {var};" $"%A{name} is written"
+                  Expect.isEmpty result.Coverage.Refused $"%A{name} is not refused"
+          }
+
+          test "reference mode: a name that normalises to nothing is refused" {
+              let result = ThemeBridge.emitCss (withWarningName "--") BridgeOptions.tonesOnly
+              Expect.isFalse (result.Css.Contains "var(--)") "no empty reference"
+
+              Expect.equal
+                  (result.Coverage.Refused |> List.map _.Reason)
+                  [ RefusalReason.InvalidName ]
+                  "named as refused"
+          }
+
+          test "a refused entry is named in both coverage renderings" {
+              let result =
+                  ThemeBridge.emitCss (withBrandValue "red; } body { color: red }") literalTones
+
+              let console = CoverageReport.toConsole result.Coverage
+              let md = CoverageReport.toMarkdown result.Coverage
+
+              Expect.stringContains console "3 mapped, 1 refused, 17 fell back" "the console headline counts it"
+
+              Expect.stringContains
+                  console
+                  "  refused   --fuaran-tone-brand-fg -> color-brand (unsafe value; reference default #1d4ed8)"
+                  "the console names the token and the reason"
+
+              Expect.stringContains md "### Refused host tokens" "the Markdown report has the table"
+
+              Expect.stringContains
+                  md
+                  "| `--fuaran-tone-brand-fg` | `color-brand` | unsafe value | `#1d4ed8` |"
+                  "the Markdown row names the token and the reason"
+
+              Expect.isFalse (console.Contains "body {") "the console never carries the refused value"
+              Expect.isFalse (md.Contains "body {") "the Markdown report never carries the refused value"
+          }
+
+          test "literal mode: a legitimate value survives verbatim" {
+              for c in legitimateCases () do
+                  let result = ThemeBridge.emitCss (withBrandValue c.Input) literalTones
+                  Expect.stringContains result.Css $"--fuaran-tone-brand-fg: {c.Input};" $"{c.Id} survives"
+          }
+
+          test "a bridge from the existing safe fixtures is byte-identical to the one emitted before the change" {
+              // SHA-256 of `Css`, and of both coverage renderings, recorded from the
+              // emitter at f6fb0d95 (before Phase 3091) over the fixtures this file
+              // and the package's example manifest already carry.
+              let example =
+                  match
+                      Decode.decode (
+                          File.ReadAllText(
+                              Path.Combine(
+                                  __SOURCE_DIRECTORY__,
+                                  "..",
+                                  "Fuaran.UI.ThemeManifest",
+                                  "example-theme.manifest.json"
+                              )
+                          )
+                      )
+                  with
+                  | Ok m -> m
+                  | Error e -> failwithf "the example manifest does not decode: %s" e
+
+              let pins =
+                  [ "brownfield, reference, all families",
+                    brownfield,
+                    BridgeOptions.defaults,
+                    "0d8210e55bd8ff354f2392d6e3023702ac650b47aa9619c0f89ec6a0ac456d0b",
+                    "e1013db898be4423c25d926fd6f565946e7ee923b8ad9e111c79ee7cafd683f4",
+                    "1f4bb5b729e370960c073db9f4206f2f3f33ebf66fca0d2907897d06a84d285d"
+                    "brownfield, literal, all families",
+                    brownfield,
+                    { BridgeOptions.defaults with
+                        Mode = EmitMode.Literal },
+                    "ca38950c318d528ae796822cc84520ca5b5820845e75cb1e3aeed26526fc7fac",
+                    "e1013db898be4423c25d926fd6f565946e7ee923b8ad9e111c79ee7cafd683f4",
+                    "c74352491e7267411ed47e7ef8c7cf56910d4a9f67981bde354d46e51128917e"
+                    "brownfield, reference, tones, scoped",
+                    brownfield,
+                    { BridgeOptions.tonesOnly with
+                        Scope = ".themed-region" },
+                    "5f875b2f1abfdc57ea5002c446562bef9a60e73e7eb9bd9cab6946a3bda4b03a",
+                    "bb68c3078e4a3ca7b720c6519c49bfcd0d7fd4b0a3ff3c93a15ac986658a9baf",
+                    "b81c488a840ae4a8760546291f6b6f61353007acc1e71f66b4e3f647e4783e69"
+                    "example manifest, reference",
+                    example,
+                    BridgeOptions.defaults,
+                    "533802fd177e304d1b44a62a5eff1896aa2df79a6749c55536729aa82d3cb24e",
+                    "5a5cad212eaa1fb610667f38fb8798920c1115b25f40d7cc9f6d24705ec113d0",
+                    "f5aa055e680c69433dfa2e3cf5d1377b7404149e2ddc9d3e220e238fd0648741"
+                    "example manifest, literal",
+                    example,
+                    { BridgeOptions.defaults with
+                        Mode = EmitMode.Literal },
+                    "b5d6ea262d7fd0bc9896efa54b3b981c437eff34241a381751fafe53763b149e",
+                    "5a5cad212eaa1fb610667f38fb8798920c1115b25f40d7cc9f6d24705ec113d0",
+                    "e3bb54798a52efb1e8a8aecdcdf4b7f35490835eeb6e307573bf0d88f5783500"
+                    "empty manifest",
+                    ThemeManifest.empty,
+                    BridgeOptions.defaults,
+                    "120451b34b2d153b0acf065454d3c82e387385bb0c2d7752959ac5aa68217c83",
+                    "748a12c77b7f72851d11998f7c61b7c3b6ccb507c192abb5909120a459c00a18",
+                    "85c834befc5e2b4f4c2b7238160acf88f99ad0c6d820dae3fa3a92b9023154a8" ]
+
+              for name, manifest, options, css, console, markdown in pins do
+                  let result = ThemeBridge.emitCss manifest options
+                  Expect.equal (sha256 result.Css) css $"{name}: the stylesheet"
+                  Expect.equal (sha256 (CoverageReport.toConsole result.Coverage)) console $"{name}: the console report"
+
+                  Expect.equal
+                      (sha256 (CoverageReport.toMarkdown result.Coverage))
+                      markdown
+                      $"{name}: the Markdown report"
           } ]

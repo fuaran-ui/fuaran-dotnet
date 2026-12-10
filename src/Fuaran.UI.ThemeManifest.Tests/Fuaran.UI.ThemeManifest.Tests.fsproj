@@ -6,6 +6,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Phase 1647 - the ONE corpus-root resolver; Phase 3091 reads the sanitization
+         corpus's theme-css group through it. -->
+    <Compile Include="..\..\tests\corpus-root\CorpusRoot.fs" Link="CorpusRoot.fs" />
     <Compile Include="ManifestTests.fs" />
     <Compile Include="ProjectTests.fs" />
     <Compile Include="ThemeBridgeTests.fs" />

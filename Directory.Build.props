@@ -865,8 +865,15 @@
          0.113.1 (2026-12-07) - v0.113.0 is TAGGED. The markdown floor's
          handler strip gathers its output in a builder: no surface and no
          output byte moves, so it takes the next patch number. An UNTAGGED
-         DRAFT: patches ride it. See STABILITY.md "0.113.1". -->
-    <Version>0.113.1</Version>
+         DRAFT: patches ride it. See STABILITY.md "0.113.1".
+         0.114.0 (Phase 3091, 2026-12-10) - v0.113.1 is TAGGED, so nothing
+         rides it. STABILITY.md already heads a 0.114.0 slot (Phases 2551
+         and 2819, the second breaking) whose number was never advanced
+         here. Phase 3091 adds a field to ThemeBridge.CoverageReport, a
+         breaking change, which a pre-1.0 line takes as the next minor: this
+         number. An UNTAGGED DRAFT: changes of this class or lower ride it.
+         See STABILITY.md "0.114.0". -->
+    <Version>0.114.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

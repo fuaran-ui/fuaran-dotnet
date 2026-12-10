@@ -182,6 +182,61 @@ let sanitizeCssValue (value: string) : string =
 [<Literal>]
 let cssRefusalAttribute = "data-fuaran-css-refused"
 
+// ─── Stylesheet content (Phase 3029; here since Phase 3091) ────────────────
+
+/// Is this value safe to write into raw `<style>` element CONTENT?
+///
+/// Two gates, and the second is the one this sink adds. `isSafeCssValue` above
+/// is the grammar every host agrees on: it denies `;`, `{`, `}`, `\` and the C0
+/// range, which is what stops a value closing its own declaration or its rule.
+/// It does NOT deny `<`, and deliberately so — in an ATTRIBUTE value `<` is
+/// escaped by every renderer, so it can neither open a tag nor end one.
+///
+/// A `<style>` element's content is not escaped, and the HTML parser looks for
+/// `</style` inside it BEFORE any CSS parser sees the text. So a value carrying
+/// that sequence would end the element and put the remainder of the stylesheet
+/// into the document as markup — the Phase 1523 resume-envelope `</script`
+/// finding, at a new sink. `<` and `>` are therefore refused here on top of the
+/// shared grammar, and a null is refused rather than passed, because a raw sink
+/// has no attribute to omit.
+///
+/// The ONE stylesheet-content rule of this tier. It lives here, in the package
+/// every producer can reach, so a producer that takes no renderer dependency
+/// (the theme-manifest bridge) reads the same definition the renderer's do:
+/// the strict-CSP collector (`Csp.isCollectableValue`, through
+/// `Sanitize.isSafeStyleContentValue`) reads it alone, and the two producers
+/// that write a whole stylesheet read it through `isSafeStylesheetValue` below.
+let isSafeStyleContentValue (value: string) : bool =
+    if isNull value then
+        false
+    elif not (isSafeCssValue value) then
+        false
+    else
+        let mutable ok = true
+
+        for ch in value do
+            if ch = '<' || ch = '>' then
+                ok <- false
+
+        ok
+
+/// Is this string safe to write into a STYLESHEET a producer writes whole —
+/// a declaration value inside its rule block, or the selector that opens it?
+///
+/// `isSafeStyleContentValue`, plus a refused comment opener `/*`. A comment
+/// opener is harmless in an attribute, where it ends with the attribute, but
+/// in a stylesheet an unclosed one swallows every following declaration and
+/// the closing brace, so one string would erase the rest of the sheet. Read by
+/// the theme stylesheet (`Theme.toCss`) and the theme-manifest bridge
+/// (`ThemeBridge.emitCss`, for a literal value and for the scope selector).
+///
+/// The `/*` clause sits here rather than in `isSafeCssValue` only because that
+/// grammar's verdicts are pinned across every host by a shared corpus; a
+/// change that adds `/*` to it there makes this clause redundant, and this
+/// function then reduces to `isSafeStyleContentValue`.
+let isSafeStylesheetValue (value: string) : bool =
+    isSafeStyleContentValue value && not (value.Contains "/*")
+
 // ─── CSS track-list shape (advisory) ───────────────────────────────────────
 
 /// `true` when `value` has the SHAPE of a CSS `<track-list>` — the grammar
