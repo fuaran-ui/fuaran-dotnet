@@ -537,11 +537,13 @@
     <!-- Phase 2967 finding F8 - getNodeState's props block agrees with the UpdateProp hint,
          over the corpus (here, not in the pure AiTools suite, because it reads files). -->
     <Compile Include="PropsHintAgreementTests.fs" />
+    <Compile Include="Drawing3DTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Charts\Fuaran.UI.Charts.fsproj" />
+    <ProjectReference Include="..\Fuaran.UI.Drawing3D\Fuaran.UI.Drawing3D.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Renderer\Fuaran.UI.Renderer.fsproj" />
     <!-- Phase 2749 - DerivationTests calls the derivation-trace tool and renders the
          affordance through the server renderer's policy entry. -->
