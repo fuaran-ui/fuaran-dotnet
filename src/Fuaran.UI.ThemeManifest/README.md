@@ -40,4 +40,10 @@ You don't have to hand-author a manifest. The `Project` module ingests an app's 
 
 **What you add by hand:** the projectors produce *tokens + inferable role bindings only*. A thin projected manifest (tokens, no invariants) already drives the contrast flags; **usage-budget enforcement and per-role contrast floors require you to add the `Invariant`s** (`ContrastFloor` / `UsageBudget` / `MotionVoice`) — opt-in by manifest richness.
 
+## Emitting the host-styling bridge (Phase 165)
+
+`ThemeBridge.emitCss manifest options` writes the bridge stylesheet that re-binds the `--fuaran-*` contract variables to your own tokens, with a coverage report of what mapped, what fell back to a reference default and which tokens went unused; `ThemeBridge.verify` checks the manifest's contrast floors against the same values. See `docs/THEME-BRIDGE-GUIDE.md` in the repository for the walkthrough.
+
+**Unsafe input is omitted or refused (Phase 3091).** A token value written in literal mode must pass the stylesheet floor (`EmissionGrammar.isSafeStylesheetValue`, the rule the theme stylesheet reads), and a token name written in reference mode must be a custom-property name once normalised. One that fails is omitted, so the variable keeps its reference default, and is named in `CoverageReport.Refused` — the contract variable, the host token and the reason (`UnsafeValue` or `InvalidName`), never the value. The coverage renderings show it as a `refused` line in `toConsole` and a *Refused host tokens* table in `toMarkdown`. A blank or unsafe `Scope` emits nothing: `tryEmitCss` returns `Error BridgeError.UnsafeScope`, and `emitCss` raises `BridgeRefused`.
+
 Apache-2.0 licensed — see the repo [LICENSE](../../LICENSE).

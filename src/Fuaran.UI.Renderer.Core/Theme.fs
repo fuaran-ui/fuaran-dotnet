@@ -742,15 +742,14 @@ let chartCssVariables (charts: ChartTokens) : (string * string) list =
       "--fuaran-chart-neutral", colorVarToCss charts.Neutral ]
 
 /// Phase 3029 — the floor every theme token meets on its way into the
-/// `<style>` element: the raw-`<style>`-content rule both raw-style producers
-/// share (`Sanitize.isSafeStyleContentValue` — no `;` `{` `}` `\`, no C0, no
-/// `url(` or `expression(`, no `<` or `>`), plus a refused `/*`. A comment
-/// opener is harmless in an attribute, where it ends with the attribute, but in
-/// a stylesheet an unclosed one swallows every following declaration and the
-/// closing brace, so one token would erase the rest of the theme. A refused
-/// token emits empty, which `toCss` omits.
+/// `<style>` element: `EmissionGrammar.isSafeStylesheetValue`, the
+/// raw-`<style>`-content rule (no `;` `{` `}` `\`, no C0, no `url(` or
+/// `expression(`, no `<` or `>`) plus a refused `/*`, which an unclosed comment
+/// needs because it swallows every following declaration and the closing
+/// brace. The theme-manifest bridge reads the same function (Phase 3091). A
+/// refused token emits empty, which `toCss` omits.
 let private themeToken (value: string) : string =
-    if Sanitize.isSafeStyleContentValue value && not (value.Contains "/*") then
+    if Fuaran.UI.EmissionGrammar.isSafeStylesheetValue value then
         value
     else
         Fuaran.UI.EmissionGrammar.cssRefusalValue

@@ -64,7 +64,7 @@ System.IO.File.WriteAllText ("fuaran-bridge.css", result.Css)
 
 `BridgeOptions` controls the output:
 
-- **`Scope`** – the selector the block is written under: `":root"` (default) or a container selector to scope the re-brand to one region of the page.
+- **`Scope`** – the selector the block is written under: `":root"` (default) or a container selector to scope the re-brand to one region of the page. The scope must not be blank and meets the same floor as a literal value (below); a child combinator (`>`) is refused with `<`, so scope with a descendant, class or attribute selector instead.
 - **`Mode`** – `EmitMode.Reference` (default; `var()` references, host stays canonical) or `EmitMode.Literal` (copy the resolved value in – useful for snapshotting).
 - **`Families`** – which 12.H contract families to emit (`Tones` / `Fonts` / `Spacing` / `Motion`). `BridgeOptions.tonesOnly` is the common brownfield case (you own brand colours but not Fuaran's spacing / type scale).
 
@@ -77,6 +77,20 @@ System.IO.File.WriteAllText ("bridge-coverage.md", ThemeBridge.CoverageReport.to
 ```
 
 A fallback line names the reference default the un-bridged surface will render as, so a partial adoption (brand colours bridged, status colours not yet) is a deliberate, visible choice rather than a silent gap.
+
+#### What a refused entry looks like (Phase 3091)
+
+The bridge writes strings it does not own – a token's value in literal mode, a token's name in reference mode, and the scope – into a stylesheet you may mount in a `<style>` element, so each one meets a floor first. A literal value must pass `EmissionGrammar.isSafeStylesheetValue` (no `;` `{` `}` `\`, no control character, no `<` or `>`, no `url(` or `expression(`, no `/*`); a referenced name must be a custom-property name once normalised (ASCII letters and digits, `-`, `_`, or a non-ASCII character). An entry that fails is **omitted** – the contract variable keeps its reference default, as a fallback does – and **named** in `result.Coverage.Refused` with its host token and the reason, never the refused value:
+
+```text
+Theme-bridge coverage: 3 mapped, 1 refused, 17 fell back to reference defaults, 1 host tokens unused.
+  mapped    --fuaran-tone-default-bg -> color-surface
+  ...
+  refused   --fuaran-tone-brand-fg -> color-brand (unsafe value; reference default #1d4ed8)
+  fallback  --fuaran-tone-default-border (reference default #e5e7eb)
+```
+
+The Markdown report gains a **Refused host tokens** table (contract variable, host token, reason, reference default) after the mapped table. A report with nothing refused renders exactly as it did before. An unsafe or blank **scope** emits nothing at all: `ThemeBridge.tryEmitCss` returns `Error BridgeError.UnsafeScope`, and `emitCss` / `emitAndVerify` raise `BridgeRefused BridgeError.UnsafeScope`.
 
 ### Step 3 – Verify the emitted values against your contrast floors
 
