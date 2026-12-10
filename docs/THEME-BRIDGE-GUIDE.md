@@ -90,7 +90,7 @@ Theme-bridge coverage: 3 mapped, 1 refused, 17 fell back to reference defaults, 
   fallback  --fuaran-tone-default-border (reference default #e5e7eb)
 ```
 
-The Markdown report gains a **Refused host tokens** table (contract variable, host token, reason, reference default) after the mapped table. A report with nothing refused renders exactly as it did before. An unsafe or blank **scope** emits nothing at all: `ThemeBridge.tryEmitCss` returns `Error BridgeError.UnsafeScope`, and `emitCss` / `emitAndVerify` raise `BridgeRefused BridgeError.UnsafeScope`.
+The Markdown report gains a **Refused host tokens** table (contract variable, host token, reason, reference default) after the mapped table. A report with nothing refused renders exactly as it did before. Host token names and values appear in the Markdown tables as escaped code spans, and in the console report with any line ending replaced by a space, so a name cannot break either report's layout. An unsafe or blank **scope** emits nothing at all: `ThemeBridge.tryEmitCss` returns `Error BridgeError.UnsafeScope`, and `emitCss` / `emitAndVerify` raise `BridgeRefused BridgeError.UnsafeScope`.
 
 ### Step 3 – Verify the emitted values against your contrast floors
 

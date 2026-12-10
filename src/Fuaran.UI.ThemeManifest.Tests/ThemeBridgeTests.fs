@@ -376,6 +376,104 @@ let private literalTones =
     { BridgeOptions.tonesOnly with
         Mode = EmitMode.Literal }
 
+/// `withWarningName name`, plus one more token no role binds, named `name + "-u"`,
+/// so the name reaches the mapped (literal) or refused (reference) table AND the
+/// unused table.
+let private withWarningAndUnusedName (name: string) : ThemeManifest =
+    let m = withWarningName name
+
+    { m with
+        Tokens =
+            m.Tokens
+            @ [ { Name = name + "-u"
+                  Type = "color"
+                  Value = "#000000"
+                  Description = None
+                  Role = None } ] }
+
+/// Lines as a Markdown or terminal reader sees them: CR, LF and CRLF all end one.
+let private linesOf (s: string) : string list =
+    Regex.Split(s, "\r\n|\r|\n") |> List.ofArray
+
+/// A table row's cells, split on the pipes GFM treats as delimiters: every `|`
+/// not preceded by a backslash, even inside a code span.
+let private cellsOf (row: string) : string list =
+    let cells = ResizeArray<string>()
+    let current = StringBuilder()
+
+    for i in 0 .. row.Length - 1 do
+        if row[i] = '|' && (i = 0 || row[i - 1] <> '\\') then
+            cells.Add(current.ToString())
+            current.Clear() |> ignore
+        else
+            current.Append(row[i]) |> ignore
+
+    cells.Add(current.ToString())
+    // The leading and trailing pipes open and close the row.
+    cells |> Seq.toList |> List.tail |> List.take (cells.Count - 2)
+
+/// `true` when a cell opening with a backtick is ONE code span: it ends with the
+/// opening run, and no run of that length occurs inside.
+let private isOneCodeSpan (cell: string) : bool =
+    let c = cell.Trim ' '
+    let opening = c.Length - c.TrimStart('`').Length
+    let closing = c.Length - c.TrimEnd('`').Length
+
+    opening < c.Length
+    && opening = closing
+    && Regex.Matches(c.Substring(opening, c.Length - 2 * opening), "`+")
+       |> Seq.forall (fun m -> m.Length <> opening)
+
+/// Every way the Markdown report's structure can be broken: a line that is not a
+/// heading, a bullet, a blank or a table row; a table that does not open with a
+/// header and a delimiter row; a row whose cell count differs from its header's;
+/// and a code-span cell that closes early.
+let private markdownShapeFailures (md: string) : string list =
+    let lines = linesOf md
+
+    let blocks =
+        lines
+        |> List.fold
+            (fun (acc: string list list) line ->
+                match acc with
+                | (h :: _ as block) :: rest when line.StartsWith "|" && h.StartsWith "|" -> (line :: block) :: rest
+                | _ -> [ line ] :: acc)
+            []
+        |> List.map List.rev
+        |> List.rev
+
+    [ for line in lines do
+          if not (line = "" || line.StartsWith "#" || line.StartsWith "- " || line.StartsWith "|") then
+              $"a line outside every table and heading: %A{line}"
+      for block in blocks do
+          match block with
+          | header :: rest when header.StartsWith "|" ->
+              let width = List.length (cellsOf header)
+
+              match rest with
+              | delimiter :: _ when delimiter.StartsWith "| ---" -> ()
+              | _ -> $"a table row with no header above it: %A{header}"
+
+              for row in block do
+                  let cells = cellsOf row
+
+                  if List.length cells <> width then
+                      $"a row with {List.length cells} cells under a {width}-cell header: %A{row}"
+
+                  for cell in cells do
+                      if cell.Trim(' ').StartsWith "`" && not (isOneCodeSpan cell) then
+                          $"a code span closed early: %A{cell} in %A{row}"
+          | _ -> () ]
+
+/// Caller-supplied names that each break a raw code-span cell one way.
+let private hostileReportNames =
+    [ "pipe", "color|brand"
+      "backtick then HTML", "color`<img src=x onerror=alert(1)>"
+      "line feed then a forged row", "color\n| forged | row |"
+      "carriage return", "color\r# forged heading"
+      "backtick runs", "``a`b```"
+      "empty", "" ]
+
 [<Tests>]
 let unsafeInputTests =
     testList
@@ -525,6 +623,74 @@ let unsafeInputTests =
 
               Expect.isFalse (console.Contains "body {") "the console never carries the refused value"
               Expect.isFalse (md.Contains "body {") "the Markdown report never carries the refused value"
+          }
+
+          test "the Markdown report keeps its shape whatever a host token is named" {
+              // Literal mode maps the name unvalidated; reference mode refuses it.
+              // Both modes also report the `-u` twin as unused.
+              for mode, options, baselineName in
+                  [ "literal", literalTones, "color-warning"
+                    "reference", BridgeOptions.tonesOnly, "bad name" ] do
+                  let baseline =
+                      ThemeBridge.emitCss (withWarningAndUnusedName baselineName) options
+                      |> fun r -> CoverageReport.toMarkdown r.Coverage
+
+                  Expect.isEmpty (markdownShapeFailures baseline) $"{mode}: the baseline is well formed"
+
+                  for label, name in hostileReportNames do
+                      let result = ThemeBridge.emitCss (withWarningAndUnusedName name) options
+                      let md = CoverageReport.toMarkdown result.Coverage
+
+                      Expect.isEmpty (markdownShapeFailures md) $"{mode}, {label}: the report is well formed"
+
+                      Expect.equal
+                          (List.length (linesOf md))
+                          (List.length (linesOf baseline))
+                          $"{mode}, {label}: the report has the baseline's lines, no more"
+          }
+
+          test "an empty host token name renders as an empty cell" {
+              let md =
+                  ThemeBridge.emitCss (withWarningName "") literalTones
+                  |> fun r -> CoverageReport.toMarkdown r.Coverage
+
+              Expect.stringContains md "| `--fuaran-tone-warning-fg` |  | `#b45309` |" "an empty cell"
+          }
+
+          test "literal mode: a value with a backtick and a pipe stays in its cell" {
+              let value = "x`y|z"
+              let result = ThemeBridge.emitCss (withBrandValue value) literalTones
+
+              Expect.exists
+                  result.Coverage.Mapped
+                  (fun m -> m.Rhs = value)
+                  "the value passes the stylesheet floor, so the case is not vacuous"
+
+              let md = CoverageReport.toMarkdown result.Coverage
+
+              let baseline =
+                  CoverageReport.toMarkdown (ThemeBridge.emitCss brownfield literalTones).Coverage
+
+              Expect.isEmpty (markdownShapeFailures md) "the report is well formed"
+              Expect.equal (List.length (linesOf md)) (List.length (linesOf baseline)) "no line added"
+              Expect.stringContains md "| ``x`y\\|z`` |" "the value is one escaped code span"
+          }
+
+          test "the console report gains no line from a name with a line ending" {
+              for options in [ literalTones; BridgeOptions.tonesOnly ] do
+                  let baseline =
+                      CoverageReport.toConsole
+                          (ThemeBridge.emitCss (withWarningAndUnusedName "bad name") options).Coverage
+
+                  for name in [ "color\n  mapped    forged"; "color\r\nforged"; "color\rforged" ] do
+                      let console =
+                          CoverageReport.toConsole
+                              (ThemeBridge.emitCss (withWarningAndUnusedName name) options).Coverage
+
+                      Expect.equal
+                          (List.length (linesOf console))
+                          (List.length (linesOf baseline))
+                          $"%A{name}: no forged line"
           }
 
           test "literal mode: a legitimate value survives verbatim" {
