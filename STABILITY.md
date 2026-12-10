@@ -7814,7 +7814,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.114.0 — the slot opened after v0.113.1 was released (DRAFT — untagged), by Phase 2551 (the page layers fold), whose change is additive
+## 0.114.0 (RELEASED — tagged v0.114.0 at c7dc8aa4, 2026-12-10) — the slot opened after v0.113.1 was released, by Phase 2551 (the page layers fold), advanced to breaking by Phases 2819, 3014, and 3091, and carrying Phases 3076, 3077, and 3078 (`Fuaran.UI.Drawing3D`)
 
 **Phase 2551 — additive, opens this slot:** `Fuaran.UI.OpStream.Abstractions` gains the page layers fold — `PrincipalKind`, `LayerOp`, `PageLayer`, `LayerConflict`, `FoldRefusal`, `FoldedPage`, the `PageLayers` module (the canonical `pageLayers` codec, `head`, `conflictJson`, `refusalJson`) and `PageDocument.foldLayers` (a module in that namespace, beside `Fuaran.UI.PageDocument`) — and `Fuaran.UI.PageDocument` publishes `requestJson` and `requestDecoder`, which were private; no existing signature or wire byte moves (WIRE_FORMAT §36, the new self-enumerated `page-layers/` family; `docs/PAGE-DOCUMENT.md`). `<Version>` is the version ledger's to advance to 0.114.0.
 
