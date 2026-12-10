@@ -511,12 +511,45 @@ module CoverageReport =
         | RefusalReason.UnsafeValue -> "unsafe value"
         | RefusalReason.InvalidName -> "invalid name"
 
+    /// A caller-supplied string on one line: every C0 control character
+    /// (CR and LF among them) and DEL becomes a space.
+    let private oneLine (s: string) : string =
+        s |> String.map (fun c -> if c < ' ' || c = '\u007f' then ' ' else c)
+
+    /// A caller-supplied string as one Markdown table-cell code span that
+    /// cannot close early: on one line, each `|` escaped, fenced by a backtick
+    /// run longer than any inside it, and padded where it starts or ends with a
+    /// backtick. Ordinary text renders as `` `text` ``; an empty string, as an
+    /// empty cell.
+    let private codeCell (s: string) : string =
+        if s = "" then
+            ""
+        else
+            let text = (oneLine s).Replace("|", "\\|")
+
+            let longestRun =
+                text
+                |> Seq.fold
+                    (fun (longest, run) c ->
+                        if c = '`' then
+                            max longest (run + 1), run + 1
+                        else
+                            longest, 0)
+                    (0, 0)
+                |> fst
+
+            let fence = String.replicate (longestRun + 1) "`"
+
+            let pad = if text.StartsWith "`" || text.EndsWith "`" then " " else ""
+
+            $"{fence}{pad}{text}{pad}{fence}"
+
     /// A compact, plain-text summary for a console / log line. A report with
     /// no refused entry renders as it did before Phase 3091.
     let toConsole (report: CoverageReport) : string =
         let mappedLines =
             report.Mapped
-            |> List.map (fun m -> $"  mapped    {m.FuaranVar} -> {m.HostToken}")
+            |> List.map (fun m -> $"  mapped    {m.FuaranVar} -> {oneLine m.HostToken}")
 
         let refusedCount =
             if List.isEmpty report.Refused then
@@ -527,13 +560,14 @@ module CoverageReport =
         let refusedLines =
             report.Refused
             |> List.map (fun r ->
-                $"  refused   {r.FuaranVar} -> {r.HostToken} ({reasonText r.Reason}; reference default {r.ReferenceDefault})")
+                $"  refused   {r.FuaranVar} -> {oneLine r.HostToken} ({reasonText r.Reason}; reference default {r.ReferenceDefault})")
 
         let fallbackLines =
             report.Fallbacks
             |> List.map (fun f -> $"  fallback  {f.FuaranVar} (reference default {f.ReferenceDefault})")
 
-        let unusedLines = report.UnusedHostTokens |> List.map (fun t -> $"  unused    {t}")
+        let unusedLines =
+            report.UnusedHostTokens |> List.map (fun t -> $"  unused    {oneLine t}")
 
         [ $"Theme-bridge coverage: {List.length report.Mapped} mapped,{refusedCount} {List.length report.Fallbacks} fell back to reference defaults, {List.length report.UnusedHostTokens} host tokens unused."
           yield! mappedLines
@@ -553,7 +587,7 @@ module CoverageReport =
               "| --- | --- | --- |"
               yield!
                   report.Mapped
-                  |> List.map (fun m -> $"| `{m.FuaranVar}` | `{m.HostToken}` | `{m.Rhs}` |") ]
+                  |> List.map (fun m -> $"| `{m.FuaranVar}` | {codeCell m.HostToken} | {codeCell m.Rhs} |") ]
 
         let refusedTable =
             if List.isEmpty report.Refused then
@@ -567,7 +601,7 @@ module CoverageReport =
                   yield!
                       report.Refused
                       |> List.map (fun r ->
-                          $"| `{r.FuaranVar}` | `{r.HostToken}` | {reasonText r.Reason} | `{r.ReferenceDefault}` |") ]
+                          $"| `{r.FuaranVar}` | {codeCell r.HostToken} | {reasonText r.Reason} | `{r.ReferenceDefault}` |") ]
 
         let fallbackTable =
             [ "### Fell back to reference defaults"
@@ -583,7 +617,7 @@ module CoverageReport =
               ""
               "| Host token |"
               "| --- |"
-              yield! report.UnusedHostTokens |> List.map (fun t -> $"| `{t}` |") ]
+              yield! report.UnusedHostTokens |> List.map (fun t -> $"| {codeCell t} |") ]
 
         [ "## Theme-bridge coverage"
           ""
