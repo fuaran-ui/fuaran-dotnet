@@ -10,6 +10,43 @@ consequence.
 
 ---
 
+## 2026-12-11 — D72: the program adapters take `Fuaran.Program` 0.20.0, and their signed-envelope functions take the core's binding and check in the core's positions
+
+**Decided (Phase 3115).** The UI tier pins `Fuaran.Program.*` 0.20.0 (from 0.17.0, one hop across 0.18.0 and
+0.19.0), restored from nuget.org with no local-package fallback. Three rulings ride the raise.
+
+1. **The adapters mirror the core's signatures.** Program 0.19.0 (its Phase 2905) gives every sign a binding and
+   every verify a binding check. `Fuaran.UI.Program.SignedEnvelope.sign` / `verify` and
+   `Fuaran.UI.Program.Server.ServerDemanded.sign` / `verify` / `signWithRegistry` / `verifyWithRegistry` take
+   `binding: EnvelopeBinding option` after the sink and `check: BindingCheck` after the key, exactly where the core
+   takes them. *Rejected:* keeping the old signatures and passing `None` and `BindingCheck.Neither` inside the
+   adapter. It would keep a consumer's call site compiling, but it would make a bound pair unreachable through the
+   adapters while the core offers it, and the adapters exist to be the core's own names applied to the UI witness
+   (the `Aliases.fs` header): a second spelling of the same function with a different arity is the
+   drift that rule prevents. `None` and `BindingCheck.Neither` keep an unbound pair byte for byte, so a consumer
+   that wants yesterday's behaviour passes them.
+2. **The demanded documents move to version 16 here, re-made rather than read across.** The K7 pinned envelope
+   (`PreCutEnvelopeTests`) is signed afresh over the same tree by the 0.20.0 code with a key whose private half was
+   never kept, as every earlier version move did; the closure-share family is re-copied from the program
+   repository at `v0.20.0`; and the effect-projection corpus is re-emitted by this repository's emitter, its
+   argument-policy vector gaining the `allowPrefix` clause so it still carries every clause kind the reader
+   declares. The emitted vectors are byte-identical to the program repository's copy at `v0.20.0`. Its header is
+   not: that repository's copy now names itself hand-maintained there, while `copies.json` here names this
+   repository as the file's writer. Which repository writes it is a ruling between the two, not this phase's to
+   take, so the record and the emitter here are left as they stand and the difference is reported.
+3. **The query-schema tests follow the evaluator package's walk.** Program 0.18.0 (fuaran#2878) replaced its own
+   schema derivation with the evaluator package's (`SchemaWalk`, `SourceSchemas.knowledgeOf` / `outputOf`,
+   `Transform.verbName`). Where the walk now answers differently the assertions move to its answer and keep their
+   claim: a step is named by its wire tag (`project`, `except`, `union`), `UnionColumnMismatch` is
+   `PeerColumnMismatch` carrying the step's verb, a `Derive` over a typed column is typed (a `Derive` over a
+   parameter is still undecided, which is where the "data-dependent" claim now stands), and a ranking window reads
+   its partition and order keys but never its `of` column. No assertion is removed.
+
+**Consequence.** `Fuaran.UI.Program` and `Fuaran.UI.Program.Server` open the 0.115.0 slot, class breaking (the
+surface guard reports six members retyped and none removed outright). No adapter gains a checked step: that is
+Phase 3116's. `Fuaran.UI.ServerDriven` references no program package and does not move. The program proof leg pins
+`proofs-program-0.20.0.tar`, and the committed extractions are rewritten from it byte for byte.
+
 ## 2026-12-10 — D71: the stylesheet-content rule lives in `Fuaran.UI.EmissionGrammar`, and the theme-manifest bridge reads it with the theme stylesheet
 
 **Decided (Phase 3091).** `ThemeBridge.emitCss` writes three caller-supplied strings into a stylesheet a

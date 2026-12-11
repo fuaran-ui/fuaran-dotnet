@@ -153,16 +153,20 @@ module ServerDemanded =
             handlers
             root
 
+    // `binding` and `check` are the core's own (Program 0.19.0, Phase 2905):
+    // `None` and `BindingCheck.Neither` keep an unbound pair byte for byte.
     let sign
         (sink: IAttestationSink)
+        (binding: EnvelopeBinding option)
         (handlers: Map<string, Handler>)
         (root: Node<obj>)
         : Result<SignedEnvelope, SignRefusal> =
-        Fuaran.Program.Server.ServerDemanded.sign (UiWitness.demandWitnessIn root) sink handlers root
+        Fuaran.Program.Server.ServerDemanded.sign (UiWitness.demandWitnessIn root) sink binding handlers root
 
     let verify
         (crypto: IClaimSignatureVerifier)
         (key: KeyDirectoryEntry option)
+        (check: BindingCheck)
         (handlers: Map<string, Handler>)
         (root: Node<obj>)
         (signed: SignedEnvelope)
@@ -171,12 +175,14 @@ module ServerDemanded =
             (UiWitness.demandWitnessIn root)
             (UiWitness.claimVerifier crypto)
             key
+            check
             handlers
             root
             signed
 
     let signWithRegistry
         (sink: IAttestationSink)
+        (binding: EnvelopeBinding option)
         (registry: ServerEffectRegistry)
         (handlers: Map<string, Handler>)
         (root: Node<obj>)
@@ -184,6 +190,7 @@ module ServerDemanded =
         Fuaran.Program.Server.ServerDemanded.signWithRegistry
             (UiWitness.demandWitnessIn root)
             sink
+            binding
             registry
             handlers
             root
@@ -191,6 +198,7 @@ module ServerDemanded =
     let verifyWithRegistry
         (crypto: IClaimSignatureVerifier)
         (key: KeyDirectoryEntry option)
+        (check: BindingCheck)
         (registry: ServerEffectRegistry)
         (handlers: Map<string, Handler>)
         (root: Node<obj>)
@@ -200,6 +208,7 @@ module ServerDemanded =
             (UiWitness.demandWitnessIn root)
             (UiWitness.claimVerifier crypto)
             key
+            check
             registry
             handlers
             root

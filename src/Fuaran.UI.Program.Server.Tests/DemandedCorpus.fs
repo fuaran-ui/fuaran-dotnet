@@ -152,7 +152,8 @@ let private policy =
     + "{\"clause\":\"quantityPerWindow\",\"argument\":\"count\",\"quantity\":500,\"window\":3600},"
     + "{\"clause\":\"dwell\",\"window\":5},"
     + "{\"clause\":\"atLeast\",\"argument\":\"count\",\"limit\":1},"
-    + "{\"clause\":\"required\",\"argument\":\"url\"}]}]"
+    + "{\"clause\":\"required\",\"argument\":\"url\"},"
+    + "{\"clause\":\"allowPrefix\",\"argument\":\"path\",\"prefixes\":[\"archive/\"]}]}]"
 
 /// Every vector: an id, the document, and what it is for.
 let vectors: (string * string * string) list =
@@ -386,7 +387,13 @@ let private renderTier (tier: ServerDemand option) =
                             + string limit
                             + "}"
                         | ServerConstraintClause.Required argument ->
-                            "{\"clause\":\"required\",\"argument\":" + q argument + "}")
+                            "{\"clause\":\"required\",\"argument\":" + q argument + "}"
+                        | ServerConstraintClause.AllowPrefix(argument, prefixes) ->
+                            "{\"clause\":\"allowPrefix\",\"argument\":"
+                            + q argument
+                            + ",\"prefixes\":"
+                            + arr (prefixes |> List.map q)
+                            + "}")
                     |> arr
 
                 "{\"capability\":" + q c.Capability + ",\"clauses\":" + clauses + "}")

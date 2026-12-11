@@ -103,48 +103,67 @@ let private handlerWith (name: string) (slot: string) (pipeline: Fuaran.Compute.
 let private servicesWith (handler: Handler) : ServerServices =
     ServerServices.createPermissive |> ServerServices.withHandler "/orders" handler
 
-let private closedNames (knowledge: SchemaKnowledge) =
-    Expect.isTrue (Schema.isClosed knowledge) "expected a closed schema"
-    Schema.names knowledge
+let private closedNames (knowledge: Fuaran.Compute.SchemaKnowledge) =
+    Expect.isTrue (Fuaran.Compute.SchemaWalk.isClosed knowledge) "expected a closed schema"
+    Fuaran.Compute.SchemaWalk.names knowledge
 
 // ─── the derivation ──────────────────────────────────────────────────
 
 let private derivationTests =
     testList
-        "Schema.ofTransform"
+        "SchemaWalk.ofTransform"
         [ test "an embedded source is closed at its own schema" {
-              let knowledge = Schema.ofSource SourceSchemas.none embedded
+              let knowledge = SourceSchemas.knowledgeOf SourceSchemas.none embedded
               Expect.equal (closedNames knowledge) [ "id"; "total"; "region" ] "source schema"
           }
 
           test "Project closes the set to exactly the listed columns, in order" {
               let knowledge =
-                  Schema.ofPipeline
+                  SourceSchemas.outputOf
                       SourceSchemas.none
                       embedded
                       [ Fuaran.Compute.Transform.Project [ "total", "amount"; "id", "id" ] ]
 
               Expect.equal (closedNames knowledge) [ "amount"; "id" ] "projected names"
-              Expect.equal (Schema.typeOf "amount" knowledge) (Some Fuaran.Core.FloatType) "renamed type carries over"
+
+              Expect.equal
+                  (Fuaran.Compute.SchemaWalk.typeOf "amount" knowledge)
+                  (Some Fuaran.Core.FloatType)
+                  "renamed type carries over"
           }
 
-          test "Derive names its column and declines to type it" {
+          test "Derive names its column, typed where the evaluator's typer decides it and nowhere else" {
               let knowledge =
-                  Schema.ofPipeline
+                  SourceSchemas.outputOf
                       SourceSchemas.none
                       embedded
                       [ Fuaran.Compute.Transform.Derive("doubled", Fuaran.Compute.ColExpr.Col "total") ]
 
               Expect.equal (closedNames knowledge) [ "id"; "total"; "region"; "doubled" ] "appended"
-              // The evaluator infers the type from the cells the expression
-              // produced, so a static answer here would be a guess that could
-              // disagree with the run.
-              Expect.isNone (Schema.typeOf "doubled" knowledge) "a derived column's type is data-dependent"
+              // Since Program 0.18.0 (fuaran#2878) the walk is the evaluator
+              // package's, whose typer decides an expression over known columns
+              // statically: the column the run would produce is a float.
+              Expect.equal
+                  (Fuaran.Compute.SchemaWalk.typeOf "doubled" knowledge)
+                  (Some Fuaran.Core.FloatType)
+                  "the typer decides an expression over a typed column"
+
+              // A parameter's cell is the run's environment's, so a static answer
+              // there would be a guess that could disagree with the run.
+              let undecided =
+                  SourceSchemas.outputOf
+                      SourceSchemas.none
+                      embedded
+                      [ Fuaran.Compute.Transform.Derive("doubled", Fuaran.Compute.ColExpr.Param "factor") ]
+
+              Expect.isNone
+                  (Fuaran.Compute.SchemaWalk.typeOf "doubled" undecided)
+                  "a derived column's type is data-dependent where the typer cannot decide it"
           }
 
           test "GroupBy closes to keys plus aggregates, typed by the aggregate" {
               let knowledge =
-                  Schema.ofPipeline
+                  SourceSchemas.outputOf
                       SourceSchemas.none
                       embedded
                       [ Fuaran.Compute.Transform.GroupBy(
@@ -158,20 +177,27 @@ let private derivationTests =
                         ) ]
 
               Expect.equal (closedNames knowledge) [ "region"; "n"; "avg" ] "grouped names"
-              Expect.equal (Schema.typeOf "n" knowledge) (Some Fuaran.Core.IntType) "Count is an int"
-              Expect.equal (Schema.typeOf "avg" knowledge) (Some Fuaran.Core.FloatType) "Mean is a float"
+              Expect.equal (Fuaran.Compute.SchemaWalk.typeOf "n" knowledge) (Some Fuaran.Core.IntType) "Count is an int"
+
+              Expect.equal
+                  (Fuaran.Compute.SchemaWalk.typeOf "avg" knowledge)
+                  (Some Fuaran.Core.FloatType)
+                  "Mean is a float"
           }
 
           test "CountDistinct stays an Int where the source column's type is not known" {
-              // `Derive` leaves its column's type data-dependent, so the
-              // aggregate here is typed by the ARM that ignores the source
-              // type — which is a fact about the aggregate rather than a
-              // fallback, and is exactly the arm this case was missing.
+              // A `Derive` over a parameter leaves its column's type
+              // data-dependent, so the aggregate here is typed by the ARM that
+              // ignores the source type — which is a fact about the aggregate
+              // rather than a fallback, and is exactly the arm this case was
+              // missing. (Over a typed column the evaluator package's typer
+              // decides the type since Program 0.18.0, so the source is a
+              // parameter here.)
               let knowledge =
-                  Schema.ofPipeline
+                  SourceSchemas.outputOf
                       SourceSchemas.none
                       embedded
-                      [ Fuaran.Compute.Transform.Derive("tag", Fuaran.Compute.ColExpr.Col "region")
+                      [ Fuaran.Compute.Transform.Derive("tag", Fuaran.Compute.ColExpr.Param "tag")
                         Fuaran.Compute.Transform.GroupBy(
                             [ "region" ],
                             [ { Name = "tags"
@@ -180,21 +206,25 @@ let private derivationTests =
                         ) ]
 
               Expect.isNone
-                  (Schema.typeOf
+                  (Fuaran.Compute.SchemaWalk.typeOf
                       "tag"
-                      (Schema.ofPipeline
+                      (SourceSchemas.outputOf
                           SourceSchemas.none
                           embedded
-                          [ Fuaran.Compute.Transform.Derive("tag", Fuaran.Compute.ColExpr.Col "region") ]))
+                          [ Fuaran.Compute.Transform.Derive("tag", Fuaran.Compute.ColExpr.Param "tag") ]))
                   "the source column really is untyped, so the aggregate arm under test is the one that runs"
 
               Expect.equal (closedNames knowledge) [ "region"; "tags" ] "grouped names"
-              Expect.equal (Schema.typeOf "tags" knowledge) (Some Fuaran.Core.IntType) "a distinct count is a count"
+
+              Expect.equal
+                  (Fuaran.Compute.SchemaWalk.typeOf "tags" knowledge)
+                  (Some Fuaran.Core.IntType)
+                  "a distinct count is a count"
           }
 
           test "Window appends its output column, typed by the function" {
               let knowledge =
-                  Schema.ofPipeline
+                  SourceSchemas.outputOf
                       SourceSchemas.none
                       embedded
                       [ Fuaran.Compute.Transform.Window
@@ -205,7 +235,11 @@ let private derivationTests =
                               As = "rank" } ]
 
               Expect.equal (closedNames knowledge) [ "id"; "total"; "region"; "rank" ] "windowed names"
-              Expect.equal (Schema.typeOf "rank" knowledge) (Some Fuaran.Core.IntType) "RowNumber is an int"
+
+              Expect.equal
+                  (Fuaran.Compute.SchemaWalk.typeOf "rank" knowledge)
+                  (Some Fuaran.Core.IntType)
+                  "RowNumber is an int"
           }
 
           test "CompetitionRank is an Int, and its `of` column is never required" {
@@ -222,44 +256,61 @@ let private derivationTests =
                     As = "place" }
 
               let knowledge =
-                  Schema.ofPipeline SourceSchemas.none embedded [ Fuaran.Compute.Transform.Window spec ]
+                  SourceSchemas.outputOf SourceSchemas.none embedded [ Fuaran.Compute.Transform.Window spec ]
 
               Expect.equal (closedNames knowledge) [ "id"; "total"; "region"; "place" ] "windowed names"
 
               Expect.equal
-                  (Schema.typeOf "place" knowledge)
+                  (Fuaran.Compute.SchemaWalk.typeOf "place" knowledge)
                   (Some Fuaran.Core.IntType)
                   "SQL RANK() is an int, like the ranking family it joined"
 
-              Expect.isEmpty
-                  (Schema.readsOfTransform (Fuaran.Compute.Transform.Window spec))
-                  "a ranking window is computed from the ORDER key alone"
+              // Since Program 0.18.0 (fuaran#2878) a window's partition and
+              // order keys are required reads of its input, as the evaluator
+              // requires them; the `of` column is still not among them.
+              Expect.equal
+                  (Fuaran.Compute.SchemaWalk.readsOf (Fuaran.Compute.Transform.Window spec)
+                   |> List.sort)
+                  [ "region"; "total" ]
+                  "a ranking window is computed from its partition and ORDER keys alone"
           }
 
           test "an Except takes the left schema through, and a finding can name it" {
               let step = Fuaran.Compute.Transform.Except(Fuaran.Core.DataSource.Embedded orders)
 
-              let knowledge = Schema.ofPipeline SourceSchemas.none embedded [ step ]
+              let knowledge = SourceSchemas.outputOf SourceSchemas.none embedded [ step ]
 
               Expect.equal
                   (closedNames knowledge)
                   [ "id"; "total"; "region" ]
                   "a multiset set-op drops ROWS; it touches no column"
 
-              Expect.isEmpty (Schema.readsOfTransform step) "it keys on the whole row, not on a named column"
-              Expect.equal (Schema.verbOf step) "Except" "and the verb has a name, so a finding can locate the step"
+              Expect.isEmpty (Fuaran.Compute.SchemaWalk.readsOf step) "it keys on the whole row, not on a named column"
+
+              Expect.equal
+                  (Fuaran.Compute.Transform.verbName step)
+                  "except"
+                  "and the verb has a name, so a finding can locate the step"
           }
 
           test "Unpivot closes to the id columns plus the melted pair" {
               let knowledge =
-                  Schema.ofPipeline
+                  SourceSchemas.outputOf
                       SourceSchemas.none
                       embedded
                       [ Fuaran.Compute.Transform.Unpivot([ "id" ], [ "total" ]) ]
 
               Expect.equal (closedNames knowledge) [ "id"; "variable"; "value" ] "melted names"
-              Expect.equal (Schema.typeOf "variable" knowledge) (Some Fuaran.Core.StringType) "the label is a string"
-              Expect.equal (Schema.typeOf "value" knowledge) (Some Fuaran.Core.FloatType) "the value keeps its type"
+
+              Expect.equal
+                  (Fuaran.Compute.SchemaWalk.typeOf "variable" knowledge)
+                  (Some Fuaran.Core.StringType)
+                  "the label is a string"
+
+              Expect.equal
+                  (Fuaran.Compute.SchemaWalk.typeOf "value" knowledge)
+                  (Some Fuaran.Core.FloatType)
+                  "the value keeps its type"
           }
 
           test "a Join renames a colliding right column exactly as the evaluator does" {
@@ -272,7 +323,7 @@ let private derivationTests =
                         Fuaran.Core.Column.ofStrs "name" (Fuaran.Core.Vector.ofList [ "a" ]) Fuaran.Core.AllValid ] }
 
               let knowledge =
-                  Schema.ofPipeline
+                  SourceSchemas.outputOf
                       SourceSchemas.none
                       embedded
                       [ Fuaran.Compute.Transform.Join(
@@ -289,7 +340,7 @@ let private derivationTests =
 
           test "a Pivot opens the set, and says why" {
               let knowledge =
-                  Schema.ofPipeline
+                  SourceSchemas.outputOf
                       SourceSchemas.none
                       embedded
                       [ Fuaran.Compute.Transform.Pivot
@@ -298,23 +349,24 @@ let private derivationTests =
                               Values = "total"
                               Agg = Fuaran.Core.Sum } ]
 
-              Expect.isFalse (Schema.isClosed knowledge) "a pivot's value columns are data"
-              Expect.equal (Schema.names knowledge) [ "id" ] "the index columns are still known"
+              Expect.isFalse (Fuaran.Compute.SchemaWalk.isClosed knowledge) "a pivot's value columns are data"
+              Expect.equal (Fuaran.Compute.SchemaWalk.names knowledge) [ "id" ] "the index columns are still known"
 
               match knowledge with
-              | SchemaKnowledge.AtLeast(_, reason) -> Expect.stringContains reason "pivot" "the reason names the verb"
-              | SchemaKnowledge.Closed _ -> failtest "expected an open schema"
+              | Fuaran.Compute.SchemaKnowledge.AtLeast(_, reason) ->
+                  Expect.stringContains reason "pivot" "the reason names the verb"
+              | Fuaran.Compute.SchemaKnowledge.Closed _ -> failtest "expected an open schema"
           }
 
           test "an undeclared Ref knows nothing; a declared one knows its schema" {
               let source = Fuaran.Core.DataSource.Ref "orders"
 
-              let blind = Schema.ofSource SourceSchemas.none source
-              Expect.isFalse (Schema.isClosed blind) "no declaration, no knowledge"
-              Expect.equal (Schema.names blind) [] "and nothing invented"
+              let blind = SourceSchemas.knowledgeOf SourceSchemas.none source
+              Expect.isFalse (Fuaran.Compute.SchemaWalk.isClosed blind) "no declaration, no knowledge"
+              Expect.equal (Fuaran.Compute.SchemaWalk.names blind) [] "and nothing invented"
 
               let declared =
-                  Schema.ofSource (SourceSchemas.none |> SourceSchemas.declare "orders" ordersSchema) source
+                  SourceSchemas.knowledgeOf (SourceSchemas.none |> SourceSchemas.declare "orders" ordersSchema) source
 
               Expect.equal (closedNames declared) [ "id"; "total"; "region" ] "declared schema"
           } ]
@@ -461,7 +513,7 @@ let private refusalTests =
                                                                                        available)) ] ->
                       Expect.equal origin.Slot "orders" "the query is named"
                       Expect.equal step 0 "the step is located"
-                      Expect.equal verb "Project" "the verb is named"
+                      Expect.equal verb "project" "the verb is named, as the evaluator package spells it"
                       Expect.equal column "missing" "the column is named — the whole point of this side"
                       Expect.equal available [ "id"; "total"; "region" ] "and what was available"
                   | other -> failtestf "expected exactly one UnknownColumn finding, got %A" other
@@ -492,10 +544,13 @@ let private refusalTests =
               | Ok _ -> failtest "the evaluator compares ORDERED name lists, so this is a refusal"
               | Error findings ->
                   match findings with
-                  | [ ServerStrictFinding.QuerySchema(QuerySchemaFinding.UnionColumnMismatch(_, _, left, right)) ] ->
+                  // Program 0.18.0 (fuaran#2878) generalised the finding to every
+                  // step whose peer must match it, naming the step by its wire tag.
+                  | [ ServerStrictFinding.QuerySchema(QuerySchemaFinding.PeerColumnMismatch(_, _, verb, left, right)) ] ->
+                      Expect.equal verb "union" "the step, as the evaluator package spells it"
                       Expect.equal left [ "id"; "total"; "region" ] "left names"
                       Expect.equal right [ "total"; "id"; "region" ] "right names, in the order that breaks it"
-                  | other -> failtestf "expected exactly one UnionColumnMismatch, got %A" other
+                  | other -> failtestf "expected exactly one PeerColumnMismatch, got %A" other
           } ]
 
 // ─── honesty: what it declines to decide, it does not refuse ─────────

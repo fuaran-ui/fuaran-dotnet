@@ -7814,6 +7814,63 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.115.0 (DRAFT — untagged) — the slot opened after v0.114.0 was released, by Phase 3115 (the program adapters adopt `Fuaran.Program` 0.20.0), whose change is breaking
+
+**Phase 3115 — BREAKING, opens this slot.** Packages `Fuaran.UI.Program` and `Fuaran.UI.Program.Server` are built
+against `Fuaran.Program.*` 0.20.0 (from 0.17.0, one hop across 0.18.0 and 0.19.0, each breaking in Program's own
+`STABILITY.md`), and `Fuaran.UI`, which references `Fuaran.Program.Bounded`, takes the same floor. The surface guard
+over the two adapter packages against their `v0.114.0` release reports six members retyped (removed and re-added
+with a wider signature) and nothing else: four in `Fuaran.UI.Program.Server.ServerDemanded`, two in
+`Fuaran.UI.Program.SignedEnvelope`. `Fuaran.UI.ServerDriven` references no program package and does not move.
+`docs/DECISIONS.md` D72 records the rulings.
+
+**What a consumer of the adapters gains.**
+
+- **A bound signed envelope** (Program 0.19.0, Phases 2905 and 2906): a pair signed for an audience and a validity
+  interval, verified only for that audience at that clock reading, and a pair that names the one it replaces.
+- Through the program core, everything the three releases add for a host: the host's reconciliation of an
+  indeterminate step and the declared-invariant vocabulary with its checked entry points (`ServerSession.initChecked`
+  / `dispatchChecked`, 0.19.0), the durable session's checked entry points, `Reads.ReadMany` and the async durable
+  runner (0.20.0). None of it is adopted by the adapters themselves; a checked step in the server adapter is Phase
+  3116's.
+
+**What a consumer of the adapters pays.**
+
+- **Every signed-envelope function takes Program's binding and check, where Program takes them.**
+  `SignedEnvelope.sign sink binding project root` and `SignedEnvelope.verify crypto key check project root signed`;
+  `ServerDemanded.sign sink binding handlers root`, `signWithRegistry sink binding registry handlers root`,
+  `verify crypto key check handlers root signed` and `verifyWithRegistry crypto key check registry handlers root
+  signed`. To keep today's behaviour, pass `None` and `BindingCheck.Neither`: an unbound pair is byte for byte as
+  before. A bound pair verified with `Neither` is refused (`UncheckedBinding`), an unbound one verified with `Within`
+  is refused (`Unbound`), and `SignRefusal` / `VerifyRefusal` gain cases an exhaustive match meets.
+- **The demanded document is version 16** (Program Phase 2830, the argument policy's `allowPrefix` clause). A
+  version-15 document is refused (`UnknownVersion`), and an envelope signed over one reports drift until it is
+  re-signed; the K7 pin in `PreCutEnvelopeTests` was re-signed so. The demanded corpus copies in
+  `src/Fuaran.UI.Program.Server.Tests/conformance/` are at version 16.
+- **The query-schema check is the evaluator package's walk** (Program 0.18.0, fuaran#2878). Program's
+  `ColumnKnowledge`, `SchemaKnowledge` and `Schema` module are gone for `Fuaran.Compute`'s (`SchemaWalk`,
+  `SourceSchemas.knowledgeOf` / `outputOf`, `Transform.verbName`); `QuerySchemaFinding.UnionColumnMismatch` is
+  `PeerColumnMismatch` carrying the step's verb; a finding names a step by its wire tag (`project`, not `Project`);
+  a `Derive` over a typed column is typed; a window's partition and order keys and a sort's keys are required reads.
+  Through `ServerSession.initStrict` a handler the old walk passed may now be refused before it runs.
+- **Program's other breaking entries, for a host that builds on the program core directly.** `JournalPhase` gains
+  `Reconciled` and a run stopped on an undecided step stays resumable; `OpView` gains `Load`;
+  `ServerConstraintClause` gains `AllowPrefix`; `PlanRecorders` gains `Refresh`, `Compensate` and `ReadMany`,
+  `DurableServices` gains `Compensators`, `DurableOutcome` gains `Compensated` and `Uncompensated`, and `JournalStore`
+  gains `Release`; the D59 forwarding names leave `Fuaran.Program.Server` (`ServerArgumentPolicy.describe` is
+  `ArgumentPolicy.describe`). Program's `STABILITY.md` states each. No source in this repository constructs
+  `PlanRecorders`, `DurableServices`, `DurableOutcome` or a `JournalStore` record, so none of those moved here.
+- **The program proof leg pins `proofs-program-0.20.0.tar`**, and the committed extractions under
+  `proofs/program/oracle/` are rewritten from it byte for byte (the staging model gained `OLoad`).
+- **Recompile.** A binary built against 0.17.x fails to load beside 0.20.0.
+
+**What did not move.** The UI witness's readings (it views every op as an edit, so no UI run reaches `Load`), every
+UI action's lowering and every refusal token the adapters emit; the program wire; the UI wire. The parity, bounded,
+runtime and server suites run with the construction sites the hop forced, the demanded documents at version 16 and
+the query-schema assertions moved to the package walk's answers (D72); no assertion was removed.
+
+---
+
 ## 0.114.0 (RELEASED — tagged v0.114.0 at c7dc8aa4, 2026-12-10) — the slot opened after v0.113.1 was released, by Phase 2551 (the page layers fold), advanced to breaking by Phases 2819, 3014, and 3091, and carrying Phases 3076, 3077, and 3078 (`Fuaran.UI.Drawing3D`)
 
 **Phase 2551 — additive, opens this slot:** `Fuaran.UI.OpStream.Abstractions` gains the page layers fold — `PrincipalKind`, `LayerOp`, `PageLayer`, `LayerConflict`, `FoldRefusal`, `FoldedPage`, the `PageLayers` module (the canonical `pageLayers` codec, `head`, `conflictJson`, `refusalJson`) and `PageDocument.foldLayers` (a module in that namespace, beside `Fuaran.UI.PageDocument`) — and `Fuaran.UI.PageDocument` publishes `requestJson` and `requestDecoder`, which were private; no existing signature or wire byte moves (WIRE_FORMAT §36, the new self-enumerated `page-layers/` family; `docs/PAGE-DOCUMENT.md`). `<Version>` is the version ledger's to advance to 0.114.0.

@@ -211,6 +211,10 @@ let private modelWitness
         let rec view (op: TreeOp<obj>) : Staging.op_view<Fuaran.Core.JVal, TreeOp<obj>> =
             match witness.State.View op with
             | OpView.Edit -> Staging.OEdit op
+            // A plan-only op (Program Phase 2829, D79): the UI witness views no
+            // op as one, so the arm is the model's `OLoad`, total over a shape
+            // this witness never produces.
+            | OpView.Load -> Staging.OLoad op
             | OpView.Require -> Staging.ORequire op
             | OpView.Choose(entry, whenTrue, whenFalse, exit) ->
                 Staging.OChoose(entry, whenTrue |> List.map view, whenFalse |> List.map view, modelOpt exit)
@@ -304,7 +308,7 @@ let private modelRegistry
         fun effect ->
             match ServerArgumentPolicy.check witness.State registry (productionEffect effect) with
             | Ok() -> Staging.ONone
-            | Error defect -> Staging.OSome(ServerArgumentPolicy.describe defect)
+            | Error defect -> Staging.OSome(ArgumentPolicy.describe defect)
       r_lookup = fun fn -> Map.tryFind fn registry.HostFunctions |> modelOpt
       r_perf = fun performer args -> performer args |> modelRes
       // The host's declaration, off the registry (Program Phase 2212, D44):

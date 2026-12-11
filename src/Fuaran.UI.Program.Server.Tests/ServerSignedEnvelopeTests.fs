@@ -83,12 +83,12 @@ let private party (keyId: string) : Party =
       Sink = sink }
 
 let private signedWith (p: Party) (handlers: Map<string, Handler>) (root: Node<obj>) : SignedEnvelope =
-    match ServerDemanded.sign p.Sink handlers root with
+    match ServerDemanded.sign p.Sink None handlers root with
     | Ok signed -> signed
     | Error refusal -> failtest $"sign refused: %A{refusal}"
 
 let private verifyWith (p: Party) (handlers: Map<string, Handler>) (root: Node<obj>) (signed: SignedEnvelope) =
-    ServerDemanded.verify EcdsaP256.claimVerifier (Some p.Entry) handlers root signed
+    ServerDemanded.verify EcdsaP256.claimVerifier (Some p.Entry) BindingCheck.Neither handlers root signed
     |> Async.RunSynchronously
 
 let private driftOf (result: Result<VerifiedEnvelope, VerifyRefusal>) : EnvelopeDrift =
@@ -160,7 +160,13 @@ let tests =
               // one this walk never produced — shortfall, never silence.
               let drift =
                   driftOf (
-                      SignedEnvelope.verify EcdsaP256.claimVerifier (Some alice.Entry) Demanded.ofTree tree signed
+                      SignedEnvelope.verify
+                          EcdsaP256.claimVerifier
+                          (Some alice.Entry)
+                          BindingCheck.Neither
+                          Demanded.ofTree
+                          tree
+                          signed
                       |> Async.RunSynchronously
                   )
 

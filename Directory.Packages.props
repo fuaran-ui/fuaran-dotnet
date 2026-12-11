@@ -54,8 +54,14 @@
          (Phase 2435, 2026-11-21) carries the structured op refusal (a branch halts on a condition it
          could not evaluate; the unavailable-read text is `unavailable:read-unavailable: ...`) and the
          root-type rule (a document whose root names another type is refused), on the same substrate.
+         0.20.0 (Phase 3115, 2026-12-11; 0.18.0 and 0.19.0 crossed in one hop) carries the query-schema
+         check through the evaluator package's schema walk (0.18.0: UnionColumnMismatch is
+         PeerColumnMismatch), the host's reconciliation of an indeterminate step, the declared-invariant
+         vocabulary and ServerSession.dispatchChecked (0.19.0), and the durable session's checked entry
+         points, Reads.ReadMany and the async durable runner (0.20.0), on Fuaran.Core 0.46.0 and
+         compute 0.49.0, which the pins here meet.
          One property per producing repository, as above. -->
-    <FuaranProgramVersion>0.17.0</FuaranProgramVersion>
+    <FuaranProgramVersion>0.20.0</FuaranProgramVersion>
     <!-- The FOURTH producer: the model-update-view runtime (Fuaran.MVU, its React mount
          Fuaran.MVU.React and the browser host Fuaran.MVU.Browser), released packages only. Consumed
          by the browser samples samples/demo and samples/apply-demo, which run on it (Phase 721);

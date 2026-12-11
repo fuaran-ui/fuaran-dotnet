@@ -872,8 +872,15 @@
          here. Phase 3091 adds a field to ThemeBridge.CoverageReport, a
          breaking change, which a pre-1.0 line takes as the next minor: this
          number. An UNTAGGED DRAFT: changes of this class or lower ride it.
-         See STABILITY.md "0.114.0". -->
-    <Version>0.114.0</Version>
+         See STABILITY.md "0.114.0".
+         0.115.0 (Phase 3115, 2026-12-11) - v0.114.0 is TAGGED, so nothing
+         rides it. The Fuaran.Program pin moves to 0.20.0 and the adapters'
+         signed-envelope functions take Program's binding and binding check,
+         a breaking change (the surface guard retypes six members of
+         Fuaran.UI.Program and Fuaran.UI.Program.Server), which a pre-1.0 line
+         takes as the next minor: this number. An UNTAGGED DRAFT: changes of
+         this class or lower ride it. See STABILITY.md "0.115.0". -->
+    <Version>0.115.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

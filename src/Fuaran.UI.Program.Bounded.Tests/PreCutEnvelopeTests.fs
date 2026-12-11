@@ -64,6 +64,13 @@
 /// reported `Unreadable` drift, and the envelope below was signed afresh by the
 /// 0.16.0 code over the SAME tree with a new key whose private half was never
 /// kept. The tree hash is unchanged.
+///
+/// Phase 3115 is a version move again: Fuaran.Program 0.19.0 moved the document
+/// to version 16 (the prefix clause of the argument policy, Program Phase 2830),
+/// so the version-15 pin reported `Unreadable` drift, and the envelope below was
+/// signed afresh by the 0.20.0 code over the SAME tree, unbound (no audience and
+/// no interval, Program Phase 2905), with a new key whose private half was never
+/// kept. The tree hash is unchanged.
 module Fuaran.UI.Program.Bounded.Tests.PreCutEnvelopeTests
 
 open System
@@ -94,22 +101,22 @@ let private tree: Node<obj> =
 let private PreCutTreeHash =
     "sha256:fd89e42469a02b9f0dc8cf4c29fd2267d24f0b82426e9268ac907d3eedaf4e87"
 
-/// The signer's PUBLIC key (SubjectPublicKeyInfo, P-256), as the Phase 2813
+/// The signer's PUBLIC key (SubjectPublicKeyInfo, P-256), as the Phase 3115
 /// re-pin exported it. The private half was never kept.
 [<Literal>]
 let private PublicKey =
-    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQVA1Sw1R4YcaoFngSwXrwKmBWQHI5g7MQIsb/7zMhzPsBp7C6Bmny2feWcZmd0vFun+RdlLV+KXDHpM6j3Wcsg=="
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVeAqmSs2ixuhrnX78NpPTEzYFgMsGz5VU1xSI6htervFOCrxwBOTDDjzDZLrfO1cMUdagA6mLHkumo6a5UDh5g=="
 
-/// The signed envelope, byte for byte: the tree hash above, the version-15
-/// demanded document, and the Phase 2813 signature over the two.
+/// The signed envelope, byte for byte: the tree hash above, the version-16
+/// demanded document, and the Phase 3115 signature over the two.
 [<Literal>]
 let private PreCutEnvelope =
-    """{"kind":"signed-demanded","version":1,"treeHash":"sha256:fd89e42469a02b9f0dc8cf4c29fd2267d24f0b82426e9268ac907d3eedaf4e87","envelope":"{\"kind\":\"demanded\",\"version\":15,\"effects\":[\"Navigate\"],\"hostCalls\":[],\"stateNamespaces\":[],\"opaqueHandlers\":[],\"iterations\":[],\"opaqueLeaves\":[],\"values\":[],\"quantities\":[],\"closure\":{\"inside\":1,\"exits\":0,\"shareBasisPoints\":10000},\"server\":null}","keyId":"k7-2813","signature":"fiY3JwRH/M1ToO8uEQjEHTuPNId7ACvkieUoagn3YfFv4I8JgsLb3F8L+Sc/2aOg5JiEq+PID1V9MmBJ90dsUw=="}"""
+    """{"kind":"signed-demanded","version":1,"treeHash":"sha256:fd89e42469a02b9f0dc8cf4c29fd2267d24f0b82426e9268ac907d3eedaf4e87","envelope":"{\"kind\":\"demanded\",\"version\":16,\"effects\":[\"Navigate\"],\"hostCalls\":[],\"stateNamespaces\":[],\"opaqueHandlers\":[],\"iterations\":[],\"opaqueLeaves\":[],\"values\":[],\"quantities\":[],\"closure\":{\"inside\":1,\"exits\":0,\"shareBasisPoints\":10000},\"server\":null}","keyId":"k7-3115","signature":"t5tDwMbEHugL4UA2HKjhlKcSpPJ2NJ6FbMixsr4cOX88bdDh/fngJDnk6YbJuetihBbLCHwOrzLhKbol6dFzrw=="}"""
 
 let private publicEntry () : KeyDirectoryEntry =
     let key = ECDsa.Create()
     key.ImportSubjectPublicKeyInfo(Convert.FromBase64String PublicKey) |> ignore
-    EcdsaP256.keyEntry "k7-2813" key
+    EcdsaP256.keyEntry "k7-3115" key
 
 [<Tests>]
 let tests =
@@ -126,7 +133,13 @@ let tests =
                   | Error failure -> failtestf "the committed envelope does not decode: %A" failure
 
               match
-                  SignedEnvelope.verify EcdsaP256.claimVerifier (Some(publicEntry ())) Demanded.ofTree tree signed
+                  SignedEnvelope.verify
+                      EcdsaP256.claimVerifier
+                      (Some(publicEntry ()))
+                      BindingCheck.Neither
+                      Demanded.ofTree
+                      tree
+                      signed
                   |> Async.RunSynchronously
               with
               | Ok verified -> Expect.equal verified.TreeHash PreCutTreeHash "verified over the same content address"
@@ -146,7 +159,13 @@ let tests =
                   | Error failure -> failtestf "the committed envelope does not decode: %A" failure
 
               let result =
-                  SignedEnvelope.verify EcdsaP256.claimVerifier (Some(publicEntry ())) Demanded.ofTree edited signed
+                  SignedEnvelope.verify
+                      EcdsaP256.claimVerifier
+                      (Some(publicEntry ()))
+                      BindingCheck.Neither
+                      Demanded.ofTree
+                      edited
+                      signed
                   |> Async.RunSynchronously
 
               Expect.isError result "a tree other than the signed one does not verify"

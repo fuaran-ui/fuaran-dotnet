@@ -100,16 +100,20 @@ module SignedEnvelope =
     let treeHash (root: Node<obj>) : string =
         Fuaran.Program.Bounded.SignedEnvelope.treeHash UiWitness.state root
 
+    // `binding` and `check` are the core's own (Program 0.19.0, Phase 2905):
+    // `None` and `BindingCheck.Neither` keep an unbound pair byte for byte.
     let sign
         (sink: IAttestationSink)
+        (binding: EnvelopeBinding option)
         (project: Node<obj> -> DemandedProjection)
         (root: Node<obj>)
         : Result<SignedEnvelope, SignRefusal> =
-        Fuaran.Program.Bounded.SignedEnvelope.sign UiWitness.state sink project root
+        Fuaran.Program.Bounded.SignedEnvelope.sign UiWitness.state sink binding project root
 
     let verify
         (crypto: IClaimSignatureVerifier)
         (key: KeyDirectoryEntry option)
+        (check: BindingCheck)
         (project: Node<obj> -> DemandedProjection)
         (root: Node<obj>)
         (signed: SignedEnvelope)
@@ -118,6 +122,7 @@ module SignedEnvelope =
             UiWitness.state
             (UiWitness.claimVerifier crypto)
             key
+            check
             project
             root
             signed

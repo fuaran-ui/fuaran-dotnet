@@ -257,7 +257,7 @@ let tests =
 
                 test "the refusal's description is the allow-list's, unchanged" {
                     Expect.equal
-                        (ServerArgumentPolicy.describe (ServerConstraintDefect.OffList "target"))
+                        (ArgumentPolicy.describe (ServerConstraintDefect.OffList "target"))
                         "argument-not-allowed:target"
                         "one closed token for both lists"
                 } ]

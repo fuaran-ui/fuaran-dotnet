@@ -114,7 +114,7 @@ let private serverWalk (root: Node<obj>) : DemandedProjection =
     Demanded.ofTree root |> Demanded.withServer emptyTier
 
 let private signedBy (p: Party) : SignedEnvelope =
-    match SignedEnvelope.sign p.Sink Demanded.ofTree tree with
+    match SignedEnvelope.sign p.Sink None Demanded.ofTree tree with
     | Ok signed -> signed
     | Error refusal -> failtest $"sign refused: %A{refusal}"
 
@@ -124,7 +124,7 @@ let private verifyWith
     (root: Node<obj>)
     (signed: SignedEnvelope)
     : Result<VerifiedEnvelope, VerifyRefusal> =
-    SignedEnvelope.verify EcdsaP256.claimVerifier (p |> Option.map _.Entry) project root signed
+    SignedEnvelope.verify EcdsaP256.claimVerifier (p |> Option.map _.Entry) BindingCheck.Neither project root signed
     |> Async.RunSynchronously
 
 let private refusalOf (result: Result<VerifiedEnvelope, VerifyRefusal>) : VerifyRefusal =
@@ -321,7 +321,7 @@ let tests =
 
           test "a declining sink signs nothing, and says so" {
               Expect.equal
-                  (SignedEnvelope.sign declining Demanded.ofTree tree)
+                  (SignedEnvelope.sign declining None Demanded.ofTree tree)
                   (Error SignRefusal.SinkDeclined)
                   "the unattested posture is a named refusal, not an empty signature"
           }
@@ -332,7 +332,7 @@ let tests =
               let clientSigned = signedBy alice
 
               let serverSigned =
-                  match SignedEnvelope.sign alice.Sink serverWalk tree with
+                  match SignedEnvelope.sign alice.Sink None serverWalk tree with
                   | Ok s -> s
                   | Error r -> failtest $"sign refused: %A{r}"
 
@@ -385,8 +385,10 @@ let tests =
                   DemandedDefect.UnknownKind
                   "a demanded document is not a signed record"
 
+              // Version 2 is the bound record since Program 0.19.0 (Phase 2905),
+              // so the version no reader reads is 3.
               Expect.equal
-                  (defectOf (wire.Replace("\"version\":1", "\"version\":2")))
+                  (defectOf (wire.Replace("\"version\":1", "\"version\":3")))
                   DemandedDefect.UnknownVersion
                   "a version this reader does not read"
 

@@ -89,7 +89,7 @@ let tests =
           }
 
           test "the signed envelope carries it" {
-              match SignedEnvelope.sign sink Demanded.ofTree tree with
+              match SignedEnvelope.sign sink None Demanded.ofTree tree with
               | Ok signed ->
                   match Fuaran.Program.Bounded.Demanded.decode signed.Envelope with
                   | Ok read -> Expect.equal read.OpaqueLeaves expected "what was signed names the escape"
