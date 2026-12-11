@@ -2274,6 +2274,71 @@ let tests =
                   | Ok() -> failtest "Expected ChartHeatmapFieldShape"
           }
 
+          test
+              "FUARAN087: a Heatmap allows a categorical row field (yFields[0]) while requiring a numeric value field (yFields[1])" {
+              let table: Fuaran.Core.Table =
+                  { Schema =
+                      [ Fuaran.Core.Field.create "month" Fuaran.Core.ColumnType.StringType
+                        Fuaran.Core.Field.create "region" Fuaran.Core.ColumnType.StringType
+                        Fuaran.Core.Field.create "surplus" Fuaran.Core.ColumnType.FloatType ]
+                    Columns = [] }
+
+              let source =
+                  Binding.Transform(TransformSource.Data(Fuaran.Core.DataSource.Embedded table), [], None)
+
+              let validHeatmap: Node<Msg> =
+                  Fuaran.chart
+                      "hm-valid"
+                      { Defaults.chart<Msg> with
+                          Kind = ChartKind.Heatmap
+                          Source = source
+                          XField = "month"
+                          YFields = [ "region"; "surplus" ] }
+
+              Expect.equal
+                  (PreEmitValidate.validate validHeatmap)
+                  (Ok())
+                  "Heatmap with StringType row field at yFields[0] and FloatType value at yFields[1] passes cleanly"
+
+              let ungroundedRow: Node<Msg> =
+                  Fuaran.chart
+                      "hm-missing-row"
+                      { Defaults.chart<Msg> with
+                          Kind = ChartKind.Heatmap
+                          Source = source
+                          XField = "month"
+                          YFields = [ "missing_region"; "surplus" ] }
+
+              match PreEmitValidate.validate ungroundedRow with
+              | Error defects ->
+                  Expect.contains
+                      defects
+                      (PreEmitDefect.ChartFieldUngrounded(
+                          "hm-missing-row",
+                          "missing_region",
+                          [ "month"; "region"; "surplus" ]
+                      ))
+                      "ungrounded Heatmap row field still fires FUARAN086"
+              | Ok() -> failtest "Expected ChartFieldUngrounded for missing Heatmap row field"
+
+              let badValueField: Node<Msg> =
+                  Fuaran.chart
+                      "hm-bad-value"
+                      { Defaults.chart<Msg> with
+                          Kind = ChartKind.Heatmap
+                          Source = source
+                          XField = "month"
+                          YFields = [ "region"; "month" ] }
+
+              match PreEmitValidate.validate badValueField with
+              | Error defects ->
+                  Expect.contains
+                      defects
+                      (PreEmitDefect.ChartFieldTypeMismatch("hm-bad-value", "month", "string"))
+                      "non-numeric Heatmap value field at yFields[1] still fires FUARAN087"
+              | Ok() -> failtest "Expected ChartFieldTypeMismatch for non-numeric Heatmap value field"
+          }
+
           // ── Phase 882 — the temporal axis's grounding rule (FUARAN097) ──
           //
           // The temporal axis is DECLARED, so the declaration is groundable —

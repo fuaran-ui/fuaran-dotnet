@@ -6174,7 +6174,10 @@ module private ChartRules =
                      if not (SchemaWalk.has yf produced) then
                          defects.Add(PreEmitDefect.ChartFieldUngrounded(nodeIdStr, yf, schemaColumns))
                          locateLast ctx (sprintf "yFields[%d]" i)
-                     else
+                     // On a Heatmap, yFields[0] is the categorical row field (FUARAN170) and only
+                     // yFields[1] is the numeric value field, so FUARAN087 exempts yFields[0] while
+                     // FUARAN086 above still grounds it against the closed schema.
+                     elif not (spec.Kind = ChartKind.Heatmap && i = 0) then
                          match colType yf with
                          | Some t when not (numeric t) ->
                              defects.Add(PreEmitDefect.ChartFieldTypeMismatch(nodeIdStr, yf, ColumnType.tag t))
