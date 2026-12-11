@@ -14,7 +14,14 @@ fuaran#2022 it carries a UI-family id and namespace; `STABILITY.md` names the id
 - **The UI event step** (`ServerSteps.fs`) — the tier's validation gate in front of the core's
   `ServerSession.dispatchWith`, for the server session, the durable interpreter and the operator
   controls. The core session starts at an action already chosen; this is what turns a UI event into
-  one.
+  one. `ServerSession.stepWithDispatch` is the step's one body, over the dispatch that runs the chosen
+  action; `stepWith arm` is it at the core's `dispatchWith arm`.
+- **The checked steps** (Phase 3116) — `ServerSession.stepChecked`, `Durable.stepChecked` and
+  `DurableControls.stepChecked`, with `Durable.runChecked` and `DurableControls.runChecked` beside the
+  handler-level runs. Each takes the program's declared invariants, in the core's form, as an argument,
+  and returns the breaches by unit beside the step. A handler that would breach at its boundary performs
+  nothing; an event that breaches rolls back to the last checked state with no client effect, and its
+  pending confirm questions are the ones it found. With nothing declared each is its unchecked form.
 
 It is .NET only, like the server placement itself; the Fable-clean half is `Fuaran.UI.Program`.
 

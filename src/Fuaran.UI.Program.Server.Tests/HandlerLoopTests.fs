@@ -776,3 +776,193 @@ let tests =
                   (LanguagePrimitives.PhysicalEquality applied[0] out.Ops)
                   "and it saw the response ops themselves"
           } ]
+
+// ─── declared invariants at the UI event step (Phase 3116) ───────────
+
+/// The declaration every checked test below runs under: `ok` holds while it is
+/// absent or `true`.
+let private okHolds: Invariant<Binding<Fuaran.Core.JVal>, TreeOp<obj>> list =
+    [ { Name = "ok-holds"
+        Condition = InvariantCondition.OverStore(Binding.State("ok", Some(Fuaran.Core.JBool true))) } ]
+
+/// A question whose `yes` breaks `ok` and navigates, a holding gesture, a
+/// commit that flushes the number input into `ok`, and a call.
+let private checkedTreeJson =
+    """{"id":"root","kind":{"$type":"Box","children":[
+{"id":"ask","kind":{"$type":"Button","label":"ask","onClick":{"$type":"Confirm","prompt":"Sure?","onConfirm":{"$type":"Chain","ops":[{"$type":"SetState","key":"ok","value":false},{"$type":"Navigate","route":"/after"}]}}}},
+{"id":"safe","kind":{"$type":"Button","label":"safe","onClick":{"$type":"SetState","key":"note","value":"noted"}}},
+{"id":"apply","kind":{"$type":"Button","label":"apply","onClick":{"$type":"CommitLocal","nodeId":"salary-input"}}},
+{"id":"profile","kind":{"$type":"Form","fields":[{"id":"salary-input","kind":{"$type":"Number","value":{"$type":"Local","codec":{"$type":"Number","decimals":2},"commitTo":"ok","flushOn":{"$type":"OnCommitAction"},"format":"<closure>","initialFrom":{"$type":"State","defaultValue":0,"key":"salary"},"parse":"<closure>"}},"label":"Salary"}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Save"}},
+{"id":"call","kind":{"$type":"Button","label":"call","onClick":{"$type":"Call","endpoint":"/handlers/work"}}}
+],"layout":{"$type":"Auto"},"role":"Dashboard"}}"""
+
+let private checkedSession (services: ServerServices) : ServerSession =
+    match Fuaran.UI.Ops.JsonDecode.decodeNode checkedTreeJson with
+    | Ok tree -> ServerSession.init services empty tree
+    | Error e -> failwithf "premise: the fixture tree decodes, got %A" e
+
+let private gesture (nodeId: string) (payload: (string * LiveValue) list) : LiveEvent =
+    { ConnId = "server"
+      NodeId = nodeId
+      Event = "click"
+      Payload = Map.ofList payload
+      LastSeq = 0 }
+
+/// The token the `ask` button's question carries.
+let private askToken = "ask#"
+
+let private answerAsk (accepted: bool) =
+    gesture
+        "ask"
+        [ ConfirmAnswer.TokenKey, LiveValue.Str askToken
+          ConfirmAnswer.AcceptedKey, LiveValue.Bool accepted ]
+
+let private applySalary (value: float) =
+    gesture "apply" [ "salary-input", LiveValue.Num value ]
+
+/// The comparable projection of one step: a resolved tree carries handler
+/// slots, so it is compared as canonical JSON, and the store's values as text.
+let private observed (session: ServerSession, out: ServerStepOutput) =
+    {| Resolved = Fuaran.UI.OpStream.Abstractions.CanonicalJson.encodeNode out.Resolved
+       State = session.Store.State |> Map.map (fun _ v -> sprintf "%A" v)
+       Effects = out.ClientEffects |> List.map ClientEffect.encode
+       Committed = out.Committed
+       Rejected = out.Rejected |> Option.map (sprintf "%A")
+       Performed = out.Performed
+       Diagnostics = out.Diagnostics |> List.map (sprintf "%A") |}
+
+/// The breaches by unit, by invariant name.
+let private units (breaches: (string option * InvariantBreach list) list) =
+    breaches
+    |> List.map (fun (unit, broken) -> unit, broken |> List.map _.Invariant)
+
+let private pendingIn (session: ServerSession) =
+    fst (BoundedDriver.ConfirmRoundTrip.take session.Store)
+
+let private workServices (record: string list ref) (stages: HandlerStage list) =
+    { ServerServices.createPermissive with
+        Effects = openRegistry record }
+    |> ServerServices.withHandler "/handlers/work" { Name = "work"; Stages = stages }
+
+[<Tests>]
+let checkedStep =
+    testList
+        "Phase 3116 — the UI step checks the program's declared invariants"
+        [ test "with nothing declared, the checked step is the step, event by event" {
+              let services =
+                  workServices (ref []) [ Compute(Action.SetState("status", Some(jstr "worked"), None)) ]
+
+              let script =
+                  [ gesture "ask" []
+                    gesture "safe" []
+                    answerAsk true
+                    gesture "ask" []
+                    applySalary 5.0
+                    gesture "call" [] ]
+
+              let unchecked =
+                  script
+                  |> List.scan
+                      (fun (s, _) ev -> let n, o = ServerSession.step s ev in n, Some o)
+                      (checkedSession services, None)
+                  |> List.choose (fun (s, o) -> o |> Option.map (fun o -> observed (s, o)))
+
+              let checkedRun =
+                  script
+                  |> List.scan
+                      (fun (s, _, _) ev ->
+                          let n, o, b = ServerSession.stepChecked [] s ev
+                          n, Some o, b)
+                      (checkedSession services, None, [])
+                  |> List.tail
+
+              Expect.equal
+                  (checkedRun |> List.map (fun (s, o, _) -> observed (s, Option.get o)))
+                  unchecked
+                  "the same session and output at every step"
+
+              Expect.isTrue (checkedRun |> List.forall (fun (_, _, b) -> List.isEmpty b)) "and no breach is reported"
+
+              Expect.equal
+                  (pendingIn (let s, _, _ = List.item 3 checkedRun in s))
+                  [ askToken ]
+                  "premise: the script asks a question it then withdraws"
+          }
+
+          test "a holding event under a declaration is the unchecked step" {
+              let services =
+                  workServices (ref []) [ Compute(Action.SetState("status", Some(jstr "worked"), None)) ]
+
+              let asked, _ = ServerSession.step (checkedSession services) (gesture "ask" [])
+
+              for ev in [ gesture "safe" []; answerAsk false; gesture "call" [] ] do
+                  let expected = observed (ServerSession.step asked ev)
+                  let next, out, breaches = ServerSession.stepChecked okHolds asked ev
+                  Expect.isEmpty breaches (sprintf "%s holds" ev.NodeId)
+                  Expect.equal (observed (next, out)) expected (sprintf "and %s steps as unchecked" ev.NodeId)
+          }
+
+          test "an event breach rolls back, emits no client effect, and leaves the pending question standing" {
+              let asked, _ =
+                  ServerSession.step (checkedSession ServerServices.createPermissive) (gesture "ask" [])
+
+              Expect.equal (pendingIn asked) [ askToken ] "premise: the question is pending"
+
+              let uncheckedNext, uncheckedOut = ServerSession.step asked (answerAsk true)
+              Expect.isNonEmpty uncheckedOut.ClientEffects "premise: unchecked, the answer navigates"
+              Expect.isEmpty (pendingIn uncheckedNext) "and consumes the question"
+
+              let next, out, breaches = ServerSession.stepChecked okHolds asked (answerAsk true)
+
+              Expect.equal (units breaches) [ None, [ "ok-holds" ] ] "the event's own run breached"
+              Expect.isNone out.Rejected "a breach is not a refusal at the gate"
+              Expect.isFalse out.Committed "the step reports itself uncommitted"
+              Expect.isEmpty out.ClientEffects "and yields no client effect"
+
+              Expect.equal
+                  (observed (next, out)).State
+                  (observed (asked, out)).State
+                  "the session's store is as the event found it, the pending question included"
+
+              let _, again, _ = ServerSession.stepChecked okHolds next (answerAsk false)
+              Expect.isNone again.Rejected "so the question can still be answered"
+          }
+
+          test "a commit the event would have flushed is not written, and the pending question is not withdrawn" {
+              let asked, _ =
+                  ServerSession.step (checkedSession ServerServices.createPermissive) (gesture "ask" [])
+
+              let uncheckedNext, _ = ServerSession.step asked (applySalary 5.0)
+
+              Expect.isTrue
+                  (Map.containsKey "ok" uncheckedNext.Store.State)
+                  "premise: unchecked, the commit writes `ok`"
+
+              Expect.isEmpty (pendingIn uncheckedNext) "and the gesture withdraws the question"
+
+              let next, out, breaches = ServerSession.stepChecked okHolds asked (applySalary 5.0)
+
+              Expect.equal (units breaches) [ None, [ "ok-holds" ] ] "the flushed write breached"
+              Expect.isFalse (Map.containsKey "ok" next.Store.State) "the commit is rolled back"
+              Expect.equal (pendingIn next) [ askToken ] "and the question still stands"
+              Expect.isFalse out.Committed "the step reports itself uncommitted"
+          }
+
+          test "a handler that would breach performs nothing and rolls itself back, and the fold carries on" {
+              let record = ref []
+
+              let services =
+                  workServices
+                      record
+                      [ Compute(Action.SetState("ok", Some(Fuaran.Core.JBool false), None))
+                        Effect(ServerEffect.HostCall("audit", jstr "note", None)) ]
+
+              let next, out, breaches =
+                  ServerSession.stepChecked okHolds (checkedSession services) (gesture "call" [])
+
+              Expect.equal (units breaches) [ Some "work", [ "ok-holds" ] ] "the handler breached, by its name"
+              Expect.isEmpty record.Value "its host call was never performed"
+              Expect.isEmpty out.Performed "and nothing is reported performed"
+              Expect.isFalse (Map.containsKey "ok" next.Store.State) "the handler's write is rolled back"
+              Expect.isNone out.Rejected "the event itself is not refused"
+          } ]

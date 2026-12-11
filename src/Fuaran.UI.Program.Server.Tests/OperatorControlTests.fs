@@ -1617,3 +1617,212 @@ let opPerformerCoverage =
 
               Expect.equal opsRun.Count 0 "asking the question performs nothing"
           } ]
+
+// ─── declared invariants under the controls (Phase 3116) ─────────────────────
+
+/// `ok` holds while it is absent or `true`.
+let private okHolds: Invariant<Binding<Fuaran.Core.JVal>, TreeOp<obj>> list =
+    [ { Name = "ok-holds"
+        Condition = InvariantCondition.OverStore(Binding.State("ok", Some(Fuaran.Core.JBool true))) } ]
+
+/// A write that breaks `ok`, then `stage`: the order a plan meets the boundary.
+let private breakingThen (stage: HandlerStage) : Handler =
+    { Name = "work"
+      Stages = [ Compute(Action.SetState("ok", Some(Fuaran.Core.JBool false), None)); stage ] }
+
+let private units (breaches: (string option * InvariantBreach list) list) =
+    breaches
+    |> List.map (fun (unit, broken) -> unit, broken |> List.map _.Invariant)
+
+/// The comparable projection of one controlled step.
+let private controlledView (stepped: ControlledStep) =
+    {| Resolved = CanonicalJson.encodeNode stepped.Output.Resolved
+       State = stepped.Session.Store.State |> Map.map (fun _ v -> sprintf "%A" v)
+       Effects = stepped.Output.ClientEffects |> List.map ClientEffect.encode
+       Committed = stepped.Output.Committed
+       Rejected = stepped.Output.Rejected |> Option.map (sprintf "%A")
+       Performed = stepped.Output.Performed
+       Refusals = stepped.Refusals |> List.map Controls.describeRefusal |}
+
+[<Tests>]
+let checkedControls =
+    testList
+        "Phase 3116 — the controlled UI step checks the program's declared invariants"
+        [ test "with nothing declared, DurableControls.stepChecked is DurableControls.step, a suspension included" {
+              let run
+                  (stepper: DurableServices -> ControlServices -> string -> ServerSession -> LiveEvent -> ControlledStep)
+                  =
+                  let counter = Counter()
+                  let controls = controlsOn (Controls.inMemory ())
+                  let durable = durableWith (Journal.inMemory ())
+
+                  let session =
+                      ServerSession.init (servicesOf (registryOf counter.Performer) (auditing "done")) empty callWire
+
+                  DurableControls.record controls (Controls.suspend ops "halt") |> ignore
+                  let suspended = stepper durable controls "inv-0" session (clickEv 0)
+                  DurableControls.record controls (Controls.resume ops "reviewed") |> ignore
+                  let resumed = stepper durable controls "inv-1" suspended.Session (clickEv 1)
+                  [ controlledView suspended; controlledView resumed ], counter.Count
+
+              let breaches = ResizeArray()
+
+              let checkedViews, checkedCount =
+                  run (fun durable controls invocation session ev ->
+                      let stepped, b =
+                          DurableControls.stepChecked [] durable controls invocation session ev
+
+                      breaches.AddRange b
+                      stepped)
+
+              let views, count = run DurableControls.step
+
+              Expect.equal checkedViews views "the same controlled step, suspended and resumed"
+              Expect.equal checkedCount count "the performer ran as often"
+              Expect.isEmpty breaches "and no breach is reported"
+          }
+
+          test "a suspended session refuses at its gate before anything is checked" {
+              let counter = Counter()
+              let controls = controlsOn (Controls.inMemory ())
+
+              let session =
+                  ServerSession.init
+                      (servicesOf
+                          (registryOf counter.Performer)
+                          (breakingThen (Effect(ServerEffect.HostCall("audit", jstr "x", None)))))
+                      empty
+                      callWire
+
+              DurableControls.record controls (Controls.suspend ops "halt") |> ignore
+
+              let stepped, breaches =
+                  DurableControls.stepChecked
+                      okHolds
+                      (durableWith (Journal.inMemory ()))
+                      controls
+                      "inv-0"
+                      session
+                      (clickEv 0)
+
+              match stepped.Output.Rejected with
+              | Some(Gate _) -> ()
+              | other -> failtestf "expected a gate rejection from a suspended session, got %A" other
+
+              Expect.isEmpty breaches "nothing ran, so nothing was checked"
+
+              match stepped.Refusals with
+              | [ ControlRefusal.Suspended _ ] -> ()
+              | other -> failtestf "expected one suspension refusal, got %A" other
+
+              Expect.isTrue (obj.ReferenceEquals(stepped.Session, session)) "and the session is the caller's own"
+              Expect.equal counter.Count 0 "the performer was never reached"
+          }
+
+          test "a withdrawn host performer halts the plan before the boundary, so the handler is not checked" {
+              let counter = Counter()
+              let controls = controlsOn (Controls.inMemory ())
+
+              let session =
+                  ServerSession.init
+                      (servicesOf
+                          (registryOf counter.Performer)
+                          (breakingThen (Effect(ServerEffect.HostCall("audit", jstr "x", None)))))
+                      empty
+                      callWire
+
+              DurableControls.record controls (Controls.revoke ops "withdraw" "audit")
+              |> ignore
+
+              let stepped, breaches =
+                  DurableControls.stepChecked
+                      okHolds
+                      (durableWith (Journal.inMemory ()))
+                      controls
+                      "inv-0"
+                      session
+                      (clickEv 0)
+
+              Expect.isEmpty breaches "the revocation refused first, and the halted plan reached no boundary"
+
+              match stepped.Refusals with
+              | [ ControlRefusal.Revoked(capability, _, "withdraw") ] ->
+                  Expect.equal capability "host:audit" "the host performer"
+              | other -> failtestf "expected one revocation refusal, got %A" other
+
+              Expect.equal counter.Count 0 "the performer was never reached"
+              Expect.isFalse (Map.containsKey "ok" stepped.Session.Store.State) "and the handler rolled back"
+          }
+
+          test "a breach at the boundary comes before a withdrawn op performer's stage, which it never reaches" {
+              let opsRun = OpCounter()
+              let controls = controlsOn (Controls.inMemory ())
+
+              let services =
+                  { servicesOf
+                        (registryOf (Counter()).Performer)
+                        (breakingThen (Effect(ServerEffect.ApplyOps [ removeReadout ]))) with
+                      OpPerformance = opsRun.Performance }
+
+              revokeOps controls "withdrawn"
+
+              let stepped, breaches =
+                  DurableControls.stepChecked
+                      okHolds
+                      (durableWith (Journal.inMemory ()))
+                      controls
+                      "inv-0"
+                      (ServerSession.init services empty callWire)
+                      (clickEv 0)
+
+              Expect.equal (units breaches) [ Some "work", [ "ok-holds" ] ] "the boundary breached first"
+              Expect.isEmpty stepped.Refusals "so the op stage's refusal is never recorded"
+              Expect.equal opsRun.Count 0 "and the op performer was never invoked"
+          }
+
+          test
+              "DurableControls.runChecked is DurableControls.run with nothing declared, and performs nothing on a breach" {
+              let counter = Counter()
+              let handler = breakingThen (Effect(ServerEffect.HostCall("audit", jstr "x", None)))
+
+              let runWith invariants =
+                  DurableControls.runChecked
+                      invariants
+                      (durableWith (Journal.inMemory ()))
+                      (controlsOn (Controls.inMemory ()))
+                      "inv-0"
+                      (registryOf counter.Performer)
+                      Fuaran.Compute.DataFrame.noResolve
+                      "call"
+                      handler
+                      store
+
+              let plain =
+                  DurableControls.run
+                      (durableWith (Journal.inMemory ()))
+                      (controlsOn (Controls.inMemory ()))
+                      "inv-0"
+                      (registryOf counter.Performer)
+                      Fuaran.Compute.DataFrame.noResolve
+                      "call"
+                      handler
+                      store
+
+              let unbroken, none = runWith []
+              Expect.isEmpty none "nothing declared, nothing breached"
+
+              Expect.equal
+                  (CanonicalJson.encodeNode unbroken.Durable.Outcome.Store.Tree,
+                   unbroken.Durable.Outcome.Committed,
+                   unbroken.Durable.Outcome.Performed)
+                  (CanonicalJson.encodeNode plain.Durable.Outcome.Store.Tree,
+                   plain.Durable.Outcome.Committed,
+                   plain.Durable.Outcome.Performed)
+                  "and the run is `run`'s"
+
+              let before = counter.Count
+              let broken, breaches = runWith okHolds
+              Expect.equal (breaches |> List.map _.Invariant) [ "ok-holds" ] "the breach is named"
+              Expect.equal counter.Count before "the performer was not reached"
+              Expect.isFalse broken.Durable.Outcome.Committed "and the run rolled back"
+          } ]

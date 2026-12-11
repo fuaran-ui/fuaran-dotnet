@@ -10,6 +10,45 @@ consequence.
 
 ---
 
+## 2026-12-11 — D73: the UI event step takes the dispatch, and its checked forms keep the event's pending questions under an event breach
+
+**Decided (Phase 3116).** `Fuaran.UI.Program.Server` reaches the three checked session entry points Program 0.19.0
+and 0.20.0 offer (`ServerSession.dispatchChecked`, `Durable.stepViaChecked`, `DurableControls.stepViaChecked`).
+Three rulings.
+
+1. **One body, over the dispatch.** The UI event step (the validation gate, the confirm round trip of Phase 2106,
+   the commit flush of Phase 2198) is `ServerSession.stepWithDispatch dispatch session event`, where `dispatch` is
+   `session -> nodeId -> action -> session * output`. `stepWith arm` is that body at
+   `Fuaran.Program.Server.ServerSession.dispatchWith arm`, and keeps its signature and its behaviour. Program's
+   checked durable step hands its transport the dispatch rather than an arm, because the event's check reads the
+   store the event's fold leaves, which no arm sees; a transport written over the dispatch serves both. *Rejected:*
+   a second copy of the step for the checked forms. The gate and the round trip are exactly what must not differ
+   between a checked and an unchecked step.
+2. **The checked forms.** `ServerSession.stepChecked`, `Durable.stepChecked` and `DurableControls.stepChecked` take
+   the invariants first, in Program's closed form (`Invariant<Binding<JVal>, TreeOp<obj>> list`), and return,
+   beside the step, the breaches by unit as Program returns them: `(Some handler, breaches)` for a handler, by its
+   registered name, and `(None, breaches)` for the event's own run. With nothing declared each answers exactly as
+   its unchecked form. The adapter's handler-level runs were unchecked too, and each checked form is one call beside
+   the unchecked one, so `Durable.runChecked` and `DurableControls.runChecked` are added on the phase's own
+   condition, at the in-memory op performance `run` already uses.
+3. **An event breach leaves the questions as the event found them.** Program rolls an event breach back to the LAST
+   CHECKED STATE, never past a handler that committed, and reports the step uncommitted with no client effect. The
+   UI step then puts back the questions that were pending when the event arrived: an event that was rolled back
+   neither answers a question nor withdraws one, as a refusal leaves them. So when no handler committed during the
+   event the session returns as it arrived, pending questions included, and a commit the event would have flushed
+   is not written; when a handler committed first, its bindings stand (Program's rule) and the questions are the
+   arrival's. A breach in a handler alone is that handler's own rollback, and the event's questions move as they do
+   for a halted handler. *Rejected:* returning the arrival session whole on every event breach. It would discard
+   the bindings of a handler that committed and performed, which Program's rollback deliberately keeps.
+
+**No escape hatch is created or widened.** The checked steps add a refusal and nothing else: no seam, no registry
+a tree selects from, no default that fails open. The invariants are host-supplied data in Program's closed form,
+never read from a document a caller sends; an empty declaration is the unchecked step.
+
+**Consequence.** Additive to `Fuaran.UI.Program.Server`, riding the 0.115.0 draft: the surface guard over the
+package against Phase 3115's build reports six methods added and none removed or retyped. The author-facing
+spelling of an invariant stays with Phase 2972; until it ships only a host supplies a declaration.
+
 ## 2026-12-11 — D72: the program adapters take `Fuaran.Program` 0.20.0, and their signed-envelope functions take the core's binding and check in the core's positions
 
 **Decided (Phase 3115).** The UI tier pins `Fuaran.Program.*` 0.20.0 (from 0.17.0, one hop across 0.18.0 and

@@ -7869,6 +7869,18 @@ UI action's lowering and every refusal token the adapters emit; the program wire
 runtime and server suites run with the construction sites the hop forced, the demanded documents at version 16 and
 the query-schema assertions moved to the package walk's answers (D72); no assertion was removed.
 
+**Phase 3116 — additive, rides this slot.** `Fuaran.UI.Program.Server` gains the dispatch-taking UI event step and
+the checked steps over Program's checked entry points: `ServerSession.stepWithDispatch` (the one body of the event
+step; `stepWith arm` is it at `dispatchWith arm`), `ServerSession.stepChecked`, `Durable.stepChecked`,
+`DurableControls.stepChecked`, `Durable.runChecked` and `DurableControls.runChecked`. Each checked form takes the
+program's declared invariants first, in Program's form, and returns the breaches by unit beside its unchecked
+result; with nothing declared it answers exactly as its unchecked form. Under an event breach the session's pending
+confirm questions are the ones the event found, and a commit the event would have flushed is not written. No
+existing member changes its signature or its behaviour. The surface guard against Phase 3115's build classes the
+change additive: six methods added, none removed or retyped. `docs/DECISIONS.md` D73 records the rulings. No kind is
+added, so the vocabulary charter is not engaged, and no escape hatch is created or widened: the checked steps add a
+refusal, and the invariants are host-supplied data.
+
 ---
 
 ## 0.114.0 (RELEASED — tagged v0.114.0 at c7dc8aa4, 2026-12-10) — the slot opened after v0.113.1 was released, by Phase 2551 (the page layers fold), advanced to breaking by Phases 2819, 3014, and 3091, and carrying Phases 3076, 3077, and 3078 (`Fuaran.UI.Drawing3D`)

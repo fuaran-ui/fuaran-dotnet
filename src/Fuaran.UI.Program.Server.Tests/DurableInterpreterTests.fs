@@ -1793,3 +1793,252 @@ let tests =
                         [ "atMostOnce"; "atLeastOnce"; "exactlyOnceEffective" ]
                         "and the spellings are the agreed ones, pinned literally"
                 } ] ]
+
+// ─── declared invariants under the durable interpreter (Phase 3116) ──────────
+
+/// `ok` holds while it is absent or `true`.
+let private okHolds: Invariant<Binding<Fuaran.Core.JVal>, TreeOp<obj>> list =
+    [ { Name = "ok-holds"
+        Condition = InvariantCondition.OverStore(Binding.State("ok", Some(Fuaran.Core.JBool true))) } ]
+
+let private workEndpoint = "/handlers/work"
+
+/// A question whose `yes` breaks `ok`, and a button whose action the test picks.
+let private checkedSessionOf (services: ServerServices) (onCall: Action<obj>) : ServerSession =
+    let tree =
+        Fuaran.dashboard
+            "root"
+            { Defaults.dashboard<obj> with
+                Children =
+                    [ Fuaran.button
+                          "ask"
+                          { Defaults.button<obj> with
+                              Label = TextSource.Literal "ask"
+                              OnClick =
+                                  Action.Confirm(
+                                      TextSource.Literal "Sure?",
+                                      Action.SetState("ok", Some(Fuaran.Core.JBool false), None),
+                                      None
+                                  ) }
+                      Fuaran.button
+                          "call"
+                          { Defaults.button<obj> with
+                              Label = TextSource.Literal "call"
+                              OnClick = onCall } ] }
+
+    ServerSession.init services empty (WireTree.ofDecoded tree)
+
+let private click (nodeId: string) (payload: (string * LiveValue) list) : LiveEvent =
+    { ConnId = "durable"
+      NodeId = nodeId
+      Event = "click"
+      Payload = Map.ofList payload
+      LastSeq = 0 }
+
+let private answerAsk (accepted: bool) =
+    click
+        "ask"
+        [ ConfirmAnswer.TokenKey, LiveValue.Str "ask#"
+          ConfirmAnswer.AcceptedKey, LiveValue.Bool accepted ]
+
+let private workServices (performer: Fuaran.Core.JVal -> Result<Fuaran.Core.JVal, string>) (stages: HandlerStage list) =
+    { ServerServices.createPermissive with
+        Effects = registryOf [ "audit", performer ] }
+    |> ServerServices.withHandler workEndpoint { Name = "work"; Stages = stages }
+
+/// A journal that also keeps every record appended to it, under any invocation.
+let private keeping (seen: ResizeArray<JournalEntry>) (inner: EffectJournal) : EffectJournal =
+    { inner with
+        Append =
+            fun entry ->
+                seen.Add entry
+                inner.Append entry }
+
+/// The comparable projection of one step.
+let private stepView (session: ServerSession, out: ServerStepOutput) =
+    {| Resolved = CanonicalJson.encodeNode out.Resolved
+       State = session.Store.State |> Map.map (fun _ v -> sprintf "%A" v)
+       Effects = out.ClientEffects |> List.map ClientEffect.encode
+       Committed = out.Committed
+       Rejected = out.Rejected |> Option.map (sprintf "%A")
+       Performed = out.Performed
+       Diagnostics = out.Diagnostics |> List.map (sprintf "%A") |}
+
+let private units (breaches: (string option * InvariantBreach list) list) =
+    breaches
+    |> List.map (fun (unit, broken) -> unit, broken |> List.map _.Invariant)
+
+let private pendingIn (session: ServerSession) =
+    fst (BoundedDriver.ConfirmRoundTrip.take session.Store)
+
+let private freshDurable () =
+    DurableServices.create |> DurableServices.withJournal (Journal.inMemory ())
+
+[<Tests>]
+let checkedSteps =
+    testList
+        "Phase 3116 — the durable UI step checks the program's declared invariants"
+        [ test "with nothing declared, Durable.stepChecked is Durable.step, event by event" {
+              let services =
+                  workServices
+                      (fun _ -> Ok(jstr "recorded"))
+                      [ Effect(ServerEffect.HostCall("audit", jstr "x", None))
+                        Compute(Action.SetState("status", Some(jstr "worked"), None)) ]
+
+              let script = [ click "ask" []; click "call" []; click "ask" []; answerAsk true ]
+              let start = checkedSessionOf services (Action.Call(workEndpoint, None, None))
+
+              let run
+                  (stepper: DurableServices -> string -> ServerSession -> LiveEvent -> ServerSession * ServerStepOutput)
+                  =
+                  let durable = freshDurable ()
+
+                  script
+                  |> List.mapi (fun i ev -> i, ev)
+                  |> List.scan
+                      (fun (s, _) (i, ev) -> let n, o = stepper durable (sprintf "inv-%d" i) s ev in n, Some o)
+                      (start, None)
+                  |> List.choose (fun (s, o) -> o |> Option.map (fun o -> stepView (s, o)))
+
+              let breaches = ResizeArray()
+
+              let checkedRun =
+                  run (fun durable invocation s ev ->
+                      let n, o, b = Durable.stepChecked [] durable invocation s ev
+                      breaches.AddRange b
+                      n, o)
+
+              Expect.equal checkedRun (run Durable.step) "the same session and output at every step"
+              Expect.isEmpty breaches "and no breach is reported"
+          }
+
+          test "a handler that would breach at the durable boundary performs nothing and journals no perform record" {
+              let counter = Counter()
+              let seen = ResizeArray<JournalEntry>()
+
+              let services =
+                  workServices
+                      (counting counter "recorded")
+                      [ Compute(Action.SetState("ok", Some(Fuaran.Core.JBool false), None))
+                        Effect(ServerEffect.HostCall("audit", jstr "x", None)) ]
+
+              let durable =
+                  DurableServices.create
+                  |> DurableServices.withJournal (keeping seen (Journal.inMemory ()))
+
+              let next, out, breaches =
+                  Durable.stepChecked
+                      okHolds
+                      durable
+                      "inv"
+                      (checkedSessionOf services (Action.Call(workEndpoint, None, None)))
+                      (click "call" [])
+
+              Expect.equal (units breaches) [ Some "work", [ "ok-holds" ] ] "the handler breached, by its name"
+              Expect.equal counter.Count 0 "its performer was never reached"
+
+              Expect.isEmpty
+                  (seen |> Seq.filter (fun e -> e.Step <> Journal.InvocationStep) |> List.ofSeq)
+                  "and the journal holds no perform record"
+
+              Expect.isEmpty out.Performed "nothing is reported performed"
+              Expect.isFalse (Map.containsKey "ok" next.Store.State) "the handler rolled itself back"
+          }
+
+          test "an event breach rolls back to the last checked state, yields no client effect and keeps the question" {
+              let counter = Counter()
+
+              let services =
+                  workServices
+                      (counting counter "recorded")
+                      [ Effect(ServerEffect.HostCall("audit", jstr "x", None))
+                        Compute(Action.SetState("status", Some(jstr "worked"), None)) ]
+
+              let onCall =
+                  Action.Chain
+                      [ Action.Call(workEndpoint, None, None)
+                        Action.Navigate(TextSource.Literal "/after", NavigateTarget.Self)
+                        Action.SetState("ok", Some(Fuaran.Core.JBool false), None) ]
+
+              let asked, _ =
+                  Durable.step (freshDurable ()) "inv-0" (checkedSessionOf services onCall) (click "ask" [])
+
+              Expect.equal (pendingIn asked) [ "ask#" ] "premise: a question is pending"
+
+              let uncheckedNext, uncheckedOut =
+                  Durable.step (freshDurable ()) "inv-1" asked (click "call" [])
+
+              Expect.isNonEmpty uncheckedOut.ClientEffects "premise: unchecked, the event navigates"
+              Expect.isTrue (Map.containsKey "ok" uncheckedNext.Store.State) "and writes `ok`"
+
+              let before = counter.Count
+
+              let next, out, breaches =
+                  Durable.stepChecked okHolds (freshDurable ()) "inv-1" asked (click "call" [])
+
+              Expect.equal (units breaches) [ None, [ "ok-holds" ] ] "the event's own run breached"
+              Expect.equal counter.Count (before + 1) "the handler committed before the breach, and performed once"
+
+              Expect.equal
+                  (Map.tryFind "status" next.Store.State |> Option.map string)
+                  (Some "worked")
+                  "the rollback stops at the store the committed handler left"
+
+              Expect.isFalse (Map.containsKey "ok" next.Store.State) "and undoes the write after it"
+              Expect.isEmpty out.ClientEffects "the event yields no client effect"
+              Expect.isFalse out.Committed "and reports itself uncommitted"
+              Expect.equal (pendingIn next) [ "ask#" ] "the pending question stands, as the event found it"
+          }
+
+          test "Durable.runChecked is Durable.run with nothing declared, and performs nothing on a breach" {
+              let handler =
+                  { Name = "work"
+                    Stages =
+                      [ Compute(Action.SetState("ok", Some(Fuaran.Core.JBool false), None))
+                        Effect(ServerEffect.HostCall("audit", jstr "x", None)) ] }
+
+              let counter = Counter()
+              let registry = registryOf [ "audit", counting counter "recorded" ]
+
+              let plain =
+                  Durable.run
+                      (freshDurable ())
+                      "inv"
+                      registry
+                      Fuaran.Compute.DataFrame.noResolve
+                      "node"
+                      handler
+                      emptyStore
+
+              let unbroken, none =
+                  Durable.runChecked
+                      []
+                      (freshDurable ())
+                      "inv"
+                      registry
+                      Fuaran.Compute.DataFrame.noResolve
+                      "node"
+                      handler
+                      emptyStore
+
+              Expect.isEmpty none "nothing declared, nothing breached"
+              Expect.equal (projectionOf unbroken.Outcome) (projectionOf plain.Outcome) "and the run is `run`'s"
+
+              let before = counter.Count
+
+              let broken, breaches =
+                  Durable.runChecked
+                      okHolds
+                      (freshDurable ())
+                      "inv"
+                      registry
+                      Fuaran.Compute.DataFrame.noResolve
+                      "node"
+                      handler
+                      emptyStore
+
+              Expect.equal (breaches |> List.map _.Invariant) [ "ok-holds" ] "the breach is named"
+              Expect.equal counter.Count before "the performer was not reached"
+              Expect.isFalse broken.Outcome.Committed "and the run rolled back"
+              Expect.isEmpty broken.Invoked "performing nothing"
+          } ]
