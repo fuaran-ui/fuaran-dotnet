@@ -10,6 +10,24 @@ consequence.
 
 ---
 
+## 2026-12-11 — D74: this repository's emitter is the one writer of the demanded effect-projection corpus
+
+**Ruled (2026-12-11), closing the question D72 item 2 left open.** `demanded-effect-projection.json` exists twice:
+the canonical file in the program repository's `conformance/`, and this repository's copy under
+`src/Fuaran.UI.Program.Server.Tests/conformance/`, declared in `copies.json` with a byte check. The file has one
+writer, and it is the emitter here (`src/Fuaran.UI.Program.Server.Tests/emit-demanded-conformance.fsx`). Its
+`generator` member names that emitter in both files, and the two are byte-identical whenever both sit at the same
+document version. The program repository's copy carries the emitter's bytes again (its `DECISIONS.md` D102).
+
+*Rejected:* the program repository as the writer. Two of the vectors are harvests of a UI program, which only the
+server UI adapter can produce, so a file kept by hand there could only ever be checked against this emitter's
+output.
+
+**Consequence.** A document-version move lands in the program repository first. It edits its copy by hand to the
+bytes this emitter will write and leaves `generator` unchanged; the raise here re-emits, and the byte check then
+compares the two files whole. A difference at that point is a defect in whichever side departed from the encoder's
+bytes, and is fixed there. No source, test, vector or package content moves in this repository.
+
 ## 2026-12-11 — D73: the UI event step takes the dispatch, and its checked forms keep the event's pending questions under an event breach
 
 **Decided (Phase 3116).** `Fuaran.UI.Program.Server` reaches the three checked session entry points Program 0.19.0
@@ -72,7 +90,8 @@ spelling of an invariant stays with Phase 2972; until it ships only a host suppl
    declares. The emitted vectors are byte-identical to the program repository's copy at `v0.20.0`. Its header is
    not: that repository's copy now names itself hand-maintained there, while `copies.json` here names this
    repository as the file's writer. Which repository writes it is a ruling between the two, not this phase's to
-   take, so the record and the emitter here are left as they stand and the difference is reported.
+   take, so the record and the emitter here are left as they stand and the difference is reported. (Ruled the
+   same day: D74.)
 3. **The query-schema tests follow the evaluator package's walk.** Program 0.18.0 (fuaran#2878) replaced its own
    schema derivation with the evaluator package's (`SchemaWalk`, `SourceSchemas.knowledgeOf` / `outputOf`,
    `Transform.verbName`). Where the walk now answers differently the assertions move to its answer and keep their
