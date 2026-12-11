@@ -513,7 +513,7 @@ try {
 
     # 11. The property concurrency puts at risk: a red compile whose output arrived interleaved.
     Assert 'a compile that fails under concurrency is named in the failure list' `
-    ($red.Text -match 'Fable portability compile FAILED for .*SelfTest\.Root') $red.Text
+    ($red.Text -match '(?m)^\s+Fable portability compile \S*SelfTest\.Root\S* FAILED \(exit ') $red.Text
     Assert 'and the stage still exits non-zero' ($red.Exit -ne 0) $red.Text
     Assert 'while its concurrent sibling is still reported as compiled' `
     ($red.Text -match '(?m)^\s+[\d.]+s\s+parsed.*compiled\s+.*SelfTest\.Armed') $red.Text
