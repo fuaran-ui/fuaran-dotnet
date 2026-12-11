@@ -1,4 +1,4 @@
-/// K7 (docs/generic-tier.md §3.7), pinned BEFORE the hash swap it licenses.
+/// K7 (the Fuaran.Program repository's docs/generic-tier.md §3.7), pinned BEFORE the hash swap it licenses.
 ///
 /// Phase 1896 replaced the UI tier's `Hashing.sha256Hex` with Core's
 /// `Hash.sha256Hex` in the signed envelope's tree hash, on the assumption that

@@ -1,6 +1,6 @@
 /// The UI witness — the UI tier's fourteen-arm action union, its node tree, its
 /// binding store, its tree-ops and its client effects, seen through the generic
-/// core's witness contract (DECISIONS.md D18, docs/generic-tier.md §3).
+/// core's witness contract (DECISIONS.md D18, the Fuaran.Program repository's docs/generic-tier.md §3).
 ///
 /// Part of the `Fuaran.UI.Program` adapter package: the core packages reference
 /// no UI-tier package, and this is the instantiation the existing suite, the

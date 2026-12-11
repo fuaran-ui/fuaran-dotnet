@@ -31,7 +31,7 @@ module Fuaran.UI.Program.Server.Tests.DemandedCorpus
 // against its own decoder with no UI type in reach; this suite certifies that
 // the documents are the ones this tier produces. They are not part of the program wire specification's
 // corpus — that specification does not spell the demanded document (see
-// `docs/generic-tier.md` §6), so the five-artefact forward coupling does not
+// the Fuaran.Program repository's `docs/generic-tier.md` §6), so the five-artefact forward coupling does not
 // reach them.
 //
 // Nothing here names any consumer. The corpus describes this document and is

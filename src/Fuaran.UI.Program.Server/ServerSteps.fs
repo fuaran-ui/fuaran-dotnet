@@ -2,7 +2,7 @@ namespace Fuaran.UI.Program.Server
 
 // ============================================================================
 //  The server placement's UI EVENT STEP — the part of the session that is the
-//  UI tier's transport rather than the algebra (K8, docs/generic-tier.md §4
+//  UI tier's transport rather than the algebra (K8, the Fuaran.Program repository's docs/generic-tier.md §4
 //  part (c)).
 //
 //  An inbound `LiveEvent` meets the UI tier's G1 gate (`Validation.validate`);

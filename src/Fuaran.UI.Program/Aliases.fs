@@ -4,7 +4,7 @@ namespace Fuaran.UI.Program
 //  The pre-Phase-1896 names, at the UI witness.
 //
 //  Part of the `Fuaran.UI.Program` adapter package (Phase 1896 wrote it, Phase
-//  1897 made it a package). docs/generic-tier.md §5.1: the adapter keeps the old names
+//  1897 made it a package). the Fuaran.Program repository's docs/generic-tier.md §5.1: the adapter keeps the old names
 //  as closed aliases and partially applied modules, so a consumer migrates by
 //  changing a package reference and adding one `open` — AFTER
 //  `open Fuaran.Program.Bounded`, because a module here and a core module of
