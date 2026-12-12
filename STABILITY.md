@@ -7924,8 +7924,9 @@ stable surface under `Fuaran.UI.ThemeManifest`. See `src/Fuaran.UI.ThemeManifest
 scope floor narrows to exclude `*/` and `verify` stops reading refused literals.
 
 **Phase 3152 — additive (reference stylesheet hooks and rules; no public signature or wire changes), rides this
-slot:** package `Fuaran.UI.Renderer` (`content/fuaran-reference.css` and its byte-identical copies in `fuaran-ts`,
-`fuaran-go`, `fuaran-rs` and `fuaran-py`). Three non-breaking stylesheet additions: (1) `.fuaran-button-primary` and
+slot:** packages `Fuaran.UI.Renderer` (`content/fuaran-reference.css` and its byte-identical copies in `fuaran-ts`,
+`fuaran-go`, `fuaran-rs` and `fuaran-py`) and `Fuaran.UI.Renderer.Web` (embedded manifest and fingerprint synced to
+`@fuaran-ui/renderer@0.31.1`, bundle bytes unchanged). Three non-breaking stylesheet additions: (1) `.fuaran-button-primary` and
 `.fuaran-form-submit` replace hardcoded `color: white` with `var(--fuaran-tone-brand-on-solid, #ffffff)` and
 `.fuaran-button-destructive` replaces `color: white` with `var(--fuaran-tone-critical-on-solid, #ffffff)`, keeping
 both tokens omitted from `:root` as documented `docs/HOST-STYLING-CHECKLIST.md` §1.4b fallback-only extension points
