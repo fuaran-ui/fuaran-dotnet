@@ -7909,6 +7909,20 @@ rulings. No kind is added and no wire byte moves. **An escape hatch is created**
 hosted connection, whose handler is host code past every admission check; its inventory entry states what crosses,
 what mediates and what is not claimed.
 
+**Phase 3103 — behaviour change (no public signature changes), rides this slot (the slot is already breaking-class
+by Phase 3115):** package `Fuaran.UI.ThemeManifest`. Two fixes in `ThemeBridge`: (1) `ThemeBridge.verify` skips
+token values that fail `EmissionGrammar.isSafeStylesheetValue` (and `tryParseHex` validates digits 6–7 of an 8-digit
+hex string instead of ignoring them), so a refused literal like `"#ffffff;x"` never produces a contrast finding from
+its literal — bridged contract stems (tone slots and named roles in `namedRoleStems`) fall back to their catalogue
+reference defaults matching what the emitted stylesheet leaves in place, and unbound named roles whose token was
+refused resolve to `None` (`CheckStatus.Indeterminate`); (2) the stylesheet header comment names `options.Scope`
+instead of hardcoding `:root`, and `isSafeScope` also refuses `*/` so a scope cannot close the header comment early.
+No public type, member or signature changes, and a `:root`-scoped bridge with safe tokens is byte-identical to
+`v0.114.0`; only the header comment of a non-`:root`-scoped bridge moves, and the header comment is not a listed
+stable surface under `Fuaran.UI.ThemeManifest`. See `src/Fuaran.UI.ThemeManifest/README.md` and
+`docs/THEME-BRIDGE-GUIDE.md`. **No kind is added, merged or retired; no escape hatch is created or widened** — the
+scope floor narrows to exclude `*/` and `verify` stops reading refused literals.
+
 ---
 
 ## 0.114.0 (RELEASED — tagged v0.114.0 at c7dc8aa4, 2026-12-10) — the slot opened after v0.113.1 was released, by Phase 2551 (the page layers fold), advanced to breaking by Phases 2819, 3014, and 3091, and carrying Phases 3076, 3077, and 3078 (`Fuaran.UI.Drawing3D`)

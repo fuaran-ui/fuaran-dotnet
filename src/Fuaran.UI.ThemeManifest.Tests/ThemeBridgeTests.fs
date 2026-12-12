@@ -737,7 +737,10 @@ let unsafeInputTests =
                     brownfield,
                     { BridgeOptions.tonesOnly with
                         Scope = ".themed-region" },
-                    "5f875b2f1abfdc57ea5002c446562bef9a60e73e7eb9bd9cab6946a3bda4b03a",
+                    // Phase 3103 updated the header comment from `:root` to `{options.Scope}`,
+                    // moving only this scoped CSS hash from f6fb0d95's 5f875b2f...; all five
+                    // `:root` CSS hashes below remain byte-identical to f6fb0d95.
+                    "2a7e53713b966fee382bc7859eea28f9c675598870f665f3c3ce753239f2ffec",
                     "bb68c3078e4a3ca7b720c6519c49bfcd0d7fd4b0a3ff3c93a15ac986658a9baf",
                     "b81c488a840ae4a8760546291f6b6f61353007acc1e71f66b4e3f647e4783e69"
                     "example manifest, reference",
@@ -769,4 +772,167 @@ let unsafeInputTests =
                       (sha256 (CoverageReport.toMarkdown result.Coverage))
                       markdown
                       $"{name}: the Markdown report"
+          } ]
+
+[<Tests>]
+let verifyAndScopeHeaderTests =
+    testList
+        "ThemeBridge — refused verify values and scoped header (Phase 3103)"
+        [ test "verify skips a refused literal on a tone role and judges the reference default instead" {
+              let manifest =
+                  { withBrandValue "#ffffff;x" with
+                      Invariants = [ Invariant.create (InvariantKind.ContrastFloor("Brand", 4.5)) ] }
+
+              let bridge, verification = ThemeBridge.emitAndVerify manifest literalTones
+
+              Expect.equal
+                  (bridge.Coverage.Refused |> List.map _.FuaranVar)
+                  [ "--fuaran-tone-brand-fg" ]
+                  "the unsafe literal is refused by the emitter"
+
+              match verification.ContrastChecks with
+              | [ c ] ->
+                  Expect.equal c.Foreground (Some "#1d4ed8") "the sheet leaves the reference default in place"
+                  Expect.equal c.Background (Some "#eff6ff") "the brand bg reference default is used"
+                  Expect.equal c.Status CheckStatus.Passed "the reference default pair passes 4.5:1"
+              | other -> failtest $"expected one contrast check, got %A{other}"
+          }
+
+          test
+              "verify skips a refused literal on a named role bound to a contract stem and falls back to its reference default" {
+              let manifest =
+                  { withBrandValue "#000000{}" with
+                      Tokens =
+                          [ { Name = "ink"
+                              Type = "color"
+                              Value = "#ffffff;x"
+                              Description = None
+                              Role = None }
+                            { Name = "paper"
+                              Type = "color"
+                              Value = "#ffffff"
+                              Description = None
+                              Role = None } ]
+                      Roles =
+                          [ { Role = ManifestRole.Named "body-text"
+                              TokenName = "ink" }
+                            { Role = ManifestRole.Named "page-surface"
+                              TokenName = "paper" } ]
+                      Invariants = [ Invariant.create (InvariantKind.ContrastFloor("body-text", 7.0)) ] }
+
+              let verification = ThemeBridge.verify manifest
+
+              match verification.ContrastChecks with
+              | [ c ] ->
+                  Expect.equal c.Foreground (Some "#1f2937") "body-text maps to tone-default-fg reference default"
+                  Expect.equal c.Background (Some "#ffffff") "page-surface uses its safe token"
+                  Expect.equal c.Status CheckStatus.Passed "reference-default ink on white clears 7.0:1"
+              | other -> failtest $"expected one contrast check, got %A{other}"
+          }
+
+          test "verify resolves an unbound named role with a refused literal to None (Indeterminate)" {
+              let manifest =
+                  { ThemeManifest.empty with
+                      Tokens =
+                          [ { Name = "badge-ink"
+                              Type = "color"
+                              Value = "#ffffff;x"
+                              Description = None
+                              Role = None }
+                            { Name = "paper"
+                              Type = "color"
+                              Value = "#000000"
+                              Description = None
+                              Role = None } ]
+                      Roles =
+                          [ { Role = ManifestRole.Named "badge-text"
+                              TokenName = "badge-ink" }
+                            { Role = ManifestRole.Named "page-surface"
+                              TokenName = "paper" } ]
+                      Invariants = [ Invariant.create (InvariantKind.ContrastFloor("badge-text", 4.5)) ] }
+
+              let verification = ThemeBridge.verify manifest
+
+              match verification.ContrastChecks with
+              | [ c ] ->
+                  Expect.equal c.Foreground None "refused unbound named role yields no foreground value"
+                  Expect.equal c.Background (Some "#000000") "safe page-surface resolves"
+                  Expect.equal c.Ratio None "no ratio computed from a refused value"
+
+                  match c.Status with
+                  | CheckStatus.Indeterminate _ -> ()
+                  | other -> failtest $"expected Indeterminate, got %A{other}"
+              | other -> failtest $"expected one contrast check, got %A{other}"
+          }
+
+          test "header comment names the scope when Scope is not :root" {
+              let result =
+                  ThemeBridge.emitCss
+                      brownfield
+                      { BridgeOptions.tonesOnly with
+                          Scope = ".themed-region" }
+
+              Expect.stringContains
+                  result.Css
+                  "   Load AFTER fuaran-reference.css so this .themed-region block overrides the defaults."
+                  "header names the non-root scope"
+
+              Expect.isFalse (result.Css.Contains "this :root block") "header does not hardcode :root for scoped output"
+
+              Expect.equal
+                  (sha256 (result.Css.Replace("this .themed-region block", "this :root block")))
+                  "5f875b2f1abfdc57ea5002c446562bef9a60e73e7eb9bd9cab6946a3bda4b03a"
+                  "only the scope name in the header comment changed relative to f6fb0d95"
+          }
+
+          test "verify skips a refused page-surface value and falls back to the tone-default-bg reference default" {
+              let manifest =
+                  { ThemeManifest.empty with
+                      Tokens =
+                          [ { Name = "ink"
+                              Type = "color"
+                              Value = "#1f2937"
+                              Description = None
+                              Role = None }
+                            { Name = "paper"
+                              Type = "color"
+                              Value = "#000000; body { color: red }"
+                              Description = None
+                              Role = None } ]
+                      Roles =
+                          [ { Role = ManifestRole.Named "body-text"
+                              TokenName = "ink" }
+                            { Role = ManifestRole.Named "page-surface"
+                              TokenName = "paper" } ]
+                      Invariants = [ Invariant.create (InvariantKind.ContrastFloor("body-text", 7.0)) ] }
+
+              let verification = ThemeBridge.verify manifest
+
+              match verification.ContrastChecks with
+              | [ c ] ->
+                  Expect.equal c.Foreground (Some "#1f2937") "safe ink resolves"
+                  Expect.equal c.Background (Some "#ffffff") "refused page-surface falls back to tone-default-bg"
+                  Expect.equal c.Status CheckStatus.Passed "safe ink on reference white passes 7.0:1"
+              | other -> failtest $"expected one contrast check, got %A{other}"
+          }
+
+          test "a scope that could close the header comment early is refused and emits nothing" {
+              for badScope in [ ".themed */ body"; "[data-x=\"*/\"]"; "*/ .x /*" ] do
+                  let options =
+                      { BridgeOptions.tonesOnly with
+                          Scope = badScope }
+
+                  Expect.equal
+                      (ThemeBridge.tryEmitCss brownfield options)
+                      (Error BridgeError.UnsafeScope)
+                      $"%A{badScope}: tryEmitCss refuses the scope"
+
+                  let raised =
+                      try
+                          ThemeBridge.emitCss brownfield options |> ignore
+                          None
+                      with BridgeRefused e ->
+                          Some e
+
+                  Expect.equal raised (Some BridgeError.UnsafeScope) $"%A{badScope}: emitCss raises UnsafeScope"
           } ]

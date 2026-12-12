@@ -79,11 +79,12 @@ type EmitMode =
 /// `Mode` picks reference-vs-literal; `Families` selects which 12.H
 /// contract families to emit.
 ///
-/// `Scope` meets the stylesheet floor (`EmissionGrammar.isSafeStylesheetValue`)
-/// and must not be blank; one that does not is refused and nothing is emitted
-/// (Phase 3091). The floor refuses `<` and `>`, so a child combinator is
-/// refused with them: a descendant, class or attribute selector scopes the
-/// same block.
+/// `Scope` meets the stylesheet floor (`EmissionGrammar.isSafeStylesheetValue`),
+/// must not contain `*/` (so it cannot close the header comment early), and
+/// must not be blank; one that does not is refused and nothing is emitted
+/// (Phase 3091, Phase 3103). The floor refuses `<` and `>`, so a child
+/// combinator is refused with them: a descendant, class or attribute selector
+/// scopes the same block.
 type BridgeOptions =
     { Scope: string
       Mode: EmitMode
@@ -393,6 +394,7 @@ let private refusalFor (mode: EmitMode) (token: ManifestToken) : RefusalReason o
 let private isSafeScope (scope: string) : bool =
     not (System.String.IsNullOrWhiteSpace scope)
     && Fuaran.UI.EmissionGrammar.isSafeStylesheetValue scope
+    && not (scope.Contains "*/")
 
 /// The bridge under a scope that has met its floor. A token value (literal
 /// mode) or name (reference mode) that fails its floor is omitted, so the
@@ -469,7 +471,7 @@ let private emitUnderSafeScope (manifest: ThemeManifest) (options: BridgeOptions
                 lines
 
         [ "/* Fuaran host-styling bridge — generated from a ThemeManifest (Phase 165)."
-          "   Load AFTER fuaran-reference.css so this :root block overrides the defaults."
+          $"   Load AFTER fuaran-reference.css so this {options.Scope} block overrides the defaults."
           "   Unmapped contract variables inherit their reference defaults via the cascade. */"
           $"{options.Scope} {{"
           body
@@ -485,9 +487,9 @@ let private emitUnderSafeScope (manifest: ThemeManifest) (options: BridgeOptions
 
 /// Emit the bridge stylesheet + coverage report for a manifest, or
 /// `BridgeError.UnsafeScope` — with nothing emitted — when the scope selector
-/// is blank or fails the stylesheet floor. A token value (literal mode) or name
-/// (reference mode) that fails its floor is omitted, so the reference default
-/// applies, and named in `CoverageReport.Refused` (Phase 3091).
+/// is blank, contains `*/`, or fails the stylesheet floor. A token value (literal
+/// mode) or name (reference mode) that fails its floor is omitted, so the reference
+/// default applies, and named in `CoverageReport.Refused` (Phase 3091).
 let tryEmitCss (manifest: ThemeManifest) (options: BridgeOptions) : Result<BridgeResult, BridgeError> =
     if isSafeScope options.Scope then
         Ok(emitUnderSafeScope manifest options)
@@ -696,10 +698,13 @@ let private tryParseHex (raw: string) : (float * float * float) option =
             match hex1 0, hex1 1, hex1 2 with
             | Some r, Some g, Some b -> Some(r, g, b)
             | _ -> None
-        | 6
-        | 8 ->
+        | 6 ->
             match hex2 0, hex2 2, hex2 4 with
             | Some r, Some g, Some b -> Some(r, g, b)
+            | _ -> None
+        | 8 ->
+            match hex2 0, hex2 2, hex2 4, hex2 6 with
+            | Some r, Some g, Some b, Some _ -> Some(r, g, b)
             | _ -> None
         | _ -> None
 
@@ -779,20 +784,40 @@ module VerificationResult =
     let passed (result: VerificationResult) : bool =
         List.isEmpty (violations result) && List.isEmpty result.ChartPalette
 
+let private isSafeTokenValue (token: ManifestToken) : bool =
+    Fuaran.UI.EmissionGrammar.isSafeStylesheetValue token.Value
+
+let private catalogueDefaultFor (stem: string) : string option =
+    catalogue
+    |> List.tryPick (fun (_, s, dflt) -> if s = stem then Some dflt else None)
+
 /// Resolve the value a contract stem renders as: the bound host token's
-/// value if mapped, else the reference default.
+/// value if mapped and safe to emit, else the reference default (which is
+/// what the emitted sheet leaves in place when a token value is refused).
 let private resolvedValueOf (resolver: Resolver) (stem: string) : string option =
     match resolveToken resolver stem with
-    | Some t -> Some t.Value
-    | None ->
-        catalogue
-        |> List.tryPick (fun (_, s, dflt) -> if s = stem then Some dflt else None)
+    | Some t when isSafeTokenValue t -> Some t.Value
+    | _ -> catalogueDefaultFor stem
+
+let private safeNamedRoleValue (manifest: ThemeManifest) (resolver: Resolver) (role: string) : string option =
+    match ThemeManifest.resolveNamedRole role manifest with
+    | Some t when isSafeTokenValue t -> Some t.Value
+    | Some _ ->
+        // The bound token's value fails the stylesheet floor: if this named
+        // role bridges to a contract stem, the emitted sheet leaves that
+        // stem's resolved/reference-default value in place; an unbound named
+        // role has no fallback and stays Indeterminate.
+        Map.tryFind (role.ToLowerInvariant()) namedRoleStems
+        |> Option.bind (resolvedValueOf resolver)
+    | None -> None
 
 /// Resolve the (foreground, background) pair a contrast floor is
 /// measured over. A tone role measures its `fg` slot over its `bg`
 /// slot; a named role measures its bound value over the page surface
 /// (`page-surface` / `surface` / the Default tone's background, else
-/// white).
+/// white). Token values refused by the stylesheet floor are skipped so
+/// contract stems fall back to their reference defaults and unbound
+/// named roles resolve to `None` (`Indeterminate`).
 let private contrastPairFor
     (manifest: ThemeManifest)
     (resolver: Resolver)
@@ -803,12 +828,12 @@ let private contrastPairFor
         let tc = toneCss tone
         resolvedValueOf resolver $"tone-{tc}-fg", resolvedValueOf resolver $"tone-{tc}-bg"
     | None ->
-        let fg = ThemeManifest.resolveNamedRole role manifest |> Option.map _.Value
+        let fg = safeNamedRoleValue manifest resolver role
 
         let bg =
             [ ThemeManifest.resolveNamedRole "page-surface" manifest
               ThemeManifest.resolveNamedRole "surface" manifest ]
-            |> List.tryPick id
+            |> List.tryPick (Option.filter isSafeTokenValue)
             |> Option.map _.Value
             |> Option.orElse (resolvedValueOf resolver "tone-default-bg")
 

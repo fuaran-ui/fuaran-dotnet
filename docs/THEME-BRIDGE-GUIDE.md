@@ -64,7 +64,7 @@ System.IO.File.WriteAllText ("fuaran-bridge.css", result.Css)
 
 `BridgeOptions` controls the output:
 
-- **`Scope`** – the selector the block is written under: `":root"` (default) or a container selector to scope the re-brand to one region of the page. The scope must not be blank and meets the same floor as a literal value (below); a child combinator (`>`) is refused with `<`, so scope with a descendant, class or attribute selector instead.
+- **`Scope`** – the selector the block is written under: `":root"` (default) or a container selector to scope the re-brand to one region of the page. The header comment names the chosen `Scope`. The scope must not be blank, must not contain `*/` (so it cannot close the header comment early), and meets the same floor as a literal value (below); a child combinator (`>`) is refused with `<`, so scope with a descendant, class or attribute selector instead.
 - **`Mode`** – `EmitMode.Reference` (default; `var()` references, host stays canonical) or `EmitMode.Literal` (copy the resolved value in – useful for snapshotting).
 - **`Families`** – which 12.H contract families to emit (`Tones` / `Fonts` / `Spacing` / `Motion`). `BridgeOptions.tonesOnly` is the common brownfield case (you own brand colours but not Fuaran's spacing / type scale).
 
@@ -90,7 +90,7 @@ Theme-bridge coverage: 3 mapped, 1 refused, 17 fell back to reference defaults, 
   fallback  --fuaran-tone-default-border (reference default #e5e7eb)
 ```
 
-The Markdown report gains a **Refused host tokens** table (contract variable, host token, reason, reference default) after the mapped table. A report with nothing refused renders exactly as it did before. Host token names and values appear in the Markdown tables as escaped code spans, and in the console report with any line ending replaced by a space, so a name cannot break either report's layout. An unsafe or blank **scope** emits nothing at all: `ThemeBridge.tryEmitCss` returns `Error BridgeError.UnsafeScope`, and `emitCss` / `emitAndVerify` raise `BridgeRefused BridgeError.UnsafeScope`.
+The Markdown report gains a **Refused host tokens** table (contract variable, host token, reason, reference default) after the mapped table. A report with nothing refused renders exactly as it did before. Host token names and values appear in the Markdown tables as escaped code spans, and in the console report with any line ending replaced by a space, so a name cannot break either report's layout. An unsafe, comment-closing (`*/`), or blank **scope** emits nothing at all: `ThemeBridge.tryEmitCss` returns `Error BridgeError.UnsafeScope`, and `emitCss` / `emitAndVerify` raise `BridgeRefused BridgeError.UnsafeScope`.
 
 ### Step 3 – Verify the emitted values against your contrast floors
 
@@ -112,7 +112,7 @@ match ThemeBridge.VerificationResult.violations verification with
     exit 1
 ```
 
-A breached floor is a build-time finding – the violating role and the exact foreground / background values are in the result – not a production surprise. Contrast floors resolve deterministically from the manifest's token values; **usage-budget and motion invariants are reported as observer-assisted** (`verification.Deferred`) because they need rendered area / a runtime to settle – wire them through the resolved-style observer for the full check.
+A breached floor is a build-time finding – the violating role and the exact foreground / background values are in the result – not a production surprise. Contrast floors resolve deterministically from the manifest's safe token values: refused token values are skipped, so contract stems fall back to their reference defaults (matching what the emitted sheet leaves in place) and unbound named roles whose token was refused resolve to `CheckStatus.Indeterminate`. **Usage-budget and motion invariants are reported as observer-assisted** (`verification.Deferred`) because they need rendered area / a runtime to settle – wire them through the resolved-style observer for the full check.
 
 That's the whole loop. Re-run it whenever your tokens or role bindings change; the bridge stays a generated artefact, never a hand-maintained one.
 
