@@ -54,12 +54,15 @@ let private render (n: Node<Msg>) = $"<f id='{n.Id}'/>"
 /// peer's inbox as one fragment, and `ReceiveAsync` reads its own inbox in order
 /// (a fragment longer than the caller's buffer is handed over in parts). A
 /// `CloseOutputAsync` or `Abort` ends the peer's inbox, which the peer reads as
-/// a close. Cancelling a pending receive throws, as a real socket's does.
-type private MemorySocket() =
+/// a close; `CloseOutputAsync` also hands the peer its status, which the peer
+/// reports as its `CloseStatus` (Phase 3119). Cancelling a pending receive
+/// throws, as a real socket's does. Shared with `HostConnectionTests.fs`.
+type MemorySocket() =
     inherit WebSocket()
     let inbox = Channel.CreateUnbounded<byte[] * WebSocketMessageType * bool>()
     let mutable peer: MemorySocket option = None
     let mutable state = WebSocketState.Open
+    let mutable closeStatus = Nullable<WebSocketCloseStatus>()
     // The unread rest of a fragment the caller's buffer could not hold.
     let mutable rest: (byte[] * int * WebSocketMessageType * bool) option = None
 
@@ -67,9 +70,14 @@ type private MemorySocket() =
         inbox.Writer.TryWrite fragment |> ignore
 
     member _.EndInbox() = inbox.Writer.TryComplete() |> ignore
+
+    member this.ClosedBy(status: WebSocketCloseStatus) =
+        closeStatus <- Nullable status
+        this.EndInbox()
+
     member _.Connect(other: MemorySocket) = peer <- Some other
 
-    override _.CloseStatus = Nullable()
+    override _.CloseStatus = closeStatus
     override _.CloseStatusDescription = null
     override _.State = state
     override _.SubProtocol = null
@@ -78,9 +86,9 @@ type private MemorySocket() =
         state <- WebSocketState.Aborted
         peer |> Option.iter (fun p -> p.EndInbox())
 
-    override _.CloseOutputAsync(_: WebSocketCloseStatus, _: string, _: CancellationToken) =
+    override _.CloseOutputAsync(status: WebSocketCloseStatus, _: string, _: CancellationToken) =
         state <- WebSocketState.CloseSent
-        peer |> Option.iter (fun p -> p.EndInbox())
+        peer |> Option.iter (fun p -> p.ClosedBy status)
         Task.CompletedTask
 
     override this.CloseAsync(status: WebSocketCloseStatus, description: string, ct: CancellationToken) =
@@ -125,7 +133,7 @@ type private MemorySocket() =
         }
 
 /// A connected server / client `WebSocket` pair.
-let private socketPair () : WebSocket * WebSocket =
+let socketPair () : WebSocket * WebSocket =
     let server = new MemorySocket()
     let client = new MemorySocket()
     server.Connect client
@@ -134,7 +142,7 @@ let private socketPair () : WebSocket * WebSocket =
 
 /// A WebSocket request whose upgrade hands the handler `server`; `Accepted`
 /// completes at the accept.
-type private SocketUpgrade(server: WebSocket) =
+type SocketUpgrade(server: WebSocket) =
     let accepted = signal ()
 
     member _.Accepted: Task = accepted.Task
@@ -149,7 +157,7 @@ type private SocketUpgrade(server: WebSocket) =
 
 /// The mapped endpoints, the registry they return, how many sessions the
 /// factory minted, and every model the update produced, in order.
-type private Live =
+type Live =
     { App: WebApplication
       Token: RequestDelegate
       Socket: RequestDelegate
@@ -158,8 +166,31 @@ type private Live =
       SessionsMade: int ref
       Models: ConcurrentQueue<int> }
 
+/// The `RequestDelegate` `app` mapped at `path`.
+let delegateAt (app: WebApplication) (path: string) =
+    (app :> IEndpointRouteBuilder).DataSources
+    |> Seq.collect (fun source -> source.Endpoints)
+    |> Seq.pick (fun e ->
+        match e with
+        | :? RouteEndpoint as r when r.RoutePattern.RawText = path -> Option.ofObj r.RequestDelegate
+        | _ -> None)
+
+/// Await `cond` on an awaited timer, holding no thread, for a state with no
+/// signal of its own (a registry evicting on its own timer); false at the bound.
+let eventually (cond: unit -> bool) : Task<bool> =
+    task {
+        let deadline = DateTime.UtcNow + bound
+        let mutable ok = cond ()
+
+        while not ok && DateTime.UtcNow < deadline do
+            do! Task.Delay 10
+            ok <- cond ()
+
+        return ok
+    }
+
 /// The header the test principal resolver reads: the "authenticated" user.
-let private userHeader = "X-Test-User"
+let userHeader = "X-Test-User"
 
 let private live () : Live =
     let made = ref 0
@@ -178,23 +209,15 @@ let private live () : Live =
     let app = WebApplication.CreateBuilder().Build()
     let registry = mapFuaranLiveWebSocket app config
 
-    let delegateAt (path: string) =
-        (app :> IEndpointRouteBuilder).DataSources
-        |> Seq.collect (fun source -> source.Endpoints)
-        |> Seq.pick (fun e ->
-            match e with
-            | :? RouteEndpoint as r when r.RoutePattern.RawText = path -> Option.ofObj r.RequestDelegate
-            | _ -> None)
-
     { App = app
-      Token = delegateAt config.TokenPath
-      Socket = delegateAt config.Path
+      Token = delegateAt app config.TokenPath
+      Socket = delegateAt app config.Path
       Registry = registry
       Config = config
       SessionsMade = made
       Models = models }
 
-let private query (tab: string option) (lastSeq: int option) =
+let query (tab: string option) (lastSeq: int option) =
     [ tab |> Option.map (fun t -> $"{TabQueryParameter}={t}")
       lastSeq |> Option.map (fun n -> $"{LastSeqQueryParameter}={n}") ]
     |> List.choose id
@@ -204,7 +227,7 @@ let private query (tab: string option) (lastSeq: int option) =
 
 /// A request as `user`, carrying `cookie` (the correlation token a browser sends
 /// back) and naming `tab` / `lastSeq` on the query.
-let private requestAs (l: Live) (user: string) (cookie: string option) (tab: string option) (lastSeq: int option) =
+let requestAs (l: Live) (user: string) (cookie: string option) (tab: string option) (lastSeq: int option) =
     let ctx = DefaultHttpContext()
     ctx.RequestServices <- l.App.Services
     ctx.Request.Headers[userHeader] <- user
@@ -216,7 +239,7 @@ let private requestAs (l: Live) (user: string) (cookie: string option) (tab: str
     ctx
 
 /// `GET TokenPath` as `user`; the correlation token it set.
-let private mint (l: Live) (user: string) (cookie: string option) (tab: string option) : Task<string> =
+let mint (l: Live) (user: string) (cookie: string option) (tab: string option) : Task<string> =
     task {
         let ctx = requestAs l user cookie tab None
         let! answered = within (l.Token.Invoke ctx)
@@ -229,7 +252,7 @@ let private mint (l: Live) (user: string) (cookie: string option) (tab: string o
 
 /// One open (or refused) upgrade: the client end of its socket, the running
 /// request, and the source that aborts it as a dropped client would.
-type private Socket =
+type Socket =
     { Client: WebSocket
       Ctx: HttpContext
       Upgrade: SocketUpgrade
@@ -238,7 +261,7 @@ type private Socket =
 
 /// `GET Path` as `user` with `token`, naming `tab` / `lastSeq`. The handler
 /// returns at its first real await, so the request runs on as a task.
-let private connect (l: Live) (user: string) (token: string) (tab: string option) (lastSeq: int option) =
+let connect (l: Live) (user: string) (token: string) (tab: string option) (lastSeq: int option) =
     let server, client = socketPair ()
     let ctx = requestAs l user (Some token) tab lastSeq
     let upgrade = SocketUpgrade server
@@ -253,7 +276,7 @@ let private connect (l: Live) (user: string) (token: string) (tab: string option
       Run = l.Socket.Invoke ctx }
 
 /// `connect`, awaiting the accept.
-let private opened (l: Live) user token tab lastSeq : Task<Socket> =
+let opened (l: Live) user token tab lastSeq : Task<Socket> =
     task {
         let s = connect l user token tab lastSeq
         let! accepted = within s.Upgrade.Accepted
@@ -262,7 +285,7 @@ let private opened (l: Live) user token tab lastSeq : Task<Socket> =
     }
 
 /// Send one click, as a client's WS adapter does.
-let private click (s: Socket) : Task =
+let click (s: Socket) : Task =
     s.Client.SendAsync(
         ArraySegment<byte>(Encoding.UTF8.GetBytes """{"nodeId":"go","event":"click"}"""),
         WebSocketMessageType.Text,
@@ -271,7 +294,7 @@ let private click (s: Socket) : Task =
     )
 
 /// The next frame the socket delivers: its `seq` and its JSON text.
-let private next (s: Socket) : Task<int * string> =
+let next (s: Socket) : Task<int * string> =
     task {
         let read =
             task {
@@ -295,7 +318,7 @@ let private next (s: Socket) : Task<int * string> =
     }
 
 /// Abort the socket's request, as a client that dropped does, and await its end.
-let private drop (s: Socket) : Task =
+let drop (s: Socket) : Task =
     task {
         s.Abort.Cancel()
         let! ended = within s.Run
@@ -463,15 +486,8 @@ let tests =
               do! drop first
               Expect.equal l.Registry.Count 1 "held for the grace"
 
-              // The eviction runs on the registry's own timer: no signal to await,
-              // so the count is re-read on an awaited timer, holding no thread.
-              let deadline = DateTime.UtcNow + bound
-              let mutable evicted = l.Registry.Count = 0
-
-              while not evicted && DateTime.UtcNow < deadline do
-                  do! Task.Delay 10
-                  evicted <- l.Registry.Count = 0
-
+              // The eviction runs on the registry's own timer: no signal to await.
+              let! evicted = eventually (fun () -> l.Registry.Count = 0)
               Expect.isTrue evicted "and then evicted: nothing leaks"
 
               let! late = opened l "alice" token None (Some 1)

@@ -117,6 +117,22 @@ is made before the socket is accepted, and a browser `WebSocket` can set no
 header. The rules are the SSE backend's, run by the same registry type in
 `Fuaran.UI.ServerDriven` (`LiveConnectionRegistry`).
 
+## A connection the host supplies (Phase 3119)
+
+A host that runs its own loop maps the same two endpoints with
+`mapFuaranLiveWebSocketHosted`, which takes the same `LiveWsConfig` and a
+`LiveHostConnectionFactory` (from `Fuaran.UI.ServerDriven`). The factory is handed
+the resolved principal, the connection's key, its outbound channel, the client's
+`lastSeq` and a lifetime token, and returns a `Handle` and a `Reattach`. Every
+check above runs before the host's code — the token before the upgrade is
+accepted, the message cap, the guarded parse, the tab — and
+`mapFuaranLiveWebSocket` / `mapFuaranLiveWebSocketAsync` are this same entry with
+the built-in `LiveConnection` supplied, so there is one body. A `Handle`
+answering `Refused` closes the socket with **1013** (try again later) and keeps
+the connection for its grace, so the client's ordinary reconnect with `lastSeq`
+re-attaches; that re-attach calls the host's `Reattach` with the client's
+sequence. The SSE backend's README shows the factory in full.
+
 ## SSE+POST vs WebSocket
 
 Default to **SSE+POST** (`Fuaran.UI.ServerDriven.AspNetCore`): it traverses infra

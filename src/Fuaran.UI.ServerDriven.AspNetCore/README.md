@@ -55,6 +55,49 @@ as a static asset and point it at the two endpoints:
         data-fuaran-live-send="/live/event"></script>
 ```
 
+## A connection the host supplies (Phase 3119)
+
+A host that runs its own loop, rather than a `LiveSession`, maps the same two
+endpoints with `mapFuaranLiveHosted`, which takes the same `LiveAppConfig` and a
+`LiveHostConnectionFactory` in place of the session factory:
+
+```fsharp
+open Fuaran.UI.ServerDriven
+
+let connect: LiveHostConnectionFactory =
+    fun request ->   // Principal, Key, Channel, LastSeq, Lifetime
+        async {
+            let loop = myLoop.Open(request.Key, request.Channel, request.LastSeq)
+            return
+                { Handle =
+                    fun ev ->
+                        if loop.TryEnqueue ev then LiveAdmission.Accepted
+                        else LiveAdmission.Refused
+                  Reattach = fun lastSeq attach -> loop.Reattach(lastSeq, attach) }
+        }
+
+mapFuaranLiveHosted app (defaultConfig makeSession) connect |> ignore
+```
+
+Every check above still runs before the host's code: the token is verified
+against the principal (**401**), the body cap (**413**) and the guarded parse
+(**400**) are applied, and an event reaches only the connection its token and
+tab name. `mapFuaranLive` and `mapFuaranLiveAsync` are this same entry with the
+built-in `LiveConnection` as the supplied handler, so there is one body, not
+two.
+
+- **Refusal.** A `Handle` answering `Refused` (its queue is full) is told to the
+  client as **429 Too Many Requests**; the stream stays open and the connection
+  registered.
+- **Re-attach.** A reconnect inside the grace calls `Reattach` with the
+  client's `Last-Event-ID`. The host calls `attach` exactly once, under its own
+  serialisation, then pushes on `request.Channel` what the client missed.
+- **A factory that never answers** ends with its request; the config's session
+  factory is not used by this entry.
+
+What the host's handler then does with an event is its own: none of the
+driver's guarantees apply to a hosted connection.
+
 ## Why SSE+POST is the default
 
 Both backends are freshly written against the same `IFuaranLiveChannel` seam, so

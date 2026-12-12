@@ -96,10 +96,21 @@ type RelayChannel<'Queue when 'Queue :> IFuaranLiveChannel>(fresh: unit -> 'Queu
     /// re-baseline). Returns the fresh queue, for the new stream to drain. The
     /// queue is taken inside the gate, as it is swapped: a later re-attach swaps
     /// again and ends this stream, never shares it.
-    member _.Reattach(conn: LiveConnection<'Model, 'Msg>, lastSeq: int) : 'Queue =
+    member this.Reattach(conn: LiveConnection<'Model, 'Msg>, lastSeq: int) : 'Queue =
+        this.Reattach(LiveHostConnection.ofLiveConnection conn, lastSeq)
+
+    /// Phase 3119 — re-attach a host-supplied connection built over THIS relay:
+    /// its `Reattach` handler is handed the swap as `attach`, to run under the
+    /// host's own serialisation before it catches the client up. Returns the
+    /// fresh queue. A handler that never calls `attach` is refused, since the
+    /// new stream would otherwise drain a queue nothing pushes to.
+    member _.Reattach(conn: LiveHostConnection, lastSeq: int) : 'Queue =
         let taken = ref None
-        conn.Reattach(lastSeq, (fun () -> taken.Value <- Some(swap ()))) |> ignore
-        Option.get taken.Value
+        conn.Reattach lastSeq (fun () -> taken.Value <- Some(swap ()))
+
+        match taken.Value with
+        | Some queue -> queue
+        | None -> invalidOp "the connection's Reattach handler did not call attach"
 
     interface IFuaranLiveChannel with
         member _.Push(frame) =

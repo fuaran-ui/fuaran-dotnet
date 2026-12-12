@@ -7,11 +7,14 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="WsTests.fs" />
-    <Compile Include="TransportParityTests.fs" />
     <Compile Include="AsyncFactoryTests.fs" />
     <!-- Phase 2819: a WebSocket reconnect re-attaches to its session; reuses the
          signal helpers AsyncFactoryTests.fs defines, so it compiles after it. -->
     <Compile Include="ReconnectTests.fs" />
+    <!-- Phase 3119: the hosted entry reuses the reconnect suite's socket harness,
+         and the parity suite reuses both, so they compile after it. -->
+    <Compile Include="HostConnectionTests.fs" />
+    <Compile Include="TransportParityTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

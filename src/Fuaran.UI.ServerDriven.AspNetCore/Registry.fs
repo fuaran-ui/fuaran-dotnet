@@ -45,12 +45,16 @@ type ILiveConnection =
     abstract Channel: SseChannel
 
 /// Phase 1928 — what the stream handler needs to re-attach a new stream to a
-/// registered connection. Internal: hosts see `ILiveConnection` unchanged.
+/// registered connection, and (Phase 3119) what the event handler needs to
+/// tell the client its event was refused. Internal: hosts see `ILiveConnection`
+/// unchanged.
 type internal IReattachable =
     /// Point the connection at a fresh frame queue and catch the client up from
     /// its last-applied sequence (replay, or re-baseline — never a partial
     /// replay). Returns that queue, for the new stream to drain.
     abstract Reattach: lastSeq: int -> SseChannel
+    /// Hand one inbound event to the connection; whether it took it.
+    abstract Admit: LiveEvent -> LiveAdmission
 
 [<AutoOpen>]
 module LiveConnectionHandle =
@@ -62,17 +66,21 @@ module LiveConnectionHandle =
             member _.Channel = channel }
 
     /// Phase 1928 — erase a connection built over a `RelayChannel` to a handle a
-    /// reconnecting stream can re-attach to.
+    /// reconnecting stream can re-attach to. Since Phase 3119 the connection is
+    /// the host-supplied one (the built-in `LiveConnection` among them), and
+    /// `resync` is what `ILiveConnection.Resync` does for it.
     let internal toReattachableHandle
-        (conn: LiveConnection<'Model, 'Msg>)
+        (conn: LiveHostConnection)
+        (resync: int -> unit)
         (relay: RelayChannel<SseChannel>)
         : ILiveConnection =
         { new ILiveConnection with
-            member _.Handle ev = conn.Handle ev
-            member _.Resync lastSeq = conn.Resync lastSeq |> ignore
+            member _.Handle ev = conn.Handle ev |> ignore
+            member _.Resync lastSeq = resync lastSeq
             member _.Channel = relay.Current
           interface IReattachable with
-              member _.Reattach lastSeq = relay.Reattach(conn, lastSeq) }
+              member _.Reattach lastSeq = relay.Reattach(conn, lastSeq)
+              member _.Admit ev = conn.Handle ev }
 
 /// Thread-safe `connId → ILiveConnection` map, with the Phase 1928 stream
 /// attachment and reconnect grace (see the file header). Since Phase 2819 the

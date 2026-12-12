@@ -528,3 +528,93 @@ type LiveConnection<'Model, 'Msg>
         | Some(outbox, _) -> outbox.Discard()
         | None -> ()
 #endif
+
+#if !FABLE_COMPILER
+// ─── Phase 3119 — a connection the host supplies ────────────────────────────
+//
+// Both transports open a connection from a `LiveSession` by default. A host
+// that runs its own loop (it steps a runtime of its own and pushes frames it
+// lowered itself) supplies the connection instead: the transport still makes
+// every check it makes for a session — the signed connection token, the tab
+// binding, the inbound byte cap, the guarded parse, the re-attach within the
+// reconnect grace — and hands what passes them to the host's two handlers.
+// The built-in `LiveConnection` is one such connection
+// (`LiveHostConnection.ofLiveConnection`), so each transport has one body.
+
+/// What a host-supplied connection answers an inbound event with.
+[<RequireQualifiedAccess>]
+type LiveAdmission =
+    /// The connection took the event: stepped it, or queued it for its own loop.
+    | Accepted
+    /// The connection would not take it (its queue is full). The transport tells
+    /// the client: the event-stream transport answers the POST `429`, the
+    /// WebSocket transport closes the socket with `1013` (try again later), and
+    /// the connection stays registered for the client's reconnect.
+    | Refused
+
+/// What a transport hands the host when it opens a connection for a request
+/// whose checks passed.
+type LiveConnectionRequest =
+    {
+        /// The principal the request resolved to, which the connection token
+        /// binds; the same value `ResolvePrincipal` answered.
+        Principal: string
+        /// The key the connection is registered under: the token-bound id,
+        /// scoped by the tab when the request named one.
+        Key: string
+        /// The channel to push frames through. It outlives the stream that
+        /// opened it: a reconnect re-attaches a new stream to it.
+        Channel: IFuaranLiveChannel
+        /// The last-applied `Frame.Seq` the client reported. `Some` means the
+        /// client holds a document from a session this connection is not (its
+        /// own was evicted, or another stream holds it), so the connection
+        /// should re-baseline it with a full-document frame.
+        LastSeq: int option
+        /// Cancelled when the registry evicts the connection for good: after
+        /// its reconnect grace ran out, or when it was replaced or removed.
+        Lifetime: CancellationToken
+    }
+
+/// A connection the host supplies: the two handlers the transport calls once
+/// an inbound request has passed every check.
+type LiveHostConnection =
+    {
+        /// One inbound event, already token-verified, tab-routed, under the
+        /// byte cap and parsed. Called on the request's thread; events of one
+        /// connection may arrive concurrently.
+        Handle: LiveEvent -> LiveAdmission
+        /// A stream re-attached to this connection within the reconnect grace,
+        /// carrying the client's last-applied sequence. The handler must call
+        /// `attach` exactly once, under whatever serialises its own pushes, and
+        /// then catch the client up on the channel: the frames it missed, or one
+        /// full-document frame. `attach` points the channel at the new stream,
+        /// so a frame pushed before it goes to the old one.
+        Reattach: int -> (unit -> unit) -> unit
+    }
+
+/// The host's connection factory: answers the connection for one request. It
+/// may await; a factory that never answers ends with its request.
+type LiveHostConnectionFactory = LiveConnectionRequest -> Async<LiveHostConnection>
+
+[<RequireQualifiedAccess>]
+module LiveHostConnection =
+    /// The built-in connection as a host-supplied one: every event is stepped
+    /// (and accepted), and a re-attach replays or re-baselines under the
+    /// connection's gate (`LiveConnection.Reattach`).
+    let ofLiveConnection (conn: LiveConnection<'Model, 'Msg>) : LiveHostConnection =
+        { Handle =
+            fun ev ->
+                conn.Handle ev
+                LiveAdmission.Accepted
+          Reattach = fun lastSeq attach -> conn.Reattach(lastSeq, attach) |> ignore }
+
+    /// Start `factory` for `request` and await it without holding the caller
+    /// past `aborted`: `None` when `aborted` fires first. A factory that throws
+    /// faults the returned task.
+    let start
+        (aborted: CancellationToken)
+        (factory: LiveHostConnectionFactory)
+        (request: LiveConnectionRequest)
+        : System.Threading.Tasks.Task<LiveHostConnection option> =
+        startUnlessAborted aborted (fun () -> factory request)
+#endif

@@ -10,6 +10,55 @@ consequence.
 
 ---
 
+## 2026-12-12 — D76: the server-driven transports serve a connection the host supplies, and a refusal is told to the client
+
+**Ruled (2026-12-12, Phase 3119).** Each server-driven transport has a hosted entry beside its session-taking ones:
+`mapFuaranLiveHosted` (SSE+POST) over `LiveAppConfig`, and `mapFuaranLiveWebSocketHosted` over `LiveWsConfig`. Each
+takes the same configuration record and a `LiveHostConnectionFactory`, which is handed a `LiveConnectionRequest` —
+the resolved principal, the connection's key, its outbound channel, the sequence the client reported and the
+connection's lifetime token — and answers, possibly asynchronously, with a `LiveHostConnection`: a `Handle` that
+receives each inbound event and answers `LiveAdmission.Accepted` or `Refused`, and a `Reattach` that a reconnect
+inside the grace calls with the client's last-applied sequence. A factory that never answers ends with its request,
+through the same awaiter `AsyncSessionFactory.start` uses (`Driver.startUnlessAborted`, now its one body).
+
+There is **one body per transport.** `mapFuaranLive`, `mapFuaranLiveAsync`, `mapFuaranLiveWebSocket` and
+`mapFuaranLiveWebSocketAsync` are the hosted body with the built-in `LiveConnection` as the supplied handler
+(`LiveHostConnection.ofLiveConnection`), so the tab parse, the principal-bound token check, the inbound byte cap, the
+guarded parse and the re-attach rules are each written once per transport and run before any host code. The queue
+swap a re-attach needs is reached through one route: `RelayChannel.Reattach` gains an overload over a
+`LiveHostConnection`, and the `LiveConnection` overload is that overload. The host's `Reattach` must call the
+`attach` it is given exactly once, under its own serialisation, before it catches the client up; one that never
+calls it is refused with an exception rather than leaving the new stream unattached.
+
+**How a host's refusal reaches the client.** A `Handle` answering `Refused` — the host's queue is full — is told to
+the client in the transport's own terms, and the connection is kept:
+
+- on **SSE+POST**, the event's POST is answered **429 Too Many Requests** instead of 204; the stream stays open and
+  the connection registered. The shipped browser shim clears its pending state on any answer, so it needs no change;
+- on the **WebSocket**, the server closes the socket with status **1013** (Try Again Later). The connection is held
+  for its reconnect grace exactly as after any socket end, so the client's ordinary reconnect with `?lastSeq=`
+  re-attaches to it and is caught up by the host's `Reattach`.
+
+A built-in `LiveConnection` always answers `Accepted`, so the session-taking entries' behaviour is unchanged.
+
+**A host-registered seam is created**, and recorded as one in the escape-hatch inventory: what a hosted connection
+does with an event that passed every check is host code, and none of the driver's guarantees (the declared update,
+the effect gate, G1 validation) are in force on it.
+
+*Rejected:* a field on `LiveAppConfig` / `LiveWsConfig` for the host factory — a record gaining a field is a breaking
+change, and the session factory the records already carry is the built-in case of the same seam, not a sibling of it;
+a second copy of each transport's handler for the hosted case, which would duplicate every admission check this
+ruling exists to keep in one place; a new wire frame or effect to carry a refusal, when each transport already has a
+standard signal (an HTTP status, a close code) that a client can act on and the shim already tolerates; and a
+`RelayChannel` copy or a public queue swap, either of which would give a host a second route to the swap that the
+registry's re-attach serialises.
+
+**Consequence.** Additive: `LiveAdmission`, `LiveConnectionRequest`, `LiveHostConnection`,
+`LiveHostConnectionFactory`, the `LiveHostConnection` module, the `RelayChannel.Reattach` overload and the two hosted
+map functions join the surface on the 0.115.0 slot; no configuration record gains a field and no wire byte moves.
+`HostConnectionTests.fs` in each transport's test project drives the hosted entry through the shipped endpoints, and
+`TransportParityTests.fs` holds the two hosted entries to the same posture.
+
 ## 2026-12-12 — D75: the server-driven tier's event resolver is public, and `Driver.step` is folded over it
 
 **Ruled (2026-12-12, Phase 3118).** `Fuaran.UI.ServerDriven.Driver.resolveEvent services tree ev` is public. It

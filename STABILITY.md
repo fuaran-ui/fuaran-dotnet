@@ -7892,6 +7892,23 @@ README names the paths a host using it takes on itself (a buffered form flush, d
 in-place route change, an awaited effect's message). `docs/DECISIONS.md` D75 records the rulings. No kind is added,
 no wire byte moves, and no escape hatch is created or widened: the function returns only what the G1 gate admitted.
 
+**Phase 3119 — additive, rides this slot.** `Fuaran.UI.ServerDriven` gains the host-supplied live connection:
+`LiveAdmission` (`Accepted` / `Refused`), `LiveConnectionRequest` (the principal, the connection's key, its outbound
+channel, the client's reported sequence and the connection's lifetime), `LiveHostConnection` (`Handle`, `Reattach`),
+`LiveHostConnectionFactory`, the `LiveHostConnection` module (`ofLiveConnection`, `start`) and a
+`RelayChannel.Reattach` overload over a `LiveHostConnection`. `Fuaran.UI.ServerDriven.AspNetCore` gains
+`mapFuaranLiveHosted` and `Fuaran.UI.ServerDriven.WebSocket` gains `mapFuaranLiveWebSocketHosted`: each takes the
+transport's existing configuration record and a factory, for a host that runs its own loop. The session-taking map
+functions are that same body with the built-in `LiveConnection` supplied, so their signatures and behaviour are
+unchanged, and no configuration record gains a field. A host's `Refused` is told to the client as a 429 on the
+event POST and as a close with status 1013 on the WebSocket; a built-in connection never refuses. The surface guard
+against this slot's previous build classes the change additive in all three packages: in `Fuaran.UI.ServerDriven` four types (one union
+with its two cases, two records, one module with two functions) and one method overload, and one function in each
+transport package, none removed or retyped. `docs/DECISIONS.md` D76 records the
+rulings. No kind is added and no wire byte moves. **An escape hatch is created**: a host-registered seam, the
+hosted connection, whose handler is host code past every admission check; its inventory entry states what crosses,
+what mediates and what is not claimed.
+
 ---
 
 ## 0.114.0 (RELEASED — tagged v0.114.0 at c7dc8aa4, 2026-12-10) — the slot opened after v0.113.1 was released, by Phase 2551 (the page layers fold), advanced to breaking by Phases 2819, 3014, and 3091, and carrying Phases 3076, 3077, and 3078 (`Fuaran.UI.Drawing3D`)

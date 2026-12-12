@@ -17,7 +17,6 @@ open System.Threading.Tasks
 open Expecto
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
-open Microsoft.AspNetCore.Routing
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.ServerDriven
@@ -65,17 +64,9 @@ let private live (update: Msg -> int -> int) : Live =
     let app = WebApplication.CreateBuilder().Build()
     let registry = mapFuaranLive app config
 
-    let delegateAt (path: string) =
-        (app :> IEndpointRouteBuilder).DataSources
-        |> Seq.collect (fun source -> source.Endpoints)
-        |> Seq.pick (fun e ->
-            match e with
-            | :? RouteEndpoint as r when r.RoutePattern.RawText = path -> Option.ofObj r.RequestDelegate
-            | _ -> None)
-
     { App = app
-      Stream = delegateAt config.StreamPath
-      Event = delegateAt config.EventPath
+      Stream = delegateAt app config.StreamPath
+      Event = delegateAt app config.EventPath
       Registry = registry
       Config = config
       Connections = connections

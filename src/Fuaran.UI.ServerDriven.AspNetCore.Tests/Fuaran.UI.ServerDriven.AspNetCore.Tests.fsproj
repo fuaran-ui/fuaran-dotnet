@@ -12,6 +12,7 @@
     <Compile Include="SseChannelTests.fs" />
     <Compile Include="AsyncFactoryTests.fs" />
     <Compile Include="ReconnectTests.fs" />
+    <Compile Include="HostConnectionTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

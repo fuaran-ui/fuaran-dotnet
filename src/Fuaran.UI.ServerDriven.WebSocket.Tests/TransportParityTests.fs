@@ -24,12 +24,23 @@ module Fuaran.UI.ServerDriven.WebSocket.Tests.TransportParityTests
 // backends' other tests are; what is pinned here is that the two configs carry
 // the same seams, the same defaults, and the same verifier.
 
+open System
+open System.IO
+open System.Net.WebSockets
 open System.Security.Claims
+open System.Text
+open System.Threading
+open System.Threading.Tasks
 open Expecto
+open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Fuaran.UI.ServerDriven
+open Fuaran.UI.ServerDriven.Validation
 open Fuaran.UI.ServerDriven.Driver
 open Fuaran.UI.ServerDriven.WebSocket
+open Fuaran.UI.ServerDriven.WebSocket.Tests.AsyncFactoryTests
+open Fuaran.UI.ServerDriven.WebSocket.Tests.ReconnectTests
+open Fuaran.UI.ServerDriven.WebSocket.Tests.HostConnectionTests
 
 /// A minimal session factory — neither backend inspects it to build a config.
 let private makeSession () : LiveSession<int, int> =
@@ -163,4 +174,136 @@ let parityTests =
 
               Expect.notEqual ws.TokenPath ws.Path "the mint path and the socket path are distinct"
               Expect.isTrue (ws.TokenPath.StartsWith "/") "the mint path is rooted"
+          } ]
+
+// ─── Phase 3119: the hosted entries are held to the same behaviour ─────────
+//
+// Each transport's hosted map is driven through its own endpoints with the
+// same recording host and the same client story — alice opens tab `t1`
+// reporting sequence 2; bob presents alice's token; the host refuses an event;
+// an over-cap event arrives — and the posture each shows is compared with the
+// OTHER's, never with a restated expectation. How each tells a refusal is the
+// one place the two differ by construction (a POST has a status, a socket has
+// a close code), so the posture records only that the client was told.
+
+/// What one transport's hosted entry did with the story.
+type private HostedPosture =
+    { Principal: string
+      KeyScopedByTab: bool
+      LastSeq: int option
+      CrossPrincipalReachedHost: bool
+      RefusalTold: bool
+      OverCapReachedHandler: bool }
+
+let private ssePosture () : Task<HostedPosture> =
+    task {
+        let host = RecordingHost()
+
+        let config =
+            { AspNetCore.Endpoints.defaultAsyncConfig<int, int> () with
+                ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+                MaxBodyBytes = 64L }
+
+        let app = WebApplication.CreateBuilder().Build()
+        let registry = AspNetCore.Endpoints.mapFuaranLiveHosted app config host.Connect
+
+        let request (user: string) (cookie: string option) =
+            let ctx = DefaultHttpContext()
+            ctx.RequestServices <- app.Services
+            ctx.Request.Headers[userHeader] <- user
+
+            cookie
+            |> Option.iter (fun c -> ctx.Request.Headers["Cookie"] <- $"{config.CookieName}={Uri.EscapeDataString c}")
+
+            ctx
+
+        let post (user: string) (cookie: string) (declared: int64 option) (body: string) =
+            task {
+                let ctx = request user (Some cookie)
+                ctx.Request.Method <- "POST"
+                ctx.Request.Headers[AspNetCore.Endpoints.TabHeader] <- "t1"
+                ctx.Request.Body <- new MemoryStream(Encoding.UTF8.GetBytes body)
+                declared |> Option.iter (fun n -> ctx.Request.ContentLength <- n)
+                let! answered = within ((delegateAt app config.EventPath).Invoke ctx)
+                Expect.isTrue answered "SSE: the POST answers"
+                return ctx.Response.StatusCode
+            }
+
+        use abort = new CancellationTokenSource()
+        let stream = request "alice" None
+        stream.RequestAborted <- abort.Token
+        stream.Request.QueryString <- QueryString "?tab=t1"
+        stream.Request.Headers["Last-Event-ID"] <- "2"
+        let run = (delegateAt app config.StreamPath).Invoke stream
+        let! registered = eventually (fun () -> registry.Count = 1)
+        Expect.isTrue registered "SSE: the stream registered its connection"
+        let set = string stream.Response.Headers["Set-Cookie"]
+
+        let token =
+            Uri.UnescapeDataString(set.Substring(config.CookieName.Length + 1).Split(';').[0])
+
+        let handed = List.exactlyOne host.Requests
+
+        let! _ = post "bob" token None """{"nodeId":"go","event":"click"}"""
+        let crossReached = not host.Events.IsEmpty || host.Requests.Length > 1
+        host.Refuse <- true
+        let! refusal = post "alice" token None """{"nodeId":"go","event":"click"}"""
+        let reachedBefore = host.Events.Length
+        let! _ = post "alice" token (Some 200L) (String('x', 200))
+        abort.Cancel()
+        let! _ = within run
+
+        return
+            { Principal = handed.Principal
+              KeyScopedByTab = handed.Key.EndsWith ".t1"
+              LastSeq = handed.LastSeq
+              CrossPrincipalReachedHost = crossReached
+              RefusalTold = refusal = 429
+              OverCapReachedHandler = host.Events.Length > reachedBefore }
+    }
+
+let private wsPosture () : Task<HostedPosture> =
+    task {
+        let host = RecordingHost()
+        let l = hosted host
+        let! token = mint l "alice" None (Some "t1")
+        let! s = opened l "alice" token (Some "t1") (Some 2)
+        let handed = List.exactlyOne host.Requests
+
+        let! status, _ = upgradeRefused l "bob" (Some token)
+        Expect.equal status 401 "WS: the cross-principal upgrade is refused"
+        let crossReached = not host.Events.IsEmpty || host.Requests.Length > 1
+        host.Refuse <- true
+        do! click s
+        do! closed s
+        let refusalTold = s.Client.CloseStatus = Nullable(enum<WebSocketCloseStatus> 1013)
+        let reachedBefore = host.Events.Length
+
+        // The client reconnects to the connection it had, and sends too much.
+        let! again = opened l "alice" token (Some "t1") (Some 2)
+        let! _ = next again
+        do! send again (String('x', 200))
+        do! closed again
+
+        return
+            { Principal = handed.Principal
+              KeyScopedByTab = handed.Key.EndsWith ".t1"
+              LastSeq = handed.LastSeq
+              CrossPrincipalReachedHost = crossReached
+              RefusalTold = refusalTold
+              OverCapReachedHandler = host.Events.Length > reachedBefore }
+    }
+
+[<Tests>]
+let hostedParityTests =
+    testSequenced
+    <| testList
+        "Transport parity — the hosted entries (Phase 3119)"
+        [ testTask "both hosted entries hand the host the same request and refuse the same inputs before it" {
+              let! sse = ssePosture ()
+              let! ws = wsPosture ()
+              Expect.equal ws sse "the two transports show the hosted connection the same posture"
+              Expect.equal sse.Principal "alice" "and that posture is the one the checks promise"
+              Expect.isFalse sse.CrossPrincipalReachedHost "a cross-principal request never reaches the host"
+              Expect.isTrue sse.RefusalTold "a refused event is told to the client"
           } ]

@@ -313,6 +313,32 @@ let initWithEffects
 
     init services syncUpdate view model, outbox
 
+/// Start `work` and await it without holding the caller past `aborted`: `None`
+/// when `aborted` fires before it answers. Awaiting blocks no thread, and work
+/// that never answers holds only the caller waiting for it, and only until
+/// `aborted`. Work that throws faults the returned task. The one body behind
+/// `AsyncSessionFactory.start` and, since Phase 3119, the host-supplied
+/// connection factory (`LiveHostConnection.start`).
+let internal startUnlessAborted
+    (aborted: System.Threading.CancellationToken)
+    (work: unit -> Async<'T>)
+    : System.Threading.Tasks.Task<'T option> =
+    task {
+        let made = Async.StartAsTask(work (), cancellationToken = aborted)
+
+        let! winner =
+            System.Threading.Tasks.Task.WhenAny(
+                made :> System.Threading.Tasks.Task,
+                System.Threading.Tasks.Task.Delay(System.Threading.Timeout.Infinite, aborted)
+            )
+
+        if obj.ReferenceEquals(winner, made) then
+            let! answer = made
+            return Some answer
+        else
+            return None
+    }
+
 /// Phase 2170 — a session factory that awaits: the async overload of the
 /// transports' synchronous `MakeSession`. It answers the session, and the
 /// `EffectOutbox` when the session was built by `initWithEffects` (`None` for a
@@ -330,21 +356,7 @@ module AsyncSessionFactory =
         (aborted: System.Threading.CancellationToken)
         (factory: AsyncSessionFactory<'Model, 'Msg>)
         : System.Threading.Tasks.Task<(LiveSession<'Model, 'Msg> * EffectOutbox<'Msg> option) option> =
-        task {
-            let made = Async.StartAsTask(factory (), cancellationToken = aborted)
-
-            let! winner =
-                System.Threading.Tasks.Task.WhenAny(
-                    made :> System.Threading.Tasks.Task,
-                    System.Threading.Tasks.Task.Delay(System.Threading.Timeout.Infinite, aborted)
-                )
-
-            if obj.ReferenceEquals(winner, made) then
-                let! session = made
-                return Some session
-            else
-                return None
-        }
+        startUnlessAborted aborted factory
 #endif
 
 // Phase 1152 — `Action.Dispatch` is marked in-process-only by the IDL

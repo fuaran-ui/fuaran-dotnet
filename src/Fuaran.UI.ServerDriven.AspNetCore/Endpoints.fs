@@ -217,130 +217,143 @@ let private drain
     }
     :> Task
 
-/// One live SSE stream over a freshly opened session (and its effect outbox,
-/// when the session's update returns awaited effects).
+/// Phase 3119 — how the stream handler opens the connection for a request
+/// whose checks passed: the connection (host-supplied, or the built-in one over
+/// a session) and what `ILiveConnection.Resync` does for it; `None` when the
+/// client went away before the connection existed. Called before anything is
+/// written to the response.
+type private Opener = HttpContext -> LiveConnectionRequest -> Task<(LiveHostConnection * (int -> unit)) option>
+
+/// The built-in connection over a freshly opened session (and its effect
+/// outbox, when the session's update returns awaited effects).
+let private connectSession
+    (config: LiveAppConfig<'Model, 'Msg>)
+    (ctx: HttpContext)
+    (request: LiveConnectionRequest)
+    (made: LiveSession<'Model, 'Msg>)
+    (outbox: EffectOutbox<'Msg> option)
+    : LiveHostConnection * (int -> unit) =
+    let connId = request.Key
+
+    // Phase 212 — denials are recorded by default. Compose a logging sink onto
+    // the session's `OnReject` seam so a G1 rejection reaches the host's logger
+    // (via `RejectReason.describe` — log-safe, no payload values) even when the
+    // host wired nothing; the host's own sink (if any) still fires. Falls back
+    // to stderr when no `ILoggerFactory` is registered (mirrors the WebSocket
+    // backend's parse-failure posture).
+    let logReject =
+        match ctx.RequestServices.GetService typeof<ILoggerFactory> with
+        | :? ILoggerFactory as lf ->
+            let logger = lf.CreateLogger "Fuaran.UI.ServerDriven"
+
+            fun (reason: RejectReason) ->
+                logger.LogWarning(
+                    "Fuaran live event rejected on conn {ConnId}: {Reason}",
+                    connId,
+                    RejectReason.describe reason
+                )
+        | _ ->
+            fun reason -> eprintfn "[Fuaran] live event rejected on conn %s: %s" connId (RejectReason.describe reason)
+
+    // Phase 2170 — an awaited effect that faults is reported, never lost.
+    let logEffectFault =
+        match ctx.RequestServices.GetService typeof<ILoggerFactory> with
+        | :? ILoggerFactory as lf ->
+            let logger = lf.CreateLogger "Fuaran.UI.ServerDriven"
+
+            fun (ex: exn) -> logger.LogError(ex, "Fuaran live effect failed on conn {ConnId}", connId)
+        | _ -> fun ex -> eprintfn "[Fuaran] live effect failed on conn %s: %s" connId ex.Message
+
+    let session =
+        let hostOnReject = made.Services.OnReject
+
+        { made with
+            Services =
+                { made.Services with
+                    OnReject =
+                        fun reason ->
+                            logReject reason
+                            hostOnReject reason } }
+
+    // The connection outlives the stream that opened it (Phase 1928): it is
+    // built over the relay a reconnecting stream re-attaches to, and its
+    // effects run for the CONNECTION's lifetime, which ends when the registry
+    // evicts it — not when this request does.
+    let conn = LiveConnection(connId, session, request.Channel)
+
+    match outbox with
+    | Some effects -> conn.EnableEffects(effects, logEffectFault, request.Lifetime)
+    | None -> ()
+
+    // Host opt-in seams (form validation / routing / durability / telemetry),
+    // applied before the connection sees its first event. The resolved
+    // principal is threaded in (Phase 211) so the host can attribute the
+    // durability journal to the real user.
+    config.ConfigureConnection request.Principal conn
+
+    // A client that reports a last-applied sequence is reconnecting, but not to
+    // this connection: its DOM belongs to a session this one is not. Re-baseline
+    // it on this session rather than patch a DOM the server does not describe —
+    // unless the host already did (`ResumeFrom` in `ConfigureConnection`).
+    if request.LastSeq.IsSome && conn.Sequence = 0 then
+        conn.Rebaseline()
+
+    LiveHostConnection.ofLiveConnection conn, (fun lastSeq -> conn.Resync lastSeq |> ignore)
+
+/// The opener of the session-taking maps: await `openSession`, then build the
+/// built-in connection over the session it answers.
+let private sessionOpener
+    (config: LiveAppConfig<'Model, 'Msg>)
+    (openSession: CancellationToken -> Task<(LiveSession<'Model, 'Msg> * EffectOutbox<'Msg> option) option>)
+    : Opener =
+    fun ctx request ->
+        task {
+            match! openSession ctx.RequestAborted with
+            | None -> return None
+            | Some(made, outbox) -> return Some(connectSession config ctx request made outbox)
+        }
+
+/// Phase 3119 — the opener of `mapFuaranLiveHosted`: await the host's factory.
+/// A resync replays through the host's own re-attach, on the stream attached.
+let private hostOpener (connect: LiveHostConnectionFactory) : Opener =
+    fun ctx request ->
+        task {
+            match! LiveHostConnection.start ctx.RequestAborted connect request with
+            | None -> return None
+            | Some conn -> return Some(conn, (fun lastSeq -> conn.Reattach lastSeq ignore))
+        }
+
+/// One live SSE stream over a freshly opened connection: bind the cookie,
+/// register the connection with this stream attached, and drain.
 let private serveStream
     (config: LiveAppConfig<'Model, 'Msg>)
     (registry: ConnectionRegistry)
     (ctx: HttpContext)
-    (principal: string)
-    (cookieId: string option)
-    (tab: string option)
-    (lastSeq: int option)
-    (made: LiveSession<'Model, 'Msg>)
-    (outbox: EffectOutbox<'Msg> option)
+    (request: LiveConnectionRequest)
+    (boundTo: string)
+    (relay: RelayChannel<SseChannel>)
+    (evict: unit -> unit)
+    (conn: LiveHostConnection, resync: int -> unit)
     : Task =
-    task {
-        // Bind the id to the request principal (Phase 211): the cookie value is
-        // the HMAC-signed token, not a bare GUID, so the POST handler can reject
-        // a forged / cross-principal id rather than routing it. A tabless stream
-        // mints a fresh id per connection (one stream per browser: the last one
-        // opened routes the POSTs); a stream naming its tab keeps the id the
-        // cookie already carries (Phase 1928), so the tabs of one browser share
-        // one principal-bound id and are told apart by their tab.
-        let boundTo =
-            match tab, cookieId with
-            | Some _, Some id -> id
-            | _ -> Guid.NewGuid().ToString("N")
+    streamHeaders ctx
+    // The signed token is the session-routing authz credential (the POST
+    // handler reads it back from this cookie and verifies it to route inbound
+    // events). Harden the cookie transport too: HttpOnly (no script access),
+    // Secure (HTTPS only), SameSite=Strict (no cross-site send) so it cannot
+    // be lifted by injected script or replayed cross-origin.
+    ctx.Response.Cookies.Append(
+        config.CookieName,
+        ConnToken.sign config.Secret request.Principal boundTo,
+        CookieOptions(HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict)
+    )
 
-        let connId = LiveReconnect.connectionKey boundTo tab
-        streamHeaders ctx
-        // The signed token is the session-routing authz credential (the POST
-        // handler reads it back from this cookie and verifies it to route inbound
-        // events). Harden the cookie transport too: HttpOnly (no script access),
-        // Secure (HTTPS only), SameSite=Strict (no cross-site send) so it cannot
-        // be lifted by injected script or replayed cross-origin.
-        ctx.Response.Cookies.Append(
-            config.CookieName,
-            ConnToken.sign config.Secret principal boundTo,
-            CookieOptions(HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict)
-        )
-
-        // Phase 212 — denials are recorded by default. Compose a logging sink
-        // onto the session's `OnReject` seam so a G1 rejection reaches the
-        // host's logger (via `RejectReason.describe` — log-safe, no payload
-        // values) even when the host wired nothing; the host's own sink (if
-        // any) still fires. Falls back to stderr when no `ILoggerFactory` is
-        // registered (mirrors the WebSocket backend's parse-failure posture).
-        let logReject =
-            match ctx.RequestServices.GetService typeof<ILoggerFactory> with
-            | :? ILoggerFactory as lf ->
-                let logger = lf.CreateLogger "Fuaran.UI.ServerDriven"
-
-                fun (reason: RejectReason) ->
-                    logger.LogWarning(
-                        "Fuaran live event rejected on conn {ConnId}: {Reason}",
-                        connId,
-                        RejectReason.describe reason
-                    )
-            | _ ->
-                fun reason ->
-                    eprintfn "[Fuaran] live event rejected on conn %s: %s" connId (RejectReason.describe reason)
-
-        // Phase 2170 — an awaited effect that faults is reported, never lost.
-        let logEffectFault =
-            match ctx.RequestServices.GetService typeof<ILoggerFactory> with
-            | :? ILoggerFactory as lf ->
-                let logger = lf.CreateLogger "Fuaran.UI.ServerDriven"
-
-                fun (ex: exn) -> logger.LogError(ex, "Fuaran live effect failed on conn {ConnId}", connId)
-            | _ -> fun ex -> eprintfn "[Fuaran] live effect failed on conn %s: %s" connId ex.Message
-
-        let session =
-            let hostOnReject = made.Services.OnReject
-
-            { made with
-                Services =
-                    { made.Services with
-                        OnReject =
-                            fun reason ->
-                                logReject reason
-                                hostOnReject reason } }
-
-        // The connection outlives this stream (Phase 1928): it is built over a
-        // relay a reconnecting stream re-attaches to, and its effects run for the
-        // CONNECTION's lifetime, which ends when the registry evicts it — not
-        // when this request does.
-        let relay = RelayChannel(fun () -> SseChannel())
-        // The queue THIS stream drains, taken before the connection is
-        // registered: a reconnect that re-attaches later swaps in its own queue
-        // and closes this one, which ends this stream rather than sharing it.
-        let channel = relay.Current
-        let lifetime = new CancellationTokenSource()
-        let conn = LiveConnection(connId, session, relay)
-
-        match outbox with
-        | Some effects -> conn.EnableEffects(effects, logEffectFault, lifetime.Token)
-        | None -> ()
-
-        // Host opt-in seams (form validation / routing / durability / telemetry),
-        // applied before the connection sees its first event. The resolved
-        // principal is threaded in (Phase 211) so the host can attribute the
-        // durability journal to the real user.
-        config.ConfigureConnection principal conn
-
-        let stream = obj ()
-
-        registry.AddAttached(
-            connId,
-            toReattachableHandle conn relay,
-            stream,
-            fun () ->
-                (relay :> IFuaranLiveChannel).Close()
-                lifetime.Cancel()
-        )
-
-        // A client that reports a last-applied sequence is reconnecting, but not
-        // to this connection (its own was evicted, or another stream holds it):
-        // its DOM belongs to a session this one is not. Re-baseline it on this
-        // session rather than patch a DOM the server does not describe — unless
-        // the host already did (`ResumeFrom` in `ConfigureConnection`).
-        if lastSeq.IsSome && conn.Sequence = 0 then
-            conn.Rebaseline()
-
-        do! drain ctx registry connId stream channel
-    }
-    :> Task
+    // The queue THIS stream drains, taken before the connection is registered:
+    // a reconnect that re-attaches later swaps in its own queue and closes this
+    // one, which ends this stream rather than sharing it.
+    let channel = relay.Current
+    let stream = obj ()
+    registry.AddAttached(request.Key, toReattachableHandle conn resync relay, stream, evict)
+    drain ctx registry request.Key stream channel
 
 /// Re-attach `stream` to `conn` and hand back the queue it drains; if
 /// catching the client up throws, the stream detaches again before the failure
@@ -359,11 +372,11 @@ let private reattachOrDetach
         registry.Detach(connId, stream)
         reraise ()
 
-/// A stream that opens a session: the first visit, or a reconnect that could
+/// A stream that opens a connection: the first visit, or a reconnect that could
 /// not re-attach.
 let private openFresh
     (config: LiveAppConfig<'Model, 'Msg>)
-    (openSession: CancellationToken -> Task<(LiveSession<'Model, 'Msg> * EffectOutbox<'Msg> option) option>)
+    (opener: Opener)
     (registry: ConnectionRegistry)
     (ctx: HttpContext)
     (principal: string)
@@ -371,19 +384,45 @@ let private openFresh
     (tab: string option)
     (lastSeq: int option)
     : Task =
+    // Bind the id to the request principal (Phase 211): the cookie value is the
+    // HMAC-signed token, not a bare GUID, so the POST handler can reject a
+    // forged / cross-principal id rather than routing it. A tabless stream
+    // mints a fresh id per connection (one stream per browser: the last one
+    // opened routes the POSTs); a stream naming its tab keeps the id the cookie
+    // already carries (Phase 1928), so the tabs of one browser share one
+    // principal-bound id and are told apart by their tab.
+    let boundTo =
+        match tab, cookieId with
+        | Some _, Some id -> id
+        | _ -> Guid.NewGuid().ToString("N")
+
+    let relay = RelayChannel(fun () -> SseChannel())
+    let lifetime = new CancellationTokenSource()
+
+    let evict () =
+        (relay :> IFuaranLiveChannel).Close()
+        lifetime.Cancel()
+
+    let request =
+        { Principal = principal
+          Key = LiveReconnect.connectionKey boundTo tab
+          Channel = relay
+          LastSeq = lastSeq
+          Lifetime = lifetime.Token }
+
     task {
-        // Phase 2170 — the factory is awaited FIRST, before anything is written
-        // to the response, so a factory that never answers leaves a request that
-        // ends with its client rather than a half-open stream.
-        match! openSession ctx.RequestAborted with
-        | None -> () // the client went away before its session existed
-        | Some(made, outbox) -> do! serveStream config registry ctx principal cookieId tab lastSeq made outbox
+        // Phase 2170 — the connection is opened FIRST, before anything is
+        // written to the response, so a factory that never answers leaves a
+        // request that ends with its client rather than a half-open stream.
+        match! opener ctx request with
+        | None -> evict () // the client went away before its connection existed
+        | Some opened -> do! serveStream config registry ctx request boundTo relay evict opened
     }
     :> Task
 
 let private streamHandler
     (config: LiveAppConfig<'Model, 'Msg>)
-    (openSession: CancellationToken -> Task<(LiveSession<'Model, 'Msg> * EffectOutbox<'Msg> option) option>)
+    (opener: Opener)
     (registry: ConnectionRegistry)
     (ctx: HttpContext)
     : Task =
@@ -414,7 +453,16 @@ let private streamHandler
         | Some(connId, conn, last) ->
             streamHeaders ctx
             drain ctx registry connId stream (reattachOrDetach registry connId stream conn last)
-        | None -> openFresh config openSession registry ctx principal cookieId tab lastSeq
+        | None -> openFresh config opener registry ctx principal cookieId tab lastSeq
+
+/// Hand `ev` to a registered connection; whether it took it. A connection a
+/// host registered by hand (`ConnectionRegistry.Add`) has no say, and takes it.
+let private admit (conn: ILiveConnection) (ev: LiveEvent) : LiveAdmission =
+    match conn with
+    | :? IReattachable as opened -> opened.Admit ev
+    | other ->
+        other.Handle ev
+        LiveAdmission.Accepted
 
 let private eventHandler
     (config: LiveAppConfig<'Model, 'Msg>)
@@ -454,29 +502,36 @@ let private eventHandler
                 match Inbound.tryParseLiveEvent connId body with
                 | None -> ctx.Response.StatusCode <- 400 // Bad Request — malformed body
                 | Some ev ->
-                    match registry.TryGet connId with
-                    | Some conn -> conn.Handle ev
-                    | None -> () // no live connection for this id — drop (default-deny)
+                    let admitted =
+                        match registry.TryGet connId with
+                        | Some conn -> admit conn ev
+                        | None -> LiveAdmission.Accepted // no live connection for this id — drop (default-deny)
 
-                    ctx.Response.StatusCode <- 204
+                    // Phase 3119 — a connection that refuses the event (its queue
+                    // is full) is told to the client as 429, so it can back off.
+                    ctx.Response.StatusCode <-
+                        match admitted with
+                        | LiveAdmission.Accepted -> 204
+                        | LiveAdmission.Refused -> 429 // Too Many Requests
     }
     :> Task
 
-/// Map the Fuaran live endpoints onto an `IEndpointRouteBuilder`. Returns the
-/// `ConnectionRegistry` (for the host to inspect live-connection count / close).
-let mapFuaranLive (app: IEndpointRouteBuilder) (config: LiveAppConfig<'Model, 'Msg>) : ConnectionRegistry =
+/// The two endpoints every map shares, over `opener`.
+let private mapWith (app: IEndpointRouteBuilder) (config: LiveAppConfig<'Model, 'Msg>) (opener: Opener) =
     let registry = ConnectionRegistry()
 
-    let openSession _ =
-        Task.FromResult(Some(config.MakeSession(), None))
-
-    app.MapGet(config.StreamPath, RequestDelegate(streamHandler config openSession registry))
+    app.MapGet(config.StreamPath, RequestDelegate(streamHandler config opener registry))
     |> ignore
 
     app.MapPost(config.EventPath, RequestDelegate(eventHandler config registry))
     |> ignore
 
     registry
+
+/// Map the Fuaran live endpoints onto an `IEndpointRouteBuilder`. Returns the
+/// `ConnectionRegistry` (for the host to inspect live-connection count / close).
+let mapFuaranLive (app: IEndpointRouteBuilder) (config: LiveAppConfig<'Model, 'Msg>) : ConnectionRegistry =
+    mapWith app config (sessionOpener config (fun _ -> Task.FromResult(Some(config.MakeSession(), None))))
 
 /// Phase 2170 — `mapFuaranLive` for a session factory that awaits. Identical
 /// endpoints, token binding, reject sink and connection hook; the difference is
@@ -493,15 +548,22 @@ let mapFuaranLiveAsync
     (config: LiveAppConfig<'Model, 'Msg>)
     (makeSession: AsyncSessionFactory<'Model, 'Msg>)
     : ConnectionRegistry =
-    let registry = ConnectionRegistry()
+    mapWith app config (sessionOpener config (fun aborted -> AsyncSessionFactory.start aborted makeSession))
 
-    app.MapGet(
-        config.StreamPath,
-        RequestDelegate(streamHandler config (fun aborted -> AsyncSessionFactory.start aborted makeSession) registry)
-    )
-    |> ignore
-
-    app.MapPost(config.EventPath, RequestDelegate(eventHandler config registry))
-    |> ignore
-
-    registry
+/// Phase 3119 — `mapFuaranLive` for a host that supplies the connection itself
+/// (a host that runs its own loop). Identical endpoints, token binding, tab
+/// binding, body cap, guarded parse and reconnect: the stream handler awaits
+/// `connect` with the resolved principal, the connection key, the channel to
+/// push through, the client's reported sequence and the connection's lifetime,
+/// before anything is written to the response; a factory that never answers
+/// ends with its request. Every event that passes the checks reaches the
+/// connection's `Handle`; a `Refused` answer is told to the client as `429`.
+/// A stream that re-attaches within the reconnect grace reaches its `Reattach`.
+/// `config.MakeSession` and `config.ConfigureConnection` are not called
+/// (`defaultAsyncConfig` builds a config for this map).
+let mapFuaranLiveHosted
+    (app: IEndpointRouteBuilder)
+    (config: LiveAppConfig<'Model, 'Msg>)
+    (connect: LiveHostConnectionFactory)
+    : ConnectionRegistry =
+    mapWith app config (hostOpener connect)

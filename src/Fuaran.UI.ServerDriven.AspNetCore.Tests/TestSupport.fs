@@ -14,8 +14,21 @@ open System.IO
 open System.Text
 open System.Threading
 open System.Threading.Tasks
+open Microsoft.AspNetCore.Builder
+open Microsoft.AspNetCore.Http
+open Microsoft.AspNetCore.Routing
 
 let bound = TimeSpan.FromSeconds 10.0
+
+/// The `RequestDelegate` `app` mapped at `path`, so a suite drives the shipped
+/// endpoint glue directly.
+let delegateAt (app: WebApplication) (path: string) : RequestDelegate =
+    (app :> IEndpointRouteBuilder).DataSources
+    |> Seq.collect (fun source -> source.Endpoints)
+    |> Seq.pick (fun e ->
+        match e with
+        | :? RouteEndpoint as r when r.RoutePattern.RawText = path -> Option.ofObj r.RequestDelegate
+        | _ -> None)
 
 /// A completion source whose continuations never run inline on the setter.
 let signal () =
