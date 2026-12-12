@@ -25,7 +25,7 @@ module Fuaran.UI.ServerDriven.WebSocket.Tests.TransportParityTests
 // the same seams, the same defaults, and the same verifier.
 
 open System
-open System.IO
+open System.Net.Http
 open System.Net.WebSockets
 open System.Security.Claims
 open System.Text
@@ -222,7 +222,9 @@ let private ssePosture () : Task<HostedPosture> =
                 let ctx = request user (Some cookie)
                 ctx.Request.Method <- "POST"
                 ctx.Request.Headers[AspNetCore.Endpoints.TabHeader] <- "t1"
-                ctx.Request.Body <- new MemoryStream(Encoding.UTF8.GetBytes body)
+                // An in-memory body; this suite is declared `pure`, so it names no
+                // stream type from the filesystem namespace (Phase 1553's roster rule).
+                ctx.Request.Body <- (new ByteArrayContent(Encoding.UTF8.GetBytes body)).ReadAsStream()
                 declared |> Option.iter (fun n -> ctx.Request.ContentLength <- n)
                 let! answered = within ((delegateAt app config.EventPath).Invoke ctx)
                 Expect.isTrue answered "SSE: the POST answers"
