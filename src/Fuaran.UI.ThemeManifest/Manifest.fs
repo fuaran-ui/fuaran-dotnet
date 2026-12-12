@@ -40,10 +40,12 @@ module ManifestMeta =
 
 /// One token entry — DTCG-compatible (`Type`/`Value`/`Description`
 /// round-trip the DTCG `$type`/`$value`/`$description`) plus the SPEC
-/// dual-field `Role` semantic tag. `Name` is the token's dotted path
-/// (`"color.brand.base"`), the flattened form of the DTCG group tree.
-/// `Value` stays a string so any DTCG value kind (colour hex,
-/// dimension, duration) round-trips losslessly.
+/// dual-field `Role` semantic tag (`$extensions.fuaran.role`). Additional
+/// `$extensions.fuaran` metadata keys (`appearance`, `surface`, `state`,
+/// `mode`) are tolerated on decode without altering this public record or
+/// `InvariantKind`. `Name` is the token's dotted path (`"color.brand.base"`),
+/// the flattened form of the DTCG group tree. `Value` stays a string so any
+/// DTCG value kind (colour hex, dimension, duration) round-trips losslessly.
 type ManifestToken =
     { Name: string
       Type: string

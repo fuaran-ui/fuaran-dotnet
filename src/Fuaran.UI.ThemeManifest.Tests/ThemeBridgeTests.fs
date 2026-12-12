@@ -936,3 +936,402 @@ let verifyAndScopeHeaderTests =
 
                   Expect.equal raised (Some BridgeError.UnsafeScope) $"%A{badScope}: emitCss raises UnsafeScope"
           } ]
+
+[<Tests>]
+let catalogueCompletionAndDtcgExtensionsTests =
+    // Expected stems matching `Theme.toCssVariables Defaults.theme` (160 stems)
+    // plus Phase 3152's two §1.4b `on-solid` hooks = 162 stems total.
+    let toneNames =
+        [ "default"; "subdued"; "brand"; "success"; "warning"; "critical"; "info" ]
+
+    let stateNames = [ "hover"; "focus"; "active"; "disabled" ]
+    let slots = [ "bg"; "fg"; "border" ]
+
+    let idleToneStems =
+        [ for t in toneNames do
+              for s in slots -> $"tone-{t}-{s}" ]
+
+    let fontStems =
+        [ "text-xs"
+          "text-sm"
+          "text-base"
+          "text-lg"
+          "text-xl"
+          "text-2xl"
+          "text-3xl"
+          "font-weight-regular"
+          "font-weight-medium"
+          "font-weight-semibold"
+          "font-weight-bold"
+          "line-height-tight"
+          "line-height-normal"
+          "line-height-relaxed" ]
+
+    let spacingStems =
+        [ "space-xs"
+          "space-sm"
+          "space-md"
+          "space-lg"
+          "space-xl"
+          "radius-sm"
+          "radius-md"
+          "radius-lg"
+          "radius-full"
+          "border-width"
+          "button-pad-y"
+          "button-pad-x" ]
+
+    let breakpointStems = [ "breakpoint-sm"; "breakpoint-md"; "breakpoint-lg" ]
+
+    let interactionStems =
+        [ for st in stateNames do
+              for t in toneNames do
+                  for sl in slots -> $"tone-{t}-{st}-{sl}" ]
+
+    let focusRingStems =
+        [ "focus-ring-color"
+          "focus-ring-width"
+          "focus-ring-offset"
+          "focus-ring-style" ]
+
+    let tabStems =
+        [ "tab-padding-y"
+          "tab-padding-x"
+          "tab-indicator-color"
+          "tab-indicator-height"
+          "tab-text-color"
+          "tab-text-active-color"
+          "tab-text-hover-color" ]
+
+    let segmentedStems =
+        [ "segmented-bg"
+          "segmented-active-bg"
+          "segmented-active-fg"
+          "segmented-divider-color" ]
+
+    let chartStems =
+        [ for i in 1..8 do
+              $"chart-series-{i}"
+          "chart-positive"
+          "chart-negative"
+          "chart-neutral" ]
+
+    let onSolidStems = [ "tone-brand-on-solid"; "tone-critical-on-solid" ]
+
+    let expectedAllStems =
+        idleToneStems
+        @ fontStems
+        @ spacingStems
+        @ breakpointStems
+        @ interactionStems
+        @ focusRingStems
+        @ tabStems
+        @ segmentedStems
+        @ chartStems
+        @ onSolidStems
+
+    let expectedTonesOnlyStems =
+        idleToneStems
+        @ interactionStems
+        @ focusRingStems
+        @ tabStems
+        @ segmentedStems
+        @ chartStems
+        @ onSolidStems
+
+    let stemToDotted (stem: string) : string =
+        if stem.EndsWith "-on-solid" then
+            stem.Substring(0, stem.Length - "-on-solid".Length).Replace('-', '.')
+            + ".on-solid"
+        elif stem.StartsWith "font-weight-" then
+            "font-weight." + stem.Substring("font-weight-".Length)
+        elif stem.StartsWith "line-height-" then
+            "line-height." + stem.Substring("line-height-".Length)
+        elif stem.StartsWith "button-pad-" then
+            "button-pad." + stem.Substring("button-pad-".Length)
+        elif stem.StartsWith "border-width" then
+            stem
+        elif stem.StartsWith "focus-ring-" then
+            "focus.ring." + stem.Substring("focus-ring-".Length)
+        elif stem.StartsWith "tab-" then
+            "tab." + stem.Substring("tab-".Length)
+        elif stem.StartsWith "segmented-" then
+            "segmented." + stem.Substring("segmented-".Length)
+        elif stem.StartsWith "chart-series-" then
+            "chart.series." + stem.Substring("chart-series-".Length)
+        else
+            stem.Replace('-', '.')
+
+    let fullManifest (valueFor: string -> string) : ThemeManifest =
+        { ThemeManifest.empty with
+            Tokens =
+                expectedAllStems
+                |> List.rev // reverse authoring order to prove emission order comes from catalogue
+                |> List.map (fun stem ->
+                    { Name = stemToDotted stem
+                      Type = "color"
+                      Value = valueFor stem
+                      Description = None
+                      Role = None }) }
+
+    testList
+        "ThemeBridge — widened private catalogue and DTCG extensions (Phase 3153)"
+        [ test
+              "full manifest emits all 160 Theme.toCssVariables stems plus 2 on-solid hooks in canonical order (Literal and Reference)" {
+              let manifest = fullManifest (fun stem -> $"val-{stem}")
+
+              let literalRes =
+                  ThemeBridge.emitCss
+                      manifest
+                      { BridgeOptions.defaults with
+                          Mode = EmitMode.Literal }
+
+              let emittedVars (res: BridgeResult) =
+                  res.Coverage.Mapped |> List.map _.FuaranVar
+
+              Expect.equal
+                  (emittedVars literalRes)
+                  (expectedAllStems |> List.map (fun s -> $"--fuaran-{s}"))
+                  "all 162 stems map in canonical order"
+
+              Expect.isEmpty literalRes.Coverage.Fallbacks "no fallbacks when every stem is mapped"
+              Expect.isEmpty literalRes.Coverage.Refused "safe synthetic values are admitted"
+              Expect.isEmpty literalRes.Coverage.UnusedHostTokens "every declared stem was consumed"
+
+              for stem in expectedAllStems do
+                  Expect.stringContains
+                      literalRes.Css
+                      $"--fuaran-{stem}: val-{stem};"
+                      $"literal mode emits --fuaran-{stem}"
+
+              let refRes = ThemeBridge.emitCss manifest BridgeOptions.defaults
+
+              Expect.equal
+                  (emittedVars refRes)
+                  (expectedAllStems |> List.map (fun s -> $"--fuaran-{s}"))
+                  "reference mode maps all 162 stems in the same order"
+
+              for stem in expectedAllStems do
+                  Expect.stringContains
+                      refRes.Css
+                      $"--fuaran-{stem}: var(--{stem});"
+                      $"reference mode emits var(--{stem})"
+          }
+
+          test
+              "BridgeOptions.tonesOnly emits interaction, focus-ring, tab, segmented, chart, and on-solid stems in canonical order" {
+              let manifest =
+                  { ThemeManifest.empty with
+                      Tokens =
+                          expectedTonesOnlyStems
+                          |> List.rev
+                          |> List.map (fun stem ->
+                              { Name = stemToDotted stem
+                                Type = "color"
+                                Value = "#112233"
+                                Description = None
+                                Role = None }) }
+
+              let res =
+                  ThemeBridge.emitCss
+                      manifest
+                      { BridgeOptions.tonesOnly with
+                          Mode = EmitMode.Literal }
+
+              Expect.equal
+                  (res.Coverage.Mapped |> List.map _.FuaranVar)
+                  (expectedTonesOnlyStems |> List.map (fun s -> $"--fuaran-{s}"))
+                  "tonesOnly emits all colour/interaction/tab/segmented/chart/on-solid stems in canonical order"
+
+              Expect.isEmpty res.Coverage.UnusedHostTokens "every tonesOnly token was consumed"
+          }
+
+          test
+              "new stems route values through EmissionGrammar, report exact reference defaults on refusal, and honour Phase 3103 scope/verify rules" {
+              let probePairs =
+                  [ "breakpoint.md", "--fuaran-breakpoint-md", "768px"
+                    "tone.brand.hover.bg", "--fuaran-tone-brand-hover-bg", "#dbeafe"
+                    "tone.critical.active.fg", "--fuaran-tone-critical-active-fg", "#7f1d1d"
+                    "tone.info.disabled.border", "--fuaran-tone-info-disabled-border", "#d1d5db"
+                    "focus.ring.color", "--fuaran-focus-ring-color", "#93c5fd"
+                    "tab.indicator.color", "--fuaran-tab-indicator-color", "var(--fuaran-tone-brand-fg, #1d4ed8)"
+                    "segmented.active.bg", "--fuaran-segmented-active-bg", "var(--fuaran-tone-default-bg, #ffffff)"
+                    "chart.series.1", "--fuaran-chart-series-1", "#1a86ac"
+                    "chart.positive", "--fuaran-chart-positive", "#21a766"
+                    "tone.brand.on-solid", "--fuaran-tone-brand-on-solid", "#ffffff"
+                    "tone.critical.on-solid", "--fuaran-tone-critical-on-solid", "#ffffff" ]
+
+              let unsafeManifest =
+                  { ThemeManifest.empty with
+                      Tokens =
+                          [ for name, _, _ in probePairs do
+                                { Name = name
+                                  Type = "color"
+                                  Value = "#ffffff; } body { color: red"
+                                  Description = None
+                                  Role = None }
+                            { Name = "safe-brand-fg"
+                              Type = "color"
+                              Value = "#111111"
+                              Description = None
+                              Role = None }
+                            { Name = "unsafe-brand-bg"
+                              Type = "color"
+                              Value = "#ffffff;x"
+                              Description = None
+                              Role = None } ]
+                      Roles =
+                          [ { Role = ManifestRole.Tone ToneVariant.Brand
+                              TokenName = "safe-brand-fg" }
+                            { Role = ManifestRole.Named "brand-surface"
+                              TokenName = "unsafe-brand-bg" } ]
+                      Invariants =
+                          [ Invariant.create (InvariantKind.ContrastFloor("Brand", 4.5))
+                            Invariant.create (InvariantKind.ContrastFloor("brand-surface", 4.5)) ] }
+
+              let bridge, verification =
+                  ThemeBridge.emitAndVerify
+                      unsafeManifest
+                      { BridgeOptions.defaults with
+                          Mode = EmitMode.Literal
+                          Scope = ".designer-preview" }
+
+              Expect.stringContains
+                  bridge.Css
+                  "Load AFTER fuaran-reference.css so this .designer-preview block overrides the defaults."
+                  "Phase 3103 scope header names .designer-preview"
+
+              Expect.equal
+                  (bridge.Coverage.Refused
+                   |> List.map (fun r -> r.FuaranVar, r.ReferenceDefault, r.Reason))
+                  (probePairs
+                   |> List.map (fun (_, varName, dflt) -> varName, dflt, RefusalReason.UnsafeValue))
+                  "every unsafe new stem is refused with its exact Defaults.theme / §1.4b reference default"
+
+              for _, varName, _ in probePairs do
+                  Expect.isFalse (bridge.Css.Contains varName) $"refused {varName} is omitted from CSS"
+
+              Expect.equal
+                  (ThemeBridge.tryEmitCss
+                      unsafeManifest
+                      { BridgeOptions.defaults with
+                          Scope = ".designer-preview */ body" })
+                  (Error BridgeError.UnsafeScope)
+                  "Phase 3103 header-comment-closing scope is refused"
+
+              Expect.isTrue
+                  (verification.ContrastChecks
+                   |> List.exists (fun c ->
+                       c.Role = "Brand"
+                       && c.Foreground = Some "#111111"
+                       && c.Background = Some "#eff6ff"
+                       && c.Status = CheckStatus.Passed))
+                  "Phase 3103 verify uses safe foreground + reference default background"
+
+              Expect.isTrue
+                  (verification.ContrastChecks
+                   |> List.exists (fun c ->
+                       c.Role = "brand-surface"
+                       && c.Foreground = None
+                       && match c.Status with
+                          | CheckStatus.Indeterminate _ -> true
+                          | _ -> false))
+                  "Phase 3103 verify skips refused unbound named role"
+          }
+
+          test
+              "vanilla DTCG and $extensions.fuaran (role, appearance, surface, state, mode) decode and round-trip within WIRE_FORMAT §21.1 limits" {
+              let dtcgWithExtensions =
+                  """
+                  {
+                    "tone": {
+                      "brand": {
+                        "on-solid": {
+                          "$type": "color",
+                          "$value": "#ffffff",
+                          "$description": "Ink on solid brand fill.",
+                          "$extensions": {
+                            "fuaran": {
+                              "role": "brand-on-solid",
+                              "appearance": "solid",
+                              "surface": "canvas",
+                              "state": "idle",
+                              "mode": "light"
+                            }
+                          }
+                        },
+                        "hover": {
+                          "bg": {
+                            "$type": "color",
+                            "$value": "#dbeafe",
+                            "$extensions": {
+                              "fuaran": {
+                                "role": "brand-hover-bg",
+                                "appearance": "subtle",
+                                "surface": "chrome",
+                                "state": "hover",
+                                "mode": "dark"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "focus": {
+                      "ring": {
+                        "color": {
+                          "$type": "color",
+                          "$value": "#93c5fd"
+                        }
+                      }
+                    }
+                  }
+                  """
+
+              Expect.isLessThanOrEqual
+                  (Encoding.UTF8.GetByteCount dtcgWithExtensions)
+                  Decode.limits.MaxDocumentBytes
+                  "fixture is within WIRE_FORMAT §21.1 MaxDocumentBytes"
+
+              let decoded =
+                  match Decode.decode dtcgWithExtensions with
+                  | Ok m -> m
+                  | Error e -> failtestf "DTCG with $extensions.fuaran must decode: %s" e
+
+              Expect.isEmpty decoded.Roles "vanilla DTCG wrapper has empty Roles"
+              Expect.isEmpty decoded.Invariants "vanilla DTCG wrapper has empty Invariants and alters no InvariantKind"
+
+              match ThemeManifest.tryGetToken "tone.brand.on-solid" decoded with
+              | Some t ->
+                  Expect.equal t.Value "#ffffff" "on-solid value decoded"
+                  Expect.equal t.Role (Some "brand-on-solid") "$extensions.fuaran.role preserved"
+              | None -> failtest "tone.brand.on-solid must decode"
+
+              match ThemeManifest.tryGetToken "tone.brand.hover.bg" decoded with
+              | Some t ->
+                  Expect.equal t.Value "#dbeafe" "hover bg decoded"
+                  Expect.equal t.Role (Some "brand-hover-bg") "hover bg role preserved"
+              | None -> failtest "tone.brand.hover.bg must decode"
+
+              // Canonical encode -> decode fixpoint preserves decoded tokens without mutating InvariantKind.
+              let reencoded = Encode.encode decoded
+
+              let roundTripped =
+                  match Decode.decode reencoded with
+                  | Ok m -> m
+                  | Error e -> failtestf "re-decode must succeed: %s" e
+
+              Expect.equal (Set.ofList roundTripped.Tokens) (Set.ofList decoded.Tokens) "round-trip preserves token set"
+              Expect.equal (Encode.encode roundTripped) reencoded "re-encode is byte-identical"
+
+              // Decoded manifest bridges cleanly through ThemeBridge.
+              let bridged =
+                  ThemeBridge.emitCss
+                      roundTripped
+                      { BridgeOptions.tonesOnly with
+                          Mode = EmitMode.Literal }
+
+              Expect.stringContains bridged.Css "--fuaran-tone-brand-on-solid: #ffffff;" "bridged on-solid"
+              Expect.stringContains bridged.Css "--fuaran-tone-brand-hover-bg: #dbeafe;" "bridged hover bg"
+              Expect.stringContains bridged.Css "--fuaran-focus-ring-color: #93c5fd;" "bridged focus ring"
+          } ]

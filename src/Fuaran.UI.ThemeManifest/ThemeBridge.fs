@@ -178,19 +178,27 @@ type BridgeError =
 /// Raised by `emitCss` and `emitAndVerify` where `tryEmitCss` returns `Error`.
 exception BridgeRefused of BridgeError
 
-// ─── Contract-variable catalogue (mirrors fuaran-reference.css) ──
+// ─── Contract-variable catalogue (mirrors Theme.toCssVariables) ─
 //
-// The 12.H idle contract surface + its reference-default values. This
-// table is kept in sync with
-// `Fuaran.UI.Renderer/content/fuaran-reference.css` `:root` by operator
-// discipline (the same sync rule the TS byte-copy follows) — a change
-// to a reference default there updates the matching entry here. Only the
-// idle palette + scales are catalogued; the 12.N interaction-state
-// matrix is out of v1 scope (a host re-brands idle tones; the state
-// tokens default off the idle ones).
+// The 12.H / 12.N / TabBar / Segmented / Breakpoint / Chart contract surface
+// + its reference-default values (all 160 `Theme.toCssVariables Defaults.theme`
+// stems plus Phase 3152's two §1.4b `on-solid` fallback hooks).
+//
+// The 47 original v1 12.H entries (21 idle tones + 14 typography + 12 spacing)
+// always appear in `CoverageReport.Fallbacks` when unmapped; the 115 extended
+// entries are sparse/opt-in in coverage reporting (emitted in `Mapped` or
+// `Refused` when matched by a host token, and omitted from `Fallbacks` when
+// unbound) so existing 21-tone manifests keep byte-identical stylesheets and
+// coverage reports.
 
 let private toneCss (t: ToneVariant) : string =
     (ManifestRole.toneToString t).ToLowerInvariant()
+
+let private defaultColorText (c: ColorVar) : string =
+    match c with
+    | ColorVar.Hex h -> h
+    | ColorVar.CssRaw s -> s
+    | ColorVar.OKLCH(l, ch, h, a) -> $"oklch({l} {ch} {h} / {a})"
 
 /// `--fuaran-tone-{tone}-{slot}` reference defaults (21 entries).
 let private toneDefaults: (string * string) list =
@@ -249,14 +257,109 @@ let private spacingDefaults: (string * string) list =
       "button-pad-y", "8px"
       "button-pad-x", "12px" ]
 
-/// Every catalogued contract variable, paired with its family + the
-/// reference default. The `stem` is the variable name minus the
+/// Responsive breakpoint thresholds (3 entries, `Spacing` family).
+let private breakpointDefaults: (string * string) list =
+    let bp = Fuaran.UI.Defaults.breakpoints
+
+    [ "breakpoint-sm", bp.Sm; "breakpoint-md", bp.Md; "breakpoint-lg", bp.Lg ]
+
+/// Interaction-state matrix reference defaults (7 tones × 4 states × 3 slots = 84 entries).
+let private interactionDefaults: (string * string) list =
+    let ix = Fuaran.UI.Defaults.interaction
+
+    let states =
+        [ "hover", ix.Hover
+          "focus", ix.Focus
+          "active", ix.Active
+          "disabled", ix.Disabled ]
+
+    let tonesOf (m: ToneStateMatrix) =
+        [ "default", m.Default
+          "subdued", m.Subdued
+          "brand", m.Brand
+          "success", m.Success
+          "warning", m.Warning
+          "critical", m.Critical
+          "info", m.Info ]
+
+    [ for stateName, matrix in states do
+          for toneName, stops in tonesOf matrix do
+              $"tone-{toneName}-{stateName}-bg", defaultColorText stops.Background
+              $"tone-{toneName}-{stateName}-fg", defaultColorText stops.Foreground
+              $"tone-{toneName}-{stateName}-border", defaultColorText stops.Border ]
+
+/// Focus-ring reference defaults (4 entries).
+let private focusRingDefaults: (string * string) list =
+    let fr = Fuaran.UI.Defaults.focusRing
+
+    [ "focus-ring-color", defaultColorText fr.Color
+      "focus-ring-width", fr.Width
+      "focus-ring-offset", fr.Offset
+      "focus-ring-style", fr.Style ]
+
+/// Tab-bar reference defaults (7 entries).
+let private tabBarDefaults: (string * string) list =
+    let tb = Fuaran.UI.Defaults.tabBar
+
+    [ "tab-padding-y", tb.PaddingY
+      "tab-padding-x", tb.PaddingX
+      "tab-indicator-color", defaultColorText tb.IndicatorColor
+      "tab-indicator-height", tb.IndicatorHeight
+      "tab-text-color", defaultColorText tb.TextColor
+      "tab-text-active-color", defaultColorText tb.TextActiveColor
+      "tab-text-hover-color", defaultColorText tb.TextHoverColor ]
+
+/// Segmented-control reference defaults (4 entries).
+let private segmentedDefaults: (string * string) list =
+    let sg = Fuaran.UI.Defaults.segmented
+
+    [ "segmented-bg", defaultColorText sg.Background
+      "segmented-active-bg", defaultColorText sg.ActiveBackground
+      "segmented-active-fg", defaultColorText sg.ActiveForeground
+      "segmented-divider-color", defaultColorText sg.DividerColor ]
+
+/// Chart token reference defaults (8 series + 3 status = 11 entries).
+let private chartDefaults: (string * string) list =
+    let ch = Fuaran.UI.Defaults.charts
+
+    [ for i, color in List.indexed ch.Series do
+          $"chart-series-{i + 1}", defaultColorText color
+      "chart-positive", defaultColorText ch.Positive
+      "chart-negative", defaultColorText ch.Negative
+      "chart-neutral", defaultColorText ch.Neutral ]
+
+/// Phase 3152 §1.4b fallback-only `on-solid` foreground ink hooks (2 entries).
+let private onSolidDefaults: (string * string) list =
+    [ "tone-brand-on-solid", "#ffffff"; "tone-critical-on-solid", "#ffffff" ]
+
+type private CatalogueEntry =
+    { Family: ContractFamily
+      Stem: string
+      Default: string
+      ReportFallback: bool }
+
+/// Every catalogued contract variable, paired with its family, its
+/// reference default, and whether an unmapped variable is enumerated in
+/// `CoverageReport.Fallbacks`. The `Stem` is the variable name minus the
 /// `--fuaran-` prefix (e.g. `tone-brand-fg`); the emitted variable is
-/// `--fuaran-{stem}`. Order here is the emission order.
-let private catalogue: (ContractFamily * string * string) list =
-    [ for stem, dflt in toneDefaults -> ContractFamily.Tones, stem, dflt
-      for stem, dflt in fontDefaults -> ContractFamily.Fonts, stem, dflt
-      for stem, dflt in spacingDefaults -> ContractFamily.Spacing, stem, dflt ]
+/// `--fuaran-{Stem}`. Order here is the emission order.
+let private catalogue: CatalogueEntry list =
+    let mk reportFallback family (stem, dflt) =
+        { Family = family
+          Stem = stem
+          Default = dflt
+          ReportFallback = reportFallback }
+
+    [ yield! toneDefaults |> List.map (mk true ContractFamily.Tones)
+      yield! fontDefaults |> List.map (mk true ContractFamily.Fonts)
+      yield! spacingDefaults |> List.map (mk true ContractFamily.Spacing)
+      yield! breakpointDefaults |> List.map (mk false ContractFamily.Spacing)
+      yield! interactionDefaults |> List.map (mk false ContractFamily.Tones)
+      yield! focusRingDefaults |> List.map (mk false ContractFamily.Tones)
+      yield! tabBarDefaults |> List.map (mk false ContractFamily.Tones)
+      yield! segmentedDefaults |> List.map (mk false ContractFamily.Tones)
+      yield! chartDefaults |> List.map (mk false ContractFamily.Tones)
+      yield! onSolidDefaults |> List.map (mk false ContractFamily.Tones) ]
 
 /// The named-role → contract-stem table. A `ManifestRole.Named` role
 /// whose name (case-insensitively) matches one of these is bridged to
@@ -302,7 +405,7 @@ type private Resolver =
     }
 
 let private buildResolver (manifest: ThemeManifest) : Resolver =
-    let stems = catalogue |> List.map (fun (_, stem, _) -> stem) |> Set.ofList
+    let stems = catalogue |> List.map _.Stem |> Set.ofList
 
     let structured =
         manifest.Tokens
@@ -404,37 +507,46 @@ let private emitUnderSafeScope (manifest: ThemeManifest) (options: BridgeOptions
 
     let entries =
         catalogue
-        |> List.filter (fun (family, _, _) -> Set.contains family options.Families)
-        |> List.map (fun (family, stem, dflt) ->
-            let fuaranVar = $"--fuaran-{stem}"
+        |> List.filter (fun entry -> Set.contains entry.Family options.Families)
+        |> List.choose (fun entry ->
+            let fuaranVar = $"--fuaran-{entry.Stem}"
 
-            match resolveToken resolver stem with
+            match resolveToken resolver entry.Stem with
             | Some token ->
                 match refusalFor options.Mode token with
                 | None ->
-                    Choice1Of3(
-                        { FuaranVar = fuaranVar
-                          HostToken = token.Name
-                          Rhs = rhsFor options.Mode token
-                          Family = family }
-                        : MappedEntry
+                    Some(
+                        Choice1Of3(
+                            { FuaranVar = fuaranVar
+                              HostToken = token.Name
+                              Rhs = rhsFor options.Mode token
+                              Family = entry.Family }
+                            : MappedEntry
+                        )
                     )
                 | Some reason ->
-                    Choice2Of3(
-                        { FuaranVar = fuaranVar
-                          HostToken = token.Name
-                          Reason = reason
-                          ReferenceDefault = dflt
-                          Family = family }
-                        : RefusedEntry
+                    Some(
+                        Choice2Of3(
+                            { FuaranVar = fuaranVar
+                              HostToken = token.Name
+                              Reason = reason
+                              ReferenceDefault = entry.Default
+                              Family = entry.Family }
+                            : RefusedEntry
+                        )
                     )
             | None ->
-                Choice3Of3(
-                    { FuaranVar = fuaranVar
-                      ReferenceDefault = dflt
-                      Family = family }
-                    : FallbackEntry
-                ))
+                if entry.ReportFallback then
+                    Some(
+                        Choice3Of3(
+                            { FuaranVar = fuaranVar
+                              ReferenceDefault = entry.Default
+                              Family = entry.Family }
+                            : FallbackEntry
+                        )
+                    )
+                else
+                    None)
 
     let mapped =
         entries
@@ -787,9 +899,10 @@ module VerificationResult =
 let private isSafeTokenValue (token: ManifestToken) : bool =
     Fuaran.UI.EmissionGrammar.isSafeStylesheetValue token.Value
 
-let private catalogueDefaultFor (stem: string) : string option =
-    catalogue
-    |> List.tryPick (fun (_, s, dflt) -> if s = stem then Some dflt else None)
+let private catalogueDefaults: Map<string, string> =
+    catalogue |> List.map (fun entry -> entry.Stem, entry.Default) |> Map.ofList
+
+let private catalogueDefaultFor (stem: string) : string option = Map.tryFind stem catalogueDefaults
 
 /// Resolve the value a contract stem renders as: the bound host token's
 /// value if mapped and safe to emit, else the reference default (which is
