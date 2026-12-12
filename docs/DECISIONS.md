@@ -10,6 +10,45 @@ consequence.
 
 ---
 
+## 2026-12-12 — D75: the server-driven tier's event resolver is public, and `Driver.step` is folded over it
+
+**Ruled (2026-12-12, Phase 3118).** `Fuaran.UI.ServerDriven.Driver.resolveEvent services tree ev` is public. It
+returns the event's rejection (`RejectReason`) or an `EventResolution` — the messages to fold through `update`, in
+order, and the client effects the action carries — for a host that runs its own update loop. It takes no model and
+no update function and calls neither the view nor the diff. It is not a second resolver: the private
+`Driver.resolveWith` is the one body that turns an event into messages — G1 validation, a confirm answer's
+continuation gated on its own, interpretation, and the record of the invocation or the rejection — and both
+`resolveEvent` and `step` are that body. `step` passes its fold-view-diff as the work to run before the invocation
+is recorded, so a throwing `update` is still recorded as `Failed` on that path; `resolveEvent` passes none, so a
+throw in the host's own `update` after it returns is the host's to record. The interpretation of an already-gated
+action list (`Driver.resolveActions`) is likewise one body, shared with the form-flush path's
+`applyResolvedActionsWithSubmitBody`.
+
+A declarative filter chip's parameter write, and an admitted action's `SetState`, append the source re-resolution's
+message after the step's own. It used to be computed after those messages folded; it is now computed before, which
+no caller can observe: `update` is pure in the model, and neither the host's sources nor the typed check over the
+tree read it.
+
+**No escape hatch is created or widened.** The function returns what the G1 gate already admitted, and only that: a
+rejected event yields its reason and nothing to fold, every admitted action has been put to `CanDispatch`, and the
+interpreter stays private. A host that folds the messages sees exactly what `step` would have folded.
+
+**The layered paths stay over `step`, and none of them moves onto `resolveEvent`.** Each resolves something other
+than one event's action: `FormBuffer.step` folds a submit's buffered field commits, read from the payload and each
+gated on its own, beside `OnSubmit` with its harvested body (it already shares the interpretation through
+`applyResolvedActionsWithSubmitBody`); `FormValidation.stepWithValidation` answers a failed submit with field-error
+patches, a view-side output; `Navigation.stepWithRouting` swaps the session's tree for a route's, which is no
+message; and `LiveConnection` feeds a message an awaited effect yielded, which arrives from no inbound event. The
+package README names them as what a host using the resolver takes on.
+
+*Rejected:* making `interpret` public — it is reached only for an already-gated action and records nothing, so a
+host calling it would bypass the gate and the record; and a public copy of `step`'s first half beside `step`, which
+would be the second resolver this ruling exists to prevent.
+
+**Consequence.** Additive: `Driver.EventResolution` and `Driver.resolveEvent` join the surface on the 0.115.0 slot;
+nothing changes for an existing caller of `step`. `EventResolverTests.fs` holds the function to `step`: the same
+rejection, the same record, and, over a table of events, messages that folded by hand give the model `step` gives.
+
 ## 2026-12-11 — D74: this repository's emitter is the one writer of the demanded effect-projection corpus
 
 **Ruled (2026-12-11), closing the question D72 item 2 left open.** `demanded-effect-projection.json` exists twice:

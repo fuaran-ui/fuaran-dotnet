@@ -7881,6 +7881,17 @@ change additive: six methods added, none removed or retyped. `docs/DECISIONS.md`
 added, so the vocabulary charter is not engaged, and no escape hatch is created or widened: the checked steps add a
 refusal, and the invariants are host-supplied data.
 
+**Phase 3118 — additive, rides this slot.** `Fuaran.UI.ServerDriven` gains `Driver.resolveEvent` and its result
+record `Driver.EventResolution` (`Messages`, `Effects`): an inbound event resolved against the tree the server last
+sent, without stepping a session, for a host that runs its own update loop. It returns the rejection `Driver.step`
+gives, or the messages in order with the client effects the action carries, and records the invocation or the
+rejection as `step` does. `step` is that same body followed by the fold, the view and the diff, so no existing member
+changes its signature or its behaviour. The surface guard against this slot's previous build classes the change
+additive: one type, its constructor and two fields, and one method added, none removed or retyped. The package
+README names the paths a host using it takes on itself (a buffered form flush, declared form validation, an
+in-place route change, an awaited effect's message). `docs/DECISIONS.md` D75 records the rulings. No kind is added,
+no wire byte moves, and no escape hatch is created or widened: the function returns only what the G1 gate admitted.
+
 ---
 
 ## 0.114.0 (RELEASED — tagged v0.114.0 at c7dc8aa4, 2026-12-10) — the slot opened after v0.113.1 was released, by Phase 2551 (the page layers fold), advanced to breaking by Phases 2819, 3014, and 3091, and carrying Phases 3076, 3077, and 3078 (`Fuaran.UI.Drawing3D`)

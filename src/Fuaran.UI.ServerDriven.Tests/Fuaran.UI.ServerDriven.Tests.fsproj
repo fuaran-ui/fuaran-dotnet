@@ -45,6 +45,9 @@
     <!-- Phase 2071: the tier resolves actions one way - one JSON string writer, one
          event policy, one route normaliser, one landed-index fallback. -->
     <Compile Include="ResolvesActionsOneWayTests.fs" />
+    <!-- Phase 3118: the event resolver is public - Driver.resolveEvent held to what Driver.step
+         rejects, records and folds. -->
+    <Compile Include="EventResolverTests.fs" />
     <!-- Phase 1885: reproducible board snapshots - the round-trip law and the refusals. -->
     <Compile Include="BoardSnapshotTests.fs" />
     <!-- Phase 1891: grid edits as ColumnOps - the wire and its corpus vectors, the history law,

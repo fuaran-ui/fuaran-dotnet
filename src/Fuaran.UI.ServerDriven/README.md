@@ -11,6 +11,45 @@ The loop: browser event on a `[data-fuaran-node-id]` element → server runs `up
 - **`Lowering`** — `TreeOp → DomPatch` (`Lowering.lower : renderFragment -> newTree -> TreeOp list -> DomPatch list`). Structural ops lower directly (`RemoveNode` / `ReorderChildren` / `MoveNode` / `InsertChild`→`InsertFragment`); content ops re-render the changed node (looked up in the post-apply tree) into a targeted `ReplaceFragment`; `Batch` flattens. **The HTML renderer is injected** (`renderFragment : Node<'Msg> -> string`) rather than a hard `Renderer.Server` dependency — keeps the core Fable-clean + dependency-light and dodges the `Node<obj>` cast; the host wires `Render.render`.
 - **`content/fuaran-live-patch.js`** — the **generic browser shim** (shipped as package content under `content/`). App-agnostic, framework-free vanilla JS (~a few KB): event delegation on `[data-fuaran-node-id]`, a transport adapter (`connect`/`send` — the client mirror of `IFuaranLiveChannel`, default SSE-push + POST-receive), the `DomPatch` applier (addresses by node id; `MoveNode` / `ReorderChildren` relocate the *live* element, identity-preserving), and the `ClientEffect` performer. Auto-starts from `<script src="fuaran-live-patch.js" data-fuaran-live-stream="/live/stream" data-fuaran-live-send="/live/event">`, or call `FuaranLive.start(config, adapterFactory?)` explicitly (a WebSocket adapter is a drop-in — only the adapter object changes; the patch/effect/delegation core is transport-identical). `start()` is **restartable** — hosts that swap the live tree per page state call it repeatedly: each call closes the previous stream and re-points the once-wired document-level delegation at the new transport (no leaked `EventSource`, no duplicate sends). Click payloads bridge layout interactivity server-side: a tab-header click carries `payload.index` (from the server renderer's `data-tab-index`), a disclosure summary click carries `payload.open` (from the `<details>` state). Browser-verified via `samples/server-driven` (tabs + disclosure + repeated `start()`); no headless unit tests. It also publishes two read-only members for an inspecting DevTools relay peer — `treeSource` (the string `"upstream"`: this page holds no tree) and `isConnected()` (whether the stream is up right now, never a promise that a dispatched request will be answered). Both are FACTS such a peer previously had to infer, from this global merely existing and from the reconnecting-banner styling attribute; publishing them turns an inference into a contract. Nothing tree-shaped is exposed, deliberately: a tree reconstructed from the patches this shim has applied would carry the shim's idea of the tree rather than the host's, and no client could tell that it had received one.
 
+### Resolving an event without stepping a session (Phase 3118)
+
+`Driver.step` is the whole loop: validate, resolve, `update`, re-view, diff, lower. A host that runs
+its own update loop needs only the first half, and `Driver.resolveEvent` is that half. It takes the
+session's services, the tree the server last sent and the inbound `LiveEvent`, and returns either
+the rejection (the `RejectReason` `step` gives) or an `EventResolution`: the messages to fold
+through the host's `update`, in order, and the client effects the action carries.
+
+```fsharp
+match Driver.resolveEvent services lastSentTree ev with
+| Ok resolution ->
+    let model' = resolution.Messages |> List.fold (fun m msg -> update msg m) model
+    // ...the host renders model', and performs or forwards resolution.Effects
+| Error reason -> ... // a structured refusal; the host's state is unchanged
+```
+
+It is `step`'s own body, not a copy: the same G1 validation, the same `CanDispatch` decision, the
+same recording of an invocation or a rejection through `ActionRecording`. It takes no model and no
+update function, and it calls neither the view nor the diff. Folding its messages in order gives the
+model `step` gives.
+
+**What it resolves alone:** any event addressed to a node in the tree — a click, a change, a toggle,
+a key, a chain of actions, the client effects an action lowers to (a navigation, a clipboard write,
+a print, a confirm question), the answer to a confirm question (its continuation is read from the
+tree and put to `CanDispatch` on its own), and a declarative filter chip's parameter write when
+`ReResolution` is wired (the re-resolution's message comes last).
+
+**What it does not cover — the layered paths a host takes on itself if it wants them:**
+
+| Path | Over `step` as | Why the resolver does not do it |
+|---|---|---|
+| A buffered form flush | `FormBuffer.step` | A submit resolves to the form's buffered field commits plus `OnSubmit` carrying the harvested values: actions read from the payload, not from the event's node, each gated on its own. |
+| Declared form validation | `FormValidation.stepWithValidation` | Failed validation answers with field-error patches, which are a view-side output, not messages. |
+| An in-place route change | `Navigation.stepWithRouting` | A `Self` navigation swaps the session's tree for the route's, which is no message at all. `resolveEvent` returns the `Navigate` effect instead. |
+| An awaited effect's message | `LiveConnection` | The message arrives later, from the host's own effect, not from an inbound event. |
+
+A host closure that throws while the event resolves is recorded as `Failed` and re-raised. A throw in
+the host's own `update`, after `resolveEvent` returns, is the host's to record.
+
 ### Live `Transform` sources — the per-session store (opt-in)
 
 A `TransformSource.Live` binding runs a pipeline over a state-bound table and is read again on every

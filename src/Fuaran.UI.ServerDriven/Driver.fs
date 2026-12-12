@@ -226,6 +226,13 @@ type StepOutput =
       Effects: ClientEffect list
       Rejected: RejectReason option }
 
+/// Phase 3118 — what an admitted event resolves to: the messages to fold through
+/// `update`, in order, and the client effects its action carries. `resolveEvent`
+/// returns it; `step` folds it.
+type EventResolution<'Msg> =
+    { Messages: 'Msg list
+      Effects: ClientEffect list }
+
 /// Build a session from the Elmish triple + services. The initial tree is
 /// `view model`.
 let init
@@ -548,14 +555,19 @@ let private typedCheck (tree: Node<'Msg>) : string -> Schema -> string list =
 /// Phase 2523 - ask again for exactly the sources `changes` touch and return the
 /// message that folds their outcomes into the host model. Nothing happens for a
 /// host that wired no `ReResolution`, or a change no source depends on.
+/// The messages come AFTER the step's own messages in the resolution, so they fold
+/// after them and before the view. Reading the sources here rather than after that
+/// fold changes nothing: `update` is a pure function of the model, and neither the
+/// host's sources nor the typed check over the session's tree read the model.
 let private reResolutionMessages
-    (session: LiveSession<'Model, 'Msg>)
+    (services: DriverServices<'Msg>)
+    (tree: Node<'Msg>)
     (changes: Fuaran.UI.ParameterChange list)
     : 'Msg list =
-    match session.Services.ReResolution with
+    match services.ReResolution with
     | Some rr when not (List.isEmpty changes) ->
         let outcomes =
-            Fuaran.UI.BindingSources.reResolve rr.Resolve (typedCheck session.Tree) (rr.Sources()) changes
+            Fuaran.UI.BindingSources.reResolve rr.Resolve (typedCheck tree) (rr.Sources()) changes
 
         if List.isEmpty outcomes then
             []
@@ -563,23 +575,47 @@ let private reResolutionMessages
             rr.Accept outcomes |> Option.toList
     | _ -> []
 
+/// Phase 3118 — interpret already-resolved, already-gated `Action`s into one
+/// resolution, each paired with the Phase 820 submit body to thread to any
+/// `Action.Call` inside it. A gesture reaching a control arm is refused whole
+/// (Phase 2107). The request parameters the actions write (Phase 2523) add the
+/// re-resolution message after the actions' own. `tree` is the tree the event
+/// arrived against.
+let private resolveActions
+    (services: DriverServices<'Msg>)
+    (tree: Node<'Msg>)
+    (nodeId: string)
+    (actions: (Action<'Msg> * JVal option) list)
+    : EventResolution<'Msg> =
+    let msgs, effects =
+        actions
+        |> List.fold
+            (fun (ms, es) (a, submitBody) ->
+                let m2, e2 =
+                    if reachesControlFlow a then
+                        [], []
+                    else
+                        interpret nodeId services submitBody ConfirmPath.root a
+
+                ms @ m2, es @ e2)
+            ([], [])
+
+    let changes = actions |> List.collect (fst >> parameterChangesOf)
+
+    { Messages = msgs @ reResolutionMessages services tree changes
+      Effects = effects }
+
 /// Fold already-produced messages through `update`, re-render, diff old->new,
 /// emit the ops (FGP 5) and lower to patches, carrying `effects` through to the
-/// step output. The tail every apply path shares: `applyResolvedActionsWithSubmitBody`
-/// below and (Phase 2170) a message an awaited effect fed back to the connection.
-/// `changes` (Phase 2523) are the request parameters the step wrote: their
-/// dependent sources are re-resolved after `msgs` fold and before the view.
-let private applyMessagesResolving
+/// step output. The tail every apply path shares: `step`,
+/// `applyResolvedActionsWithSubmitBody` below and (Phase 2170) a message an
+/// awaited effect fed back to the connection.
+let internal applyMessages
     (session: LiveSession<'Model, 'Msg>)
     (msgs: 'Msg list)
     (effects: ClientEffect list)
-    (changes: Fuaran.UI.ParameterChange list)
     : LiveSession<'Model, 'Msg> * StepOutput =
-    let folded = msgs |> List.fold (fun m msg -> session.Update msg m) session.Model
-
-    let newModel =
-        reResolutionMessages session changes
-        |> List.fold (fun m msg -> session.Update msg m) folded
+    let newModel = msgs |> List.fold (fun m msg -> session.Update msg m) session.Model
 
     let newTree = session.View newModel
     let ops = TreeOpDiff.diff session.Tree newTree
@@ -593,44 +629,23 @@ let private applyMessagesResolving
       Effects = effects
       Rejected = None }
 
-let internal applyMessages
-    (session: LiveSession<'Model, 'Msg>)
-    (msgs: 'Msg list)
-    (effects: ClientEffect list)
-    : LiveSession<'Model, 'Msg> * StepOutput =
-    applyMessagesResolving session msgs effects []
-
 /// Apply a list of already-resolved, already-gated `Action`s to the session in
 /// one step, each paired with the Phase 820 submit body to thread to any
 /// `Action.Call` inside it (`None` ⇒ the pre-820 behaviour): interpret each
 /// (`nodeId` is the originating event's node, for the node-addressed client
 /// effects), fold the produced messages through `update`, re-render, diff
 /// old→new, emit the ops (FGP 5), and lower to patches. The shared core of
-/// `step` / `applyResolvedActions` and the form-flush path (`FormBuffer` — N
-/// buffered field-commit actions, body-less, plus the form's `OnSubmit`
-/// carrying the harvested submit body, applied atomically so one submit is one
-/// diff/patch).
+/// `applyResolvedActions` and the form-flush path (`FormBuffer` — N buffered
+/// field-commit actions, body-less, plus the form's `OnSubmit` carrying the
+/// harvested submit body, applied atomically so one submit is one diff/patch).
+/// Its interpretation is `step`'s (`resolveActions`).
 let applyResolvedActionsWithSubmitBody
     (session: LiveSession<'Model, 'Msg>)
     (nodeId: string)
     (actions: (Action<'Msg> * JVal option) list)
     : LiveSession<'Model, 'Msg> * StepOutput =
-    let msgs, effects =
-        actions
-        |> List.fold
-            (fun (ms, es) (a, submitBody) ->
-                let m2, e2 =
-                    if reachesControlFlow a then
-                        [], []
-                    else
-                        interpret nodeId session.Services submitBody ConfirmPath.root a
-
-                ms @ m2, es @ e2)
-            ([], [])
-
-    let changes = actions |> List.collect (fst >> parameterChangesOf)
-
-    applyMessagesResolving session msgs effects changes
+    let resolution = resolveActions session.Services session.Tree nodeId actions
+    applyMessages session resolution.Messages resolution.Effects
 
 /// `applyResolvedActionsWithSubmitBody` with no submit body on any action —
 /// the ordinary (non-form-submit) shape, byte-identical to the pre-820 fold.
@@ -712,33 +727,44 @@ let private filterChangeOf (tree: Node<'Msg>) (ev: LiveEvent) : Fuaran.UI.Parame
         [ { Name = name; Value = value } ]
     | _ -> []
 
-/// Step the session with one untrusted inbound event. Validates (G1), runs the
-/// resolved action through `update`, re-renders, diffs, lowers — returning the
-/// updated session + the patch / effect output. On G1 rejection the session is
-/// returned unchanged with `Rejected = Some reason` and no patches.
-let step (session: LiveSession<'Model, 'Msg>) (ev: LiveEvent) : LiveSession<'Model, 'Msg> * StepOutput =
-    match validate session.Services.CanDispatch session.Tree ev with
-    | Error reason ->
-        recordRejection session.Services ev reason
+/// Phase 3118 — the ONE body that turns an untrusted inbound event into messages,
+/// shared by `resolveEvent` and `step`. It validates (G1), puts a confirm
+/// answer's continuation to the gate on its own, interprets the admitted action
+/// and records the invocation or the rejection. `k` is the caller's work over the
+/// resolution, run BEFORE the invocation is recorded, so the record carries the
+/// outcome of that work too: a throwing host closure — in the interpretation or
+/// in `k` — is recorded as `Failed` and re-raised. `Ok None` is a legitimate event
+/// that resolved to nothing (no action, no request parameter written): `k` is not
+/// run and nothing is recorded.
+let private resolveWith
+    (services: DriverServices<'Msg>)
+    (tree: Node<'Msg>)
+    (ev: LiveEvent)
+    (k: EventResolution<'Msg> -> 'R)
+    : Result<'R option, RejectReason> =
+    let reject reason =
+        recordRejection services ev reason
+        Error reason
 
-        session,
-        { Patches = []
-          Effects = []
-          Rejected = Some reason }
+    match validate services.CanDispatch tree ev with
+    | Error reason -> reject reason
     | Ok { Action = None } ->
         // Legitimate but no server-resolvable action (e.g. a browser-held file
-        // select, or a buffered form-field change under policy (b)) — no state
-        // change, no patches. Nothing to record: there is no action.
+        // select, or a buffered form-field change under policy (b)) — nothing to
+        // resolve and nothing to record: there is no action.
         // Phase 2523 - a declarative filter chip is the exception: it writes a request
         // parameter, so the sources depending on it are re-resolved. No action means
         // no dispatch gate question, so `CanDispatch` is asked exactly as before.
-        match filterChangeOf session.Tree ev with
-        | [] ->
-            session,
-            { Patches = []
-              Effects = []
-              Rejected = None }
-        | changes -> applyMessagesResolving session [] [] changes
+        match filterChangeOf tree ev with
+        | [] -> Ok None
+        | changes ->
+            Ok(
+                Some(
+                    k
+                        { Messages = reResolutionMessages services tree changes
+                          Effects = [] }
+                )
+            )
     | Ok { Action = Some action } ->
         // Phase 1537 — a confirm ANSWER is the originating event re-delivered
         // with two extra payload members, so it has already passed the whole G1
@@ -776,28 +802,66 @@ let step (session: LiveSession<'Model, 'Msg>) (ev: LiveEvent) : LiveSession<'Mod
                     )
                 | ConfirmResolution.Nothing -> Ok(Action.Chain [])
                 | ConfirmResolution.Branch branch ->
-                    if session.Services.CanDispatch branch then
+                    if services.CanDispatch branch then
                         Ok branch
                     else
                         Error(RejectReason.DispatchDenied(ev.NodeId, Validation.describeAction branch))
 
         match dispatched with
-        | Error reason ->
-            recordRejection session.Services ev reason
-
-            session,
-            { Patches = []
-              Effects = []
-              Rejected = Some reason }
+        | Error reason -> reject reason
         | Ok action ->
-            // Emit AFTER the fold, so the record carries the outcome that actually
-            // happened rather than the one we expected. A throwing host closure is
-            // recorded as `Failed` and RE-RAISED — recording must not change what
-            // the transport sees.
+            // Emit AFTER the caller's work, so the record carries the outcome that
+            // actually happened rather than the one we expected. A throwing host
+            // closure is recorded as `Failed` and RE-RAISED — recording must not
+            // change what the transport sees.
             try
-                let result = applyResolvedActions session ev.NodeId [ action ]
-                recordInvocation session.Services ev ActionOutcome.Dispatched action
-                result
+                let result = k (resolveActions services tree ev.NodeId [ action, None ])
+                recordInvocation services ev ActionOutcome.Dispatched action
+                Ok(Some result)
             with ex ->
-                recordInvocation session.Services ev (ActionOutcome.Failed ex.Message) action
+                recordInvocation services ev (ActionOutcome.Failed ex.Message) action
                 reraise ()
+
+/// Phase 3118 — resolve one untrusted inbound event against the tree the server
+/// last sent, WITHOUT stepping a session: the rejection (with the `RejectReason`
+/// `step` gives), or the messages in order with the client effects the action
+/// carries. It runs `step`'s own body — the same G1 validation, the same
+/// `CanDispatch` decision (a confirm answer's continuation gated on its own), and
+/// the same recording of an invocation or a rejection — and stops before
+/// `update`: it takes no model and no update function, and calls neither the view
+/// nor the diff. For a host that runs its own update loop. Folding the messages
+/// through `update` in order gives the model `step` gives.
+///
+/// It resolves an event alone. The layered paths stay over `step`: a buffered
+/// form flush (`FormBuffer.step`), declared form validation
+/// (`FormValidation.stepWithValidation`),
+/// an in-place route change (`Navigation.stepWithRouting`), and an awaited
+/// effect's message (`Channel`). A confirm answer IS resolved here, since its
+/// continuation is read from the tree. A throwing host closure is recorded as
+/// `Failed` and re-raised; a throw in the host's own update after this returns is
+/// the host's to record.
+let resolveEvent
+    (services: DriverServices<'Msg>)
+    (tree: Node<'Msg>)
+    (ev: LiveEvent)
+    : Result<EventResolution<'Msg>, RejectReason> =
+    resolveWith services tree ev id
+    |> Result.map (Option.defaultValue { Messages = []; Effects = [] })
+
+/// Step the session with one untrusted inbound event: `resolveEvent`'s body, then
+/// the resolution's messages through `update`, re-rendered, diffed and lowered —
+/// returning the updated session + the patch / effect output. On G1 rejection the
+/// session is returned unchanged with `Rejected = Some reason` and no patches.
+let step (session: LiveSession<'Model, 'Msg>) (ev: LiveEvent) : LiveSession<'Model, 'Msg> * StepOutput =
+    match resolveWith session.Services session.Tree ev (fun r -> applyMessages session r.Messages r.Effects) with
+    | Error reason ->
+        session,
+        { Patches = []
+          Effects = []
+          Rejected = Some reason }
+    | Ok None ->
+        session,
+        { Patches = []
+          Effects = []
+          Rejected = None }
+    | Ok(Some stepped) -> stepped
