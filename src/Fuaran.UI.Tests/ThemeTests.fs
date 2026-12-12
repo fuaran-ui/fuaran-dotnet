@@ -679,4 +679,39 @@ let tests =
                   (Map.tryFind "--fuaran-tone-brand-hover-border" pairs)
                   (Some "#778899")
                   "brand-hover-border in CSS-variable list reflects typed override"
+          }
+
+          test "Phase 3152 — §1.4b on-solid fallback hooks stay out of :root while referenced at solid control sites" {
+              let referenceVars = referenceCssVariables ()
+
+              let stripped =
+                  Regex.Replace(File.ReadAllText referenceCssPath, @"/\*[\s\S]*?\*/", "")
+
+              let leakedIntoRoot =
+                  referenceVars
+                  |> Map.toList
+                  |> List.map fst
+                  |> List.filter (fun name -> name.EndsWith("-on-solid", System.StringComparison.Ordinal))
+
+              Expect.isEmpty
+                  leakedIntoRoot
+                  (sprintf
+                      "--fuaran-tone-*-on-solid tokens are §1.4b fallback-only hooks and must stay omitted from :root so Theme.toCssVariables bijection holds: %A"
+                      leakedIntoRoot)
+
+              let brandMatches =
+                  Regex.Matches(stripped, @"var\(--fuaran-tone-brand-on-solid,\s*#ffffff\)").Count
+
+              let criticalMatches =
+                  Regex.Matches(stripped, @"var\(--fuaran-tone-critical-on-solid,\s*#ffffff\)").Count
+
+              Expect.equal
+                  brandMatches
+                  2
+                  "fuaran-reference.css must reference var(--fuaran-tone-brand-on-solid, #ffffff) at .fuaran-button-primary and .fuaran-form-submit"
+
+              Expect.equal
+                  criticalMatches
+                  1
+                  "fuaran-reference.css must reference var(--fuaran-tone-critical-on-solid, #ffffff) at .fuaran-button-destructive"
           } ]

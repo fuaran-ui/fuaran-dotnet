@@ -121,11 +121,11 @@ let private tryFindTsCssCopy () : string option =
 /// `.fuaran-tone-brand` occurs in this file only inside a comment recording
 /// that the outer-scoped tone shape was RETIRED. A scan that counted it would
 /// report a tone class as styled on the strength of a note saying it is not.
-let private styledClasses () : Set<string> =
-    let text = File.ReadAllText referenceCssPath
-    let stripped = Regex.Replace(text, @"/\*[\s\S]*?\*/", "")
+let private strippedCss () : string =
+    Regex.Replace(File.ReadAllText referenceCssPath, @"/\*[\s\S]*?\*/", "")
 
-    Regex.Matches(stripped, @"\.(fuaran-[a-zA-Z0-9_-]+)")
+let private styledClasses () : Set<string> =
+    Regex.Matches(strippedCss (), @"\.(fuaran-[a-zA-Z0-9_-]+)")
     |> Seq.cast<Match>
     |> Seq.map (fun m -> m.Groups[1].Value)
     |> Set.ofSeq
@@ -613,6 +613,25 @@ let private isDeclared (cls: string) =
     || absenceMap.ContainsKey cls
     || nonClassTokens.Contains cls
 
+let private parsedCssRules () : (string list * string) list =
+    Regex.Matches(strippedCss (), @"([^{}]+)\{([^{}]*)\}")
+    |> Seq.map (fun m ->
+        let selectors =
+            m.Groups[1].Value.Split(',')
+            |> Array.map (fun s -> Regex.Replace(s.Trim(), @"\s+", " "))
+            |> Array.toList
+
+        selectors, m.Groups[2].Value)
+    |> Seq.toList
+
+let private declaredCssProperty (prop: string) (body: string) : string option =
+    let m = Regex.Match(body, @"(?:^|[;\s])" + Regex.Escape prop + @"\s*:\s*([^;]+)")
+
+    if m.Success then
+        Some(Regex.Replace(m.Groups[1].Value.Trim(), @"\s+", " "))
+    else
+        None
+
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
 [<Tests>]
@@ -903,4 +922,97 @@ let tests =
                       (sprintf
                           "%s has drifted from the reference stylesheet, so the class coverage proved above does not carry to the TypeScript tier. The copy is generated: run `dotnet run --project Build.fsproj -- Css` and commit the result in the same change-set as the canonical edit."
                           tsPath)
+          }
+
+          test "solid action controls read §1.4b on-solid fallback hooks and carry no bare white literal" {
+              let stripped = strippedCss ()
+              let rules = parsedCssRules ()
+
+              let colorFor (selector: string) =
+                  rules
+                  |> List.filter (fun (sels, _) -> List.contains selector sels)
+                  |> List.choose (fun (_, body) -> declaredCssProperty "color" body)
+
+              Expect.isFalse
+                  (Regex.IsMatch(stripped, @"(?:^|[;\s{])color\s*:\s*(?:white|#fff(?:fff)?)\b", RegexOptions.IgnoreCase))
+                  "fuaran-reference.css must not hardcode bare `color: white` or `color: #fff`/`#ffffff` on solid controls"
+
+              Expect.equal
+                  (colorFor ".fuaran-button-primary")
+                  [ "var(--fuaran-tone-brand-on-solid, #ffffff)" ]
+                  ".fuaran-button-primary must read --fuaran-tone-brand-on-solid with #ffffff fallback"
+
+              Expect.equal
+                  (colorFor ".fuaran-button-destructive")
+                  [ "var(--fuaran-tone-critical-on-solid, #ffffff)" ]
+                  ".fuaran-button-destructive must read --fuaran-tone-critical-on-solid with #ffffff fallback"
+
+              Expect.equal
+                  (colorFor ".fuaran-form-submit")
+                  [ "var(--fuaran-tone-brand-on-solid, #ffffff)" ]
+                  ".fuaran-form-submit must read --fuaran-tone-brand-on-solid with #ffffff fallback"
+          }
+
+          test "every ToneVariant has a styled .fuaran-toast-{tone} border-color rule" {
+              let styled = styledClasses ()
+              let stripped = strippedCss ()
+
+              for tone in nullaryCases<ToneVariant> () do
+                  let suffix = Theme.toneVar tone
+                  let cls = "fuaran-toast-" + suffix
+
+                  Expect.isTrue (styled.Contains cls) (sprintf "missing .%s rule in fuaran-reference.css" cls)
+
+                  let pattern =
+                      @"\."
+                      + Regex.Escape cls
+                      + @"\s*\{[^}]*border-color\s*:\s*var\(--fuaran-tone-"
+                      + Regex.Escape suffix
+                      + @"-border,\s*#[0-9a-fA-F]{6}\)"
+
+                  Expect.isTrue
+                      (Regex.IsMatch(stripped, pattern))
+                      (sprintf ".%s must bind border-color to var(--fuaran-tone-%s-border, <hex fallback>)" cls suffix)
+          }
+
+          test ".fuaran-split-pane neutralises forced card chrome when a child owns its landmark surface" {
+              let rules = parsedCssRules ()
+
+              let baseBodies =
+                  rules
+                  |> List.filter (fun (sels, _) -> List.contains ".fuaran-split-pane" sels)
+                  |> List.map snd
+
+              Expect.equal
+                  (baseBodies |> List.choose (declaredCssProperty "background"))
+                  [ "var(--fuaran-tone-default-bg, #ffffff)" ]
+                  "plain .fuaran-split-pane keeps its default card background"
+
+              let optOutSelectors =
+                  [ ".fuaran-split-pane:has(> [role=\"navigation\"])"
+                    ".fuaran-split-pane:has(> [role=\"main\"])"
+                    ".fuaran-split-pane:has(> [role=\"complementary\"])"
+                    ".fuaran-split-pane:has(> [role=\"region\"])"
+                    ".fuaran-split-pane:has(> nav)"
+                    ".fuaran-split-pane:has(> main)"
+                    ".fuaran-split-pane:has(> aside)"
+                    ".fuaran-split-pane:has(> .fuaran-node > nav)"
+                    ".fuaran-split-pane:has(> .fuaran-node > main)"
+                    ".fuaran-split-pane:has(> .fuaran-node > aside)" ]
+
+              for sel in optOutSelectors do
+                  let bodies =
+                      rules |> List.filter (fun (sels, _) -> List.contains sel sels) |> List.map snd
+
+                  Expect.isNonEmpty bodies (sprintf "missing split-pane surface opt-out rule for `%s`" sel)
+
+                  for prop, expected in
+                      [ "background", "transparent"
+                        "border", "none"
+                        "border-radius", "0"
+                        "padding", "0" ] do
+                      Expect.equal
+                          (bodies |> List.choose (declaredCssProperty prop))
+                          [ expected ]
+                          (sprintf "`%s` must neutralise `%s` to `%s`" sel prop expected)
           } ]

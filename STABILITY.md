@@ -7923,6 +7923,21 @@ stable surface under `Fuaran.UI.ThemeManifest`. See `src/Fuaran.UI.ThemeManifest
 `docs/THEME-BRIDGE-GUIDE.md`. **No kind is added, merged or retired; no escape hatch is created or widened** — the
 scope floor narrows to exclude `*/` and `verify` stops reading refused literals.
 
+**Phase 3152 — additive (reference stylesheet hooks and rules; no public signature or wire changes), rides this
+slot:** package `Fuaran.UI.Renderer` (`content/fuaran-reference.css` and its byte-identical copies in `fuaran-ts`,
+`fuaran-go`, `fuaran-rs` and `fuaran-py`). Three non-breaking stylesheet additions: (1) `.fuaran-button-primary` and
+`.fuaran-form-submit` replace hardcoded `color: white` with `var(--fuaran-tone-brand-on-solid, #ffffff)` and
+`.fuaran-button-destructive` replaces `color: white` with `var(--fuaran-tone-critical-on-solid, #ffffff)`, keeping
+both tokens omitted from `:root` as documented `docs/HOST-STYLING-CHECKLIST.md` §1.4b fallback-only extension points
+so `Fuaran.UI.Types.Theme` and the two-way `:root` ↔ `Theme.toCssVariables` bijection do not move; (2)
+`.fuaran-toast-default`, `.fuaran-toast-subdued` and `.fuaran-toast-brand` bind `border-color` to
+`var(--fuaran-tone-{default|subdued|brand}-border, …)` alongside the four existing status toast rules; and (3)
+`.fuaran-split-pane` neutralises its forced white card chrome (`background: transparent; border: none; border-radius:
+0; padding: 0`) when a direct child owns its landmark or region surface (`[role="navigation"]`, `[role="main"]`,
+`[role="complementary"]`, `[role="region"]`, `<nav>`, `<main>`, `<aside>`, or `.fuaran-node > {nav,main,aside}`),
+leaving plain split-pane content unchanged. `Theme.vocabularyFingerprint` and every public F# signature and wire byte
+are unchanged. **No kind is added, merged or retired; no escape hatch is created or widened.**
+
 ---
 
 ## 0.114.0 (RELEASED — tagged v0.114.0 at c7dc8aa4, 2026-12-10) — the slot opened after v0.113.1 was released, by Phase 2551 (the page layers fold), advanced to breaking by Phases 2819, 3014, and 3091, and carrying Phases 3076, 3077, and 3078 (`Fuaran.UI.Drawing3D`)
