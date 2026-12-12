@@ -517,6 +517,47 @@ durable store survives a restart and crosses nodes.
 
 ---
 
+## A connection the host supplies (Phase 3119)
+
+A host that runs its own loop – it steps a runtime of its own and pushes frames
+it lowered itself – needs the transport's admission without the built-in
+`LiveConnection`. Each transport has a hosted entry for this:
+`mapFuaranLiveHosted` (SSE+POST, over `LiveAppConfig`) and
+`mapFuaranLiveWebSocketHosted` (over `LiveWsConfig`). Each takes the same
+configuration record and a `LiveHostConnectionFactory` in place of the session
+factory. The transport still makes every check it makes for a session – the
+principal-bound connection token, the tab binding, the inbound byte cap, the
+guarded parse, the re-attach within the reconnect grace – before any host code
+runs.
+
+- **The factory's input** is a `LiveConnectionRequest`: the resolved
+  `Principal`, the `Key` the connection is registered under, the outbound
+  `Channel` (which outlives the stream that opened it), the client's reported
+  `LastSeq` (`Some` asks for a full-document re-baseline) and a `Lifetime`
+  token cancelled when the registry evicts the connection. It may await; a
+  factory that never answers ends with its request.
+- **It answers a `LiveHostConnection`** of two handlers. `Handle` receives each
+  event that passed the checks and answers `LiveAdmission.Accepted` or
+  `Refused`. `Reattach` is called by a reconnect inside the grace with the
+  client's last-applied sequence; it calls the `attach` it is given exactly
+  once, under its own serialisation, then catches the client up on the channel.
+- **A refusal is told to the client** in the transport's own terms, and the
+  connection is kept: on SSE+POST the event's POST is answered **429**, and the
+  stream stays open; on the WebSocket the socket is closed with **1013** (try
+  again later), and the connection is held for its reconnect grace, so the
+  client's ordinary reconnect with `?lastSeq=` re-attaches to it.
+
+There is one body per transport: `mapFuaranLive`, `mapFuaranLiveAsync`,
+`mapFuaranLiveWebSocket` and `mapFuaranLiveWebSocketAsync` are the hosted entry
+with the built-in connection supplied (`LiveHostConnection.ofLiveConnection`,
+which always answers `Accepted`). What a hosted connection then does with an
+event is host code: none of the driver's guarantees (the declared update, the
+effect gate, G1 validation) apply to it. The ruling is `docs/DECISIONS.md` D76;
+`src/Fuaran.UI.ServerDriven.AspNetCore/README.md` shows a factory in full, and
+`src/Fuaran.UI.ServerDriven.WebSocket/README.md` covers the WebSocket entry.
+
+---
+
 ## Per-connection lifecycle + the single-instance boundary
 
 The session model lives in **server memory keyed by connection id** – one
