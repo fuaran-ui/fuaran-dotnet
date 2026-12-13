@@ -288,14 +288,16 @@ module DesignerBoxRole =
             | "footer" -> Some DesignerBoxRole.Footer
             | _ -> None
 
-    /// Lower an existing `Fuaran.UI.Types.BoxRole` to `DesignerBoxRole` (`Card` and `Dashboard` map to `Section`,
-    /// never `Main`, preserving single-main HTML landmark validity).
+    /// Map a `Fuaran.UI.Types.BoxRole` to its matching `DesignerBoxRole`.
     let ofLegacyBoxRole (role: BoxRole) : DesignerBoxRole =
         match role with
         | BoxRole.Group -> DesignerBoxRole.Group
-        | BoxRole.Card -> DesignerBoxRole.Section
-        | BoxRole.Dashboard -> DesignerBoxRole.Section
-        | BoxRole.Separator -> DesignerBoxRole.Group
+        | BoxRole.Section -> DesignerBoxRole.Section
+        | BoxRole.Main -> DesignerBoxRole.Main
+        | BoxRole.Navigation -> DesignerBoxRole.Navigation
+        | BoxRole.Aside -> DesignerBoxRole.Aside
+        | BoxRole.Header -> DesignerBoxRole.Header
+        | BoxRole.Footer -> DesignerBoxRole.Footer
 
 /// Luminance polarity of a concrete surface (allowing e.g. a dark `Chrome` navigation rail inside `Light` mode).
 [<RequireQualifiedAccess>]

@@ -1861,7 +1861,7 @@ let dashboardEmpty: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children = [] }
         ))
         None
@@ -1926,7 +1926,7 @@ let boxKeepTogether: Node<obj> =
         "box-keep-together-1"
         (NodeKind.Box(
             { Defaults.box with
-                Role = BoxRole.Card
+                Role = BoxRole.Section
                 Heading = Some(TextSource.Literal "Totals")
                 Children =
                     [ node
@@ -2178,7 +2178,7 @@ let compositeTabsPanels: Node<obj> =
             (NodeKind.Box(
                 { Defaults.box with
                     Layout = BoxLayout.Grid(2, Option.None, Some 16)
-                    Role = BoxRole.Card
+                    Role = BoxRole.Section
                     Heading = Some(TextSource.Literal "This month")
                     // Sparkline + Badge rather than the fat shared `metric`: this tree is
                     // meant to SUPERSEDE `tabs-explicit-1` as the pack's Tabs exemplar, so
@@ -2194,7 +2194,7 @@ let compositeTabsPanels: Node<obj> =
             (NodeKind.Box(
                 { Defaults.box with
                     Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
-                    Role = BoxRole.Card
+                    Role = BoxRole.Section
                     Heading = Some(TextSource.Literal "Preferences")
                     Children = [ preferencesForm ] }
             ))
@@ -2226,7 +2226,7 @@ let card: Node<obj> =
         "card-1"
         (NodeKind.Box(
             { Defaults.box with
-                Role = BoxRole.Card
+                Role = BoxRole.Section
                 Heading = Some(TextSource.Literal "Insights")
                 Children = [ metric ] }
         ))
@@ -4046,7 +4046,7 @@ let emptyStateCard: Node<obj> =
         "empty-state-card"
         (NodeKind.Box(
             { Defaults.box with
-                Role = BoxRole.Card
+                Role = BoxRole.Section
                 Heading = Some(TextSource.Literal "No saved searches yet")
                 Children =
                     [ node
@@ -4993,7 +4993,7 @@ let chartAnnotationEvents: Node<obj> =
         (NodeKind.Box
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children =
                     [ node
                           "events-band"
@@ -5075,7 +5075,7 @@ let chartAnnotationBands: Node<obj> =
         (NodeKind.Box
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children =
                     [ node
                           "bands-value"
@@ -5522,7 +5522,7 @@ let multiselectChipListParam: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Heading = Some(TextSource.Literal "Spend by department")
                 Children =
                     [ node
@@ -5631,7 +5631,7 @@ let masterDetailPreselected: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children =
                     [ node
                           "ticket-grid"
@@ -5646,7 +5646,7 @@ let masterDetailPreselected: Node<obj> =
                           "ticket-detail"
                           (NodeKind.Box(
                               { Defaults.box with
-                                  Role = BoxRole.Card
+                                  Role = BoxRole.Section
                                   Heading = Some(TextSource.Literal "Ticket detail")
                                   Children =
                                       [ node
@@ -5778,7 +5778,7 @@ let masterDetailMultiField: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children =
                     [ node
                           "ticket-grid"
@@ -5796,7 +5796,7 @@ let masterDetailMultiField: Node<obj> =
                           "ticket-detail"
                           (NodeKind.Box(
                               { Defaults.box with
-                                  Role = BoxRole.Card
+                                  Role = BoxRole.Section
                                   Heading = Some(TextSource.Literal "Ticket detail")
                                   Children =
                                       [ projectedFact "detail-ticket" "Selected ticket" "id"
@@ -5909,7 +5909,7 @@ let masterDetailPreselectedSecondRow: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children =
                     [ node
                           "ticket-grid"
@@ -5927,7 +5927,7 @@ let masterDetailPreselectedSecondRow: Node<obj> =
                           "ticket-detail"
                           (NodeKind.Box(
                               { Defaults.box with
-                                  Role = BoxRole.Card
+                                  Role = BoxRole.Section
                                   Heading = Some(TextSource.Literal "Ticket detail")
                                   Children =
                                       [ node
@@ -6044,7 +6044,7 @@ let nowEnvironmentBinding: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children =
                     [ node
                           "today-fact"
@@ -6129,7 +6129,7 @@ let nowGrain: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children =
                     [ grainFact "asof-minute" "As of (minute)" TimeGrain.Minute
                       grainFact "asof-hour" "As of (hour)" TimeGrain.Hour
@@ -6475,7 +6475,7 @@ let scalarTransformComposition: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children =
                     [ node
                           "scalar-ticket-grid"
@@ -6633,7 +6633,7 @@ let filterableStaticDashboard: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Heading = Some(TextSource.Literal "Content performance")
                 Children =
                     [ node
@@ -6763,7 +6763,7 @@ let private filterEdgeDoc (id: string) (declaredChips: FilterSpec<obj> list) : N
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Heading = Some(TextSource.Literal "Catalogue")
                 Children =
                     [ node "edge-chips" (NodeKind.Filters({ Items = declaredChips })) None
@@ -6828,7 +6828,7 @@ let private filterEdgeDependsOnDoc (id: string) (declaredChips: FilterSpec<obj> 
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Heading = Some(TextSource.Literal "Catalogue")
                 Children =
                     [ node "edge-chips" (NodeKind.Filters({ Items = declaredChips })) None
@@ -7119,7 +7119,7 @@ let tableSelectableDetail: Node<obj> =
                           "country-detail"
                           (NodeKind.Box(
                               { Defaults.box with
-                                  Role = BoxRole.Card
+                                  Role = BoxRole.Section
                                   Heading = Some(TextSource.Literal "Country detail")
                                   Children =
                                       [ detail "detail-country" "Country" "country" "France"
@@ -7336,7 +7336,7 @@ let switchOnSelection: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children =
                     [ node
                           "ward-grid"
@@ -7931,13 +7931,13 @@ let composite: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children =
                     [ node
                           "composite-card"
                           (NodeKind.Box(
                               { Defaults.box with
-                                  Role = BoxRole.Card
+                                  Role = BoxRole.Section
                                   Heading = Some(TextSource.Literal "Composite")
                                   Children = [ withId "metric-2" metric; labelValueRow ] }
                           ))
@@ -8543,7 +8543,7 @@ let sharedSourceSeededPair: Node<obj> =
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children = [ grid; badge ] }
         ))
         None
@@ -9555,7 +9555,7 @@ let private bindingCheckBox (id: string) (children: Node<obj> list) : Node<obj> 
         (NodeKind.Box(
             { Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children = children }
         ))
         None
@@ -9732,7 +9732,82 @@ let private emittedOp (bytes: string) : TreeOp<obj> =
 /// reading, a status badge, a command button and a two-field schedule form.
 [<Literal>]
 let private emitterPanelBytes =
-    """{"id":"emitter-panel","kind":{"$type":"Box","children":[{"id":"panel-title","kind":{"$type":"Heading","level":2,"text":"Cold room 3"}},{"id":"panel-temp","kind":{"$type":"Metric","label":"Temperature","value":{"$type":"Static","value":4}}},{"id":"panel-status","kind":{"$type":"Badge","label":"Cooling","variant":"Success"}},{"id":"panel-defrost","kind":{"$type":"Button","label":"Start defrost","onClick":{"$type":"Dispatch"}}},{"id":"panel-schedule","kind":{"$type":"Form","fields":[{"id":"minutes","kind":{"$type":"Number","value":{"$type":"Static","value":45}},"label":"Minutes","required":true},{"id":"start","kind":{"$type":"DateTime","value":{"$type":"Static","value":"06:00"},"variant":"Time"},"label":"Start at"}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Schedule"}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+    """{"id":"emitter-panel","kind":{"$type":"Box","children":[{"id":"panel-title","kind":{"$type":"Heading","level":2,"text":"Cold room 3"}},{"id":"panel-temp","kind":{"$type":"Metric","label":"Temperature","value":{"$type":"Static","value":4}}},{"id":"panel-status","kind":{"$type":"Badge","label":"Cooling","variant":"Success"}},{"id":"panel-defrost","kind":{"$type":"Button","label":"Start defrost","onClick":{"$type":"Dispatch"}}},{"id":"panel-schedule","kind":{"$type":"Form","fields":[{"id":"minutes","kind":{"$type":"Number","value":{"$type":"Static","value":45}},"label":"Minutes","required":true},{"id":"start","kind":{"$type":"DateTime","value":{"$type":"Static","value":"06:00"},"variant":"Time"},"label":"Start at"}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Schedule"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
+
+[<NodeFixture "Display/Divider (Phase 3159 — unlabelled horizontal)">]
+let dividerBasic: Node<obj> =
+    node
+        "divider-1"
+        (NodeKind.Divider
+            { Defaults.divider with
+                Label = None
+                Orientation = Orientation.Horizontal })
+        None
+
+[<NodeFixture "Display/Divider (Phase 3159 — labelled vertical)">]
+let dividerLabelled: Node<obj> =
+    node
+        "divider-labelled-1"
+        (NodeKind.Divider
+            { Defaults.divider with
+                Label = Some(TextSource.Literal "OR")
+                Orientation = Orientation.Vertical })
+        None
+
+[<NodeFixture "Layout/Box landmarks (Phase 3159 — all 7 semantic BoxRole cases)">]
+let boxLandmarks: Node<obj> =
+    let leaf (id: string) (text: string) =
+        node
+            id
+            (NodeKind.Markdown
+                { Defaults.markdown with
+                    Text = TextSource.Literal text })
+            None
+
+    node
+        "box-landmarks-1"
+        (NodeKind.Box
+            { Defaults.box with
+                Role = BoxRole.Main
+                Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+                Children =
+                    [ node
+                          "box-landmarks-header"
+                          (NodeKind.Box
+                              { Defaults.box with
+                                  Role = BoxRole.Header
+                                  Children = [ leaf "lm-h-text" "Top bar" ] })
+                          None
+                      node
+                          "box-landmarks-nav"
+                          (NodeKind.Box
+                              { Defaults.box with
+                                  Role = BoxRole.Navigation
+                                  Children = [ leaf "lm-n-text" "Nav links" ] })
+                          None
+                      node
+                          "box-landmarks-section"
+                          (NodeKind.Box
+                              { Defaults.box with
+                                  Role = BoxRole.Section
+                                  Heading = Some(TextSource.Literal "Overview")
+                                  Children = [ leaf "lm-s-text" "Primary content" ] })
+                          None
+                      node
+                          "box-landmarks-aside"
+                          (NodeKind.Box
+                              { Defaults.box with
+                                  Role = BoxRole.Aside
+                                  Children = [ leaf "lm-a-text" "Sidebar" ] })
+                          None
+                      node
+                          "box-landmarks-footer"
+                          (NodeKind.Box
+                              { Defaults.box with
+                                  Role = BoxRole.Footer
+                                  Children = [ leaf "lm-f-text" "Footnotes" ] })
+                          None ] })
+        None
 
 [<NodeFixture "Emitter/panel@1.1 (Phase 2451 — the panel document a constrained emitter writes as its first frame: integers only, inside the declared subset)">]
 let emitterPanel: Node<obj> = emittedNode emitterPanelBytes
@@ -9804,7 +9879,7 @@ let boxChain (boxes: int) : string =
         + id
         + "\",\"kind\":{\"$type\":\"Box\",\"children\":["
         + children
-        + "],\"layout\":{\"$type\":\"Flex\",\"direction\":\"Vertical\"},\"role\":\"Group\"}}"
+        + "],\"layout\":{\"$type\":\"Flex\",\"direction\":\"Vertical\"}}}"
 
     let mutable acc = box "leaf" ""
 
@@ -9845,7 +9920,7 @@ let armDepthChain (arm: string) (boxes: int) : string =
         + p
         + "-root\",\"kind\":{\"$type\":\"Box\",\"children\":["
         + held
-        + "],\"layout\":{\"$type\":\"Flex\",\"direction\":\"Vertical\"},\"role\":\"Group\"}}"
+        + "],\"layout\":{\"$type\":\"Flex\",\"direction\":\"Vertical\"}}}"
 
     match arm with
     | "switch-case" ->

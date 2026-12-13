@@ -1502,6 +1502,7 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     | NodeKind.Sparkline _
     | NodeKind.Tree _
     | NodeKind.Drawing _
+    | NodeKind.Divider _
     | NodeKind.Filters _
     | NodeKind.Custom _
     | NodeKind.ErrorBoundary _

@@ -1870,7 +1870,7 @@ module private WitnessPair =
             let node =
                 match roll (if depth <= 0 then 1 else 7) with
                 | 0 -> md nid
-                | 1 -> Generated.mkBox nid [ for _ in 1 .. roll 3 -> sub () ] BoxLayout.Auto BoxRole.Group
+                | 1 -> Generated.mkBox nid [ for _ in 1 .. roll 3 -> sub () ] BoxLayout.Auto
                 | 2 -> Generated.mkErrorBoundary nid (sub ()) (sub ())
                 | 3 ->
                     let cases =
@@ -1910,7 +1910,7 @@ module private WitnessPair =
         let rootId = fresh ()
 
         let root =
-            Generated.mkBox rootId [ for _ in 1 .. 1 + roll 3 -> build 3 ] BoxLayout.Auto BoxRole.Group
+            Generated.mkBox rootId [ for _ in 1 .. 1 + roll 3 -> build 3 ] BoxLayout.Auto
 
         root, r
 

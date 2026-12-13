@@ -46,22 +46,15 @@ let nodeKindName<'Msg> (kind: NodeKind<'Msg>) : string =
     // (`Kind.category`) and the kind name comes from `Kind.name`, so a new kind
     // extends those rather than a third enumeration here.
     match kind with
-    // Box renders under a role-dependent display name — the retired Card /
-    // Dashboard / Separator / Grid / Stack vocabulary the catalog pins.
+    // Box renders under its layout display name — the Grid / Stack / Dashboard /
+    // Masonry vocabulary the catalog pins, orthogonal to `BoxRole`.
     | NodeKind.Box spec ->
         let inner =
-            match spec.Role, spec.Layout with
-            | BoxRole.Card, _ -> "Card"
-            | (BoxRole.Dashboard, _)
-            | (BoxRole.Group, BoxLayout.Auto) -> "Dashboard"
-            | BoxRole.Separator, _ -> "Separator"
-            | BoxRole.Group, BoxLayout.Grid _ -> "Grid"
-            // `Masonry` postdates the retired vocabulary this projection
-            // preserves, so it names itself rather than borrowing `Grid`'s
-            // label — a diagnostic that said "Layout.Grid" for a masonry
-            // failure would send a reader to the wrong renderer arm.
-            | BoxRole.Group, BoxLayout.Masonry _ -> "Masonry"
-            | BoxRole.Group, BoxLayout.Flex _ -> "Stack"
+            match spec.Layout with
+            | BoxLayout.Auto -> "Dashboard"
+            | BoxLayout.Grid _ -> "Grid"
+            | BoxLayout.Masonry _ -> "Masonry"
+            | BoxLayout.Flex _ -> "Stack"
 
         "Layout." + inner
     | NodeKind.Custom spec -> sprintf "Custom.%s.%s" spec.ModuleId spec.ComponentId

@@ -56,11 +56,10 @@ let private child name anchor note attrs =
 /// Element conveniences: spelled as elements, lowered onto a wire kind by the
 /// translator. They are recognised as KINDS by the analyzer.
 let conveniences: DialectElement list =
-    [ convenience "Dashboard" "emits Box with role Dashboard" [ "id" ]
+    [ convenience "Dashboard" "emits Box with role Section and Auto layout" [ "id" ]
       convenience "Stack" "emits Box with a Flex layout" [ "id"; "orientation"; "wrap" ]
       convenience "Grid" "emits Box with a Grid layout" [ "id"; "cols" ]
-      convenience "Card" "emits Box with role Card" [ "id"; "heading" ]
-      convenience "Divider" "emits Box with role Separator" [ "id"; "orientation"; "label" ]
+      convenience "Card" "emits Box with role Section, Region surface and Outline appearance" [ "id"; "heading" ]
       // Phase 801 / 873 — the static table's declared sort intent.
       // `default-sort-column` indexes the <Header> children; a direction with no
       // column names no order, so the pair is read as one.
@@ -207,7 +206,7 @@ let structuralChildren: DialectElement list =
 /// Wire kinds the analyzer leaves allow-any (no attribute row), with why.
 let noAttributeRow: (string * string) list =
     [ "Box",
-      "authored only through its four conveniences (<Dashboard> / <Stack> / <Grid> / <Card>), each of which has its own row" ]
+      "authored only through its conveniences (<Dashboard> / <Stack> / <Grid> / <Card>), each of which has its own row" ]
 
 /// Attributes every element admits, because they spell a NODE-ENVELOPE trait
 /// rather than a field of any one kind: `tooltip` (Phase 1112), `direction`

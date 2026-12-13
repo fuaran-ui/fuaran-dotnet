@@ -1376,7 +1376,16 @@ let rec private genLayoutKind (size: int) : Gen<NodeKind<obj>> =
                         }
                         Gen.constant BoxLayout.Auto ]
 
-              let! role = Gen.elements [ BoxRole.Group; BoxRole.Card; BoxRole.Dashboard ]
+              let! role =
+                  Gen.elements
+                      [ BoxRole.Group
+                        BoxRole.Section
+                        BoxRole.Main
+                        BoxRole.Navigation
+                        BoxRole.Aside
+                        BoxRole.Header
+                        BoxRole.Footer ]
+
               let! heading = genOption genTextSource
               let! children = genChildren sub
               // Phase 1473 — randomised, for the reason `genGridSpec` states.

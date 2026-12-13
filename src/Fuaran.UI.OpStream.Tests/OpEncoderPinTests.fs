@@ -231,7 +231,7 @@ let private pins: (string * string) list =
       "reorderchildren", """{"$type":"ReorderChildren","newOrder":["right","left"],"parentId":"dash"}"""
       "reorderchildren-empty", """{"$type":"ReorderChildren","newOrder":[],"parentId":"dash"}"""
       "replaceroot",
-      """{"$type":"ReplaceRoot","node":{"accessibility":{"role":"main"},"id":"dash","kind":{"$type":"Box","children":[{"id":"left","kind":{"$type":"Markdown","text":"Left pane"}},{"id":"right","kind":{"$type":"Markdown","text":"Right pane"}}],"layout":{"$type":"Auto"},"role":"Dashboard"}}}"""
+      """{"$type":"ReplaceRoot","node":{"accessibility":{"role":"region"},"id":"dash","kind":{"$type":"Box","children":[{"id":"left","kind":{"$type":"Markdown","text":"Left pane"}},{"id":"right","kind":{"$type":"Markdown","text":"Right pane"}}],"layout":{"$type":"Auto"},"role":"Section"}}}"""
       "batch-empty", """{"$type":"Batch","ops":[]}"""
       "batch-nested",
       """{"$type":"Batch","ops":[{"$type":"RemoveNode","target":"left"},{"$type":"Batch","ops":[{"$type":"MoveNode","newParentId":"dash","target":"right"}]},{"$type":"ReplaceBinding","binding":{"$type":"State","defaultValue":"v","key":"k"},"slot":"Source","target":"n"}]}""" ]

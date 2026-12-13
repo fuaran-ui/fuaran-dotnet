@@ -1000,20 +1000,24 @@ let projectWith
 
             // ── Structure ────────────────────────────────────────────────────
             | NodeKind.Box spec ->
+                let hasCardSurface =
+                    match n.Style with
+                    | Some st -> st.Surface = SurfaceRole.Region || st.Appearance = Appearance.Outline
+                    | None -> false
+
                 let style =
-                    match spec.Role with
-                    | BoxRole.Card -> Some "emphasis"
-                    | _ -> None
+                    if hasCardSurface || spec.Heading.IsSome then
+                        Some "emphasis"
+                    else
+                        None
 
                 let head =
-                    match spec.Role, spec.Heading with
-                    | BoxRole.Card, Some h -> [ line (text h) (bold ()) ]
-                    | _ -> []
+                    match spec.Heading with
+                    | Some h -> [ line (text h) (bold ()) ]
+                    | None -> []
 
-                match spec.Role, spec.Layout with
-                | BoxRole.Separator, _ ->
-                    [ Piece.Element(jobj [ "type", jstr "Container"; "items", jarr []; "separator", jbool true ]) ]
-                | _, BoxLayout.Flex(Orientation.Horizontal, _, _) ->
+                match spec.Layout with
+                | BoxLayout.Flex(Orientation.Horizontal, _, _) ->
                     let cols =
                         kids
                         |> List.map (fun k -> walk (depth + 1) expanding k |> assemble)
@@ -1025,15 +1029,27 @@ let projectWith
                     | [], cols -> [ Piece.Element(columnSet cols) ]
                     | head, [] -> [ Piece.Element(container style head) ]
                     | head, cols -> [ Piece.Element(container style (head @ [ columnSet cols ])) ]
-                | _, BoxLayout.Grid(cols, _, _) -> [ Piece.Element(container style (head @ rowsOf cols)) ]
-                | _, BoxLayout.Masonry(cols, _) ->
+                | BoxLayout.Grid(cols, _, _) -> [ Piece.Element(container style (head @ rowsOf cols)) ]
+                | BoxLayout.Masonry(cols, _) ->
                     degrade (DegradationRule.LayoutApproximated "masonry as a grid of rows") n.Id n
                     [ Piece.Element(container style (head @ rowsOf cols)) ]
-                | _, BoxLayout.Flex _
-                | _, BoxLayout.Auto ->
+                | BoxLayout.Flex _
+                | BoxLayout.Auto ->
                     match head @ walkChildren depth expanding kids with
                     | [] -> []
                     | items -> [ Piece.Element(container style items) ]
+            | NodeKind.Divider spec ->
+                let items =
+                    match spec.Label with
+                    | Some l -> [ line (text l) (subtle ()) ]
+                    | None -> []
+
+                [ Piece.Element(
+                      jobj
+                          [ "type", jstr "Container"
+                            "items", jarr (items |> List.map (fun e -> e :> JsonNode))
+                            "separator", jbool true ]
+                  ) ]
             | NodeKind.SplitPanel spec ->
                 let weight = max 0.0 (min 1.0 spec.Weight)
                 let left = int (Math.Round(weight * 100.0))

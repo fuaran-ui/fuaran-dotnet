@@ -222,6 +222,7 @@ let isBidiIsolated (kind: NodeKind<'Msg>) : bool =
     // Display leaves whose primary text is a `TextSource`.
     | NodeKind.Heading s -> isBoundText s.Text
     | NodeKind.Badge s -> isBoundText s.Label
+    | NodeKind.Divider s -> s.Label |> Option.exists isBoundText
     | NodeKind.Markdown s -> isBoundText s.Text
     | NodeKind.Text s -> isBoundText s.Text
     | NodeKind.List s -> s.Items |> List.exists isBoundText
@@ -261,6 +262,7 @@ let isBidiIsolated (kind: NodeKind<'Msg>) : bool =
     | NodeKind.Sparkline _
     | NodeKind.CodeBlock _
     | NodeKind.Drawing _
+    | NodeKind.Divider _
     // Layout containers — `dir` is inherited, so `auto` here would impose one
     // resolved direction on every descendant.
     | NodeKind.Box _

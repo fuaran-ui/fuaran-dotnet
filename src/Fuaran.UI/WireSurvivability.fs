@@ -123,6 +123,7 @@ let all: Classification list =
       sv "NodeKind.CodeBlock"
       sv "NodeKind.Math"
       sv "NodeKind.Drawing" // closed/typed Shape DU; geometry static, colours are survivable Bindings (Phase 524), Manipulation (Phase 3076) and Handles (Phase 3077) are pure wire-survivable data with zero closures
+      sv "NodeKind.Divider" // Phase 3159 — optional TextSource label + Orientation enum, zero closures
 
       // ── Input kinds ──────────────────────────────────────────────────────
       sv "NodeKind.Form" // OnSubmit is an Action (wire-survivable)

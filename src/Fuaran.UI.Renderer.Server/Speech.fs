@@ -429,11 +429,12 @@ let project (ctx: Render.ServerRenderContext) (root: Node<obj>) : SpeechScript *
         // ── Structure (derived: a heading at most, then the children) ────────
         | NodeKind.Box spec ->
             let own =
-                match spec.Role, spec.Heading with
-                | BoxRole.Card, Some h -> derived [ heading (text h) ]
-                | _ -> derived []
+                match spec.Heading with
+                | Some h -> derived [ heading (text h) ]
+                | None -> derived []
 
             container own spec.Children
+        | NodeKind.Divider spec -> leaf (derived (spec.Label |> Option.map (text >> sentence) |> Option.toList))
         | NodeKind.SplitPanel spec -> container (derived []) spec.Children
         | NodeKind.ScrollArea spec -> container (derived []) spec.Children
         | NodeKind.SummaryList spec ->

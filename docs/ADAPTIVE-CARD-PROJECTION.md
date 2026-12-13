@@ -92,7 +92,7 @@ ruling.
 | Kind | Class | Card elements | What happens |
 |---|---|---|---|
 | `Badge` | `flatten-to-text` | RichTextBlock | the label as a bold TextRun coloured by the variant; the pill shape has no card form |
-| `Box` | `structural` | Container, ColumnSet | a horizontal flex row is a ColumnSet; a grid or masonry layout is a Container of ColumnSet rows; a Card gains the emphasis style and its heading |
+| `Box` | `structural` | Container, ColumnSet | a horizontal flex row is a ColumnSet; a grid or masonry layout is a Container of ColumnSet rows; a Box with a heading projects the heading above its children |
 | `Button` | `mapped` | ActionSet, RichTextBlock | one action: Navigate to an allowed absolute URL is Action.OpenUrl, a backend action is Action.Execute, a client-only action is open-live; a disabled button is a note |
 | `Callout` | `mapped` | Container | styled by tone, holding the heading (bold) and the body |
 | `Chart` | `open-live` | ActionSet, RichTextBlock | drawn as SVG, which neither host renders in a card image; the title is the link text |
@@ -100,6 +100,7 @@ ruling.
 | `Custom` | `open-live` | ActionSet, RichTextBlock | a host renderer's output is outside this projection's audit |
 | `DataGrid` | `mapped` | Container, ActionSet, RichTextBlock | the staticRows form is a Container of ColumnSet rows under a bold header row; the client-library form is open-live |
 | `Disclosure` | `structural` | Container | always expanded: the heading, then the children |
+| `Divider` | `mapped` | Container, TextBlock | a top-separated subtle TextBlock holding the resolved label when labelled, or an empty top-separated hairline container when unlabelled |
 | `Drawing` | `open-live` | ActionSet, RichTextBlock | inline SVG, as Chart |
 | `Embed` | `open-live` | ActionSet, RichTextBlock | a third-party browsing context has no card form |
 | `ErrorBoundary` | `structural` | (its child's) | the protected child projects; the fallback is reported as not taken |

@@ -376,11 +376,11 @@ let structuralQueryTests =
                             "the container reads nothing itself — a read is not inherited"
                 }
 
-                test "shape — children-of: Dashboard >= N, with the counted children as the trace" {
+                test "shape — children-of: Section >= N, with the counted children as the trace" {
                     match tree "filterable-static-dashboard" with
                     | None -> skiptest "corpus fixture absent"
                     | Some t ->
-                        let r = evaluate (Chip.childrenOf "Dashboard" 3) t
+                        let r = evaluate (Chip.childrenOf "Section" 3) t
 
                         Expect.equal
                             (r.Hits |> List.map _.NodeId)
@@ -401,8 +401,8 @@ let structuralQueryTests =
                                   "episode-grid" ])
                             "highlight = the hit plus its witnesses"
 
-                        Expect.isEmpty (evaluate (Chip.childrenOf "Dashboard" 4) t).Matched "four is one too many"
-                        Expect.isEmpty (evaluate (Chip.childrenOf "Card" 3) t).Matched "the role is part of the term"
+                        Expect.isEmpty (evaluate (Chip.childrenOf "Section" 4) t).Matched "four is one too many"
+                        Expect.isEmpty (evaluate (Chip.childrenOf "Aside" 3) t).Matched "the role is part of the term"
                 }
 
                 test "style — tone: Critical anywhere, including inside a switch case" {

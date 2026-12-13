@@ -190,6 +190,7 @@ let private ownContentLength (kind: NodeKind<'Msg>) : int =
     | NodeKind.CodeBlock s -> String.length s.Code
     | NodeKind.Math s -> String.length s.Source
     | NodeKind.Box s -> textSourceOptLength s.Heading
+    | NodeKind.Divider s -> textSourceOptLength s.Label
     | NodeKind.SummaryList s -> textSourceOptLength s.Heading
     | NodeKind.Disclosure s -> textSourceLength s.Heading
     | NodeKind.Modal s -> textSourceOptLength s.Heading
@@ -215,6 +216,7 @@ let roleOf (kind: NodeKind<'Msg>) : StructuralRole =
     // structure is fully visible and it is the remote document that is out of
     // reach — which is a fact about the network, not about the tree.
     | NodeKind.Embed _ -> StructuralRole.Media
+    | NodeKind.Divider _ -> StructuralRole.Separator
     | NodeKind.Custom _ -> StructuralRole.Opaque
     // Switch (Phase 392) is a structural control-flow primitive — it selects a
     // child subtree by state; the chosen child carries its own role. Mount (§4o)

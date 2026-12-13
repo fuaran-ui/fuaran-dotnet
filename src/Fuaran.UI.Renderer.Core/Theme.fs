@@ -187,7 +187,7 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // `fuaran-drawing-handle-hit`, `fuaran-drawing-handle-dot`).
 // Phase 3158 — Appearance (`fuaran-appearance-{plain|subtle|outline|solid}`)
 // and SurfaceRole (`fuaran-surface-{canvas|region|sunken|chrome|overlay}`).
-let vocabularyFingerprint = "fv1:44bd49838d075ac2"
+let vocabularyFingerprint = "fv1:f16bfc790fd42bd9"
 
 /// A float as JavaScript's `String(x)` spells it (ECMA-262 Number::toString), on both pipelines:
 /// the shortest round-trip digits, positional from 1e-6 up to (not including) 1e21 and exponential
@@ -555,23 +555,14 @@ let className (style: SemanticStyle) : string =
 /// §4d JSON wire format's `"kind"` string for end-to-end consistency.
 let kindClass (kind: NodeKind<'Msg>) : string =
     match kind with
-    // Phase 390 — the unified `Box` derives its legacy kind-class hook from
-    // role + layout mode, so the reference CSS (`.fuaran-kind-stack` /
-    // `-grid-layout` / `-dashboard` / `-card`) is unchanged and rendered output
-    // stays byte-identical across the merge.
+    // Phase 390 / Phase 3159 (D78) — Box's kind class derives strictly from `Layout`
+    // (role is orthogonal via `.fuaran-box-*` and `SurfaceRole`/`Appearance`).
     | NodeKind.Box(spec) ->
-        match spec.Role, spec.Layout with
-        | BoxRole.Dashboard, _ -> "fuaran-kind-dashboard"
-        | BoxRole.Card, _ -> "fuaran-kind-card"
-        | BoxRole.Separator, _ -> "fuaran-kind-divider"
-        | BoxRole.Group, BoxLayout.Grid _ -> "fuaran-kind-grid-layout"
-        // `Masonry` has no legacy kind to inherit a hook from — it is the one
-        // layout mode that postdates the merge — so it takes its own. Reusing
-        // `-grid-layout` was the alternative and is rejected: the two modes fill
-        // in different directions and a host styling "the grid container" would
-        // silently catch both.
-        | BoxRole.Group, BoxLayout.Masonry _ -> "fuaran-kind-masonry"
-        | BoxRole.Group, (BoxLayout.Flex _ | BoxLayout.Auto) -> "fuaran-kind-stack"
+        match spec.Layout with
+        | BoxLayout.Grid _ -> "fuaran-kind-grid-layout"
+        | BoxLayout.Masonry _ -> "fuaran-kind-masonry"
+        | BoxLayout.Auto -> "fuaran-kind-dashboard"
+        | BoxLayout.Flex _ -> "fuaran-kind-stack"
     | NodeKind.SplitPanel(_) -> "fuaran-kind-split-panel"
     | NodeKind.Tabs(_) -> "fuaran-kind-tabs"
     | NodeKind.Stepper(_) -> "fuaran-kind-stepper"
@@ -601,6 +592,7 @@ let kindClass (kind: NodeKind<'Msg>) : string =
     | NodeKind.CodeBlock(_) -> "fuaran-kind-code-block"
     | NodeKind.Math(_) -> "fuaran-kind-math"
     | NodeKind.Drawing(_) -> "fuaran-kind-drawing"
+    | NodeKind.Divider(_) -> "fuaran-kind-divider"
     | NodeKind.ErrorBoundary _ ->
         // Bare class hook for the boundary's
         // outer wrapper. The catch-and-fallback decision happens at

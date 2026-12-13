@@ -1918,6 +1918,10 @@ type PreEmitDefect =
     /// `Height <= 0`), where pointer coordinate inversion would divide by zero
     /// (Phase 3077, charter §3.2).
     | DrawingHandlesViewBoxDegenerate of nodeId: string * width: float * height: float
+    /// **FUARAN199 (Error)**. A document/mount scope carries more than one
+    /// statically non-hidden `BoxRole.Main` landmark or nests a non-hidden
+    /// `BoxRole.Main` inside another non-hidden `BoxRole.Main` (Phase 3159, D78).
+    | MainLandmarkDuplicateOrNested of nodeId: string * reason: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3359,6 +3363,13 @@ module DefectCodes =
               Severity.Error,
               "drawing '{nodeId}' declares handles over a degenerate viewBox (width={width}, height={height}) — coordinate inversion requires a finite viewBox with strictly positive width and height (Phase 3077)",
               "Phase 3077"
+          )
+          row (
+              "MainLandmarkDuplicateOrNested",
+              "FUARAN199",
+              Severity.Error,
+              "node '{nodeId}' declares BoxRole.Main which {reason} — a document/mount scope may contain at most one statically non-hidden main landmark and it must not nest inside another main landmark (Phase 3159)",
+              "Phase 3159"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4097,6 +4108,8 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
     | PreEmitDefect.DrawingHandlesViewBoxDegenerate(nodeId, width, height) ->
         "DrawingHandlesViewBoxDegenerate",
         [ "nodeId", nodeId; "width", sprintf "%g" width; "height", sprintf "%g" height ]
+    | PreEmitDefect.MainLandmarkDuplicateOrNested(nodeId, reason) ->
+        "MainLandmarkDuplicateOrNested", [ "nodeId", nodeId; "reason", reason ]
 
 /// Render a defect as its stable (code, severity, message) triple — the ONE
 /// projection every consumer shares (the .NET validator oracle, certification
@@ -4956,21 +4969,8 @@ module private LayoutRules =
 
     let box (ctx: WalkContext) (walk: Node<'Msg> -> unit) (n: Node<'Msg>) (spec: BoxSpec<'Msg>) : unit =
         let defects = ctx.Defects
-        // FUARAN125 — `keepTogether` on a container that
-        // renders no subtree. Two shapes reach it and only two: a box whose
-        // children are empty, and the `Separator` role, whose emitted rule
-        // takes no children at all whatever the spec carries.
-        //
-        // `breakBefore` is NOT judged here: an empty box still generates a
-        // box, so a break before it remains a live instruction. Nothing here
-        // judges whether the rendering will be paged or whether a boundary
-        // would have fallen in this subtree either — neither is knowable
-        // pre-emit, and a declaration that turns out not to be needed is
-        // correct authoring, not a defect.
-        if
-            spec.KeepTogether
-            && (List.isEmpty spec.Children || spec.Role = BoxRole.Separator)
-        then
+        // FUARAN125 — `keepTogether` on an empty container. (`Divider` is its own leaf kind.)
+        if spec.KeepTogether && List.isEmpty spec.Children then
             defects.Add(PreEmitDefect.DeadPrintBreak(n.Id, PrintBreakDefect.NoSubtreeToKeepTogether))
 
         spec.Children |> List.iter walk
@@ -7691,6 +7691,27 @@ let private validateLocated
     let visits =
         System.Collections.Generic.Dictionary<obj, string * string option>(HashIdentity.Reference)
 
+    let isNodeStaticallyHidden (n: Node<'Msg>) : bool =
+        let visHidden =
+            match n.Visible with
+            | Some(Binding.Static(Some false)) -> true
+            | _ -> false
+
+        let a11yHidden =
+            match n.Accessibility with
+            | Some a ->
+                match a.Hidden with
+                | Some(Binding.Static(Some true)) -> true
+                | _ -> false
+            | None -> false
+
+        visHidden || a11yHidden
+
+    let mutable hiddenDepth = 0
+    let mutable mainDepth = 0
+    let mutable firstMainId: string option = None
+    let mutable activeMainId: string option = None
+
     let rec walk (n: Node<'Msg>) =
         depth <- depth + 1
 
@@ -7720,9 +7741,55 @@ let private validateLocated
                 | true, paths -> paths.Add path
                 | false, _ -> occurrences[n.Id] <- ResizeArray [ path ]
 
+            let selfHidden = isNodeStaticallyHidden n
+            let effectivelyHidden = hiddenDepth > 0 || selfHidden
+
+            let isNonHiddenMain =
+                not effectivelyHidden
+                && match n.Kind with
+                   | NodeKind.Box s -> s.Role = BoxRole.Main
+                   | _ -> false
+
+            if isNonHiddenMain then
+                if mainDepth > 0 then
+                    defects.Add(
+                        PreEmitDefect.MainLandmarkDuplicateOrNested(
+                            n.Id,
+                            sprintf
+                                "is nested inside ancestor main landmark '%s'"
+                                (activeMainId |> Option.defaultValue "")
+                        )
+                    )
+                else
+                    match firstMainId with
+                    | Some prevId ->
+                        defects.Add(
+                            PreEmitDefect.MainLandmarkDuplicateOrNested(
+                                n.Id,
+                                sprintf "duplicates main landmark '%s'" prevId
+                            )
+                        )
+                    | None -> firstMainId <- Some n.Id
+
+            let prevMainId = activeMainId
+
+            if selfHidden then
+                hiddenDepth <- hiddenDepth + 1
+
+            if isNonHiddenMain then
+                mainDepth <- mainDepth + 1
+                activeMainId <- Some n.Id
+
             here <- (path, ResizeArray(wirePositions n)) :: here
             walkBody n
             here <- List.tail here
+
+            if isNonHiddenMain then
+                mainDepth <- mainDepth - 1
+                activeMainId <- prevMainId
+
+            if selfHidden then
+                hiddenDepth <- hiddenDepth - 1
 
         for i in first .. defects.Count - 1 do
             if not (raisedBy.ContainsKey i) then
@@ -7770,7 +7837,8 @@ let private validateLocated
         | NodeKind.List _
         | NodeKind.Toast _
         | NodeKind.CodeBlock _
-        | NodeKind.Math _ -> ()
+        | NodeKind.Math _
+        | NodeKind.Divider _ -> ()
         | NodeKind.Drawing spec -> ContentRules.drawing ctx n spec
         | NodeKind.Media spec -> ContentRules.media ctx n spec
         | NodeKind.Embed spec -> ContentRules.embed ctx n spec

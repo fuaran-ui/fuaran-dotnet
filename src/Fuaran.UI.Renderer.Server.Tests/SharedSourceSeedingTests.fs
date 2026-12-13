@@ -64,7 +64,7 @@ let private badgeJson =
 
 let private pairJson (childrenInOrder: string list) =
     sprintf
-        """{"id":"shared-source-pair","kind":{"$type":"Box","children":[%s],"heading":"Members","layout":{"$type":"Auto"},"role":"Dashboard"}}"""
+        """{"id":"shared-source-pair","kind":{"$type":"Box","children":[%s],"heading":"Members","layout":{"$type":"Auto"},"role":"Section"}}"""
         (String.concat "," childrenInOrder)
 
 let private decode (json: string) : Node<obj> =

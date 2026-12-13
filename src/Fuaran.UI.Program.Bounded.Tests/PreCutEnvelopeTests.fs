@@ -71,6 +71,14 @@
 /// signed afresh by the 0.20.0 code over the SAME tree, unbound (no audience and
 /// no interval, Program Phase 2905), with a new key whose private half was never
 /// kept. The tree hash is unchanged.
+///
+/// Phase 3159 (D78) is a canonical-form move again, like fuaran#2300: this tree
+/// wraps its children in `Fuaran.dashboard`, which now emits `BoxRole.Section`
+/// (`role: "Section"`, `accessibility.role: "region"`) instead of the retired
+/// `BoxRole.Dashboard` / `"main"` landmark. Its content address moved with it;
+/// the envelope below was signed afresh over the SAME tree and version-16
+/// demanded document with a new ephemeral key (`k7-3159`) whose private half
+/// was never kept.
 module Fuaran.UI.Program.Bounded.Tests.PreCutEnvelopeTests
 
 open System
@@ -95,28 +103,29 @@ let private tree: Node<obj> =
                       { Defaults.button<obj> with
                           OnClick = Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self) } ] }
 
-/// The tree's content address under the fuaran#2300 canonical form (the pre-2300
-/// address was `sha256:2d221262…6a542`; see the header).
+/// The tree's content address under the Phase 3159 canonical form (the pre-3159
+/// address was `sha256:fd89e424…daf4e87`; the pre-2300 address was
+/// `sha256:2d221262…6a542`; see the header).
 [<Literal>]
 let private PreCutTreeHash =
-    "sha256:fd89e42469a02b9f0dc8cf4c29fd2267d24f0b82426e9268ac907d3eedaf4e87"
+    "sha256:32e7c1372dceb28136609ba65e1103b4c156e4541046fa8cb37c6df85a766a5e"
 
-/// The signer's PUBLIC key (SubjectPublicKeyInfo, P-256), as the Phase 3115
+/// The signer's PUBLIC key (SubjectPublicKeyInfo, P-256), as the Phase 3159
 /// re-pin exported it. The private half was never kept.
 [<Literal>]
 let private PublicKey =
-    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVeAqmSs2ixuhrnX78NpPTEzYFgMsGz5VU1xSI6htervFOCrxwBOTDDjzDZLrfO1cMUdagA6mLHkumo6a5UDh5g=="
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZcEFW66RUnTooUTZccrWH97mur3PAA6B714ntwAOl70J9DBajiFmnB6t6ss8PvXYY9rVUe0xSgm6YRFINq+izA=="
 
 /// The signed envelope, byte for byte: the tree hash above, the version-16
-/// demanded document, and the Phase 3115 signature over the two.
+/// demanded document, and the Phase 3159 signature over the two.
 [<Literal>]
 let private PreCutEnvelope =
-    """{"kind":"signed-demanded","version":1,"treeHash":"sha256:fd89e42469a02b9f0dc8cf4c29fd2267d24f0b82426e9268ac907d3eedaf4e87","envelope":"{\"kind\":\"demanded\",\"version\":16,\"effects\":[\"Navigate\"],\"hostCalls\":[],\"stateNamespaces\":[],\"opaqueHandlers\":[],\"iterations\":[],\"opaqueLeaves\":[],\"values\":[],\"quantities\":[],\"closure\":{\"inside\":1,\"exits\":0,\"shareBasisPoints\":10000},\"server\":null}","keyId":"k7-3115","signature":"t5tDwMbEHugL4UA2HKjhlKcSpPJ2NJ6FbMixsr4cOX88bdDh/fngJDnk6YbJuetihBbLCHwOrzLhKbol6dFzrw=="}"""
+    """{"kind":"signed-demanded","version":1,"treeHash":"sha256:32e7c1372dceb28136609ba65e1103b4c156e4541046fa8cb37c6df85a766a5e","envelope":"{\"kind\":\"demanded\",\"version\":16,\"effects\":[\"Navigate\"],\"hostCalls\":[],\"stateNamespaces\":[],\"opaqueHandlers\":[],\"iterations\":[],\"opaqueLeaves\":[],\"values\":[],\"quantities\":[],\"closure\":{\"inside\":1,\"exits\":0,\"shareBasisPoints\":10000},\"server\":null}","keyId":"k7-3159","signature":"K5GQbmMkrIu7dYvjFdmKzfFTdRixfCHbWMuyh7McCGiplWZ3hnZpjliBWteJcLtAMpuN0u4P9/7FLw1mRadAEg=="}"""
 
 let private publicEntry () : KeyDirectoryEntry =
     let key = ECDsa.Create()
     key.ImportSubjectPublicKeyInfo(Convert.FromBase64String PublicKey) |> ignore
-    EcdsaP256.keyEntry "k7-3115" key
+    EcdsaP256.keyEntry "k7-3159" key
 
 [<Tests>]
 let tests =

@@ -77,18 +77,24 @@ public enum BoxLayoutMode
     Auto,
 }
 
-/// <summary>Semantic role for <see cref="Fuaran.Box"/> (Phase 390) — drives the
-/// emitted element, ARIA landmark, and <c>fuaran-*</c> chrome.</summary>
+/// <summary>Semantic landmark role for <see cref="Fuaran.Box"/> (Phase 3159, D78) — selects
+/// the HTML landmark element orthogonally to <see cref="BoxLayoutMode"/>.</summary>
 public enum BoxRoleKind
 {
-    /// <summary>Plain grouping container (the retired Stack / GridLayout default).</summary>
+    /// <summary>Plain grouping container (<c>&lt;div&gt;</c>); omitted on wire.</summary>
     Group,
-    /// <summary>Card chrome with optional heading (the retired Card).</summary>
-    Card,
-    /// <summary>Dashboard region landmark (the retired Dashboard).</summary>
-    Dashboard,
-    /// <summary>Separator (<c>&lt;hr&gt;</c>) — reserved; no children.</summary>
-    Separator,
+    /// <summary>Thematic section landmark (<c>&lt;section&gt;</c>).</summary>
+    Section,
+    /// <summary>Primary document content landmark (<c>&lt;main&gt;</c>); at most one non-hidden instance per scope.</summary>
+    Main,
+    /// <summary>Navigation link group landmark (<c>&lt;nav&gt;</c>).</summary>
+    Navigation,
+    /// <summary>Complementary or marginalia landmark (<c>&lt;aside&gt;</c>).</summary>
+    Aside,
+    /// <summary>Introductory header landmark (<c>&lt;header&gt;</c>).</summary>
+    Header,
+    /// <summary>Trailing footer landmark (<c>&lt;footer&gt;</c>).</summary>
+    Footer,
 }
 
 /// <summary>Options for <see cref="Fuaran.Box"/> — the unified container

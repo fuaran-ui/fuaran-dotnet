@@ -1740,6 +1740,8 @@ let private defs: (string * J) list =
             "title", ref "TextSource"
             "viewBox", ref "ViewBox" ]
 
+      "DividerSpec", record [] [ "label", ref "TextSource"; "orientation", ref "Orientation" ]
+
       "DisplayKind",
       union
           [ duCaseHoisted "Heading" "HeadingSpec"
@@ -1763,7 +1765,8 @@ let private defs: (string * J) list =
             duCaseHoisted "Toast" "ToastSpec"
             duCaseHoisted "CodeBlock" "CodeBlockSpec"
             duCaseHoisted "Math" "MathSpec"
-            duCaseHoisted "Drawing" "DrawingSpec" ]
+            duCaseHoisted "Drawing" "DrawingSpec"
+            duCaseHoisted "Divider" "DividerSpec" ]
 
       // ── Input specs ───────────────────────────────────────────────────────
       "SelectOption", record [ "label"; "value" ] [ "label", ref "TextSource"; "value", str ]
@@ -2182,11 +2185,11 @@ let private defs: (string * J) list =
       // (Flex | Grid | Auto); `role` a string enum; `heading` optional.
       "BoxSpec",
       record
-          [ "children"; "layout"; "role" ]
+          [ "children"; "layout" ]
           [ "children", arrayOf (ref "Node")
             "heading", ref "TextSource"
             "layout", ref "BoxLayout"
-            "role", enumDef [ "Group"; "Card"; "Dashboard"; "Separator" ]
+            "role", enumDef [ "Group"; "Section"; "Main"; "Navigation"; "Aside"; "Header"; "Footer" ]
             // Phase 1473 — the print-break declarations. Out of `required`,
             // matching the decoder's omit-at-`false`: an absent flag is a
             // container that declares nothing about pagination.

@@ -494,6 +494,11 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
                   )
               ))
               (Some "ViewBox (minX minY width height)") ]
+    | NodeKind.Divider(spec) ->
+        [ valueEntry "Orientation" spec.Orientation
+          (match spec.Label with
+           | Some l -> textEntry "Label" l
+           | None -> entry "Label" None (Some "TextSource option")) ]
     | NodeKind.Form(spec) ->
         [ textEntry "SubmitLabel" spec.SubmitLabel
           opaqueFn "OnSubmit" "Action<'Msg>"

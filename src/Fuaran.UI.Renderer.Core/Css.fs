@@ -329,6 +329,17 @@ let mathContainer (isBlock: bool) : string =
     else
         "fuaran-math fuaran-math-inline"
 
+/// The HTML tag name and CSS class (`fuaran-box-*`) for each `BoxRole` landmark (D78).
+let boxRoleTagAndClass (role: BoxRole) : string * string =
+    match role with
+    | BoxRole.Group -> "div", "fuaran-box-group"
+    | BoxRole.Section -> "section", "fuaran-box-section"
+    | BoxRole.Main -> "main", "fuaran-box-main"
+    | BoxRole.Navigation -> "nav", "fuaran-box-navigation"
+    | BoxRole.Aside -> "aside", "fuaran-box-aside"
+    | BoxRole.Header -> "header", "fuaran-box-header"
+    | BoxRole.Footer -> "footer", "fuaran-box-footer"
+
 // ─── Class names (Phase 2070) ──────────────────────────────────────────────
 //
 //  Every fixed class string BOTH renderers emit, named once. A literal spelled
@@ -339,6 +350,27 @@ let mathContainer (isBlock: bool) : string =
 //  carries its base class as well, exactly as it is emitted.
 
 module Class =
+
+    [<Literal>]
+    let BoxAside = "fuaran-box-aside"
+
+    [<Literal>]
+    let BoxFooter = "fuaran-box-footer"
+
+    [<Literal>]
+    let BoxGroup = "fuaran-box-group"
+
+    [<Literal>]
+    let BoxHeader = "fuaran-box-header"
+
+    [<Literal>]
+    let BoxMain = "fuaran-box-main"
+
+    [<Literal>]
+    let BoxNavigation = "fuaran-box-navigation"
+
+    [<Literal>]
+    let BoxSection = "fuaran-box-section"
 
     [<Literal>]
     let ButtonIcon = "fuaran-button-icon"
@@ -390,6 +422,21 @@ module Class =
 
     [<Literal>]
     let DisclosureSummary = "fuaran-disclosure-summary"
+
+    [<Literal>]
+    let Divider = "fuaran-divider"
+
+    [<Literal>]
+    let DividerHorizontal = "fuaran-divider-horizontal"
+
+    [<Literal>]
+    let DividerLabel = "fuaran-divider-label"
+
+    [<Literal>]
+    let DividerLabelled = "fuaran-divider-labelled"
+
+    [<Literal>]
+    let DividerVertical = "fuaran-divider-vertical"
 
     [<Literal>]
     let Embed = "fuaran-embed"
@@ -516,9 +563,6 @@ module Class =
     let LabelValueRowValue = "fuaran-label-value-row-value"
 
     [<Literal>]
-    let LayoutCard = "fuaran-layout-card"
-
-    [<Literal>]
     let LayoutDashboard = "fuaran-layout-dashboard"
 
     [<Literal>]
@@ -529,9 +573,6 @@ module Class =
 
     [<Literal>]
     let LayoutMasonry = "fuaran-layout-masonry"
-
-    [<Literal>]
-    let LayoutSeparator = "fuaran-layout-separator"
 
     [<Literal>]
     let LayoutSplitPanel = "fuaran-layout-split-panel"

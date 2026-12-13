@@ -79,9 +79,10 @@ let serverRenderTests =
     testList
         "Fuaran.UI.Renderer.Server"
         [ test "renders valid body-fragment HTML for a representative chrome tree" {
-              Expect.isTrue (contains "fuaran-layout-dashboard" html) "dashboard wrapper present"
+              Expect.isTrue (contains "fuaran-box-section" html) "section box role present"
               Expect.isTrue (contains "data-fuaran-node-id=\"root\"" html) "addressable node-id marker present"
-              Expect.isTrue (contains "fuaran-layout-card" html) "card layout present"
+              Expect.isTrue (contains "fuaran-surface-region" html) "card region surface present"
+              Expect.isTrue (contains "fuaran-appearance-outline" html) "card outline appearance present"
               Expect.isTrue (contains "fuaran-card-heading" html) "card heading present"
           }
 

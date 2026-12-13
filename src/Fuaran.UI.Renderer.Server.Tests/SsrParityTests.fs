@@ -87,7 +87,12 @@ let private fixtures: Fixture list =
               { Defaults.card<obj> with
                   Heading = Some(TextSource.Literal "H")
                   Children = [ leaf "a" ] }
-        Expected = [ "fuaran-layout-card"; "fuaran-card-heading"; "fuaran-card-body" ] }
+        Expected =
+          [ "fuaran-box-section"
+            "fuaran-surface-region"
+            "fuaran-appearance-outline"
+            "fuaran-card-heading"
+            "fuaran-card-body" ] }
 
       // The inline style must use the CSS property name, never the client
       // arm's camelCase `gridTemplateColumns` — Feliz.ViewEngine emits the
@@ -487,9 +492,9 @@ let private fixtures: Fixture list =
                   Ordered = true }
         Expected = [ "fuaran-list"; "fuaran-list-ordered"; "fuaran-list-item"; "<ol"; "<li" ] }
 
-      { Name = "Layout/Box separator (Phase 459 — retired Divider)"
+      { Name = "Display/Divider (Phase 3159 — promoted out of BoxRole.Separator)"
         Node = Fuaran.divider "dv"
-        Expected = [ "fuaran-layout-separator"; "<hr" ] }
+        Expected = [ "fuaran-divider"; "fuaran-divider-horizontal"; "<hr" ] }
 
       // The overlay render-fidelity contract (Phase 289): the overlay is ALWAYS
       // in the SSR HTML (no portal); role/aria + body classes are pinned so the

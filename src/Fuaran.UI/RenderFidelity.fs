@@ -749,6 +749,14 @@ let all: FidelityRow list =
           []
           "docs/SSR.md (Layout.Disclosure)"
 
+      (plain
+          "Divider"
+          "the orientation and optional label TextSource"
+          "an `<hr class=\"fuaran-divider fuaran-divider-horizontal\">` for unlabelled horizontal rules, or `<div class=\"fuaran-divider ...\" role=\"separator\">` with optional `aria-orientation=\"vertical\"` and `<span class=\"fuaran-divider-label\">`"
+       |> announces
+           [ { pinsRole "the divider container (when labelled or vertical)" "separator" with
+                 Condition = Some "when labelled or vertical (unlabelled horizontal emits native <hr>)" } ])
+
       plain
           "Drawing"
           "the declared shape / label geometry"
@@ -1523,7 +1531,7 @@ let speechRulings: (string * SpeechRuling) list =
     [ "Badge", SpeechRuling.Derived "the resolved label, as one short utterance"
       "Box",
       SpeechRuling.Derived
-          "no utterance of its own beyond a Card's heading (emphasised); its children speak in authored order"
+          "no utterance of its own beyond a headed box's heading (emphasised); its children speak in authored order"
       "Button", SpeechRuling.AnnouncedOnly "'Button: <label>' - the declared action is never described as done"
       "Callout", SpeechRuling.Spoken "the heading (emphasised) then the body, as authored"
       "Chart",
@@ -1539,6 +1547,7 @@ let speechRulings: (string * SpeechRuling) list =
       "Disclosure",
       SpeechRuling.Derived
           "the heading (emphasised) then its children, always - a spoken summary that skips a closed section is a lie about what it contains"
+      "Divider", SpeechRuling.Derived "the resolved label where present; an unlabelled divider says nothing"
       "Drawing", SpeechRuling.AnnouncedOnly "'Diagram: <title>', then the description where one is declared"
       "Embed", SpeechRuling.AnnouncedOnly "'Embedded view: <title>'"
       "ErrorBoundary",
@@ -1686,7 +1695,7 @@ let cardRulings: (string * CardRuling) list =
       "Box",
       CardRuling.Structural(
           [ "Container"; "ColumnSet" ],
-          "a Container; a horizontal flex row is a ColumnSet, a grid or masonry layout is a Container of ColumnSet rows; a Card gains the emphasis style and its heading"
+          "a Container; a horizontal flex row is a ColumnSet, a grid or masonry layout is a Container of ColumnSet rows; a Region/Outline Card gains emphasis style and its heading"
       )
       "Button",
       CardRuling.Mapped(
@@ -1714,6 +1723,11 @@ let cardRulings: (string * CardRuling) list =
       CardRuling.Structural(
           [ "Container" ],
           "always expanded: the heading (bold), then the children; a card that hides a section silently loses it"
+      )
+      "Divider",
+      CardRuling.Mapped(
+          [ "Container"; "TextBlock" ],
+          "a top-separated subtle TextBlock holding the resolved label when labelled, or an empty top-separated hairline container when unlabelled"
       )
       "Drawing", CardRuling.OpenLive "inline SVG, for the same reason as Chart"
       "Embed", CardRuling.OpenLive "a third-party browsing context has no card form; the title is the link text"

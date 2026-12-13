@@ -1000,7 +1000,8 @@ let displayNodeKinds =
       "Toast"
       "CodeBlock"
       "Math"
-      "Drawing" ]
+      "Drawing"
+      "Divider" ]
 
 /// The flat Input primitives.
 let inputNodeKinds = [ "Form"; "Filters"; "Button"; "FileUpload"; "Select" ]
@@ -2388,16 +2389,20 @@ let private decodeAutoAdvanceMs (path: string) (j: Json) : Result<int, DecodeErr
     | JNumber n when n > 0.0 && n = floor n -> Ok(int n)
     | _ -> wrongType path "JSON number (positive integer milliseconds)"
 
-/// A `Box`'s `role` (Phase 2965: one rule, read by the Box decoder and its `UpdateProp` twin).
+/// A `Box`'s `role` (Phase 2965 / Phase 3159 D78: strict 7-case landmark enum;
+/// legacy `"Dashboard" | "Card" | "Separator"` lowering lives on `"Box"` decode).
 let private decodeBoxRole (path: string) (j: Json) : Result<BoxRole, DecodeError> =
     requireString path j
     |> Result.bind (fun s ->
         match s with
         | "Group" -> Ok BoxRole.Group
-        | "Card" -> Ok BoxRole.Card
-        | "Dashboard" -> Ok BoxRole.Dashboard
-        | "Separator" -> Ok BoxRole.Separator
-        | other -> unknownEnumCase path other "Group | Card | Dashboard | Separator")
+        | "Section" -> Ok BoxRole.Section
+        | "Main" -> Ok BoxRole.Main
+        | "Navigation" -> Ok BoxRole.Navigation
+        | "Aside" -> Ok BoxRole.Aside
+        | "Header" -> Ok BoxRole.Header
+        | "Footer" -> Ok BoxRole.Footer
+        | other -> unknownEnumCase path other "Group | Section | Main | Navigation | Aside | Header | Footer")
 
 /// A `Link`'s `protection`, whose one wire token is `email` (Phase 2965: one rule, read by the
 /// Link decoder and its `UpdateProp` twin).
@@ -6976,6 +6981,9 @@ let private decodeDisplayKind (path: string) (j: Json) : Result<NodeKind<obj>, D
                 getSpec ()
                 |> Result.bind (decodeDrawingSpec specPath)
                 |> Result.map NodeKind.Drawing
+            | "Divider" ->
+                Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeDividerSpecAllWith policy) j
+                |> Result.map NodeKind.Divider
             | s -> unknownDuCase path s (String.concat " | " displayNodeKinds)
 
 // ─── Input ───────────────────────────────────────────────────────────────
@@ -10028,16 +10036,11 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
 
             match disc with
             | "Box" ->
-                let childrenR = decodeChildren w specPath specFields
-
                 let headingR =
                     match optFieldAliased specFields "heading" [ "title" ] with
                     | None -> Ok Option.None
                     | Some v -> decodeTextSource (specPath + ".heading") v |> Result.map Some
 
-                // Phase 1473 — the print-break declarations, omitted-when-false
-                // exactly as the IDL declares them. A wrong-typed flag is
-                // REFUSED here, as it is on the generated arm — never coerced.
                 let keepTogetherR =
                     match tryField specFields "keepTogether" with
                     | None -> Ok false
@@ -10048,31 +10051,105 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                     | None -> Ok false
                     | Some v -> requireBool (specPath + ".breakBefore") v
 
-                let roleR =
-                    requireField specPath specFields "role" "role string"
-                    |> Result.bind (decodeBoxRole (specPath + ".role"))
+                let rawRoleOpt = tryField specFields "role"
 
-                let layoutR =
-                    requireField specPath specFields "layout" "layout object"
-                    |> Result.bind (decodeBoxLayout (specPath + ".layout"))
+                match rawRoleOpt with
+                | Some(JString "Separator") ->
+                    // WIRE_FORMAT §16 lenient lowering (Phase 3159): a childless Box with
+                    // legacy role `"Separator"` lowers to `NodeKind.Divider`. Non-empty
+                    // children are refused cleanly as WRONG_TYPE.
+                    let childrenEmptyR =
+                        match tryField specFields "children" with
+                        | None -> Ok()
+                        | Some chV ->
+                            requireArray (specPath + ".children") chV
+                            |> Result.bind (fun items ->
+                                if List.isEmpty items then
+                                    Ok()
+                                else
+                                    wrongType
+                                        (specPath + ".children")
+                                        "empty array (legacy Separator Box cannot hold children)")
 
-                match childrenR, headingR, roleR, layoutR, keepTogetherR, breakBeforeR with
-                | Ok children, Ok heading, Ok role, Ok layout, Ok keepTogether, Ok breakBefore ->
-                    Ok(
-                        NodeKind.Box
-                            { Layout = layout
-                              Role = role
-                              Heading = heading
-                              Children = children
-                              KeepTogether = keepTogether
-                              BreakBefore = breakBefore }
-                    )
-                | Error e, _, _, _, _, _
-                | _, Error e, _, _, _, _
-                | _, _, Error e, _, _, _
-                | _, _, _, Error e, _, _
-                | _, _, _, _, Error e, _
-                | _, _, _, _, _, Error e -> Error e
+                    let orientationR =
+                        match tryField specFields "layout" with
+                        | None -> Ok Orientation.Horizontal
+                        | Some lv ->
+                            decodeBoxLayout (specPath + ".layout") lv
+                            |> Result.map (function
+                                | BoxLayout.Flex(Orientation.Vertical, _, _) -> Orientation.Vertical
+                                | _ -> Orientation.Horizontal)
+
+                    match childrenEmptyR, orientationR, headingR, keepTogetherR, breakBeforeR with
+                    | Ok(), Ok orientation, Ok heading, Ok _, Ok _ ->
+                        Ok(
+                            NodeKind.Divider
+                                { Label = heading
+                                  Orientation = orientation }
+                        )
+                    | Error e, _, _, _, _
+                    | _, Error e, _, _, _
+                    | _, _, Error e, _, _
+                    | _, _, _, Error e, _
+                    | _, _, _, _, Error e -> Error e
+                | Some(JString "Dashboard") ->
+                    // WIRE_FORMAT §16 lenient lowering (Phase 3159): legacy `"Dashboard"`
+                    // lowers to `BoxRole.Section` + `BoxLayout.Auto` (never `Main`).
+                    let childrenR = decodeChildren w specPath specFields
+
+                    let layoutR =
+                        match tryField specFields "layout" with
+                        | None -> Ok BoxLayout.Auto
+                        | Some lv ->
+                            decodeBoxLayout (specPath + ".layout") lv
+                            |> Result.map (fun _ -> BoxLayout.Auto)
+
+                    match childrenR, headingR, layoutR, keepTogetherR, breakBeforeR with
+                    | Ok children, Ok heading, Ok layout, Ok keepTogether, Ok breakBefore ->
+                        Ok(
+                            NodeKind.Box
+                                { Layout = layout
+                                  Role = BoxRole.Section
+                                  Heading = heading
+                                  Children = children
+                                  KeepTogether = keepTogether
+                                  BreakBefore = breakBefore }
+                        )
+                    | Error e, _, _, _, _
+                    | _, Error e, _, _, _
+                    | _, _, Error e, _, _
+                    | _, _, _, Error e, _
+                    | _, _, _, _, Error e -> Error e
+                | _ ->
+                    let childrenR = decodeChildren w specPath specFields
+
+                    let roleR =
+                        match rawRoleOpt with
+                        | None -> Ok BoxRole.Group
+                        | Some(JString "Card") -> Ok BoxRole.Section
+                        | Some v -> decodeBoxRole (specPath + ".role") v
+
+                    let layoutR =
+                        requireField specPath specFields "layout" "layout object"
+                        |> Result.bind (decodeBoxLayout (specPath + ".layout"))
+
+                    match childrenR, headingR, roleR, layoutR, keepTogetherR, breakBeforeR with
+                    | Ok children, Ok heading, Ok role, Ok layout, Ok keepTogether, Ok breakBefore ->
+                        Ok(
+                            NodeKind.Box
+                                { Layout = layout
+                                  Role = role
+                                  Heading = heading
+                                  Children = children
+                                  KeepTogether = keepTogether
+                                  BreakBefore = breakBefore }
+                        )
+                    | Error e, _, _, _, _, _
+                    | _, Error e, _, _, _, _
+                    | _, _, Error e, _, _, _
+                    | _, _, _, Error e, _, _
+                    | _, _, _, _, Error e, _
+                    | _, _, _, _, _, Error e -> Error e
             | "SplitPanel" ->
                 let childrenR = decodeChildren w specPath specFields
 
@@ -11052,6 +11129,38 @@ and private decodeNodeAstCore (w: Walk) (path: string) (j: Json) : Result<Node<o
 
         match idR, kindR, stateR, styleR, accessibilityR, tooltipR, visibleR, fallbackR with
         | Ok id, Ok kind, Ok state, Ok style, Ok accessibility, Ok tooltip, Ok visible, Ok fallback ->
+            let isLegacyCard =
+                match kind, Map.tryFind "kind" fields with
+                | NodeKind.Box _, Some(JObject kfields) ->
+                    match Map.tryFind "$type" kfields, Map.tryFind "role" kfields with
+                    | Some(JString "Box"), Some(JString "Card") -> true
+                    | _ -> false
+                | _ -> false
+
+            let effectiveStyle =
+                if isLegacyCard then
+                    match style with
+                    | None ->
+                        Some
+                            { Fuaran.UI.Defaults.style with
+                                Surface = SurfaceRole.Region
+                                Appearance = Appearance.Outline }
+                    | Some s ->
+                        Some
+                            { s with
+                                Surface =
+                                    if s.Surface = SurfaceRole.Auto then
+                                        SurfaceRole.Region
+                                    else
+                                        s.Surface
+                                Appearance =
+                                    if s.Appearance = Appearance.Auto then
+                                        Appearance.Outline
+                                    else
+                                        s.Appearance }
+                else
+                    style
+
             // Motion / ExtraAttributes are not emitted by the encoder
             // (see Types.fs lines 213-218 — ExtraAttributes is "the §4d
             // JSON wire shape omits it on emit"; Motion follows the same
@@ -11060,7 +11169,7 @@ and private decodeNodeAstCore (w: Walk) (path: string) (j: Json) : Result<Node<o
                 { Id = id
                   Kind = kind
                   State = state
-                  Style = style
+                  Style = effectiveStyle
                   Accessibility = accessibility
                   Motion = None
                   Fallback = fallback

@@ -247,6 +247,7 @@ let private held (kind: NodeKind<'Msg>) : Held<'Msg> =
     | NodeKind.CodeBlock _
     | NodeKind.Math _
     | NodeKind.Drawing _
+    | NodeKind.Divider _
     | NodeKind.Form _
     | NodeKind.Filters _
     | NodeKind.Button _
@@ -318,6 +319,7 @@ let private reads (kind: NodeKind<'Msg>) : struct (Node<'Msg> list voption * Pos
     | NodeKind.CodeBlock _
     | NodeKind.Math _
     | NodeKind.Drawing _
+    | NodeKind.Divider _
     | NodeKind.Form _
     | NodeKind.Filters _
     | NodeKind.Button _

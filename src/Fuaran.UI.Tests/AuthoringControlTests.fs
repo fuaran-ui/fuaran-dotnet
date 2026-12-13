@@ -179,8 +179,7 @@ let tests =
                           Fuaran.gridLayout "g" Defaults.gridLayout
                           Fuaran.gridLayoutTemplated "gt" "1fr 2fr" Defaults.gridLayout
                           Fuaran.masonryLayout "m" Defaults.masonryLayout
-                          Fuaran.card "c" Defaults.card
-                          Fuaran.divider "hr" ]
+                          Fuaran.card "c" Defaults.card ]
                         |> List.map boxOf
 
                     for spec in seeded do
@@ -199,19 +198,21 @@ let tests =
                               "d"
                               { Defaults.box with
                                   Layout = BoxLayout.Auto
-                                  Role = BoxRole.Dashboard }
+                                  Role = BoxRole.Section }
                               Defaults.Accessibility.dashboard
                           "card",
                           Fuaran.card
                               "c"
                               { Defaults.card with
                                   Heading = Some(TextSource.Literal "H") },
-                          direct
+                          (direct
                               "c"
                               { Defaults.box with
-                                  Role = BoxRole.Card
+                                  Role = BoxRole.Section
                                   Heading = Some(TextSource.Literal "H") }
                               Defaults.Accessibility.card
+                           |> Node.withSurface SurfaceRole.Region
+                           |> Node.withAppearance Appearance.Outline)
                           "stack", Fuaran.stack "s" Defaults.stack, direct "s" Defaults.box Defaults.Accessibility.none ]
 
                     for (name, convenience, boxed) in pairs do

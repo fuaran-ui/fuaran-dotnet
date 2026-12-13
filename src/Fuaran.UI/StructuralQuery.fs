@@ -227,10 +227,13 @@ let private roleOf (node: Node<'Msg>) : string option =
     | NodeKind.Box s ->
         Some(
             match s.Role with
-            | BoxRole.Dashboard -> "Dashboard"
-            | BoxRole.Card -> "Card"
             | BoxRole.Group -> "Group"
-            | BoxRole.Separator -> "Separator"
+            | BoxRole.Section -> "Section"
+            | BoxRole.Main -> "Main"
+            | BoxRole.Navigation -> "Navigation"
+            | BoxRole.Aside -> "Aside"
+            | BoxRole.Header -> "Header"
+            | BoxRole.Footer -> "Footer"
         )
     | _ -> None
 
@@ -289,6 +292,7 @@ let private tonesOf (node: Node<'Msg>) : ToneVariant list =
         | NodeKind.CodeBlock _
         | NodeKind.Math _
         | NodeKind.Drawing _
+        | NodeKind.Divider _
         | NodeKind.Form _
         | NodeKind.Filters _
         | NodeKind.Button _

@@ -69,7 +69,7 @@ let private benignBox (id: string) : Node<obj> =
         (NodeKind.Box
             { Fuaran.UI.Defaults.box with
                 Layout = BoxLayout.Auto
-                Role = BoxRole.Dashboard
+                Role = BoxRole.Section
                 Children = [] })
 
 let private mountNodeWithDirection

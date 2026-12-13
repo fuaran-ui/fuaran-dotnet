@@ -4448,23 +4448,13 @@ let tests =
                   "Warning, not Error — an inert declaration is not harmful, and a container whose children arrive in a later authoring step is an ordinary mid-edit tree"
           }
 
-          test "FUARAN125: keepTogether on a Separator is reported however many children it carries" {
-              // The `Separator` role emits an `<hr>` and takes NO children at
-              // all, whatever the spec holds — so this is the one case where the
-              // rule cannot be answered from the children list alone.
-              let tree =
-                  dashboard "root" [ breakBox "rule" BoxRole.Separator true false [ Fuaran.markdown "ignored" "x" ] ]
-
-              Expect.equal (printBreakCodes tree) [ "FUARAN125" ] "a horizontal rule has no subtree to keep whole"
-          }
-
           test "FUARAN125 go-red check: keepTogether on a container WITH children is silent" {
               // The case the slot exists for. Without this assertion the rule
               // above is indistinguishable from a blanket refusal of the field.
               let tree =
                   dashboard
                       "root"
-                      [ breakBox "totals" BoxRole.Card true false [ Fuaran.markdown "gross" "Gross 1,440.00" ] ]
+                      [ breakBox "totals" BoxRole.Section true false [ Fuaran.markdown "gross" "Gross 1,440.00" ] ]
 
               Expect.isEmpty (printBreakDefects tree) "keeping a real subtree whole across a page boundary is the point"
           }
@@ -6957,4 +6947,134 @@ let curveRuleTests =
                   (curveCodes (curveFilters unit10 unit01 (Some(Binding.Static(Some [ (0.0, 0.0); (0.0, 1.0) ])))))
                   [ "FUARAN179" ]
                   "the chip route"
+          } ]
+
+[<Tests>]
+let mainLandmarkRuleTests =
+    let leaf id = Fuaran.markdown id "content"
+
+    let mainBox id children =
+        Fuaran.box
+            id
+            { Defaults.box with
+                Role = BoxRole.Main
+                Children = children }
+
+    let codesOf (tree: Node<obj>) =
+        match PreEmitValidate.validate tree with
+        | Ok() -> []
+        | Error ds -> ds |> List.map (fun d -> (PreEmitValidate.findingOf d).Code)
+
+    testList
+        "PreEmitValidate — FUARAN199 single-<main> landmark per mount scope (Phase 3159)"
+        [ test "a single non-hidden Main landmark is clean" {
+              let tree =
+                  Fuaran.box
+                      "root"
+                      { Defaults.box with
+                          Role = BoxRole.Group
+                          Children = [ mainBox "m1" [ leaf "t1" ] ] }
+
+              Expect.isEmpty (codesOf tree) "one Main is valid"
+          }
+
+          test "duplicate sibling Main landmarks raise FUARAN199 on the second" {
+              let tree =
+                  Fuaran.box
+                      "root"
+                      { Defaults.box with
+                          Children = [ mainBox "m1" [ leaf "t1" ]; mainBox "m2" [ leaf "t2" ] ] }
+
+              let ds =
+                  match PreEmitValidate.validate tree with
+                  | Error ds -> ds
+                  | Ok() -> failtest "expected FUARAN199 on duplicate Main"
+
+              let f = ds |> List.map PreEmitValidate.findingOf |> List.exactlyOne
+              Expect.equal f.Code "FUARAN199" "FUARAN199"
+              Expect.equal f.Location (Some "m2") "second main flagged"
+              Expect.equal f.Severity Fuaran.Core.Severity.Error "severity is Error"
+          }
+
+          test "go-red: removing BoxRole.Main removes FUARAN199" {
+              let tree =
+                  Fuaran.box
+                      "root"
+                      { Defaults.box with
+                          Children = [ mainBox "m1" [ leaf "t1" ]; Fuaran.section "m2" [ leaf "t2" ] ] }
+
+              Expect.isEmpty (codesOf tree) "Section sibling does not duplicate Main"
+          }
+
+          test "nested Main inside Main raises FUARAN199 on the inner Main" {
+              let tree = mainBox "outer-main" [ mainBox "inner-main" [ leaf "t1" ] ]
+
+              let ds =
+                  match PreEmitValidate.validate tree with
+                  | Error ds -> ds
+                  | Ok() -> failtest "expected FUARAN199 on nested Main"
+
+              let f = ds |> List.map PreEmitValidate.findingOf |> List.exactlyOne
+              Expect.equal f.Code "FUARAN199" "FUARAN199"
+              Expect.equal f.Location (Some "inner-main") "nested inner main flagged"
+          }
+
+          test
+              "statically hidden second Main (Visible = Static false or Accessibility.Hidden = Static true or hidden ancestor) does not trigger FUARAN199" {
+              let hiddenByVisible =
+                  { mainBox "m2" [ leaf "t2" ] with
+                      Visible = Some(Binding.Static(Some false)) }
+
+              let hiddenByA11y =
+                  { mainBox "m3" [ leaf "t3" ] with
+                      Accessibility =
+                          Some
+                              { Defaults.Accessibility.empty with
+                                  Hidden = Some(Binding.Static(Some true)) } }
+
+              let hiddenAncestor =
+                  { Fuaran.box
+                        "h-wrap"
+                        { Defaults.box with
+                            Children = [ mainBox "m4" [ leaf "t4" ] ] } with
+                      Visible = Some(Binding.Static(Some false)) }
+
+              let tree =
+                  Fuaran.box
+                      "root"
+                      { Defaults.box with
+                          Children = [ mainBox "m1" [ leaf "t1" ]; hiddenByVisible; hiddenByA11y; hiddenAncestor ] }
+
+              Expect.isEmpty (codesOf tree) "hidden Mains are excluded from the single-main check"
+          }
+
+          test "Mount isolates its scope so an interior Main would not collide (host owns guest)" {
+              let guestMount: Node<obj> =
+                  { Id = "guest"
+                    Kind =
+                      NodeKind.Mount
+                          { Capabilities = []
+                            Channel =
+                              { Direction = ChannelDirection.OutOnly
+                                MessageShape = None }
+                            Inputs = None
+                            OnBubble = None
+                            ScopeId = "sub" }
+                    Accessibility = None
+                    ExtraAttributes = None
+                    Fallback = None
+                    KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
+                    Motion = None
+                    State = None
+                    Style = None
+                    Tooltip = None
+                    Visible = None }
+
+              let tree =
+                  Fuaran.box
+                      "root"
+                      { Defaults.box with
+                          Children = [ mainBox "m1" [ leaf "t1" ]; guestMount ] }
+
+              Expect.isEmpty (codesOf tree) "Mount cleanly coexists with outer Main"
           } ]

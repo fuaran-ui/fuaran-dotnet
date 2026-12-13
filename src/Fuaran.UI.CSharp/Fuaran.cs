@@ -88,9 +88,12 @@ public static partial class Fuaran
 
         FsGen.BoxRole role = options.Role switch
         {
-            BoxRoleKind.Card => FsGen.BoxRole.Card,
-            BoxRoleKind.Dashboard => FsGen.BoxRole.Dashboard,
-            BoxRoleKind.Separator => FsGen.BoxRole.Separator,
+            BoxRoleKind.Section => FsGen.BoxRole.Section,
+            BoxRoleKind.Main => FsGen.BoxRole.Main,
+            BoxRoleKind.Navigation => FsGen.BoxRole.Navigation,
+            BoxRoleKind.Aside => FsGen.BoxRole.Aside,
+            BoxRoleKind.Header => FsGen.BoxRole.Header,
+            BoxRoleKind.Footer => FsGen.BoxRole.Footer,
             _ => FsGen.BoxRole.Group,
         };
 
@@ -115,9 +118,13 @@ public static partial class Fuaran
     // not, and they carry each convenience's accessibility default, so the veneer keeps
     // calling them and names the record only here.
 #pragma warning disable CS0618
-    /// <summary>A dashboard — the page's primary content region.</summary>
+    /// <summary>A dashboard — a thematic section region with responsive auto-tile layout.</summary>
     public static FuaranNode Dashboard(DashboardOptions options) =>
         new(FsFactory.dashboard<object>(options.Id, new FsTypes.DashboardSpec<object>(Kids(options.Children))));
+
+    /// <summary>A semantic section container with responsive auto-tile layout and auto surface/appearance.</summary>
+    public static FuaranNode Section(string id, IEnumerable<FuaranNode> children) =>
+        new(FsFactory.section<object>(id, Kids(children)));
 
     /// <summary>A vertical (or horizontal) stack of children.</summary>
     public static FuaranNode Stack(StackOptions options) =>

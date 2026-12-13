@@ -41,7 +41,7 @@ let pool: Predicate list =
       Predicate.Kind "Callout"
       Predicate.Category NodeCategory.Layout
       Predicate.Category NodeCategory.Visualisation
-      Predicate.Role "Dashboard"
+      Predicate.Role "Section"
       Predicate.ChildCount(Cmp.Gte, 2)
       Predicate.Tone "Critical"
       Predicate.BoundTo(Channel.Any, "region")

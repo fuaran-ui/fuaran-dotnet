@@ -2872,12 +2872,12 @@ let all: RejectFixture list =
         Description =
           "WIRE_FORMAT §29 — a Box whose `layout` (its direction) and `role` are both unrecognised: two sibling members, two defects, reported together in canonical order (`layout.direction` before `role`). The commonest two-defect shape in the stored-emission census, and the one on which two hosts named different first errors before §29" }
       { Id = "reject-multi-box-layout-role-missing"
-        Json = """{"id":"root","kind":{"$type":"Box","children":[{"id":"a","kind":{"$type":"Markdown","text":"x"}}]}}"""
+        Json = """{"id":"root","kind":{"$type":"Box"}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind"
         IsOp = false
         Description =
-          "WIRE_FORMAT §29 — a Box with neither `layout` nor `role`: a missing member is independent of its siblings, so both absences are reported" }
+          "WIRE_FORMAT §29 — a Box missing both required `children` and required `layout` (`role` omitted defaults to `Group`): a missing member is independent of its siblings, so both absences are reported" }
       { Id = "reject-multi-sibling-nodes-index-order"
         Json =
           """{"id":"root","kind":{"$type":"Box","children":[{"id":"n0","kind":{"$type":"Markdown","text":"x"}},{"id":"n1","kind":{"$type":"Markdown","text":"x"}},{"id":"n2","kind":{"$type":"Markdown","text":5}},{"id":"n3","kind":{"$type":"Markdown","text":"x"}},{"id":"n4","kind":{"$type":"Markdown","text":"x"}},{"id":"n5","kind":{"$type":"Markdown","text":"x"}},{"id":"n6","kind":{"$type":"Markdown","text":"x"}},{"id":"n7","kind":{"$type":"Markdown","text":"x"}},{"id":"n8","kind":{"$type":"Markdown","text":"x"}},{"id":"n9","kind":{"$type":"Markdown","text":"x"}},{"id":"n10","kind":{"$type":"Markdown","text":true}}],"layout":{"$type":"Flex","direction":"Vertical","wrap":false},"role":"Group"}}"""
@@ -3514,7 +3514,22 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.handles[0].xStateKey"
         IsOp = false
         Description =
-          "Drawing.handles[0] colliding with Drawing.manipulation.x on stateKey 'canvas.x' — refused (Phase 3077, R10/§3.2)" } ]
+          "Drawing.handles[0] colliding with Drawing.manipulation.x on stateKey 'canvas.x' — refused (Phase 3077, R10/§3.2)" }
+      { Id = "reject-3159-separator-nonempty-children"
+        Json =
+          """{"id":"sep-nonempty","kind":{"$type":"Box","children":[{"id":"c","kind":{"$type":"Markdown","text":"x"}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Separator"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.children"
+        IsOp = false
+        Description =
+          "Phase 3159 — legacy Box role:\"Separator\" carrying non-empty children is refused rather than silently dropping children on lowering to Divider" }
+      { Id = "reject-3159-box-unknown-role"
+        Json =
+          """{"id":"b-unknown-role","kind":{"$type":"Box","children":[],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Banner"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.role"
+        IsOp = false
+        Description = "Phase 3159 — unknown BoxRole value 'Banner' is refused with UNKNOWN_DU_CASE at $.kind.role" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here
@@ -3530,8 +3545,8 @@ let expectedDefects: Map<string, (DecodeErrorCode * string) list> =
           [ DecodeErrorCode.UNKNOWN_DU_CASE, "$.kind.layout.direction"
             DecodeErrorCode.UNKNOWN_DU_CASE, "$.kind.role" ]
           "reject-multi-box-layout-role-missing",
-          [ DecodeErrorCode.MISSING_FIELD, "$.kind.layout"
-            DecodeErrorCode.MISSING_FIELD, "$.kind.role" ]
+          [ DecodeErrorCode.MISSING_FIELD, "$.kind.children"
+            DecodeErrorCode.MISSING_FIELD, "$.kind.layout" ]
           "reject-multi-sibling-nodes-index-order",
           [ DecodeErrorCode.WRONG_TYPE, "$.kind.children[2].kind.text"
             DecodeErrorCode.WRONG_TYPE, "$.kind.children[10].kind.text" ]

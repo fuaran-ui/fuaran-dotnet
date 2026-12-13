@@ -116,13 +116,13 @@ let private customNode (id: string) =
 
 let private box (id: string) (children: string list) =
     sprintf
-        """{"id":"%s","kind":{"$type":"Box","children":[%s],"layout":{"$type":"Auto"},"role":"Group"}}"""
+        """{"id":"%s","kind":{"$type":"Box","children":[%s],"layout":{"$type":"Auto"}}}"""
         id
         (String.concat "," children)
 
 let private dashboard (children: string list) =
     sprintf
-        """{"id":"root","kind":{"$type":"Box","children":[%s],"layout":{"$type":"Auto"},"role":"Dashboard"}}"""
+        """{"id":"root","kind":{"$type":"Box","children":[%s],"layout":{"$type":"Auto"},"role":"Section"}}"""
         (String.concat "," children)
 
 let private v id description tree write verdict readers because =

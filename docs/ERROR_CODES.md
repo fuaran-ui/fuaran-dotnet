@@ -1360,6 +1360,14 @@ drawing '{nodeId}' binds stateKey '{stateKey}' on multiple interactive drawing s
 drawing '{nodeId}' declares handles over a degenerate viewBox (width={width}, height={height}) — coordinate inversion requires a finite viewBox with strictly positive width and height (Phase 3077)
 ```
 
+#### `FUARAN199` — Error
+
+`MainLandmarkDuplicateOrNested` (Phase 3159)
+
+```text
+node '{nodeId}' declares BoxRole.Main which {reason} — a document/mount scope may contain at most one statically non-hidden main landmark and it must not nest inside another main landmark (Phase 3159)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

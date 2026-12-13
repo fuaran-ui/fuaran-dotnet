@@ -154,7 +154,7 @@ total row) and a stack (metric + note):
             "$type": "Flex",
             "direction": "Vertical"
           },
-          "role": "Card"
+          "role": "Section"
         }
       },
       {
@@ -199,15 +199,14 @@ total row) and a stack (metric + note):
           "layout": {
             "$type": "Flex",
             "direction": "Vertical"
-          },
-          "role": "Group"
+          }
         }
       }
     ],
     "layout": {
       "$type": "Auto"
     },
-    "role": "Dashboard"
+    "role": "Section"
   }
 }
 ```
