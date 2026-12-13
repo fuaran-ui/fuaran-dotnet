@@ -530,7 +530,6 @@ let private declaredAbsences: (string * Absence) list =
       // rules too would mean two places to keep a text field looking like a text field.
       "fuaran-combobox-input",
       CoveredBy("fuaran-form-field-control", "identity hook; emitted alongside the styled field/filter input class")
-      "fuaran-file-upload-label", CoveredBy("fuaran-file-upload", "child of the styled upload wrapper")
       "fuaran-grid-cell-link", CoveredBy("fuaran-grid-cell", "anchor inside a styled cell")
       "fuaran-map-marker", CoveredBy("fuaran-map-marker-list", "list item; the list carries the layout")
       "fuaran-math", CoveredBy("fuaran-math-block", "grouping hook; the -block / -inline pair carries the chrome")
@@ -1015,4 +1014,141 @@ let tests =
                           (bodies |> List.choose (declaredCssProperty prop))
                           [ expected ]
                           (sprintf "`%s` must neutralise `%s` to `%s`" sel prop expected)
+          }
+
+          test "inline horizontal stacks align children on the text baseline while block rows keep default alignment" {
+              let stripped = strippedCss ()
+              let rules = parsedCssRules ()
+
+              let baseBodies =
+                  rules
+                  |> List.filter (fun (sels, _) -> List.contains ".fuaran-stack-horizontal" sels)
+                  |> List.map snd
+
+              Expect.isNonEmpty baseBodies "missing base .fuaran-stack-horizontal rule"
+
+              for body in baseBodies do
+                  Expect.isNone
+                      (declaredCssProperty "align-items" body)
+                      ".fuaran-stack-horizontal base rule must not set align-items unconditionally (cards of unequal height top-align/stretch)"
+
+              let expectedSel =
+                  ".fuaran-stack-horizontal:has(> :is(.fuaran-kind-badge, .fuaran-kind-text, .fuaran-kind-button, .fuaran-kind-link, .fuaran-kind-icon, .fuaran-kind-heading)):not(:has(> :not(.fuaran-kind-badge, .fuaran-kind-text, .fuaran-kind-button, .fuaran-kind-link, .fuaran-kind-icon, .fuaran-kind-heading)))"
+
+              let m = Regex.Match(stripped, Regex.Escape expectedSel + @"\s*\{([^}]*)\}")
+              Expect.isTrue m.Success "missing baseline-alignment rule for inline-only horizontal stacks"
+
+              Expect.equal
+                  (declaredCssProperty "align-items" m.Groups[1].Value)
+                  (Some "baseline")
+                  "inline horizontal stack rule must declare align-items: baseline"
+          }
+
+          test
+              "table and grid cells baseline-align, zero nested node margins, and wrap unbroken tokens inside fixed columns" {
+              let rules = parsedCssRules ()
+
+              for tbl in [ ".fuaran-grid"; ".fuaran-table" ] do
+                  let bodies =
+                      rules |> List.filter (fun (sels, _) -> List.contains tbl sels) |> List.map snd
+
+                  Expect.equal
+                      (bodies |> List.choose (declaredCssProperty "table-layout"))
+                      [ "fixed" ]
+                      (sprintf "%s must set table-layout: fixed so unbroken tokens wrap within columns" tbl)
+
+              for cell in [ ".fuaran-grid-cell"; ".fuaran-table-cell" ] do
+                  let bodies =
+                      rules |> List.filter (fun (sels, _) -> List.contains cell sels) |> List.map snd
+
+                  Expect.equal
+                      (bodies |> List.choose (declaredCssProperty "vertical-align"))
+                      [ "baseline" ]
+                      (sprintf "%s must set vertical-align: baseline" cell)
+
+                  Expect.equal
+                      (bodies |> List.choose (declaredCssProperty "overflow-wrap"))
+                      [ "anywhere" ]
+                      (sprintf "%s must set overflow-wrap: anywhere" cell)
+
+                  let nodeChild = cell + " > .fuaran-node"
+
+                  let childBodies =
+                      rules
+                      |> List.filter (fun (sels, _) -> List.contains nodeChild sels)
+                      |> List.map snd
+
+                  Expect.equal
+                      (childBodies |> List.choose (declaredCssProperty "margin-bottom"))
+                      [ "0" ]
+                      (sprintf "%s must zero node bottom margin inside cells" nodeChild)
+
+              for atom in
+                  [ ".fuaran-badge"
+                    ".fuaran-button"
+                    ".fuaran-grid-cell-button"
+                    ".fuaran-grid-cell-pill" ] do
+                  let bodies =
+                      rules |> List.filter (fun (sels, _) -> List.contains atom sels) |> List.map snd
+
+                  Expect.equal
+                      (bodies |> List.choose (declaredCssProperty "overflow-wrap"))
+                      [ "normal" ]
+                      (sprintf "%s must keep overflow-wrap: normal so badges and buttons do not split mid-word" atom)
+
+              for reorder in [ ".fuaran-grid-reorder-header"; ".fuaran-grid-reorder-cell" ] do
+                  let bodies =
+                      rules
+                      |> List.filter (fun (sels, _) -> List.contains reorder sels)
+                      |> List.map snd
+
+                  Expect.equal
+                      (bodies |> List.choose (declaredCssProperty "width"))
+                      [ "2.25rem" ]
+                      (sprintf "%s must use explicit 2.25rem width under table-layout: fixed" reorder)
+          }
+
+          test "all labelled control families share one label rule reading theme tokens" {
+              let rules = parsedCssRules ()
+
+              let expectedLabels =
+                  [ ".fuaran-form-label"
+                    ".fuaran-form-field-label"
+                    ".fuaran-select-label"
+                    ".fuaran-filter-label"
+                    ".fuaran-file-upload-label" ]
+
+              let sharedRules =
+                  rules
+                  |> List.filter (fun (sels, _) -> expectedLabels |> List.forall (fun l -> List.contains l sels))
+
+              Expect.hasLength
+                  sharedRules
+                  1
+                  "exactly one shared CSS rule must cover form, select, filter chip, and file-upload labels"
+
+              let _, body = List.head sharedRules
+
+              Expect.equal
+                  (declaredCssProperty "font-size" body)
+                  (Some "var(--fuaran-text-sm, 13px)")
+                  "shared label rule must read --fuaran-text-sm"
+
+              Expect.equal
+                  (declaredCssProperty "font-weight" body)
+                  (Some "var(--fuaran-font-weight-medium, 500)")
+                  "shared label rule must read --fuaran-font-weight-medium"
+
+              Expect.equal
+                  (declaredCssProperty "color" body)
+                  (Some "var(--fuaran-tone-subdued-fg, #6b7280)")
+                  "shared label rule must read --fuaran-tone-subdued-fg"
+
+              for lbl in expectedLabels do
+                  let matches = rules |> List.filter (fun (sels, _) -> List.contains lbl sels)
+
+                  Expect.hasLength
+                      matches
+                      1
+                      (sprintf "%s must have no separate override rule outside the shared control-label rule" lbl)
           } ]
