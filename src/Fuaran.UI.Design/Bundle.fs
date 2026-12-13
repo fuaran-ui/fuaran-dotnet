@@ -981,15 +981,21 @@ let private hookFamilies = [ "tone"; "weight"; "emphasis" ]
 let private cssComment =
     RegularExpressions.Regex(@"/\*.*?\*/", RegularExpressions.RegexOptions.Singleline)
 
-/// The hook families a stylesheet paints: those with a `.fuaran-<family>-` selector
-/// outside a comment. The reference stylesheet paints none (tone reaches pixels
-/// through each kind's own suffix class, and weight and emphasis are left to hosts),
-/// so a node-style axis is visible only where a theme or brand binds the hook.
+/// The hook families a stylesheet paints standalone: those with an unscoped
+/// `.fuaran-<family>-*` simple selector outside a comment (e.g. `.fuaran-tone-brand { ... }`).
+/// Compound selectors like `.fuaran-appearance-subtle.fuaran-tone-brand` are gated on an
+/// explicit `Appearance` and do not paint nodes whose `Appearance` is `Auto` (so `Chart`
+/// still leaves node-style tone/weight/emphasis axes unshown under the reference sheet).
 let private paintedHooks (css: string) : Set<string> =
     let live = cssComment.Replace(css, "")
 
     hookFamilies
-    |> List.filter (fun f -> live.Contains $".fuaran-{f}-")
+    |> List.filter (fun f ->
+        RegularExpressions.Regex.IsMatch(
+            live,
+            $@"(?:^|[\s,{{}}>~])\.fuaran-{f}-[a-z0-9-]+(?=[\s,{{}}:+~>\[]|$)",
+            RegularExpressions.RegexOptions.Multiline
+        ))
     |> Set.ofList
 
 let private rootId = RegularExpressions.Regex("data-fuaran-node-id=\"([^\"]+)\"")

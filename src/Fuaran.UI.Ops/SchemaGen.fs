@@ -623,6 +623,8 @@ let private defs: (string * J) list =
       "TrendPolarity", enumDef [ "HigherIsBetter"; "LowerIsBetter" ]
       "StyleRole", enumDef [ "None"; "Eyebrow"; "Data"; "Lede"; "Caption" ]
       "FontVoice", enumDef [ "Default"; "Display"; "Structural" ]
+      "Appearance", enumDef [ "Auto"; "Plain"; "Subtle"; "Outline"; "Solid" ]
+      "SurfaceRole", enumDef [ "Auto"; "Canvas"; "Region"; "Sunken"; "Chrome"; "Overlay" ]
       // Phase 1472 - lower-case on the wire, the `LiveRegionKind` posture.
       // `auto` is the identity and is omitted at it, but it stays spellable so a
       // document may state the default explicitly.
@@ -2453,14 +2455,16 @@ let private defs: (string * J) list =
       "SemanticStyle",
       record
           []
-          [ "emphasis", ref "Emphasis"
-            "tone", ref "ToneVariant"
-            "weight", ref "StyleWeight"
+          [ "appearance", ref "Appearance"
+            "direction", ref "TextDirection"
+            "emphasis", ref "Emphasis"
             "role", ref "StyleRole"
+            "surface", ref "SurfaceRole"
+            "tone", ref "ToneVariant"
             "voice", ref "FontVoice"
-            "direction", ref "TextDirection" ]
+            "weight", ref "StyleWeight" ]
 
-      // Phase 2291 — the `PatchStyle` payload: the same six members, every one
+      // Phase 2291 — the `PatchStyle` payload: the same eight members, every one
       // optional, where ABSENCE means "leave this field as it is". A delta that
       // names no field is refused at decode (`WRONG_TYPE`), so the schema says
       // so too — `minProperties: 1`, which is what keeps the empty-patch reject
@@ -2469,9 +2473,11 @@ let private defs: (string * J) list =
       (match
           record
               []
-              [ "direction", ref "TextDirection"
+              [ "appearance", ref "Appearance"
+                "direction", ref "TextDirection"
                 "emphasis", ref "Emphasis"
                 "role", ref "StyleRole"
+                "surface", ref "SurfaceRole"
                 "tone", ref "ToneVariant"
                 "voice", ref "FontVoice"
                 "weight", ref "StyleWeight" ]

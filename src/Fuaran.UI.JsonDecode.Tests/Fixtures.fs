@@ -452,6 +452,41 @@ let styleDirectionLtrRun: Node<obj> =
                 { defaultStyle with
                     Direction = TextDirection.Ltr } }
 
+/// Phase 3158 — orthogonal `Appearance` + `SurfaceRole` on `SemanticStyle`,
+/// omitted when `Auto`; all remaining fields stay at default.
+[<NodeFixture "Display/Markdown (Phase 3158 Appearance=Outline + Surface=Region)">]
+let styleAppearanceSurface: Node<obj> =
+    { node
+          "style-appearance-surface-1"
+          (NodeKind.Markdown(
+              { Defaults.markdown with
+                  Text = TextSource.Literal "Editorial summary." }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Appearance = Appearance.Outline
+                    Surface = SurfaceRole.Region } }
+
+/// Phase 3158 / fuaran#2876 clause 1 — link-style inline button via `Button`
+/// + `Appearance.Plain` + `StyleWeight.Compact`, retaining native `<button>` semantics.
+[<NodeFixture "Input/Button (Phase 3158 Plain + Compact link-style action button)">]
+let buttonPlainCompact: Node<obj> =
+    { node
+          "button-plain-compact-1"
+          (NodeKind.Button(
+              { Defaults.button with
+                  Label = TextSource.Literal "View methodology"
+                  OnClick = Action.Navigate(TextSource.Literal "/methodology", NavigateTarget.Self) }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Appearance = Appearance.Plain
+                    Weight = StyleWeight.Compact } }
+
 [<NodeFixture "Display/Badge">]
 let badge: Node<obj> =
     node
@@ -7964,6 +7999,16 @@ let opUpdateStyleRoleVoice: TreeOp<obj> =
             Voice = FontVoice.Structural }
     )
 
+/// Phase 3158 — `UpdateStyle` setting `Appearance` and `SurfaceRole`.
+[<OpFixture "UpdateStyle (Phase 3158 appearance + surface)">]
+let opUpdateStyleAppearanceSurface: TreeOp<obj> =
+    TreeOp.UpdateStyle(
+        NodeId "metric-1",
+        { Defaults.style with
+            Appearance = Appearance.Subtle
+            Surface = SurfaceRole.Chrome }
+    )
+
 /// Phase 2291 — the field-level style edit: only the fields it sets are on the
 /// wire, and every other style field of the target is left as it is.
 [<OpFixture "PatchStyle">]
@@ -8039,9 +8084,46 @@ let opUpdateTooltipClear: TreeOp<obj> =
 let opPatchStyleAllMembers: TreeOp<obj> =
     TreeOp.PatchStyle(
         NodeId "metric-1",
-        { Direction = Some TextDirection.Rtl
+        { StyleDelta.empty with
+            Direction = Some TextDirection.Rtl
+            Emphasis = Some Emphasis.Quiet
+            Role = Some StyleRole.Caption
+            Tone = Some ToneVariant.Info
+            Voice = Some FontVoice.Structural
+            Weight = Some StyleWeight.Compact }
+    )
+
+/// Phase 3158 — `PatchStyle` setting `appearance` and `surface`.
+[<OpFixture "PatchStyle (Phase 3158 appearance + surface)">]
+let opPatchStyleAppearanceSurface: TreeOp<obj> =
+    TreeOp.PatchStyle(
+        NodeId "metric-1",
+        { StyleDelta.empty with
+            Appearance = Some Appearance.Solid
+            Surface = Some SurfaceRole.Overlay }
+    )
+
+/// Phase 3158 — setting `appearance` / `surface` back to `Auto` in a `PatchStyle`
+/// is an explicit edit, not omitted.
+[<OpFixture "PatchStyle (Phase 3158 appearance=Auto + surface=Auto)">]
+let opPatchStyleAppearanceSurfaceAuto: TreeOp<obj> =
+    TreeOp.PatchStyle(
+        NodeId "metric-1",
+        { StyleDelta.empty with
+            Appearance = Some Appearance.Auto
+            Surface = Some SurfaceRole.Auto }
+    )
+
+/// Phase 3158 — all eight `StyleDelta` members at once in alphabetical wire order.
+[<OpFixture "PatchStyle (Phase 3158 all eight members)">]
+let opPatchStyleAllEightMembers: TreeOp<obj> =
+    TreeOp.PatchStyle(
+        NodeId "metric-1",
+        { Appearance = Some Appearance.Outline
+          Direction = Some TextDirection.Rtl
           Emphasis = Some Emphasis.Quiet
           Role = Some StyleRole.Caption
+          Surface = Some SurfaceRole.Region
           Tone = Some ToneVariant.Info
           Voice = Some FontVoice.Structural
           Weight = Some StyleWeight.Compact }

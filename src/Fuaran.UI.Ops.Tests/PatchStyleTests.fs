@@ -69,6 +69,14 @@ let private every<'T> (cases: 'T list) = cases
 
 let private styleGen: Gen<SemanticStyle> =
     gen {
+        let! appearance =
+            Gen.elements
+                [ Appearance.Auto
+                  Appearance.Plain
+                  Appearance.Subtle
+                  Appearance.Outline
+                  Appearance.Solid ]
+
         let! direction = Gen.elements [ TextDirection.Auto; TextDirection.Ltr; TextDirection.Rtl ]
         let! emphasis = Gen.elements [ Emphasis.Quiet; Emphasis.Normal; Emphasis.Loud ]
 
@@ -79,6 +87,15 @@ let private styleGen: Gen<SemanticStyle> =
                   StyleRole.Data
                   StyleRole.Lede
                   StyleRole.Caption ]
+
+        let! surface =
+            Gen.elements
+                [ SurfaceRole.Auto
+                  SurfaceRole.Canvas
+                  SurfaceRole.Region
+                  SurfaceRole.Sunken
+                  SurfaceRole.Chrome
+                  SurfaceRole.Overlay ]
 
         let! tone =
             Gen.elements
@@ -94,9 +111,11 @@ let private styleGen: Gen<SemanticStyle> =
         let! weight = Gen.elements [ StyleWeight.Compact; StyleWeight.Standard; StyleWeight.Spacious ]
 
         return
-            { Direction = direction
+            { Appearance = appearance
+              Direction = direction
               Emphasis = emphasis
               Role = role
+              Surface = surface
               Tone = tone
               Voice = voice
               Weight = weight }
@@ -237,25 +256,34 @@ let tests =
                       let named = StyleDelta.fieldNames d |> List.length
                       let reaches = StyleDelta.applyTo a d = b
                       let emptyIffEqual = StyleDelta.isEmpty d = (a = b)
-                      let totalIffSix = StyleDelta.isTotal d = (named = 6)
-                      reaches && emptyIffEqual && totalIffSix)
+                      let totalIffEight = StyleDelta.isTotal d = (named = 8)
+                      reaches && emptyIffEqual && totalIffEight)
               ))
 
           test "isTotal holds exactly when every field is set" {
               let all =
-                  { Direction = Some TextDirection.Rtl
+                  { Appearance = Some Appearance.Outline
+                    Direction = Some TextDirection.Rtl
                     Emphasis = Some Emphasis.Quiet
                     Role = Some StyleRole.Caption
+                    Surface = Some SurfaceRole.Region
                     Tone = Some ToneVariant.Info
                     Voice = Some FontVoice.Structural
                     Weight = Some StyleWeight.Compact }
 
-              Expect.isTrue (StyleDelta.isTotal all) "all six"
-              Expect.isFalse (StyleDelta.isTotal { all with Role = None }) "five of six"
+              Expect.isTrue (StyleDelta.isTotal all) "all eight"
+              Expect.isFalse (StyleDelta.isTotal { all with Role = None }) "seven of eight"
 
               Expect.equal
                   (StyleDelta.fieldNames all)
-                  [ "direction"; "emphasis"; "role"; "tone"; "voice"; "weight" ]
+                  [ "appearance"
+                    "direction"
+                    "emphasis"
+                    "role"
+                    "surface"
+                    "tone"
+                    "voice"
+                    "weight" ]
                   "the pinned alphabetical member order"
           }
 
@@ -263,7 +291,12 @@ let tests =
               let d = Defaults.style
 
               let pairs: (SemanticStyle * StyleDelta * string) list =
-                  [ for v in every [ TextDirection.Ltr; TextDirection.Rtl ] do
+                  [ for v in every [ Appearance.Plain; Appearance.Subtle; Appearance.Outline; Appearance.Solid ] do
+                        { d with Appearance = v },
+                        { StyleDelta.empty with
+                            Appearance = Some v },
+                        "appearance"
+                    for v in every [ TextDirection.Ltr; TextDirection.Rtl ] do
                         { d with Direction = v },
                         { StyleDelta.empty with
                             Direction = Some v },
@@ -275,6 +308,17 @@ let tests =
                         "emphasis"
                     for v in every [ StyleRole.Eyebrow; StyleRole.Data; StyleRole.Lede; StyleRole.Caption ] do
                         { d with Role = v }, { StyleDelta.empty with Role = Some v }, "role"
+                    for v in
+                        every
+                            [ SurfaceRole.Canvas
+                              SurfaceRole.Region
+                              SurfaceRole.Sunken
+                              SurfaceRole.Chrome
+                              SurfaceRole.Overlay ] do
+                        { d with Surface = v },
+                        { StyleDelta.empty with
+                            Surface = Some v },
+                        "surface"
                     for v in
                         every
                             [ ToneVariant.Subdued
@@ -302,9 +346,11 @@ let tests =
 
           test "every DEFAULT token decodes back to the default (the half the encoder cannot show)" {
               let defaults =
-                  { Direction = Some TextDirection.Auto
+                  { Appearance = Some Appearance.Auto
+                    Direction = Some TextDirection.Auto
                     Emphasis = Some Emphasis.Normal
                     Role = Some StyleRole.None
+                    Surface = Some SurfaceRole.Auto
                     Tone = Some ToneVariant.Default
                     Voice = Some FontVoice.Default
                     Weight = Some StyleWeight.Standard }
@@ -314,7 +360,7 @@ let tests =
 
               Expect.equal
                   wire
-                  """{"$type":"PatchStyle","style":{"direction":"auto","emphasis":"Normal","role":"None","tone":"Default","voice":"Default","weight":"Standard"},"target":"m"}"""
+                  """{"$type":"PatchStyle","style":{"appearance":"Auto","direction":"auto","emphasis":"Normal","role":"None","surface":"Auto","tone":"Default","voice":"Default","weight":"Standard"},"target":"m"}"""
                   "a default token in a delta is spelled, never omitted"
 
               match JsonDecode.decodeOp wire with

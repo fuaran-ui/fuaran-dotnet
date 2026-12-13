@@ -1261,21 +1261,42 @@ let private genFragmentRef: Gen<NodeKind<obj>> =
 let private genTextDirection =
     Gen.elements [ TextDirection.Auto; TextDirection.Ltr; TextDirection.Rtl ]
 
+let private genAppearance =
+    Gen.elements
+        [ Appearance.Auto
+          Appearance.Plain
+          Appearance.Subtle
+          Appearance.Outline
+          Appearance.Solid ]
+
+let private genSurfaceRole =
+    Gen.elements
+        [ SurfaceRole.Auto
+          SurfaceRole.Canvas
+          SurfaceRole.Region
+          SurfaceRole.Sunken
+          SurfaceRole.Chrome
+          SurfaceRole.Overlay ]
+
 let private genSemanticStyle: Gen<SemanticStyle> =
     gen {
+        let! appearance = genAppearance
         let! tone = genTone
         let! weight = genWeight
         let! emphasis = genEmphasis
         let! role = genStyleRole
+        let! surface = genSurfaceRole
         let! voice = genFontVoice
         let! direction = genTextDirection
 
         return
             { Defaults.style with
+                Appearance = appearance
                 Tone = tone
                 Weight = weight
                 Emphasis = emphasis
                 Role = role
+                Surface = surface
                 Voice = voice
                 Direction = direction }
     }
@@ -1292,10 +1313,12 @@ let private someState (s: StateBehaviour<obj>) : StateBehaviour<obj> option =
 
 let private someStyle (s: SemanticStyle) : SemanticStyle option =
     let isDefault =
-        s.Tone = ToneVariant.Default
+        s.Appearance = Appearance.Auto
+        && s.Tone = ToneVariant.Default
         && s.Weight = StyleWeight.Standard
         && s.Emphasis = Emphasis.Normal
         && s.Role = StyleRole.None
+        && s.Surface = SurfaceRole.Auto
         && s.Voice = FontVoice.Default
         && s.Direction = TextDirection.Auto
 

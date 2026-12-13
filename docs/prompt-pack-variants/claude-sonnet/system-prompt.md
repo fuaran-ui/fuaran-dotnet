@@ -720,10 +720,10 @@ MetricComparison { label:TextSource; value:Binding_float; format?:CellFormat; po
 RangePair { max:num; min:num }
 SelectOption { label:TextSource; value:str }
 SelectOptionGroup { label:str; values:str[] }
-SemanticStyle { direction?:TextDirection; emphasis?:Emphasis; role?:StyleRole; tone?:ToneVariant; voice?:FontVoice; weight?:StyleWeight }
+SemanticStyle { appearance?:Appearance; direction?:TextDirection; emphasis?:Emphasis; role?:StyleRole; surface?:SurfaceRole; tone?:ToneVariant; voice?:FontVoice; weight?:StyleWeight }
 SrcSetEntry { src:Binding_str; width:int }
 StateBehaviour { onEmpty?:Node; onLoading?:Node }
-StyleDelta { direction?:TextDirection; emphasis?:Emphasis; role?:StyleRole; tone?:ToneVariant; voice?:FontVoice; weight?:StyleWeight }
+StyleDelta { appearance?:Appearance; direction?:TextDirection; emphasis?:Emphasis; role?:StyleRole; surface?:SurfaceRole; tone?:ToneVariant; voice?:FontVoice; weight?:StyleWeight }
 TabHeader { label:TextSource; disabled?:Binding_bool; icon?:str }
 TableCitation { column:int; reference:str; row:int; label?:TextSource }
 TrackEntry { kind:"Subtitles"|"Captions"|"Descriptions"|"Chapters"; label:TextSource; src:Binding_str; srcLang:str; default?:bool }
@@ -734,6 +734,7 @@ TransformSortKey { column:str; dir?:"asc"|"desc" }
 TreeItem { id:str; label:TextSource; children?:TreeItem[]; icon?:str }
 ViewBox { height:num; minX:num; minY:num; width:num }
 AggFn = "sum"|"mean"|"min"|"max"|"count"|"median"|"stddev"|"first"|"last"|"countDistinct"
+Appearance = "Auto"|"Plain"|"Subtle"|"Outline"|"Solid"
 DateTimeVariant = "Date"|"Time"|"DateTime"
 DurationStyle = "Compact"|"Clock"|"Long"
 DurationUnit = "Seconds"|"Minutes"|"Hours"
@@ -744,6 +745,7 @@ Orientation = "Vertical"|"Horizontal"
 RelativeTimeUnit = "Second"|"Minute"|"Hour"|"Day"|"Week"|"Month"|"Year"
 StyleRole = "None"|"Eyebrow"|"Data"|"Lede"|"Caption"
 StyleWeight = "Compact"|"Standard"|"Spacious"
+SurfaceRole = "Auto"|"Canvas"|"Region"|"Sunken"|"Chrome"|"Overlay"
 TextDirection = "auto"|"ltr"|"rtl"
 TimeGrain = "Second"|"Minute"|"Hour"|"Day"
 ToneVariant = "Default"|"Subdued"|"Brand"|"Success"|"Warning"|"Critical"|"Info"

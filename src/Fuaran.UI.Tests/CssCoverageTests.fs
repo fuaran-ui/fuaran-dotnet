@@ -165,15 +165,19 @@ let private projectedClasses () : Set<string> =
                   for emphasis in nullaryCases<Emphasis> () do
                       for role in nullaryCases<StyleRole> () do
                           for voice in nullaryCases<FontVoice> () do
-                              let style: SemanticStyle =
-                                  { Defaults.style with
-                                      Tone = tone
-                                      Weight = weight
-                                      Emphasis = emphasis
-                                      Role = role
-                                      Voice = voice }
+                              for appearance in nullaryCases<Appearance> () do
+                                  for surface in nullaryCases<SurfaceRole> () do
+                                      let style: SemanticStyle =
+                                          { Defaults.style with
+                                              Tone = tone
+                                              Weight = weight
+                                              Emphasis = emphasis
+                                              Role = role
+                                              Voice = voice
+                                              Appearance = appearance
+                                              Surface = surface }
 
-                              yield! (Theme.className style).Split(' ') ]
+                                      yield! (Theme.className style).Split(' ') ]
 
     // The remaining families are composed at their emission site rather than in
     // Theme.fs, so the PREFIX is written here and only the suffix is derived.

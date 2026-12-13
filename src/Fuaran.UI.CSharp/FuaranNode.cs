@@ -229,9 +229,11 @@ public sealed class FuaranNode
     {
         var style = Fs.ToNullable(Inner.Style) ?? global::Fuaran.UI.Defaults.style;
         var updated = new FsGen.SemanticStyle(
+            style.Appearance,
             direction.ToFs(),
             style.Emphasis,
             style.Role,
+            style.Surface,
             style.Tone,
             style.Voice,
             style.Weight);
