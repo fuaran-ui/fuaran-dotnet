@@ -1,6 +1,6 @@
 {
   "rendererPackage": "@fuaran-ui/renderer",
-  "rendererVersion": "0.31.3",
+  "rendererVersion": "0.31.4",
   "bundleVersion": "0.1.0",
   "wireProfile": "1",
   "vocabularyFingerprint": "fv1:aad124aea4f2ff95",
