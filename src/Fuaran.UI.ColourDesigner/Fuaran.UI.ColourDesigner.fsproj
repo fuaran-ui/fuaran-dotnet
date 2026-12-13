@@ -21,6 +21,8 @@
     <Compile Include="Cvd.fs" />
     <Compile Include="AnalyticalPalettes.fs" />
     <Compile Include="DesignLanguage.fs" />
+    <Compile Include="FontDesigner.fs" />
+    <Compile Include="SpatialDesigner.fs" />
     <Compile Include="Artefacts.fs" />
     <Compile Include="Compiler.fs" />
     <Compile Include="FuaranReference.fs" />

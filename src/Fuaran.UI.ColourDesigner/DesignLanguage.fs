@@ -366,6 +366,92 @@ module DensityProfile =
         | DensityProfile.Standard -> StyleWeight.Standard
         | DensityProfile.Spacious -> StyleWeight.Spacious
 
+/// Controls how extensively brand identity and accent hues appear across chrome surfaces and callouts.
+[<RequireQualifiedAccess>]
+type ChromaticDistribution =
+    /// Editorial / instrument: neutral chrome and surfaces, focal accents only.
+    | Restrained
+    /// Tinted chrome rail + subtle tonal callouts/badges.
+    | Balanced
+    /// Deep chromatic structural chrome + rich secondary tints.
+    | Expressive
+
+/// Functions over `ChromaticDistribution`.
+module ChromaticDistribution =
+
+    /// All chromatic distribution modes in canonical order.
+    let all: ChromaticDistribution list =
+        [ ChromaticDistribution.Restrained
+          ChromaticDistribution.Balanced
+          ChromaticDistribution.Expressive ]
+
+    /// Wire and JSON token for `ChromaticDistribution`.
+    let toString (d: ChromaticDistribution) : string =
+        match d with
+        | ChromaticDistribution.Restrained -> "Restrained"
+        | ChromaticDistribution.Balanced -> "Balanced"
+        | ChromaticDistribution.Expressive -> "Expressive"
+
+    /// Parse a `ChromaticDistribution` case-insensitively.
+    let tryParse (s: string) : ChromaticDistribution option =
+        if isNull s then
+            None
+        else
+            match s.Trim().ToLowerInvariant() with
+            | "restrained" -> Some ChromaticDistribution.Restrained
+            | "balanced" -> Some ChromaticDistribution.Balanced
+            | "expressive" -> Some ChromaticDistribution.Expressive
+            | _ -> None
+
+/// Visual separation strategy applied to semantic `Section` and `Aside` containers.
+[<RequireQualifiedAccess>]
+type SeparationStrategy =
+    /// Editorial: transparent fill/border/rule; proximity and type hierarchy carry grouping.
+    | Whitespace
+    /// Swiss modernist: transparent fill/border + 1px hairline top/start rules.
+    | Rules
+    /// Architectural: Region/Sunken subtle fill, 0px border, 0px rule.
+    | TonalSurfaces
+    /// Technical instrument: Canvas fill + crisp 1px structural border.
+    | Borders
+    /// Layered app: Region fill + ambient/key shadow.
+    | Elevation
+
+/// Functions over `SeparationStrategy`.
+module SeparationStrategy =
+
+    /// All five separation strategies in canonical order.
+    let all: SeparationStrategy list =
+        [ SeparationStrategy.Whitespace
+          SeparationStrategy.Rules
+          SeparationStrategy.TonalSurfaces
+          SeparationStrategy.Borders
+          SeparationStrategy.Elevation ]
+
+    /// Wire and JSON token for `SeparationStrategy`.
+    let toString (s: SeparationStrategy) : string =
+        match s with
+        | SeparationStrategy.Whitespace -> "Whitespace"
+        | SeparationStrategy.Rules -> "Rules"
+        | SeparationStrategy.TonalSurfaces -> "TonalSurfaces"
+        | SeparationStrategy.Borders -> "Borders"
+        | SeparationStrategy.Elevation -> "Elevation"
+
+    /// Parse a `SeparationStrategy` case-insensitively.
+    let tryParse (s: string) : SeparationStrategy option =
+        if isNull s then
+            None
+        else
+            match s.Trim().ToLowerInvariant() with
+            | "whitespace" -> Some SeparationStrategy.Whitespace
+            | "rules" -> Some SeparationStrategy.Rules
+            | "tonalsurfaces"
+            | "tonal-surfaces"
+            | "tonal_surfaces" -> Some SeparationStrategy.TonalSurfaces
+            | "borders" -> Some SeparationStrategy.Borders
+            | "elevation" -> Some SeparationStrategy.Elevation
+            | _ -> None
+
 /// Richer perceptual and structural theme constraints evaluated by `Fuaran.UI.ColourDesigner`
 /// and serialized losslessly inside v1 `ThemeManifest` JSON via `InvariantKind.Unknown`.
 [<RequireQualifiedAccess>]
@@ -870,6 +956,29 @@ module JsonCodec =
                     [ for i = 0 to lastOut do
                           yield acc[i] ]
 
+    /// Format a finite float to deterministic cross-host decimal text (up to 4 fractional digits,
+    /// no trailing zeroes, no scientific notation, `-0` normalised to `"0"`).
+    let formatDecimal (x: float) : string =
+        if System.Double.IsNaN x || System.Double.IsInfinity x then
+            "0"
+        else
+            let clamped = max -200000.0 (min 200000.0 x)
+            let scaled = int (System.Math.Round(clamped * 10000.0))
+
+            if scaled = 0 then
+                "0"
+            else
+                let sign = if scaled < 0 then "-" else ""
+                let absScaled = abs scaled
+                let intPart = absScaled / 10000
+                let fracPart = absScaled % 10000
+
+                if fracPart = 0 then
+                    sign + string intPart
+                else
+                    let fracStr = (string (10000 + fracPart)).Substring(1).TrimEnd('0')
+                    sign + string intPart + "." + fracStr
+
     let encodeOklch (c: Oklch) : JVal =
         JObj [ "c", JFloat c.C; "h", JFloat c.H; "l", JFloat c.L ]
 
@@ -1202,13 +1311,18 @@ type AutoAppearanceRule =
 /// Typography voices and scale parameters declared by a design language.
 type TypographyGrammarSpec =
     { DisplayFontFamily: string
+      ReadingFontFamily: string
       SansFontFamily: string
       MonoFontFamily: string
+      BaseSizePx: float
+      ScaleRatio: float
+      LineHeightBias: float
+      TrackingBiasEm: float
       FontScale: FontScale
       FontWeight: FontWeight
       LineHeight: LineHeight }
 
-/// Spacing, radius, border, focus-ring, tab, and breakpoint geometry declared by a design language.
+/// Spacing, radius, border, focus-ring, tab, separation, and breakpoint geometry declared by a design language.
 type GeometryGrammarSpec =
     { SpacingCompact: Spacing
       SpacingStandard: Spacing
@@ -1225,7 +1339,15 @@ type GeometryGrammarSpec =
       TabPaddingY: string
       TabPaddingX: string
       TabIndicatorHeight: string
-      Breakpoints: Breakpoints }
+      Breakpoints: Breakpoints
+      DefaultSeparation: SeparationStrategy
+      SecondarySeparationMix: SeparationStrategy option
+      ReadingMeasureRem: float
+      GutterCompact: string
+      GutterStandard: string
+      GutterSpacious: string
+      ElevationShadowSm: string
+      ElevationShadowMd: string }
 
 /// Analytical chart series and sequential/diverging ramp parameters declared by a design language.
 type ChartGrammarSpec =
@@ -1254,6 +1376,9 @@ type DesignLanguageSpec =
       BoxSurfaceRules: BoxSurfaceRule list
       AppearanceRules: AutoAppearanceRule list
       DefaultAppearance: ConcreteAppearance
+      DefaultAccentOklch: Oklch option
+      DefaultChromaticDistribution: ChromaticDistribution
+      DefaultTonalDepth: float
       Typography: TypographyGrammarSpec
       Geometry: GeometryGrammarSpec
       Charts: ChartGrammarSpec
@@ -1638,34 +1763,63 @@ module DesignLanguageSpec =
 
     let private encodeTypography (t: TypographyGrammarSpec) : JVal =
         JObj
-            [ "displayFontFamily", JStr t.DisplayFontFamily
+            [ "baseSizePx", JFloat t.BaseSizePx
+              "displayFontFamily", JStr t.DisplayFontFamily
               "fontScale", encodeFontScale t.FontScale
               "fontWeight", encodeFontWeight t.FontWeight
               "lineHeight", encodeLineHeight t.LineHeight
+              "lineHeightBias", JFloat t.LineHeightBias
               "monoFontFamily", JStr t.MonoFontFamily
-              "sansFontFamily", JStr t.SansFontFamily ]
+              "readingFontFamily", JStr t.ReadingFontFamily
+              "sansFontFamily", JStr t.SansFontFamily
+              "scaleRatio", JFloat t.ScaleRatio
+              "trackingBiasEm", JFloat t.TrackingBiasEm ]
 
     let private decodeTypography (path: string) (v: JVal) : Result<TypographyGrammarSpec, CodecError> =
-        asObj path v
-        |> Result.bind (fun f ->
-            reqField path "displayFontFamily" f asNonEmptyStr
-            |> Result.bind (fun disp ->
-                reqField path "sansFontFamily" f asNonEmptyStr
-                |> Result.bind (fun sans ->
-                    reqField path "monoFontFamily" f asNonEmptyStr
-                    |> Result.bind (fun mono ->
-                        reqField path "fontScale" f decodeFontScale
-                        |> Result.bind (fun fs ->
-                            reqField path "fontWeight" f decodeFontWeight
-                            |> Result.bind (fun fw ->
-                                reqField path "lineHeight" f decodeLineHeight
-                                |> Result.map (fun lh ->
-                                    { DisplayFontFamily = disp
-                                      SansFontFamily = sans
-                                      MonoFontFamily = mono
-                                      FontScale = fs
-                                      FontWeight = fw
-                                      LineHeight = lh })))))))
+        codecResult {
+            let! f = asObj path v
+            let! disp = reqField path "displayFontFamily" f asNonEmptyStr
+            let! sans = reqField path "sansFontFamily" f asNonEmptyStr
+            let! reading = dfltField path "readingFontFamily" sans f asNonEmptyStr
+            let! mono = reqField path "monoFontFamily" f asNonEmptyStr
+            let! basePx = dfltField path "baseSizePx" 14.0 f asFloatVal
+            let! ratio = dfltField path "scaleRatio" 1.20 f asFloatVal
+            let! lhBias = dfltField path "lineHeightBias" 0.0 f asFloatVal
+            let! trBias = dfltField path "trackingBiasEm" 0.0 f asFloatVal
+            let! fs = reqField path "fontScale" f decodeFontScale
+            let! fw = reqField path "fontWeight" f decodeFontWeight
+            let! lh = reqField path "lineHeight" f decodeLineHeight
+
+            if basePx < 13.0 || basePx > 20.0 then
+                return! fail CodecErrorCode.OutOfRange (path + ".baseSizePx") "baseSizePx must lie in [13.0, 20.0]."
+            elif ratio < 1.125 || ratio > 1.333 then
+                return! fail CodecErrorCode.OutOfRange (path + ".scaleRatio") "scaleRatio must lie in [1.125, 1.333]."
+            elif lhBias < -0.25 || lhBias > 0.50 then
+                return!
+                    fail
+                        CodecErrorCode.OutOfRange
+                        (path + ".lineHeightBias")
+                        "lineHeightBias must lie in [-0.25, 0.50]."
+            elif trBias < -0.05 || trBias > 0.10 then
+                return!
+                    fail
+                        CodecErrorCode.OutOfRange
+                        (path + ".trackingBiasEm")
+                        "trackingBiasEm must lie in [-0.05, 0.10]."
+            else
+                return
+                    { DisplayFontFamily = disp
+                      ReadingFontFamily = reading
+                      SansFontFamily = sans
+                      MonoFontFamily = mono
+                      BaseSizePx = basePx
+                      ScaleRatio = ratio
+                      LineHeightBias = lhBias
+                      TrackingBiasEm = trBias
+                      FontScale = fs
+                      FontWeight = fw
+                      LineHeight = lh }
+        }
 
     let private encodeGeometry (g: GeometryGrammarSpec) : JVal =
         JObj(
@@ -1676,10 +1830,19 @@ module DesignLanguageSpec =
               Some("buttonSizeCompact", encodeButtonSize g.ButtonSizeCompact)
               Some("buttonSizeSpacious", encodeButtonSize g.ButtonSizeSpacious)
               Some("buttonSizeStandard", encodeButtonSize g.ButtonSizeStandard)
+              Some("defaultSeparation", JStr(SeparationStrategy.toString g.DefaultSeparation))
+              Some("elevationShadowMd", JStr g.ElevationShadowMd)
+              Some("elevationShadowSm", JStr g.ElevationShadowSm)
               Some("focusRingOffset", JStr g.FocusRingOffset)
               Some("focusRingStyle", JStr g.FocusRingStyle)
               Some("focusRingWidth", JStr g.FocusRingWidth)
+              Some("gutterCompact", JStr g.GutterCompact)
+              Some("gutterSpacious", JStr g.GutterSpacious)
+              Some("gutterStandard", JStr g.GutterStandard)
               Some("radius", encodeRadius g.Radius)
+              Some("readingMeasureRem", JFloat g.ReadingMeasureRem)
+              g.SecondarySeparationMix
+              |> Option.map (fun s -> "secondarySeparationMix", JStr(SeparationStrategy.toString s))
               Some("spacingCompact", encodeSpacing g.SpacingCompact)
               Some("spacingSpacious", encodeSpacing g.SpacingSpacious)
               Some("spacingStandard", encodeSpacing g.SpacingStandard)
@@ -1690,6 +1853,13 @@ module DesignLanguageSpec =
         )
 
     let private decodeGeometry (path: string) (v: JVal) : Result<GeometryGrammarSpec, CodecError> =
+        let decodeSep p j =
+            asStr p j
+            |> Result.bind (fun s ->
+                match SeparationStrategy.tryParse s with
+                | Some sep -> Ok sep
+                | None -> fail CodecErrorCode.UnknownToken p (sprintf "Unknown SeparationStrategy '%s'." s))
+
         codecResult {
             let! f = asObj path v
             let! spC = reqField path "spacingCompact" f decodeSpacing
@@ -1708,24 +1878,47 @@ module DesignLanguageSpec =
             let! tbX = reqField path "tabPaddingX" f asNonEmptyStr
             let! tbH = reqField path "tabIndicatorHeight" f asNonEmptyStr
             let! bp = reqField path "breakpoints" f decodeBreakpoints
+            let! defSep = dfltField path "defaultSeparation" SeparationStrategy.Borders f decodeSep
+            let! secSep = optField path "secondarySeparationMix" f decodeSep
+            let! measure = dfltField path "readingMeasureRem" 56.0 f asFloatVal
+            let! gutC = dfltField path "gutterCompact" "1rem" f asNonEmptyStr
+            let! gutS = dfltField path "gutterStandard" "clamp(1rem, 3vw, 2rem)" f asNonEmptyStr
+            let! gutL = dfltField path "gutterSpacious" "clamp(1.25rem, 4vw, 2.5rem)" f asNonEmptyStr
+            let! shSm = dfltField path "elevationShadowSm" "0 1px 2px rgba(0, 0, 0, 0.08)" f asNonEmptyStr
+            let! shMd = dfltField path "elevationShadowMd" "0 4px 12px rgba(0, 0, 0, 0.12)" f asNonEmptyStr
 
-            return
-                { SpacingCompact = spC
-                  SpacingStandard = spS
-                  SpacingSpacious = spL
-                  Radius = rad
-                  BorderWidth = bw
-                  ButtonSizeCompact = bsC
-                  ButtonSizeStandard = bsS
-                  ButtonSizeSpacious = bsL
-                  FocusRingWidth = frW
-                  FocusRingOffset = frO
-                  FocusRingStyle = frS
-                  BaselineFocusRingColorHex = frHex
-                  TabPaddingY = tbY
-                  TabPaddingX = tbX
-                  TabIndicatorHeight = tbH
-                  Breakpoints = bp }
+            if measure < 42.0 || measure > 68.0 then
+                return!
+                    fail
+                        CodecErrorCode.OutOfRange
+                        (path + ".readingMeasureRem")
+                        "readingMeasureRem must lie in [42.0, 68.0]."
+            else
+                return
+                    { SpacingCompact = spC
+                      SpacingStandard = spS
+                      SpacingSpacious = spL
+                      Radius = rad
+                      BorderWidth = bw
+                      ButtonSizeCompact = bsC
+                      ButtonSizeStandard = bsS
+                      ButtonSizeSpacious = bsL
+                      FocusRingWidth = frW
+                      FocusRingOffset = frO
+                      FocusRingStyle = frS
+                      BaselineFocusRingColorHex = frHex
+                      TabPaddingY = tbY
+                      TabPaddingX = tbX
+                      TabIndicatorHeight = tbH
+                      Breakpoints = bp
+                      DefaultSeparation = defSep
+                      SecondarySeparationMix = secSep
+                      ReadingMeasureRem = measure
+                      GutterCompact = gutC
+                      GutterStandard = gutS
+                      GutterSpacious = gutL
+                      ElevationShadowSm = shSm
+                      ElevationShadowMd = shMd }
         }
 
     let private encodeCharts (c: ChartGrammarSpec) : JVal =
@@ -1851,28 +2044,44 @@ module DesignLanguageSpec =
 
     /// Build the canonical `JVal` AST for a `DesignLanguageSpec`.
     let toJson (spec: DesignLanguageSpec) : JVal =
-        JObj
-            [ "$type", JStr "DesignLanguageSpec"
-              "appearanceRules", JArr(spec.AppearanceRules |> List.map encodeAutoAppearanceRule)
-              "boxSurfaceRules", JArr(spec.BoxSurfaceRules |> List.map encodeBoxSurfaceRule)
-              "charts", encodeCharts spec.Charts
-              "darkSurfaces", encodeSurfaceMap encodeSurfaceEnvelope spec.DarkSurfaces
-              "defaultAppearance", JStr(ConcreteAppearance.toString spec.DefaultAppearance)
-              "description", JStr spec.Description
-              "geometry", encodeGeometry spec.Geometry
-              "id", JStr spec.Id
-              "invariants", encodeCombinedInvariants spec.ManifestInvariants spec.DesignerInvariants
-              "lightSurfaces", encodeSurfaceMap encodeSurfaceEnvelope spec.LightSurfaces
-              "name", JStr spec.Name
-              "tones", encodeToneMap encodeToneGrammar spec.Tones
-              "typography", encodeTypography spec.Typography
-              "version", JStr spec.Version ]
+        JObj(
+            [ Some("$type", JStr "DesignLanguageSpec")
+              Some("appearanceRules", JArr(spec.AppearanceRules |> List.map encodeAutoAppearanceRule))
+              Some("boxSurfaceRules", JArr(spec.BoxSurfaceRules |> List.map encodeBoxSurfaceRule))
+              Some("charts", encodeCharts spec.Charts)
+              Some("darkSurfaces", encodeSurfaceMap encodeSurfaceEnvelope spec.DarkSurfaces)
+              spec.DefaultAccentOklch
+              |> Option.map (fun a -> "defaultAccentOklch", encodeOklch a)
+              Some("defaultAppearance", JStr(ConcreteAppearance.toString spec.DefaultAppearance))
+              Some(
+                  "defaultChromaticDistribution",
+                  JStr(ChromaticDistribution.toString spec.DefaultChromaticDistribution)
+              )
+              Some("defaultTonalDepth", JFloat spec.DefaultTonalDepth)
+              Some("description", JStr spec.Description)
+              Some("geometry", encodeGeometry spec.Geometry)
+              Some("id", JStr spec.Id)
+              Some("invariants", encodeCombinedInvariants spec.ManifestInvariants spec.DesignerInvariants)
+              Some("lightSurfaces", encodeSurfaceMap encodeSurfaceEnvelope spec.LightSurfaces)
+              Some("name", JStr spec.Name)
+              Some("tones", encodeToneMap encodeToneGrammar spec.Tones)
+              Some("typography", encodeTypography spec.Typography)
+              Some("version", JStr spec.Version) ]
+            |> List.choose id
+        )
 
     /// Encode a `DesignLanguageSpec` (`*.design-language.json`) to canonical cross-host JSON.
     let encode (spec: DesignLanguageSpec) : string = writeCanonical (toJson spec)
 
     /// Decode a `DesignLanguageSpec` from a parsed `JVal` AST.
     let ofJson (root: JVal) : Result<DesignLanguageSpec, CodecError> =
+        let decodeDist p j =
+            asStr p j
+            |> Result.bind (fun s ->
+                match ChromaticDistribution.tryParse s with
+                | Some d -> Ok d
+                | None -> fail CodecErrorCode.UnknownToken p (sprintf "Unknown ChromaticDistribution '%s'." s))
+
         codecResult {
             let! f = asObj "$" root
             let! tagOpt = optField "$" "$type" f asStr
@@ -1904,27 +2113,37 @@ module DesignLanguageSpec =
                             | None ->
                                 fail CodecErrorCode.UnknownToken p (sprintf "Unknown ConcreteAppearance '%s'." s)))
 
+                let! dfltAccent = optField "$" "defaultAccentOklch" f decodeOklch
+                let! dfltDist = dfltField "$" "defaultChromaticDistribution" ChromaticDistribution.Balanced f decodeDist
+                let! dfltDepth = dfltField "$" "defaultTonalDepth" 0.5 f asFloatVal
                 let! typo = reqField "$" "typography" f decodeTypography
                 let! geom = reqField "$" "geometry" f decodeGeometry
                 let! charts = reqField "$" "charts" f decodeCharts
                 let! mInvs, dInvs = dfltField "$" "invariants" ([], []) f decodeCombinedInvariants
 
-                return
-                    { Id = idStr
-                      Version = ver
-                      Name = name
-                      Description = desc
-                      LightSurfaces = lightS
-                      DarkSurfaces = darkS
-                      Tones = tones
-                      BoxSurfaceRules = boxRules
-                      AppearanceRules = appRules
-                      DefaultAppearance = dfltApp
-                      Typography = typo
-                      Geometry = geom
-                      Charts = charts
-                      ManifestInvariants = mInvs
-                      DesignerInvariants = dInvs }
+                if dfltDepth < 0.0 || dfltDepth > 1.0 then
+                    return!
+                        fail CodecErrorCode.OutOfRange "$.defaultTonalDepth" "defaultTonalDepth must lie in [0.0, 1.0]."
+                else
+                    return
+                        { Id = idStr
+                          Version = ver
+                          Name = name
+                          Description = desc
+                          LightSurfaces = lightS
+                          DarkSurfaces = darkS
+                          Tones = tones
+                          BoxSurfaceRules = boxRules
+                          AppearanceRules = appRules
+                          DefaultAppearance = dfltApp
+                          DefaultAccentOklch = dfltAccent
+                          DefaultChromaticDistribution = dfltDist
+                          DefaultTonalDepth = dfltDepth
+                          Typography = typo
+                          Geometry = geom
+                          Charts = charts
+                          ManifestInvariants = mInvs
+                          DesignerInvariants = dInvs }
         }
 
     /// Decode a `DesignLanguageSpec` (`*.design-language.json`) under explicit `JsonLimits`.

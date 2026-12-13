@@ -314,6 +314,107 @@ module Compiler =
                                     r }
                     | _ -> ()
 
+                // Check secondary Accent token contrast floors on this surface.
+                match Oklch.tryContrastRatioHex pal.Accent.Fg pal.Baselines.SurfaceBg with
+                | Some r when r < 4.5 - 1e-3 ->
+                    diags.Add
+                        { Code = "ACCENT_FG_CONTRAST_BREACH"
+                          Severity = DiagnosticSeverity.Error
+                          Subject = ctx + ".accent.fg"
+                          Message =
+                            sprintf
+                                "Accent Fg %s against SurfaceBg %s achieves %.2f:1 (below 4.50:1)."
+                                pal.Accent.Fg
+                                pal.Baselines.SurfaceBg
+                                r }
+                | _ -> ()
+
+                match Oklch.tryContrastRatioHex pal.Accent.Fg pal.Accent.SubtleBg with
+                | Some r when r < 4.5 - 1e-3 ->
+                    diags.Add
+                        { Code = "ACCENT_FG_CONTRAST_BREACH"
+                          Severity = DiagnosticSeverity.Error
+                          Subject = ctx + ".accent.fg"
+                          Message =
+                            sprintf
+                                "Accent Fg %s against SubtleBg %s achieves %.2f:1 (below 4.50:1)."
+                                pal.Accent.Fg
+                                pal.Accent.SubtleBg
+                                r }
+                | _ -> ()
+
+                match Oklch.tryContrastRatioHex pal.Accent.OnSolid pal.Accent.SolidBg with
+                | Some r when r < 4.5 - 1e-3 ->
+                    diags.Add
+                        { Code = "ACCENT_ONSOLID_CONTRAST_BREACH"
+                          Severity = DiagnosticSeverity.Error
+                          Subject = ctx + ".accent.on-solid"
+                          Message =
+                            sprintf
+                                "Accent OnSolid %s against SolidBg %s achieves %.2f:1 (below 4.50:1)."
+                                pal.Accent.OnSolid
+                                pal.Accent.SolidBg
+                                r }
+                | _ -> ()
+
+                match Oklch.tryContrastRatioHex pal.Accent.Graphical pal.Baselines.SurfaceBg with
+                | Some r when r < 3.0 - 1e-3 ->
+                    diags.Add
+                        { Code = "ACCENT_GRAPHICAL_CONTRAST_BREACH"
+                          Severity = DiagnosticSeverity.Error
+                          Subject = ctx + ".accent.graphical"
+                          Message =
+                            sprintf
+                                "Accent Graphical %s against SurfaceBg %s achieves %.2f:1 (below 3.00:1)."
+                                pal.Accent.Graphical
+                                pal.Baselines.SurfaceBg
+                                r }
+                | _ -> ()
+
+                match Oklch.tryContrastRatioHex pal.Accent.OutlineBorder pal.Baselines.SurfaceBg with
+                | Some r when r < 3.0 - 1e-3 ->
+                    diags.Add
+                        { Code = "ACCENT_BORDER_CONTRAST_BREACH"
+                          Severity = DiagnosticSeverity.Error
+                          Subject = ctx + ".accent.outline-border"
+                          Message =
+                            sprintf
+                                "Accent OutlineBorder %s against SurfaceBg %s achieves %.2f:1 (below 3.00:1)."
+                                pal.Accent.OutlineBorder
+                                pal.Baselines.SurfaceBg
+                                r }
+                | _ -> ()
+
+        // 1b. Check 7 CodeSyntax foreground tokens >= 4.5:1 against CodeSyntax.Bg in Light and Dark.
+        for mode in ThemeMode.all do
+            let syn = ResolvedTheme.codeSyntax mode theme
+            let mSlug = ThemeMode.slug mode
+
+            let codeSlots =
+                [ "fg", syn.Fg
+                  "keyword", syn.Keyword
+                  "string", syn.String
+                  "number", syn.Number
+                  "comment", syn.Comment
+                  "type", syn.Type
+                  "punctuation", syn.Punctuation ]
+
+            for slotName, slotHex in codeSlots do
+                match Oklch.tryContrastRatioHex slotHex syn.Bg with
+                | Some r when r < 4.5 - 1e-3 ->
+                    diags.Add
+                        { Code = "CODE_SYNTAX_CONTRAST_BREACH"
+                          Severity = DiagnosticSeverity.Error
+                          Subject = sprintf "%s.code.%s" mSlug slotName
+                          Message =
+                            sprintf
+                                "Code syntax token %s (%s) against code-bg %s achieves %.2f:1 (below 4.50:1)."
+                                slotName
+                                slotHex
+                                syn.Bg
+                                r }
+                | _ -> ()
+
         // 2. Check categorical chart palette and sequential/diverging heatmap ramps.
         let chartTokens: ChartTokens =
             { Series = theme.Scale.ChartSeriesHex |> List.map ColorVar.Hex
@@ -608,10 +709,42 @@ module Compiler =
                               DisabledFg = reqHex (sp + ".disabled-fg")
                               DisabledBorder = reqHex (sp + ".disabled-border") })
 
+                    let ap = pfx + ".accent."
+
+                    let accent: ResolvedAccent =
+                        match Map.tryFind (ap + "fg") resolvedMap with
+                        | Some _ ->
+                            let fgH = reqHex (ap + "fg")
+
+                            { SubtleBg = reqHex (ap + "subtle-bg")
+                              Fg = fgH
+                              Graphical =
+                                match Map.tryFind (ap + "graphical") resolvedMap with
+                                | Some _ -> reqHex (ap + "graphical")
+                                | None -> fgH
+                              OutlineBorder = reqHex (ap + "outline-border")
+                              SolidBg = reqHex (ap + "solid-bg")
+                              OnSolid = reqHex (ap + "on-solid") }
+                        | None ->
+                            let b = tones.Brand
+
+                            let gfx =
+                                match Oklch.tryContrastRatioHex b.OutlineBorder baselines.SurfaceBg with
+                                | Some r when r >= 3.0 -> b.OutlineBorder
+                                | _ -> b.Fg
+
+                            { SubtleBg = b.SubtleBg
+                              Fg = b.Fg
+                              Graphical = gfx
+                              OutlineBorder = gfx
+                              SolidBg = b.SolidBg
+                              OnSolid = b.OnSolid }
+
                     { Polarity = polarity
                       Baselines = baselines
                       Tones = tones
-                      States = states }
+                      States = states
+                      Accent = accent }
 
                 let lightMap = SurfaceMap.init (readSurface ThemeMode.Light)
                 let darkMap = SurfaceMap.init (readSurface ThemeMode.Dark)
@@ -750,14 +883,151 @@ module Compiler =
                     | Some _ -> reqHex "chart.ramp.label-ink"
                     | None -> "#000000"
 
+                let readCodeSyntax (mode: ThemeMode) : ResolvedCodeSyntax =
+                    let cp = sprintf "%s.code." (ThemeMode.slug mode)
+
+                    let dBg, dFg, dKw, dStr, dNum, dCom, dTy, dPun =
+                        if mode = ThemeMode.Light then
+                            "#1a1d26", "#e5e9f0", "#93c5fd", "#fcd34d", "#fca5a5", "#9ca3af", "#6ee7b7", "#93c5fd"
+                        else
+                            "#11141c", "#e5e9f0", "#93c5fd", "#fcd34d", "#fca5a5", "#9ca3af", "#6ee7b7", "#93c5fd"
+
+                    let getC suffix fallback =
+                        match Map.tryFind (cp + suffix) resolvedMap with
+                        | Some _ -> reqHex (cp + suffix)
+                        | None -> fallback
+
+                    { Bg = getC "bg" dBg
+                      Fg = getC "fg" dFg
+                      Keyword = getC "keyword" dKw
+                      String = getC "string" dStr
+                      Number = getC "number" dNum
+                      Comment = getC "comment" dCom
+                      Type = getC "type" dTy
+                      Punctuation = getC "punctuation" dPun }
+
+                let lightCodeSyntax = readCodeSyntax ThemeMode.Light
+                let darkCodeSyntax = readCodeSyntax ThemeMode.Dark
+
+                let parsePxOr (fallback: float) (raw: string) : float =
+                    let t = raw.Trim().ToLowerInvariant()
+
+                    let stripped =
+                        if t.EndsWith "px" then
+                            t.Substring(0, t.Length - 2).Trim()
+                        else
+                            t
+
+                    parseFloatOr fallback stripped
+
+                let buttonFontSize =
+                    reqSafeStr "scale.button.font-size" gGeom.ButtonSizeStandard.FontSize
+
+                let borderPx = parsePxOr 1.0 scale.BorderWidth
+
+                let resolvedTypoBase =
+                    FontDesigner.derive grammar.Typography themeSpec.Typography DensityProfile.Standard borderPx
+
+                let resolvedControlHeight: ControlHeightTokens =
+                    let smStr = reqSafeStr "scale.control-height.sm" resolvedTypoBase.ControlHeight.Sm
+                    let mdStr = reqSafeStr "scale.control-height.md" resolvedTypoBase.ControlHeight.Md
+                    let lgStr = reqSafeStr "scale.control-height.lg" resolvedTypoBase.ControlHeight.Lg
+
+                    let parseRemOr (fallback: float) (s: string) =
+                        let t = s.Trim().ToLowerInvariant()
+
+                        let num =
+                            if t.EndsWith "rem" then
+                                t.Substring(0, t.Length - 3).Trim()
+                            else
+                                t
+
+                        parseFloatOr fallback num
+
+                    { Sm = smStr
+                      Md = mdStr
+                      Lg = lgStr
+                      SmRem = parseRemOr resolvedTypoBase.ControlHeight.SmRem smStr
+                      MdRem = parseRemOr resolvedTypoBase.ControlHeight.MdRem mdStr
+                      LgRem = parseRemOr resolvedTypoBase.ControlHeight.LgRem lgStr }
+
+                let readingStack = reqSafeStr "scale.font.reading" resolvedTypoBase.ReadingStack
+
+                let resolvedTypography: ResolvedTypography =
+                    { resolvedTypoBase with
+                        DisplayStack = scale.FontDisplay
+                        ReadingStack = readingStack
+                        SansStack = scale.FontSans
+                        MonoStack = scale.FontMono
+                        FontScale = scale.FontScale
+                        FontWeight = scale.FontWeight
+                        LineHeight = scale.LineHeight
+                        ControlHeight = resolvedControlHeight }
+
+                let resolvedBoxRules =
+                    if themeSpec.BoxSurfaceRules.IsEmpty then
+                        grammar.BoxSurfaceRules
+                    else
+                        themeSpec.BoxSurfaceRules
+
+                let resolvedAppRules =
+                    if themeSpec.AppearanceRules.IsEmpty then
+                        grammar.AppearanceRules
+                    else
+                        themeSpec.AppearanceRules
+
+                let resolvedSpatialBase =
+                    SpatialDesigner.derive
+                        grammar.Geometry
+                        DensityProfile.Standard
+                        themeSpec.Spatial
+                        lightMap.Region.Baselines.SurfaceBg
+                        darkMap.Region.Baselines.SurfaceBg
+                        resolvedBoxRules
+                        resolvedAppRules
+
+                let readSectionAuto (mode: ThemeMode) (fallback: SectionAutoTokens) : SectionAutoTokens =
+                    let sp = sprintf "%s.spatial." (ThemeMode.slug mode)
+
+                    { SectionAutoBg = reqSafeStr (sp + "section-auto-bg") fallback.SectionAutoBg
+                      SectionAutoBorderWidth =
+                        reqSafeStr (sp + "section-auto-border-width") fallback.SectionAutoBorderWidth
+                      SectionAutoBorderColor =
+                        reqSafeStr (sp + "section-auto-border-color") fallback.SectionAutoBorderColor
+                      SectionAutoRuleTop = reqSafeStr (sp + "section-auto-rule-top") fallback.SectionAutoRuleTop
+                      SectionAutoShadow = reqSafeStr (sp + "section-auto-shadow") fallback.SectionAutoShadow
+                      SectionAutoRadius = reqSafeStr (sp + "section-auto-radius") fallback.SectionAutoRadius
+                      SectionAutoPadding = reqSafeStr (sp + "section-auto-padding") fallback.SectionAutoPadding
+                      AsideAutoRuleStart = reqSafeStr (sp + "aside-auto-rule-start") fallback.AsideAutoRuleStart }
+
+                let resolvedSpatial: ResolvedSpatial =
+                    { resolvedSpatialBase with
+                        Measure = reqSafeStr "scale.measure" resolvedSpatialBase.Measure
+                        Gutter = reqSafeStr "scale.gutter" resolvedSpatialBase.Gutter
+                        Spacing = scale.Spacing
+                        Radius = scale.Radius
+                        BorderWidth = scale.BorderWidth
+                        ButtonSize =
+                            { PadY = scale.ButtonPadY
+                              PadX = scale.ButtonPadX
+                              FontSize = buttonFontSize }
+                        LightSectionAuto = readSectionAuto ThemeMode.Light resolvedSpatialBase.LightSectionAuto
+                        DarkSectionAuto = readSectionAuto ThemeMode.Dark resolvedSpatialBase.DarkSectionAuto }
+
                 let resolved: ResolvedTheme =
                     { Meta = themeSpec.Meta
                       DesignLanguageId = grammar.Id
                       DesignLanguageVersion = grammar.Version
+                      ChromaticDistribution = themeSpec.ChromaticDistribution
+                      TonalDepth = themeSpec.TonalDepth
                       Light = lightMap
                       Dark = darkMap
+                      LightCodeSyntax = lightCodeSyntax
+                      DarkCodeSyntax = darkCodeSyntax
+                      Typography = resolvedTypography
+                      Spatial = resolvedSpatial
                       Scale = scale
-                      ButtonFontSize = reqSafeStr "scale.button.font-size" gGeom.ButtonSizeStandard.FontSize
+                      ButtonFontSize = buttonFontSize
                       FocusRingStyle = reqSafeStr "scale.focus-ring.style" gGeom.FocusRingStyle
                       TabPaddingY = reqSafeStr "scale.tab.padding-y" gGeom.TabPaddingY
                       TabPaddingX = reqSafeStr "scale.tab.padding-x" gGeom.TabPaddingX
@@ -771,16 +1041,8 @@ module Compiler =
                       SequentialRampHex = seqRamp
                       DivergingRampHex = divRamp
                       RampLabelHex = rampLabel
-                      BoxSurfaceRules =
-                        if themeSpec.BoxSurfaceRules.IsEmpty then
-                            grammar.BoxSurfaceRules
-                        else
-                            themeSpec.BoxSurfaceRules
-                      AppearanceRules =
-                        if themeSpec.AppearanceRules.IsEmpty then
-                            grammar.AppearanceRules
-                        else
-                            themeSpec.AppearanceRules
+                      BoxSurfaceRules = resolvedBoxRules
+                      AppearanceRules = resolvedAppRules
                       DefaultAppearance = themeSpec.DefaultAppearance
                       ComponentOverrides = themeSpec.ComponentOverrides
                       ManifestInvariants = themeSpec.ManifestInvariants
@@ -811,6 +1073,8 @@ module Compiler =
             Error(CompileError.InvalidBrief "Contrast floors must lie within [1.0, 21.0].")
         elif brief.PaperTemperature < -1.0 || brief.PaperTemperature > 1.0 then
             Error(CompileError.InvalidBrief "PaperTemperature must lie within [-1.0, 1.0].")
+        elif brief.TonalDepth < 0.0 || brief.TonalDepth > 1.0 then
+            Error(CompileError.InvalidBrief "TonalDepth must lie within [0.0, 1.0].")
         else
             let compileDiags = ResizeArray<CompileDiagnostic>()
             let mutable fatalError: CompileError option = None
@@ -828,6 +1092,8 @@ module Compiler =
                 brief.IdentityHue.IsNone
                 && brief.IdentityChroma.IsNone
                 && abs brief.PaperTemperature < 1e-6
+                && abs (brief.TonalDepth - grammar.DefaultTonalDepth) < 1e-6
+                && brief.ChromaticDistribution = grammar.DefaultChromaticDistribution
                 && brief.LockedAnchors = ChromaticBrief.emptyLockedAnchors
                 && brief.ContrastFloors = ChromaticBrief.defaultContrastFloors
 
@@ -853,8 +1119,47 @@ module Compiler =
                 |> Option.defaultValue grammar.Tones.Brand.PreferredOklch.C
                 |> max 0.0
 
+            let tonalScale = 0.25 + 1.5 * brief.TonalDepth
+
+            let distroSurfaceScale, distroWashScale, distroSolidScale =
+                match brief.ChromaticDistribution with
+                | ChromaticDistribution.Restrained -> 0.55, 0.72, 0.85
+                | ChromaticDistribution.Balanced -> 1.00, 1.00, 1.00
+                | ChromaticDistribution.Expressive -> 1.40, 1.24, 1.15
+
+            let lockedAccentLch =
+                brief.LockedAnchors.AccentGraphicalHex
+                |> Option.orElse brief.LockedAnchors.AccentFgHex
+                |> Option.bind Oklch.tryFromHex
+
+            let defaultAccentLch =
+                grammar.DefaultAccentOklch
+                |> Option.defaultValue
+                    { L = 0.56
+                      C = max 0.09 (min 0.16 identityChroma)
+                      H = Oklch.normalizeHue (identityHue + 35.0) }
+
+            let accentHue =
+                brief.AccentHue
+                |> Option.orElse (lockedAccentLch |> Option.map _.H)
+                |> Option.defaultValue defaultAccentLch.H
+                |> Oklch.normalizeHue
+
+            let accentChroma =
+                brief.AccentChroma
+                |> Option.orElse (lockedAccentLch |> Option.map _.C)
+                |> Option.defaultValue (defaultAccentLch.C * distroSolidScale)
+                |> max 0.02
+
+            let accentPrefLightL =
+                lockedAccentLch |> Option.map _.L |> Option.defaultValue defaultAccentLch.L
+
             let solveOneSurface (mode: ThemeMode) (surface: ConcreteSurface) : SurfacePalette =
                 let env = DesignLanguageSpec.surfaceEnvelope mode surface grammar
+
+                let canvasEnv =
+                    DesignLanguageSpec.surfaceEnvelope mode ConcreteSurface.Canvas grammar
+
                 let isLightCanvas = (mode = ThemeMode.Light && surface = ConcreteSurface.Canvas)
 
                 let useExactBaseline =
@@ -884,32 +1189,54 @@ module Compiler =
                     | None ->
                         let basePref = env.PreferredSurface
 
+                        let targetPrefL =
+                            if
+                                isUnmodifiedBaseline
+                                || surface = ConcreteSurface.Canvas
+                                || env.Polarity <> canvasEnv.Polarity
+                            then
+                                basePref.L
+                            else
+                                clamp01 (
+                                    canvasEnv.PreferredSurface.L
+                                    + (basePref.L - canvasEnv.PreferredSurface.L) * tonalScale
+                                )
+
                         let h, c =
                             if env.UsesIdentityHue then
                                 let scaledC =
                                     if identityChroma < 0.01 then
                                         min basePref.C 0.008
                                     else
-                                        max env.SurfaceChroma.Min (min env.SurfaceChroma.Max basePref.C)
+                                        max
+                                            env.SurfaceChroma.Min
+                                            (min env.SurfaceChroma.Max (basePref.C * distroSurfaceScale))
 
                                 identityHue, scaledC
                             elif abs brief.PaperTemperature > 1e-6 then
                                 if brief.PaperTemperature > 0.0 then
                                     let addC =
                                         if env.Polarity = SurfacePolarity.LightSurface then
-                                            0.010 * brief.PaperTemperature
+                                            0.010 * brief.PaperTemperature * distroSurfaceScale
                                         else
-                                            0.008 * brief.PaperTemperature
+                                            0.008 * brief.PaperTemperature * distroSurfaceScale
 
                                     85.0, min env.SurfaceChroma.Max (basePref.C + addC)
                                 else
-                                    let addC = 0.008 * abs brief.PaperTemperature
+                                    let addC = 0.008 * abs brief.PaperTemperature * distroSurfaceScale
                                     250.0, min env.SurfaceChroma.Max (basePref.C + addC)
+                            elif
+                                not isUnmodifiedBaseline
+                                && surface <> ConcreteSurface.Canvas
+                                && brief.ChromaticDistribution = ChromaticDistribution.Expressive
+                                && identityChroma >= 0.01
+                            then
+                                identityHue, min env.SurfaceChroma.Max (max basePref.C 0.009)
                             else
-                                basePref.H, basePref.C
+                                basePref.H, basePref.C * distroSurfaceScale
 
                         let clampedL =
-                            max env.SurfaceLightness.Min (min env.SurfaceLightness.Max basePref.L)
+                            max env.SurfaceLightness.Min (min env.SurfaceLightness.Max targetPrefL)
 
                         let clampedC = max env.SurfaceChroma.Min (min env.SurfaceChroma.Max c)
                         Gamut.toHex { L = clampedL; C = clampedC; H = h }
@@ -1163,13 +1490,13 @@ module Compiler =
                             then
                                 brief.LockedAnchors.SecondarySurfaceHex.Value
                             else
-                                let targetL = clamp01 (surfLch.L + env.SubtleTintDeltaL)
+                                let targetL = clamp01 (surfLch.L + env.SubtleTintDeltaL * tonalScale)
 
                                 let targetC =
                                     if isNeutralTone then
                                         min 0.014 (surfLch.C + 0.004)
                                     else
-                                        max 0.018 (adjustedChroma * env.SubtleChromaScale)
+                                        max 0.014 (adjustedChroma * env.SubtleChromaScale * distroWashScale)
 
                                 Gamut.toHex
                                     { L = targetL
@@ -1465,6 +1792,220 @@ module Compiler =
                         | Some r when r >= brief.ContrastFloors.ControlContrastFloor -> idleMap.Brand.Fg
                         | _ -> focusRingColor
 
+                // 5. Secondary Accent family (6 slots)
+                let accent: ResolvedAccent =
+                    let reqAccentText = max 4.5 brief.ContrastFloors.TextContrastFloor
+                    let reqAccentCtrl = max 3.0 brief.ContrastFloors.ControlContrastFloor
+
+                    let accentSubtleBg =
+                        let targetL = clamp01 (surfLch.L + env.SubtleTintDeltaL * tonalScale)
+                        let targetC = max 0.014 (accentChroma * env.SubtleChromaScale * distroWashScale)
+
+                        Gamut.toHex
+                            { L = targetL
+                              C = targetC
+                              H = accentHue }
+
+                    let accentFg =
+                        match
+                            (if isLightCanvas then
+                                 brief.LockedAnchors.AccentFgHex
+                             else
+                                 None)
+                        with
+                        | Some lockedFg ->
+                            match Oklch.tryContrastRatioHex lockedFg surfaceBg with
+                            | Some r when r + 1e-3 < reqAccentText ->
+                                compileDiags.Add
+                                    { Code = "LOCKED_ANCHOR_CONTRAST_LOW"
+                                      Severity = DiagnosticSeverity.Warning
+                                      Subject = ctxName + ".accent.fg"
+                                      Message =
+                                        sprintf
+                                            "Locked accent fg %s against %s achieves %.2f:1 (below requested %.2f:1)."
+                                            lockedFg
+                                            surfaceBg
+                                            r
+                                            reqAccentText }
+                            | _ -> ()
+
+                            lockedFg
+                        | None ->
+                            let prefL =
+                                match env.Polarity with
+                                | SurfacePolarity.LightSurface -> min 0.48 accentPrefLightL
+                                | SurfacePolarity.DarkSurface -> max 0.74 accentPrefLightL
+
+                            solveWithRelaxation
+                                compileDiags
+                                (ctxName + ".accent.fg")
+                                { L = prefL
+                                  C = max env.ToneFgChroma.Min (min env.ToneFgChroma.Max accentChroma)
+                                  H = accentHue }
+                                env.ToneFgLightness
+                                env.ToneFgChroma
+                                [ { BackgroundHex = surfaceBg
+                                    MinRatio = reqAccentText }
+                                  { BackgroundHex = accentSubtleBg
+                                    MinRatio = reqAccentText } ]
+                            |> recordFatal
+
+                    let accentGraphical =
+                        match
+                            (if isLightCanvas then
+                                 brief.LockedAnchors.AccentGraphicalHex
+                             else
+                                 None)
+                        with
+                        | Some lockedGfx ->
+                            match Oklch.tryContrastRatioHex lockedGfx surfaceBg with
+                            | Some r when r + 1e-3 < reqAccentCtrl ->
+                                compileDiags.Add
+                                    { Code = "LOCKED_ANCHOR_CONTRAST_LOW"
+                                      Severity = DiagnosticSeverity.Warning
+                                      Subject = ctxName + ".accent.graphical"
+                                      Message =
+                                        sprintf
+                                            "Locked accent graphical %s against %s achieves %.2f:1 (below requested %.2f:1)."
+                                            lockedGfx
+                                            surfaceBg
+                                            r
+                                            reqAccentCtrl }
+                            | _ -> ()
+
+                            lockedGfx
+                        | None ->
+                            let prefGfxL =
+                                match env.Polarity with
+                                | SurfacePolarity.LightSurface -> accentPrefLightL
+                                | SurfacePolarity.DarkSurface -> max 0.66 accentPrefLightL
+
+                            let lRangeGfx: LightnessEnvelope =
+                                match env.Polarity with
+                                | SurfacePolarity.LightSurface -> { Min = 0.20; Max = 0.72 }
+                                | SurfacePolarity.DarkSurface -> { Min = 0.56; Max = 0.90 }
+
+                            let cRangeGfx: ChromaEnvelope = { Min = 0.03; Max = 0.25 }
+
+                            solveWithRelaxation
+                                compileDiags
+                                (ctxName + ".accent.graphical")
+                                { L = prefGfxL
+                                  C = max 0.05 (min 0.24 accentChroma)
+                                  H = accentHue }
+                                lRangeGfx
+                                cRangeGfx
+                                [ { BackgroundHex = surfaceBg
+                                    MinRatio = reqAccentCtrl } ]
+                            |> recordFatal
+
+                    let accentOutlineBorder =
+                        match brief.LockedAnchors.AccentGraphicalHex with
+                        | Some lockedGfx when
+                            isLightCanvas
+                            && (Oklch.tryContrastRatioHex lockedGfx surfaceBg |> Option.defaultValue 0.0)
+                               >= reqAccentCtrl
+                            ->
+                            lockedGfx
+                        | _ ->
+                            let lRangeBorder: LightnessEnvelope =
+                                match env.Polarity with
+                                | SurfacePolarity.LightSurface -> { Min = 0.18; Max = 0.72 }
+                                | SurfacePolarity.DarkSurface -> { Min = 0.56; Max = 0.90 }
+
+                            let cRangeBorder: ChromaEnvelope = { Min = 0.03; Max = 0.25 }
+
+                            solveWithRelaxation
+                                compileDiags
+                                (ctxName + ".accent.outline-border")
+                                { L =
+                                    match env.Polarity with
+                                    | SurfacePolarity.LightSurface -> accentPrefLightL
+                                    | SurfacePolarity.DarkSurface -> max 0.66 accentPrefLightL
+                                  C = max 0.05 (min 0.24 accentChroma)
+                                  H = accentHue }
+                                lRangeBorder
+                                cRangeBorder
+                                [ { BackgroundHex = surfaceBg
+                                    MinRatio = reqAccentCtrl } ]
+                            |> recordFatal
+
+                    // Step around warm-orange/copper dead-zone: solve SolidBg against white ink vs dark ink,
+                    // keeping white ink unless the accent is genuinely high-luminance (L >= 0.72).
+                    let solidBg, onSolid =
+                        let whitePole = "#ffffff"
+                        let darkPole = "#111827"
+
+                        let prefSolidL =
+                            if accentPrefLightL >= 0.72 then
+                                min 0.84 accentPrefLightL
+                            else
+                                min env.SolidBgLightness.Max (max env.SolidBgLightness.Min accentPrefLightL)
+
+                        let whiteSol =
+                            ContrastSolver.solve
+                                { L = min 0.54 prefSolidL
+                                  C = max 0.06 (min 0.24 accentChroma)
+                                  H = accentHue }
+                                { Min = 0.18; Max = 0.62 }
+                                { Min = 0.04; Max = 0.26 }
+                                [ { BackgroundHex = whitePole
+                                    MinRatio = reqAccentText } ]
+
+                        let darkSol =
+                            ContrastSolver.solve
+                                { L = max 0.72 prefSolidL
+                                  C = max 0.06 (min 0.24 accentChroma)
+                                  H = accentHue }
+                                { Min = 0.66; Max = 0.90 }
+                                { Min = 0.04; Max = 0.26 }
+                                [ { BackgroundHex = darkPole
+                                    MinRatio = reqAccentText } ]
+
+                        let chosenSolid, chosenOnPole, onMinL, onMaxL, prefOnL =
+                            match accentPrefLightL >= 0.72, darkSol, whiteSol with
+                            | true, Ok d, _ -> d.Hex, darkPole, 0.08, 0.25, 0.15
+                            | _, _, Ok w -> w.Hex, whitePole, 0.90, 1.00, 0.99
+                            | false, Ok d, Error _ -> d.Hex, darkPole, 0.08, 0.25, 0.15
+                            | _, Error _, Error _ ->
+                                let relaxedSolid =
+                                    solveWithRelaxation
+                                        compileDiags
+                                        (ctxName + ".accent.solid-bg")
+                                        { L = prefSolidL
+                                          C = accentChroma
+                                          H = accentHue }
+                                        env.SolidBgLightness
+                                        env.SolidBgChroma
+                                        [ { BackgroundHex = whitePole
+                                            MinRatio = reqAccentText } ]
+                                    |> recordFatal
+
+                                relaxedSolid, whitePole, 0.90, 1.00, 0.99
+
+                        match Oklch.tryContrastRatioHex chosenOnPole chosenSolid with
+                        | Some r when r >= reqAccentText -> chosenSolid, chosenOnPole
+                        | _ ->
+                            let solvedOn =
+                                solveWithRelaxation
+                                    compileDiags
+                                    (ctxName + ".accent.on-solid")
+                                    { L = prefOnL; C = 0.01; H = accentHue }
+                                    { Min = onMinL; Max = onMaxL }
+                                    { Min = 0.0; Max = 0.02 }
+                                    [ { BackgroundHex = chosenSolid
+                                        MinRatio = reqAccentText } ]
+                                |> recordFatal
+
+                            chosenSolid, solvedOn
+
+                    { SubtleBg = accentSubtleBg
+                      Fg = accentFg
+                      Graphical = accentGraphical
+                      OutlineBorder = accentOutlineBorder
+                      SolidBg = solidBg
+                      OnSolid = onSolid }
+
                 { Polarity = env.Polarity
                   Baselines =
                     { SurfaceBg = surfaceBg
@@ -1478,7 +2019,8 @@ module Compiler =
                       SelectionInk = selectionInk
                       SelectionIndicator = selectionIndicator }
                   Tones = idleMap
-                  States = stateMap }
+                  States = stateMap
+                  Accent = accent }
 
             let lightPalettes = SurfaceMap.init (solveOneSurface ThemeMode.Light)
             let darkPalettes = SurfaceMap.init (solveOneSurface ThemeMode.Dark)
@@ -1560,24 +2102,189 @@ module Compiler =
 
                 let rampLabelHex = seqLabelHex
 
+                // Solve 8-slot CodeSyntax for Light and Dark modes (>= 4.5:1 post-gamut against Bg).
+                let solveCodeSyntax (mode: ThemeMode) : ResolvedCodeSyntax =
+                    let reqCode = max 4.5 brief.ContrastFloors.TextContrastFloor
+                    let mSlug = ThemeMode.slug mode
+
+                    let bgLch =
+                        { L = if mode = ThemeMode.Light then 0.23 else 0.165
+                          C = min 0.025 (0.015 * distroSurfaceScale)
+                          H = identityHue }
+
+                    let bgHex = Gamut.toHex bgLch
+
+                    let solveCodeSlot
+                        (slotName: string)
+                        (pref: Oklch)
+                        (lRange: LightnessEnvelope)
+                        (cRange: ChromaEnvelope)
+                        =
+                        solveWithRelaxation
+                            compileDiags
+                            (sprintf "%s.code.%s" mSlug slotName)
+                            pref
+                            lRange
+                            cRange
+                            [ { BackgroundHex = bgHex
+                                MinRatio = reqCode } ]
+                        |> recordFatal
+
+                    let fgHex =
+                        solveCodeSlot
+                            "fg"
+                            { L = 0.90
+                              C = 0.012 * distroWashScale
+                              H = identityHue }
+                            { Min = 0.72; Max = 0.98 }
+                            { Min = 0.0; Max = 0.04 }
+
+                    let kwHex =
+                        solveCodeSlot
+                            "keyword"
+                            { L = 0.80
+                              C = min 0.14 (0.115 * distroSolidScale)
+                              H = 264.0 }
+                            { Min = 0.65; Max = 0.94 }
+                            { Min = 0.04; Max = 0.18 }
+
+                    let strHex =
+                        solveCodeSlot
+                            "string"
+                            { L = 0.85
+                              C = min 0.14 (0.110 * distroSolidScale)
+                              H = 92.0 }
+                            { Min = 0.68; Max = 0.95 }
+                            { Min = 0.04; Max = 0.18 }
+
+                    let numHex =
+                        solveCodeSlot
+                            "number"
+                            { L = 0.79
+                              C = min 0.14 (0.115 * distroSolidScale)
+                              H = 28.0 }
+                            { Min = 0.65; Max = 0.94 }
+                            { Min = 0.04; Max = 0.18 }
+
+                    let comHex =
+                        solveCodeSlot
+                            "comment"
+                            { L = 0.70
+                              C = min 0.03 (0.016 * distroWashScale)
+                              H = identityHue }
+                            { Min = 0.56; Max = 0.90 }
+                            { Min = 0.0; Max = 0.04 }
+
+                    let typeHex =
+                        solveCodeSlot
+                            "type"
+                            { L = 0.83
+                              C = min 0.14 (0.110 * distroSolidScale)
+                              H = 165.0 }
+                            { Min = 0.68; Max = 0.95 }
+                            { Min = 0.04; Max = 0.18 }
+
+                    let puncHex =
+                        solveCodeSlot
+                            "punctuation"
+                            { L = 0.77
+                              C = min 0.12 (0.085 * distroSolidScale)
+                              H = accentHue }
+                            { Min = 0.62; Max = 0.94 }
+                            { Min = 0.02; Max = 0.16 }
+
+                    { Bg = bgHex
+                      Fg = fgHex
+                      Keyword = kwHex
+                      String = strHex
+                      Number = numHex
+                      Comment = comHex
+                      Type = typeHex
+                      Punctuation = puncHex }
+
+                let lightCodeSyntax = solveCodeSyntax ThemeMode.Light
+                let darkCodeSyntax = solveCodeSyntax ThemeMode.Dark
+
+                let parsePxBorder (raw: string) : float =
+                    let t = raw.Trim().ToLowerInvariant()
+
+                    let stripped =
+                        if t.EndsWith "px" then
+                            t.Substring(0, t.Length - 2).Trim()
+                        else
+                            t
+
+                    match Json.parse stripped with
+                    | Ok j -> JVal.asFloat j |> Option.defaultValue 1.0
+                    | Error _ -> 1.0
+
+                let resolvedBorderPx =
+                    brief.Spatial.BorderWeightPx
+                    |> Option.defaultWith (fun () -> parsePxBorder grammar.Geometry.BorderWidth)
+                    |> max 0.5
+                    |> min 4.0
+
+                let resolvedTypo =
+                    FontDesigner.derive grammar.Typography brief.Typography brief.Density resolvedBorderPx
+
+                let resolvedSpatial =
+                    SpatialDesigner.derive
+                        grammar.Geometry
+                        brief.Density
+                        brief.Spatial
+                        lightPalettes.Region.Baselines.SurfaceBg
+                        darkPalettes.Region.Baselines.SurfaceBg
+                        grammar.BoxSurfaceRules
+                        grammar.AppearanceRules
+
                 // Density-dependent spacing and button sizing
-                let activeSpacing, activeButtonSize =
+                let baseSpacing, activeButtonSize =
                     match brief.Density with
                     | DensityProfile.Compact -> grammar.Geometry.SpacingCompact, grammar.Geometry.ButtonSizeCompact
                     | DensityProfile.Standard -> grammar.Geometry.SpacingStandard, grammar.Geometry.ButtonSizeStandard
                     | DensityProfile.Spacious -> grammar.Geometry.SpacingSpacious, grammar.Geometry.ButtonSizeSpacious
 
-                let displayFont =
-                    brief.Typography.DisplayFontFamily
-                    |> Option.defaultValue grammar.Typography.DisplayFontFamily
+                let activeSpacing = baseSpacing
 
-                let sansFont =
-                    brief.Typography.SansFontFamily
-                    |> Option.defaultValue grammar.Typography.SansFontFamily
+                let activeRadius =
+                    if brief.Spatial.CornerRadiusPx.IsSome then
+                        resolvedSpatial.Radius
+                    else
+                        grammar.Geometry.Radius
 
-                let monoFont =
-                    brief.Typography.MonoFontFamily
-                    |> Option.defaultValue grammar.Typography.MonoFontFamily
+                let activeBorderWidth =
+                    if brief.Spatial.BorderWeightPx.IsSome then
+                        resolvedSpatial.BorderWidth
+                    else
+                        grammar.Geometry.BorderWidth
+
+                let displayFont = resolvedTypo.DisplayStack
+                let readingFont = resolvedTypo.ReadingStack
+                let sansFont = resolvedTypo.SansStack
+                let monoFont = resolvedTypo.MonoStack
+
+                let hasTypoScaleOverride =
+                    brief.Typography.BaseSizePx.IsSome
+                    || brief.Typography.ScaleRatio.IsSome
+                    || brief.Typography.DisplayFontFamily.IsSome
+                    || brief.Typography.ReadingFontFamily.IsSome
+                    || brief.Typography.SansFontFamily.IsSome
+                    || brief.Typography.MonoFontFamily.IsSome
+
+                let activeFontScale =
+                    if hasTypoScaleOverride then
+                        resolvedTypo.FontScale
+                    else
+                        grammar.Typography.FontScale
+
+                let activeLineHeight =
+                    if
+                        abs brief.Typography.LineHeightBias > 1e-6
+                        || abs grammar.Typography.LineHeightBias > 1e-6
+                    then
+                        resolvedTypo.LineHeight
+                    else
+                        grammar.Typography.LineHeight
 
                 // Legacy hover/active borders on Light.Canvas
                 let legacyHoverBorders =
@@ -1809,6 +2516,45 @@ module Compiler =
 
                             addTok (pfx + "." + tf "on-solid") "color" onSolidVal None
 
+                        addTok
+                            (pfx + ".accent.subtle-bg")
+                            "color"
+                            (aliasOrLiteral "accent.subtle-bg" canvasPal.Accent.SubtleBg pal.Accent.SubtleBg)
+                            None
+
+                        addTok
+                            (pfx + ".accent.fg")
+                            "color"
+                            (aliasOrLiteral "accent.fg" canvasPal.Accent.Fg pal.Accent.Fg)
+                            None
+
+                        addTok
+                            (pfx + ".accent.graphical")
+                            "color"
+                            (aliasOrLiteral "accent.graphical" canvasPal.Accent.Graphical pal.Accent.Graphical)
+                            None
+
+                        addTok
+                            (pfx + ".accent.outline-border")
+                            "color"
+                            (aliasOrLiteral
+                                "accent.outline-border"
+                                canvasPal.Accent.OutlineBorder
+                                pal.Accent.OutlineBorder)
+                            None
+
+                        addTok
+                            (pfx + ".accent.solid-bg")
+                            "color"
+                            (aliasOrLiteral "accent.solid-bg" canvasPal.Accent.SolidBg pal.Accent.SolidBg)
+                            None
+
+                        addTok
+                            (pfx + ".accent.on-solid")
+                            "color"
+                            (aliasOrLiteral "accent.on-solid" canvasPal.Accent.OnSolid pal.Accent.OnSolid)
+                            None
+
                         for tone, st in ToneMap.toList pal.States do
                             let tSlug = ToneMap.toneSlug tone
                             let cSt = ToneMap.get tone canvasPal.States
@@ -1877,27 +2623,63 @@ module Compiler =
                 emitModeTokens ThemeMode.Light lightPalettes
                 emitModeTokens ThemeMode.Dark darkPalettes
 
+                let emitCodeTokens (mode: ThemeMode) (syn: ResolvedCodeSyntax) =
+                    let cp = sprintf "%s.code." (ThemeMode.slug mode)
+                    addTok (cp + "bg") "color" syn.Bg None
+                    addTok (cp + "fg") "color" syn.Fg None
+                    addTok (cp + "keyword") "color" syn.Keyword None
+                    addTok (cp + "string") "color" syn.String None
+                    addTok (cp + "number") "color" syn.Number None
+                    addTok (cp + "comment") "color" syn.Comment None
+                    addTok (cp + "type") "color" syn.Type None
+                    addTok (cp + "punctuation") "color" syn.Punctuation None
+
+                emitCodeTokens ThemeMode.Light lightCodeSyntax
+                emitCodeTokens ThemeMode.Dark darkCodeSyntax
+
                 // Scale & geometry tokens
                 addTok "scale.font.display" "fontFamily" displayFont None
+                addTok "scale.font.reading" "fontFamily" readingFont None
                 addTok "scale.font.sans" "fontFamily" sansFont None
                 addTok "scale.font.mono" "fontFamily" monoFont None
 
-                addTok "scale.text.xs" "dimension" grammar.Typography.FontScale.Xs None
-                addTok "scale.text.sm" "dimension" grammar.Typography.FontScale.Sm None
-                addTok "scale.text.base" "dimension" grammar.Typography.FontScale.Base None
-                addTok "scale.text.lg" "dimension" grammar.Typography.FontScale.Lg None
-                addTok "scale.text.xl" "dimension" grammar.Typography.FontScale.Xl None
-                addTok "scale.text.2xl" "dimension" grammar.Typography.FontScale.XXl None
-                addTok "scale.text.3xl" "dimension" grammar.Typography.FontScale.XXXl None
+                addTok "scale.text.xs" "dimension" activeFontScale.Xs None
+                addTok "scale.text.sm" "dimension" activeFontScale.Sm None
+                addTok "scale.text.base" "dimension" activeFontScale.Base None
+                addTok "scale.text.lg" "dimension" activeFontScale.Lg None
+                addTok "scale.text.xl" "dimension" activeFontScale.Xl None
+                addTok "scale.text.2xl" "dimension" activeFontScale.XXl None
+                addTok "scale.text.3xl" "dimension" activeFontScale.XXXl None
 
                 addTok "scale.font-weight.regular" "fontWeight" (string grammar.Typography.FontWeight.Regular) None
                 addTok "scale.font-weight.medium" "fontWeight" (string grammar.Typography.FontWeight.Medium) None
                 addTok "scale.font-weight.semibold" "fontWeight" (string grammar.Typography.FontWeight.Semibold) None
                 addTok "scale.font-weight.bold" "fontWeight" (string grammar.Typography.FontWeight.Bold) None
 
-                addTok "scale.line-height.tight" "number" (string grammar.Typography.LineHeight.Tight) None
-                addTok "scale.line-height.normal" "number" (string grammar.Typography.LineHeight.Normal) None
-                addTok "scale.line-height.relaxed" "number" (string grammar.Typography.LineHeight.Relaxed) None
+                addTok "scale.line-height.tight" "number" (string activeLineHeight.Tight) None
+                addTok "scale.line-height.normal" "number" (string activeLineHeight.Normal) None
+                addTok "scale.line-height.relaxed" "number" (string activeLineHeight.Relaxed) None
+
+                addTok "scale.control-height.sm" "dimension" resolvedTypo.ControlHeight.Sm None
+                addTok "scale.control-height.md" "dimension" resolvedTypo.ControlHeight.Md None
+                addTok "scale.control-height.lg" "dimension" resolvedTypo.ControlHeight.Lg None
+
+                addTok "scale.measure" "dimension" resolvedSpatial.Measure None
+                addTok "scale.gutter" "dimension" resolvedSpatial.Gutter None
+
+                let emitSpatialAutoTokens (mode: ThemeMode) (sec: SectionAutoTokens) =
+                    let sp = sprintf "%s.spatial." (ThemeMode.slug mode)
+                    addTok (sp + "section-auto-bg") "color" sec.SectionAutoBg None
+                    addTok (sp + "section-auto-border-width") "dimension" sec.SectionAutoBorderWidth None
+                    addTok (sp + "section-auto-border-color") "color" sec.SectionAutoBorderColor None
+                    addTok (sp + "section-auto-rule-top") "string" sec.SectionAutoRuleTop None
+                    addTok (sp + "section-auto-shadow") "string" sec.SectionAutoShadow None
+                    addTok (sp + "section-auto-radius") "dimension" sec.SectionAutoRadius None
+                    addTok (sp + "section-auto-padding") "dimension" sec.SectionAutoPadding None
+                    addTok (sp + "aside-auto-rule-start") "string" sec.AsideAutoRuleStart None
+
+                emitSpatialAutoTokens ThemeMode.Light resolvedSpatial.LightSectionAuto
+                emitSpatialAutoTokens ThemeMode.Dark resolvedSpatial.DarkSectionAuto
 
                 addTok "scale.space.xs" "dimension" activeSpacing.Xs None
                 addTok "scale.space.sm" "dimension" activeSpacing.Sm None
@@ -1905,11 +2687,11 @@ module Compiler =
                 addTok "scale.space.lg" "dimension" activeSpacing.Lg None
                 addTok "scale.space.xl" "dimension" activeSpacing.Xl None
 
-                addTok "scale.radius.sm" "dimension" grammar.Geometry.Radius.Sm None
-                addTok "scale.radius.md" "dimension" grammar.Geometry.Radius.Md None
-                addTok "scale.radius.lg" "dimension" grammar.Geometry.Radius.Lg None
-                addTok "scale.radius.full" "dimension" grammar.Geometry.Radius.Full None
-                addTok "scale.border.width" "dimension" grammar.Geometry.BorderWidth None
+                addTok "scale.radius.sm" "dimension" activeRadius.Sm None
+                addTok "scale.radius.md" "dimension" activeRadius.Md None
+                addTok "scale.radius.lg" "dimension" activeRadius.Lg None
+                addTok "scale.radius.full" "dimension" activeRadius.Full None
+                addTok "scale.border.width" "dimension" activeBorderWidth None
 
                 addTok "scale.button.pad-y" "dimension" activeButtonSize.PadY None
                 addTok "scale.button.pad-x" "dimension" activeButtonSize.PadX None
@@ -1989,9 +2771,13 @@ module Compiler =
                           Description = brief.Description }
                       DesignLanguageId = grammar.Id
                       DesignLanguageVersion = grammar.Version
+                      ChromaticDistribution = brief.ChromaticDistribution
+                      TonalDepth = brief.TonalDepth
+                      Typography = brief.Typography
+                      Spatial = brief.Spatial
                       Tokens = tokenList
-                      BoxSurfaceRules = grammar.BoxSurfaceRules
-                      AppearanceRules = grammar.AppearanceRules
+                      BoxSurfaceRules = resolvedSpatial.BoxSurfaceRules
+                      AppearanceRules = resolvedSpatial.AppearanceRules
                       DefaultAppearance = grammar.DefaultAppearance
                       ComponentOverrides = []
                       ManifestInvariants = mergedManifestInvs
@@ -2132,14 +2918,17 @@ module Compiler =
 
                 for mode in ThemeMode.all do
                     for surf in ConcreteSurface.all do
+                        let bPal = ResolvedTheme.surfacePalette mode surf beforeResolved
+                        let aPal = ResolvedTheme.surfacePalette mode surf afterResolved
+
                         let bVars =
-                            ResolvedTheme.surfacePalette mode surf beforeResolved
-                            |> ResolvedTheme.surfaceCssVariables
+                            (ResolvedTheme.surfaceCssVariables bPal
+                             @ ResolvedTheme.accentCssVariables bPal.Accent)
                             |> List.toArray
 
                         let aVars =
-                            ResolvedTheme.surfacePalette mode surf afterResolved
-                            |> ResolvedTheme.surfaceCssVariables
+                            (ResolvedTheme.surfaceCssVariables aPal
+                             @ ResolvedTheme.accentCssVariables aPal.Accent)
                             |> List.toArray
 
                         let len = min bVars.Length aVars.Length
@@ -2163,15 +2952,54 @@ module Compiler =
                                       AfterHex = aHex
                                       DeltaE = de }
 
+                    let bSyn =
+                        ResolvedTheme.codeSyntax mode beforeResolved
+                        |> ResolvedTheme.codeSyntaxCssVariables
+                        |> List.toArray
+
+                    let aSyn =
+                        ResolvedTheme.codeSyntax mode afterResolved
+                        |> ResolvedTheme.codeSyntaxCssVariables
+                        |> List.toArray
+
+                    let synLen = min bSyn.Length aSyn.Length
+                    let synLast = synLen - 1
+
+                    for i = 0 to synLast do
+                        let varName, bHex = bSyn[i]
+                        let _, aHex = aSyn[i]
+
+                        if bHex <> aHex then
+                            let de = Cvd.tryDeltaEHex VisionMode.Normal bHex aHex |> Option.defaultValue 0.0
+
+                            if de > maxDe then
+                                maxDe <- de
+
+                            colourChanges.Add
+                                { Mode = mode
+                                  Surface = ConcreteSurface.Canvas
+                                  CssVar = varName
+                                  BeforeHex = bHex
+                                  AfterHex = aHex
+                                  DeltaE = de }
+
                 let lastCol = colourChanges.Count - 1
 
                 let colourChangeList =
                     [ for i = 0 to lastCol do
                           yield colourChanges[i] ]
 
-                // 3. Scale token diffs
-                let bScale = ResolvedTheme.scaleCssVariables beforeResolved.Scale |> Map.ofList
-                let aScale = ResolvedTheme.scaleCssVariables afterResolved.Scale
+                // 3. Scale & Design Studio structural token diffs
+                let bScale =
+                    (ResolvedTheme.scaleCssVariables beforeResolved.Scale
+                     @ FontDesigner.controlHeightCssVariables beforeResolved.Typography
+                     @ SpatialDesigner.spatialCssVariables ThemeMode.Light beforeResolved.Spatial)
+                    |> Map.ofList
+
+                let aScale =
+                    ResolvedTheme.scaleCssVariables afterResolved.Scale
+                    @ FontDesigner.controlHeightCssVariables afterResolved.Typography
+                    @ SpatialDesigner.spatialCssVariables ThemeMode.Light afterResolved.Spatial
 
                 let scaleChanges =
                     aScale
@@ -2512,12 +3340,14 @@ module Compiler =
                 )
             )
 
-    /// Compute the exact 164 `:root` CSS custom-property `(name, value)` pairs for `theme` (`Light.Canvas` + `Scale`),
-    /// validating every value against `EmissionGrammar.isSafeStylesheetValue`.
+    /// Compute the exact 191 `:root` CSS custom-property `(name, value)` pairs for `theme`
+    /// (`Light.Canvas` 122 + `Scale` 42 + `DesignStudio` 27), validating every value against
+    /// `EmissionGrammar.isSafeStylesheetValue`.
     let rootCssVariables (theme: ResolvedTheme) : Result<(string * string) list, CompileError> =
         let raw =
             ResolvedTheme.surfaceCssVariables theme.Light.Canvas
             @ ResolvedTheme.scaleCssVariables theme.Scale
+            @ ResolvedTheme.designStudioCssVariables ThemeMode.Light ConcreteSurface.Canvas theme
 
         let arr = raw |> List.toArray
         let acc = ResizeArray<string * string>(arr.Length)
@@ -2548,14 +3378,17 @@ module Compiler =
         (mode: ThemeMode)
         (surface: ConcreteSurface)
         : Result<(string * string) list, CompileError> =
+        let canvasPal = ResolvedTheme.surfacePalette mode ConcreteSurface.Canvas theme
+        let targetPal = ResolvedTheme.surfacePalette mode surface theme
+
         let canvasVars =
-            ResolvedTheme.surfacePalette mode ConcreteSurface.Canvas theme
-            |> ResolvedTheme.surfaceCssVariables
+            (ResolvedTheme.surfaceCssVariables canvasPal
+             @ ResolvedTheme.accentCssVariables canvasPal.Accent)
             |> Map.ofList
 
         let targetVars =
-            ResolvedTheme.surfacePalette mode surface theme
-            |> ResolvedTheme.surfaceCssVariables
+            (ResolvedTheme.surfaceCssVariables targetPal
+             @ ResolvedTheme.accentCssVariables targetPal.Accent)
             |> List.filter (fun (k, v) -> Map.tryFind k canvasVars <> Some v)
             |> List.toArray
 
@@ -2580,12 +3413,21 @@ module Compiler =
                 [ for i = 0 to lastOut do
                       yield acc[i] ]
 
-    /// Compute the sparse `(name, value)` CSS custom-property re-bindings for `Dark.Canvas` relative to `Light.Canvas`.
+    /// Compute the sparse `(name, value)` CSS custom-property re-bindings for `Dark.Canvas` relative to `Light.Canvas`
+    /// (including dark accent, dark code syntax, and dark live separation rules).
     let darkCanvasDiffVariables (theme: ResolvedTheme) : Result<(string * string) list, CompileError> =
-        let lightCanvas = ResolvedTheme.surfaceCssVariables theme.Light.Canvas |> Map.ofList
+        let lightCanvas =
+            (ResolvedTheme.surfaceCssVariables theme.Light.Canvas
+             @ ResolvedTheme.accentCssVariables theme.Light.Canvas.Accent
+             @ ResolvedTheme.codeSyntaxCssVariables theme.LightCodeSyntax
+             @ SpatialDesigner.spatialCssVariables ThemeMode.Light theme.Spatial)
+            |> Map.ofList
 
         let darkDiff =
-            ResolvedTheme.surfaceCssVariables theme.Dark.Canvas
+            (ResolvedTheme.surfaceCssVariables theme.Dark.Canvas
+             @ ResolvedTheme.accentCssVariables theme.Dark.Canvas.Accent
+             @ ResolvedTheme.codeSyntaxCssVariables theme.DarkCodeSyntax
+             @ SpatialDesigner.spatialCssVariables ThemeMode.Dark theme.Spatial)
             |> List.filter (fun (k, v) -> Map.tryFind k lightCanvas <> Some v)
             |> List.toArray
 
