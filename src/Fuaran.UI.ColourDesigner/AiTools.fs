@@ -39,7 +39,7 @@ module AiTools =
             [ "description", JStr desc
               "oneOf", JArr [ JObj [ "type", JStr "object" ]; JObj [ "type", JStr "string" ] ] ]
 
-    /// Canonical JSON Schema definitions for all four `Fuaran.UI.ColourDesigner` AI tools.
+    /// Canonical JSON Schema definitions for all six `Fuaran.UI.ColourDesigner` AI tools.
     let definitions: AiToolDefinition list =
         [ { Name = "compile_chromatic_brief"
             Description =
@@ -139,7 +139,27 @@ module AiTools =
                           "maxItems", JInt AnalyticalPalettes.MaxCategoricalSeries
                           "minItems", JInt 1
                           "type", JStr "array" ] ]
-                  [ "series" ] } ]
+                  [ "series" ] }
+          { Name = "list_scientific_modernism_presets"
+            Description =
+              "List the ScientificModernism design language specification, all 6 curated solver-certified DesignRecipe presets (with shareable ?studio= delta fragments and resolved colour/font summaries), and the 6 approved OFL FontCatalogue families."
+            ParametersSchema = sObj [] [] }
+          { Name = "compile_design_recipe"
+            Description =
+              "Compile and verify a DesignRecipe v1 JSON document, shareable ?studio=v1.<preset>.<delta> fragment, or curated ScientificModernism presetId under WIRE_FORMAT §21.1 limits, optionally emitting canonical light+dark CSS and DTCG ThemeManifest with $extensions.fuaran.recipe."
+            ParametersSchema =
+              sObj
+                  [ "grammar",
+                    sObjOrStr
+                        "Optional DesignLanguageSpec JSON object, JSON string, or built-in id ('scientific-modernism' | 'fuaran-reference')."
+                    "includeCss", sBool "When true, include the canonical light+dark brand CSS stylesheet."
+                    "includeManifest",
+                    sBool "When true, include DTCG ThemeManifest JSON with $extensions.fuaran.recipe."
+                    "includeResolvedTheme", sBool "When true, include the full ResolvedTheme JSON."
+                    "presetId", sStr "Optional curated preset slug (e.g. 'mineral-and-copper', 'oxide-and-slate')."
+                    "recipe", sObjOrStr "Optional DesignRecipe v1 JSON object or canonical JSON string."
+                    "studioFragment", sStr "Optional shareable ?studio=v1.<preset>.<delta> URL fragment or token." ]
+                  [] } ]
 
     /// Look up a tool definition by name.
     let tryFindTool (name: string) : AiToolDefinition option =
@@ -264,10 +284,15 @@ module AiTools =
 
     let private decodeOptionalGrammar
         (limits: JsonLimits)
+        (defaultGrammar: DesignLanguageSpec)
         (fields: (string * JVal) list)
         : Result<DesignLanguageSpec, string> =
         match tryField "grammar" fields with
-        | None -> Ok FuaranReference.spec
+        | None -> Ok defaultGrammar
+        | Some(JStr idOrJson) ->
+            match ScientificModernism.tryFindGrammar idOrJson with
+            | Some builtIn -> Ok builtIn
+            | None -> decodeEmbedded limits "$.grammar" DesignLanguageSpec.ofJson (JStr idOrJson)
         | Some gv -> decodeEmbedded limits "$.grammar" DesignLanguageSpec.ofJson gv
 
     let private parsePatchOp (path: string) (v: JVal) : Result<SpecPatchOp, string> =
@@ -396,7 +421,8 @@ module AiTools =
         | None -> Error "[MissingField at $.brief] Missing required parameter 'brief'."
         | Some briefVal ->
             match
-                decodeOptionalGrammar limits fields, decodeEmbedded limits "$.brief" ChromaticBrief.ofJson briefVal
+                decodeOptionalGrammar limits FuaranReference.spec fields,
+                decodeEmbedded limits "$.brief" ChromaticBrief.ofJson briefVal
             with
             | Error e, _
             | _, Error e -> Error e
@@ -455,7 +481,7 @@ module AiTools =
         | None -> Error "[MissingField at $.spec] Missing required parameter 'spec'."
         | Some specVal ->
             match
-                decodeOptionalGrammar limits fields,
+                decodeOptionalGrammar limits FuaranReference.spec fields,
                 decodeEmbedded limits "$.spec" ThemeSpecification.ofJson specVal,
                 parsePatchList fields
             with
@@ -526,7 +552,7 @@ module AiTools =
             | Some rtVal, _ -> decodeEmbedded limits "$.resolvedTheme" ResolvedTheme.ofJson rtVal
             | None, Some specVal ->
                 match
-                    decodeOptionalGrammar limits fields,
+                    decodeOptionalGrammar limits FuaranReference.spec fields,
                     decodeEmbedded limits "$.spec" ThemeSpecification.ofJson specVal
                 with
                 | Error e, _
@@ -727,6 +753,194 @@ module AiTools =
                           "tool", JStr "optimise_chart_palette" ]
                 )
 
+    let private runListPresets () : Result<JVal, string> =
+        let fontsJson =
+            FontCatalogue.all
+            |> List.map (fun fm ->
+                JObj
+                    [ "category", JStr(sprintf "%A" fm.Category)
+                      "displayName", JStr fm.DisplayName
+                      "familyId", JStr fm.FamilyId
+                      "licence", JStr fm.Licence
+                      "supportsItalic", JBool fm.SupportsItalic ])
+            |> JArr
+
+        let mutable err: string option = None
+        let items = ResizeArray<JVal>()
+
+        for desc in ScientificModernism.presetDescriptors do
+            if err.IsNone then
+                match
+                    ScientificModernism.compileRecipe desc.Recipe, ScientificModernism.encodeStudioFragment desc.Recipe
+                with
+                | Error r, _ -> err <- Some(RecipeRefusal.describe r)
+                | _, Error r -> err <- Some(RecipeRefusal.describe r)
+                | Ok(_, resolved, _), Ok frag ->
+                    items.Add(
+                        JObj
+                            [ "id", JStr desc.Id
+                              "name", JStr desc.Name
+                              "recipe", DesignRecipe.toJson desc.Recipe
+                              "resolvedThemeSummary", encodeResolvedSummary resolved
+                              "studioFragment", JStr frag
+                              "summary", JStr desc.Summary ]
+                    )
+
+        match err with
+        | Some msg -> Error msg
+        | None ->
+            Ok(
+                JObj
+                    [ "designLanguage",
+                      JObj
+                          [ "id", JStr ScientificModernism.Id
+                            "name", JStr ScientificModernism.spec.Name
+                            "version", JStr ScientificModernism.Version ]
+                      "fontCatalogue", fontsJson
+                      "ok", JBool true
+                      "presets", JArr(items |> List.ofSeq)
+                      "tool", JStr "list_scientific_modernism_presets" ]
+            )
+
+    let private runCompileDesignRecipe (limits: JsonLimits) (fields: (string * JVal) list) : Result<JVal, string> =
+        let recipeRes =
+            match tryField "recipe" fields, tryField "studioFragment" fields, tryField "presetId" fields with
+            | Some(JObj _ as rv), _, _ ->
+                let canonicalBytes = Hash.utf8ByteCount (JsonCodec.writeCanonical rv)
+
+                if canonicalBytes > DesignRecipe.MaxPayloadBytes then
+                    Error(
+                        RecipeRefusal.describe (
+                            RecipeRefusal.make
+                                RecipeRefusalCode.PayloadTooLarge
+                                "$.recipe"
+                                (sprintf
+                                    "Recipe JSON (%d bytes) exceeds %d-byte limit."
+                                    canonicalBytes
+                                    DesignRecipe.MaxPayloadBytes)
+                        )
+                    )
+                else
+                    DesignRecipe.decodeJson "$.recipe" rv |> Result.mapError RecipeRefusal.describe
+            | Some(JStr rJson), _, _ ->
+                if Hash.utf8ByteCount rJson > DesignRecipe.MaxPayloadBytes then
+                    Error(
+                        RecipeRefusal.describe (
+                            RecipeRefusal.make
+                                RecipeRefusalCode.PayloadTooLarge
+                                "$.recipe"
+                                (sprintf "Recipe JSON exceeds %d bytes." DesignRecipe.MaxPayloadBytes)
+                        )
+                    )
+                else
+                    DesignRecipe.decode rJson |> Result.mapError RecipeRefusal.describe
+            | Some _, _, _ -> Error "[malformed-json at $.recipe] Expected DesignRecipe JSON object or string."
+            | None, Some(JStr frag), _ ->
+                ScientificModernism.decodeStudioFragment frag
+                |> Result.mapError RecipeRefusal.describe
+            | None, Some _, _ -> Error "[malformed-studio-fragment at $.studioFragment] Expected studio URL string."
+            | None, None, Some(JStr pId) ->
+                match ScientificModernism.tryFindPreset pId with
+                | Some p -> Ok p
+                | None ->
+                    Error(
+                        RecipeRefusal.describe (
+                            RecipeRefusal.make
+                                RecipeRefusalCode.UnknownPreset
+                                "$.presetId"
+                                (sprintf "Unknown preset '%s'." pId)
+                        )
+                    )
+            | None, None, Some _ -> Error "[unknown-preset at $.presetId] Expected preset id string."
+            | None, None, None -> Ok ScientificModernism.defaultPreset
+
+        match recipeRes with
+        | Error e -> Error e
+        | Ok recipe ->
+            let defaultLang =
+                ScientificModernism.tryFindGrammar recipe.DesignLanguageId
+                |> Option.defaultValue ScientificModernism.spec
+
+            match decodeOptionalGrammar limits defaultLang fields with
+            | Error e -> Error e
+            | Ok grammar ->
+                let includeCss =
+                    tryField "includeCss" fields
+                    |> Option.bind asBoolOpt
+                    |> Option.defaultValue false
+
+                let includeManifest =
+                    tryField "includeManifest" fields
+                    |> Option.bind asBoolOpt
+                    |> Option.defaultValue false
+
+                let includeResolved =
+                    tryField "includeResolvedTheme" fields
+                    |> Option.bind asBoolOpt
+                    |> Option.defaultValue false
+
+                match DesignRecipe.compileWithSpec grammar recipe with
+                | Error r -> Error(RecipeRefusal.describe r)
+                | Ok(specRes, resolved, diags) ->
+                    let verification = Compiler.verifyResolvedTheme resolved
+
+                    let fragRes =
+                        ScientificModernism.encodeStudioFragment recipe
+                        |> Result.mapError RecipeRefusal.describe
+
+                    let cssRes =
+                        if includeCss then
+                            match Compiler.tryEmitCss resolved with
+                            | Ok css -> Ok(Some css)
+                            | Error ce -> Error(Compiler.describeError ce)
+                        else
+                            Ok None
+
+                    let manifestRes =
+                        if includeManifest then
+                            let m = Compiler.toThemeManifest resolved
+
+                            DesignRecipe.embedInThemeManifestJson recipe m
+                            |> Result.mapError RecipeRefusal.describe
+                            |> Result.map Some
+                        else
+                            Ok None
+
+                    match fragRes, cssRes, manifestRes with
+                    | Error e, _, _
+                    | _, Error e, _
+                    | _, _, Error e -> Error e
+                    | Ok frag, Ok cssMaybe, Ok manifestJsonOpt ->
+                        let allClean =
+                            verification |> List.forall (fun d -> d.Severity <> DiagnosticSeverity.Error)
+
+                        let pairs =
+                            [ Some("tool", JStr "compile_design_recipe")
+                              Some("ok", JBool true)
+                              Some("passed", JBool allClean)
+                              Some("recipe", DesignRecipe.toJson recipe)
+                              Some("studioFragment", JStr frag)
+                              Some(
+                                  "designLanguage",
+                                  JObj
+                                      [ "id", JStr grammar.Id
+                                        "name", JStr grammar.Name
+                                        "version", JStr grammar.Version ]
+                              )
+                              Some("themeSpecification", ThemeSpecification.toJson specRes)
+                              Some("resolvedThemeSummary", encodeResolvedSummary resolved)
+                              Some("diagnostics", JArr(diags |> List.map encodeDiagnostic))
+                              Some("verificationReport", encodeVerificationReport verification)
+                              (if includeResolved then
+                                   Some("resolvedTheme", ResolvedTheme.toJson resolved)
+                               else
+                                   None)
+                              cssMaybe |> Option.map (fun c -> "css", JStr c)
+                              manifestJsonOpt |> Option.map (fun mj -> "themeManifestJson", JStr mj) ]
+                            |> List.choose id
+
+                        Ok(JObj pairs)
+
     /// Dispatch a tool invocation using an already-bounded `JVal` argument object under `limits`.
     let dispatchJValWithLimits (limits: JsonLimits) (toolName: string) (args: JVal) : Result<JVal, string> =
         if isNull toolName || toolName.Trim() = "" then
@@ -740,6 +954,8 @@ module AiTools =
                 | "patch_theme_spec" -> runPatchSpec limits fields
                 | "audit_theme_contrast_and_cvd" -> runAuditTheme limits fields
                 | "optimise_chart_palette" -> runOptimiseChartPalette fields
+                | "list_scientific_modernism_presets" -> runListPresets ()
+                | "compile_design_recipe" -> runCompileDesignRecipe limits fields
                 | unknown -> Error(sprintf "Unknown ColourDesigner AI tool '%s'." unknown)
 
     /// Dispatch a tool invocation over raw JSON argument text under explicit `JsonLimits`,

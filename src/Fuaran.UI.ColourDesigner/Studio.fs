@@ -64,13 +64,26 @@ type StudioMsg =
     | SelectTab of StudioTab
     | SelectTabIndex of int
     | SelectGrammar of string
+    | SelectPreset of string
     | SetIdentityHue of float
     | SetIdentityChroma of float
+    | SetAccentHue of float option
+    | SetAccentChroma of float option
     | SetPaperTemperature of float
+    | SetChromaticDistribution of ChromaticDistribution
     | SetTextContrastFloor of float
     | SetPreferredTextContrast of float
     | SetControlContrastFloor of float
     | SetDensity of DensityProfile
+    | SetDisplayFamily of string
+    | SetInterfaceFamily of string
+    | SetMonoFamily of string
+    | SetBaseSizePx of float
+    | SetScaleRatio of float
+    | SetSeparationStrategy of SeparationStrategy
+    | SetSecondarySeparationMix of SeparationStrategy option
+    | SetCornerRadiusPx of float
+    | SetReadingMeasureRem of float
     | SetPreviewMode of ThemeMode
     | SetInspectedSurface of ConcreteSurface
     | SetCvdMode of VisionMode
@@ -82,6 +95,10 @@ type StudioMsg =
     | ImportBriefJson
     | UpdateSpecImportText of string
     | ImportSpecJson
+    | UpdateRecipeImportText of string
+    | ImportRecipeJson
+    | UpdateStudioFragmentImportText of string
+    | ImportStudioFragment
     | ResetToGrammarDefaults
     | NoOp
 
@@ -89,7 +106,9 @@ type StudioMsg =
 type StudioModel =
     { Grammars: DesignLanguageSpec list
       SelectedGrammarId: string
+      SelectedPresetId: string option
       Brief: ChromaticBrief
+      Recipe: DesignRecipe
       Spec: ThemeSpecification
       Resolved: ResolvedTheme
       Diagnostics: CompileDiagnostic list
@@ -102,9 +121,12 @@ type StudioModel =
       ChartOptimisation: SeriesOptimisationResult option
       ChartBaselineNormalDeltaE: float
       ChartBaselineCvdDeltaE: float
+      StudioUrlFragment: string
       GrammarImportText: string
       BriefImportText: string
       SpecImportText: string
+      RecipeImportText: string
+      StudioFragmentImportText: string
       ImportStatus: string option
       ExtraSpecimens: (string * (StudioModel -> Node<StudioMsg>)) list
       StaticSpecimens: (string * Node<unit>) list }
@@ -178,11 +200,11 @@ module StudioConfig =
                     Surface = None
                     Appearance = ConcreteAppearance.Subtle } ] }
 
-    /// Default public `StudioConfig` shipping `FuaranReference` and `warmPaperContrastGrammar`.
+    /// Default public `StudioConfig` shipping `ScientificModernism`, `FuaranReference`, and `warmPaperContrastGrammar`.
     let defaults: StudioConfig =
-        { Grammars = [ FuaranReference.spec; warmPaperContrastGrammar ]
-          InitialGrammarId = Some FuaranReference.Id
-          InitialBrief = None
+        { Grammars = [ ScientificModernism.spec; FuaranReference.spec; warmPaperContrastGrammar ]
+          InitialGrammarId = Some ScientificModernism.Id
+          InitialBrief = Some ScientificModernism.defaultBrief
           ExtraSpecimens = []
           StaticSpecimens = [] }
 
@@ -216,19 +238,45 @@ module Studio =
 
             minNorm, minCvd
 
-    let private defaultBriefFor (grammar: DesignLanguageSpec) : ChromaticBrief =
-        if grammar.Id = FuaranReference.Id then
-            FuaranReference.defaultBrief
+    let private defaultBriefFor (grammar: DesignLanguageSpec) : ChromaticBrief * string option =
+        if grammar.Id = ScientificModernism.Id then
+            ScientificModernism.defaultBrief, Some ScientificModernism.DefaultPresetId
+        elif grammar.Id = FuaranReference.Id then
+            FuaranReference.defaultBrief, None
         else
             { ChromaticBrief.defaults grammar.Id with
                 Name = grammar.Name + " Default"
-                Version = grammar.Version }
+                Version = grammar.Version },
+            None
 
-    let private compileIntoModel
+    let private syncRecipeState
+        (mode: ThemeMode)
+        (presetId: string option)
+        (brief: ChromaticBrief)
+        (fallback: DesignRecipe)
+        : DesignRecipe * string * string =
+        let recipe =
+            match DesignRecipe.fromChromaticBrief mode presetId brief with
+            | Ok r -> r
+            | Error _ -> fallback
+
+        let recipeJson = DesignRecipe.encode recipe
+
+        let frag =
+            ScientificModernism.encodeStudioFragment recipe
+            |> Result.defaultValue ("?studio=v1." + ScientificModernism.DefaultPresetId + ".e30")
+
+        recipe, recipeJson, frag
+
+    let private compileIntoModelWithPreset
         (grammar: DesignLanguageSpec)
+        (presetId: string option)
         (brief: ChromaticBrief)
         (model: StudioModel)
         : StudioModel =
+        let recipe, recipeJson, frag =
+            syncRecipeState model.PreviewMode presetId brief model.Recipe
+
         match Compiler.compileBrief grammar brief with
         | Ok(spec, resolved, diags) ->
             let verification = Compiler.verifyResolvedTheme resolved
@@ -243,7 +291,9 @@ module Studio =
 
             { model with
                 SelectedGrammarId = grammar.Id
+                SelectedPresetId = presetId
                 Brief = brief
+                Recipe = recipe
                 Spec = spec
                 Resolved = resolved
                 Diagnostics = allDiags
@@ -252,21 +302,91 @@ module Studio =
                 ChartOptimisation = optRes
                 ChartBaselineNormalDeltaE = baseNorm
                 ChartBaselineCvdDeltaE = baseCvd
+                StudioUrlFragment = frag
                 GrammarImportText = DesignLanguageSpec.encode grammar
                 BriefImportText = ChromaticBrief.encode brief
-                SpecImportText = ThemeSpecification.encode spec }
+                SpecImportText = ThemeSpecification.encode spec
+                RecipeImportText = recipeJson
+                StudioFragmentImportText = frag }
         | Error err ->
             { model with
                 SelectedGrammarId = grammar.Id
+                SelectedPresetId = presetId
                 Brief = brief
+                Recipe = recipe
                 CompileError = Some(Compiler.describeError err)
-                BriefImportText = ChromaticBrief.encode brief }
+                StudioUrlFragment = frag
+                BriefImportText = ChromaticBrief.encode brief
+                RecipeImportText = recipeJson
+                StudioFragmentImportText = frag }
+
+    let private compileIntoModel
+        (grammar: DesignLanguageSpec)
+        (brief: ChromaticBrief)
+        (model: StudioModel)
+        : StudioModel =
+        compileIntoModelWithPreset grammar None brief model
+
+    let private compileRecipeIntoModel
+        (grammar: DesignLanguageSpec)
+        (recipe: DesignRecipe)
+        (model: StudioModel)
+        : StudioModel =
+        match DesignRecipe.compileWithSpec grammar recipe with
+        | Error refusal ->
+            { model with
+                ImportStatus = Some("DesignRecipe refused: " + RecipeRefusal.describe refusal) }
+        | Ok(spec, resolved, diags) ->
+            let verification = Compiler.verifyResolvedTheme resolved
+            let allDiags = diags @ verification |> List.distinct
+            let seriesHex = resolved.Scale.ChartSeriesHex
+            let baseNorm, baseCvd = computeChartBaselines seriesHex
+
+            let optRes =
+                match AnalyticalPalettes.optimiseSeriesOrder seriesHex with
+                | Ok r -> Some r
+                | Error _ -> None
+
+            let brief = DesignRecipe.toChromaticBrief recipe
+            let recipeJson = DesignRecipe.encode recipe
+
+            let frag =
+                ScientificModernism.encodeStudioFragment recipe
+                |> Result.defaultValue ("?studio=v1." + ScientificModernism.DefaultPresetId + ".e30")
+
+            let updatedGrammars =
+                if model.Grammars |> List.exists (fun g -> g.Id = grammar.Id) then
+                    model.Grammars
+                else
+                    grammar :: model.Grammars
+
+            { model with
+                Grammars = updatedGrammars
+                SelectedGrammarId = grammar.Id
+                SelectedPresetId = recipe.PresetId
+                PreviewMode = recipe.Mode
+                Brief = brief
+                Recipe = recipe
+                Spec = spec
+                Resolved = resolved
+                Diagnostics = allDiags
+                CompileError = None
+                ChartInputHex = seriesHex
+                ChartOptimisation = optRes
+                ChartBaselineNormalDeltaE = baseNorm
+                ChartBaselineCvdDeltaE = baseCvd
+                StudioUrlFragment = frag
+                GrammarImportText = DesignLanguageSpec.encode grammar
+                BriefImportText = ChromaticBrief.encode brief
+                SpecImportText = ThemeSpecification.encode spec
+                RecipeImportText = recipeJson
+                StudioFragmentImportText = frag }
 
     /// Initialise a `StudioModel` from an explicit `StudioConfig`.
     let initWithConfig (config: StudioConfig) : StudioModel =
         let grammars =
             if config.Grammars.IsEmpty then
-                [ FuaranReference.spec ]
+                [ ScientificModernism.spec; FuaranReference.spec ]
             else
                 config.Grammars
 
@@ -278,14 +398,26 @@ module Studio =
                 |> Option.defaultValue grammars.Head
             | None -> grammars.Head
 
-        let initialBrief =
+        let initialBrief, initialPresetId =
             match config.InitialBrief with
             | Some b ->
-                if grammars |> List.exists (fun g -> g.Id = b.DesignLanguageId) then
-                    b
-                else
-                    { b with
-                        DesignLanguageId = initialGrammar.Id }
+                let resolvedBrief =
+                    if grammars |> List.exists (fun g -> g.Id = b.DesignLanguageId) then
+                        b
+                    else
+                        { b with
+                            DesignLanguageId = initialGrammar.Id }
+
+                let pOpt =
+                    if
+                        resolvedBrief.DesignLanguageId = ScientificModernism.Id
+                        && config.InitialBrief = Some ScientificModernism.defaultBrief
+                    then
+                        Some ScientificModernism.DefaultPresetId
+                    else
+                        None
+
+                resolvedBrief, pOpt
             | None -> defaultBriefFor initialGrammar
 
         let targetGrammar =
@@ -310,24 +442,32 @@ module Studio =
             | Ok r -> Some r
             | Error _ -> None
 
+        let initialRecipe, initialRecipeJson, initialFrag =
+            syncRecipeState ThemeMode.Light initialPresetId initialBrief ScientificModernism.defaultPreset
+
         { Grammars = grammars
           SelectedGrammarId = targetGrammar.Id
+          SelectedPresetId = initialPresetId
           Brief = initialBrief
+          Recipe = initialRecipe
           Spec = fallbackSpec
           Resolved = fallbackResolved
           Diagnostics = fallbackDiags @ Compiler.verifyResolvedTheme fallbackResolved |> List.distinct
           CompileError = None
           ActiveTab = StudioTab.IdentityAndBrief
-          PreviewMode = ThemeMode.Light
+          PreviewMode = initialRecipe.Mode
           InspectedSurface = ConcreteSurface.Canvas
           CvdMode = VisionMode.Normal
           ChartInputHex = seriesHex
           ChartOptimisation = optRes
           ChartBaselineNormalDeltaE = baseNorm
           ChartBaselineCvdDeltaE = baseCvd
+          StudioUrlFragment = initialFrag
           GrammarImportText = DesignLanguageSpec.encode targetGrammar
           BriefImportText = ChromaticBrief.encode initialBrief
           SpecImportText = ThemeSpecification.encode fallbackSpec
+          RecipeImportText = initialRecipeJson
+          StudioFragmentImportText = initialFrag
           ImportStatus = None
           ExtraSpecimens = config.ExtraSpecimens
           StaticSpecimens = config.StaticSpecimens }
@@ -359,6 +499,21 @@ module Studio =
                                 LockedSeriesHex = None } }
 
                 compileIntoModel nextGrammar nextBrief { model with ImportStatus = None }
+        | StudioMsg.SelectPreset presetId ->
+            match ScientificModernism.tryFindDescriptor presetId with
+            | None ->
+                { model with
+                    ImportStatus = Some(sprintf "Unknown preset id '%s'." presetId) }
+            | Some desc ->
+                let targetGrammar =
+                    model.Grammars
+                    |> List.tryFind (fun g -> g.Id = ScientificModernism.Id)
+                    |> Option.defaultValue ScientificModernism.spec
+
+                let compiled = compileRecipeIntoModel targetGrammar desc.Recipe model
+
+                { compiled with
+                    ImportStatus = Some(sprintf "Applied preset '%s' (%s)." desc.Name desc.Id) }
         | StudioMsg.SetIdentityHue hue ->
             let normHue = Oklch.normalizeHue hue
 
@@ -381,6 +536,32 @@ module Studio =
                             ToneAnchors = Map.remove ToneVariant.Brand model.Brief.LockedAnchors.ToneAnchors } }
 
             compileIntoModel grammar nextBrief model
+        | StudioMsg.SetAccentHue hueOpt ->
+            let nextBrief =
+                { model.Brief with
+                    AccentHue = hueOpt |> Option.map Oklch.normalizeHue
+                    LockedAnchors =
+                        { model.Brief.LockedAnchors with
+                            AccentGraphicalHex = None
+                            AccentFgHex = None } }
+
+            compileIntoModel grammar nextBrief model
+        | StudioMsg.SetAccentChroma chromaOpt ->
+            let nextBrief =
+                { model.Brief with
+                    AccentChroma = chromaOpt |> Option.map (max 0.0 >> min 0.25)
+                    LockedAnchors =
+                        { model.Brief.LockedAnchors with
+                            AccentGraphicalHex = None
+                            AccentFgHex = None } }
+
+            compileIntoModel grammar nextBrief model
+        | StudioMsg.SetChromaticDistribution distro ->
+            compileIntoModel
+                grammar
+                { model.Brief with
+                    ChromaticDistribution = distro }
+                model
         | StudioMsg.SetPaperTemperature temp ->
             let clamped = max -1.0 (min 1.0 temp)
 
@@ -429,7 +610,115 @@ module Studio =
 
             compileIntoModel grammar nextBrief model
         | StudioMsg.SetDensity density -> compileIntoModel grammar { model.Brief with Density = density } model
-        | StudioMsg.SetPreviewMode mode -> { model with PreviewMode = mode }
+        | StudioMsg.SetDisplayFamily fam ->
+            match FontCatalogue.tryFind fam with
+            | None ->
+                { model with
+                    ImportStatus = Some(sprintf "Unknown FontCatalogue display family '%s'." fam) }
+            | Some fm ->
+                let nextBrief =
+                    { model.Brief with
+                        Typography =
+                            { model.Brief.Typography with
+                                DisplayFontFamily = Some fm.FamilyId } }
+
+                compileIntoModel grammar nextBrief model
+        | StudioMsg.SetInterfaceFamily fam ->
+            match FontCatalogue.tryFind fam with
+            | None ->
+                { model with
+                    ImportStatus = Some(sprintf "Unknown FontCatalogue interface family '%s'." fam) }
+            | Some fm ->
+                let nextBrief =
+                    { model.Brief with
+                        Typography =
+                            { model.Brief.Typography with
+                                ReadingFontFamily = Some fm.FamilyId
+                                SansFontFamily = Some fm.FamilyId } }
+
+                compileIntoModel grammar nextBrief model
+        | StudioMsg.SetMonoFamily fam ->
+            match FontCatalogue.tryFind fam with
+            | None ->
+                { model with
+                    ImportStatus = Some(sprintf "Unknown FontCatalogue mono family '%s'." fam) }
+            | Some fm ->
+                let nextBrief =
+                    { model.Brief with
+                        Typography =
+                            { model.Brief.Typography with
+                                MonoFontFamily = Some fm.FamilyId } }
+
+                compileIntoModel grammar nextBrief model
+        | StudioMsg.SetBaseSizePx px ->
+            let clamped = max 13.0 (min 20.0 px)
+
+            let nextBrief =
+                { model.Brief with
+                    Typography =
+                        { model.Brief.Typography with
+                            BaseSizePx = Some clamped } }
+
+            compileIntoModel grammar nextBrief model
+        | StudioMsg.SetScaleRatio ratio ->
+            let clamped = max 1.125 (min 1.333 ratio)
+
+            let nextBrief =
+                { model.Brief with
+                    Typography =
+                        { model.Brief.Typography with
+                            ScaleRatio = Some clamped } }
+
+            compileIntoModel grammar nextBrief model
+        | StudioMsg.SetSeparationStrategy sep ->
+            let nextBrief =
+                { model.Brief with
+                    Spatial =
+                        { model.Brief.Spatial with
+                            Separation = Some sep } }
+
+            compileIntoModel grammar nextBrief model
+        | StudioMsg.SetSecondarySeparationMix mixOpt ->
+            let nextBrief =
+                { model.Brief with
+                    Spatial =
+                        { model.Brief.Spatial with
+                            SecondarySeparationMix = mixOpt } }
+
+            compileIntoModel grammar nextBrief model
+        | StudioMsg.SetCornerRadiusPx px ->
+            let clamped = max 0.0 (min 16.0 px)
+
+            let nextBrief =
+                { model.Brief with
+                    Spatial =
+                        { model.Brief.Spatial with
+                            CornerRadiusPx = Some clamped } }
+
+            compileIntoModel grammar nextBrief model
+        | StudioMsg.SetReadingMeasureRem measure ->
+            let clamped = max 42.0 (min 68.0 measure)
+
+            let nextBrief =
+                { model.Brief with
+                    Spatial =
+                        { model.Brief.Spatial with
+                            ReadingMeasureRem = Some clamped } }
+
+            compileIntoModel grammar nextBrief model
+        | StudioMsg.SetPreviewMode mode ->
+            let nextRecipe = { model.Recipe with Mode = mode }
+
+            let nextFrag =
+                ScientificModernism.encodeStudioFragment nextRecipe
+                |> Result.defaultValue model.StudioUrlFragment
+
+            { model with
+                PreviewMode = mode
+                Recipe = nextRecipe
+                StudioUrlFragment = nextFrag
+                RecipeImportText = DesignRecipe.encode nextRecipe
+                StudioFragmentImportText = nextFrag }
         | StudioMsg.SetInspectedSurface surf -> { model with InspectedSurface = surf }
         | StudioMsg.SetCvdMode mode -> { model with CvdMode = mode }
         | StudioMsg.OptimiseChartOrder ->
@@ -543,11 +832,77 @@ module Studio =
                         ChartBaselineCvdDeltaE = baseCvd
                         SpecImportText = ThemeSpecification.encode importedSpec
                         ImportStatus = Some(sprintf "Resolved ThemeSpecification '%s'." importedSpec.Meta.Name) }
-        | StudioMsg.ResetToGrammarDefaults ->
-            let resetBrief = defaultBriefFor grammar
+        | StudioMsg.UpdateRecipeImportText txt -> { model with RecipeImportText = txt }
+        | StudioMsg.ImportRecipeJson ->
+            let decodeRes =
+                if model.RecipeImportText.Contains "$extensions" then
+                    DesignRecipe.extractFromThemeManifestJson model.RecipeImportText
+                    |> Result.map fst
+                else
+                    DesignRecipe.decode model.RecipeImportText
 
-            compileIntoModel
+            match decodeRes with
+            | Error refusal ->
+                { model with
+                    ImportStatus = Some("DesignRecipe decode refused: " + RecipeRefusal.describe refusal) }
+            | Ok importedRecipe ->
+                let targetGrammar =
+                    model.Grammars
+                    |> List.tryFind (fun g -> g.Id = importedRecipe.DesignLanguageId)
+                    |> Option.orElse (ScientificModernism.tryFindGrammar importedRecipe.DesignLanguageId)
+                    |> Option.defaultValue grammar
+
+                let compiled =
+                    compileRecipeIntoModel
+                        targetGrammar
+                        { importedRecipe with
+                            DesignLanguageId = targetGrammar.Id }
+                        model
+
+                match compiled.CompileError with
+                | Some _ -> compiled
+                | None ->
+                    { compiled with
+                        ImportStatus =
+                            Some(
+                                sprintf
+                                    "Imported DesignRecipe v%d (%s)."
+                                    importedRecipe.SchemaVersion
+                                    (importedRecipe.PresetId |> Option.defaultValue "custom")
+                            ) }
+        | StudioMsg.UpdateStudioFragmentImportText txt ->
+            { model with
+                StudioFragmentImportText = txt }
+        | StudioMsg.ImportStudioFragment ->
+            match ScientificModernism.decodeStudioFragment model.StudioFragmentImportText with
+            | Error refusal ->
+                { model with
+                    ImportStatus = Some("?studio= fragment refused: " + RecipeRefusal.describe refusal) }
+            | Ok sharedRecipe ->
+                let targetGrammar =
+                    model.Grammars
+                    |> List.tryFind (fun g -> g.Id = sharedRecipe.DesignLanguageId)
+                    |> Option.orElse (ScientificModernism.tryFindGrammar sharedRecipe.DesignLanguageId)
+                    |> Option.defaultValue grammar
+
+                let compiled = compileRecipeIntoModel targetGrammar sharedRecipe model
+
+                match compiled.CompileError with
+                | Some _ -> compiled
+                | None ->
+                    { compiled with
+                        ImportStatus =
+                            Some(
+                                sprintf
+                                    "Loaded shared ?studio= session recipe (%s)."
+                                    (sharedRecipe.PresetId |> Option.defaultValue "custom")
+                            ) }
+        | StudioMsg.ResetToGrammarDefaults ->
+            let resetBrief, resetPresetId = defaultBriefFor grammar
+
+            compileIntoModelWithPreset
                 grammar
+                resetPresetId
                 resetBrief
                 { model with
                     ImportStatus = Some "Reset to grammar defaults." }
@@ -576,10 +931,39 @@ module Studio =
         let grammarOpts =
             model.Grammars |> List.map (fun g -> opt g.Id (sprintf "%s (%s)" g.Name g.Id))
 
+        let presetOpts =
+            opt "__custom__" "Custom (unsaved recipe edits)"
+            :: (ScientificModernism.presetDescriptors
+                |> List.map (fun p -> opt p.Id (sprintf "%s (%s)" p.Name p.Id)))
+
+        let selectedPresetValue = model.SelectedPresetId |> Option.defaultValue "__custom__"
+
         let densityOpts =
             [ opt "Compact" "Compact"
               opt "Standard" "Standard"
               opt "Spacious" "Spacious" ]
+
+        let distroOpts =
+            [ opt "Restrained" "Restrained"
+              opt "Balanced" "Balanced"
+              opt "Expressive" "Expressive" ]
+
+        let separationOpts =
+            SeparationStrategy.all
+            |> List.map (fun s -> opt (SeparationStrategy.toString s) (SeparationStrategy.toString s))
+
+        let separationMixOpts = opt "None" "None (single strategy)" :: separationOpts
+
+        let fontOpts =
+            FontCatalogue.all
+            |> List.map (fun fm -> opt fm.FamilyId (sprintf "%s (%s)" fm.DisplayName fm.Licence))
+
+        let monoFontOpts =
+            FontCatalogue.all
+            |> List.filter (fun fm ->
+                fm.Category = FontCategory.Mono
+                || fm.FamilyId = FontCatalogue.ibmPlexMono.FamilyId)
+            |> List.map (fun fm -> opt fm.FamilyId (sprintf "%s (%s)" fm.DisplayName fm.Licence))
 
         let floorOpts =
             [ opt "4.5" "4.5:1 (AA Body)"
@@ -596,6 +980,16 @@ module Studio =
 
         let hue = currentHue model grammar
         let chroma = currentChroma model grammar
+        let accentHue = model.Recipe.Colour.AccentHue |> Option.defaultValue 47.8
+        let accentChroma = model.Recipe.Colour.AccentChroma |> Option.defaultValue 0.1060
+
+        let activeSepStr = SeparationStrategy.toString model.Recipe.Spatial.Separation
+
+        let activeSepMixStr =
+            model.Recipe.Spatial.SecondarySeparationMix
+            |> Option.map SeparationStrategy.toString
+            |> Option.defaultValue "None"
+
         let canvas = model.Resolved.Light.Canvas
 
         Fuaran.box
@@ -607,7 +1001,7 @@ module Studio =
                           "studio-identity-heading"
                           { Defaults.heading with
                               Level = 2
-                              Text = TextSource.Literal "Design Language & Chromatic Brief" }
+                              Text = TextSource.Literal "Design Language, Curated Presets, Typography & Spatial Policy" }
                       Fuaran.form
                           "studio-identity-form"
                           { Defaults.form with
@@ -615,6 +1009,19 @@ module Studio =
                               OnSubmit = Action.dispatch StudioMsg.ResetToGrammarDefaults
                               Fields =
                                   [ { Defaults.formField with
+                                        Id = "studio-preset-select"
+                                        Label = TextSource.Literal "ScientificModernism curated preset"
+                                        Kind =
+                                            FormFieldKind.choiceControl (
+                                                Binding.Static(Some presetOpts),
+                                                Binding.Static(Some selectedPresetValue),
+                                                (fun vOpt ->
+                                                    match vOpt with
+                                                    | Some p when p <> "__custom__" ->
+                                                        Action.dispatch (StudioMsg.SelectPreset p)
+                                                    | _ -> Action.dispatch StudioMsg.NoOp)
+                                            ) }
+                                    { Defaults.formField with
                                         Id = "studio-grammar-select"
                                         Label = TextSource.Literal "Design language grammar"
                                         Kind =
@@ -650,6 +1057,28 @@ module Studio =
                                                 step = 0.01
                                             ) }
                                     { Defaults.formField with
+                                        Id = "studio-accent-hue"
+                                        Label = TextSource.Literal "Secondary accent OKLCH hue (0-360 deg)"
+                                        Kind =
+                                            FormFieldKind.rangedNumberControl (
+                                                Binding.Static(Some accentHue),
+                                                (Some >> StudioMsg.SetAccentHue >> Action.dispatch),
+                                                min = 0.0,
+                                                max = 360.0,
+                                                step = 1.0
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-accent-chroma"
+                                        Label = TextSource.Literal "Secondary accent OKLCH chroma (0.00-0.25)"
+                                        Kind =
+                                            FormFieldKind.rangedNumberControl (
+                                                Binding.Static(Some accentChroma),
+                                                (Some >> StudioMsg.SetAccentChroma >> Action.dispatch),
+                                                min = 0.0,
+                                                max = 0.25,
+                                                step = 0.005
+                                            ) }
+                                    { Defaults.formField with
                                         Id = "studio-paper-temp"
                                         Label = TextSource.Literal "Paper temperature (-1.0 cool to +1.0 warm)"
                                         Kind =
@@ -659,6 +1088,26 @@ module Studio =
                                                 min = -1.0,
                                                 max = 1.0,
                                                 step = 0.05
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-distro-select"
+                                        Label = TextSource.Literal "Chromatic distribution"
+                                        Kind =
+                                            FormFieldKind.segmentedChoiceControl (
+                                                Binding.Static(Some distroOpts),
+                                                Binding.Static(
+                                                    Some(
+                                                        ChromaticDistribution.toString model.Brief.ChromaticDistribution
+                                                    )
+                                                ),
+                                                (fun vOpt ->
+                                                    let d =
+                                                        vOpt
+                                                        |> Option.bind ChromaticDistribution.tryParse
+                                                        |> Option.defaultValue ChromaticDistribution.Restrained
+
+                                                    Action.dispatch (StudioMsg.SetChromaticDistribution d)),
+                                                Orientation.Horizontal
                                             ) }
                                     { Defaults.formField with
                                         Id = "studio-contrast-floor"
@@ -692,6 +1141,120 @@ module Studio =
 
                                                     Action.dispatch (StudioMsg.SetDensity d)),
                                                 Orientation.Horizontal
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-display-font"
+                                        Label = TextSource.Literal "Display font family (FontCatalogue)"
+                                        Kind =
+                                            FormFieldKind.choiceControl (
+                                                Binding.Static(Some fontOpts),
+                                                Binding.Static(Some model.Recipe.Typography.DisplayFamily),
+                                                (fun vOpt ->
+                                                    vOpt
+                                                    |> Option.defaultValue model.Recipe.Typography.DisplayFamily
+                                                    |> StudioMsg.SetDisplayFamily
+                                                    |> Action.dispatch)
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-interface-font"
+                                        Label = TextSource.Literal "Interface & body font family (FontCatalogue)"
+                                        Kind =
+                                            FormFieldKind.choiceControl (
+                                                Binding.Static(Some fontOpts),
+                                                Binding.Static(Some model.Recipe.Typography.InterfaceFamily),
+                                                (fun vOpt ->
+                                                    vOpt
+                                                    |> Option.defaultValue model.Recipe.Typography.InterfaceFamily
+                                                    |> StudioMsg.SetInterfaceFamily
+                                                    |> Action.dispatch)
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-mono-font"
+                                        Label = TextSource.Literal "Monospace code font family (FontCatalogue)"
+                                        Kind =
+                                            FormFieldKind.choiceControl (
+                                                Binding.Static(Some monoFontOpts),
+                                                Binding.Static(Some model.Recipe.Typography.MonoFamily),
+                                                (fun vOpt ->
+                                                    vOpt
+                                                    |> Option.defaultValue model.Recipe.Typography.MonoFamily
+                                                    |> StudioMsg.SetMonoFamily
+                                                    |> Action.dispatch)
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-base-size-px"
+                                        Label = TextSource.Literal "Base font size (13-20 px)"
+                                        Kind =
+                                            FormFieldKind.rangedNumberControl (
+                                                Binding.Static(Some model.Recipe.Typography.BaseSizePx),
+                                                (StudioMsg.SetBaseSizePx >> Action.dispatch),
+                                                min = 13.0,
+                                                max = 20.0,
+                                                step = 0.5
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-scale-ratio"
+                                        Label = TextSource.Literal "Modular type scale ratio (1.125-1.333)"
+                                        Kind =
+                                            FormFieldKind.rangedNumberControl (
+                                                Binding.Static(Some model.Recipe.Typography.ScaleRatio),
+                                                (StudioMsg.SetScaleRatio >> Action.dispatch),
+                                                min = 1.125,
+                                                max = 1.333,
+                                                step = 0.025
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-separation-strategy"
+                                        Label = TextSource.Literal "Section separation strategy"
+                                        Kind =
+                                            FormFieldKind.choiceControl (
+                                                Binding.Static(Some separationOpts),
+                                                Binding.Static(Some activeSepStr),
+                                                (fun vOpt ->
+                                                    let sep =
+                                                        vOpt
+                                                        |> Option.bind SeparationStrategy.tryParse
+                                                        |> Option.defaultValue SeparationStrategy.Rules
+
+                                                    Action.dispatch (StudioMsg.SetSeparationStrategy sep))
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-separation-mix"
+                                        Label = TextSource.Literal "Secondary separation mix"
+                                        Kind =
+                                            FormFieldKind.choiceControl (
+                                                Binding.Static(Some separationMixOpts),
+                                                Binding.Static(Some activeSepMixStr),
+                                                (fun vOpt ->
+                                                    let mixOpt =
+                                                        match vOpt with
+                                                        | Some "None"
+                                                        | None -> None
+                                                        | Some s -> SeparationStrategy.tryParse s
+
+                                                    Action.dispatch (StudioMsg.SetSecondarySeparationMix mixOpt))
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-corner-radius-px"
+                                        Label = TextSource.Literal "Corner radius (0-16 px)"
+                                        Kind =
+                                            FormFieldKind.rangedNumberControl (
+                                                Binding.Static(Some model.Recipe.Spatial.CornerRadiusPx),
+                                                (StudioMsg.SetCornerRadiusPx >> Action.dispatch),
+                                                min = 0.0,
+                                                max = 16.0,
+                                                step = 1.0
+                                            ) }
+                                    { Defaults.formField with
+                                        Id = "studio-measure-rem"
+                                        Label = TextSource.Literal "Reading measure (42-68 rem)"
+                                        Kind =
+                                            FormFieldKind.rangedNumberControl (
+                                                Binding.Static(Some model.Recipe.Spatial.ReadingMeasureRem),
+                                                (StudioMsg.SetReadingMeasureRem >> Action.dispatch),
+                                                min = 42.0,
+                                                max = 68.0,
+                                                step = 2.0
                                             ) } ] }
                       Fuaran.box
                           "studio-identity-readout"
@@ -732,7 +1295,37 @@ module Studio =
                                                         "%d values / %d :root vars"
                                                         (ResolvedTheme.colourValueCount model.Resolved)
                                                         ResolvedTheme.TotalCssVariableCount
-                                                ) } ] } ] }
+                                                ) }
+                                    Fuaran.factSpec
+                                        "studio-fact-accent"
+                                        { Defaults.fact with
+                                            Label = TextSource.Literal "Accent gfx / fg / solid"
+                                            Value =
+                                                TextSource.Literal(
+                                                    sprintf
+                                                        "%s / %s / %s"
+                                                        canvas.Accent.Graphical
+                                                        canvas.Accent.Fg
+                                                        canvas.Accent.SolidBg
+                                                ) }
+                                    Fuaran.factSpec
+                                        "studio-fact-typo"
+                                        { Defaults.fact with
+                                            Label = TextSource.Literal "Typography & separation"
+                                            Value =
+                                                TextSource.Literal(
+                                                    sprintf
+                                                        "%s + %s (%.1fpx) · %s"
+                                                        model.Recipe.Typography.DisplayFamily
+                                                        model.Recipe.Typography.MonoFamily
+                                                        model.Recipe.Typography.BaseSizePx
+                                                        activeSepStr
+                                                ) }
+                                    Fuaran.factSpec
+                                        "studio-fact-studio-frag"
+                                        { Defaults.fact with
+                                            Label = TextSource.Literal "Shareable ?studio= fragment"
+                                            Value = TextSource.Literal model.StudioUrlFragment } ] } ] }
 
     let private viewSurfacesTab (model: StudioModel) : Node<StudioMsg> =
         let modeOpts = [ opt "Light" "Light Mode"; opt "Dark" "Dark Mode" ]
@@ -1274,6 +1867,36 @@ module Studio =
                               Heading = Some(TextSource.Literal statusHeading)
                               Body = TextSource.Literal statusBody }
                       Fuaran.form
+                          "studio-json-recipe-form"
+                          { Defaults.form with
+                              SubmitLabel = TextSource.Literal "Import DesignRecipe JSON (or DTCG $extensions)"
+                              OnSubmit = Action.dispatch StudioMsg.ImportRecipeJson
+                              Fields =
+                                  [ { Defaults.formField with
+                                        Id = "studio-recipe-json-input"
+                                        Label = TextSource.Literal "DesignRecipe v1 JSON (WIRE_FORMAT §21.1 <= 16 KB)"
+                                        Kind =
+                                            FormFieldKind.textAreaControl (
+                                                Binding.Static(Some model.RecipeImportText),
+                                                6,
+                                                (StudioMsg.UpdateRecipeImportText >> Action.dispatch)
+                                            ) } ] }
+                      Fuaran.form
+                          "studio-studio-fragment-form"
+                          { Defaults.form with
+                              SubmitLabel = TextSource.Literal "Load ?studio= session URL fragment"
+                              OnSubmit = Action.dispatch StudioMsg.ImportStudioFragment
+                              Fields =
+                                  [ { Defaults.formField with
+                                        Id = "studio-fragment-input"
+                                        Label = TextSource.Literal "Shareable ?studio=v1.<preset>.<delta> URL fragment"
+                                        Kind =
+                                            FormFieldKind.textAreaControl (
+                                                Binding.Static(Some model.StudioFragmentImportText),
+                                                2,
+                                                (StudioMsg.UpdateStudioFragmentImportText >> Action.dispatch)
+                                            ) } ] }
+                      Fuaran.form
                           "studio-json-grammar-form"
                           { Defaults.form with
                               SubmitLabel = TextSource.Literal "Import DesignLanguageSpec JSON"
@@ -1354,15 +1977,16 @@ module Studio =
                                         "studio-title"
                                         { Defaults.heading with
                                             Level = 1
-                                            Text = TextSource.Literal "Fuaran Colour Designer Studio" }
+                                            Text = TextSource.Literal "Fuaran UI Design Studio" }
                                     |> Node.withVoice FontVoice.Display
                                     Fuaran.text
                                         "studio-subtitle"
                                         (sprintf
-                                            "Active grammar: %s (%s v%s) · Brief: %s"
+                                            "Active grammar: %s (%s v%s) · Preset: %s · Brief: %s"
                                             grammar.Name
                                             grammar.Id
                                             grammar.Version
+                                            (model.SelectedPresetId |> Option.defaultValue "custom")
                                             model.Brief.Name)
                                     |> Node.withTone ToneVariant.Subdued ] }
                       yield! Option.toList errorBannerOpt
