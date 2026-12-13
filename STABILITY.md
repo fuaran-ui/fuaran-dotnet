@@ -7815,7 +7815,13 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.115.0 (DRAFT — untagged) — the slot opened after v0.114.0 was released, by Phase 3115 (the program adapters adopt `Fuaran.Program` 0.20.0), whose change is breaking
+## 0.115.1 (DRAFT — untagged) — patch fix for Fable 5 JSDoc comment emission
+
+- **Patch fix (`Fuaran.UI.ThemeManifest`, `Fuaran.UI`)**: Replaced literal block-comment closing sequences inside `///` F# XML doc comments in `ThemeBridge.fs`, `Project.fs`, and `MediaCapture.fs` (which Fable 5.0.0 emits unescaped inside `/** ... */` JSDoc blocks in `.fs.js`, causing a JavaScript syntax error when bundled by Vite/Rollup), and added a repository-wide source invariant test preventing recurrence. Zero public API or wire changes.
+
+---
+
+## 0.115.0 (RELEASED — tagged v0.115.0 at 9ed04dde, 2026-12-13) — the slot opened after v0.114.0 was released, by Phase 3115 (the program adapters adopt `Fuaran.Program` 0.20.0), whose change is breaking
 
 **Phase 3115 — BREAKING, opens this slot.** Packages `Fuaran.UI.Program` and `Fuaran.UI.Program.Server` are built
 against `Fuaran.Program.*` 0.20.0 (from 0.17.0, one hop across 0.18.0 and 0.19.0, each breaking in Program's own

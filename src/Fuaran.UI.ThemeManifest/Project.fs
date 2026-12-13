@@ -33,7 +33,7 @@ open Fuaran.UI.ThemeManifest
 
 // ─── Lightweight CSS custom-property scanning ───────────────────
 
-/// Strip `/* … */` comments (custom-property blocks rarely carry them,
+/// Strip CSS block comments (custom-property blocks rarely carry them,
 /// but a copied stylesheet might).
 let private stripComments (css: string) : string =
     let sb = System.Text.StringBuilder(css.Length)

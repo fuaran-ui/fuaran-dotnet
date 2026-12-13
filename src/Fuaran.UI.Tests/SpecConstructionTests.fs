@@ -433,7 +433,7 @@ let private veneerRoot = Path.Combine(repoRoot, "src", "Fuaran.UI.CSharp")
 /// string / char-literal content becomes `Fill`. Written separately from the F#
 /// view rather than generalised, because the two languages disagree about the
 /// sequences that matter: `(*` opens a comment in F# and dereferences in C#,
-/// `/* */` is a comment in C# and nothing in F#. A view wrong about either
+/// slash-star block comments exist in C# and are nothing in F#. A view wrong about either
 /// mis-reads the file it was pointed at and never says so. Known limit: the
 /// holes of an interpolated string are blanked with the string, so a
 /// construction written inside one is invisible here.

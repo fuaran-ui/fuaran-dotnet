@@ -66,7 +66,7 @@ let private mediaTypesOf (source: CaptureSource) : string list =
 /// whatever container it likes — so `accept=".jpg"` with a camera capture is
 /// exactly the incoherent pair the rule exists to report, not a false positive.
 ///
-/// `*/*` is likewise NOT a selection, for the same reason the empty list is not
+/// A double wildcard (`*` + `/` + `*`) is likewise NOT a selection, for the same reason the empty list is not
 /// one: it admits the device without choosing it, and choosing is the point.
 let private entryAdmits (mediaType: string) (entry: string) : bool =
     let e = entry.Trim().ToLowerInvariant()

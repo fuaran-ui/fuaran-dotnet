@@ -880,7 +880,7 @@
          Fuaran.UI.Program and Fuaran.UI.Program.Server), which a pre-1.0 line
          takes as the next minor: this number. An UNTAGGED DRAFT: changes of
          this class or lower ride it. See STABILITY.md "0.115.0". -->
-    <Version>0.115.0</Version>
+    <Version>0.115.1</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

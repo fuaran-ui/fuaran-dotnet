@@ -80,7 +80,7 @@ type EmitMode =
 /// contract families to emit.
 ///
 /// `Scope` meets the stylesheet floor (`EmissionGrammar.isSafeStylesheetValue`),
-/// must not contain `*/` (so it cannot close the header comment early), and
+/// must not contain a CSS block-comment closing delimiter (so it cannot close the header comment early), and
 /// must not be blank; one that does not is refused and nothing is emitted
 /// (Phase 3091, Phase 3103). The floor refuses `<` and `>`, so a child
 /// combinator is refused with them: a descendant, class or attribute selector
@@ -599,7 +599,7 @@ let private emitUnderSafeScope (manifest: ThemeManifest) (options: BridgeOptions
 
 /// Emit the bridge stylesheet + coverage report for a manifest, or
 /// `BridgeError.UnsafeScope` — with nothing emitted — when the scope selector
-/// is blank, contains `*/`, or fails the stylesheet floor. A token value (literal
+/// is blank, contains a CSS block-comment closing delimiter, or fails the stylesheet floor. A token value (literal
 /// mode) or name (reference mode) that fails its floor is omitted, so the reference
 /// default applies, and named in `CoverageReport.Refused` (Phase 3091).
 let tryEmitCss (manifest: ThemeManifest) (options: BridgeOptions) : Result<BridgeResult, BridgeError> =

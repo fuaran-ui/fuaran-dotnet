@@ -1334,4 +1334,25 @@ let catalogueCompletionAndDtcgExtensionsTests =
               Expect.stringContains bridged.Css "--fuaran-tone-brand-on-solid: #ffffff;" "bridged on-solid"
               Expect.stringContains bridged.Css "--fuaran-tone-brand-hover-bg: #dbeafe;" "bridged hover bg"
               Expect.stringContains bridged.Css "--fuaran-focus-ring-color: #93c5fd;" "bridged focus ring"
+          }
+
+          test "no F# XML doc comment across src/ contains a literal JSDoc closing sequence" {
+              // Fable 5 emits `///` XML doc comments unescaped inside `/** ... */` JSDoc blocks,
+              // so a literal `*` followed by `/` inside a `///` line closes the JSDoc block early
+              // and produces syntactically invalid `.fs.js` JavaScript in downstream Vite/Node consumers.
+              let closeToken = "*" + "/"
+              let srcRoot = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, ".."))
+
+              let offenders =
+                  Directory.GetFiles(srcRoot, "*.fs", SearchOption.AllDirectories)
+                  |> Array.collect (fun path ->
+                      File.ReadAllLines(path)
+                      |> Array.mapi (fun idx line -> idx + 1, line.TrimStart())
+                      |> Array.choose (fun (lineNo, trimmed) ->
+                          if trimmed.StartsWith("///") && trimmed.Contains(closeToken) then
+                              Some(sprintf "%s:%d" (Path.GetRelativePath(srcRoot, path)) lineNo)
+                          else
+                              None))
+
+              Expect.isEmpty (Array.toList offenders) "zero /// lines may contain a literal JSDoc close delimiter"
           } ]
