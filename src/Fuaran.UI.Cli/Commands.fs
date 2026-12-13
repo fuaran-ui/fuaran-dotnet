@@ -32,11 +32,11 @@ Usage:
   fuaran refusal-report --corpus <dir>                      Conformance corpus -> this host's refusal report (JSON)
   fuaran design-system export --theme <manifest.json | default | dark | high-contrast> --out <dir> [--brand <css>] [--locale <bcp47>]
                                                             The language as a design-system bundle; prints its hash
-  fuaran colour-designer compile [--brief <brief.json> | --seed-manifest <theme.json> | --default-brief] [--grammar <design-language.json>] --out <dir>
-                                                            Compile brief/seed-manifest under pure-JSON grammar -> theme bundle
-  fuaran colour-designer verify --spec <theme-spec.json> [--grammar <design-language.json>]
-                                                            Verify contrast, CVD, and chart invariants on a ThemeSpecification
-  fuaran colour-designer preview [--brief <brief.json> | --seed-manifest <theme.json> | --spec <theme-spec.json> | --default-brief] [--grammar <design-language.json>] --out <dir> [--locale <bcp47>]
+  fuaran colour-designer compile [--recipe <recipe.json|?studio=...> | --preset <id> | --brief <brief.json> | --seed-manifest <theme.json> | --default-brief] [--grammar <design-language.json|id>] [--emit-brand-css] [--out <dir>]
+                                                            Compile recipe/preset/brief under pure-JSON grammar -> theme bundle + CSS
+  fuaran colour-designer verify (--spec <theme-spec.json> | --recipe <recipe.json|?studio=...> | --preset <id>) [--grammar <design-language.json|id>]
+                                                            Verify contrast, CVD, and chart invariants on a ThemeSpecification or DesignRecipe
+  fuaran colour-designer preview [--recipe <recipe.json|?studio=...> | --preset <id> | --brief <brief.json> | --seed-manifest <theme.json> | --spec <theme-spec.json> | --default-brief] [--grammar <design-language.json|id>] [--emit-brand-css] --out <dir> [--locale <bcp47>]
                                                             Render @dsCard design-system bundle + analytical screen HTML preview
 
 Secrets: FUARAN_ENDPOINT / FUARAN_ACCESS_TOKEN / FUARAN_PROVIDER_KEY are read from
@@ -208,9 +208,9 @@ let recipe (_args: string list) : int * string =
 
 let private colourDesignerUsage =
     """Usage:
-  fuaran colour-designer compile [--brief <brief.json> | --seed-manifest <theme.json> | --default-brief] [--grammar <design-language.json>] --out <dir>
-  fuaran colour-designer verify --spec <theme-spec.json> [--grammar <design-language.json>]
-  fuaran colour-designer preview [--brief <brief.json> | --seed-manifest <theme.json> | --spec <theme-spec.json> | --default-brief] [--grammar <design-language.json>] --out <dir> [--locale <bcp47>]"""
+  fuaran colour-designer compile [--recipe <recipe.json|?studio=...> | --preset <id> | --brief <brief.json> | --seed-manifest <theme.json> | --default-brief] [--grammar <design-language.json|id>] [--emit-brand-css] [--out <dir>]
+  fuaran colour-designer verify (--spec <theme-spec.json> | --recipe <recipe.json|?studio=...> | --preset <id>) [--grammar <design-language.json|id>]
+  fuaran colour-designer preview [--recipe <recipe.json|?studio=...> | --preset <id> | --brief <brief.json> | --seed-manifest <theme.json> | --spec <theme-spec.json> | --default-brief] [--grammar <design-language.json|id>] [--emit-brand-css] --out <dir> [--locale <bcp47>]"""
 
 let private isAssemblyPath (path: string) : bool =
     let p = path.Trim().ToLowerInvariant()
@@ -252,15 +252,115 @@ let private readBoundedJsonFile (cmd: string) (label: string) (path: string) : R
         else
             Ok(File.ReadAllText path)
 
-let private loadGrammar (cmd: string) (args: string list) : Result<DesignLanguageSpec, int * string> =
+let private loadGrammarWithDefault
+    (cmd: string)
+    (defaultGrammar: DesignLanguageSpec)
+    (args: string list)
+    : Result<DesignLanguageSpec, int * string> =
     match flagValue "--grammar" args with
-    | None -> Ok FuaranReference.spec
-    | Some path ->
-        readBoundedJsonFile cmd "--grammar" path
-        |> Result.bind (fun json ->
-            DesignLanguageSpec.decode json
-            |> Result.mapError (fun err ->
-                2, $"{cmd}: malformed or over-limit --grammar JSON in '{path}': {JsonCodec.renderError err}\n"))
+    | None -> Ok defaultGrammar
+    | Some idOrPath ->
+        match ScientificModernism.tryFindGrammar idOrPath with
+        | Some builtIn -> Ok builtIn
+        | None ->
+            readBoundedJsonFile cmd "--grammar" idOrPath
+            |> Result.bind (fun json ->
+                DesignLanguageSpec.decode json
+                |> Result.mapError (fun err ->
+                    2, $"{cmd}: malformed or over-limit --grammar JSON in '{idOrPath}': {JsonCodec.renderError err}\n"))
+
+let private loadRecipeFromCli (cmd: string) (args: string list) : Result<DesignRecipe, int * string> =
+    match flagValue "--recipe" args, flagValue "--preset" args with
+    | Some _, Some _ -> Error(2, $"{cmd}: specify at most one of --recipe or --preset.\n")
+    | None, None -> Error(2, $"{cmd}: --recipe or --preset is required.\n")
+    | None, Some presetId ->
+        match ScientificModernism.tryFindPreset presetId with
+        | Some recipe -> Ok recipe
+        | None ->
+            let refusal =
+                RecipeRefusal.make
+                    RecipeRefusalCode.UnknownPreset
+                    "--preset"
+                    (sprintf "Unknown ScientificModernism preset '%s'." presetId)
+
+            Error(1, $"{cmd}: {RecipeRefusal.describe refusal}\n")
+    | Some specOrPath, None ->
+        let trimmed = specOrPath.Trim()
+
+        if
+            trimmed.StartsWith "?studio="
+            || trimmed.StartsWith "studio="
+            || trimmed.StartsWith "v1."
+        then
+            ScientificModernism.decodeStudioFragment trimmed
+            |> Result.mapError (fun r -> 1, $"{cmd}: {RecipeRefusal.describe r}\n")
+        elif not (File.Exists specOrPath) then
+            Error(2, $"{cmd}: --recipe file not found: {specOrPath}\n")
+        else
+            let info = FileInfo specOrPath
+
+            if info.Length > int64 DesignRecipe.MaxPayloadBytes then
+                let refusal =
+                    RecipeRefusal.make
+                        RecipeRefusalCode.PayloadTooLarge
+                        "--recipe"
+                        (sprintf
+                            "Recipe file '%s' (%d bytes) exceeds %d-byte limit."
+                            specOrPath
+                            info.Length
+                            DesignRecipe.MaxPayloadBytes)
+
+                Error(1, $"{cmd}: {RecipeRefusal.describe refusal}\n")
+            else
+                DesignRecipe.decode (File.ReadAllText specOrPath)
+                |> Result.mapError (fun r -> 1, $"{cmd}: {RecipeRefusal.describe r}\n")
+
+let private compileRecipeForCli
+    (cmd: string)
+    (args: string list)
+    : Result<
+          DesignLanguageSpec * DesignRecipe * ThemeSpecification * ResolvedTheme * CompileDiagnostic list,
+          int * string
+       >
+    =
+    loadRecipeFromCli cmd args
+    |> Result.bind (fun recipe ->
+        let defaultLang =
+            ScientificModernism.tryFindGrammar recipe.DesignLanguageId
+            |> Option.defaultValue ScientificModernism.spec
+
+        loadGrammarWithDefault cmd defaultLang args
+        |> Result.bind (fun grammar ->
+            DesignRecipe.compileWithSpec grammar recipe
+            |> Result.map (fun (spec, resolved, diags) -> grammar, recipe, spec, resolved, diags)
+            |> Result.mapError (fun r -> 1, $"{cmd}: {RecipeRefusal.describe r}\n")))
+
+let private writeUtf8 (path: string) (content: string) : unit =
+    let utf8NoBom = UTF8Encoding(false)
+    let normalized = if content.EndsWith "\n" then content else content + "\n"
+    File.WriteAllText(path, normalized, utf8NoBom)
+
+let private writeRecipeBundleExtras
+    (outDir: string)
+    (recipe: DesignRecipe)
+    (resolved: ResolvedTheme)
+    : Result<string option, string> =
+    writeUtf8 (Path.Combine(outDir, "design-recipe.json")) (DesignRecipe.encode recipe)
+
+    let fragRes =
+        match ScientificModernism.encodeStudioFragment recipe with
+        | Ok frag ->
+            writeUtf8 (Path.Combine(outDir, "studio-fragment.txt")) frag
+            Ok(Some frag)
+        | Error _ -> Ok None
+
+    let manifest = Compiler.toThemeManifest resolved
+
+    match DesignRecipe.embedInThemeManifestJson recipe manifest with
+    | Error r -> Error(RecipeRefusal.describe r)
+    | Ok manifestJson ->
+        writeUtf8 (Path.Combine(outDir, "theme.manifest.json")) manifestJson
+        fragRes
 
 let private loadBriefOrSeed
     (cmd: string)
@@ -308,11 +408,6 @@ let private formatDiagnostics (diags: CompileDiagnostic list) : string =
     diags
     |> List.map (fun d -> $"  [{d.Severity}/{d.Code}] {d.Subject}: {d.Message}\n")
     |> String.concat ""
-
-let private writeUtf8 (path: string) (content: string) : unit =
-    let utf8NoBom = UTF8Encoding(false)
-    let normalized = if content.EndsWith "\n" then content else content + "\n"
-    File.WriteAllText(path, normalized, utf8NoBom)
 
 let private analyticalPreviewScreen (resolved: ResolvedTheme) : Node<unit> =
     let chartRows: Fuaran.UI.Types.Row list =
@@ -425,43 +520,86 @@ let private analyticalPreviewScreen (resolved: ResolvedTheme) : Node<unit> =
                                   TextSource.Literal "149.2"
                                   TextSource.Literal "83.5" ] ] } ] }
 
-/// Phase 3156 — `fuaran colour-designer compile` (data-only `--grammar`, `--brief` or `--seed-manifest`).
+/// Phase 3156 / 3182 — `fuaran colour-designer compile` (recipe/preset/brief/seed-manifest under pure-JSON grammar).
 let colourDesignerCompile (args: string list) : int * string =
     let cmd = "colour-designer compile"
 
     match rejectDynamicAssemblyArgs cmd args with
     | Some err -> err
     | None ->
-        match flagValue "--out" args with
-        | None -> 2, $"{cmd}: --out <dir> is required.\n"
-        | Some outDir ->
-            match loadGrammar cmd args with
-            | Error err -> err
-            | Ok grammar ->
-                match loadBriefOrSeed cmd grammar args with
+        let recipeOpt = flagValue "--recipe" args
+        let presetOpt = flagValue "--preset" args
+        let briefOpt = flagValue "--brief" args
+        let seedOpt = flagValue "--seed-manifest" args
+        let useDefault = hasFlag "--default-brief" args
+        let emitBrandCss = hasFlag "--emit-brand-css" args
+
+        let inputCount =
+            (if recipeOpt.IsSome then 1 else 0)
+            + (if presetOpt.IsSome then 1 else 0)
+            + (if briefOpt.IsSome then 1 else 0)
+            + (if seedOpt.IsSome then 1 else 0)
+            + (if useDefault then 1 else 0)
+
+        if inputCount > 1 then
+            2, $"{cmd}: specify at most one of --recipe, --preset, --brief, --seed-manifest, or --default-brief.\n"
+        elif inputCount = 0 then
+            2, $"{cmd}: one of --recipe, --preset, --brief, --seed-manifest, or --default-brief is required.\n"
+        else
+            let compileInputs () =
+                if recipeOpt.IsSome || presetOpt.IsSome then
+                    compileRecipeForCli cmd args
+                    |> Result.map (fun (g, r, s, res, d) -> g, Some r, s, res, d)
+                else
+                    loadGrammarWithDefault cmd FuaranReference.spec args
+                    |> Result.bind (fun grammar ->
+                        loadBriefOrSeed cmd grammar args
+                        |> Result.bind (fun brief ->
+                            Compiler.compileBrief grammar brief
+                            |> Result.map (fun (s, res, d) -> grammar, None, s, res, d)
+                            |> Result.mapError (fun ce -> 1, $"{cmd}: {Compiler.describeError ce}\n")))
+
+            match flagValue "--out" args with
+            | None when emitBrandCss ->
+                match compileInputs () with
                 | Error err -> err
-                | Ok brief ->
-                    match Compiler.compileBrief grammar brief with
-                    | Error ce -> 1, $"{cmd}: {Compiler.describeError ce}\n"
-                    | Ok(spec, resolved, compileDiags) ->
-                        let allDiags = compileDiags @ Compiler.verifyResolvedTheme resolved |> List.distinct
+                | Ok(_, _, _, resolved, _) -> 0, Compiler.emitCss resolved
+            | None -> 2, $"{cmd}: --out <dir> is required (or pass --emit-brand-css to stream CSS to stdout).\n"
+            | Some outDir ->
+                match compileInputs () with
+                | Error err -> err
+                | Ok(grammar, recipeUsed, spec, resolved, compileDiags) ->
+                    let allDiags = compileDiags @ Compiler.verifyResolvedTheme resolved |> List.distinct
 
-                        let errors =
-                            allDiags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Error)
+                    let errors =
+                        allDiags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Error)
 
-                        let warnings =
-                            allDiags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Warning)
+                    let warnings =
+                        allDiags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Warning)
 
-                        Directory.CreateDirectory outDir |> ignore
-                        writeUtf8 (Path.Combine(outDir, "theme-spec.json")) (ThemeSpecification.encode spec)
-                        writeUtf8 (Path.Combine(outDir, "resolved-theme.json")) (ResolvedTheme.encode resolved)
+                    Directory.CreateDirectory outDir |> ignore
+                    writeUtf8 (Path.Combine(outDir, "theme-spec.json")) (ThemeSpecification.encode spec)
+                    writeUtf8 (Path.Combine(outDir, "resolved-theme.json")) (ResolvedTheme.encode resolved)
 
-                        writeUtf8
-                            (Path.Combine(outDir, "theme.manifest.json"))
-                            (Fuaran.UI.ThemeManifest.Encode.encode (Compiler.toThemeManifest resolved))
+                    let brandCss = Compiler.emitCss resolved
+                    writeUtf8 (Path.Combine(outDir, "theme.css")) brandCss
 
-                        writeUtf8 (Path.Combine(outDir, "theme.css")) (Compiler.emitCss resolved)
+                    if emitBrandCss then
+                        writeUtf8 (Path.Combine(outDir, "fuaran-brand.css")) brandCss
 
+                    let manifestWriteResult =
+                        match recipeUsed with
+                        | Some recipe -> writeRecipeBundleExtras outDir recipe resolved
+                        | None ->
+                            writeUtf8
+                                (Path.Combine(outDir, "theme.manifest.json"))
+                                (Fuaran.UI.ThemeManifest.Encode.encode (Compiler.toThemeManifest resolved))
+
+                            Ok None
+
+                    match manifestWriteResult with
+                    | Error msg -> 1, $"{cmd}: {msg}\n"
+                    | Ok _ ->
                         let header =
                             sprintf
                                 "colour-designer compile: grammar=%s (%s) -> %s (%d colours, %d scale tokens, %d error(s), %d warning(s))\n"
@@ -478,64 +616,93 @@ let colourDesignerCompile (args: string list) : int * string =
                         else
                             1, header + formatDiagnostics allDiags
 
-/// Phase 3156 — `fuaran colour-designer verify` (resolve `ThemeSpecification` under pure-JSON grammar and audit invariants).
+/// Phase 3156 / 3182 — `fuaran colour-designer verify` (verify `ThemeSpecification` or `DesignRecipe`/preset under pure-JSON grammar).
 let colourDesignerVerify (args: string list) : int * string =
     let cmd = "colour-designer verify"
 
     match rejectDynamicAssemblyArgs cmd args with
     | Some err -> err
     | None ->
-        match flagValue "--spec" args with
-        | None -> 2, $"{cmd}: --spec <theme-spec.json> is required.\n"
-        | Some specPath ->
-            match loadGrammar cmd args, readBoundedJsonFile cmd "--spec" specPath with
-            | Error err, _
-            | _, Error err -> err
-            | Ok grammar, Ok specJson ->
-                match ThemeSpecification.decode specJson with
-                | Error ce ->
-                    2, $"{cmd}: malformed or over-limit --spec JSON in '{specPath}': {JsonCodec.renderError ce}\n"
-                | Ok spec ->
-                    match Compiler.resolveSpecification grammar spec with
-                    | Error ce -> 1, $"{cmd}: {Compiler.describeError ce}\n"
-                    | Ok(resolved, diags) ->
-                        let errors = diags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Error)
+        let specOpt = flagValue "--spec" args
+        let recipeOpt = flagValue "--recipe" args
+        let presetOpt = flagValue "--preset" args
 
-                        let warnings =
-                            diags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Warning)
+        let count =
+            (if specOpt.IsSome then 1 else 0)
+            + (if recipeOpt.IsSome then 1 else 0)
+            + (if presetOpt.IsSome then 1 else 0)
 
-                        let manifestCheck = ThemeBridge.verify (Compiler.toThemeManifest resolved)
+        if count > 1 then
+            2, $"{cmd}: specify at most one of --spec, --recipe, or --preset.\n"
+        elif count = 0 then
+            2, $"{cmd}: one of --spec <theme-spec.json>, --recipe <file|?studio=...>, or --preset <id> is required.\n"
+        else
+            let resolvedResult =
+                match specOpt with
+                | Some specPath ->
+                    match
+                        loadGrammarWithDefault cmd FuaranReference.spec args, readBoundedJsonFile cmd "--spec" specPath
+                    with
+                    | Error err, _
+                    | _, Error err -> Error err
+                    | Ok grammar, Ok specJson ->
+                        match ThemeSpecification.decode specJson with
+                        | Error ce ->
+                            Error(
+                                2,
+                                $"{cmd}: malformed or over-limit --spec JSON in '{specPath}': {JsonCodec.renderError ce}\n"
+                            )
+                        | Ok spec ->
+                            match Compiler.resolveSpecification grammar spec with
+                            | Error ce -> Error(1, $"{cmd}: {Compiler.describeError ce}\n")
+                            | Ok(resolved, diags) -> Ok(grammar, resolved, diags)
+                | None ->
+                    compileRecipeForCli cmd args
+                    |> Result.map (fun (grammar, _, _, resolved, diags) -> grammar, resolved, diags)
 
-                        let violatedManifestChecks =
-                            ThemeBridge.VerificationResult.violations manifestCheck
-                            |> List.map (fun c ->
-                                sprintf "  [ManifestContrast] role '%s' ratio %A < %.2f:1\n" c.Role c.Ratio c.Floor)
+            match resolvedResult with
+            | Error err -> err
+            | Ok(grammar, resolved, resolveDiags) ->
+                let allDiags = resolveDiags @ Compiler.verifyResolvedTheme resolved |> List.distinct
 
-                        let chartViolation =
-                            manifestCheck.ChartPalette
-                            |> List.map (fun f -> sprintf "  [ManifestChart] %s\n" (ChartPalette.describe f))
+                let errors =
+                    allDiags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Error)
 
-                        let allViolations = violatedManifestChecks @ chartViolation
+                let warnings =
+                    allDiags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Warning)
 
-                        if errors.IsEmpty && allViolations.IsEmpty then
-                            0,
-                            sprintf
-                                "colour-designer verify: PASSED (grammar=%s, %d warning(s), 0 errors)\n%s"
-                                grammar.Id
-                                warnings.Length
-                                (formatDiagnostics warnings)
-                        else
-                            1,
-                            sprintf
-                                "colour-designer verify: FAILED (grammar=%s, %d error(s), %d manifest violation(s), %d warning(s))\n%s%s"
-                                grammar.Id
-                                errors.Length
-                                allViolations.Length
-                                warnings.Length
-                                (formatDiagnostics diags)
-                                (String.concat "" allViolations)
+                let manifestCheck = ThemeBridge.verify (Compiler.toThemeManifest resolved)
 
-/// Phase 3156 — `fuaran colour-designer preview` (render `@dsCard` design-system bundle + analytical preview screen).
+                let violatedManifestChecks =
+                    ThemeBridge.VerificationResult.violations manifestCheck
+                    |> List.map (fun c ->
+                        sprintf "  [ManifestContrast] role '%s' ratio %A < %.2f:1\n" c.Role c.Ratio c.Floor)
+
+                let chartViolation =
+                    manifestCheck.ChartPalette
+                    |> List.map (fun f -> sprintf "  [ManifestChart] %s\n" (ChartPalette.describe f))
+
+                let allViolations = violatedManifestChecks @ chartViolation
+
+                if errors.IsEmpty && allViolations.IsEmpty then
+                    0,
+                    sprintf
+                        "colour-designer verify: PASSED (grammar=%s, %d warning(s), 0 errors)\n%s"
+                        grammar.Id
+                        warnings.Length
+                        (formatDiagnostics warnings)
+                else
+                    1,
+                    sprintf
+                        "colour-designer verify: FAILED (grammar=%s, %d error(s), %d manifest violation(s), %d warning(s))\n%s%s"
+                        grammar.Id
+                        errors.Length
+                        allViolations.Length
+                        warnings.Length
+                        (formatDiagnostics allDiags)
+                        (String.concat "" allViolations)
+
+/// Phase 3156 / 3182 — `fuaran colour-designer preview` (render `@dsCard` design-system bundle + analytical preview screen).
 let colourDesignerPreview (args: string list) : int * string =
     let cmd = "colour-designer preview"
 
@@ -545,71 +712,92 @@ let colourDesignerPreview (args: string list) : int * string =
         match flagValue "--out" args with
         | None -> 2, $"{cmd}: --out <dir> is required.\n"
         | Some outDir ->
-            match loadGrammar cmd args with
-            | Error err -> err
-            | Ok grammar ->
-                let specOpt = flagValue "--spec" args
-                let briefOpt = flagValue "--brief" args
-                let seedOpt = flagValue "--seed-manifest" args
-                let useDefault = hasFlag "--default-brief" args
+            let recipeOpt = flagValue "--recipe" args
+            let presetOpt = flagValue "--preset" args
+            let specOpt = flagValue "--spec" args
+            let briefOpt = flagValue "--brief" args
+            let seedOpt = flagValue "--seed-manifest" args
+            let useDefault = hasFlag "--default-brief" args
+            let emitBrandCss = hasFlag "--emit-brand-css" args
 
-                let inputCount =
-                    (if specOpt.IsSome then 1 else 0)
-                    + (if briefOpt.IsSome then 1 else 0)
-                    + (if seedOpt.IsSome then 1 else 0)
-                    + (if useDefault then 1 else 0)
+            let inputCount =
+                (if recipeOpt.IsSome then 1 else 0)
+                + (if presetOpt.IsSome then 1 else 0)
+                + (if specOpt.IsSome then 1 else 0)
+                + (if briefOpt.IsSome then 1 else 0)
+                + (if seedOpt.IsSome then 1 else 0)
+                + (if useDefault then 1 else 0)
 
-                if inputCount > 1 then
-                    2, $"{cmd}: specify at most one of --brief, --seed-manifest, --spec, or --default-brief.\n"
-                elif inputCount = 0 then
-                    2, $"{cmd}: one of --brief, --seed-manifest, --spec, or --default-brief is required.\n"
-                else
-                    let resolvedResult =
-                        match specOpt with
-                        | Some specPath ->
-                            readBoundedJsonFile cmd "--spec" specPath
-                            |> Result.bind (fun json ->
-                                ThemeSpecification.decode json
-                                |> Result.mapError (fun err ->
-                                    2,
-                                    $"{cmd}: malformed or over-limit --spec JSON in '{specPath}': {JsonCodec.renderError err}\n"))
-                            |> Result.bind (fun spec ->
-                                Compiler.resolveSpecification grammar spec
-                                |> Result.map (fun (res, _) -> Some spec, res)
-                                |> Result.mapError (fun ce -> 1, $"{cmd}: {Compiler.describeError ce}\n"))
-                        | None ->
-                            loadBriefOrSeed cmd grammar args
-                            |> Result.bind (fun brief ->
-                                Compiler.compileBrief grammar brief
-                                |> Result.map (fun (spec, res, _) -> Some spec, res)
-                                |> Result.mapError (fun ce -> 1, $"{cmd}: {Compiler.describeError ce}\n"))
+            if inputCount > 1 then
+                2,
+                $"{cmd}: specify at most one of --recipe, --preset, --brief, --seed-manifest, --spec, or --default-brief.\n"
+            elif inputCount = 0 then
+                2,
+                $"{cmd}: one of --recipe, --preset, --brief, --seed-manifest, --spec, or --default-brief is required.\n"
+            else
+                let resolvedResult =
+                    if recipeOpt.IsSome || presetOpt.IsSome then
+                        compileRecipeForCli cmd args
+                        |> Result.map (fun (_, recipe, spec, res, _) -> Some recipe, Some spec, res)
+                    else
+                        loadGrammarWithDefault cmd FuaranReference.spec args
+                        |> Result.bind (fun grammar ->
+                            match specOpt with
+                            | Some specPath ->
+                                readBoundedJsonFile cmd "--spec" specPath
+                                |> Result.bind (fun json ->
+                                    ThemeSpecification.decode json
+                                    |> Result.mapError (fun err ->
+                                        2,
+                                        $"{cmd}: malformed or over-limit --spec JSON in '{specPath}': {JsonCodec.renderError err}\n"))
+                                |> Result.bind (fun spec ->
+                                    Compiler.resolveSpecification grammar spec
+                                    |> Result.map (fun (res, _) -> None, Some spec, res)
+                                    |> Result.mapError (fun ce -> 1, $"{cmd}: {Compiler.describeError ce}\n"))
+                            | None ->
+                                loadBriefOrSeed cmd grammar args
+                                |> Result.bind (fun brief ->
+                                    Compiler.compileBrief grammar brief
+                                    |> Result.map (fun (spec, res, _) -> None, Some spec, res)
+                                    |> Result.mapError (fun ce -> 1, $"{cmd}: {Compiler.describeError ce}\n")))
 
-                    match resolvedResult with
-                    | Error err -> err
-                    | Ok(compiledSpecOpt, resolved) ->
-                        let legacyTheme = Compiler.toLegacyTheme resolved
-                        let manifest = Compiler.toThemeManifest resolved
-                        let brandCss = Compiler.emitCss resolved
+                match resolvedResult with
+                | Error err -> err
+                | Ok(recipeUsed, compiledSpecOpt, resolved) ->
+                    let legacyTheme = Compiler.toLegacyTheme resolved
+                    let manifest = Compiler.toThemeManifest resolved
+                    let brandCss = Compiler.emitCss resolved
 
-                        try
-                            let bundle =
-                                Fuaran.UI.Design.Bundle.build
-                                    legacyTheme
-                                    (Some manifest)
-                                    { Fuaran.UI.Design.Bundle.BundleOptions.defaults () with
-                                        Brand = Some brandCss
-                                        Locale = flagValue "--locale" args }
+                    try
+                        let bundle =
+                            Fuaran.UI.Design.Bundle.build
+                                legacyTheme
+                                (Some manifest)
+                                { Fuaran.UI.Design.Bundle.BundleOptions.defaults () with
+                                    Brand = Some brandCss
+                                    Locale = flagValue "--locale" args }
 
-                            match Fuaran.UI.Design.Bundle.check bundle with
-                            | [] ->
-                                Fuaran.UI.Design.Bundle.write bundle outDir
-                                writeUtf8 (Path.Combine(outDir, "resolved-theme.json")) (ResolvedTheme.encode resolved)
-                                writeUtf8 (Path.Combine(outDir, "theme.css")) brandCss
+                        match Fuaran.UI.Design.Bundle.check bundle with
+                        | [] ->
+                            Fuaran.UI.Design.Bundle.write bundle outDir
+                            writeUtf8 (Path.Combine(outDir, "resolved-theme.json")) (ResolvedTheme.encode resolved)
+                            writeUtf8 (Path.Combine(outDir, "theme.css")) brandCss
 
-                                compiledSpecOpt
-                                |> Option.iter (fun s ->
-                                    writeUtf8 (Path.Combine(outDir, "theme-spec.json")) (ThemeSpecification.encode s))
+                            if emitBrandCss then
+                                writeUtf8 (Path.Combine(outDir, "fuaran-brand.css")) brandCss
 
+                            compiledSpecOpt
+                            |> Option.iter (fun s ->
+                                writeUtf8 (Path.Combine(outDir, "theme-spec.json")) (ThemeSpecification.encode s))
+
+                            let recipeWriteResult =
+                                match recipeUsed with
+                                | Some recipe -> writeRecipeBundleExtras outDir recipe resolved
+                                | None -> Ok None
+
+                            match recipeWriteResult with
+                            | Error msg -> 1, $"{cmd}: {msg}\n"
+                            | Ok _ ->
                                 let screensDir = Path.Combine(outDir, "screens")
                                 Directory.CreateDirectory screensDir |> ignore
 
@@ -626,15 +814,15 @@ let colourDesignerPreview (args: string list) : int * string =
 
                                 0,
                                 $"colour-designer preview: {bundle.Cards.Length} cards + analytical screen -> {outDir}\n{bundle.ContentHash}\n"
-                            | findings ->
-                                let lines = findings |> List.map (fun f -> $"  {f}\n") |> String.concat ""
+                        | findings ->
+                            let lines = findings |> List.map (fun f -> $"  {f}\n") |> String.concat ""
 
-                                1,
-                                "colour-designer preview: the bundle fails its checks; nothing written.\n"
-                                + lines
-                        with
-                        | :? ArgumentException as e -> 2, $"{cmd}: {e.Message}\n"
-                        | :? InvalidOperationException as e -> 2, $"{cmd}: {e.Message}\n"
+                            1,
+                            "colour-designer preview: the bundle fails its checks; nothing written.\n"
+                            + lines
+                    with
+                    | :? ArgumentException as e -> 2, $"{cmd}: {e.Message}\n"
+                    | :? InvalidOperationException as e -> 2, $"{cmd}: {e.Message}\n"
 
 /// Dispatch an argv list to (exitCode, output).
 let dispatch (argv: string list) : int * string =

@@ -83,9 +83,12 @@
     <!-- Law 20 (Phase 2683): a theme's number is spelled by ECMA-262 Number::toString on both
          pipelines, across the exponent range. -->
     <Compile Include="ThemeNumberLaw.fs" />
+    <!-- Law 21 (Phase 3182): ScientificModernism + DesignRecipe v1 codecs, presets, and refusals on both pipelines. -->
+    <Compile Include="ColourDesignerLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Fuaran.UI.ColourDesigner\Fuaran.UI.ColourDesigner.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI\Fuaran.UI.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Ops\Fuaran.UI.Ops.fsproj" />
     <!-- Law 5 formats a date on both pipelines, so the shared formatter is an

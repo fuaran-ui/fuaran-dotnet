@@ -306,27 +306,147 @@ let cliColourDesignerTests =
 
                   Expect.equal deepCode 2 "refuse over-depth --grammar JSON"
                   Expect.stringContains deepOut "LimitExceeded" "reports §21.1 depth limit")
+          }
+
+          test
+              "colour-designer compile/verify/preview handle --preset, --recipe, --emit-brand-css, and adversarial refusals" {
+              withTempDir (fun dir ->
+                  let compileDir = Path.Combine(dir, "compiled-preset")
+
+                  let compileCode, compileOut =
+                      Commands.dispatch
+                          [ "colour-designer"
+                            "compile"
+                            "--preset"
+                            "mineral-and-copper"
+                            "--emit-brand-css"
+                            "--out"
+                            compileDir ]
+
+                  Expect.equal compileCode 0 ("preset compile succeeded: " + compileOut)
+
+                  Expect.stringContains
+                      compileOut
+                      "grammar=scientific-modernism"
+                      "auto-selects scientific-modernism grammar"
+
+                  Expect.stringContains compileOut "0 error(s)" "preset compile reports zero errors"
+                  Expect.stringContains compileOut "0 warning(s)" "preset compile reports zero warnings"
+
+                  let brandCssPath = Path.Combine(compileDir, "fuaran-brand.css")
+                  let recipeJsonPath = Path.Combine(compileDir, "design-recipe.json")
+                  let fragPath = Path.Combine(compileDir, "studio-fragment.txt")
+                  let manifestPath = Path.Combine(compileDir, "theme.manifest.json")
+
+                  Expect.isTrue (File.Exists brandCssPath) "wrote fuaran-brand.css"
+                  Expect.isTrue (File.Exists recipeJsonPath) "wrote design-recipe.json"
+                  Expect.isTrue (File.Exists fragPath) "wrote studio-fragment.txt"
+                  Expect.isTrue (File.Exists manifestPath) "wrote theme.manifest.json"
+
+                  let manifestExtracted, _ =
+                      DesignRecipe.tryExtractFromThemeManifestJson (File.ReadAllText manifestPath)
+                      |> unwrapOk "extract manifest recipe"
+
+                  Expect.equal
+                      manifestExtracted
+                      (Some ScientificModernism.mineralAndCopper)
+                      "manifest embeds $extensions.fuaran.recipe"
+
+                  let frag = (File.ReadAllText fragPath).Trim()
+
+                  let streamCode, streamCss =
+                      Commands.dispatch [ "colour-designer"; "compile"; "--recipe"; frag; "--emit-brand-css" ]
+
+                  Expect.equal streamCode 0 "stream CSS from ?studio= fragment"
+
+                  Expect.equal
+                      (streamCss.TrimEnd())
+                      ((File.ReadAllText brandCssPath).TrimEnd())
+                      "streamed CSS matches fuaran-brand.css"
+
+                  let verifyPresetCode, verifyPresetOut =
+                      Commands.dispatch [ "colour-designer"; "verify"; "--preset"; "oxide-and-slate" ]
+
+                  Expect.equal verifyPresetCode 0 ("verify --preset passed: " + verifyPresetOut)
+                  Expect.stringContains verifyPresetOut "PASSED" "preset verify passes"
+
+                  let verifyRecipeCode, verifyRecipeOut =
+                      Commands.dispatch [ "colour-designer"; "verify"; "--recipe"; recipeJsonPath ]
+
+                  Expect.equal verifyRecipeCode 0 ("verify --recipe passed: " + verifyRecipeOut)
+                  Expect.stringContains verifyRecipeOut "PASSED" "recipe file verify passes"
+
+                  let previewDir = Path.Combine(dir, "preview-ultramarine")
+
+                  let prevCode, prevOut =
+                      Commands.dispatch
+                          [ "colour-designer"
+                            "preview"
+                            "--preset"
+                            "ultramarine"
+                            "--emit-brand-css"
+                            "--out"
+                            previewDir ]
+
+                  Expect.equal prevCode 0 ("preview --preset succeeded: " + prevOut)
+
+                  Expect.isTrue
+                      (File.Exists(Path.Combine(previewDir, "fuaran-brand.css")))
+                      "preview emitted fuaran-brand.css"
+
+                  let prevManifestOpt, _ =
+                      DesignRecipe.tryExtractFromThemeManifestJson (
+                          File.ReadAllText(Path.Combine(previewDir, "theme.manifest.json"))
+                      )
+                      |> unwrapOk "extract preview manifest recipe"
+
+                  Expect.equal prevManifestOpt (Some ScientificModernism.ultramarine) "preview manifest embeds recipe"
+
+                  let hostilePath = Path.Combine(dir, "hostile.recipe.json")
+
+                  let hostileRecipe =
+                      { ScientificModernism.mineralAndCopper with
+                          Overrides = Map.ofList [ "palette.brand.solidBg", "url(https://evil.example/leak.svg)" ] }
+
+                  File.WriteAllText(hostilePath, DesignRecipe.encode hostileRecipe)
+
+                  let hCode, hOut =
+                      Commands.dispatch [ "colour-designer"; "verify"; "--recipe"; hostilePath ]
+
+                  Expect.equal hCode 1 "refuse hostile CSS recipe with exit 1"
+                  Expect.stringContains hOut "unsafe-stylesheet-value" "reports UnsafeStylesheetValue code"
+
+                  let hugePath = Path.Combine(dir, "huge.recipe.json")
+                  File.WriteAllText(hugePath, String.replicate 17000 "x")
+
+                  let bigCode, bigOut =
+                      Commands.dispatch [ "colour-designer"; "verify"; "--recipe"; hugePath ]
+
+                  Expect.equal bigCode 1 "refuse >16 KB recipe file with exit 1"
+                  Expect.stringContains bigOut "payload-too-large" "reports PayloadTooLarge code")
           } ]
 
 [<Tests>]
 let aiToolsTests =
     testList
         "Fuaran.UI.ColourDesigner.AiTools"
-        [ test "definitions expose all four tools with JSON Schema parameters" {
-              Expect.equal AiTools.definitions.Length 4 "four AI tools defined"
+        [ test "definitions expose all six tools with JSON Schema parameters" {
+              Expect.equal AiTools.definitions.Length 6 "six AI tools defined"
 
               for name in
                   [ "compile_chromatic_brief"
                     "patch_theme_spec"
                     "audit_theme_contrast_and_cvd"
-                    "optimise_chart_palette" ] do
+                    "optimise_chart_palette"
+                    "list_scientific_modernism_presets"
+                    "compile_design_recipe" ] do
                   Expect.isSome (AiTools.tryFindTool name) (sprintf "tool %s is registered" name)
 
               let parsedDefs =
                   Json.parse AiTools.definitionsJson |> unwrapOk "parse definitionsJson"
 
               match parsedDefs with
-              | JArr items -> Expect.equal items.Length 4 "definitionsJson serialises 4 tool schemas"
+              | JArr items -> Expect.equal items.Length 6 "definitionsJson serialises 6 tool schemas"
               | _ -> failtest "expected JSON array of tool definitions"
           }
 
@@ -454,6 +574,98 @@ let aiToolsTests =
               match AiTools.dispatch "optimise_chart_palette" "{bad" with
               | Error msg -> Expect.stringContains msg "MalformedJson" "refuses malformed JSON"
               | Ok _ -> failtest "expected MalformedJson refusal"
+          }
+
+          test
+              "list_scientific_modernism_presets and compile_design_recipe validate presets, fragments, and hostile refusals" {
+              let listOutJson =
+                  AiTools.dispatch "list_scientific_modernism_presets" "{}"
+                  |> unwrapOk "list_scientific_modernism_presets"
+
+              let listRoot = Json.parse listOutJson |> unwrapOk "parse preset list"
+
+              match listRoot with
+              | JObj fields ->
+                  let presetsVal =
+                      fields |> List.pick (fun (k, v) -> if k = "presets" then Some v else None)
+
+                  let catalogueVal =
+                      fields |> List.pick (fun (k, v) -> if k = "fontCatalogue" then Some v else None)
+
+                  match presetsVal, catalogueVal with
+                  | JArr pItems, JArr fItems ->
+                      Expect.equal pItems.Length 6 "lists 6 ScientificModernism presets"
+                      Expect.equal fItems.Length 6 "lists 6 curated OFL fonts"
+                  | _ -> failtest "expected presets and fontCatalogue arrays"
+              | _ -> failtest "expected list_scientific_modernism_presets JSON object"
+
+              let compileArgs =
+                  JObj
+                      [ "presetId", JStr "deep-water-and-citron"
+                        "includeCss", JBool true
+                        "includeManifest", JBool true ]
+                  |> Canonical.write Rendering.CrossHost
+
+              let compiledOut =
+                  AiTools.dispatch "compile_design_recipe" compileArgs
+                  |> unwrapOk "compile_design_recipe preset"
+
+              let compiledRoot = Json.parse compiledOut |> unwrapOk "parse compiled design recipe"
+
+              match compiledRoot with
+              | JObj cFields ->
+                  let passed =
+                      cFields |> List.tryPick (fun (k, v) -> if k = "passed" then Some v else None)
+
+                  let fragStr =
+                      cFields
+                      |> List.pick (fun (k, v) ->
+                          match k, v with
+                          | "studioFragment", JStr s -> Some s
+                          | _ -> None)
+
+                  let manifestStr =
+                      cFields
+                      |> List.pick (fun (k, v) ->
+                          match k, v with
+                          | "themeManifestJson", JStr s -> Some s
+                          | _ -> None)
+
+                  Expect.equal passed (Some(JBool true)) "preset passes contrast & CVD checks"
+                  Expect.stringStarts fragStr "?studio=v1.deep-water-and-citron." "returns studio fragment"
+
+                  let extractedOpt, _ =
+                      DesignRecipe.tryExtractFromThemeManifestJson manifestStr
+                      |> unwrapOk "extract manifest from tool"
+
+                  Expect.equal
+                      extractedOpt
+                      (Some ScientificModernism.deepWaterAndCitron)
+                      "tool embeds recipe in manifest"
+
+                  // Recompile via studioFragment
+                  let fragArgs =
+                      JObj [ "studioFragment", JStr fragStr ] |> Canonical.write Rendering.CrossHost
+
+                  let fragOut =
+                      AiTools.dispatch "compile_design_recipe" fragArgs
+                      |> unwrapOk "compile_design_recipe studioFragment"
+
+                  Expect.stringContains fragOut "\"passed\":true" "fragment compilation passes"
+              | _ -> failtest "expected compile_design_recipe JSON object"
+
+              // Refuse hostile recipe payload
+              let badRecipeArgs =
+                  JObj
+                      [ "recipe",
+                        DesignRecipe.toJson
+                            { ScientificModernism.mineralAndCopper with
+                                Overrides = Map.ofList [ "palette.brand.solidBg", "url(https://evil.example)" ] } ]
+                  |> Canonical.write Rendering.CrossHost
+
+              match AiTools.dispatch "compile_design_recipe" badRecipeArgs with
+              | Error msg -> Expect.stringContains msg "unsafe-stylesheet-value" "tool refuses CSS injection"
+              | Ok _ -> failtest "expected CSS injection refusal"
           } ]
 
 [<Tests>]
@@ -557,4 +769,91 @@ let studioMvuTests =
                   "imported grammar selected"
 
               assertTreeClean "after-import" goodImport
+          }
+
+          test
+              "Studio defaults to ScientificModernism and handles preset switching, typography/spatial controls, and DesignRecipe/%studio= import" {
+              let assertClean (label: string) (m: StudioModel) =
+                  match PreEmitValidate.validate (Studio.view m) with
+                  | Ok() -> ()
+                  | Error defects ->
+                      let msg =
+                          defects
+                          |> List.map (fun d -> (PreEmitValidate.findingOf d).Message)
+                          |> String.concat "; "
+
+                      failtestf "PreEmitValidate failed on '%s': %s" label msg
+
+              let initial = Studio.init ()
+              Expect.equal initial.SelectedGrammarId ScientificModernism.Id "defaults to ScientificModernism"
+              Expect.equal initial.SelectedPresetId (Some "mineral-and-copper") "defaults to mineral-and-copper"
+
+              Expect.stringStarts
+                  initial.StudioUrlFragment
+                  "?studio=v1.mineral-and-copper."
+                  "builds curated ?studio= fragment"
+
+              assertClean "default-scientific-modernism" initial
+
+              let switched = initial |> Studio.update (StudioMsg.SelectPreset "carbon-and-citron")
+
+              Expect.equal switched.SelectedPresetId (Some "carbon-and-citron") "switched to carbon-and-citron preset"
+              Expect.stringStarts switched.StudioUrlFragment "?studio=v1.carbon-and-citron." "updated studio fragment"
+              assertClean "switched-carbon-and-citron" switched
+
+              let customised =
+                  switched
+                  |> Studio.update (StudioMsg.SetDisplayFamily "eb-garamond")
+                  |> Studio.update (StudioMsg.SetInterfaceFamily "inter")
+                  |> Studio.update (StudioMsg.SetMonoFamily "ibm-plex-mono")
+                  |> Studio.update (StudioMsg.SetSeparationStrategy SeparationStrategy.Elevation)
+                  |> Studio.update (StudioMsg.SetCornerRadiusPx 6.0)
+                  |> Studio.update (StudioMsg.SetReadingMeasureRem 64.0)
+
+              Expect.equal customised.SelectedPresetId None "manual edit detaches curated presetId"
+              Expect.equal customised.Recipe.Typography.DisplayFamily "eb-garamond" "updated display family"
+
+              Expect.equal
+                  customised.Recipe.Spatial.Separation
+                  SeparationStrategy.Elevation
+                  "updated separation strategy"
+
+              Expect.equal customised.Recipe.Spatial.CornerRadiusPx 6.0 "updated corner radius"
+
+              Expect.stringStarts
+                  customised.StudioUrlFragment
+                  "?studio=v1.mineral-and-copper."
+                  "customised recipe encodes compact delta with cleared presetId"
+
+              Expect.stringContains customised.StudioUrlFragment "ey" "carries base64url delta payload"
+              assertClean "customised-studio" customised
+
+              // Round-trip ?studio= fragment import into fresh model
+              let reimported =
+                  initial
+                  |> Studio.update (StudioMsg.UpdateStudioFragmentImportText customised.StudioUrlFragment)
+                  |> Studio.update StudioMsg.ImportStudioFragment
+
+              Expect.equal reimported.Recipe customised.Recipe "studio fragment import reconstructs custom recipe"
+              assertClean "reimported-fragment" reimported
+
+              // Invalid/hostile recipe import sets refusal status cleanly without clobbering last good ResolvedTheme
+              let hostileJson =
+                  DesignRecipe.encode
+                      { ScientificModernism.mineralAndCopper with
+                          Typography =
+                              { ScientificModernism.mineralAndCopper.Typography with
+                                  DisplayFamily = "Comic Sans MS" } }
+
+              let refused =
+                  reimported
+                  |> Studio.update (StudioMsg.UpdateRecipeImportText hostileJson)
+                  |> Studio.update StudioMsg.ImportRecipeJson
+
+              Expect.isTrue
+                  (refused.ImportStatus |> Option.exists (fun s -> s.Contains "refused"))
+                  "hostile recipe import sets refusal status"
+
+              Expect.equal refused.Resolved reimported.Resolved "refused import retains prior valid ResolvedTheme"
+              assertClean "after-refused-recipe-import" refused
           } ]

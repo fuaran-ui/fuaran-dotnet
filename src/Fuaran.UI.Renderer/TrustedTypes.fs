@@ -23,32 +23,22 @@ module Fuaran.UI.Renderer.TrustedTypes
 //      Content-Security-Policy: require-trusted-types-for 'script';
 //                               trusted-types fuaran-renderer
 //
-//  WHAT THE POLICY IS. It MINTS. Its `createHTML` returns its input, because the
-//  renderer's markup is already safe when it gets here (Phase 2069): each
-//  producer makes its own output safe, once, and runs identically on the server.
-//  Markdown runs `Sanitize.sanitizeMarkdownHtml` inside `Markdown.toHtmlWithEgress`;
-//  the drawing and chart SVG builders, MathML and the code highlighter escape by
-//  construction; `Theme.toCss` and the KaTeX enhancement apply the floor to their
-//  own output. It declares no `createScript` and no `createScriptURL`, so a caller
-//  reaching for either through this policy gets a `TypeError` from the browser
-//  rather than a value: the renderer mints markup and never script, and the policy
-//  says so in the only way a policy can.
-//
-//  WHY NOT SANITISE HERE. A pass at this sink runs on the client only, so any
-//  input it changed was a hydration mismatch and left SSR the less protected
-//  tier, and it ran over markdown a second time on every render. `TrustedTypes`
-//  therefore cannot change a byte: a browser with no Trusted Types support, a host
-//  that sends no directive, the server renderer and the .NET build all carry the
-//  same bytes as a browser that enforces. What the missing API costs is the
-//  trusted WRAPPER, which is inert where nothing enforces it.
+//  WHAT THE POLICY IS (Phase 3034). The policy enforces `Sanitize.sanitizeMarkdownHtml`
+//  directly inside `createPolicy` AND on the fallback path when `TrustedTypes`
+//  is unavailable (as well as on .NET), so neither raw `TrustedTypes.html`
+//  minting nor a missing `window.trustedTypes` object can bypass the HTML
+//  sanitization floor. It declares no `createScript` and no `createScriptURL`,
+//  so a caller reaching for either through this policy gets a `TypeError` from
+//  the browser rather than a value: the renderer mints sanitized markup and
+//  never script. `TrustedTypes.html` is `internal` to the renderer (and its test
+//  assemblies via `InternalsVisibleTo`) so external callers cannot mint raw HTML
+//  arbitrarily through the renderer's named policy.
 //
 //  WHAT THIS DOES NOT COVER. A host-registered custom renderer returns its own
 //  element and the renderer does not police its output (see `SANITIZATION.md`,
 //  "Custom-renderer trust boundary"). If such a renderer reaches a raw-HTML sink
-//  it must make its markup safe and mint its own trusted value, through this
-//  policy or its own: minting vouches for the value and checks nothing. The policy
-//  moves no trust boundary; it makes the boundaries the renderer already declared
-//  enforceable by the browser instead of by review.
+//  it must make its own markup safe rather than relying on arbitrary external
+//  minting access.
 // ============================================================================
 
 /// The Trusted Types policy name the client renderer creates and a host pins in
@@ -56,6 +46,9 @@ module Fuaran.UI.Renderer.TrustedTypes
 /// configures against, so it is versioned like any other public surface.
 [<Literal>]
 let policyName = "fuaran-renderer"
+
+/// The sanitization floor enforced at the policy boundary and on non-TT paths.
+let internal createHtml (markup: string) : string = Sanitize.sanitizeMarkdownHtml markup
 
 #if FABLE_COMPILER
 
@@ -73,6 +66,29 @@ let private mintTrustedHtml (policy: obj) (markup: string) : string = jsNative
 [<Emit("typeof console !== 'undefined' && console.warn($0)")>]
 let private warn (message: string) : unit = jsNative
 
+let internal initPolicy () : obj =
+    if not (trustedTypesAvailable ()) then
+        null
+    else
+        try
+            createPolicy policyName createHtml
+        with _ ->
+            // The host enforces Trusted Types but its `trusted-types`
+            // directive does not name this policy, so the browser refused to
+            // create it. Say so once, naming the policy and the directive:
+            // the sinks below will then be refused by the browser, and a
+            // silent fallback would leave a blank page with no cause. The
+            // fallback is still taken, because throwing here would break a
+            // host that is merely misconfigured.
+            warn (
+                "Fuaran renderer: the Trusted Types policy '"
+                + policyName
+                + "' could not be created. Add it to the page's `trusted-types` "
+                + "CSP directive, beside `require-trusted-types-for 'script'`."
+            )
+
+            null
+
 /// The policy handle, created once on first use.
 ///
 /// Memoised because a repeat `createPolicy` under the same name THROWS unless the
@@ -80,33 +96,12 @@ let private warn (message: string) : unit = jsNative
 /// than caching. `Lazy` rather than a module-level mutable for the same reason it
 /// is preferred elsewhere in this tier: the initialisation runs once, under the
 /// binding that owns it, with no second flag to keep in step.
-let private policy: Lazy<obj> =
-    lazy
-        (if not (trustedTypesAvailable ()) then
-             null
-         else
-             try
-                 createPolicy policyName id
-             with _ ->
-                 // The host enforces Trusted Types but its `trusted-types`
-                 // directive does not name this policy, so the browser refused to
-                 // create it. Say so once, naming the policy and the directive:
-                 // the sinks below will then be refused by the browser, and a
-                 // silent fallback would leave a blank page with no cause. The
-                 // fallback is still taken, because throwing here would break a
-                 // host that is merely misconfigured.
-                 warn (
-                     "Fuaran renderer: the Trusted Types policy '"
-                     + policyName
-                     + "' could not be created. Add it to the page's `trusted-types` "
-                     + "CSP directive, beside `require-trusted-types-for 'script'`."
-                 )
+let private policy: Lazy<obj> = lazy (initPolicy ())
 
-                 null)
-
-/// Mint a value for a raw-HTML sink: `markup`, wrapped as `TrustedHTML` where the
-/// browser offers the API and the host has named this policy. The caller vouches
-/// for `markup`; this only mints it.
+/// Mint a value for a raw-HTML sink: sanitized `markup`, wrapped as `TrustedHTML`
+/// where the browser offers the API and the host has named this policy. Restricted
+/// to `internal` (Phase 3034) so external code cannot use the policy to mint
+/// unsanitized strings without going through the policy's sanitization floor.
 ///
 /// The return type is `string` because that is what both sinks take. Where the
 /// policy exists the value is a `TrustedHTML` object travelling under that type,
@@ -114,14 +109,18 @@ let private policy: Lazy<obj> =
 /// `dangerouslySetInnerHTML.__html` through without coercing it, so the object
 /// reaches `innerHTML` intact and the browser accepts it. Coercing it to a real
 /// string here would throw the trust away at the last step.
-let html (markup: string) : string =
+let internal html (markup: string) : string =
     let p = policy.Value
 
-    if isNull p then markup else mintTrustedHtml p markup
+    if isNull p then
+        createHtml markup
+    else
+        mintTrustedHtml p markup
 
 #else
 
-/// The .NET build has no DOM and no Trusted Types API, so `html` is the identity.
-let html (markup: string) : string = markup
+/// The .NET build has no DOM and no Trusted Types API, so `html` applies the
+/// same sanitization floor directly.
+let internal html (markup: string) : string = createHtml markup
 
 #endif

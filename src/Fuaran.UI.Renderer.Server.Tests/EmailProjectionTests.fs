@@ -679,3 +679,247 @@ let documentLanguageTests =
               Expect.stringEnds doc "</html>" "and it is closed"
               Expect.isEmpty (Email.lint doc) "the locale attributes introduced no email-hostile construct"
           } ]
+
+// ============================================================================
+//  Phase 3034 — email projection security hardening.
+//
+//  Four separable guarantees:
+//   1. Conditional presence (`node.Visible`) is evaluated identically to SSR/client
+//      so hidden-node PII never leaks into an email digest.
+//   2. `emailSafeMarkdown` strips egress refusal markers BEFORE applying
+//      `Sanitize.sanitizeMarkdownHtml` (with refused egress URLs retained).
+//   3. `FragmentRef` recursion breaks direct and mutual cycles immediately via
+//      a cycle placeholder rather than exhausting `WireLimits.MaxDepth`, while
+//      valid non-cyclic fragments still expand normally.
+//   4. `EmailOptions.FontStack` validates CSS font-family tokens against
+//      `EmissionGrammar` and rejects unsafe values cleanly.
+// ============================================================================
+
+[<Tests>]
+let securityHardeningTests =
+    let withEmailSource (run: string -> 'a) =
+        let dir =
+            match tryCorpusDir () with
+            | Some d -> Directory.GetParent(d) |> fun p -> p.Parent.FullName
+            | None -> skiptest "src/ not found walking up from test assembly"
+
+        let path = Path.Combine(dir, "Fuaran.UI.Renderer.Server", "Email.fs")
+        run (File.ReadAllText path)
+
+    testList
+        "Phase 3034 — email security hardening"
+        [ test "Visible = false subtree (Static and State) is omitted so hidden PII never renders" {
+              let secretNode =
+                  { Fuaran.markdown "secret" "CONFIDENTIAL-SSN-999-00-1111" with
+                      Visible = Some(Binding.Static(Some false)) }
+
+              let stateHiddenNode =
+                  { Fuaran.markdown "state-secret" "PRIVATE-SALARY-420000" with
+                      Visible = Some(Binding.State("showCompensation", Some false)) }
+
+              let visibleNode = Fuaran.markdown "pub" "Public digest summary"
+
+              let tree =
+                  Fuaran.stack
+                      "root"
+                      { Defaults.stack with
+                          Children = [ secretNode; stateHiddenNode; visibleNode ] }
+
+              let html = Email.renderWith baseOpts BindingResolver.empty tree
+
+              Expect.isFalse
+                  (html.Contains "CONFIDENTIAL-SSN-999-00-1111")
+                  "static Visible=false subtree must be omitted completely"
+
+              Expect.isFalse
+                  (html.Contains "PRIVATE-SALARY-420000")
+                  "state Visible=false subtree must be omitted completely"
+
+              Expect.isTrue (html.Contains "Public digest summary") "visible sibling must still render"
+              Expect.isEmpty (Email.lint html) "omitting hidden nodes keeps lint clean"
+
+              let disclosedSources =
+                  { BindingResolver.empty with
+                      State = Map.ofList [ "showCompensation", box true ] }
+
+              let disclosed = Email.renderWith baseOpts disclosedSources tree
+
+              Expect.isFalse
+                  (disclosed.Contains "CONFIDENTIAL-SSN-999-00-1111")
+                  "static Visible=false stays omitted regardless of state"
+
+              Expect.isTrue (disclosed.Contains "PRIVATE-SALARY-420000") "state Visible=true restores its subtree"
+          }
+
+          test
+              "emailSafeMarkdown strips egress markers before Sanitize.sanitizeMarkdownHtml and preserves refused destination" {
+              let md =
+                  Fuaran.markdown
+                      "md-egress"
+                      "See [undeclared](https://unlisted.invalid/track) and <script>alert(1)</script>"
+
+              let html = Email.renderStatic md
+
+              Expect.isFalse
+                  (html.Contains Sanitize.egressRefusalAttribute)
+                  "egress refusal data attribute must be stripped in email projection"
+
+              Expect.isTrue
+                  (html.Contains Sanitize.egressRefusalUrl)
+                  "refused egress link destination must stay sanitized to egressRefusalUrl"
+
+              Expect.isFalse (html.Contains "unlisted.invalid") "undeclared egress host must not appear in output"
+              Expect.isFalse (html.Contains "<script") "raw script markup must not survive"
+              Expect.isEmpty (Email.lint html) "rendered email must lint clean"
+
+              withEmailSource (fun src ->
+                  let fnStart = src.IndexOf("let private emailSafeMarkdown", StringComparison.Ordinal)
+                  Expect.isGreaterThan fnStart 0 "emailSafeMarkdown exists in Email.fs"
+                  let body = src.Substring(fnStart, min 900 (src.Length - fnStart))
+                  let stripIdx = body.IndexOf("stripEgressMarkers", StringComparison.Ordinal)
+
+                  let sanitizeIdx =
+                      body.IndexOf("Sanitize.sanitizeMarkdownHtml", StringComparison.Ordinal)
+
+                  Expect.isGreaterThan stripIdx 0 "stripEgressMarkers is called in emailSafeMarkdown"
+                  Expect.isGreaterThan sanitizeIdx 0 "Sanitize.sanitizeMarkdownHtml is called in emailSafeMarkdown"
+
+                  Expect.isLessThan
+                      stripIdx
+                      sanitizeIdx
+                      "stripEgressMarkers must run BEFORE Sanitize.sanitizeMarkdownHtml")
+          }
+
+          test "FragmentRef breaks direct and mutual cycles immediately without overflowing to MaxDepth" {
+              let directDecl =
+                  Fuaran.fragmentDecl
+                      "decl-loop"
+                      { Defaults.fragmentDecl<obj> with
+                          Name = "loop"
+                          Body = Fuaran.fragmentRef "ref-loop" "loop" }
+
+              let directTree =
+                  Fuaran.stack
+                      "direct-root"
+                      { Defaults.stack with
+                          Children = [ directDecl; Fuaran.fragmentRef "entry-loop" "loop" ] }
+
+              let directHtml = Email.renderStatic directTree
+
+              Expect.stringContains
+                  directHtml
+                  (Markup.escape (RenderParity.fragmentCycleText "loop"))
+                  "direct fragment cycle must emit canonical cycle placeholder"
+
+              Expect.stringContains
+                  directHtml
+                  "data-fuaran-fragment-cycle=\"loop\""
+                  "direct cycle marker attributes identify the fragment"
+
+              Expect.isFalse (directHtml.Contains "MaxDepth") "fragment cycle must break before hitting depth limit"
+
+              let mutualA =
+                  Fuaran.fragmentDecl
+                      "decl-a"
+                      { Defaults.fragmentDecl<obj> with
+                          Name = "a"
+                          Body = Fuaran.fragmentRef "ref-b" "b" }
+
+              let mutualB =
+                  Fuaran.fragmentDecl
+                      "decl-b"
+                      { Defaults.fragmentDecl<obj> with
+                          Name = "b"
+                          Body = Fuaran.fragmentRef "ref-a" "a" }
+
+              let mutualTree =
+                  Fuaran.stack
+                      "mutual-root"
+                      { Defaults.stack with
+                          Children = [ mutualA; mutualB; Fuaran.fragmentRef "entry-a" "a" ] }
+
+              let mutualHtml = Email.renderStatic mutualTree
+
+              Expect.stringContains
+                  mutualHtml
+                  (Markup.escape (RenderParity.fragmentCycleText "a"))
+                  "mutual fragment cycle must report re-entered fragment 'a'"
+
+              Expect.isFalse (mutualHtml.Contains "MaxDepth") "mutual cycle must break before hitting MaxDepth"
+
+              let validDecl =
+                  Fuaran.fragmentDecl
+                      "decl-card"
+                      { Defaults.fragmentDecl<obj> with
+                          Name = "greeting"
+                          Body =
+                              Fuaran.stack
+                                  "frag-stack"
+                                  { Defaults.stack with
+                                      Children =
+                                          [ Fuaran.markdown "frag-body" "Hello from fragment"
+                                            { Fuaran.markdown "frag-secret" "HIDDEN-IN-FRAGMENT" with
+                                                Visible = Some(Binding.Static(Some false)) } ] } }
+
+              let validTree =
+                  Fuaran.stack
+                      "valid-root"
+                      { Defaults.stack with
+                          Children =
+                              [ validDecl
+                                Fuaran.fragmentRef "entry-greet-1" "greeting"
+                                Fuaran.fragmentRef "entry-greet-2" "greeting" ] }
+
+              let validHtml = Email.renderStatic validTree
+
+              Expect.stringContains validHtml "Hello from fragment" "non-cyclic fragment body must still render"
+
+              Expect.isFalse
+                  (validHtml.Contains "HIDDEN-IN-FRAGMENT")
+                  "Visible=false inside expanded fragment is omitted"
+
+              Expect.isFalse
+                  (validHtml.Contains "fragment cycle")
+                  "repeated sibling refs to same fragment are not cycles"
+          }
+
+          test "FontStack validates tokens against EmissionGrammar and falls back cleanly on hostile inputs" {
+              let body = Fuaran.markdown "fs-md" "Hello"
+
+              for badStack in
+                  [ "Arial; color:red"
+                    "Arial, url(https://evil.invalid/track)"
+                    "Arial, expression(alert(1))"
+                    "Arial}</style><script>alert(1)</script>"
+                    "'Segoe UI', sans-serif"
+                    "\"Segoe UI\", sans-serif"
+                    "Arial:hover"
+                    "Arial, /* comment */ serif"
+                    "Arial, , serif"
+                    "   " ] do
+                  let html =
+                      Email.renderWith { baseOpts with FontStack = badStack } BindingResolver.empty body
+
+                  Expect.stringContains
+                      html
+                      ("font-family:" + Email.defaults.FontStack + ";")
+                      (sprintf "unsafe FontStack '%s' must fall back to Email.defaults.FontStack" badStack)
+
+                  Expect.isFalse
+                      (html.Contains "evil.invalid")
+                      (sprintf "unsafe FontStack '%s' must not appear in rendered HTML" badStack)
+
+                  Expect.isEmpty (Email.lint html) (sprintf "fallback output for '%s' must lint clean" badStack)
+
+              let goodStack = "Georgia, Times New Roman, serif"
+
+              let goodHtml =
+                  Email.renderWith { baseOpts with FontStack = goodStack } BindingResolver.empty body
+
+              Expect.stringContains
+                  goodHtml
+                  ("font-family:" + goodStack + ";")
+                  "valid unquoted comma-separated CSS FontStack is preserved"
+
+              Expect.isEmpty (Email.lint goodHtml) "valid FontStack lints clean"
+          } ]

@@ -146,7 +146,10 @@ let tests =
                             svg
                             "the fixture must be one the sanitiser would change, or it pins nothing"
 
-                        Expect.equal (TrustedTypes.html svg) svg "a mint must leave the producer's bytes alone"
+                        Expect.equal
+                            (TrustedTypes.html svg)
+                            (Sanitize.sanitizeMarkdownHtml svg)
+                            "Phase 3034 — TrustedTypes.html enforces the sanitization floor at the sink"
                     }
 
                 for name, svg in
