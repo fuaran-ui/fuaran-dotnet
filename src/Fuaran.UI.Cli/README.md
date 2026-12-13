@@ -10,9 +10,9 @@ fuaran generate "a metric strip showing revenue" --mock   # offline, no secret
 fuaran validate tree.json                                  # canonical-schema check
 fuaran scaffold --target fsharp                            # F#/Fable integration boilerplate
 fuaran design-system export --theme default --out ./ds     # the language as a design-system bundle
-fuaran colour-designer compile --default-brief --out ./cd  # compile brief/seed-manifest under data-only --grammar
-fuaran colour-designer verify --spec ./cd/theme-spec.json  # verify contrast, CVD & chart invariants
-fuaran colour-designer preview --default-brief --out ./p   # render @dsCard bundle + analytical preview screen
+fuaran colour-designer compile --preset mineral-and-copper --emit-brand-css --out ./cd  # compile preset/recipe/brief
+fuaran colour-designer verify --preset mineral-and-copper          # verify preset, --recipe, or --spec invariants
+fuaran colour-designer preview --preset mineral-and-copper --out ./p # render @dsCard bundle + analytical preview screen
 ```
 
 ## Commands
@@ -34,21 +34,28 @@ fuaran colour-designer preview --default-brief --out ./p   # render @dsCard bund
   under that locale, and an unknown tag is refused (exit 2). The bundle's checks run
   first and nothing is written when one fails; on success it prints the card
   count and the hash (exit 0). See `docs/DESIGN-SYSTEM-EXPORT.md`.
-- **`colour-designer compile [--brief <brief.json> | --seed-manifest <theme.json> | --default-brief] [--grammar <design-language.json>] --out <dir>`** —
-  compiles a `ChromaticBrief` or locked-anchor v1 `ThemeManifest` (`--seed-manifest`)
-  against a pure-data `DesignLanguageSpec` JSON file (`--grammar`, defaulting to
-  `FuaranReference`; **zero `.dll` / `Assembly.LoadFrom` loading**, bounded by
-  `WIRE_FORMAT §21.1` limits and refusing `--language-pack` or `.dll` inputs with
-  exit `2`). Writes `theme-spec.json`, `resolved-theme.json`,
-  `theme.manifest.json`, and `theme.css`.
-- **`colour-designer verify --spec <theme-spec.json> [--grammar <design-language.json>]`** —
-  resolves a `ThemeSpecification` under `--grammar`, verifies contrast, Machado CVD,
-  and chart invariants, and exits `0` when all hard invariants pass or `1` when
-  violations exist (`2` on malformed/oversized JSON).
-- **`colour-designer preview [--brief <brief.json> | --seed-manifest <theme.json> | --spec <theme-spec.json> | --default-brief] [--grammar <design-language.json>] --out <dir> [--locale <bcp47>]`** —
+- **`colour-designer compile [--recipe <recipe.json|?studio=...> | --preset <id> | --brief <brief.json> | --seed-manifest <theme.json> | --default-brief] [--grammar <design-language.json|id>] [--emit-brand-css] [--out <dir>]`** —
+  compiles a `DesignRecipe` (`--recipe`, or a `?studio=v1.<preset>.<delta>` URL fragment),
+  a curated `ScientificModernism` preset (`--preset`: `mineral-and-copper`,
+  `source-loch-and-paper`, `deep-water-and-citron`, `carbon-and-citron`,
+  `oxide-and-slate`, `ultramarine`), a `ChromaticBrief`, or a locked-anchor v1
+  `ThemeManifest` (`--seed-manifest`) against a pure-data `DesignLanguageSpec` JSON
+  file or built-in grammar id (`scientific-modernism`, `fuaran-reference`; **zero `.dll` /
+  `Assembly.LoadFrom` loading**, bounded by `WIRE_FORMAT §21.1` limits and refusing
+  `--language-pack` or `.dll` inputs with exit `2`, and hostile recipes with exit `1`).
+  Writes `theme-spec.json`, `resolved-theme.json`, `theme.manifest.json` (embedding
+  `$extensions.fuaran.recipe` when compiling a recipe/preset), `theme.css`,
+  `design-recipe.json`, `studio-fragment.txt`, and `fuaran-brand.css` when
+  `--emit-brand-css` is passed (or streams `fuaran-brand.css` to stdout if `--out` is omitted).
+- **`colour-designer verify (--spec <theme-spec.json> | --recipe <recipe.json|?studio=...> | --preset <id>) [--grammar <design-language.json|id>]`** —
+  resolves a `ThemeSpecification`, `DesignRecipe`, or curated preset under `--grammar`,
+  verifies contrast, Machado CVD, and chart invariants, and exits `0` when all hard
+  invariants pass or `1` on domain/security refusals (`2` on malformed JSON / missing CLI args).
+- **`colour-designer preview [--recipe <recipe.json|?studio=...> | --preset <id> | --brief <brief.json> | --seed-manifest <theme.json> | --spec <theme-spec.json> | --default-brief] [--grammar <design-language.json|id>] [--emit-brand-css] --out <dir> [--locale <bcp47>]`** —
   composes the compiled theme with `Fuaran.UI.Design.Bundle.build`, runs
   `Bundle.check`, and writes the `@dsCard` design-system bundle alongside
-  `resolved-theme.json`, `theme.css`, and `screens/analytical-preview.html`.
+  `resolved-theme.json`, `theme.css`, `fuaran-brand.css` (with `--emit-brand-css`),
+  recipe/manifest `$extensions.fuaran.recipe`, and `screens/analytical-preview.html`.
 
 `generate` and `validate` behave **identically** to the npm `@fuaran-ui/cli`
 (they share the wire substrate). The recipe bank and the multi-target scaffold

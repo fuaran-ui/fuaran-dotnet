@@ -26,6 +26,8 @@
     <Compile Include="Artefacts.fs" />
     <Compile Include="Compiler.fs" />
     <Compile Include="FuaranReference.fs" />
+    <Compile Include="DesignRecipe.fs" />
+    <Compile Include="ScientificModernism.fs" />
     <Compile Include="AiTools.fs" />
     <Compile Include="Studio.fs" />
   </ItemGroup>
