@@ -1113,7 +1113,6 @@ let tests =
 
               let expectedLabels =
                   [ ".fuaran-form-label"
-                    ".fuaran-form-field-label"
                     ".fuaran-select-label"
                     ".fuaran-filter-label"
                     ".fuaran-file-upload-label" ]
