@@ -1542,6 +1542,60 @@ let build (theme: Theme) (manifest: ThemeManifest option) (options: BundleOption
       Files = files
       ContentHash = contentHashOf files }
 
+/// Render a standalone HTML preview page for a Fuaran-UI node under `theme`, optional `manifest`,
+/// and `brandCss`, using the same cascade order as `@dsCard` (`fuaran-reference.css` -> theme `:root`
+/// + bridge -> brand CSS) and the server renderer.
+let renderPreviewDocument
+    (title: string)
+    (theme: Theme)
+    (manifest: ThemeManifest option)
+    (brandCss: string)
+    (cssHref: string)
+    (node: Node<unit>)
+    : string =
+    if brandCss.IndexOf("</", StringComparison.Ordinal) >= 0 then
+        invalidArg "brandCss" "the brand stylesheet may not contain '</' (it is inlined into a <style> element)"
+
+    let bridgeCss =
+        match manifest with
+        | Some m ->
+            (ThemeBridge.emitCss
+                m
+                { ThemeBridge.BridgeOptions.defaults with
+                    Mode = ThemeBridge.EmitMode.Literal })
+                .Css
+        | None -> ""
+
+    let themeCss =
+        [ Theme.toCss theme; bridgeCss ]
+        |> List.filter (fun s -> s.Trim() <> "")
+        |> String.concat "\n"
+
+    let renderedBody = Server.Render.render exampleSources (Node.mapMsg box node)
+
+    String.concat
+        "\n"
+        [ "<!doctype html>"
+          "<html lang=\"en\">"
+          "<head>"
+          "<meta charset=\"utf-8\">"
+          $"<title>{enc title}</title>"
+          $"<link rel=\"stylesheet\" href=\"{enc cssHref}\">"
+          $"<style>\n{themeCss}\n</style>"
+          "<style>"
+          "body { margin: 0; padding: var(--fuaran-space-lg, 24px);"
+          "  background: var(--fuaran-surface-bg, var(--fuaran-tone-default-bg));"
+          "  color: var(--fuaran-surface-ink, var(--fuaran-tone-default-fg)); }"
+          "</style>"
+          if brandCss.Trim() <> "" then
+              $"<style>\n{brandCss}\n</style>"
+          "</head>"
+          "<body>"
+          renderedBody
+          "</body>"
+          "</html>"
+          "" ]
+
 // ─── Check ────────────────────────────────────────────────────────────────────
 
 let private markerPattern =

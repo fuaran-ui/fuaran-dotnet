@@ -10,6 +10,9 @@ fuaran generate "a metric strip showing revenue" --mock   # offline, no secret
 fuaran validate tree.json                                  # canonical-schema check
 fuaran scaffold --target fsharp                            # F#/Fable integration boilerplate
 fuaran design-system export --theme default --out ./ds     # the language as a design-system bundle
+fuaran colour-designer compile --default-brief --out ./cd  # compile brief/seed-manifest under data-only --grammar
+fuaran colour-designer verify --spec ./cd/theme-spec.json  # verify contrast, CVD & chart invariants
+fuaran colour-designer preview --default-brief --out ./p   # render @dsCard bundle + analytical preview screen
 ```
 
 ## Commands
@@ -31,6 +34,21 @@ fuaran design-system export --theme default --out ./ds     # the language as a d
   under that locale, and an unknown tag is refused (exit 2). The bundle's checks run
   first and nothing is written when one fails; on success it prints the card
   count and the hash (exit 0). See `docs/DESIGN-SYSTEM-EXPORT.md`.
+- **`colour-designer compile [--brief <brief.json> | --seed-manifest <theme.json> | --default-brief] [--grammar <design-language.json>] --out <dir>`** —
+  compiles a `ChromaticBrief` or locked-anchor v1 `ThemeManifest` (`--seed-manifest`)
+  against a pure-data `DesignLanguageSpec` JSON file (`--grammar`, defaulting to
+  `FuaranReference`; **zero `.dll` / `Assembly.LoadFrom` loading**, bounded by
+  `WIRE_FORMAT §21.1` limits and refusing `--language-pack` or `.dll` inputs with
+  exit `2`). Writes `theme-spec.json`, `resolved-theme.json`,
+  `theme.manifest.json`, and `theme.css`.
+- **`colour-designer verify --spec <theme-spec.json> [--grammar <design-language.json>]`** —
+  resolves a `ThemeSpecification` under `--grammar`, verifies contrast, Machado CVD,
+  and chart invariants, and exits `0` when all hard invariants pass or `1` when
+  violations exist (`2` on malformed/oversized JSON).
+- **`colour-designer preview [--brief <brief.json> | --seed-manifest <theme.json> | --spec <theme-spec.json> | --default-brief] [--grammar <design-language.json>] --out <dir> [--locale <bcp47>]`** —
+  composes the compiled theme with `Fuaran.UI.Design.Bundle.build`, runs
+  `Bundle.check`, and writes the `@dsCard` design-system bundle alongside
+  `resolved-theme.json`, `theme.css`, and `screens/analytical-preview.html`.
 
 `generate` and `validate` behave **identically** to the npm `@fuaran-ui/cli`
 (they share the wire substrate). The recipe bank and the multi-target scaffold

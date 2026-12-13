@@ -37,6 +37,8 @@
     <ProjectReference Include="..\Fuaran.UI.OpStream.Abstractions\Fuaran.UI.OpStream.Abstractions.fsproj" />
     <!-- Phase 2294 — the design-system bundle exporter behind the design-system export verb. -->
     <ProjectReference Include="..\Fuaran.UI.Design\Fuaran.UI.Design.fsproj" />
+    <!-- Phase 3156 — data-only ColourDesigner CLI (`compile`, `verify`, `preview`). -->
+    <ProjectReference Include="..\Fuaran.UI.ColourDesigner\Fuaran.UI.ColourDesigner.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />

@@ -7,10 +7,17 @@
 
 module Fuaran.UI.Cli.Commands
 
+#nowarn "3261"
+
 open System
 open System.IO
+open System.Text
+open Fuaran.UI
+open Fuaran.UI.Types
 open Fuaran.UI.Client
 open Fuaran.UI.Ops
+open Fuaran.UI.ThemeManifest
+open Fuaran.UI.ColourDesigner
 
 let usage =
     """fuaran — the Fuaran generative-UI CLI (dotnet tool)
@@ -25,6 +32,12 @@ Usage:
   fuaran refusal-report --corpus <dir>                      Conformance corpus -> this host's refusal report (JSON)
   fuaran design-system export --theme <manifest.json | default | dark | high-contrast> --out <dir> [--brand <css>] [--locale <bcp47>]
                                                             The language as a design-system bundle; prints its hash
+  fuaran colour-designer compile [--brief <brief.json> | --seed-manifest <theme.json> | --default-brief] [--grammar <design-language.json>] --out <dir>
+                                                            Compile brief/seed-manifest under pure-JSON grammar -> theme bundle
+  fuaran colour-designer verify --spec <theme-spec.json> [--grammar <design-language.json>]
+                                                            Verify contrast, CVD, and chart invariants on a ThemeSpecification
+  fuaran colour-designer preview [--brief <brief.json> | --seed-manifest <theme.json> | --spec <theme-spec.json> | --default-brief] [--grammar <design-language.json>] --out <dir> [--locale <bcp47>]
+                                                            Render @dsCard design-system bundle + analytical screen HTML preview
 
 Secrets: FUARAN_ENDPOINT / FUARAN_ACCESS_TOKEN / FUARAN_PROVIDER_KEY are read from
 the environment (never a flag, never printed). --mock needs no secret."""
@@ -193,6 +206,436 @@ let recipe (_args: string list) : int * string =
     0,
     "The recipe bank is single-sourced in the TS tier (shared with the MCP recipe tool):\n  npx @fuaran-ui/cli recipe <query>\n"
 
+let private colourDesignerUsage =
+    """Usage:
+  fuaran colour-designer compile [--brief <brief.json> | --seed-manifest <theme.json> | --default-brief] [--grammar <design-language.json>] --out <dir>
+  fuaran colour-designer verify --spec <theme-spec.json> [--grammar <design-language.json>]
+  fuaran colour-designer preview [--brief <brief.json> | --seed-manifest <theme.json> | --spec <theme-spec.json> | --default-brief] [--grammar <design-language.json>] --out <dir> [--locale <bcp47>]"""
+
+let private isAssemblyPath (path: string) : bool =
+    let p = path.Trim().ToLowerInvariant()
+
+    p.EndsWith ".dll"
+    || p.EndsWith ".exe"
+    || p.EndsWith ".so"
+    || p.EndsWith ".dylib"
+
+let private rejectDynamicAssemblyArgs (cmd: string) (args: string list) : (int * string) option =
+    if
+        args
+        |> List.exists (fun a -> a = "--language-pack" || a.StartsWith "--language-pack=")
+    then
+        Some(
+            2,
+            $"{cmd}: --language-pack is not supported; --grammar <file.design-language.json> is strictly data-only (zero dynamic .dll loading).\n"
+        )
+    else
+        match flagValue "--grammar" args with
+        | Some g when isAssemblyPath g ->
+            Some(
+                2,
+                $"{cmd}: --grammar is strictly data-only (*.design-language.json bounded by WIRE_FORMAT §21.1); refusing dynamic assembly path '{g}'.\n"
+            )
+        | _ -> None
+
+let private readBoundedJsonFile (cmd: string) (label: string) (path: string) : Result<string, int * string> =
+    if not (File.Exists path) then
+        Error(2, $"{cmd}: {label} file not found: {path}\n")
+    else
+        let info = FileInfo path
+
+        if info.Length > int64 Fuaran.UI.WireLimits.MaxDocumentBytes then
+            Error(
+                2,
+                $"{cmd}: {label} file '{path}' ({info.Length} bytes) exceeds WIRE_FORMAT §21.1 MaxDocumentBytes ({Fuaran.UI.WireLimits.MaxDocumentBytes}).\n"
+            )
+        else
+            Ok(File.ReadAllText path)
+
+let private loadGrammar (cmd: string) (args: string list) : Result<DesignLanguageSpec, int * string> =
+    match flagValue "--grammar" args with
+    | None -> Ok FuaranReference.spec
+    | Some path ->
+        readBoundedJsonFile cmd "--grammar" path
+        |> Result.bind (fun json ->
+            DesignLanguageSpec.decode json
+            |> Result.mapError (fun err ->
+                2, $"{cmd}: malformed or over-limit --grammar JSON in '{path}': {JsonCodec.renderError err}\n"))
+
+let private loadBriefOrSeed
+    (cmd: string)
+    (grammar: DesignLanguageSpec)
+    (args: string list)
+    : Result<ChromaticBrief, int * string> =
+    let briefOpt = flagValue "--brief" args
+    let seedOpt = flagValue "--seed-manifest" args
+    let useDefault = hasFlag "--default-brief" args
+
+    let count =
+        (if briefOpt.IsSome then 1 else 0)
+        + (if seedOpt.IsSome then 1 else 0)
+        + (if useDefault then 1 else 0)
+
+    if count > 1 then
+        Error(2, $"{cmd}: specify at most one of --brief, --seed-manifest, or --default-brief.\n")
+    elif count = 0 then
+        Error(2, $"{cmd}: one of --brief <file>, --seed-manifest <file>, or --default-brief is required.\n")
+    else
+        match briefOpt, seedOpt with
+        | Some briefPath, _ ->
+            readBoundedJsonFile cmd "--brief" briefPath
+            |> Result.bind (fun json ->
+                ChromaticBrief.decode json
+                |> Result.mapError (fun err ->
+                    2, $"{cmd}: malformed or over-limit --brief JSON in '{briefPath}': {JsonCodec.renderError err}\n"))
+        | None, Some seedPath ->
+            readBoundedJsonFile cmd "--seed-manifest" seedPath
+            |> Result.bind (fun json ->
+                Brief.fromThemeManifestJson grammar.Id json
+                |> Result.mapError (fun err ->
+                    2,
+                    $"{cmd}: malformed or over-limit --seed-manifest JSON in '{seedPath}': {JsonCodec.renderError err}\n"))
+        | None, None ->
+            if grammar.Id = FuaranReference.Id then
+                Ok FuaranReference.defaultBrief
+            else
+                Ok
+                    { ChromaticBrief.defaults grammar.Id with
+                        Name = grammar.Name + " Default"
+                        Version = grammar.Version }
+
+let private formatDiagnostics (diags: CompileDiagnostic list) : string =
+    diags
+    |> List.map (fun d -> $"  [{d.Severity}/{d.Code}] {d.Subject}: {d.Message}\n")
+    |> String.concat ""
+
+let private writeUtf8 (path: string) (content: string) : unit =
+    let utf8NoBom = UTF8Encoding(false)
+    let normalized = if content.EndsWith "\n" then content else content + "\n"
+    File.WriteAllText(path, normalized, utf8NoBom)
+
+let private analyticalPreviewScreen (resolved: ResolvedTheme) : Node<unit> =
+    let chartRows: Fuaran.UI.Types.Row list =
+        [ Map.ofList [ "period", box "Q1"; "revenue", box 118.4; "cost", box 74.2 ]
+          Map.ofList [ "period", box "Q2"; "revenue", box 131.0; "cost", box 78.8 ]
+          Map.ofList [ "period", box "Q3"; "revenue", box 126.7; "cost", box 77.1 ]
+          Map.ofList [ "period", box "Q4"; "revenue", box 149.2; "cost", box 83.5 ] ]
+
+    Fuaran.box
+        "cd-preview-root"
+        { Defaults.box with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+            Children =
+                [ Fuaran.heading
+                      "cd-preview-title"
+                      { Defaults.heading with
+                          Level = 1
+                          Text = TextSource.Literal(sprintf "%s — Analytical Specimen" resolved.Meta.Name) }
+                  |> Node.withVoice FontVoice.Display
+                  Fuaran.text
+                      "cd-preview-subtitle"
+                      (sprintf
+                          "Grammar %s v%s · %d resolved colours across 10 surface contexts"
+                          resolved.DesignLanguageId
+                          resolved.DesignLanguageVersion
+                          (ResolvedTheme.colourValueCount resolved))
+                  |> Node.withTone ToneVariant.Subdued
+                  Fuaran.box
+                      "cd-preview-actions"
+                      { Defaults.box with
+                          Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
+                          Children =
+                              [ Fuaran.button
+                                    "cd-preview-primary"
+                                    { Defaults.button with
+                                        Label = TextSource.Literal "Run Analysis"
+                                        Variant = ButtonVariant.Primary }
+                                |> Node.withTone ToneVariant.Brand
+                                Fuaran.button
+                                    "cd-preview-secondary"
+                                    { Defaults.button with
+                                        Label = TextSource.Literal "Export Bundle"
+                                        Variant = ButtonVariant.Secondary }
+                                Fuaran.button
+                                    "cd-preview-critical"
+                                    { Defaults.button with
+                                        Label = TextSource.Literal "Reset"
+                                        Variant = ButtonVariant.Destructive } ] }
+                  Fuaran.box
+                      "cd-preview-kpis"
+                      { Defaults.box with
+                          Layout = BoxLayout.Grid(3, None, None)
+                          Children =
+                              [ Fuaran.metric
+                                    "cd-preview-rev"
+                                    { Defaults.metric with
+                                        Label = TextSource.Literal "Quarterly Revenue"
+                                        Value = Binding.Static(Some 149.2)
+                                        Format = CellFormat.Currency("GBP", Some 1, None) }
+                                Fuaran.metric
+                                    "cd-preview-margin"
+                                    { Defaults.metric with
+                                        Label = TextSource.Literal "Net Margin"
+                                        Value = Binding.Static(Some 0.440)
+                                        Format = CellFormat.Percent(Some 1, None) }
+                                Fuaran.factSpec
+                                    "cd-preview-window"
+                                    { Defaults.fact with
+                                        Label = TextSource.Literal "Sample Window"
+                                        Value = TextSource.Literal "156 ISO weeks" } ] }
+                  Fuaran.callout
+                      "cd-preview-callout"
+                      { Defaults.callout with
+                          Tone = ToneVariant.Info
+                          Heading = Some(TextSource.Literal "Theme Verification")
+                          Body =
+                              TextSource.Literal(
+                                  sprintf
+                                      "Light canvas %s / %s · Dark chrome %s"
+                                      resolved.Light.Canvas.Baselines.SurfaceBg
+                                      resolved.Light.Canvas.Baselines.PrimaryInk
+                                      resolved.Light.Chrome.Baselines.SurfaceBg
+                              ) }
+                  Fuaran.chart
+                      "cd-preview-chart"
+                      { Defaults.chart with
+                          Kind = ChartKind.Line
+                          Source = Binding.Static(Some(List.toSeq chartRows))
+                          XField = "period"
+                          YFields = [ "revenue"; "cost" ]
+                          Title = Some(TextSource.Literal "Revenue vs Operating Cost") }
+                  Fuaran.table
+                      "cd-preview-table"
+                      { Defaults.table with
+                          Headers =
+                              [ TextSource.Literal "Period"
+                                TextSource.Literal "Revenue"
+                                TextSource.Literal "Cost" ]
+                          Rows =
+                              [ [ TextSource.Literal "Q1"
+                                  TextSource.Literal "118.4"
+                                  TextSource.Literal "74.2" ]
+                                [ TextSource.Literal "Q2"
+                                  TextSource.Literal "131.0"
+                                  TextSource.Literal "78.8" ]
+                                [ TextSource.Literal "Q3"
+                                  TextSource.Literal "126.7"
+                                  TextSource.Literal "77.1" ]
+                                [ TextSource.Literal "Q4"
+                                  TextSource.Literal "149.2"
+                                  TextSource.Literal "83.5" ] ] } ] }
+
+/// Phase 3156 — `fuaran colour-designer compile` (data-only `--grammar`, `--brief` or `--seed-manifest`).
+let colourDesignerCompile (args: string list) : int * string =
+    let cmd = "colour-designer compile"
+
+    match rejectDynamicAssemblyArgs cmd args with
+    | Some err -> err
+    | None ->
+        match flagValue "--out" args with
+        | None -> 2, $"{cmd}: --out <dir> is required.\n"
+        | Some outDir ->
+            match loadGrammar cmd args with
+            | Error err -> err
+            | Ok grammar ->
+                match loadBriefOrSeed cmd grammar args with
+                | Error err -> err
+                | Ok brief ->
+                    match Compiler.compileBrief grammar brief with
+                    | Error ce -> 1, $"{cmd}: {Compiler.describeError ce}\n"
+                    | Ok(spec, resolved, compileDiags) ->
+                        let allDiags = compileDiags @ Compiler.verifyResolvedTheme resolved |> List.distinct
+
+                        let errors =
+                            allDiags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Error)
+
+                        let warnings =
+                            allDiags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Warning)
+
+                        Directory.CreateDirectory outDir |> ignore
+                        writeUtf8 (Path.Combine(outDir, "theme-spec.json")) (ThemeSpecification.encode spec)
+                        writeUtf8 (Path.Combine(outDir, "resolved-theme.json")) (ResolvedTheme.encode resolved)
+
+                        writeUtf8
+                            (Path.Combine(outDir, "theme.manifest.json"))
+                            (Fuaran.UI.ThemeManifest.Encode.encode (Compiler.toThemeManifest resolved))
+
+                        writeUtf8 (Path.Combine(outDir, "theme.css")) (Compiler.emitCss resolved)
+
+                        let header =
+                            sprintf
+                                "colour-designer compile: grammar=%s (%s) -> %s (%d colours, %d scale tokens, %d error(s), %d warning(s))\n"
+                                grammar.Id
+                                grammar.Version
+                                outDir
+                                (ResolvedTheme.colourValueCount resolved)
+                                (ResolvedTheme.scaleTokenCount resolved)
+                                errors.Length
+                                warnings.Length
+
+                        if errors.IsEmpty then
+                            0, header + formatDiagnostics warnings
+                        else
+                            1, header + formatDiagnostics allDiags
+
+/// Phase 3156 — `fuaran colour-designer verify` (resolve `ThemeSpecification` under pure-JSON grammar and audit invariants).
+let colourDesignerVerify (args: string list) : int * string =
+    let cmd = "colour-designer verify"
+
+    match rejectDynamicAssemblyArgs cmd args with
+    | Some err -> err
+    | None ->
+        match flagValue "--spec" args with
+        | None -> 2, $"{cmd}: --spec <theme-spec.json> is required.\n"
+        | Some specPath ->
+            match loadGrammar cmd args, readBoundedJsonFile cmd "--spec" specPath with
+            | Error err, _
+            | _, Error err -> err
+            | Ok grammar, Ok specJson ->
+                match ThemeSpecification.decode specJson with
+                | Error ce ->
+                    2, $"{cmd}: malformed or over-limit --spec JSON in '{specPath}': {JsonCodec.renderError ce}\n"
+                | Ok spec ->
+                    match Compiler.resolveSpecification grammar spec with
+                    | Error ce -> 1, $"{cmd}: {Compiler.describeError ce}\n"
+                    | Ok(resolved, diags) ->
+                        let errors = diags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Error)
+
+                        let warnings =
+                            diags |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Warning)
+
+                        let manifestCheck = ThemeBridge.verify (Compiler.toThemeManifest resolved)
+
+                        let violatedManifestChecks =
+                            ThemeBridge.VerificationResult.violations manifestCheck
+                            |> List.map (fun c ->
+                                sprintf "  [ManifestContrast] role '%s' ratio %A < %.2f:1\n" c.Role c.Ratio c.Floor)
+
+                        let chartViolation =
+                            manifestCheck.ChartPalette
+                            |> List.map (fun f -> sprintf "  [ManifestChart] %s\n" (ChartPalette.describe f))
+
+                        let allViolations = violatedManifestChecks @ chartViolation
+
+                        if errors.IsEmpty && allViolations.IsEmpty then
+                            0,
+                            sprintf
+                                "colour-designer verify: PASSED (grammar=%s, %d warning(s), 0 errors)\n%s"
+                                grammar.Id
+                                warnings.Length
+                                (formatDiagnostics warnings)
+                        else
+                            1,
+                            sprintf
+                                "colour-designer verify: FAILED (grammar=%s, %d error(s), %d manifest violation(s), %d warning(s))\n%s%s"
+                                grammar.Id
+                                errors.Length
+                                allViolations.Length
+                                warnings.Length
+                                (formatDiagnostics diags)
+                                (String.concat "" allViolations)
+
+/// Phase 3156 — `fuaran colour-designer preview` (render `@dsCard` design-system bundle + analytical preview screen).
+let colourDesignerPreview (args: string list) : int * string =
+    let cmd = "colour-designer preview"
+
+    match rejectDynamicAssemblyArgs cmd args with
+    | Some err -> err
+    | None ->
+        match flagValue "--out" args with
+        | None -> 2, $"{cmd}: --out <dir> is required.\n"
+        | Some outDir ->
+            match loadGrammar cmd args with
+            | Error err -> err
+            | Ok grammar ->
+                let specOpt = flagValue "--spec" args
+                let briefOpt = flagValue "--brief" args
+                let seedOpt = flagValue "--seed-manifest" args
+                let useDefault = hasFlag "--default-brief" args
+
+                let inputCount =
+                    (if specOpt.IsSome then 1 else 0)
+                    + (if briefOpt.IsSome then 1 else 0)
+                    + (if seedOpt.IsSome then 1 else 0)
+                    + (if useDefault then 1 else 0)
+
+                if inputCount > 1 then
+                    2, $"{cmd}: specify at most one of --brief, --seed-manifest, --spec, or --default-brief.\n"
+                elif inputCount = 0 then
+                    2, $"{cmd}: one of --brief, --seed-manifest, --spec, or --default-brief is required.\n"
+                else
+                    let resolvedResult =
+                        match specOpt with
+                        | Some specPath ->
+                            readBoundedJsonFile cmd "--spec" specPath
+                            |> Result.bind (fun json ->
+                                ThemeSpecification.decode json
+                                |> Result.mapError (fun err ->
+                                    2,
+                                    $"{cmd}: malformed or over-limit --spec JSON in '{specPath}': {JsonCodec.renderError err}\n"))
+                            |> Result.bind (fun spec ->
+                                Compiler.resolveSpecification grammar spec
+                                |> Result.map (fun (res, _) -> Some spec, res)
+                                |> Result.mapError (fun ce -> 1, $"{cmd}: {Compiler.describeError ce}\n"))
+                        | None ->
+                            loadBriefOrSeed cmd grammar args
+                            |> Result.bind (fun brief ->
+                                Compiler.compileBrief grammar brief
+                                |> Result.map (fun (spec, res, _) -> Some spec, res)
+                                |> Result.mapError (fun ce -> 1, $"{cmd}: {Compiler.describeError ce}\n"))
+
+                    match resolvedResult with
+                    | Error err -> err
+                    | Ok(compiledSpecOpt, resolved) ->
+                        let legacyTheme = Compiler.toLegacyTheme resolved
+                        let manifest = Compiler.toThemeManifest resolved
+                        let brandCss = Compiler.emitCss resolved
+
+                        try
+                            let bundle =
+                                Fuaran.UI.Design.Bundle.build
+                                    legacyTheme
+                                    (Some manifest)
+                                    { Fuaran.UI.Design.Bundle.BundleOptions.defaults () with
+                                        Brand = Some brandCss
+                                        Locale = flagValue "--locale" args }
+
+                            match Fuaran.UI.Design.Bundle.check bundle with
+                            | [] ->
+                                Fuaran.UI.Design.Bundle.write bundle outDir
+                                writeUtf8 (Path.Combine(outDir, "resolved-theme.json")) (ResolvedTheme.encode resolved)
+                                writeUtf8 (Path.Combine(outDir, "theme.css")) brandCss
+
+                                compiledSpecOpt
+                                |> Option.iter (fun s ->
+                                    writeUtf8 (Path.Combine(outDir, "theme-spec.json")) (ThemeSpecification.encode s))
+
+                                let screensDir = Path.Combine(outDir, "screens")
+                                Directory.CreateDirectory screensDir |> ignore
+
+                                let previewHtml =
+                                    Fuaran.UI.Design.Bundle.renderPreviewDocument
+                                        $"{resolved.Meta.Name} — Analytical Preview"
+                                        legacyTheme
+                                        (Some manifest)
+                                        brandCss
+                                        "../fuaran-reference.css"
+                                        (analyticalPreviewScreen resolved)
+
+                                writeUtf8 (Path.Combine(screensDir, "analytical-preview.html")) previewHtml
+
+                                0,
+                                $"colour-designer preview: {bundle.Cards.Length} cards + analytical screen -> {outDir}\n{bundle.ContentHash}\n"
+                            | findings ->
+                                let lines = findings |> List.map (fun f -> $"  {f}\n") |> String.concat ""
+
+                                1,
+                                "colour-designer preview: the bundle fails its checks; nothing written.\n"
+                                + lines
+                        with
+                        | :? ArgumentException as e -> 2, $"{cmd}: {e.Message}\n"
+                        | :? InvalidOperationException as e -> 2, $"{cmd}: {e.Message}\n"
+
 /// Dispatch an argv list to (exitCode, output).
 let dispatch (argv: string list) : int * string =
     match argv with
@@ -203,6 +646,15 @@ let dispatch (argv: string list) : int * string =
     | "recipe" :: rest -> recipe rest
     | "refusal-report" :: rest -> refusalReport rest
     | "design-system" :: "export" :: rest -> designSystemExport rest
+    | "colour-designer" :: "compile" :: rest -> colourDesignerCompile rest
+    | "colour-designer" :: "verify" :: rest -> colourDesignerVerify rest
+    | "colour-designer" :: "preview" :: rest -> colourDesignerPreview rest
+    | "colour-designer" :: []
+    | "colour-designer" :: "help" :: _
+    | "colour-designer" :: "--help" :: _
+    | "colour-designer" :: "-h" :: _ -> 0, colourDesignerUsage + "\n"
+    | "colour-designer" :: other :: _ ->
+        2, $"unknown colour-designer subcommand \"{other}\".\n\n{colourDesignerUsage}\n"
     | []
     | "help" :: _
     | "--help" :: _

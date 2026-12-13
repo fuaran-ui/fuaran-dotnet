@@ -24,6 +24,8 @@
     <Compile Include="Artefacts.fs" />
     <Compile Include="Compiler.fs" />
     <Compile Include="FuaranReference.fs" />
+    <Compile Include="AiTools.fs" />
+    <Compile Include="Studio.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
