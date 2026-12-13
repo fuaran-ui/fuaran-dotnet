@@ -60,7 +60,7 @@ let private gridJson =
 /// exempt from the seeding rules by construction (`BindingWalk.isEmptySeed`), so
 /// it neither seeds the slot empty nor conflicts with the grid beside it.
 let private badgeJson =
-    """{"id":"member-count","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[{"$type":"groupBy","aggs":[{"fn":"count","name":"n","of":"team"}],"keys":[]}],"source":{"$type":"State","defaultValue":[],"key":"members"}}},"variant":"Info"}}"""
+    """{"id":"member-count","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[{"$type":"groupBy","aggs":[{"fn":"count","name":"n","of":"team"}],"keys":[]}],"source":{"$type":"State","defaultValue":[],"key":"members"}}}},"style":{"tone":"Info"}}"""
 
 let private pairJson (childrenInOrder: string list) =
     sprintf

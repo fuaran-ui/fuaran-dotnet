@@ -25,8 +25,7 @@ Module FluentAuthoring
                     .Id = "revenue",
                     .Label = "Revenue",
                     .Value = 1234.5,
-                    .Format = Csharp.CellFormat.Currency("GBP"),
-                    .Tone = Csharp.Tone.Brand})}})
+                    .Format = Csharp.CellFormat.Currency("GBP")}).WithTone(Csharp.Tone.Brand)}})
 
         h.ByteEqual("fluent VB == XML-literal VB (card+metric)",
                     fluent.Encode(), FuaranXml.Encode(literal))
@@ -40,8 +39,7 @@ Module FluentAuthoring
                     .Id = "revenue",
                     .Label = "Revenue",
                     .Value = 1234.5,
-                    .Format = Csharp.CellFormat.Currency("GBP"),
-                    .Tone = Csharp.Tone.Brand})}})
+                    .Format = Csharp.CellFormat.Currency("GBP")}).WithTone(Csharp.Tone.Brand)}})
 
         h.ByteEqual("type-import fluent VB == XML-literal VB",
                     unqualified.Encode(), FuaranXml.Encode(literal))

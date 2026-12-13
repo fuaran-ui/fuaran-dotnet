@@ -427,8 +427,8 @@ type PreEmitDefect =
     /// gets suppressed and a suppressed rule protects nothing). Three
     /// deliberate limits:
     ///
-    /// - The label must be a severity variant's own NAME, compared trimmed and
-    ///   case-insensitively against the closed `BadgeVariant` vocabulary. No
+    /// - The label must be a severity tone's own NAME, compared trimmed and
+    ///   case-insensitively against the closed `ToneVariant` vocabulary. No
     ///   synonym list — "Error", "Failed", "OK" are English, and judging them
     ///   would make the rule an opinion about prose rather than a reading of
     ///   the wire vocabulary.
@@ -4320,21 +4320,9 @@ let private staleDateLiteral (kind: NodeKind<'Msg>) : string option =
 //  Purely lexical, node-local, clock-free and Fable-portable: the same three
 //  properties FUARAN102 records, and for the same reason.
 
-/// The severity a `BadgeVariant` CLAIMS, or `None` when it claims none.
-/// `Neutral` and `Brand` claim nothing — a badge toned either is making a
-/// design choice rather than a severity statement, so no word beside it can
-/// contradict it, and the rules below stay silent.
-let private badgeSeverity (v: BadgeVariant) : string option =
-    match v with
-    | BadgeVariant.Success -> Some "Success"
-    | BadgeVariant.Warning -> Some "Warning"
-    | BadgeVariant.Critical -> Some "Critical"
-    | BadgeVariant.Info -> Some "Info"
-    | BadgeVariant.Neutral
-    | BadgeVariant.Brand -> None
-
 /// The severity a `ToneVariant` claims. `Default`, `Subdued` and `Brand` claim
-/// none, for `badgeSeverity`'s reason.
+/// none — a badge toned thus makes a design choice rather than a severity
+/// statement, so no word beside it can contradict it, and the rule stays silent.
 let private toneSeverity (v: ToneVariant) : string option =
     match v with
     | ToneVariant.Success -> Some "Success"
@@ -4346,8 +4334,8 @@ let private toneSeverity (v: ToneVariant) : string option =
     | ToneVariant.Brand -> None
 
 /// The severity a LITERAL names, or `None` when it names none — trimmed and
-/// compared case-insensitively against the four severity-bearing variant names
-/// that `BadgeVariant` and `ToneVariant` share, and against NOTHING ELSE.
+/// compared case-insensitively against the four severity-bearing `ToneVariant`
+/// cases, and against NOTHING ELSE.
 ///
 /// The absence of a synonym list is deliberate. "Error", "Failed", "OK",
 /// "Passed" are English, and admitting them would make the rule an opinion
@@ -4367,13 +4355,13 @@ let private severityNamed (s: string) : string option =
         | _ -> None
 
 /// FUARAN153's verdict for one `Badge`: the literal label and the severity its
-/// tone claims, when both name a severity and the two disagree. A `Bound` or
-/// `I18n` label is not known until runtime, so it returns no match rather than
-/// a guess.
-let private badgeToneContradiction (spec: BadgeSpec) : (string * string) option =
+/// `Node.Style` tone claims, when both name a severity and the two disagree. A
+/// `Bound` or `I18n` label is not known until runtime, so it returns no match
+/// rather than a guess.
+let private badgeToneContradiction (tone: ToneVariant) (spec: BadgeSpec) : (string * string) option =
     match spec.Label with
     | TextSource.Literal label ->
-        match severityNamed label, badgeSeverity spec.Variant with
+        match severityNamed label, toneSeverity tone with
         | Some said, Some toned when said <> toned -> Some(label, toned)
         | _ -> None
     | TextSource.Bound _
@@ -4614,9 +4602,14 @@ let private accessibilityDefects (n: Node<'Msg>) : PreEmitDefect list =
 
     // Phase 2157 - FUARAN165: the callout default is applied by the smart
     // constructor only, so the opt-out is judged on the node as it stands.
+    let calloutTone =
+        match n.Style with
+        | Some s -> s.Tone
+        | None -> ToneVariant.Default
+
     let silentCallout =
         match n.Kind with
-        | NodeKind.Callout spec when spec.Tone = ToneVariant.Warning || spec.Tone = ToneVariant.Critical ->
+        | NodeKind.Callout _ when calloutTone = ToneVariant.Warning || calloutTone = ToneVariant.Critical ->
             let announces =
                 match n.Accessibility with
                 | None -> false
@@ -4637,7 +4630,7 @@ let private accessibilityDefects (n: Node<'Msg>) : PreEmitDefect list =
             if announces then
                 []
             else
-                [ PreEmitDefect.SilentUrgentCallout(n.Id, string spec.Tone) ]
+                [ PreEmitDefect.SilentUrgentCallout(n.Id, string calloutTone) ]
         | _ -> []
 
     unnamed @ declaredEmpty @ tooltip @ direction @ silentCallout
@@ -4831,7 +4824,12 @@ module private NodeRules =
         // this node's own two slots. The narrowings are on the defect case.
         match n.Kind with
         | NodeKind.Badge spec ->
-            match badgeToneContradiction spec with
+            let badgeTone =
+                n.Style
+                |> Option.map (fun s -> s.Tone)
+                |> Option.defaultValue ToneVariant.Default
+
+            match badgeToneContradiction badgeTone spec with
             | Some(label, variant) -> defects.Add(PreEmitDefect.BadgeToneContradictsLabel(n.Id, label, variant))
             | None -> ()
         | _ -> ()

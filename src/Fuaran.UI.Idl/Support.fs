@@ -153,7 +153,7 @@ let support: GenSupport =
                   "enc:DurationUnit", [ "// Phase 819 — Duration format enums." ]
                   "enc:Icon",
                   [ "// Phase 821 — Icon display kind."
-                    "// `size` omitted-when-`Medium`, `tone` omitted-when-`Default`, `label`"
+                    "// `size` omitted-when-`Medium`, `label`"
                     "// omitted-when-`None` (decorative)." ]
                   "enc:IconSize", [ "// Phase 821 — Icon size class." ]
                   "encarm:Action.SetState",

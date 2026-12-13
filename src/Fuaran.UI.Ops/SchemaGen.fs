@@ -581,9 +581,6 @@ let private defs: (string * J) list =
     [
       // ── Bare-string enums (§3.5) ──────────────────────────────────────────
       "Orientation", enumDef [ "Vertical"; "Horizontal" ]
-      "BadgeVariant", enumDef [ "Neutral"; "Brand"; "Success"; "Warning"; "Critical"; "Info" ]
-      "ButtonVariant", enumDef [ "Primary"; "Secondary"; "Tertiary"; "Destructive" ]
-      "HeadingVariant", enumDef [ "Standard"; "Eyebrow"; "Caption"; "Lead" ]
       // Phase 812 — anti-scraper render strategy for a mailto Link.
       "LinkProtection", enumDef [ "email" ]
       "ImageVariant", enumDef [ "Default"; "Avatar"; "Rounded" ]
@@ -1299,25 +1296,21 @@ let private defs: (string * J) list =
 
       // ── Display specs ─────────────────────────────────────────────────────
       "MetricSpec",
-      record
-          // Phase 460 — stylistic `format`/`tone`/`weight`/`emphasis` are omitted-when-default;
-          // out of `required`, they stay in `props`. Only the semantic fields remain required.
-          [ "label"; "value" ]
-          [ "emphasis", ref "Emphasis"
-            "format", ref "CellFormat"
-            "label", ref "TextSource"
-            "value", binding "float"
-            "tone", ref "ToneVariant"
-            "weight", ref "StyleWeight"
-            "trend", binding "float"
-            "trendFormat", ref "CellFormat"
-            // Phase 867 - omitted-when-default like the stylistic fields above,
-            // so it stays out of `required` and lives in `props`.
-            "trendPolarity", ref "TrendPolarity"
-            // Phase 2472 - further comparisons, omitted when empty.
-            "comparisons", arrayOf (ref "MetricComparison")
-            "icon", str
-            "subtext", ref "TextSource" ]
+      forbidding
+          [ "tone"; "weight"; "emphasis" ]
+          (record
+              [ "label"; "value" ]
+              [ "format", ref "CellFormat"
+                "label", ref "TextSource"
+                "value", binding "float"
+                "trend", binding "float"
+                "trendFormat", ref "CellFormat"
+                // Phase 867 - omitted-when-default so it stays out of `required` and lives in `props`.
+                "trendPolarity", ref "TrendPolarity"
+                // Phase 2472 - further comparisons, omitted when empty.
+                "comparisons", arrayOf (ref "MetricComparison")
+                "icon", str
+                "subtext", ref "TextSource" ])
 
       // Phase 2472 - one further comparison: label + value required; format and
       // polarity omit at their identity defaults, as the tile's own do.
@@ -1330,9 +1323,7 @@ let private defs: (string * J) list =
             "value", binding "float" ]
 
       "HeadingSpec",
-      // Phase 2300 — the declared-default rule: `variant` (and every other field
-      // the IDL declares `omitDefault`) leaves `required` and stays in `props`.
-      record [ "level"; "text" ] [ "level", integer; "text", ref "TextSource"; "variant", ref "HeadingVariant" ]
+      forbidding [ "variant" ] (record [ "level"; "text" ] [ "level", integer; "text", ref "TextSource" ])
 
       "MarkdownSpec",
       record
@@ -1355,7 +1346,7 @@ let private defs: (string * J) list =
             "reference", str
             "label", ref "TextSource" ]
 
-      "BadgeSpec", record [ "label" ] [ "label", ref "TextSource"; "variant", ref "BadgeVariant" ]
+      "BadgeSpec", forbidding [ "variant" ] (record [ "label" ] [ "label", ref "TextSource" ])
 
       "LinkSpec",
       record
@@ -1496,13 +1487,9 @@ let private defs: (string * J) list =
 
 
       "ToastSpec",
-      record
-          // Phase 460 — `tone` omitted-when-default; out of `required`, stays in `props`.
-          [ "message"; "open" ]
-          [ "dismissable", boolean
-            "message", ref "TextSource"
-            "open", binding "bool"
-            "tone", ref "ToneVariant" ]
+      forbidding
+          [ "tone" ]
+          (record [ "message"; "open" ] [ "dismissable", boolean; "message", ref "TextSource"; "open", binding "bool" ])
 
       "CodeBlockSpec",
       record
@@ -1531,53 +1518,49 @@ let private defs: (string * J) list =
           [ "rows", JObj [ "type", JStr "integer"; "maximum", JInt Fuaran.UI.WireLimits.MaxSkeletonRows ] ]
 
       // Phase 821 — the standalone icon-only display kind. Only `icon` is
-      // required: `size` omitted-when-Medium, `tone` omitted-when-default,
-      // `label` omitted-when-decorative.
-      "IconSpec", record [ "icon" ] [ "icon", str; "label", str; "size", ref "IconSize"; "tone", ref "ToneVariant" ]
+      // required: `size` omitted-when-Medium, `label` omitted-when-decorative.
+      "IconSpec", forbidding [ "tone" ] (record [ "icon" ] [ "icon", str; "label", str; "size", ref "IconSize" ])
 
       "CalloutSpec",
-      record
-          // Phase 460 — `tone` omitted-when-default; out of `required`, stays in `props`.
-          [ "body" ]
-          [ "body", ref "TextSource"
-            "dismissable", boolean
-            "tone", ref "ToneVariant"
-            "heading", ref "TextSource"
-            "icon", str ]
+      forbidding
+          [ "tone" ]
+          (record
+              [ "body" ]
+              [ "body", ref "TextSource"
+                "dismissable", boolean
+                "heading", ref "TextSource"
+                "icon", str ])
 
       "ProgressSpec",
-      record
-          // Phase 460 — `tone` omitted-when-default; out of `required`, stays in `props`.
-          [ "fraction" ]
-          [ "fraction", binding "float"
-            "indeterminate", boolean
-            "tone", ref "ToneVariant"
-            "label", ref "TextSource"
-            "caveat", ref "TextSource" ]
+      forbidding
+          [ "tone" ]
+          (record
+              [ "fraction" ]
+              [ "fraction", binding "float"
+                "indeterminate", boolean
+                "label", ref "TextSource"
+                "caveat", ref "TextSource" ])
 
       "LabelValueRowSpec",
-      record
-          // Phase 460 — `format` omitted-when-default; out of `required`. The `emphasis`
-          // bool is behavioural (not the style DU) — out of scope, stays required.
-          [ "label"; "value" ]
-          [ "emphasis", boolean
-            "format", ref "CellFormat"
-            "label", ref "TextSource"
-            "value", binding "float"
-            "help", ref "TextSource" ]
+      forbidding
+          [ "emphasis" ]
+          (record
+              [ "label"; "value" ]
+              [ "format", ref "CellFormat"
+                "label", ref "TextSource"
+                "value", binding "float"
+                "help", ref "TextSource" ])
 
       "FactSpec",
-      record
-          // New kind (2026-07-17): minimal wire — only label + value required;
-          // tone / emphasis omitted-when-default on both boundaries.
-          [ "label"; "value" ]
-          [ "label", ref "TextSource"
-            "value", ref "TextSource"
-            "tone", ref "ToneVariant"
-            "emphasis", boolean
-            "help", ref "TextSource"
-            "icon", str
-            "reference", str ]
+      forbidding
+          [ "tone"; "emphasis" ]
+          (record
+              [ "label"; "value" ]
+              [ "label", ref "TextSource"
+                "value", ref "TextSource"
+                "help", ref "TextSource"
+                "icon", str
+                "reference", str ])
 
       // ── Drawing (Phase 524) ───────────────────────────────────────────────
       // Geometry is static floats (a Drawing is a resolved artefact); only
@@ -1851,14 +1834,15 @@ let private defs: (string * J) list =
       record [ "kind"; "label"; "name" ] [ "kind", ref "FormFieldKind"; "label", ref "TextSource"; "name", str ]
 
       "ButtonSpec",
-      record
-          [ "label"; "onClick" ]
-          [ "label", ref "TextSource"
-            "onClick", ref "Action"
-            "variant", ref "ButtonVariant"
-            "icon", str
-            "disabled", binding "bool"
-            "affordance", ref "Affordance" ]
+      forbidding
+          [ "variant" ]
+          (record
+              [ "label"; "onClick" ]
+              [ "label", ref "TextSource"
+                "onClick", ref "Action"
+                "icon", str
+                "disabled", binding "bool"
+                "affordance", ref "Affordance" ])
 
       "SelectSpec",
       record

@@ -64,8 +64,8 @@ let private baseTree: Node<obj> =
                       { Defaults.metric with
                           Label = TextSource.Literal "Original Label"
                           Value = Binding.Static(Some 42.0)
-                          Format = format.number (Some 0)
-                          Tone = ToneVariant.Brand } ] }
+                          Format = format.number (Some 0) }
+                  |> Node.withTone ToneVariant.Brand ] }
 
 // ─── Model + Msg ─────────────────────────────────────────────────────────────
 

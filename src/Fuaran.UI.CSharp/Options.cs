@@ -162,15 +162,6 @@ public sealed record MetricOptions
     /// <summary>Display format for the value.</summary>
     public CellFormat Format { get; init; } = CellFormat.None;
 
-    /// <summary>Semantic tone.</summary>
-    public Tone Tone { get; init; } = Tone.Default;
-
-    /// <summary>Density weight.</summary>
-    public Weight Weight { get; init; } = Weight.Standard;
-
-    /// <summary>Visual emphasis.</summary>
-    public Emphasis Emphasis { get; init; } = Emphasis.Normal;
-
     /// <summary>An optional trend value.</summary>
     public Binding<double>? Trend { get; init; }
 
@@ -183,7 +174,7 @@ public sealed record MetricOptions
     /// <see cref="TrendPolarity.LowerIsBetter"/> inverts the SENTIMENT only —
     /// sentiment = sign(trend) × polarity — so a falling error rate reads as an
     /// improvement while the numeric text and its sign are untouched. This is
-    /// NOT <see cref="Tone"/>: tone says how the metric stands NOW, polarity
+    /// NOT <see cref="FuaranNode.WithTone"/>: tone says how the metric stands NOW, polarity
     /// says which way is better. One slot could never have said both.
     /// </summary>
     public TrendPolarity TrendPolarity { get; init; } = TrendPolarity.HigherIsBetter;
@@ -236,9 +227,6 @@ public sealed record HeadingOptions
 
     /// <summary>The heading level 1..6 (default 2).</summary>
     public int Level { get; init; } = 2;
-
-    /// <summary>The heading variant (default standard).</summary>
-    public HeadingVariant Variant { get; init; } = HeadingVariant.Standard;
 }
 
 /// <summary>Options for <see cref="Fuaran.Markdown"/>.</summary>
@@ -275,9 +263,6 @@ public sealed record ButtonOptions
 
     /// <summary>The button label.</summary>
     public required Text Label { get; init; }
-
-    /// <summary>The button variant (default secondary — matching the F# default).</summary>
-    public ButtonVariant Variant { get; init; } = ButtonVariant.Secondary;
 
     /// <summary>An optional leading icon name.</summary>
     public string? Icon { get; init; }

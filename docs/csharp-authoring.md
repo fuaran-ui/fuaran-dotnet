@@ -117,7 +117,7 @@ Disclosure(new(){ Id = "d", Heading = "Advanced", Children = [ /* … */ ] });
 ```csharp
 Heading(new()  { Id = "h", Text = "Q4 report", Level = 2 });
 Markdown(new() { Id = "md", Text = "Updated **hourly**." });
-Badge(new()    { Id = "b", Label = "Beta", Variant = BadgeVariant.Info });
+Badge(new()    { Id = "b", Label = "Beta" }).WithTone(Tone.Info);
 List(new()     { Id = "l", Items = [(Text)"First", (Text)"Second"], Ordered = true });
 Divider(new()  { Id = "hr", Label = "OR" });
 Image(new()    { Id = "img", Src = "/avatar.png", Alt = "User avatar", Variant = ImageVariant.Avatar });
@@ -196,11 +196,10 @@ rather than a closure: `ButtonOptions.OnClick`, `FormOptions.OnSubmit` and
 ```csharp
 // Reach the host on a channel with a JSON payload. A plain string, number or bool
 // converts implicitly; `Payload.Object` / `Payload.Array` compose.
-Button(new()
+PrimaryButton(new()
 {
     Id = "save",
     Label = "Save",
-    Variant = ButtonVariant.Primary,
     OnClick = FuaranAction.Notify("draft.saved", Payload.Object(("id", 42), ("dirty", false))),
 });
 
@@ -220,7 +219,7 @@ Form(new()
 
 // An unset slot raises nothing, which is what this veneer authored before the
 // action vocabulary existed — so leaving it out is byte-unchanged.
-Button(new() { Id = "noop", Label = "Save", Variant = ButtonVariant.Primary });
+PrimaryButton(new() { Id = "noop", Label = "Save" });
 ```
 
 **There is deliberately no `Dispatch`.** Its message is a host closure: the encoder

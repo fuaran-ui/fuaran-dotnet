@@ -130,10 +130,7 @@ let tests =
               let before = buildDashboard ()
 
               let newKind: NodeKind<TestMsg> =
-                  NodeKind.Badge(
-                      { Label = TextSource.Literal "STATUS"
-                        Variant = BadgeVariant.Brand }
-                  )
+                  NodeKind.Badge({ Label = TextSource.Literal "STATUS" })
 
               match Apply.apply (TreeOp.EditNode(NodeId "left", newKind)) before with
               | Ok after ->

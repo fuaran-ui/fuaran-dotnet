@@ -82,11 +82,10 @@ static FuaranNode BuildTree() =>
                     }),
                 ],
             }),
-            Button(new()
+            PrimaryButton(new()
             {
                 Id = "ping",
                 Label = "Ping the host",
-                Variant = ButtonVariant.Primary,
                 // A `Notify` is wire-representable in full — channel and payload
                 // both survive serialisation — so this button reaches C# host code
                 // through the endpoint declared in the mount options below. No

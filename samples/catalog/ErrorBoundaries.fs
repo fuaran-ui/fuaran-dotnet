@@ -156,13 +156,13 @@ let private friendlyFallback: Node<Msg> =
     Fuaran.callout
         "eb60-fallback-callout"
         { Defaults.callout with
-            Tone = ToneVariant.Warning
             Heading = Some(TextSource.Literal "This section couldn't render")
             Body =
                 TextSource.Literal
                     "The author-supplied fallback subtree rendered instead. Real consumers would offer a retry, link to docs, or surface a captured error id."
             Icon = Some "alert"
             Dismissable = false }
+    |> Node.withTone ToneVariant.Warning
 
 let private boundaryCaughtCard: Node<Msg> =
     Fuaran.card

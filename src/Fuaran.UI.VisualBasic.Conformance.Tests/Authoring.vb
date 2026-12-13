@@ -11,7 +11,7 @@ Module Authoring
     Sub Run(h As Harness)
         If Not Corpus.Available Then Return
 
-        Match(h, "badge-1", <Badge id="badge-1" label="Beta" variant="Info"/>)
+        Match(h, "badge-1", <Badge id="badge-1" label="Beta" tone="Info"/>)
 
         Match(h, "list-1", <List id="list-1" ordered="true"><Item>First</Item><Item>Second</Item></List>)
 
@@ -50,8 +50,7 @@ Module Authoring
                 .Id = "switch-default",
                 .Heading = "Pick a view",
                 .Body = "No view selected",
-                .Tone = Csharp.Tone.Info,
-                .Dismissable = False})})
+                .Dismissable = False}).WithTone(Csharp.Tone.Info)})
 
         h.ByteEqual("authoring parity switch-1 == smart-ctor host", FuaranXml.Encode(vbSwitch), csSwitch.Encode())
     End Sub

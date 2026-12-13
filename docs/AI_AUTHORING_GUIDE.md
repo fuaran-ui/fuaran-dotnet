@@ -63,7 +63,6 @@ This is the canonical wire form the decoder accepts – `id` + `kind`, with `kin
     "icon": "trending-up",
     "label": "Revenue",
     "subtext": "vs last month",
-    "tone": "Brand",
     "trend": {
       "$type": "Static",
       "value": 0.07
@@ -76,6 +75,9 @@ This is the canonical wire form the decoder accepts – `id` + `kind`, with `kin
       "$type": "Static",
       "value": 1234.5
     }
+  },
+  "style": {
+    "tone": "Brand"
   }
 }
 ```
@@ -116,7 +118,6 @@ total row) and a stack (metric + note):
                 "icon": "trending-up",
                 "label": "Revenue",
                 "subtext": "vs last month",
-                "tone": "Brand",
                 "trend": {
                   "$type": "Static",
                   "value": 0.07
@@ -129,13 +130,15 @@ total row) and a stack (metric + note):
                   "$type": "Static",
                   "value": 1234.5
                 }
+              },
+              "style": {
+                "tone": "Brand"
               }
             },
             {
               "id": "lvr-1",
               "kind": {
                 "$type": "LabelValueRow",
-                "emphasis": true,
                 "format": {
                   "$type": "Number",
                   "decimals": 2
@@ -146,6 +149,9 @@ total row) and a stack (metric + note):
                   "$type": "Static",
                   "value": 42
                 }
+              },
+              "style": {
+                "emphasis": "Loud"
               }
             }
           ],
@@ -173,7 +179,6 @@ total row) and a stack (metric + note):
                 "icon": "trending-up",
                 "label": "Revenue",
                 "subtext": "vs last month",
-                "tone": "Brand",
                 "trend": {
                   "$type": "Static",
                   "value": 0.07
@@ -186,6 +191,9 @@ total row) and a stack (metric + note):
                   "$type": "Static",
                   "value": 1234.5
                 }
+              },
+              "style": {
+                "tone": "Brand"
               }
             },
             {
@@ -228,14 +236,14 @@ convenience surfaces – the authoring vocabulary is the same; only the wire `"k
 
 | F# constructor | JSON `"kind"` | Children | Purpose |
 |---|---|---|---|
-| `Fuaran.dashboard` | `Box` (`layout: Auto`, `role: Dashboard`) | ✅ | Top-level responsive auto-tile region. One dashboard per portal page. |
+| `Fuaran.dashboard` | `Box` (`layout: Auto`, `role: Section`, ARIA `region`) | ✅ | Top-level responsive auto-tile region. One dashboard wrapper per portal region. |
 | `Fuaran.stack` | `Box` (`layout: Flex`, `role: Group`) | ✅ | Vertical / horizontal flex flow. Inter-child spacing is the `Flex` `gap`. |
 | `Fuaran.grid` | `Box` (`layout: Grid`, `role: Group`) | ✅ | N-col grid; per-child `Column.span`. |
 | `Fuaran.gridLayout` | `Box` (`layout: Grid`, `role: Group`) | ✅ | N-col / verbatim-template grid (richer than `grid`). |
 | `Fuaran.splitPanel` | `SplitPanel` | ✅ | Resizable splitter. |
 | `Fuaran.tabs` | `Tabs` | ✅ | Tabbed container. Pre-Phase-69 shape with integer-indexed `ActiveIndex` / `OnSelect`. |
 | `Fuaran.tabsTagged` | `Tabs` | ✅ | Phase 69 (2026-05-29) tab entry point with typed-tag overlay + explicit per-tab headers. See "Tabs with explicit headers" below. |
-| `Fuaran.card` | `Box` (`layout: Flex`, `role: Card`) | ✅ | Bordered container with optional `heading`. |
+| `Fuaran.card` | `Box` (`layout: Flex`, `role: Section`, `style: { surface: Region, appearance: Outline }`) | ✅ | Bordered container with optional `heading`. |
 | `Fuaran.stepper` | `Stepper` | ✅ | Multi-step wizard. |
 | `Fuaran.summaryList` | `SummaryList` | ✅ | Single-card container of label/value rows (Phase 12.P). See "SummaryList vs Dashboard" below. |
 | `Fuaran.disclosure` | `Disclosure` | ✅ | Accordion / collapsible section (Phase 65). Native `<details>` / `<summary>`. See "Disclosure vs Card" below. |
@@ -254,7 +262,7 @@ Childless leaves.
 | `Fuaran.badge` | `Badge` | Inline status pill. |
 | `Fuaran.sparkline` | `Sparkline` | Inline trend microviz. |
 | `Fuaran.skeleton` | `Skeleton` | Loading placeholder. |
-| `Fuaran.heading` | `Heading` | Section title. Variant axis (`Standard` / `Eyebrow` / `Caption` / `Lead`) Phase 12.P – see "Heading variants" below. |
+| `Fuaran.heading` | `Heading` | Section title. Set semantic heading role via `Node.Style.Role` (`Eyebrow` / `Caption` / `Lede`) – see "Heading roles" below. |
 | `Fuaran.labelValueRow` | `LabelValueRow` | Single label-left / value-right row (Phase 12.P). Typically nested inside `Fuaran.summaryList`. |
 | `Fuaran.link` | `Link` | Crawlable hyperlink – a real `<a href>` (Phase 139). See "Links and navigation" below. |
 | `Fuaran.image` / `Fuaran.imageSpec` | `Image` | A picture (Phase 287, extended by Phases 1077–1080). See "Pictures and playback" below. |
@@ -270,16 +278,17 @@ The decoder **rejects** a bare `"$type": "Spacer"` / `"Divider"` (`UNKNOWN_DU_CA
 A `Metric`'s `trend` is a signed number, and the renderer reads its SIGN to decide whether the movement shows as an improvement or a regression. For most measures that is right; for wait time, error rate, cost, churn and every other quantity you want smaller, it is exactly backwards. `"trendPolarity": "LowerIsBetter"` says so:
 
 ```json
-{ "id": "wait", "kind": { "$type": "Metric", "label": "Avg wait", "tone": "Warning",
+{ "id": "wait", "kind": { "$type": "Metric", "label": "Avg wait",
   "value": { "$type": "Static", "value": 80 },
   "trend": { "$type": "Static", "value": -0.0734 },
   "trendFormat": { "$type": "Percent", "decimals": 2 },
-  "trendPolarity": "LowerIsBetter" } }
+  "trendPolarity": "LowerIsBetter" },
+  "style": { "tone": "Warning" } }
 ```
 
 The rule is **sentiment = sign(trend) × polarity**, and it applies to the trend element alone. It never negates the value: a −7.34% error rate still prints with its minus sign, because printing it as +7.34% would be a false statement about the world. `"HigherIsBetter"` is the default and is omitted on the wire, so say nothing when nothing is inverted.
 
-**Do not reach for `tone` instead.** They are different statements about different subjects: `tone` says how the reading STANDS right now (this wait time is still bad), polarity says which way the quantity IMPROVES (down). The tile above is both at once — `"tone": "Warning"` because 80 minutes is still above target, `LowerIsBetter` because it is falling — and one slot could never have carried both. A host derives neither from the other, and nothing writes back to `tone`.
+**Do not reach for `tone` instead.** They are different statements about different subjects: `style.tone` says how the reading STANDS right now (this wait time is still bad), polarity says which way the quantity IMPROVES (down). The tile above is both at once — `"style": { "tone": "Warning" }` because 80 minutes is still above target, `LowerIsBetter` because it is falling — and one slot could never have carried both. A host derives neither from the other, and nothing writes back to `tone`.
 
 There is no `"Neutral"`: the spelling is reserved and no conformant host accepts it. A quantity with no better direction simply omits `trend`.
 
@@ -719,10 +728,10 @@ The reference CSS implements the four most common tokens via `@keyframes` and re
 | `StyleRole` | JSON | When to use |
 |---|---|---|
 | `StyleRole.None` | _(omitted)_ | No content role. The default. |
-| `StyleRole.Eyebrow` | `"role": "Eyebrow"` | A small kicker / overline label above a heading or section – **on a `Heading` node, prefer `HeadingVariant.Eyebrow`**; use `StyleRole.Eyebrow` to tag a non-heading node. |
+| `StyleRole.Eyebrow` | `"role": "Eyebrow"` | A small kicker / overline label above a heading or section (including `Heading` nodes; `HeadingVariant` was retired onto `StyleRole` in D79). |
 | `StyleRole.Data` | `"role": "Data"` | Tabular / numeric data voice – figures, metric values, monospaced data (tabular-nums). |
-| `StyleRole.Lede` | `"role": "Lede"` | A lead paragraph / standfirst – the intro voice above body copy. |
-| `StyleRole.Caption` | `"role": "Caption"` | A small supporting caption / footnote on a non-heading node – on a `Heading`, prefer `HeadingVariant.Caption`. |
+| `StyleRole.Lede` | `"role": "Lede"` | A lead paragraph / standfirst (and lead `Heading` nodes). |
+| `StyleRole.Caption` | `"role": "Caption"` | A small supporting caption / footnote (including `Heading` nodes). |
 
 | `FontVoice` | JSON | When to use |
 |---|---|---|
@@ -730,7 +739,7 @@ The reference CSS implements the four most common tokens via `@keyframes` and re
 | `FontVoice.Display` | `"voice": "Display"` | Large, expressive headline / cover / hero type – the "display" voice. |
 | `FontVoice.Structural` | `"voice": "Structural"` | Body copy + UI chrome – the workhorse "structural" voice. |
 
-**Role vs `HeadingVariant`.** `HeadingVariant.{Eyebrow,Caption,Lead}` owns heading-text variants (it emits `fuaran-heading-*` and keeps the `<h{Level}>` tag). `StyleRole` tags the content role of *any* node (it emits `fuaran-role-*`). On a `Heading`, reach for `HeadingVariant`; elsewhere, reach for `StyleRole`. **Don't set both for the same intent.**
+**One styling seam on `Node.style` (D79).** `HeadingVariant` was retired onto `StyleRole` (`Eyebrow` / `Caption` / `Lede`); setting `style.role` on a `Heading` keeps the `<h{Level}>` tag and projects `.fuaran-heading-{eyebrow|caption|lead}` cleanly without duplicate spec fields.
 
 These are bounded, additive DU cases – there is no free-text role. A design system that declares a `ThemeManifest` (Phase 145) can bind a role to a token, and the `StyleObserver` (Phase 146) verifies the emitted role resolved to the bound token. Finer-grained typography goes to the host CSS / `Custom`, not the typed surface.
 
@@ -1651,7 +1660,6 @@ The closed-loop authoring pattern: emit → observe → repair. Suppose the oper
     "icon": "trending-up",
     "label": "Revenue",
     "subtext": "vs last month",
-    "tone": "Brand",
     "trend": {
       "$type": "Static",
       "value": 0.07
@@ -1664,6 +1672,9 @@ The closed-loop authoring pattern: emit → observe → repair. Suppose the oper
       "$type": "Static",
       "value": 1234.5
     }
+  },
+  "style": {
+    "tone": "Brand"
   }
 }
 ```
@@ -1807,7 +1818,7 @@ What you can rely on today (as of 2026-06-08):
 
 ## Choosing between similar shapes (Phase 12.P additions)
 
-The Phase 12.P additive shapes – `SummaryList`, `LabelValueRow`, `Heading.Variant`, and `Stack.Wrap` – close four small gaps where a pre-12.P author had no typed Fuaran equivalent for a common Feliz pattern. The shapes are easy to confuse with their nearest neighbours; the guidance below names the discriminator for each.
+The `SummaryList`, `LabelValueRow`, `Heading` roles (`StyleRole`), and `Stack.Wrap` shapes close common layout/typography patterns. The guidance below names the discriminator for each.
 
 ### SummaryList vs Dashboard vs Card
 
@@ -1835,18 +1846,18 @@ Pair with `binding.state` + `OnToggle` when the host's model needs to know wheth
 
 Multiple disclosures can be open simultaneously – distinct from `Tabs` (at most one active panel). Don't pick `Disclosure` to hack tab-like behaviour; pick `Tabs`.
 
-### Heading variants
+### Heading roles (`Node.Style.Role`)
 
-`HeadingSpec.Variant` is an axis on top of `Level`; the underlying `<h{Level}>` tag is preserved across variants so screen-reader semantics stay correct.
+`Node.Style.Role` is orthogonal to `HeadingSpec.Level`; the underlying `<h{Level}>` tag is preserved across roles so screen-reader semantics stay correct (`HeadingVariant` was retired onto `StyleRole` in D79).
 
-| Variant | Use for… | Visual |
+| `StyleRole` | Use for… | Visual |
 |---|---|---|
-| **`Standard`** (default) | Section titles inside a panel / card heading equivalent. | Bold, sized to `Level`. |
+| **`None`** (default) | Section titles inside a panel / card heading equivalent. | Bold, sized to `Level`. |
 | **`Eyebrow`** | Above-title mini-labels in uppercase tracking-wide style. Tax-year banners, category eyebrows, breadcrumb-style labels. | Uppercase 12px, brand-toned, letter-spacing 0.04em, medium weight. |
 | **`Caption`** | Small-print footnotes under a heading or Metric. "Employer NI excluded from take-home". | Italic 12px, subdued-toned. |
-| **`Lead`** | Hero text – larger than `Standard` for visual hierarchy at the top of a page or section. | 20px semibold. |
+| **`Lede`** | Hero text – larger than `None` for visual hierarchy at the top of a page or section. | 20px semibold. |
 
-Standard wins when in doubt – the variants are deliberately narrow shapes the AI should reach for only when the human-author intent is one of the four listed cases. Do NOT pick `Caption` for body paragraphs (use `Fuaran.markdown`); do NOT pick `Lead` to "make headings bigger" – bump `Level` instead.
+Standard (`None`) wins when in doubt – reach for `Eyebrow` / `Caption` / `Lede` only when the author intent is one of those cases. Do NOT pick `Caption` for body paragraphs (use `Fuaran.markdown`); do NOT pick `Lede` to "make headings bigger" – bump `Level` instead.
 
 ### Stack wrap
 

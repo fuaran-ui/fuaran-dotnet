@@ -101,14 +101,14 @@ let all: RejectFixture list =
           "a Text at a node position shaped like the Text form field: read as the node kind, which requires text (WIRE_FORMAT 11.4)" }
       { Id = "reject-missing-metric-value"
         Json =
-          """{"id":"x","kind":{"$type":"Metric","label":{"$type":"Literal","text":"L"},"format":{"$type":"None"},"tone":"Default","weight":"Standard","emphasis":"Normal"},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+          """{"id":"x","kind":{"$type":"Metric","label":{"$type":"Literal","text":"L"},"format":{"$type":"None"}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.value"
         IsOp = false
         Description = "Metric spec missing value" }
       { Id = "reject-missing-binding-type"
         Json =
-          """{"id":"x","kind":{"$type":"Metric","label":{"$type":"Literal","text":"L"},"format":{"$type":"None"},"tone":"Default","weight":"Standard","emphasis":"Normal","value":{"value":1.0}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+          """{"id":"x","kind":{"$type":"Metric","label":{"$type":"Literal","text":"L"},"format":{"$type":"None"},"value":{"value":1.0}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.value.$type"
         IsOp = false
@@ -170,7 +170,7 @@ let all: RejectFixture list =
         Description = "Node kind is a bare string not an object" }
       { Id = "reject-wrongtype-heading-level"
         Json =
-          """{"id":"x","kind":{"$type":"Heading","level":"two","text":{"$type":"Literal","text":"H"},"variant":"Standard"},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+          """{"id":"x","kind":{"$type":"Heading","level":"two","text":{"$type":"Literal","text":"H"}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
         ExpectedCode = DecodeErrorCode.WRONG_TYPE
         ExpectedPath = "$.kind.level"
         IsOp = false
@@ -991,7 +991,7 @@ let all: RejectFixture list =
           "a Curve with no range `y` — refused, never inferred from the knots: a scale read off the value would move under the reader's drag, so both scales are required members (Phase 2755)" }
       { Id = "reject-unknown-binding"
         Json =
-          """{"id":"x","kind":{"$type":"Metric","label":{"$type":"Literal","text":"L"},"format":{"$type":"None"},"tone":"Default","weight":"Standard","emphasis":"Normal","value":{"$type":"Bogus"}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+          """{"id":"x","kind":{"$type":"Metric","label":{"$type":"Literal","text":"L"},"format":{"$type":"None"},"value":{"$type":"Bogus"}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
         ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
         ExpectedPath = "$.kind.value.$type"
         IsOp = false
@@ -1020,7 +1020,7 @@ let all: RejectFixture list =
           "Mount ChannelDirection value 'InOnly' (§4o) — a near-miss of the closed set (OutOnly, TwoWay) that one host once admitted (fuaran#2299)" }
       { Id = "reject-2296-errorboundary-missing-child"
         Json =
-          """{"id":"boundary-1","kind":{"$type":"ErrorBoundary","fallback":{"id":"boundary-fallback","kind":{"$type":"Callout","body":"Fallback rendered","heading":"Couldn't render","tone":"Warning"}}}}"""
+          """{"id":"boundary-1","kind":{"$type":"ErrorBoundary","fallback":{"id":"boundary-fallback","kind":{"$type":"Callout","body":"Fallback rendered","heading":"Couldn't render"},"style":{"tone":"Warning"}}}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.child"
         IsOp = false
@@ -1068,7 +1068,7 @@ let all: RejectFixture list =
           "the IDL-required `Map.zoom` absent from an otherwise canonical document (`map-1` less that member): MISSING_FIELD at the member's own path. One of the members a hand decoder once never checked (fuaran#2296)" }
       { Id = "reject-2296-splitpanel-missing-weight"
         Json =
-          """{"id":"split-1","kind":{"$type":"SplitPanel","children":[{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","tone":"Brand","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}}},{"id":"markdown-1","kind":{"$type":"Markdown","text":"Updated hourly."}}]}}"""
+          """{"id":"split-1","kind":{"$type":"SplitPanel","children":[{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}},"style":{"tone":"Brand"}},{"id":"markdown-1","kind":{"$type":"Markdown","text":"Updated hourly."}}]}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.weight"
         IsOp = false
@@ -1108,7 +1108,7 @@ let all: RejectFixture list =
           "the IDL-required `Notify.payload` absent from an otherwise canonical document (`button-print` less that member): MISSING_FIELD at the member's own path. One of the members a hand decoder once never checked (fuaran#2296)" }
       { Id = "reject-2296-aitool-missing-toolname"
         Json =
-          """{"id":"btn-json-payloads","kind":{"$type":"Button","label":"Fire the JSON-payload actions","onClick":{"$type":"Chain","ops":[{"$type":"Notify","channel":"audit.channel","payload":{"alpha":1,"escapes":"quote\" back\\slash \u0001 astral-😀","float-whole":2,"nested":[{"a":1e-07,"b":true},[0,3],{},[]],"zeta":"last key authored first"}},{"$type":"SetState","key":"draft","value":{"alpha":1,"escapes":"quote\" back\\slash \u0001 astral-😀","float-whole":2,"nested":[{"a":1e-07,"b":true},[0,3],{},[]],"zeta":"last key authored first"}},{"$type":"AiTool","args":{"alpha":1,"escapes":"quote\" back\\slash \u0001 astral-😀","float-whole":2,"nested":[{"a":1e-07,"b":true},[0,3],{},[]],"zeta":"last key authored first"}}]},"variant":"Primary"}}"""
+          """{"id":"btn-json-payloads","kind":{"$type":"Button","label":"Fire the JSON-payload actions","onClick":{"$type":"Chain","ops":[{"$type":"Notify","channel":"audit.channel","payload":{"alpha":1,"escapes":"quote\" back\\slash \u0001 astral-😀","float-whole":2,"nested":[{"a":1e-07,"b":true},[0,3],{},[]],"zeta":"last key authored first"}},{"$type":"SetState","key":"draft","value":{"alpha":1,"escapes":"quote\" back\\slash \u0001 astral-😀","float-whole":2,"nested":[{"a":1e-07,"b":true},[0,3],{},[]],"zeta":"last key authored first"}},{"$type":"AiTool","args":{"alpha":1,"escapes":"quote\" back\\slash \u0001 astral-😀","float-whole":2,"nested":[{"a":1e-07,"b":true},[0,3],{},[]],"zeta":"last key authored first"}}]}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.onClick.ops[2].toolName"
         IsOp = false
@@ -1116,7 +1116,7 @@ let all: RejectFixture list =
           "the IDL-required `AiTool.toolName` absent from an otherwise canonical document (`btn-json-payloads` less that member): MISSING_FIELD at the member's own path. One of the members a hand decoder once never checked (fuaran#2296)" }
       { Id = "reject-2296-aitool-missing-args"
         Json =
-          """{"id":"btn-json-payloads","kind":{"$type":"Button","label":"Fire the JSON-payload actions","onClick":{"$type":"Chain","ops":[{"$type":"Notify","channel":"audit.channel","payload":{"alpha":1,"escapes":"quote\" back\\slash \u0001 astral-😀","float-whole":2,"nested":[{"a":1e-07,"b":true},[0,3],{},[]],"zeta":"last key authored first"}},{"$type":"SetState","key":"draft","value":{"alpha":1,"escapes":"quote\" back\\slash \u0001 astral-😀","float-whole":2,"nested":[{"a":1e-07,"b":true},[0,3],{},[]],"zeta":"last key authored first"}},{"$type":"AiTool","toolName":"summarise"}]},"variant":"Primary"}}"""
+          """{"id":"btn-json-payloads","kind":{"$type":"Button","label":"Fire the JSON-payload actions","onClick":{"$type":"Chain","ops":[{"$type":"Notify","channel":"audit.channel","payload":{"alpha":1,"escapes":"quote\" back\\slash \u0001 astral-😀","float-whole":2,"nested":[{"a":1e-07,"b":true},[0,3],{},[]],"zeta":"last key authored first"}},{"$type":"SetState","key":"draft","value":{"alpha":1,"escapes":"quote\" back\\slash \u0001 astral-😀","float-whole":2,"nested":[{"a":1e-07,"b":true},[0,3],{},[]],"zeta":"last key authored first"}},{"$type":"AiTool","toolName":"summarise"}]}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.onClick.ops[2].args"
         IsOp = false
@@ -1132,7 +1132,7 @@ let all: RejectFixture list =
           "the IDL-required `Call.endpoint` absent from an otherwise canonical document (`action-confirm` less that member): MISSING_FIELD at the member's own path. One of the members a hand decoder once never checked (fuaran#2296)" }
       { Id = "reject-2296-readfilebody-missing-fileref"
         Json =
-          """{"id":"btn-read-workbook","kind":{"$type":"Button","label":"Load workbook","onClick":{"$type":"ReadFileBody","encoding":"Base64","onRead":"<closure>"},"variant":"Primary"}}"""
+          """{"id":"btn-read-workbook","kind":{"$type":"Button","label":"Load workbook","onClick":{"$type":"ReadFileBody","encoding":"Base64","onRead":"<closure>"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.onClick.fileRef"
         IsOp = false
@@ -1140,7 +1140,7 @@ let all: RejectFixture list =
           "the IDL-required `ReadFileBody.fileRef` absent from an otherwise canonical document (`btn-read-workbook` less that member): MISSING_FIELD at the member's own path. One of the members a hand decoder once never checked (fuaran#2296)" }
       { Id = "reject-2296-readfilebody-missing-encoding"
         Json =
-          """{"id":"btn-read-workbook","kind":{"$type":"Button","label":"Load workbook","onClick":{"$type":"ReadFileBody","fileRef":"workbook-upload:0","onRead":"<closure>"},"variant":"Primary"}}"""
+          """{"id":"btn-read-workbook","kind":{"$type":"Button","label":"Load workbook","onClick":{"$type":"ReadFileBody","fileRef":"workbook-upload:0","onRead":"<closure>"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.onClick.encoding"
         IsOp = false
@@ -1148,7 +1148,7 @@ let all: RejectFixture list =
           "the IDL-required `ReadFileBody.encoding` absent from an otherwise canonical document (`btn-read-workbook` less that member): MISSING_FIELD at the member's own path. One of the members a hand decoder once never checked (fuaran#2296)" }
       { Id = "reject-2296-invoke-missing-capabilityid"
         Json =
-          """{"id":"btn-invoke","kind":{"$type":"Button","label":"Run model","onClick":{"$type":"Invoke","args":[{"addr":"rows","value":"all"}]},"variant":"Primary"}}"""
+          """{"id":"btn-invoke","kind":{"$type":"Button","label":"Run model","onClick":{"$type":"Invoke","args":[{"addr":"rows","value":"all"}]}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.onClick.capabilityId"
         IsOp = false
@@ -1156,7 +1156,7 @@ let all: RejectFixture list =
           "the IDL-required `Invoke.capabilityId` absent from an otherwise canonical document (`btn-invoke` less that member): MISSING_FIELD at the member's own path. One of the members a hand decoder once never checked (fuaran#2296)" }
       { Id = "reject-2296-invoke-missing-args"
         Json =
-          """{"id":"btn-invoke","kind":{"$type":"Button","label":"Run model","onClick":{"$type":"Invoke","capabilityId":"model.score"},"variant":"Primary"}}"""
+          """{"id":"btn-invoke","kind":{"$type":"Button","label":"Run model","onClick":{"$type":"Invoke","capabilityId":"model.score"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.onClick.args"
         IsOp = false
@@ -1267,7 +1267,7 @@ let all: RejectFixture list =
       // ─── Phase 818 — SetState value XOR valueFrom ────────────────────
       { Id = "reject-setstate-value-and-valuefrom"
         Json =
-          """{"id":"b-both","kind":{"$type":"Button","label":{"$type":"Literal","text":"Go"},"onClick":{"$type":"SetState","key":"chosen","value":"literal","valueFrom":{"$type":"State","key":"other"}},"variant":"Primary"}}"""
+          """{"id":"b-both","kind":{"$type":"Button","label":{"$type":"Literal","text":"Go"},"onClick":{"$type":"SetState","key":"chosen","value":"literal","valueFrom":{"$type":"State","key":"other"}}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.WRONG_TYPE
         ExpectedPath = "$.kind.onClick.valueFrom"
         IsOp = false
@@ -1285,7 +1285,7 @@ let all: RejectFixture list =
       // the emitter believing it had constrained a printing it had not.
       { Id = "reject-action-print-with-payload"
         Json =
-          """{"id":"b-print","kind":{"$type":"Button","label":{"$type":"Literal","text":"Print"},"onClick":{"$type":"Print","pageRange":"1-3"},"variant":"Primary"}}"""
+          """{"id":"b-print","kind":{"$type":"Button","label":{"$type":"Literal","text":"Print"},"onClick":{"$type":"Print","pageRange":"1-3"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.WRONG_TYPE
         ExpectedPath = "$.kind.onClick.pageRange"
         IsOp = false
@@ -1302,7 +1302,7 @@ let all: RejectFixture list =
       // here" is exactly the wrong generalisation to leave untested.
       { Id = "reject-confirm-missing-onconfirm"
         Json =
-          """{"id":"b-confirm","kind":{"$type":"Button","label":{"$type":"Literal","text":"Delete"},"onClick":{"$type":"Confirm","prompt":"Delete this order?"},"variant":"Primary"}}"""
+          """{"id":"b-confirm","kind":{"$type":"Button","label":{"$type":"Literal","text":"Delete"},"onClick":{"$type":"Confirm","prompt":"Delete this order?"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.MISSING_FIELD
         ExpectedPath = "$.kind.onClick"
         IsOp = false
@@ -1317,7 +1317,7 @@ let all: RejectFixture list =
       // second passes a naive vector and still admits the modal stack.
       { Id = "reject-confirm-nested"
         Json =
-          """{"id":"b-confirm","kind":{"$type":"Button","label":{"$type":"Literal","text":"Delete"},"onClick":{"$type":"Confirm","prompt":"Delete this order?","onConfirm":{"$type":"Chain","ops":[{"$type":"Notify","channel":"audit","payload":"delete"},{"$type":"Confirm","prompt":"Really?","onConfirm":{"$type":"Print"}}]}},"variant":"Primary"}}"""
+          """{"id":"b-confirm","kind":{"$type":"Button","label":{"$type":"Literal","text":"Delete"},"onClick":{"$type":"Confirm","prompt":"Delete this order?","onConfirm":{"$type":"Chain","ops":[{"$type":"Notify","channel":"audit","payload":"delete"},{"$type":"Confirm","prompt":"Really?","onConfirm":{"$type":"Print"}}]}}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.WRONG_TYPE
         ExpectedPath = "$.kind.onClick.onConfirm.ops[1]"
         IsOp = false
@@ -1479,21 +1479,21 @@ let all: RejectFixture list =
           "UpdateProp value that is the closure placeholder: a structured JSON position, not a closure slot (Phase 2951)" }
       { Id = "reject-null-action-setstate-value"
         Json =
-          """{"id":"b1","kind":{"$type":"Button","label":{"$type":"Literal","text":"Go"},"onClick":{"$type":"SetState","key":"open","value":null},"variant":"Primary"}}"""
+          """{"id":"b1","kind":{"$type":"Button","label":{"$type":"Literal","text":"Go"},"onClick":{"$type":"SetState","key":"open","value":null}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.WRONG_TYPE
         ExpectedPath = "$.kind.onClick.value"
         IsOp = false
         Description = "null Action.SetState value (structured JVal position)" }
       { Id = "reject-null-action-notify-payload"
         Json =
-          """{"id":"b2","kind":{"$type":"Button","label":{"$type":"Literal","text":"Go"},"onClick":{"$type":"Notify","channel":"toast","payload":null},"variant":"Primary"}}"""
+          """{"id":"b2","kind":{"$type":"Button","label":{"$type":"Literal","text":"Go"},"onClick":{"$type":"Notify","channel":"toast","payload":null}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.WRONG_TYPE
         ExpectedPath = "$.kind.onClick.payload"
         IsOp = false
         Description = "null Action.Notify payload (structured JVal position)" }
       { Id = "reject-null-action-aitool-args"
         Json =
-          """{"id":"b3","kind":{"$type":"Button","label":{"$type":"Literal","text":"Go"},"onClick":{"$type":"AiTool","args":null,"toolName":"fuaran.getNodeState"},"variant":"Primary"}}"""
+          """{"id":"b3","kind":{"$type":"Button","label":{"$type":"Literal","text":"Go"},"onClick":{"$type":"AiTool","args":null,"toolName":"fuaran.getNodeState"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.WRONG_TYPE
         ExpectedPath = "$.kind.onClick.args"
         IsOp = false
@@ -2526,7 +2526,7 @@ let all: RejectFixture list =
           "DataGrid editOpKey is a boolean — the slot names the State key each committed cell edit is written to as its GridEdit record, so it is a key name and never a flag; a flag would name nowhere for the record to go (Phase 2750)" }
       { Id = "reject-wrongtype-clipboard-payload"
         Json =
-          """{"id":"x","kind":{"$type":"Button","label":"Copy","onClick":{"$type":"WriteToClipboard","text":42},"variant":"Primary"}}"""
+          """{"id":"x","kind":{"$type":"Button","label":"Copy","onClick":{"$type":"WriteToClipboard","text":42}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.WRONG_TYPE
         ExpectedPath = "$.kind.onClick.text"
         IsOp = false
@@ -2544,7 +2544,7 @@ let all: RejectFixture list =
       // the other three.
       { Id = "reject-navigate-target-invalid"
         Json =
-          """{"id":"x","kind":{"$type":"Button","label":"Docs","onClick":{"$type":"Navigate","route":"/docs","target":"_blank"},"variant":"Primary"}}"""
+          """{"id":"x","kind":{"$type":"Button","label":"Docs","onClick":{"$type":"Navigate","route":"/docs","target":"_blank"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
         ExpectedPath = "$.kind.onClick.target"
         IsOp = false
@@ -2800,7 +2800,7 @@ let all: RejectFixture list =
           "§20.2 row 6 — both halves of a pair present but separated. A host that counts surrogates rather than pairing them adjacently accepts this and reassembles a scalar the author never wrote. Twin: the `markdown-1` node fixture" }
       { Id = "reject-json-number-overflow-exponent"
         Json =
-          """{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","tone":"Brand","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1e999}}}"""
+          """{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1e999}},"style":{"tone":"Brand"}}"""
         ExpectedCode = DecodeErrorCode.INVALID_JSON
         ExpectedPath = "$"
         IsOp = false
@@ -3116,7 +3116,7 @@ let all: RejectFixture list =
           "a Select whose `groups` is a JSON boolean where the member is a list of SelectOptionGroup. The reader that refuses it is the one an UpdateProp at `Groups` reads its value by on the reference host, so a wrongly shaped value there is refused by one rule on decode and on apply (Phase 2967)" }
       { Id = "reject-2967-tabs-tab-headers-not-list"
         Json =
-          """{"id":"tabs-1","kind":{"$type":"Tabs","children":[{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","tone":"Brand","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}}}],"onSelect":"<closure>","tabHeaders":true}}"""
+          """{"id":"tabs-1","kind":{"$type":"Tabs","children":[{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}},"style":{"tone":"Brand"}}],"onSelect":"<closure>","tabHeaders":true}}"""
         ExpectedCode = DecodeErrorCode.WRONG_TYPE
         ExpectedPath = "$.kind.tabHeaders"
         IsOp = false
@@ -3529,7 +3529,43 @@ let all: RejectFixture list =
         ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
         ExpectedPath = "$.kind.role"
         IsOp = false
-        Description = "Phase 3159 — unknown BoxRole value 'Banner' is refused with UNKNOWN_DU_CASE at $.kind.role" } ]
+        Description = "Phase 3159 — unknown BoxRole value 'Banner' is refused with UNKNOWN_DU_CASE at $.kind.role" }
+      { Id = "reject-3160-button-unknown-variant"
+        Json =
+          """{"id":"r-3160-btn","kind":{"$type":"Button","label":"Go","onClick":{"$type":"Chain","ops":[]},"variant":"Ghost"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.variant"
+        IsOp = false
+        Description =
+          "Phase 3160 — invalid legacy Button.variant value 'Ghost' is refused with UNKNOWN_DU_CASE at $.kind.variant" }
+      { Id = "reject-3160-heading-unknown-variant"
+        Json = """{"id":"r-3160-hdg","kind":{"$type":"Heading","level":2,"text":"Title","variant":"Hero"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.variant"
+        IsOp = false
+        Description =
+          "Phase 3160 — invalid legacy Heading.variant value 'Hero' is refused with UNKNOWN_DU_CASE at $.kind.variant" }
+      { Id = "reject-3160-badge-unknown-variant"
+        Json = """{"id":"r-3160-bdg","kind":{"$type":"Badge","label":"Beta","variant":"Neon"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.variant"
+        IsOp = false
+        Description =
+          "Phase 3160 — invalid legacy Badge.variant value 'Neon' is refused with UNKNOWN_DU_CASE at $.kind.variant" }
+      { Id = "reject-3160-callout-unknown-tone"
+        Json = """{"id":"r-3160-co","kind":{"$type":"Callout","body":"Hi","tone":"Neon"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.tone"
+        IsOp = false
+        Description =
+          "Phase 3160 — invalid legacy Callout.tone value 'Neon' is refused with UNKNOWN_DU_CASE at $.kind.tone" }
+      { Id = "reject-3160-fact-invalid-emphasis"
+        Json = """{"id":"r-3160-fact","kind":{"$type":"Fact","emphasis":42,"label":"Owner","value":"Team"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.emphasis"
+        IsOp = false
+        Description =
+          "Phase 3160 — non-bool/string legacy Fact.emphasis value 42 is refused with WRONG_TYPE at $.kind.emphasis" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

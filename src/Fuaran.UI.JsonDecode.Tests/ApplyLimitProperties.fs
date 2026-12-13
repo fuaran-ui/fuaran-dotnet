@@ -50,7 +50,7 @@ let private baseTree: Node<obj> =
     let leaves =
         [ """{"id":"sk","kind":{"$type":"Skeleton","rows":3}}"""
           """{"id":"h","kind":{"$type":"Heading","level":2,"text":"Title"}}"""
-          """{"id":"co","kind":{"$type":"Callout","body":"Body","tone":"Warning"}}""" ]
+          """{"id":"co","kind":{"$type":"Callout","body":"Body"},"style":{"tone":"Warning"}}""" ]
 
     match JsonDecode.decodeNodeObj (box "r" ([ chain; branch ] @ leaves)) with
     | Ok tree -> tree
@@ -73,8 +73,8 @@ let private propValue: Gen<PropValue> =
           JFloat 1e15
           JFloat 2.5
           JFloat 3.0
-          JStr "Default"
-          JStr "Success" ]
+          JStr "Region"
+          JStr "Section" ]
     |> Gen.map PropValue.Wire
 
 let rec private aim (op: TreeOp<obj>) : Gen<TreeOp<obj>> =
@@ -85,7 +85,7 @@ let rec private aim (op: TreeOp<obj>) : Gen<TreeOp<obj>> =
             return TreeOp.EditNode(t, kind)
         | TreeOp.UpdateProp(_, _, generated) ->
             let! t = pick [ "sk"; "h"; "co" ]
-            let! path = Gen.elements [ "Rows"; "rows"; "Level"; "Tone" ]
+            let! path = Gen.elements [ "Rows"; "rows"; "Level"; "Dismissable" ]
             let! value = Gen.oneof [ propValue; Gen.constant generated ]
             return TreeOp.UpdateProp(t, path, value)
         | TreeOp.ReplaceBinding(_, slot, binding) ->

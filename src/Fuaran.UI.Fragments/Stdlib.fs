@@ -432,12 +432,12 @@ module Stdlib =
             { Defaults.stack with
                 Orientation = Orientation.Horizontal
                 Children =
-                    Fuaran.heading
+                    (Fuaran.heading
                         "kpi-strip-heading"
                         { Defaults.heading with
                             Level = 3
-                            Text = TextSource.Literal heading
-                            Variant = HeadingVariant.Eyebrow }
+                            Text = TextSource.Literal heading }
+                     |> Node.withRole StyleRole.Eyebrow)
                     :: figures }
 
     let private kpiStripBody<'Msg> : Node<'Msg> =
@@ -452,8 +452,8 @@ module Stdlib =
                           "kpi-strip-heading"
                           { Defaults.heading with
                               Level = 3
-                              Text = holeText "heading" "Key figures"
-                              Variant = HeadingVariant.Eyebrow }
+                              Text = holeText "heading" "Key figures" }
+                      |> Node.withRole StyleRole.Eyebrow
                       kpiDefaultMetric 1 ] }
 
     let private kpiStripMaterialize<'Msg> : Map<string, obj> -> Node<'Msg> =
@@ -649,17 +649,15 @@ module Stdlib =
             { Defaults.stack with
                 Orientation = Orientation.Horizontal
                 Children =
-                    [ Fuaran.button
+                    [ Fuaran.primaryButton
                           "confirm-action-pair-confirm"
                           { Defaults.button with
                               Label = confirmLabel
-                              Variant = ButtonVariant.Primary
                               OnClick = Action.SetState(ConfirmStateKey, Some(JBool true), Option.None) }
-                      Fuaran.button
+                      Fuaran.secondaryButton
                           "confirm-action-pair-cancel"
                           { Defaults.button with
                               Label = cancelLabel
-                              Variant = ButtonVariant.Secondary
                               OnClick = Action.SetState(ConfirmStateKey, Some(JBool false), Option.None) } ] }
 
     let confirmActionPair<'Msg> : StdlibFragment<'Msg> =
@@ -740,11 +738,10 @@ module Stdlib =
                 [ "title", FragmentArg.Str "No incidents"
                   "action",
                   FragmentArg.SlotArg(
-                      Fuaran.button
+                      Fuaran.primaryButton
                           "raise"
                           { Defaults.button with
-                              Label = TextSource.Literal "Raise one"
-                              Variant = ButtonVariant.Primary }
+                              Label = TextSource.Literal "Raise one" }
                   ) ] }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -771,14 +768,13 @@ module Stdlib =
                           "section-header-eyebrow"
                           { Defaults.heading with
                               Level = level
-                              Text = eyebrow
-                              Variant = HeadingVariant.Eyebrow }
+                              Text = eyebrow }
+                      |> Node.withRole StyleRole.Eyebrow
                       Fuaran.heading
                           "section-header-title"
                           { Defaults.heading with
                               Level = level
-                              Text = title
-                              Variant = HeadingVariant.Standard } ] }
+                              Text = title } ] }
 
     let sectionHeader<'Msg> : StdlibFragment<'Msg> =
         { Name = SectionHeader
@@ -984,8 +980,8 @@ module Stdlib =
                           "parameter-panel-heading"
                           { Defaults.heading with
                               Level = 3
-                              Text = heading
-                              Variant = HeadingVariant.Eyebrow }
+                              Text = heading }
+                      |> Node.withRole StyleRole.Eyebrow
                       Fuaran.filters "parameter-panel-controls" controls ] }
 
     let private panelMaterialize<'Msg> : Map<string, obj> -> Node<'Msg> =
@@ -1821,8 +1817,8 @@ module Stdlib =
             (id + "-refused")
             { Defaults.callout with
                 Heading = Some(TextSource.Literal "The model was not fitted")
-                Body = TextSource.Literal payload.Message
-                Tone = ToneVariant.Critical }
+                Body = TextSource.Literal payload.Message }
+        |> Node.withTone ToneVariant.Critical
 
     /// A data view of the summary: the node, refusing in place.
     let private refusing<'Msg> (node: Node<'Msg>) : Node<'Msg> =

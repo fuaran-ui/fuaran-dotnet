@@ -115,11 +115,11 @@ let private onErrorSlot (payload: ErrorPayload) : Node<Msg> =
     Fuaran.callout
         "be70-onerror-slot"
         { Defaults.callout with
-            Tone = ToneVariant.Critical
             Heading = Some(TextSource.Literal "Hash mismatch — OnError slot rendered")
             Body = TextSource.Literal payload.Message
             Icon = Some "alert"
             Dismissable = false }
+    |> Node.withTone ToneVariant.Critical
 
 let private greenCard: Node<Msg> =
     Fuaran.custom

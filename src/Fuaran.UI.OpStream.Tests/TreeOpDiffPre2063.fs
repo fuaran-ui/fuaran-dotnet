@@ -226,61 +226,12 @@ module TreeOpDiffPre2063 =
             )
         )
 
-    let private pvHeadingVariant (v: HeadingVariant) : PropValue =
+    let private pvTrendPolarity (p: TrendPolarity) : PropValue =
         PropValue.Wire(
             JStr(
-                match v with
-                | HeadingVariant.Standard -> "Standard"
-                | HeadingVariant.Eyebrow -> "Eyebrow"
-                | HeadingVariant.Caption -> "Caption"
-                | HeadingVariant.Lead -> "Lead"
-            )
-        )
-
-    let private pvBadgeVariant (v: BadgeVariant) : PropValue =
-        PropValue.Wire(
-            JStr(
-                match v with
-                | BadgeVariant.Neutral -> "Neutral"
-                | BadgeVariant.Brand -> "Brand"
-                | BadgeVariant.Success -> "Success"
-                | BadgeVariant.Warning -> "Warning"
-                | BadgeVariant.Critical -> "Critical"
-                | BadgeVariant.Info -> "Info"
-            )
-        )
-
-    let private pvTone (t: ToneVariant) : PropValue =
-        PropValue.Wire(
-            JStr(
-                match t with
-                | ToneVariant.Default -> "Default"
-                | ToneVariant.Subdued -> "Subdued"
-                | ToneVariant.Brand -> "Brand"
-                | ToneVariant.Success -> "Success"
-                | ToneVariant.Warning -> "Warning"
-                | ToneVariant.Critical -> "Critical"
-                | ToneVariant.Info -> "Info"
-            )
-        )
-
-    let private pvWeight (w: StyleWeight) : PropValue =
-        PropValue.Wire(
-            JStr(
-                match w with
-                | StyleWeight.Compact -> "Compact"
-                | StyleWeight.Standard -> "Standard"
-                | StyleWeight.Spacious -> "Spacious"
-            )
-        )
-
-    let private pvEmphasis (e: Emphasis) : PropValue =
-        PropValue.Wire(
-            JStr(
-                match e with
-                | Emphasis.Quiet -> "Quiet"
-                | Emphasis.Normal -> "Normal"
-                | Emphasis.Loud -> "Loud"
+                match p with
+                | TrendPolarity.HigherIsBetter -> "HigherIsBetter"
+                | TrendPolarity.LowerIsBetter -> "LowerIsBetter"
             )
         )
 
@@ -345,11 +296,6 @@ module TreeOpDiffPre2063 =
                 (pvText sb.Text)
                 { a with
                     Kind = disp (NodeKind.Heading { sa with Text = sb.Text }) }
-            @ prop
-                "Variant"
-                (pvHeadingVariant sb.Variant)
-                { a with
-                    Kind = disp (NodeKind.Heading { sa with Variant = sb.Variant }) }
         | NodeKind.Markdown(sa), NodeKind.Markdown(sb) ->
             prop
                 "Text"
@@ -362,11 +308,6 @@ module TreeOpDiffPre2063 =
                 (pvText sb.Label)
                 { a with
                     Kind = disp (NodeKind.Badge { sa with Label = sb.Label }) }
-            @ prop
-                "Variant"
-                (pvBadgeVariant sb.Variant)
-                { a with
-                    Kind = disp (NodeKind.Badge { sa with Variant = sb.Variant }) }
         | NodeKind.Metric(sa), NodeKind.Metric(sb) ->
             // Scalar fields + the Source binding slot. The optional Trend slot
             // (Binding option) falls to the EditNode floor (ReplaceBinding only
@@ -382,32 +323,22 @@ module TreeOpDiffPre2063 =
                 { a with
                     Kind = disp (NodeKind.Metric { sa with Format = sb.Format }) }
             @ prop
-                "Tone"
-                (pvTone sb.Tone)
+                "TrendPolarity"
+                (pvTrendPolarity sb.TrendPolarity)
                 { a with
-                    Kind = disp (NodeKind.Metric { sa with Tone = sb.Tone }) }
-            @ prop
-                "Weight"
-                (pvWeight sb.Weight)
-                { a with
-                    Kind = disp (NodeKind.Metric { sa with Weight = sb.Weight }) }
-            @ prop
-                "Emphasis"
-                (pvEmphasis sb.Emphasis)
-                { a with
-                    Kind = disp (NodeKind.Metric { sa with Emphasis = sb.Emphasis }) }
+                    Kind =
+                        disp (
+                            NodeKind.Metric
+                                { sa with
+                                    TrendPolarity = sb.TrendPolarity }
+                        ) }
             @ bind
                 "Value"
                 (toObjBinding sb.Value)
                 { a with
                     Kind = disp (NodeKind.Metric { sa with Value = sb.Value }) }
         | NodeKind.Callout(sa), NodeKind.Callout(sb) ->
-            prop
-                "Tone"
-                (pvTone sb.Tone)
-                { a with
-                    Kind = disp (NodeKind.Callout { sa with Tone = sb.Tone }) }
-            @ propOpt
+            propOpt
                 "Heading"
                 (pvTextOpt sb.Heading)
                 { a with
@@ -448,11 +379,6 @@ module TreeOpDiffPre2063 =
                                 { sa with
                                     Indeterminate = sb.Indeterminate }
                         ) }
-            @ prop
-                "Tone"
-                (pvTone sb.Tone)
-                { a with
-                    Kind = disp (NodeKind.Progress { sa with Tone = sb.Tone }) }
             @ bind
                 "Fraction"
                 (toObjBinding sb.Fraction)
@@ -469,11 +395,6 @@ module TreeOpDiffPre2063 =
                 (pvCellFormat sb.Format)
                 { a with
                     Kind = disp (NodeKind.LabelValueRow { sa with Format = sb.Format }) }
-            @ prop
-                "Emphasis"
-                (pvBool sb.Emphasis)
-                { a with
-                    Kind = disp (NodeKind.LabelValueRow { sa with Emphasis = sb.Emphasis }) }
             @ propOpt
                 "Help"
                 (pvTextOpt sb.Help)

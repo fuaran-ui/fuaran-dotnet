@@ -65,10 +65,10 @@ let private readerPane (paneId: string) (heading: string) : Node<Msg> =
                       (paneId + "-value")
                       { Defaults.heading with
                           Level = 2
-                          Variant = HeadingVariant.Lead
                           // The live reader: resolves to the StateStore value
                           // for `termsKey`, falling back to the default.
-                          Text = TextSource.Bound(binding.state termsKey termsDefault) } ] }
+                          Text = TextSource.Bound(binding.state termsKey termsDefault) }
+                  |> Node.withRole StyleRole.Lede ] }
 
 // The toggle: two buttons writing the global key. Rendered through the
 // BrowserRuntime so `Action.setState` actually reaches `StateStore.set`.
@@ -78,17 +78,15 @@ let private togglePane: Node<Msg> =
         { Defaults.stack with
             Orientation = Orientation.Horizontal
             Children =
-                [ Fuaran.button
+                [ Fuaran.secondaryButton
                       "set-cash"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Cash terms"
-                          Variant = ButtonVariant.Secondary
                           OnClick = Action.setState termsKey (JStr "cash") }
-                  Fuaran.button
+                  Fuaran.primaryButton
                       "set-real"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Real terms"
-                          Variant = ButtonVariant.Primary
                           OnClick = Action.setState termsKey (JStr "real") } ] }
 
 let view (_model: Model) (dispatch: Msg -> unit) : ReactElement =

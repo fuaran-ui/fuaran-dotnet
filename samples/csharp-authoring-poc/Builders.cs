@@ -30,11 +30,10 @@ using StyleWeight = Fuaran.UI.Generated.StyleWeight;
 using Emphasis = Fuaran.UI.Generated.Emphasis;
 using StyleRole = Fuaran.UI.Generated.StyleRole;
 using FontVoice = Fuaran.UI.Generated.FontVoice;
+using Appearance = Fuaran.UI.Generated.Appearance;
+using SurfaceRole = Fuaran.UI.Generated.SurfaceRole;
 using Orientation = Fuaran.UI.Generated.Orientation;
 using BoxRole = Fuaran.UI.Generated.BoxRole;
-using BadgeVariant = Fuaran.UI.Generated.BadgeVariant;
-using ButtonVariant = Fuaran.UI.Generated.ButtonVariant;
-using HeadingVariant = Fuaran.UI.Generated.HeadingVariant;
 using ChartKind = Fuaran.UI.Generated.ChartKind;
 using SelectOption = Fuaran.UI.Generated.SelectOption;
 using Motion = Fuaran.UI.Generated.Motion;
@@ -151,18 +150,41 @@ internal static class Defaults
 internal abstract class NodeBuilder
 {
     protected readonly string Id;
+    protected ToneVariant StyleTone = ToneVariant.Default;
+    protected StyleWeight StyleWeight = StyleWeight.Standard;
+    protected Emphasis StyleEmphasis = Emphasis.Normal;
+    protected StyleRole StyleRole = StyleRole.None;
+    protected FontVoice StyleVoice = FontVoice.Default;
+    protected Appearance StyleAppearance = Appearance.Auto;
+    protected SurfaceRole StyleSurface = SurfaceRole.Auto;
 
     protected NodeBuilder(string id) => Id = id;
 
     protected abstract NodeKind<object> BuildKind();
+
+    protected void SetTone(ToneVariant tone) => StyleTone = tone;
+    protected void SetAppearance(Appearance appearance) => StyleAppearance = appearance;
 
     // Generated Node ctor is Generated.fs declaration order (Id, Kind,
     // Accessibility, ExtraAttributes, Fallback, Motion, State, Style, Tooltip,
     // Visible); `Id` is a bare string since the swap. `Fallback` (Phase 1812) is
     // the author-declared behind-reader fallback — attached, if at all, by a
     // decoration, never by a builder.
-    public Node<object> Build() =>
-        new(
+    public Node<object> Build()
+    {
+        var dflt = global::Fuaran.UI.Defaults.style;
+        var s = new SemanticStyle(
+            StyleAppearance,
+            dflt.Direction,
+            StyleEmphasis,
+            StyleRole,
+            StyleSurface,
+            StyleTone,
+            StyleVoice,
+            StyleWeight);
+        var styleOpt = s.Equals(dflt) ? Fs.None<SemanticStyle>() : Fs.Some(s);
+
+        return new(
             Id,
             BuildKind(),
             Fs.None<Accessibility>(),
@@ -171,9 +193,10 @@ internal abstract class NodeBuilder
             global::Fuaran.UI.HostPrelude.KeptMembersModule.empty,
             Fs.None<Motion>(),
             Fs.None<StateBehaviour<object>>(),
-            Fs.None<SemanticStyle>(),
+            styleOpt,
             Fs.None<TextSource>(),
             Fs.None<Binding<bool>>());
+    }
 }
 
 // ─── Layout builders ────────────────────────────────────────────────────────
@@ -276,9 +299,6 @@ internal sealed class MetricBuilder : NodeBuilder
     private TextSource _label = Txt.Literal("");
     private global::Fuaran.UI.Generated.Binding<double> _source = Bind.Static(0.0);
     private CellFormat _format = Fmt.None;
-    private ToneVariant _tone = ToneVariant.Default;
-    private StyleWeight _weight = StyleWeight.Standard;
-    private Emphasis _emphasis = Emphasis.Normal;
     private FSharpOption<global::Fuaran.UI.Generated.Binding<double>> _trend =
         Fs.None<global::Fuaran.UI.Generated.Binding<double>>();
     private FSharpOption<CellFormat> _trendFormat = Fs.None<CellFormat>();
@@ -291,7 +311,7 @@ internal sealed class MetricBuilder : NodeBuilder
     public MetricBuilder Label(string text) { _label = Txt.Literal(text); return this; }
     public MetricBuilder Source(double value) { _source = Bind.Static(value); return this; }
     public MetricBuilder Format(CellFormat f) { _format = f; return this; }
-    public MetricBuilder Tone(ToneVariant t) { _tone = t; return this; }
+    public MetricBuilder Tone(ToneVariant t) { SetTone(t); return this; }
     public MetricBuilder Trend(double value) { _trend = Fs.Some(Bind.Static(value)); return this; }
     public MetricBuilder TrendFormat(CellFormat f) { _trendFormat = Fs.Some(f); return this; }
     public MetricBuilder Icon(string icon) { _icon = Fs.Some(icon); return this; }
@@ -299,10 +319,7 @@ internal sealed class MetricBuilder : NodeBuilder
 
     protected override NodeKind<object> BuildKind() =>
         NodeKind<object>.NewMetric(
-            // Phase 867 - the generated record's positional ctor gained
-            // `trendPolarity`. Authoring it from this veneer is a deliberate
-            // follow-up (charter S7); the default is the pre-867 reading.
-            new MetricSpec(_label, _source, _format, _tone, _weight, _emphasis, _trend, _trendFormat,
+            new MetricSpec(_label, _source, _format, _trend, _trendFormat,
                 TrendPolarity.HigherIsBetter,
                 Microsoft.FSharp.Collections.FSharpList<MetricComparison>.Empty, _icon, _subtext));
 }
@@ -318,22 +335,20 @@ internal sealed class HeadingBuilder : NodeBuilder
     public HeadingBuilder Text(string text) { _text = Txt.Literal(text); return this; }
 
     protected override NodeKind<object> BuildKind() =>
-        NodeKind<object>.NewHeading(
-            new HeadingSpec(_level, _text, HeadingVariant.Standard));
+        NodeKind<object>.NewHeading(new HeadingSpec(_level, _text));
 }
 
 internal sealed class BadgeBuilder : NodeBuilder
 {
     private TextSource _label = Txt.Literal("");
-    private BadgeVariant _variant = BadgeVariant.Neutral;
 
     public BadgeBuilder(string id) : base(id) { }
 
     public BadgeBuilder Label(string text) { _label = Txt.Literal(text); return this; }
-    public BadgeBuilder Variant(BadgeVariant v) { _variant = v; return this; }
+    public BadgeBuilder Tone(ToneVariant t) { SetTone(t); return this; }
 
     protected override NodeKind<object> BuildKind() =>
-        NodeKind<object>.NewBadge(new BadgeSpec(_label, _variant));
+        NodeKind<object>.NewBadge(new BadgeSpec(_label));
 }
 
 internal sealed class MarkdownBuilder : NodeBuilder
@@ -354,7 +369,6 @@ internal sealed class ButtonBuilder : NodeBuilder
 {
     private TextSource _label = Txt.Literal("");
     private FsAction _onClick = Act.Chain();
-    private ButtonVariant _variant = ButtonVariant.Primary;
     // Generated ButtonSpec.Icon is a bare `string option` (no IconSource wrap).
     private FSharpOption<string> _icon = Fs.None<string>();
     private FSharpOption<TextSource> _tooltip = Fs.None<TextSource>();
@@ -365,14 +379,15 @@ internal sealed class ButtonBuilder : NodeBuilder
 
     public ButtonBuilder Label(string text) { _label = Txt.Literal(text); return this; }
     public ButtonBuilder OnClick(FsAction action) { _onClick = action; return this; }
-    public ButtonBuilder Variant(ButtonVariant v) { _variant = v; return this; }
+    public ButtonBuilder Primary() { SetTone(ToneVariant.Brand); SetAppearance(Appearance.Solid); return this; }
+    public ButtonBuilder Secondary() { SetAppearance(Appearance.Outline); return this; }
     public ButtonBuilder Icon(string icon) { _icon = Fs.Some(icon); return this; }
     public ButtonBuilder DisabledWhen(string stateKey, bool defaultValue = false)
     { _disabled = Fs.Some(Bind.State(stateKey, defaultValue)); return this; }
 
     protected override NodeKind<object> BuildKind() =>
         NodeKind<object>.NewButton(
-            new FsGen.ButtonSpec<object>(_label, _onClick, _variant, _icon, _tooltip, _disabled, Fs.None<FsGen.Affordance>()));
+            new FsGen.ButtonSpec<object>(_label, _onClick, _icon, _tooltip, _disabled, Fs.None<FsGen.Affordance>()));
 }
 
 /// <summary>A single form field. DU field-kinds surface as factory methods

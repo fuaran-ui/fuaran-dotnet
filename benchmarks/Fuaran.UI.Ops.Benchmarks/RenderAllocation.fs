@@ -64,8 +64,8 @@ let private mkTree (leafCount: int) : Node<unit> =
                   $"metric-{i}"
                   { Defaults.metric with
                       Label = TextSource.Literal $"Metric {i}"
-                      Value = Binding.State($"metric.{i}", Option.None)
-                      Tone = if i % 2 = 0 then ToneVariant.Brand else ToneVariant.Subdued } ]
+                      Value = Binding.State($"metric.{i}", Option.None) }
+              |> Node.withTone (if i % 2 = 0 then ToneVariant.Brand else ToneVariant.Subdued) ]
 
     Fuaran.dashboard
         "render-root"

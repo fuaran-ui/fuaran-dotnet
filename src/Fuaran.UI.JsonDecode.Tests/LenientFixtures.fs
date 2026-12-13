@@ -154,7 +154,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-lvr-e","kind":{"$type":"LabelValueRow","emphasis":"Loud","label":"Total","value":{"$type":"Static","value":412}}}"""
         VerboseJson =
-          """{"id":"len-lvr-e","kind":{"$type":"LabelValueRow","emphasis":true,"label":"Total","value":{"$type":"Static","value":412}}}"""
+          """{"id":"len-lvr-e","kind":{"$type":"LabelValueRow","label":"Total","value":{"$type":"Static","value":412}},"style":{"emphasis":"Loud"}}"""
         Description =
           "0.2.2 — the Emphasis style-enum string in LabelValueRow's bool slot coerces (Loud→true; Normal/Quiet→false)" }
 
@@ -188,21 +188,21 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-h","kind":{"$type":"Heading","level":2,"text":"Quarterly revenue","variant":"Standard"}}"""
         VerboseJson =
-          """{"id":"len-h","kind":{"$type":"Heading","level":2,"text":{"$type":"Literal","text":"Quarterly revenue"},"variant":"Standard"}}"""
+          """{"id":"len-h","kind":{"$type":"Heading","level":2,"text":{"$type":"Literal","text":"Quarterly revenue"}}}"""
         Description = "Heading.text as a bare JSON string (§16.1)" }
 
       { Id = "lenient-bare-text-button-label"
         LenientJson =
           """{"id":"len-btn","kind":{"$type":"Button","label":"Refresh","onClick":{"$type":"Chain","ops":[]},"variant":"Primary"}}"""
         VerboseJson =
-          """{"id":"len-btn","kind":{"$type":"Button","label":{"$type":"Literal","text":"Refresh"},"onClick":{"$type":"Chain","ops":[]},"variant":"Primary"}}"""
+          """{"id":"len-btn","kind":{"$type":"Button","label":{"$type":"Literal","text":"Refresh"},"onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         Description = "Button.label as a bare JSON string (§16.1)" }
 
       { Id = "lenient-bare-text-callout"
         LenientJson =
           """{"id":"len-call","kind":{"$type":"Callout","body":"Check the numbers","dismissable":false,"heading":"Heads up","tone":"Warning"}}"""
         VerboseJson =
-          """{"id":"len-call","kind":{"$type":"Callout","body":{"$type":"Literal","text":"Check the numbers"},"dismissable":false,"heading":{"$type":"Literal","text":"Heads up"},"tone":"Warning"}}"""
+          """{"id":"len-call","kind":{"$type":"Callout","body":{"$type":"Literal","text":"Check the numbers"},"dismissable":false,"heading":{"$type":"Literal","text":"Heads up"}},"style":{"tone":"Warning"}}"""
         Description = "Callout.body (required) + Callout.heading (optional position) as bare strings (§16.1)" }
 
       // ─── Phase 429 legacy-form read-compat (pre-429 opaque / null Statics) ──
@@ -271,28 +271,28 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-460-tp","kind":{"$type":"Callout","body":{"$type":"Literal","text":"x"},"dismissable":false,"tone":"Positive"}}"""
         VerboseJson =
-          """{"id":"len-460-tp","kind":{"$type":"Callout","body":{"$type":"Literal","text":"x"},"dismissable":false,"tone":"Success"}}"""
+          """{"id":"len-460-tp","kind":{"$type":"Callout","body":{"$type":"Literal","text":"x"},"dismissable":false},"style":{"tone":"Success"}}"""
         Description = "Phase 460 — lenient tone alias `Positive` canonicalises to `Success`" }
 
       { Id = "lenient-460-alias-tone-danger"
         LenientJson =
           """{"id":"len-460-td","kind":{"$type":"Callout","body":{"$type":"Literal","text":"x"},"dismissable":false,"tone":"Danger"}}"""
         VerboseJson =
-          """{"id":"len-460-td","kind":{"$type":"Callout","body":{"$type":"Literal","text":"x"},"dismissable":false,"tone":"Critical"}}"""
+          """{"id":"len-460-td","kind":{"$type":"Callout","body":{"$type":"Literal","text":"x"},"dismissable":false},"style":{"tone":"Critical"}}"""
         Description = "Phase 460 — lenient tone alias `Danger` canonicalises to `Critical`" }
 
       { Id = "lenient-460-alias-emphasis-strong"
         LenientJson =
           """{"id":"len-460-es","kind":{"$type":"Metric","emphasis":"Strong","label":{"$type":"Literal","text":"R"},"value":{"$type":"Static","value":1.0}}}"""
         VerboseJson =
-          """{"id":"len-460-es","kind":{"$type":"Metric","emphasis":"Loud","label":{"$type":"Literal","text":"R"},"value":{"$type":"Static","value":1.0}}}"""
+          """{"id":"len-460-es","kind":{"$type":"Metric","label":{"$type":"Literal","text":"R"},"value":{"$type":"Static","value":1.0}},"style":{"emphasis":"Loud"}}"""
         Description = "Phase 460 — lenient emphasis alias `Strong` canonicalises to `Loud`" }
 
       { Id = "lenient-460-alias-emphasis-muted"
         LenientJson =
           """{"id":"len-460-em","kind":{"$type":"Metric","emphasis":"Muted","label":{"$type":"Literal","text":"R"},"value":{"$type":"Static","value":1.0}}}"""
         VerboseJson =
-          """{"id":"len-460-em","kind":{"$type":"Metric","emphasis":"Quiet","label":{"$type":"Literal","text":"R"},"value":{"$type":"Static","value":1.0}}}"""
+          """{"id":"len-460-em","kind":{"$type":"Metric","label":{"$type":"Literal","text":"R"},"value":{"$type":"Static","value":1.0}},"style":{"emphasis":"Quiet"}}"""
         Description = "Phase 460 — lenient emphasis alias `Muted` canonicalises to `Quiet`" }
 
       // ─── 2026-07-17 web-prior aliases (field names + remaining enum values) ──
@@ -305,9 +305,9 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-nav","kind":{"$type":"Button","label":{"$type":"Literal","text":"Browse jobs"},"onClick":{"$type":"Navigate","href":"/jobs"},"variant":"Danger"}}"""
         VerboseJson =
-          """{"id":"len-nav","kind":{"$type":"Button","label":{"$type":"Literal","text":"Browse jobs"},"onClick":{"$type":"Navigate","route":"/jobs"},"variant":"Destructive"}}"""
+          """{"id":"len-nav","kind":{"$type":"Button","label":{"$type":"Literal","text":"Browse jobs"},"onClick":{"$type":"Navigate","route":"/jobs"}},"style":{"appearance":"Solid","tone":"Critical"}}"""
         Description =
-          "Web-prior aliases — Navigate `href`→`route` (the 2/2 observed Kimi guess) + ButtonVariant `Danger`→`Destructive`" }
+          "Web-prior aliases — Navigate `href`→`route` (the 2/2 observed Kimi guess) + ButtonVariant `Danger`→`Destructive` style" }
 
       // Phase 1536 — `Navigate.target` is omitted at `Self`, so an EXPLICIT
       // `"Self"` is accepted and normalises away. Without this fixture nothing
@@ -320,7 +320,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-nav-self","kind":{"$type":"Button","label":{"$type":"Literal","text":"Home"},"onClick":{"$type":"Navigate","route":"/","target":"Self"},"variant":"Primary"}}"""
         VerboseJson =
-          """{"id":"len-nav-self","kind":{"$type":"Button","label":{"$type":"Literal","text":"Home"},"onClick":{"$type":"Navigate","route":"/"},"variant":"Primary"}}"""
+          """{"id":"len-nav-self","kind":{"$type":"Button","label":{"$type":"Literal","text":"Home"},"onClick":{"$type":"Navigate","route":"/"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         Description =
           "Phase 1536 — an explicit `target: \"Self\"` normalises away; `Self` is omitted at default, so the canonical form carries no `target` member at all" }
 
@@ -330,14 +330,14 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-nav-url","kind":{"$type":"Button","label":{"$type":"Literal","text":"Home"},"onClick":{"$type":"Navigate","target":"Self","url":"/"},"variant":"Primary"}}"""
         VerboseJson =
-          """{"id":"len-nav-url","kind":{"$type":"Button","label":{"$type":"Literal","text":"Home"},"onClick":{"$type":"Navigate","route":"/"},"variant":"Primary"}}"""
+          """{"id":"len-nav-url","kind":{"$type":"Button","label":{"$type":"Literal","text":"Home"},"onClick":{"$type":"Navigate","route":"/"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         Description =
           "fuaran#2296 — an ALIASED Navigate (`url`→`route`) still takes the full decoding arm: the route is read as a TextSource and the explicit `target: \"Self\"` normalises away" }
       { Id = "lenient-2296-navigate-to-alias"
         LenientJson =
           """{"id":"len-nav-to","kind":{"$type":"Button","label":{"$type":"Literal","text":"Browse"},"onClick":{"$type":"Navigate","target":"Blank","to":"/jobs"},"variant":"Primary"}}"""
         VerboseJson =
-          """{"id":"len-nav-to","kind":{"$type":"Button","label":{"$type":"Literal","text":"Browse"},"onClick":{"$type":"Navigate","route":"/jobs","target":"Blank"},"variant":"Primary"}}"""
+          """{"id":"len-nav-to","kind":{"$type":"Button","label":{"$type":"Literal","text":"Browse"},"onClick":{"$type":"Navigate","route":"/jobs","target":"Blank"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         Description = "fuaran#2296 — the `to` alias of Navigate's `route`, beside a non-default `target` that is kept" }
       { Id = "lenient-2296-modal-modality-explicit"
         LenientJson =
@@ -358,7 +358,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-url","kind":{"$type":"Button","label":{"$type":"Literal","text":"Refresh"},"onClick":{"$type":"Call","url":"/api/refresh"},"variant":"Primary"}}"""
         VerboseJson =
-          """{"id":"len-url","kind":{"$type":"Button","label":{"$type":"Literal","text":"Refresh"},"onClick":{"$type":"Call","endpoint":"/api/refresh"},"variant":"Primary"}}"""
+          """{"id":"len-url","kind":{"$type":"Button","label":{"$type":"Literal","text":"Refresh"},"onClick":{"$type":"Call","endpoint":"/api/refresh"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         Description = "Web-prior alias — Call `url`→`endpoint` (the fetch prior)" }
 
       { Id = "lenient-alias-grid-columns-row"
@@ -373,9 +373,9 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-card","kind":{"$type":"Box","children":[{"id":"len-kpi","kind":{"$type":"Metric","label":{"$type":"Literal","text":"Revenue"},"value":{"$type":"Static","value":1234.5}}},{"id":"len-hd","kind":{"$type":"Heading","level":3,"text":{"$type":"Literal","text":"Detail"},"variant":"Default"}},{"id":"len-bg","kind":{"$type":"Badge","label":{"$type":"Literal","text":"OK"},"variant":"Default"}}],"layout":{"$type":"Flex","direction":"Vertical","wrap":false},"role":"Card","title":{"$type":"Literal","text":"KPIs"}}}"""
         VerboseJson =
-          """{"id":"len-card","kind":{"$type":"Box","children":[{"id":"len-kpi","kind":{"$type":"Metric","label":{"$type":"Literal","text":"Revenue"},"value":{"$type":"Static","value":1234.5}}},{"id":"len-hd","kind":{"$type":"Heading","level":3,"text":{"$type":"Literal","text":"Detail"},"variant":"Standard"}},{"id":"len-bg","kind":{"$type":"Badge","label":{"$type":"Literal","text":"OK"},"variant":"Neutral"}}],"heading":{"$type":"Literal","text":"KPIs"},"layout":{"$type":"Flex","direction":"Vertical"},"role":"Card"}}"""
+          """{"id":"len-card","kind":{"$type":"Box","children":[{"id":"len-kpi","kind":{"$type":"Metric","label":{"$type":"Literal","text":"Revenue"},"value":{"$type":"Static","value":1234.5}}},{"id":"len-hd","kind":{"$type":"Heading","level":3,"text":{"$type":"Literal","text":"Detail"}}},{"id":"len-bg","kind":{"$type":"Badge","label":{"$type":"Literal","text":"OK"}},"style":{"tone":"Subdued"}}],"heading":{"$type":"Literal","text":"KPIs"},"layout":{"$type":"Flex","direction":"Vertical"},"role":"Section"},"style":{"appearance":"Outline","surface":"Region"}}"""
         Description =
-          "Web-prior aliases — Box `title`→`heading` (the universal card/modal prior), Metric scalar `value` (0.2.0 canonical; the KPI-card prior IS canon now), HeadingVariant/BadgeVariant `Default`→identity case" }
+          "Web-prior aliases — Box `title`→`heading`, legacy `role:\"Card\"` lowering (D78), Metric scalar `value`, HeadingVariant/BadgeVariant `Default` lowering (D79)" }
 
       { Id = "lenient-alias-select-options-query-deps"
         LenientJson =
@@ -525,9 +525,9 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-env","kind":{"$type":"LabelValueRow","emphasis":{"$type":"Static","value":true},"label":"Total","value":{"$type":"Static","value":42.0}}}"""
         VerboseJson =
-          """{"id":"len-env","kind":{"$type":"LabelValueRow","emphasis":true,"label":{"$type":"Literal","text":"Total"},"value":{"$type":"Static","value":42.0}}}"""
+          """{"id":"len-env","kind":{"$type":"LabelValueRow","label":{"$type":"Literal","text":"Total"},"value":{"$type":"Static","value":42.0}},"style":{"emphasis":"Loud"}}"""
         Description =
-          "Static-envelope unwrap GENERALISED to every plain-scalar position (2026-07-18 — the 0.1.6 pilot found `emphasis` wrapped after `indeterminate` was fixed site-locally; the confusion is generic). A well-formed envelope at a plain-scalar position has exactly one reading; the encoder still emits bare scalars." }
+          "Static-envelope unwrap GENERALISED to every plain-scalar position (2026-07-18 — the 0.1.6 pilot found `emphasis` wrapped after `indeterminate` was fixed site-locally; the confusion is generic). A well-formed envelope at a plain-scalar position has exactly one reading; D79 lowers true onto Style.Emphasis = Loud." }
 
       { Id = "lenient-shape-grid-template-no-cols"
         LenientJson =
@@ -549,9 +549,9 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-emph","kind":{"$type":"Box","children":[{"id":"len-emph-row","kind":{"$type":"LabelValueRow","emphasis":"Strong","label":"Total","value":{"$type":"Static","value":42}},"style":{"emphasis":true}},{"id":"len-emph-fact","kind":{"$type":"Fact","emphasis":"Loud","label":"Status","value":"Open"}}],"layout":{"$type":"Flex","direction":"Vertical","wrap":false},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"len-emph","kind":{"$type":"Box","children":[{"id":"len-emph-row","kind":{"$type":"LabelValueRow","emphasis":true,"label":"Total","value":{"$type":"Static","value":42}},"style":{"emphasis":"Loud"}},{"id":"len-emph-fact","kind":{"$type":"Fact","emphasis":true,"label":"Status","value":"Open"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
+          """{"id":"len-emph","kind":{"$type":"Box","children":[{"id":"len-emph-row","kind":{"$type":"LabelValueRow","label":"Total","value":{"$type":"Static","value":42}},"style":{"emphasis":"Loud"}},{"id":"len-emph-fact","kind":{"$type":"Fact","label":"Status","value":"Open"},"style":{"emphasis":"Loud"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
         Description =
-          "2026-07-19 collision sweep — `emphasis` cross-vocabulary coercion, both directions: the style enum + Phase-460 aliases in the Fact/LabelValueRow BOOL slots (Loud/Strong/Bold ⇒ true, Normal/Quiet/Subtle/Muted ⇒ false) and a bool in the style-enum slot (true ⇒ Loud). One-to-one; the encoder still emits the canonical types." }
+          "2026-07-19 collision sweep — `emphasis` cross-vocabulary coercion onto Style.Emphasis (D79): the style enum + Phase-460 aliases in legacy Fact/LabelValueRow positions and a bool in the style-enum slot (true ⇒ Loud)." }
 
       // ─── 0.2.11 / fuaran-core#94 — the pilot-5 lenient wave ──────────────
       // The pilot-5 n=1 census (gemini continuity arm): three near-canonical
@@ -595,9 +595,9 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-tf-state-rows","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[],"source":{"$type":"State","defaultValue":[{"dept":"ops","waitMins":12},{"dept":"eng","waitMins":31}],"key":"waitTimes"}}},"variant":"Neutral"}}"""
         VerboseJson =
-          """{"id":"len-tf-state-rows","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[],"source":{"$type":"State","defaultValue":[{"dept":"ops","waitMins":12},{"dept":"eng","waitMins":31}],"key":"waitTimes"}}},"variant":"Neutral"}}"""
+          """{"id":"len-tf-state-rows","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[],"source":{"$type":"State","defaultValue":[{"dept":"ops","waitMins":12},{"dept":"eng","waitMins":31}],"key":"waitTimes"}}}},"style":{"tone":"Subdued"}}"""
         Description =
-          "fuaran#815/fuaran#818 — the Tier-D pilot shape: a State binding as the Transform source is preserved as a LIVE source (subscription semantics; the carried defaultValue is the initial snapshot) and round-trips byte-for-byte — the canonical spelling, not a shorthand" }
+          "fuaran#815/fuaran#818 — the Tier-D pilot shape: a State binding as the Transform source is preserved as a LIVE source (subscription semantics; the carried defaultValue is the initial snapshot), with legacy Badge variant Neutral lowered to tone Subdued" }
 
       { Id = "lenient-transform-flat-or"
         LenientJson =
@@ -624,9 +624,9 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-bound","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","tone":"Brand","trend":{"$type":"Bound","binding":{"$type":"Static","value":0.07}},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Bound","binding":{"$type":"Static","value":1234.5}}}}"""
         VerboseJson =
-          """{"id":"len-bound","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","tone":"Brand","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}}}"""
+          """{"id":"len-bound","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}},"style":{"tone":"Brand"}}"""
         Description =
-          "pilot-5 n=3 gate — the Bound wrapper unwraps in bare-Binding slots (the TextSource.Bound convention transferred; one payload field, one-to-one); canonical stays the bare binding" }
+          "pilot-5 n=3 gate — the Bound wrapper unwraps in bare-Binding slots (the TextSource.Bound convention transferred; one payload field, one-to-one); canonical stays the bare binding with tone on Node.Style" }
 
       { Id = "lenient-transform-epoch-timestamps"
         LenientJson =
@@ -702,7 +702,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"master-detail-preselected","kind":{"$type":"Box","children":[{"id":"ticket-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"priority","kind":{"$type":"Text"},"label":"Priority"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"id":["TCK-2041","TCK-2042"],"priority":["high","low"]}}}}},{"id":"ticket-detail","kind":{"$type":"Box","children":[{"id":"detail-ticket","kind":{"$type":"Fact","emphasis":true,"label":"Selected ticket","value":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"ticket-grid"}}}}],"heading":"Ticket detail","layout":{"$type":"Flex","direction":"Vertical","wrap":false},"role":"Card"}},{"id":"related-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"priority","kind":{"$type":"Text"},"label":"Priority"}],"rowKeyField":"id","source":{"$type":"Transform","params":[{"from":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"ticket-grid"},"name":"ticketId"}],"pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"id"},"op":"eq","right":{"$type":"param","name":"ticketId"}}}],"source":{"columns":{"id":["TCK-2041","TCK-2042"],"priority":["high","low"]}}}}}],"layout":{"$type":"Auto"},"role":"Dashboard"}}"""
         VerboseJson =
-          """{"id":"master-detail-preselected","kind":{"$type":"Box","children":[{"id":"ticket-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"priority","kind":{"$type":"Text"},"label":"Priority"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"id":{"validity":[true,true],"values":["TCK-2041","TCK-2042"]},"priority":{"validity":[true,true],"values":["high","low"]}},"schema":[{"name":"id","type":"string"},{"name":"priority","type":"string"}]}}}},{"id":"ticket-detail","kind":{"$type":"Box","children":[{"id":"detail-ticket","kind":{"$type":"Fact","emphasis":true,"label":"Selected ticket","value":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"ticket-grid"}}}}],"heading":"Ticket detail","layout":{"$type":"Flex","direction":"Vertical"},"role":"Card"}},{"id":"related-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"priority","kind":{"$type":"Text"},"label":"Priority"}],"rowKeyField":"id","source":{"$type":"Transform","params":[{"from":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"ticket-grid"},"name":"ticketId"}],"pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"id"},"op":"eq","right":{"$type":"param","name":"ticketId"}}}],"source":{"columns":{"id":{"validity":[true,true],"values":["TCK-2041","TCK-2042"]},"priority":{"validity":[true,true],"values":["high","low"]}},"schema":[{"name":"id","type":"string"},{"name":"priority","type":"string"}]}}}}],"layout":{"$type":"Auto"},"role":"Dashboard"}}"""
+          """{"id":"master-detail-preselected","kind":{"$type":"Box","children":[{"id":"ticket-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"priority","kind":{"$type":"Text"},"label":"Priority"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"id":{"validity":[true,true],"values":["TCK-2041","TCK-2042"]},"priority":{"validity":[true,true],"values":["high","low"]}},"schema":[{"name":"id","type":"string"},{"name":"priority","type":"string"}]}}}},{"id":"ticket-detail","kind":{"$type":"Box","children":[{"id":"detail-ticket","kind":{"$type":"Fact","label":"Selected ticket","value":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"ticket-grid"}}},"style":{"emphasis":"Loud"}}],"heading":"Ticket detail","layout":{"$type":"Flex","direction":"Vertical"},"role":"Section"},"style":{"appearance":"Outline","surface":"Region"}},{"id":"related-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"priority","kind":{"$type":"Text"},"label":"Priority"}],"rowKeyField":"id","source":{"$type":"Transform","params":[{"from":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"ticket-grid"},"name":"ticketId"}],"pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"id"},"op":"eq","right":{"$type":"param","name":"ticketId"}}}],"source":{"columns":{"id":{"validity":[true,true],"values":["TCK-2041","TCK-2042"]},"priority":{"validity":[true,true],"values":["high","low"]}},"schema":[{"name":"id","type":"string"},{"name":"priority","type":"string"}]}}}}],"layout":{"$type":"Auto"},"role":"Section"}}"""
         Description =
           "Phase 719 — the compact authoring twin of `master-detail-preselected`: all-valid columns as bare arrays (Core#88) and the inferable schema omitted; the canonical envelope stays the encoder's output. The pack teaches this form by example — the exemplar/prose contradiction measurably taught the envelope (claude-opus 81% envelope share, 2026-07-28 census)." }
 
@@ -710,7 +710,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"scalar-transform-composition","kind":{"$type":"Box","children":[{"id":"scalar-ticket-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"severity","kind":{"$type":"Text"},"label":"Severity"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"alert":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"],"id":["TCK-2041","TCK-2042","TCK-2043"],"severity":["critical","high","critical"]}}}}},{"id":"critical-count-badge","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"severity"},"op":"eq","right":{"$type":"lit","cell":{"$type":"Str","value":"critical"}}}},{"$type":"groupBy","aggs":[{"fn":"count","name":"n","of":"id"}],"keys":[]}],"source":{"columns":{"alert":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"],"id":["TCK-2041","TCK-2042","TCK-2043"],"severity":["critical","high","critical"]}}}},"variant":"Critical"}},{"id":"sla-warning","kind":{"$type":"Callout","body":{"$type":"Bound","binding":{"$type":"Transform","params":[{"from":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"scalar-ticket-grid"},"name":"ticketId"}],"pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"id"},"op":"eq","right":{"$type":"param","name":"ticketId"}}},{"$type":"project","columns":[{"a":"alert","b":"alert"}]},{"$type":"limit","n":1,"offset":0}],"source":{"columns":{"alert":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"],"id":["TCK-2041","TCK-2042","TCK-2043"],"severity":["critical","high","critical"]}}}},"heading":"SLA breach imminent","tone":"Warning"}}],"layout":{"$type":"Auto"},"role":"Dashboard"}}"""
         VerboseJson =
-          """{"id":"scalar-transform-composition","kind":{"$type":"Box","children":[{"id":"scalar-ticket-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"severity","kind":{"$type":"Text"},"label":"Severity"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"alert":{"validity":[true,true,true],"values":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"]},"id":{"validity":[true,true,true],"values":["TCK-2041","TCK-2042","TCK-2043"]},"severity":{"validity":[true,true,true],"values":["critical","high","critical"]}},"schema":[{"name":"alert","type":"string"},{"name":"id","type":"string"},{"name":"severity","type":"string"}]}}}},{"id":"critical-count-badge","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"severity"},"op":"eq","right":{"$type":"lit","cell":{"$type":"Str","value":"critical"}}}},{"$type":"groupBy","aggs":[{"fn":"count","name":"n","of":"id"}],"keys":[]}],"source":{"columns":{"alert":{"validity":[true,true,true],"values":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"]},"id":{"validity":[true,true,true],"values":["TCK-2041","TCK-2042","TCK-2043"]},"severity":{"validity":[true,true,true],"values":["critical","high","critical"]}},"schema":[{"name":"alert","type":"string"},{"name":"id","type":"string"},{"name":"severity","type":"string"}]}}},"variant":"Critical"}},{"id":"sla-warning","kind":{"$type":"Callout","body":{"$type":"Bound","binding":{"$type":"Transform","params":[{"from":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"scalar-ticket-grid"},"name":"ticketId"}],"pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"id"},"op":"eq","right":{"$type":"param","name":"ticketId"}}},{"$type":"project","columns":[{"a":"alert","b":"alert"}]},{"$type":"limit","n":1,"offset":0}],"source":{"columns":{"alert":{"validity":[true,true,true],"values":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"]},"id":{"validity":[true,true,true],"values":["TCK-2041","TCK-2042","TCK-2043"]},"severity":{"validity":[true,true,true],"values":["critical","high","critical"]}},"schema":[{"name":"alert","type":"string"},{"name":"id","type":"string"},{"name":"severity","type":"string"}]}}},"heading":"SLA breach imminent","tone":"Warning"}}],"layout":{"$type":"Auto"},"role":"Dashboard"}}"""
+          """{"id":"scalar-transform-composition","kind":{"$type":"Box","children":[{"id":"scalar-ticket-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"severity","kind":{"$type":"Text"},"label":"Severity"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"alert":{"validity":[true,true,true],"values":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"]},"id":{"validity":[true,true,true],"values":["TCK-2041","TCK-2042","TCK-2043"]},"severity":{"validity":[true,true,true],"values":["critical","high","critical"]}},"schema":[{"name":"alert","type":"string"},{"name":"id","type":"string"},{"name":"severity","type":"string"}]}}}},{"id":"critical-count-badge","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"severity"},"op":"eq","right":{"$type":"lit","cell":{"$type":"Str","value":"critical"}}}},{"$type":"groupBy","aggs":[{"fn":"count","name":"n","of":"id"}],"keys":[]}],"source":{"columns":{"alert":{"validity":[true,true,true],"values":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"]},"id":{"validity":[true,true,true],"values":["TCK-2041","TCK-2042","TCK-2043"]},"severity":{"validity":[true,true,true],"values":["critical","high","critical"]}},"schema":[{"name":"alert","type":"string"},{"name":"id","type":"string"},{"name":"severity","type":"string"}]}}}},"style":{"tone":"Critical"}},{"id":"sla-warning","kind":{"$type":"Callout","body":{"$type":"Bound","binding":{"$type":"Transform","params":[{"from":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"scalar-ticket-grid"},"name":"ticketId"}],"pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"id"},"op":"eq","right":{"$type":"param","name":"ticketId"}}},{"$type":"project","columns":[{"a":"alert","b":"alert"}]},{"$type":"limit","n":1,"offset":0}],"source":{"columns":{"alert":{"validity":[true,true,true],"values":["TCK-2041 breaches SLA in 2 hours","TCK-2042 breaches SLA in 5 hours","TCK-2043 breaches SLA in 9 hours"]},"id":{"validity":[true,true,true],"values":["TCK-2041","TCK-2042","TCK-2043"]},"severity":{"validity":[true,true,true],"values":["critical","high","critical"]}},"schema":[{"name":"alert","type":"string"},{"name":"id","type":"string"},{"name":"severity","type":"string"}]}}},"heading":"SLA breach imminent"},"style":{"tone":"Warning"}}],"layout":{"$type":"Auto"},"role":"Section"}}"""
         Description =
           "Phase 719 — the compact authoring twin of `scalar-transform-composition`: all-valid columns as bare arrays (Core#88) and the inferable schema omitted; the canonical envelope stays the encoder's output. The pack teaches this form by example — the exemplar/prose contradiction measurably taught the envelope (claude-opus 81% envelope share, 2026-07-28 census)." }
 
@@ -865,7 +865,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"btn-copy","kind":{"$type":"Button","label":"Copy","onClick":{"$type":"WriteToClipboard","text":{"$type":"Literal","text":"https://example.com/s/1"}},"variant":"Primary"}}"""
         VerboseJson =
-          """{"id":"btn-copy","kind":{"$type":"Button","label":"Copy","onClick":{"$type":"WriteToClipboard","text":"https://example.com/s/1"},"variant":"Primary"}}"""
+          """{"id":"btn-copy","kind":{"$type":"Button","label":"Copy","onClick":{"$type":"WriteToClipboard","text":"https://example.com/s/1"}},"style":{"appearance":"Solid","tone":"Brand"}}"""
         Description =
           "Phase 1126 — the clipboard payload is a TextSource, so §16's transparent-Literal rule reaches it: the explicit {\"$type\":\"Literal\",\"text\":…} envelope normalises to the bare string, which is also the pre-1126 spelling and still the canonical one" }
       // ─── Phase 1521 — §7.1, the integral-float normalisation ────────────
@@ -1018,9 +1018,9 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-2300-enum","kind":{"$type":"Box","children":[{"id":"len-2300-heading","kind":{"$type":"Heading","level":2,"text":"Channel performance","variant":"Standard"}},{"id":"len-2300-badge","kind":{"$type":"Badge","label":"Beta","variant":"Neutral"}},{"id":"len-2300-button","kind":{"$type":"Button","label":"Save","onClick":{"$type":"Chain","ops":[]},"variant":"Secondary"}},{"id":"len-2300-image","kind":{"$type":"Image","alt":"Logo","src":{"$type":"Static","value":"/logo.png"},"variant":"Default"}},{"id":"len-2300-filters","kind":{"$type":"Filters","items":[{"kind":{"$type":"SegmentedChoice","options":{"$type":"Static","value":[{"label":"Low","value":"low"},{"label":"High","value":"high"}]},"orientation":"Horizontal"},"label":"Tier","name":"tier"}]}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"len-2300-enum","kind":{"$type":"Box","children":[{"id":"len-2300-heading","kind":{"$type":"Heading","level":2,"text":"Channel performance"}},{"id":"len-2300-badge","kind":{"$type":"Badge","label":"Beta"}},{"id":"len-2300-button","kind":{"$type":"Button","label":"Save","onClick":{"$type":"Chain","ops":[]}}},{"id":"len-2300-image","kind":{"$type":"Image","alt":"Logo","src":{"$type":"Static","value":"/logo.png"}}},{"id":"len-2300-filters","kind":{"$type":"Filters","items":[{"kind":{"$type":"SegmentedChoice","options":{"$type":"Static","value":[{"label":"Low","value":"low"},{"label":"High","value":"high"}]}},"label":"Tier","name":"tier"}]}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
+          """{"id":"len-2300-enum","kind":{"$type":"Box","children":[{"id":"len-2300-heading","kind":{"$type":"Heading","level":2,"text":"Channel performance"}},{"id":"len-2300-badge","kind":{"$type":"Badge","label":"Beta"},"style":{"tone":"Subdued"}},{"id":"len-2300-button","kind":{"$type":"Button","label":"Save","onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Outline"}},{"id":"len-2300-image","kind":{"$type":"Image","alt":"Logo","src":{"$type":"Static","value":"/logo.png"}}},{"id":"len-2300-filters","kind":{"$type":"Filters","items":[{"kind":{"$type":"SegmentedChoice","options":{"$type":"Static","value":[{"label":"Low","value":"low"},{"label":"High","value":"high"}]}},"label":"Tier","name":"tier"}]}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
         Description =
-          "§3.6 — the declared-default rule over the enum-valued fields Phase 2300 declared: `Heading.variant` (`Standard`), `Badge.variant` (`Neutral`), `Button.variant` (`Secondary`), `Image.variant` (`Default`) and `SegmentedChoice.orientation` (`Horizontal`, which the decoder restored on absence since Phase 460 while the encoder still emitted it). Each written explicitly at its default re-encodes WITHOUT the member (Phase 2300)" }
+          "§3.6 — the declared-default rule over `Image.variant` (`Default`), `SegmentedChoice.orientation` (`Horizontal`), and `Heading.variant` (`Standard`), plus D79 lowering of legacy `Badge.variant` (`Neutral`→`Subdued`) and `Button.variant` (`Secondary`→`Outline`)" }
 
       { Id = "lenient-2300-declared-default-bindings"
         LenientJson =
@@ -1044,9 +1044,9 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"emitter-panel","kind":{"$type":"Box","children":[{"id":"panel-title","kind":{"$type":"Heading","level":2,"text":"Cold room 3"}},{"id":"panel-temp","kind":{"$type":"Metric","label":"Temperature","value":{"$type":"Static","value":4}}},{"id":"panel-status","kind":{"$type":"Badge","label":"Cooling","variant":"Success"}},{"id":"panel-defrost","kind":{"$type":"Button","label":"Start defrost","onClick":{"$type":"Dispatch"}}},{"id":"panel-schedule","kind":{"$type":"Form","fields":[{"id":"minutes","kind":{"$type":"Number","value":{"$type":"Static","value":45}},"label":"Minutes","required":true},{"id":"start","kind":{"$type":"Date","value":{"$type":"Static","value":"06:00"},"variant":"Time"},"label":"Start at"}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Schedule"}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"emitter-panel","kind":{"$type":"Box","children":[{"id":"panel-title","kind":{"$type":"Heading","level":2,"text":"Cold room 3"}},{"id":"panel-temp","kind":{"$type":"Metric","label":"Temperature","value":{"$type":"Static","value":4}}},{"id":"panel-status","kind":{"$type":"Badge","label":"Cooling","variant":"Success"}},{"id":"panel-defrost","kind":{"$type":"Button","label":"Start defrost","onClick":{"$type":"Dispatch"}}},{"id":"panel-schedule","kind":{"$type":"Form","fields":[{"id":"minutes","kind":{"$type":"Number","value":{"$type":"Static","value":45}},"label":"Minutes","required":true},{"id":"start","kind":{"$type":"DateTime","value":{"$type":"Static","value":"06:00"},"variant":"Time"},"label":"Start at"}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Schedule"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
+          """{"id":"emitter-panel","kind":{"$type":"Box","children":[{"id":"panel-title","kind":{"$type":"Heading","level":2,"text":"Cold room 3"}},{"id":"panel-temp","kind":{"$type":"Metric","label":"Temperature","value":{"$type":"Static","value":4}}},{"id":"panel-status","kind":{"$type":"Badge","label":"Cooling"},"style":{"tone":"Success"}},{"id":"panel-defrost","kind":{"$type":"Button","label":"Start defrost","onClick":{"$type":"Dispatch"}}},{"id":"panel-schedule","kind":{"$type":"Form","fields":[{"id":"minutes","kind":{"$type":"Number","value":{"$type":"Static","value":45}},"label":"Minutes","required":true},{"id":"start","kind":{"$type":"DateTime","value":{"$type":"Static","value":"06:00"},"variant":"Time"},"label":"Start at"}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Schedule"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
         Description =
-          "§15.6 producer-support shim (Phase 2451) — the `panel@1.0` emitter profile's first frame, written in the spelling before Phase 1811 (a `Date` form field with `variant` `Time`). Every codec host decodes it through the §16 alias and re-encodes the `panel@1.1` panel byte for byte" }
+          "§15.6 producer-support shim (Phase 2451) — the `panel@1.0` emitter profile's first frame, written in the spelling before Phase 1811 (`Date` field) and D79 (`Badge.variant`). Every codec host decodes it through §16 lowering and re-encodes the current `panel@1.1` panel byte for byte" }
 
       { Id = "lenient-2451-panel-schedule-1-0"
         LenientJson =
@@ -1122,4 +1122,44 @@ let all: LenientFixture list =
           """{"id":"len-3159-sep-v","kind":{"$type":"Box","children":[],"heading":"OR","layout":{"$type":"Flex","direction":"Vertical"},"role":"Separator"}}"""
         VerboseJson = """{"id":"len-3159-sep-v","kind":{"$type":"Divider","label":"OR","orientation":"Vertical"}}"""
         Description =
-          "§16 / D78 (Phase 3159) — childless legacy Box role:\"Separator\" carrying heading + vertical layout lowers to labelled vertical NodeKind.Divider" } ]
+          "§16 / D78 (Phase 3159) — childless legacy Box role:\"Separator\" carrying heading + vertical layout lowers to labelled vertical NodeKind.Divider" }
+
+      // ─── Phase 3160 (D79) — legacy per-spec style lowering onto Node.Style ──
+      { Id = "lenient-3160-button-variants"
+        LenientJson =
+          """{"id":"len-3160-btns","kind":{"$type":"Box","children":[{"id":"b-p","kind":{"$type":"Button","label":"Save","onClick":{"$type":"Chain","ops":[]},"variant":"Primary"}},{"id":"b-s","kind":{"$type":"Button","label":"Cancel","onClick":{"$type":"Chain","ops":[]},"variant":"Secondary"}},{"id":"b-t","kind":{"$type":"Button","label":"More","onClick":{"$type":"Chain","ops":[]},"variant":"Tertiary"}},{"id":"b-d","kind":{"$type":"Button","label":"Delete","onClick":{"$type":"Chain","ops":[]},"variant":"Destructive"}}],"layout":{"$type":"Auto"}}}"""
+        VerboseJson =
+          """{"id":"len-3160-btns","kind":{"$type":"Box","children":[{"id":"b-p","kind":{"$type":"Button","label":"Save","onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Solid","tone":"Brand"}},{"id":"b-s","kind":{"$type":"Button","label":"Cancel","onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Outline"}},{"id":"b-t","kind":{"$type":"Button","label":"More","onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Plain","tone":"Brand"}},{"id":"b-d","kind":{"$type":"Button","label":"Delete","onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Solid","tone":"Critical"}}],"layout":{"$type":"Auto"}}}"""
+        Description =
+          "§16 / D79 (Phase 3160) — Button.variant (Primary/Secondary/Tertiary/Destructive) lowers to Node.Style Tone + Appearance" }
+
+      { Id = "lenient-3160-badge-variants"
+        LenientJson =
+          """{"id":"len-3160-bdgs","kind":{"$type":"Box","children":[{"id":"g-n","kind":{"$type":"Badge","label":"Neutral","variant":"Neutral"}},{"id":"g-d","kind":{"$type":"Badge","label":"Default","variant":"Default"}},{"id":"g-b","kind":{"$type":"Badge","label":"Brand","variant":"Brand"}},{"id":"g-s","kind":{"$type":"Badge","label":"Success","variant":"Success"}},{"id":"g-w","kind":{"$type":"Badge","label":"Warning","variant":"Warning"}},{"id":"g-c","kind":{"$type":"Badge","label":"Critical","variant":"Critical"}},{"id":"g-i","kind":{"$type":"Badge","label":"Info","variant":"Info"}}],"layout":{"$type":"Auto"}}}"""
+        VerboseJson =
+          """{"id":"len-3160-bdgs","kind":{"$type":"Box","children":[{"id":"g-n","kind":{"$type":"Badge","label":"Neutral"},"style":{"tone":"Subdued"}},{"id":"g-d","kind":{"$type":"Badge","label":"Default"},"style":{"tone":"Subdued"}},{"id":"g-b","kind":{"$type":"Badge","label":"Brand"},"style":{"tone":"Brand"}},{"id":"g-s","kind":{"$type":"Badge","label":"Success"},"style":{"tone":"Success"}},{"id":"g-w","kind":{"$type":"Badge","label":"Warning"},"style":{"tone":"Warning"}},{"id":"g-c","kind":{"$type":"Badge","label":"Critical"},"style":{"tone":"Critical"}},{"id":"g-i","kind":{"$type":"Badge","label":"Info"},"style":{"tone":"Info"}}],"layout":{"$type":"Auto"}}}"""
+        Description = "§16 / D79 (Phase 3160) — Badge.variant lowers to Node.Style Tone (Neutral/Default -> Subdued)" }
+
+      { Id = "lenient-3160-heading-variants"
+        LenientJson =
+          """{"id":"len-3160-hdgs","kind":{"$type":"Box","children":[{"id":"h-s","kind":{"$type":"Heading","level":2,"text":"Standard","variant":"Standard"}},{"id":"h-e","kind":{"$type":"Heading","level":3,"text":"Eyebrow","variant":"Eyebrow"}},{"id":"h-c","kind":{"$type":"Heading","level":4,"text":"Caption","variant":"Caption"}},{"id":"h-l","kind":{"$type":"Heading","level":2,"text":"Lead","variant":"Lead"}}],"layout":{"$type":"Auto"}}}"""
+        VerboseJson =
+          """{"id":"len-3160-hdgs","kind":{"$type":"Box","children":[{"id":"h-s","kind":{"$type":"Heading","level":2,"text":"Standard"}},{"id":"h-e","kind":{"$type":"Heading","level":3,"text":"Eyebrow"},"style":{"role":"Eyebrow"}},{"id":"h-c","kind":{"$type":"Heading","level":4,"text":"Caption"},"style":{"role":"Caption"}},{"id":"h-l","kind":{"$type":"Heading","level":2,"text":"Lead"},"style":{"role":"Lede"}}],"layout":{"$type":"Auto"}}}"""
+        Description =
+          "§16 / D79 (Phase 3160) — Heading.variant (Standard/Eyebrow/Caption/Lead) lowers to Node.Style Role (None/Eyebrow/Caption/Lede)" }
+
+      { Id = "lenient-3160-spec-tone-weight-emphasis"
+        LenientJson =
+          """{"id":"len-3160-specs","kind":{"$type":"Box","children":[{"id":"s-co","kind":{"$type":"Callout","body":"Note","tone":"Info"}},{"id":"s-to","kind":{"$type":"Toast","message":"Saved","open":{"$type":"Static","value":true},"tone":"Warning"}},{"id":"s-pr","kind":{"$type":"Progress","fraction":{"$type":"Static","value":0.5},"tone":"Success"}},{"id":"s-ic","kind":{"$type":"Icon","icon":"alert","tone":"Critical"}},{"id":"s-mt","kind":{"$type":"Metric","emphasis":"Loud","label":"ARR","tone":"Brand","value":{"$type":"Static","value":100},"weight":"Compact"}},{"id":"s-fa","kind":{"$type":"Fact","emphasis":true,"label":"Owner","tone":"Info","value":"Team"}},{"id":"s-f0","kind":{"$type":"Fact","emphasis":false,"label":"Env","value":"Prod"}},{"id":"s-lv","kind":{"$type":"LabelValueRow","emphasis":true,"label":"Margin","value":{"$type":"Static","value":0.5}}}],"layout":{"$type":"Auto"}}}"""
+        VerboseJson =
+          """{"id":"len-3160-specs","kind":{"$type":"Box","children":[{"id":"s-co","kind":{"$type":"Callout","body":"Note"},"style":{"tone":"Info"}},{"id":"s-to","kind":{"$type":"Toast","message":"Saved","open":{"$type":"Static","value":true}},"style":{"tone":"Warning"}},{"id":"s-pr","kind":{"$type":"Progress","fraction":{"$type":"Static","value":0.5}},"style":{"tone":"Success"}},{"id":"s-ic","kind":{"$type":"Icon","icon":"alert"},"style":{"tone":"Critical"}},{"id":"s-mt","kind":{"$type":"Metric","label":"ARR","value":{"$type":"Static","value":100}},"style":{"emphasis":"Loud","tone":"Brand","weight":"Compact"}},{"id":"s-fa","kind":{"$type":"Fact","label":"Owner","value":"Team"},"style":{"emphasis":"Loud","tone":"Info"}},{"id":"s-f0","kind":{"$type":"Fact","label":"Env","value":"Prod"}},{"id":"s-lv","kind":{"$type":"LabelValueRow","label":"Margin","value":{"$type":"Static","value":0.5}},"style":{"emphasis":"Loud"}}],"layout":{"$type":"Auto"}}}"""
+        Description =
+          "§16 / D79 (Phase 3160) — Callout/Toast/Progress/Icon tone, Metric tone/weight/emphasis, Fact tone/emphasis, and LabelValueRow emphasis lower onto Node.Style" }
+
+      { Id = "lenient-3160-explicit-style-wins"
+        LenientJson =
+          """{"id":"len-3160-wins","kind":{"$type":"Box","children":[{"id":"w-btn","kind":{"$type":"Button","label":"Run","onClick":{"$type":"Chain","ops":[]},"variant":"Primary"},"style":{"appearance":"Outline","tone":"Warning"}},{"id":"w-hdg","kind":{"$type":"Heading","level":2,"text":"Sub","variant":"Eyebrow"},"style":{"role":"Caption"}},{"id":"w-met","kind":{"$type":"Metric","emphasis":"Quiet","label":"KPI","tone":"Critical","value":{"$type":"Static","value":42},"weight":"Compact"},"style":{"emphasis":"Loud","weight":"Spacious"}}],"layout":{"$type":"Auto"}}}"""
+        VerboseJson =
+          """{"id":"len-3160-wins","kind":{"$type":"Box","children":[{"id":"w-btn","kind":{"$type":"Button","label":"Run","onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Outline","tone":"Warning"}},{"id":"w-hdg","kind":{"$type":"Heading","level":2,"text":"Sub"},"style":{"role":"Caption"}},{"id":"w-met","kind":{"$type":"Metric","label":"KPI","value":{"$type":"Static","value":42}},"style":{"emphasis":"Loud","tone":"Critical","weight":"Spacious"}}],"layout":{"$type":"Auto"}}}"""
+        Description =
+          "§16 / D79 (Phase 3160) — explicit non-default Node.Style axes win over legacy per-spec fields while default axes still absorb legacy values" } ]

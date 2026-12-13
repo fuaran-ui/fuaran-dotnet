@@ -62,7 +62,6 @@ Friend Module CoreMapping
                 .Label = AsText(Attr(el, "label")),
                 .Value = AsDoubleBinding(Attr(el, "value")),
                 .Format = ReadFormat(el),
-                .Tone = AsEnum(Of Csharp.Tone)(el, "tone", Csharp.Tone.Default),
                 .Trend = OptDoubleBinding(el, "trend"),
                 .TrendPolarity = AsEnum(Of Csharp.TrendPolarity)(
                     el, "trend-polarity", Csharp.TrendPolarity.HigherIsBetter)})
@@ -71,8 +70,7 @@ Friend Module CoreMapping
             New Csharp.HeadingOptions With {
                 .Id = Attr(el, "id"),
                 .Text = AsText(Attr(el, "text")),
-                .Level = AttrInt(el, "level", 2),
-                .Variant = AsEnum(Of Csharp.HeadingVariant)(el, "variant", Csharp.HeadingVariant.Standard)})
+                .Level = AttrInt(el, "level", 2)})
 
         d("Markdown") = Function(el) Csharp.Fuaran.Markdown(
             New Csharp.MarkdownOptions With {.Id = Attr(el, "id"), .Text = AsText(MarkdownText(el))})
@@ -86,8 +84,7 @@ Friend Module CoreMapping
         d("Button") = Function(el) Csharp.Fuaran.Button(
             New Csharp.ButtonOptions With {
                 .Id = Attr(el, "id"),
-                .Label = AsText(Attr(el, "label")),
-                .Variant = AsEnum(Of Csharp.ButtonVariant)(el, "variant", Csharp.ButtonVariant.Secondary)})
+                .Label = AsText(Attr(el, "label"))})
     End Sub
 
     ''' <summary>Markdown source is either a `text` attribute or the element's inner text.</summary>

@@ -125,11 +125,10 @@ internal static class Actions
     private static void Parity(Harness h)
     {
         // Button.OnClick — a Notify, the action that reaches a host with no closure.
-        var csButton = Fuaran.Button(new()
+        var csButton = Fuaran.PrimaryButton(new()
         {
             Id = "save",
             Label = "Save",
-            Variant = ButtonVariant.Primary,
             OnClick = FuaranAction.Notify("audit.saved", Payload.Object(("id", 42), ("draft", false))),
         });
 
@@ -137,18 +136,17 @@ internal static class Actions
 
         // Negative control: the same tree with a different channel must NOT match, so
         // the parity check above cannot be passing on the tree shape alone.
-        var csButtonOther = Fuaran.Button(new()
+        var csButtonOther = Fuaran.PrimaryButton(new()
         {
             Id = "save",
             Label = "Save",
-            Variant = ButtonVariant.Primary,
             OnClick = FuaranAction.Notify("audit.other", Payload.Object(("id", 42), ("draft", false))),
         });
         h.Check("1153 control: a different Notify channel changes the bytes", csButtonOther.Encode() != ActionOracle.ButtonNotify());
 
         // And the pre-1153 default is unchanged: an unset OnClick is the empty chain
         // this veneer always emitted, so the addition is additive on the wire too.
-        var plainButton = Fuaran.Button(new() { Id = "save", Label = "Save", Variant = ButtonVariant.Primary }).Encode();
+        var plainButton = Fuaran.PrimaryButton(new() { Id = "save", Label = "Save" }).Encode();
         h.Check("1153: an unset OnClick still emits the empty chain", plainButton.Contains("\"onClick\":{\"$type\":\"Chain\",\"ops\":[]}"), plainButton);
 
         // Form.OnSubmit — a chain, proving the composite case reaches a slot.
@@ -207,11 +205,10 @@ internal static class Actions
     /// strip actually happened.</summary>
     private static (string Json, bool Stripped) BareButton(string id, Text label, FuaranAction onClick)
     {
-        var encoded = Fuaran.Button(new()
+        var encoded = Fuaran.PrimaryButton(new()
         {
             Id = id,
             Label = label,
-            Variant = ButtonVariant.Primary,
             OnClick = onClick,
         }).Encode();
 
@@ -325,17 +322,16 @@ internal static class ActionOracle
     internal static string ButtonNotify()
     {
         // Ctor arg order = Generated.fs ButtonSpec declaration order
-        // (Label, OnClick, Variant, Icon, Tooltip, Disabled, Affordance).
+        // (Label, OnClick, Icon, Tooltip, Disabled, Affordance).
         var spec = new FsGen.ButtonSpec<object>(
             Lit("Save"),
             Notify("audit.saved", ("id", global::Fuaran.Core.JVal.NewJInt(42)), ("draft", global::Fuaran.Core.JVal.NewJBool(false))),
-            FsGen.ButtonVariant.Primary,
             FSharpOption<string>.None,
             FSharpOption<FsGen.TextSource>.None,
             FSharpOption<FsGen.Binding<bool>>.None,
             FSharpOption<FsGen.Affordance>.None);
 
-        return FsCanon.encodeNode(global::Fuaran.UI.Fuaran.button<object>("save", spec));
+        return FsCanon.encodeNode(global::Fuaran.UI.Fuaran.primaryButton<object>("save", spec));
     }
 
     internal static string FormChain()

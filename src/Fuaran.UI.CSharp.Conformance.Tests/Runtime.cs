@@ -23,8 +23,7 @@ internal static class Runtime
             Label = "Revenue",
             Value = 1234.5,
             Format = CellFormat.Currency("GBP"),
-            Tone = Tone.Brand,
-        });
+        }).WithTone(Tone.Brand);
         var card = Fuaran.Card(new() { Id = "insights", Heading = "Insights", Children = [m1] });
 
         // ── Validate (runtime pre-emit self-check) ──────────────────────────
@@ -38,7 +37,6 @@ internal static class Runtime
             Label = "Cost",
             Value = 500.0,
             Format = CellFormat.Currency("GBP"),
-            Tone = Tone.Default,
         });
         var insertOp = Ops.InsertChild("insights", m2);
 

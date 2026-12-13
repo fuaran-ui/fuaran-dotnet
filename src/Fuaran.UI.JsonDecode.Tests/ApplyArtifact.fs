@@ -323,17 +323,17 @@ let all: Family list =
                 """Level set to 3.0. The op text spells the number with a fractional part on purpose: its value is integral, which is all section 7.1 asks, so the op applies exactly as a decode of the same number would, and the applied tree carries the canonical 3."""
               Tree = """{"id":"h","kind":{"$type":"Heading","level":2,"text":"Title"}}"""
               Op = """{"$type":"UpdateProp","path":"Level","target":"h","value":3.0}""" }
-            { Id = "updateprop-callout-tone-default-is-omitted"
+            { Id = "updateprop-divider-orientation-default-is-omitted"
               Case = "UpdateProp"
               Description =
-                """Tone set to its declared default, Default (section 3.6). The applied tree encodes byte-identical to the one that never set it: the member is absent, so encode(apply(op)) is a canonical fixed point. A host that stored the string it was handed would emit `"tone":"Default"`, which no decode produces."""
-              Tree = """{"id":"c","kind":{"$type":"Callout","body":"Body","tone":"Warning"}}"""
-              Op = """{"$type":"UpdateProp","path":"Tone","target":"c","value":"Default"}""" }
-            { Id = "updateprop-callout-tone-nondefault"
+                """Orientation set to its declared default, Horizontal (section 3.6). The applied tree encodes byte-identical to the one that never set it: the member is absent, so encode(apply(op)) is a canonical fixed point. A host that stored the string it was handed would emit `"orientation":"Horizontal"`, which no decode produces."""
+              Tree = """{"id":"d","kind":{"$type":"Divider","orientation":"Vertical"}}"""
+              Op = """{"$type":"UpdateProp","path":"Orientation","target":"d","value":"Horizontal"}""" }
+            { Id = "updateprop-divider-orientation-nondefault"
               Case = "UpdateProp"
-              Description = """The control: Tone set to a case other than the default is stored and encoded."""
-              Tree = """{"id":"c","kind":{"$type":"Callout","body":"Body","tone":"Warning"}}"""
-              Op = """{"$type":"UpdateProp","path":"Tone","target":"c","value":"Success"}""" } ] } ]
+              Description = """The control: Orientation set to a case other than the default is stored and encoded."""
+              Tree = """{"id":"d","kind":{"$type":"Divider"}}"""
+              Op = """{"$type":"UpdateProp","path":"Orientation","target":"d","value":"Vertical"}""" } ] } ]
 
 /// The verdict the reference apply path reaches on one vector.
 type Verdict =

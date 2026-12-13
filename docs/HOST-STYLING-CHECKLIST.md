@@ -560,8 +560,8 @@ Classes whose suffix is computed at render-time from spec / state. Tailwind JIT 
 | `fuaran-spacer-small` / `fuaran-spacer-medium` / `fuaran-spacer-large` | `SpacerSpec.Size` |
 | `fuaran-progress-indeterminate` | added when `ProgressSpec.Indeterminate = true` |
 | `fuaran-sparkline-empty` | added to sparkline when source resolves to empty |
-| `fuaran-heading-eyebrow` / `fuaran-heading-caption` / `fuaran-heading-lead` | `HeadingSpec.Variant` (Phase 12.P – Standard emits no suffix) |
-| `fuaran-label-value-row-emphasis` | added when `LabelValueRowSpec.Emphasis = true` (Phase 12.P) |
+| `fuaran-heading-eyebrow` / `fuaran-heading-caption` / `fuaran-heading-lead` | `Node.Style.Role` on `Heading` (`Eyebrow` / `Caption` / `Lede` — `None` emits no suffix, D79) |
+| `fuaran-label-value-row-emphasis` | added when `Node.Style.Emphasis = Loud` on `LabelValueRow` (D79) |
 
 ### 3.2a Motion suffixes (Phase 12.F – outer-wrapper)
 
@@ -608,11 +608,11 @@ Every icon-bearing spec (tab header / Fact / Metric / Callout / Button) renders 
 
 ## 4. Per-spec tone / variant suffixes
 
-The per-spec variant DUs project to class suffixes. The renderer's `Tone` / `Variant` propagation is the only way a host stylesheet can colour a spec independently from the outer `fuaran-tone-*` wrapper.
+The `Node.Style` (`SemanticStyle`) axes project to per-component class suffixes via `ElementPlan` and `Theme`. Since D79 (`fuaran#3160`), `Node.Style` (`ToneVariant`, `Appearance`, `StyleRole`, `Emphasis`, `StyleWeight`, `SurfaceRole`, `FontVoice`, `TextDirection`) is the single wire source of visual truth across all components: `Callout`, `Progress`, `Metric`, `Toast`, `Badge`, `Button`, `Heading`, `Fact`, `Icon`, and `LabelValueRow` all read their styling directly from `Node.Style` rather than duplicate spec fields.
 
 ### 4.1 Tone-bearing components (5 × 7 = 35 classes)
 
-The full 7×N matrix landed in Phase 12.H (with `Toast` completed in Phase 3152). Pre-12.H several tones rendered the default styling because their CSS rules were missing – Phase 12.H closed this gap by completing the matrix in `fuaran-reference.css` AND propagating `MetricSpec.Tone` through `renderMetric` (which previously dropped the tone on the floor), and Phase 3152 added `.fuaran-toast-{default|subdued|brand}` alongside the four status toast rules.
+The full 7×N matrix landed in Phase 12.H (with `Toast` completed in Phase 3152). Pre-12.H several tones rendered the default styling because their CSS rules were missing – Phase 12.H closed this gap by completing the matrix in `fuaran-reference.css` AND propagating tone through `renderMetric`, and Phase 3152 added `.fuaran-toast-{default|subdued|brand}` alongside the four status toast rules. Under D79 (`fuaran#3160`), all tone-bearing components read `node.Style.Tone` directly.
 
 | Component | Default | Subdued | Brand | Success | Warning | Critical | Info |
 |---|---|---|---|---|---|---|---|
@@ -624,45 +624,36 @@ The full 7×N matrix landed in Phase 12.H (with `Toast` completed in Phase 3152)
 
 The tone suffix uses `Theme.toneVar` – the same function the outer wrapper uses for `fuaran-tone-*` – so the two classes always match for the same `ToneVariant` value.
 
-### 4.2 Badge variants (6 classes)
+### 4.2 Badge styling (`fuaran-badge-*` from `Node.Style.Tone`, 6 classes)
 
-`BadgeVariant` is its own DU, distinct from `ToneVariant`. See Section 4.4 for the vocabulary fork.
+`BadgeVariant` was retired onto `Node.Style.Tone` in D79 (`fuaran#3160`). Renderers project `Node.Style.Tone` to the six existing `.fuaran-badge-*` hooks:
 
-| Variant | Class |
+| `Node.Style.Tone` | Class |
 |---|---|
-| `Neutral` | `fuaran-badge-neutral` |
+| `Default` \| `Subdued` | `fuaran-badge-neutral` |
 | `Brand` | `fuaran-badge-brand` |
 | `Success` | `fuaran-badge-success` |
 | `Warning` | `fuaran-badge-warning` |
 | `Critical` | `fuaran-badge-critical` |
 | `Info` | `fuaran-badge-info` |
 
-### 4.3 Button variants (4 classes + 1 modifier)
+### 4.3 Button styling (`fuaran-button-*` from `Node.Style.Appearance × Tone`, 4 classes + 1 modifier)
 
-| Variant | Class |
+`ButtonVariant` was retired in D79 (`fuaran#3160`). Ergonomic builders (`Fuaran.primaryButton`, `secondaryButton`, `tertiaryButton`, `destructiveButton`) populate `Node.Style` directly, and renderers project `(Appearance, Tone)` to the button hooks:
+
+| `Node.Style` `(Appearance, Tone)` | Class |
 |---|---|
-| `Primary` | `fuaran-button-primary` |
-| `Secondary` | `fuaran-button-secondary` |
-| `Tertiary` | `fuaran-button-tertiary` |
-| `Destructive` | `fuaran-button-destructive` |
+| `(Solid, Critical)` | `fuaran-button-destructive` |
+| `(Solid, _)` | `fuaran-button-primary` |
+| `(Plain, _)` | `fuaran-button-tertiary` |
+| `(Auto \| Subtle \| Outline, _)` | `fuaran-button-secondary` |
 | (modifier) | `fuaran-button-unwired` (see Section 3.3) |
 
-### 4.4 `BadgeVariant` ↔ `ToneVariant` vocabulary fork
+### 4.4 Heading & row emphasis hooks (`Node.Style.Role` & `Node.Style.Emphasis`)
 
-The two DUs are intentionally separate. `BadgeVariant` is the in-band "what semantic flavour is this badge" surface; `ToneVariant` is the styling-token surface used by every other tone-bearing component. The fork is documented in the Fuaran design specification §4k Q3.4 – the merge would ripple through the AI authoring guide.
-
-Side-by-side mapping (so consumers stop expecting `fuaran-tone-neutral` to exist):
-
-| `BadgeVariant` | Closest `ToneVariant` | Notes |
-|---|---|---|
-| `Neutral` | `Subdued` | NOT `Default`. Badges historically used a flat grey-on-grey; `Subdued` matches it. |
-| `Brand` | `Brand` | direct |
-| `Success` | `Success` | direct |
-| `Warning` | `Warning` | direct |
-| `Critical` | `Critical` | direct |
-| `Info` | `Info` | direct |
-
-Consumers who want the `Neutral` badge to share styling with `fuaran-tone-subdued-bg` should style `.fuaran-badge-neutral` against `var(--fuaran-tone-subdued-bg)` – not invent a `--fuaran-tone-neutral-*` variable. The reference CSS does exactly this.
+- **Heading (`StyleRole` → `fuaran-heading-*`):** `HeadingVariant` was retired onto `Node.Style.Role` in D79 (`fuaran#3160`). `Eyebrow` emits `fuaran-heading-eyebrow`, `Caption` emits `fuaran-heading-caption`, `Lede` emits `fuaran-heading-lead`, and `None` / `Data` emit no suffix.
+- **Fact & LabelValueRow (`Emphasis` → `*-emphasis`):** `FactSpec.Emphasis` and `LabelValueRowSpec.Emphasis` were retired onto `Node.Style.Emphasis` in D79 (`fuaran#3160`); `Emphasis.Loud` emits `fuaran-fact-emphasis` / `fuaran-label-value-row-emphasis`.
+- **Legacy neutral mapping (`Badge`):** because fuaran defines `--fuaran-tone-subdued-*` (and no `--fuaran-tone-neutral-*`), consumers wanting the neutral badge to share subdued styling should keep `.fuaran-badge-neutral` reading `var(--fuaran-tone-subdued-*)` — both `ToneVariant.Default` and `ToneVariant.Subdued` map to `fuaran-badge-neutral`.
 
 ## 5. Reserved class fragments (Custom nodes)
 
@@ -733,4 +724,4 @@ Select every Custom node by `.fuaran-kind-custom` (registered or not) on the out
 - [`src/Fuaran.UI.Renderer/content/fuaran-bridge.css.template`](src/Fuaran.UI.Renderer/content/fuaran-bridge.css.template) – copy-and-customise alias template.
 - [`docs/migrations/12-H-host-styling-contract.md`](docs/migrations/12-H-host-styling-contract.md) – Phase 12.H migration notes (before/after diff + §4l down-shift portability clarification).
 - [`CLAUDE.md`](CLAUDE.md) – repo layout + conventions.
-- The Fuaran design specification §4k Q3.4 – the `BadgeVariant` ↔ `ToneVariant` decision.
+- [`docs/DECISIONS.md`](DECISIONS.md) D79 – retiring per-spec visual fields and duplicate variant enums onto `Node.Style`.

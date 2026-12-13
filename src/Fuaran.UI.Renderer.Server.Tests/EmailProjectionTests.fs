@@ -109,13 +109,13 @@ let private bare (id: string) (kind: NodeKind<obj>) : Node<obj> =
       State = Option.None
       Style = Option.None }
 
-let private badge id label variant =
-    bare
-        id
-        (NodeKind.Badge
-            { Defaults.badge with
-                Label = lit label
-                Variant = variant })
+let private badge id label tone =
+    { bare
+          id
+          (NodeKind.Badge
+              { Defaults.badge with
+                  Label = lit label }) with
+        Style = Some { Defaults.style with Tone = tone } }
 
 let private sparkline id =
     bare id (NodeKind.Sparkline Defaults.sparkline)
@@ -211,13 +211,13 @@ let private displaySubset: Node<obj> =
         "disp"
         { Defaults.stack<obj> with
             Children =
-                [ badge "d-badge" "On track" BadgeVariant.Success
+                [ badge "d-badge" "On track" ToneVariant.Success
                   Fuaran.callout
                       "d-callout"
                       { Defaults.callout with
                           Heading = Some(lit "Heads up")
-                          Body = lit "Two regions are pending sign-off."
-                          Tone = ToneVariant.Warning }
+                          Body = lit "Two regions are pending sign-off." }
+                  |> Node.withTone ToneVariant.Warning
                   Fuaran.factSpec
                       "d-fact"
                       { Defaults.fact with
@@ -229,8 +229,8 @@ let private displaySubset: Node<obj> =
                       { Defaults.labelValueRow with
                           Label = lit "Gross margin"
                           Value = Binding.Static(Some 0.62)
-                          Format = CellFormat.Percent(Some 1, None)
-                          Emphasis = true }
+                          Format = CellFormat.Percent(Some 1, None) }
+                  |> Node.withEmphasis Emphasis.Loud
                   Fuaran.listSpec
                       "d-list"
                       { Defaults.list with
@@ -253,6 +253,7 @@ let private displaySubset: Node<obj> =
                       { Defaults.toast with
                           Message = lit "Report generated"
                           Open = Binding.Static(Some true) }
+                  |> Node.withTone ToneVariant.Info
                   Fuaran.toast
                       "d-toast-closed"
                       { Defaults.toast with
@@ -304,11 +305,10 @@ let private interactive: Node<obj> =
         "act"
         { Defaults.stack<obj> with
             Children =
-                [ Fuaran.button
+                [ Fuaran.primaryButton
                       "a-btn"
                       { Defaults.button<obj> with
-                          Label = lit "Approve"
-                          Variant = ButtonVariant.Primary }
+                          Label = lit "Approve" }
                   Fuaran.form "a-form" Defaults.form<obj>
                   Fuaran.select "a-select" Defaults.select<obj>
                   Fuaran.fileUpload "a-upload" Defaults.fileUpload<obj>

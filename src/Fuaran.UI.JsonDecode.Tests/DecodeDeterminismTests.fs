@@ -50,7 +50,7 @@ let private metricValue (json: string) : float =
 /// disk would make this test skip when the corpus is absent, and the point of
 /// this one is that it must run everywhere.
 let private metricFloat17Sig =
-    """{"id":"metric-float-17sig","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","tone":"Brand","value":{"$type":"Static","value":0.30000000000000004}}}"""
+    """{"id":"metric-float-17sig","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","value":{"$type":"Static","value":0.30000000000000004}},"style":{"tone":"Brand"}}"""
 
 let private metricSimple =
     """{"id":"m","kind":{"$type":"Metric","label":"Revenue","value":{"$type":"Static","value":1.5}}}"""
@@ -320,9 +320,7 @@ let integerSlotTests =
           test "the 32-bit boundary itself decodes on both sides" {
               for token in [ "2147483647"; "-2147483648" ] do
                   let json =
-                      sprintf
-                          """{"id":"h","kind":{"$type":"Heading","level":%s,"text":"t","variant":"Standard"}}"""
-                          token
+                      sprintf """{"id":"h","kind":{"$type":"Heading","level":%s,"text":"t"}}""" token
 
                   match JsonDecode.decodeNodeObj json with
                   | Ok _ -> ()

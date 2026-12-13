@@ -94,55 +94,24 @@ let private demoMetric (tone, weight, emphasis) : Node<unit> =
             Label = TextSource.Bound(Binding.I18n("catalog.metric.label", None))
             Value = Binding.Static(Some 142_500.0)
             Format = format.currency "GBP"
-            Tone = tone
-            Weight = weight
-            Emphasis = emphasis
             Trend = Some(Binding.Static(Some 0.083))
             TrendFormat = Some(format.percent (Some 1)) }
+    |> Node.withTone tone
+    |> Node.withWeight weight
+    |> Node.withEmphasis emphasis
 
 let private demoBadge (tone, weight, emphasis) : Node<unit> =
-    // Badge's per-spec `Variant` is a separate vocabulary from the Node-level
-    // `ToneVariant`; HOST-STYLING-CHECKLIST.md §"BadgeVariant ↔ ToneVariant"
-    // documents the deliberate fork. The catalog maps tone→variant for the
-    // sweep so each row shows the matching badge colour.
-    let variant =
-        match tone with
-        | ToneVariant.Brand -> BadgeVariant.Brand
-        | ToneVariant.Success -> BadgeVariant.Success
-        | ToneVariant.Warning -> BadgeVariant.Warning
-        | ToneVariant.Critical -> BadgeVariant.Critical
-        | ToneVariant.Info -> BadgeVariant.Info
-        | ToneVariant.Subdued
-        | ToneVariant.Default -> BadgeVariant.Neutral
-
-    { Id = idFor "badge" tone weight emphasis
-      Kind =
-        NodeKind.Badge(
-            { Label = TextSource.Literal(toneLabel tone)
-              Variant = variant }
-        )
-      State = None
-      Style =
-        Some
-            { Defaults.style with
-                Tone = tone
-                Weight = weight
-                Emphasis = emphasis }
-      Accessibility = Defaults.Accessibility.none
-      Motion = Defaults.Motion.none
-      Fallback = None
-      ExtraAttributes = None
-      KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
-      Tooltip = None
-      Visible = None }
+    Fuaran.badge (idFor "badge" tone weight emphasis) { Label = TextSource.Literal(toneLabel tone) }
+    |> Node.withTone tone
+    |> Node.withWeight weight
+    |> Node.withEmphasis emphasis
 
 let private demoHeading (tone, weight, emphasis) : Node<unit> =
     Fuaran.heading
         (idFor "heading" tone weight emphasis)
         { Defaults.heading with
             Level = 3
-            Text = TextSource.Literal "Section heading"
-            Variant = HeadingVariant.Standard }
+            Text = TextSource.Literal "Section heading" }
 
 let private demoMarkdown (tone, weight, emphasis) : Node<unit> =
     Fuaran.markdown
@@ -161,18 +130,18 @@ let private demoCallout (tone, weight, emphasis) : Node<unit> =
     Fuaran.callout
         (idFor "callout" tone weight emphasis)
         { Defaults.callout with
-            Tone = tone
             Heading = Some(TextSource.Bound(Binding.I18n(headingKey, None)))
             Body = TextSource.Bound(Binding.I18n("catalog.callout.body", None))
             Dismissable = false }
+    |> Node.withTone tone
 
 let private demoProgress (tone, weight, emphasis) : Node<unit> =
     Fuaran.progress
         (idFor "progress" tone weight emphasis)
         { Defaults.progress with
             Fraction = Binding.Static(Some 0.42)
-            Tone = tone
             Label = Some(TextSource.Literal "Loading channels…") }
+    |> Node.withTone tone
 
 let private demoSparkline (tone, weight, emphasis) : Node<unit> =
     let id = idFor "sparkline" tone weight emphasis
@@ -207,21 +176,20 @@ let private demoLabelValueRow (tone, weight, emphasis) : Node<unit> =
             Label = TextSource.Bound(Binding.I18n("catalog.labelValueRow.label", None))
             Value = Binding.Static(Some 142_500.0)
             Format = format.currency "GBP"
-            Emphasis = (emphasis = Emphasis.Loud)
             Help = Some(TextSource.Literal "Year-to-date, gross.") }
+    |> Node.withEmphasis emphasis
 
 let private demoButton (tone, weight, emphasis) : Node<unit> =
-    let variant =
+    let ctor =
         match emphasis with
-        | Emphasis.Loud -> ButtonVariant.Primary
-        | Emphasis.Normal -> ButtonVariant.Secondary
-        | Emphasis.Quiet -> ButtonVariant.Tertiary
+        | Emphasis.Loud -> Fuaran.primaryButton
+        | Emphasis.Normal -> Fuaran.secondaryButton
+        | Emphasis.Quiet -> Fuaran.tertiaryButton
 
-    Fuaran.button
+    ctor
         (idFor "button" tone weight emphasis)
         { Defaults.button<unit> with
             Label = TextSource.Bound(Binding.I18n("catalog.button.label", None))
-            Variant = variant
             OnClick = Action.Chain [] }
 
 let private demoSelect (tone, weight, emphasis) : Node<unit> =
@@ -591,8 +559,8 @@ let private demoSummaryList (tone, weight, emphasis) : Node<unit> =
                       { Defaults.labelValueRow with
                           Label = TextSource.Literal "Total"
                           Value = Binding.Static(Some 158_900.0)
-                          Format = format.currency "GBP"
-                          Emphasis = true } ] }
+                          Format = format.currency "GBP" }
+                  |> Node.withEmphasis Emphasis.Loud ] }
 
 let private demoDisclosure (tone, weight, emphasis) : Node<unit> =
     // Default closed, with a single nested-disclosure
@@ -659,7 +627,7 @@ let entries: KindEntry list =
         Build = demoMetric }
       { Id = "Heading"
         Label = "Heading"
-        Hint = "Semantic section title (Variant axis)."
+        Hint = "Semantic section title (`StyleRole` axis on `Node.Style`)."
         Group = "Display"
         Build = demoHeading }
       { Id = "Markdown"

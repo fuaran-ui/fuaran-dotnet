@@ -20,14 +20,14 @@ namespace Fuaran.UI.CSharp;
 // src/Fuaran.UI.Tests/SpecConstructionTests.fs ("The C# authoring veneer").
 public static partial class Fuaran
 {
-    /// <summary>A coloured badge / pill. (Built bare — no F# smart ctor; ARIA default is none.)</summary>
+    /// <summary>A badge / pill. (Built bare — no F# smart ctor; ARIA default is none.)</summary>
     public static FuaranNode Badge(BadgeOptions options) =>
         BuildBare(
             options.Id,
             // Phase 692 — the category wrapper is gone; the kind factories are flat.
             // NodeKind's declaring type is Fuaran.UI.Generated since the 4b swap
             // (the Types.fs name is an erased abbreviation, invisible to C#).
-            FsGen.NodeKind<object>.NewBadge(new FsGen.BadgeSpec(options.Label.Inner, options.Variant.ToFs())));
+            FsGen.NodeKind<object>.NewBadge(new FsGen.BadgeSpec(options.Label.Inner)));
 
     /// <summary>A sparkline. (Built bare — no F# smart ctor.)</summary>
     public static FuaranNode Sparkline(SparklineOptions options) =>
@@ -49,11 +49,10 @@ public static partial class Fuaran
         new(FsFactory.callout<object>(
             options.Id,
             // Generated CalloutSpec ctor is Generated.fs declaration order (Body,
-            // Dismissable, Tone, Heading, Icon), not the old hand order.
+            // Dismissable, Heading, Icon).
             new FsGen.CalloutSpec(
                 options.Body.Inner,
                 options.Dismissable,
-                options.Tone.ToFs(),
                 options.Heading is { } h ? Fs.Some(h.Inner) : Fs.None<FsGen.TextSource>(),
                 Icon(options.Icon))));
 
@@ -62,11 +61,10 @@ public static partial class Fuaran
         new(FsFactory.progress<object>(
             options.Id,
             // Generated ProgressSpec ctor is Generated.fs declaration order (Fraction,
-            // Indeterminate, Tone, Label, Caveat), not the old hand order.
+            // Indeterminate, Label, Caveat).
             new FsGen.ProgressSpec(
                 (options.Fraction ?? 0.0).Inner,
                 options.Indeterminate,
-                options.Tone.ToFs(),
                 options.Label is { } l ? Fs.Some(l.Inner) : Fs.None<FsGen.TextSource>(),
                 options.Caveat is { } c ? Fs.Some(c.Inner) : Fs.None<FsGen.TextSource>())));
 
@@ -81,11 +79,10 @@ public static partial class Fuaran
         new(FsFactory.iconSpec<object>(
             options.Id,
             // Generated IconSpec ctor is Generated.fs declaration order
-            // (Icon, Size, Tone, Label).
+            // (Icon, Size, Label).
             new FsGen.IconSpec(
                 options.Icon,
                 options.Size.ToFs(),
-                options.Tone.ToFs(),
                 Icon(options.Label))));
 
     /// <summary>A single label-left / value-right row.</summary>
@@ -93,9 +90,8 @@ public static partial class Fuaran
         new(FsFactory.labelValueRow<object>(
             options.Id,
             // Generated LabelValueRowSpec ctor is Generated.fs declaration order
-            // (Emphasis, Format, Label, Value, Help) — Emphasis leads, not Label.
+            // (Format, Label, Value, Help).
             new FsGen.LabelValueRowSpec(
-                options.Emphasis,
                 options.Format.Inner,
                 options.Label.Inner,
                 options.Value.Inner,
@@ -107,14 +103,12 @@ public static partial class Fuaran
     public static FuaranNode Fact(FactOptions options) =>
         new(FsFactory.factSpec<object>(
             options.Id,
-            // Generated FactSpec ctor is Generated.fs declaration order (Emphasis, Help,
-            // Icon, Label, Tone, Value, Reference), not the old hand order.
+            // Generated FactSpec ctor is Generated.fs declaration order (Help,
+            // Icon, Label, Value, Reference).
             new FsGen.FactSpec(
-                options.Emphasis,
                 options.Help is { } h ? Fs.Some(h.Inner) : Fs.None<FsGen.TextSource>(),
                 Icon(options.Icon),
                 options.Label.Inner,
-                options.Tone.ToFs(),
                 options.Value.Inner,
                 options.Reference is { } r ? Fs.Some(r) : Fs.None<string>())));
 
@@ -275,8 +269,8 @@ public static partial class Fuaran
         new(FsFactory.toast<object>(
             options.Id,
             // Generated ToastSpec ctor is Generated.fs declaration order (Dismissable,
-            // Message, Open, Tone), not the old hand order.
-            new FsGen.ToastSpec(options.Dismissable, options.Message.Inner, (options.Open ?? false).Inner, options.Tone.ToFs())));
+            // Message, Open).
+            new FsGen.ToastSpec(options.Dismissable, options.Message.Inner, (options.Open ?? false).Inner)));
 
     /// <summary>A deterministic code block.</summary>
     public static FuaranNode CodeBlock(CodeBlockOptions options) =>
@@ -384,9 +378,6 @@ public sealed record BadgeOptions
 
     /// <summary>The badge label.</summary>
     public required Text Label { get; init; }
-
-    /// <summary>The badge variant (default neutral).</summary>
-    public BadgeVariant Variant { get; init; } = BadgeVariant.Neutral;
 }
 
 /// <summary>Options for <see cref="Fuaran.Sparkline"/>.</summary>
@@ -410,9 +401,6 @@ public sealed record CalloutOptions
 
     /// <summary>An optional heading.</summary>
     public Text? Heading { get; init; }
-
-    /// <summary>Semantic tone (default info).</summary>
-    public Tone Tone { get; init; } = Tone.Info;
 
     /// <summary>An optional leading icon name.</summary>
     public string? Icon { get; init; }
@@ -438,9 +426,6 @@ public sealed record ProgressOptions
 
     /// <summary>Whether progress is indeterminate.</summary>
     public bool Indeterminate { get; init; }
-
-    /// <summary>Semantic tone (default default).</summary>
-    public Tone Tone { get; init; } = Tone.Default;
 }
 
 /// <summary>Options for <see cref="Fuaran.Icon(IconOptions)"/>.</summary>
@@ -454,9 +439,6 @@ public sealed record IconOptions
 
     /// <summary>Display size (default <see cref="IconSize.Medium"/>).</summary>
     public IconSize Size { get; init; } = IconSize.Medium;
-
-    /// <summary>Tone (default <see cref="Tone.Default"/>).</summary>
-    public Tone Tone { get; init; } = Tone.Default;
 
     /// <summary>Accessible label — omit for a decorative icon.</summary>
     public string? Label { get; init; }
@@ -487,9 +469,6 @@ public sealed record LabelValueRowOptions
     /// <summary>Value display format.</summary>
     public CellFormat Format { get; init; } = CellFormat.None;
 
-    /// <summary>Whether the row is emphasised (a total / highlight).</summary>
-    public bool Emphasis { get; init; }
-
     /// <summary>Optional help text under the label.</summary>
     public Text? Help { get; init; }
 }
@@ -512,12 +491,6 @@ public sealed record FactOptions
 
     /// <summary>Optional leading icon name.</summary>
     public string? Icon { get; init; }
-
-    /// <summary>Semantic tone (default neutral).</summary>
-    public Tone Tone { get; init; } = Tone.Default;
-
-    /// <summary>Whether the fact is emphasised.</summary>
-    public bool Emphasis { get; init; }
 
     /// <summary>Optional help text under the label.</summary>
     public Text? Help { get; init; }
@@ -807,9 +780,6 @@ public sealed record ToastOptions
 
     /// <summary>The toast message.</summary>
     public required Text Message { get; init; }
-
-    /// <summary>Semantic tone (default info).</summary>
-    public Tone Tone { get; init; } = Tone.Info;
 
     /// <summary>The controlled visibility (bound; default hidden).</summary>
     public Binding<bool>? Open { get; init; }

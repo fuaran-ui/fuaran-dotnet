@@ -31,8 +31,7 @@ let private tabChild (i: int) : Node<unit> =
     Fuaran.heading
         (sprintf "tab-body-%d" i)
         { Level = 2
-          Text = TextSource.Literal(sprintf "Panel %d" i)
-          Variant = HeadingVariant.Standard }
+          Text = TextSource.Literal(sprintf "Panel %d" i) }
 
 /// A tab header, one per child.
 let private header (i: int) : TabHeader =

@@ -247,68 +247,12 @@ let private toneName (tone: ToneVariant) : string =
     | ToneVariant.Critical -> "Critical"
     | ToneVariant.Info -> "Info"
 
-/// Every tone `node` declares. Tone lives in two places and a search that read
-/// only one would miss most of the corpus: the per-node `SemanticStyle`, and the
-/// `Tone` slot six specs carry in their own right.
-///
-/// FORWARD-COUPLING: exhaustive on purpose — a new tone-bearing spec declares
-/// itself here or the build fails. A `CellKind.Pill` tone is host-computed
-/// (a closure over the row) and is invisible to a static walk by construction.
+/// The tone `node` declares via `Node.Style`. Phase 3160 (D79) removed the
+/// per-spec `Tone` fields so `SemanticStyle` is the single source of truth.
 let private tonesOf (node: Node<'Msg>) : ToneVariant list =
-    let fromStyle =
-        match node.Style with
-        | Some style -> [ style.Tone ]
-        | None -> []
-
-    let fromSpec =
-        match node.Kind with
-        | NodeKind.Icon s -> [ s.Tone ]
-        | NodeKind.Callout s -> [ s.Tone ]
-        | NodeKind.Progress s -> [ s.Tone ]
-        | NodeKind.Metric s -> [ s.Tone ]
-        | NodeKind.Fact s -> [ s.Tone ]
-        | NodeKind.Toast s -> [ s.Tone ]
-        | NodeKind.Box _
-        | NodeKind.SplitPanel _
-        | NodeKind.Tabs _
-        | NodeKind.Stepper _
-        | NodeKind.SummaryList _
-        | NodeKind.Disclosure _
-        | NodeKind.Modal _
-        | NodeKind.ScrollArea _
-        | NodeKind.Heading _
-        | NodeKind.Markdown _
-        | NodeKind.Text _
-        | NodeKind.Badge _
-        | NodeKind.Sparkline _
-        | NodeKind.Skeleton _
-        | NodeKind.LabelValueRow _
-        | NodeKind.Link _
-        | NodeKind.Image _
-        | NodeKind.Media _
-        | NodeKind.Embed _
-        | NodeKind.List _
-        | NodeKind.Tree _
-        | NodeKind.CodeBlock _
-        | NodeKind.Math _
-        | NodeKind.Drawing _
-        | NodeKind.Divider _
-        | NodeKind.Form _
-        | NodeKind.Filters _
-        | NodeKind.Button _
-        | NodeKind.FileUpload _
-        | NodeKind.Select _
-        | NodeKind.DataGrid _
-        | NodeKind.Chart _
-        | NodeKind.Map _
-        | NodeKind.Custom _
-        | NodeKind.ErrorBoundary _
-        | NodeKind.Switch _
-        | NodeKind.FragmentDecl _
-        | NodeKind.FragmentRef _
-        | NodeKind.Mount _ -> []
-
-    fromStyle @ fromSpec
+    match node.Style with
+    | Some style -> [ style.Tone ]
+    | None -> []
 
 /// One action a node carries, reduced to a tag plus the discriminant a query
 /// can name. `Disc = None` means the action carries no nameable discriminant —

@@ -151,29 +151,26 @@ let internal handFields (kind: NodeKind<'Msg>) : string list =
     | NodeKind.Modal _ -> [ "Heading"; "Dismissable"; "Modality"; "Anchor"; "Children" ]
     | NodeKind.ScrollArea _ -> [ "Orientation"; "MaxHeight"; "MaxWidth"; "Children" ]
     // -- Display --
-    | NodeKind.Heading _ -> [ "Level"; "Text"; "Variant" ]
+    | NodeKind.Heading _ -> [ "Level"; "Text" ]
     | NodeKind.Markdown _ -> [ "Text" ]
     | NodeKind.Text _ -> [ "Text" ]
     | NodeKind.Metric _ ->
         [ "Label"
           "Value"
           "Format"
-          "Tone"
-          "Weight"
-          "Emphasis"
           "Trend"
           "TrendFormat"
           "TrendPolarity"
           "Icon"
           "Subtext" ]
-    | NodeKind.Badge _ -> [ "Label"; "Variant" ]
+    | NodeKind.Badge _ -> [ "Label" ]
     | NodeKind.Sparkline _ -> [ "Source" ]
-    | NodeKind.Callout _ -> [ "Tone"; "Heading"; "Body"; "Icon"; "Dismissable" ]
-    | NodeKind.Progress _ -> [ "Fraction"; "Label"; "Caveat"; "Indeterminate"; "Tone" ]
+    | NodeKind.Callout _ -> [ "Heading"; "Body"; "Icon"; "Dismissable" ]
+    | NodeKind.Progress _ -> [ "Fraction"; "Label"; "Caveat"; "Indeterminate" ]
     | NodeKind.Skeleton _ -> [ "Rows" ]
-    | NodeKind.Icon _ -> [ "Icon"; "Size"; "Tone"; "Label" ]
-    | NodeKind.LabelValueRow _ -> [ "Label"; "Value"; "Format"; "Emphasis"; "Help" ]
-    | NodeKind.Fact _ -> [ "Label"; "Value"; "Icon"; "Tone"; "Emphasis"; "Help"; "Reference" ]
+    | NodeKind.Icon _ -> [ "Icon"; "Size"; "Label" ]
+    | NodeKind.LabelValueRow _ -> [ "Label"; "Value"; "Format"; "Help" ]
+    | NodeKind.Fact _ -> [ "Label"; "Value"; "Icon"; "Help"; "Reference" ]
     | NodeKind.Link _ -> [ "Href"; "Label"; "Rel"; "Target"; "Download" ]
     // `Src` is a Binding the hand dispatch refuses (`NotSupportedYet`), so it is
     // not advertised; `SrcSet` is written by the reach table.
@@ -192,7 +189,7 @@ let internal handFields (kind: NodeKind<'Msg>) : string list =
     // table, and `OnSelect` is a closure, refused.
     | NodeKind.Tree _ -> []
     | NodeKind.List _ -> [ "Items"; "Ordered" ]
-    | NodeKind.Toast _ -> [ "Message"; "Tone"; "Dismissable" ]
+    | NodeKind.Toast _ -> [ "Message"; "Dismissable" ]
     | NodeKind.CodeBlock _ -> [ "Code"; "Language"; "LineNumbers"; "HighlightLines"; "Copyable" ]
     | NodeKind.Math _ -> [ "Source"; "Display" ]
     // No hand arm in `Apply`: `Handles`, `Manipulation`, `Shapes`, `Style`,
@@ -210,7 +207,7 @@ let internal handFields (kind: NodeKind<'Msg>) : string list =
     // `Tooltip` is the superseded host-only hint, closure-typed in the IDL,
     // so `UpdateProp` refuses it with `PathNotSupportedYet` (D56) and it is
     // not advertised; the node-level tooltip trait is the wire's tooltip.
-    | NodeKind.Button _ -> [ "Label"; "Variant"; "Icon" ]
+    | NodeKind.Button _ -> [ "Label"; "Icon" ]
     | NodeKind.FileUpload _ ->
         [ "Label"
           "Accept"

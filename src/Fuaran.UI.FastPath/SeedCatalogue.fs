@@ -56,8 +56,8 @@ module SeedCatalogue =
             id
             { Defaults.metric with
                 Label = TextSource.Literal label
-                Value = Binding.Static(Some value)
-                Tone = tone }
+                Value = Binding.Static(Some value) }
+        |> Node.withTone tone
 
     let private vbox
         (id: string)
@@ -89,24 +89,22 @@ module SeedCatalogue =
         Fuaran.heading
             id
             { Level = level
-              Text = TextSource.Literal text
-              Variant = HeadingVariant.Standard }
+              Text = TextSource.Literal text }
 
     let private calloutNode (id: string) (tone: ToneVariant) (heading: string) (body: string) : Node<unit> =
         Fuaran.callout
             id
             { Defaults.callout with
-                Tone = tone
                 Heading = Some(TextSource.Literal heading)
                 Body = TextSource.Literal body }
+        |> Node.withTone tone
 
     let private ctaButton (id: string) (label: string) : Node<unit> =
-        Fuaran.button
+        Fuaran.primaryButton
             id
             { Defaults.button with
                 Label = TextSource.Literal label
-                OnClick = Action.Navigate(TextSource.Literal "cta", NavigateTarget.Self)
-                Variant = ButtonVariant.Primary }
+                OnClick = Action.Navigate(TextSource.Literal "cta", NavigateTarget.Self) }
 
     // ── ComputeLayer sample: an embedded table + a real transform pipeline ───
     let private salesTable: Table =

@@ -545,18 +545,6 @@ let private updateMetric (field: string) (v: obj) (spec: MetricSpec) : UpdateRes
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryCellFormat v
             |> Result.map (fun x -> { spec with Format = x }))
-    | "Tone" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryTone v
-            |> Result.map (fun x -> { spec with Tone = x }))
-    | "Weight" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryStyleWeight v
-            |> Result.map (fun x -> { spec with Weight = x }))
-    | "Emphasis" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryEmphasis v
-            |> Result.map (fun x -> { spec with Emphasis = x }))
     | "TrendFormat" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryCellFormatOption v
@@ -590,11 +578,6 @@ let private updateHeading (field: string) (v: obj) (spec: HeadingSpec) : UpdateR
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSource v
             |> Result.map (fun x -> { spec with Text = x }))
-    | "Variant" ->
-        // Additive HeadingVariant DU axis.
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryHeadingVariant v
-            |> Result.map (fun x -> { spec with Variant = x }))
     | _ -> UnknownField
 
 let private updateMarkdown (field: string) (v: obj) (spec: MarkdownSpec) : UpdateResult<'Msg> =
@@ -624,10 +607,6 @@ let private updateBadge (field: string) (v: obj) (spec: BadgeSpec) : UpdateResul
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSource v
             |> Result.map (fun x -> { spec with Label = x }))
-    | "Variant" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryBadgeVariant v
-            |> Result.map (fun x -> { spec with Variant = x }))
     | _ -> UnknownField
 
 let private updateLink (field: string) (v: obj) (spec: LinkSpec) : UpdateResult<'Msg> =
@@ -687,10 +666,6 @@ let private updateIcon (field: string) (v: obj) (spec: IconSpec) : UpdateResult<
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryIconSize v
             |> Result.map (fun x -> { spec with Size = x }))
-    | "Tone" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryTone v
-            |> Result.map (fun x -> { spec with Tone = x }))
     | "Label" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryStringOption v
@@ -704,10 +679,6 @@ let private updateCallout (field: string) (v: obj) (spec: CalloutSpec) : UpdateR
         | Error msg -> TypeMismatch msg
 
     match field with
-    | "Tone" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryTone v
-            |> Result.map (fun x -> { spec with Tone = x }))
     | "Heading" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSourceOption v
@@ -745,10 +716,6 @@ let private updateProgress (field: string) (v: obj) (spec: ProgressSpec) : Updat
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryBool v
             |> Result.map (fun x -> { spec with Indeterminate = x }))
-    | "Tone" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryTone v
-            |> Result.map (fun x -> { spec with Tone = x }))
     | _ -> UnknownField
 
 // Phase 390 — the unified container's field-level UpdateProp. Accepts the
@@ -883,10 +850,6 @@ let private updateLabelValueRow (field: string) (v: obj) (spec: LabelValueRowSpe
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryCellFormat v
             |> Result.map (fun x -> { spec with Format = x }))
-    | "Emphasis" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryEmphasisFlag v
-            |> Result.map (fun x -> { spec with Emphasis = x }))
     | "Help" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSourceOption v
@@ -908,14 +871,6 @@ let private updateFact (field: string) (v: obj) (spec: FactSpec) : UpdateResult<
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSource v
             |> Result.map (fun x -> { spec with Value = x }))
-    | "Tone" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryTone v
-            |> Result.map (fun x -> { spec with Tone = x }))
-    | "Emphasis" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryEmphasisFlag v
-            |> Result.map (fun x -> { spec with Emphasis = x }))
     | "Help" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSourceOption v
@@ -995,10 +950,6 @@ let private updateButton (field: string) (v: obj) (spec: ButtonSpec<'Msg>) : Upd
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSource v
             |> Result.map (fun x -> { spec with Label = x }))
-    | "Variant" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryButtonVariant v
-            |> Result.map (fun x -> { spec with Variant = x }))
     | "Icon" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryStringOption v
@@ -1231,10 +1182,6 @@ let private updateToast (field: string) (v: obj) (spec: ToastSpec) : UpdateResul
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryTextSource v
             |> Result.map (fun x -> { spec with Message = x }))
-    | "Tone" ->
-        wrap (fun v ->
-            coerceField JsonDecode.Coerce.tryTone v
-            |> Result.map (fun x -> { spec with Tone = x }))
     | "Dismissable" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryBool v

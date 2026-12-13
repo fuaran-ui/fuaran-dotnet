@@ -239,11 +239,10 @@ let private fixtures: Fixture list =
 
       { Name = "Input/Button"
         Node =
-          Fuaran.button
+          Fuaran.primaryButton
               "btn"
               { Defaults.button<obj> with
                   Label = TextSource.Literal "Go"
-                  Variant = ButtonVariant.Primary
                   Icon = Some "go-glyph" }
         Expected =
           [ "fuaran-button"
@@ -506,6 +505,7 @@ let private fixtures: Fixture list =
               { Defaults.toast with
                   Message = TextSource.Literal "Saved"
                   Open = Binding.Static(Some true) }
+          |> Node.withTone ToneVariant.Info
         Expected =
           [ "fuaran-toast"
             "fuaran-toast-info"

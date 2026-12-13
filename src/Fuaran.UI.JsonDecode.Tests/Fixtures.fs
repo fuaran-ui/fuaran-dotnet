@@ -129,14 +129,21 @@ let private metricSpec: MetricSpec =
         Label = TextSource.Literal "Revenue"
         Value = Binding.Static(Some 1234.5)
         Format = CellFormat.Currency("GBP", None, None)
-        Tone = ToneVariant.Brand
         Trend = Some(Binding.Static(Some 0.07))
         TrendFormat = Some(CellFormat.Percent(Some 1, None))
         Icon = Some "trending-up"
         Subtext = Some(TextSource.Literal "vs last month") }
 
+let private withBrandTone (n: Node<obj>) : Node<obj> =
+    { n with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Brand } }
+
 [<NodeFixture "Display/Metric">]
-let metric: Node<obj> = node "metric-1" (NodeKind.Metric(metricSpec)) None
+let metric: Node<obj> =
+    node "metric-1" (NodeKind.Metric(metricSpec)) None |> withBrandTone
 
 /// Phase 2490 — a figure carrying a locale: the designed `£412,380` a dashboard
 /// shows, on the two numeric slots a dashboard uses most. A Metric's value and a
@@ -309,6 +316,7 @@ let private metricFloat (id: string) (value: float) : Node<obj> =
                 TrendFormat = None }
         ))
         None
+    |> withBrandTone
 
 [<NodeFixture "Display/Metric (float divergence-zone — 1e21 scientific)">]
 let metricFloatExpPos: Node<obj> = metricFloat "metric-float-exp-pos" 1e21
@@ -344,8 +352,7 @@ let heading: Node<obj> =
         (NodeKind.Heading(
             { Defaults.heading with
                 Level = 2
-                Text = TextSource.Literal "Channel performance"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Channel performance" }
         ))
         None
 
@@ -489,14 +496,17 @@ let buttonPlainCompact: Node<obj> =
 
 [<NodeFixture "Display/Badge">]
 let badge: Node<obj> =
-    node
-        "badge-1"
-        (NodeKind.Badge(
-            { Defaults.badge with
-                Label = TextSource.Literal "Beta"
-                Variant = BadgeVariant.Info }
-        ))
-        None
+    { node
+          "badge-1"
+          (NodeKind.Badge(
+              { Defaults.badge with
+                  Label = TextSource.Literal "Beta" }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Info } }
 
 [<NodeFixture "Display/Link">]
 let link: Node<obj> =
@@ -1081,15 +1091,18 @@ let listDisplay: Node<obj> =
 let toast: Node<obj> =
     // Phase 289 — Success tone, open + dismissable. Open round-trips a
     // Binding<bool>.
-    node
-        "toast-1"
-        (NodeKind.Toast(
-            { Defaults.toast with
-                Message = TextSource.Literal "Saved"
-                Tone = ToneVariant.Success
-                Open = Binding.Static(Some true) }
-        ))
-        None
+    { node
+          "toast-1"
+          (NodeKind.Toast(
+              { Defaults.toast with
+                  Message = TextSource.Literal "Saved"
+                  Open = Binding.Static(Some true) }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Success } }
 
 [<NodeFixture "Display/CodeBlock (fsharp, line numbers + highlights)">]
 let codeBlock: Node<obj> =
@@ -1606,6 +1619,7 @@ let metricNonfiniteSentinel: Node<obj> =
                 Trend = Some(Binding.Static(Some System.Double.NaN)) }
         ))
         None
+    |> withBrandTone
 
 [<NodeFixture "Display/Skeleton">]
 let skeleton: Node<obj> =
@@ -1613,60 +1627,72 @@ let skeleton: Node<obj> =
 
 [<NodeFixture "Display/Callout">]
 let callout: Node<obj> =
-    node
-        "callout-1"
-        (NodeKind.Callout(
-            { Defaults.callout with
-                Tone = ToneVariant.Warning
-                Heading = Some(TextSource.Literal "Heads up")
-                Body = TextSource.Literal "Live data is delayed."
-                Icon = Some "alert"
-                Dismissable = true }
-        ))
-        None
+    { node
+          "callout-1"
+          (NodeKind.Callout(
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Heads up")
+                  Body = TextSource.Literal "Live data is delayed."
+                  Icon = Some "alert"
+                  Dismissable = true }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Warning } }
 
 [<NodeFixture "Display/Progress">]
 let progress: Node<obj> =
-    node
-        "progress-1"
-        (NodeKind.Progress(
-            { Defaults.progress with
-                Fraction = Binding.Static(Some 0.42)
-                Label = Some(TextSource.Literal "Loading...")
-                Tone = ToneVariant.Brand }
-        ))
-        None
+    { node
+          "progress-1"
+          (NodeKind.Progress(
+              { Defaults.progress with
+                  Fraction = Binding.Static(Some 0.42)
+                  Label = Some(TextSource.Literal "Loading...") }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Brand } }
 
 [<NodeFixture "Display/LabelValueRow">]
 let labelValueRow: Node<obj> =
-    node
-        "lvr-1"
-        (NodeKind.LabelValueRow(
-            { Defaults.labelValueRow with
-                Label = TextSource.Literal "Total"
-                Value = Binding.Static(Some 42.0)
-                Format = CellFormat.Number(Some 2, None)
-                Emphasis = true
-                Help = Some(TextSource.Literal "Last 30 days") }
-        ))
-        None
+    { node
+          "lvr-1"
+          (NodeKind.LabelValueRow(
+              { Defaults.labelValueRow with
+                  Label = TextSource.Literal "Total"
+                  Value = Binding.Static(Some 42.0)
+                  Format = CellFormat.Number(Some 2, None)
+                  Help = Some(TextSource.Literal "Last 30 days") }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Emphasis = Emphasis.Loud } }
 
 [<NodeFixture "Display/Fact">]
 let fact: Node<obj> =
     // Exercises the full optional surface (tone / emphasis / help / icon) —
     // the minimal {label,value} form is pinned by the lenient fixture family.
-    node
-        "fact-1"
-        (NodeKind.Fact(
-            { Defaults.fact with
-                Label = TextSource.Literal "Patient"
-                Value = TextSource.Literal "Alice Smith"
-                Icon = Some "user"
-                Tone = ToneVariant.Brand
-                Emphasis = true
-                Help = Some(TextSource.Literal "Primary insured") }
-        ))
-        None
+    { node
+          "fact-1"
+          (NodeKind.Fact(
+              { Defaults.fact with
+                  Label = TextSource.Literal "Patient"
+                  Value = TextSource.Literal "Alice Smith"
+                  Icon = Some "user"
+                  Help = Some(TextSource.Literal "Primary insured") }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Brand
+                    Emphasis = Emphasis.Loud } }
 
 /// Phase 2535 — a cited figure: the reference names the Fact behind it. The value has the
 /// shape of a content-addressed Fact id, 64 lowercase hex digits (WIRE_FORMAT.md §3.6.31).
@@ -1769,23 +1795,26 @@ let metricDuration: Node<obj> =
 /// without it, with the numeric text identical in both.
 [<NodeFixture "Display/Metric (Phase 867 — inverted trendPolarity: a falling wait time is an improvement)">]
 let metricInvertedPolarity: Node<obj> =
-    node
-        "metric-inverted-polarity"
-        (NodeKind.Metric(
-            { Defaults.metric with
-                Label = TextSource.Literal "Avg wait"
-                Value = Binding.Static(Some 80.0)
-                Format = CellFormat.Duration(DurationUnit.Minutes, DurationStyle.Compact)
-                Tone = ToneVariant.Warning
-                Trend = Some(Binding.Static(Some(-0.0734)))
-                TrendFormat = Some(CellFormat.Percent(Some 2, None))
-                TrendPolarity = TrendPolarity.LowerIsBetter
-                // `tone` says the reading STANDS badly; the polarity says the
-                // quantity is IMPROVING. Both at once, on one node, is exactly
-                // the case a single `tone` slot could never express.
-                Subtext = Some(TextSource.Literal "still above target") }
-        ))
-        None
+    { node
+          "metric-inverted-polarity"
+          (NodeKind.Metric(
+              { Defaults.metric with
+                  Label = TextSource.Literal "Avg wait"
+                  Value = Binding.Static(Some 80.0)
+                  Format = CellFormat.Duration(DurationUnit.Minutes, DurationStyle.Compact)
+                  Trend = Some(Binding.Static(Some(-0.0734)))
+                  TrendFormat = Some(CellFormat.Percent(Some 2, None))
+                  TrendPolarity = TrendPolarity.LowerIsBetter
+                  // `tone` says the reading STANDS badly; the polarity says the
+                  // quantity is IMPROVING. Both at once, on one node, is exactly
+                  // the case a single `tone` slot could never express.
+                  Subtext = Some(TextSource.Literal "still above target") }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Warning } }
 
 /// Phase 2472 — a figure compared against two periods at once, the trading-screen
 /// shape: each comparison is its own trend line with its own label, glyph and
@@ -1847,7 +1876,6 @@ let iconDecorative: Node<obj> =
             { Defaults.icon with
                 Icon = "sparkles"
                 Size = IconSize.Large
-                Tone = ToneVariant.Default
                 Label = None }
         ))
         None
@@ -1896,8 +1924,7 @@ let styleDirectionIsolatedValue: Node<obj> =
                               "style-direction-reference-1"
                               (NodeKind.Badge(
                                   { Defaults.badge with
-                                      Label = TextSource.Literal "RR123456789IL"
-                                      Variant = BadgeVariant.Neutral }
+                                      Label = TextSource.Literal "RR123456789IL" }
                               ))
                               None with
                             Style =
@@ -3255,19 +3282,23 @@ let filtersDateRange: Node<obj> =
 
 [<NodeFixture "Input/Button">]
 let button: Node<obj> =
-    node
-        "btn-1"
-        (NodeKind.Button(
-            { Defaults.button with
-                Label = TextSource.Literal "Refresh"
-                OnClick = placeholderChain
-                Variant = ButtonVariant.Primary
-                Icon = Some "refresh"
-                // Phase 129: bound disabled-state — the canonical
-                // "disabled while a calc is in flight" shape.
-                Disabled = Some(Binding.State("loading", Some false)) }
-        ))
-        None
+    { node
+          "btn-1"
+          (NodeKind.Button(
+              { Defaults.button with
+                  Label = TextSource.Literal "Refresh"
+                  OnClick = placeholderChain
+                  Icon = Some "refresh"
+                  // Phase 129: bound disabled-state — the canonical
+                  // "disabled while a calc is in flight" shape.
+                  Disabled = Some(Binding.State("loading", Some false)) }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Brand
+                    Appearance = Appearance.Solid } }
 
 // Action.WriteToClipboard fixture for the round-trip suite.
 // The canonical share-link copy-button shape: a button whose
@@ -3511,19 +3542,23 @@ let buttonJsonPayloads: Node<obj> =
               "escapes", JStr "quote\" back\\slash  astral-\U0001F600"
               "float-whole", JFloat 2.0 ]
 
-    node
-        "btn-json-payloads"
-        (NodeKind.Button(
-            { Defaults.button with
-                Label = TextSource.Literal "Fire the JSON-payload actions"
-                OnClick =
-                    Action.Chain
-                        [ Action.Notify("audit.channel", awkward)
-                          Action.SetState("draft", Some(awkward), None)
-                          Action.AiTool("summarise", awkward) ]
-                Variant = ButtonVariant.Primary }
-        ))
-        None
+    { node
+          "btn-json-payloads"
+          (NodeKind.Button(
+              { Defaults.button with
+                  Label = TextSource.Literal "Fire the JSON-payload actions"
+                  OnClick =
+                      Action.Chain
+                          [ Action.Notify("audit.channel", awkward)
+                            Action.SetState("draft", Some(awkward), None)
+                            Action.AiTool("summarise", awkward) ] }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Brand
+                    Appearance = Appearance.Solid } }
 
 // Action.ReadFileBody fixture for the round-trip suite (Phase 136). The
 // canonical "read the selected workbook as base64, then dispatch it to the
@@ -3534,21 +3569,25 @@ let buttonJsonPayloads: Node<obj> =
 // sentinel.
 [<NodeFixture "Input/Button (Action.ReadFileBody base64)">]
 let buttonReadFile: Node<obj> =
-    node
-        "btn-read-workbook"
-        (NodeKind.Button(
-            { Defaults.button with
-                Label = TextSource.Literal "Load workbook"
-                OnClick =
-                    Action.ReadFileBody(
-                        "workbook-upload:0",
-                        None,
-                        FileReadEncoding.Base64,
-                        Some(fun _ -> box "WorkbookLoaded")
-                    )
-                Variant = ButtonVariant.Primary }
-        ))
-        None
+    { node
+          "btn-read-workbook"
+          (NodeKind.Button(
+              { Defaults.button with
+                  Label = TextSource.Literal "Load workbook"
+                  OnClick =
+                      Action.ReadFileBody(
+                          "workbook-upload:0",
+                          None,
+                          FileReadEncoding.Base64,
+                          Some(fun _ -> box "WorkbookLoaded")
+                      ) }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Brand
+                    Appearance = Appearance.Solid } }
 
 /// `Action.Call` result targets (Phase 428): a closure-authored `Call` (the
 /// `"onResult":"<closure>"` sentinel — previously only generator-covered, now
@@ -3568,15 +3607,19 @@ let callInto: Node<obj> =
             None
 
     let intoStateButton =
-        node
-            "btn-fetch-total"
-            (NodeKind.Button(
-                { Defaults.button with
-                    Label = TextSource.Literal "Fetch total"
-                    OnClick = Action.Call("/api/total", None, Some(CallResultTarget.State "total"))
-                    Variant = ButtonVariant.Primary }
-            ))
-            None
+        { node
+              "btn-fetch-total"
+              (NodeKind.Button(
+                  { Defaults.button with
+                      Label = TextSource.Literal "Fetch total"
+                      OnClick = Action.Call("/api/total", None, Some(CallResultTarget.State "total")) }
+              ))
+              None with
+            Style =
+                Some
+                    { defaultStyle with
+                        Tone = ToneVariant.Brand
+                        Appearance = Appearance.Solid } }
 
     let stateReader =
         node
@@ -3589,15 +3632,19 @@ let callInto: Node<obj> =
             None
 
     let intoQueryButton =
-        node
-            "btn-fetch-orders"
-            (NodeKind.Button(
-                { Defaults.button with
-                    Label = TextSource.Literal "Fetch orders"
-                    OnClick = Action.Call("/api/orders", None, Some(CallResultTarget.Query "orders"))
-                    Variant = ButtonVariant.Primary }
-            ))
-            None
+        { node
+              "btn-fetch-orders"
+              (NodeKind.Button(
+                  { Defaults.button with
+                      Label = TextSource.Literal "Fetch orders"
+                      OnClick = Action.Call("/api/orders", None, Some(CallResultTarget.Query "orders")) }
+              ))
+              None with
+            Style =
+                Some
+                    { defaultStyle with
+                        Tone = ToneVariant.Brand
+                        Appearance = Appearance.Solid } }
 
     let queryReader =
         node
@@ -3637,19 +3684,24 @@ let metricInvoke: Node<obj> =
                 TrendFormat = None }
         ))
         None
+    |> withBrandTone
 
 [<NodeFixture "Input/Button (Phase 283 — Action.Invoke capability effect)">]
 let buttonInvoke: Node<obj> =
-    node
-        "btn-invoke"
-        (NodeKind.Button(
-            { Defaults.button with
-                Label = TextSource.Literal "Run model"
-                // qualified — `Action.Invoke` alone resolves to `System.Action.Invoke`.
-                OnClick = Fuaran.UI.Types.Action.Invoke("model.score", [ { Addr = "rows"; Value = "all" } ])
-                Variant = ButtonVariant.Primary }
-        ))
-        None
+    { node
+          "btn-invoke"
+          (NodeKind.Button(
+              { Defaults.button with
+                  Label = TextSource.Literal "Run model"
+                  // qualified — `Action.Invoke` alone resolves to `System.Action.Invoke`.
+                  OnClick = Fuaran.UI.Types.Action.Invoke("model.score", [ { Addr = "rows"; Value = "all" } ]) }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Brand
+                    Appearance = Appearance.Solid } }
 
 [<NodeFixture "Input/FileUpload">]
 let fileUpload: Node<obj> =
@@ -4058,15 +4110,19 @@ let emptyStateCard: Node<obj> =
                                           "Searches you save will appear here so you can re-run them with one click." }
                           ))
                           None
-                      node
-                          "empty-state-cta"
-                          (NodeKind.Button(
-                              { Defaults.button with
-                                  Label = TextSource.Literal "Browse jobs"
-                                  Variant = ButtonVariant.Primary
-                                  Icon = Some "search" }
-                          ))
-                          None ] }
+                      { node
+                            "empty-state-cta"
+                            (NodeKind.Button(
+                                { Defaults.button with
+                                    Label = TextSource.Literal "Browse jobs"
+                                    Icon = Some "search" }
+                            ))
+                            None with
+                          Style =
+                              Some
+                                  { defaultStyle with
+                                      Tone = ToneVariant.Brand
+                                      Appearance = Appearance.Solid } } ] }
         ))
         None
 
@@ -5649,29 +5705,32 @@ let masterDetailPreselected: Node<obj> =
                                   Role = BoxRole.Section
                                   Heading = Some(TextSource.Literal "Ticket detail")
                                   Children =
-                                      [ node
-                                            "detail-ticket"
-                                            (NodeKind.Fact(
-                                                { Defaults.fact with
-                                                    Label = TextSource.Literal "Selected ticket"
-                                                    // 0.2.9 (Phase 629): the defaulted-Selection form —
-                                                    // the composition models emit naturally, now
-                                                    // expressible (was the State workaround pre-629).
-                                                    // 0.2.10 (Phase 632): + `field` — the projected
-                                                    // row-key stays scalar after a real click (the
-                                                    // identity form yielded the whole row).
-                                                    Value =
-                                                        TextSource.Bound(
-                                                            Binding.Selection(
-                                                                "ticket-grid",
-                                                                Binding.projectSelectionField<string> "id",
-                                                                Some "TCK-2041",
-                                                                Some "id"
-                                                            )
-                                                        )
-                                                    Emphasis = true }
-                                            ))
-                                            None ] }
+                                      [ { node
+                                              "detail-ticket"
+                                              (NodeKind.Fact(
+                                                  { Defaults.fact with
+                                                      Label = TextSource.Literal "Selected ticket"
+                                                      // 0.2.9 (Phase 629): the defaulted-Selection form —
+                                                      // the composition models emit naturally, now
+                                                      // expressible (was the State workaround pre-629).
+                                                      // 0.2.10 (Phase 632): + `field` — the projected
+                                                      // row-key stays scalar after a real click (the
+                                                      // identity form yielded the whole row).
+                                                      Value =
+                                                          TextSource.Bound(
+                                                              Binding.Selection(
+                                                                  "ticket-grid",
+                                                                  Binding.projectSelectionField<string> "id",
+                                                                  Some "TCK-2041",
+                                                                  Some "id"
+                                                              )
+                                                          ) }
+                                              ))
+                                              None with
+                                            Style =
+                                                Some
+                                                    { defaultStyle with
+                                                        Emphasis = Emphasis.Loud } } ] }
                           ))
                           None
                       // 2026-07-20 demand pin: `Selection` as a `Transform.params`
@@ -5930,23 +5989,26 @@ let masterDetailPreselectedSecondRow: Node<obj> =
                                   Role = BoxRole.Section
                                   Heading = Some(TextSource.Literal "Ticket detail")
                                   Children =
-                                      [ node
-                                            "detail-ticket"
-                                            (NodeKind.Fact(
-                                                { Defaults.fact with
-                                                    Label = TextSource.Literal "Selected ticket"
-                                                    Value =
-                                                        TextSource.Bound(
-                                                            Binding.Selection(
-                                                                "ticket-grid",
-                                                                Binding.projectSelectionField<string> "id",
-                                                                Some "TCK-2042",
-                                                                Some "id"
-                                                            )
-                                                        )
-                                                    Emphasis = true }
-                                            ))
-                                            None ] }
+                                      [ { node
+                                              "detail-ticket"
+                                              (NodeKind.Fact(
+                                                  { Defaults.fact with
+                                                      Label = TextSource.Literal "Selected ticket"
+                                                      Value =
+                                                          TextSource.Bound(
+                                                              Binding.Selection(
+                                                                  "ticket-grid",
+                                                                  Binding.projectSelectionField<string> "id",
+                                                                  Some "TCK-2042",
+                                                                  Some "id"
+                                                              )
+                                                          ) }
+                                              ))
+                                              None with
+                                            Style =
+                                                Some
+                                                    { defaultStyle with
+                                                        Emphasis = Emphasis.Loud } } ] }
                           ))
                           None
                       node
@@ -5966,26 +6028,30 @@ let masterDetailPreselectedSecondRow: Node<obj> =
                                         fieldCol "Note" "note" ] }
                           ))
                           None
-                      node
-                          "detail-note"
-                          (NodeKind.Callout(
-                              { Defaults.callout with
-                                  Heading = Some(TextSource.Literal "Ticket note")
-                                  Body =
-                                      TextSource.Bound(
-                                          Binding.Transform(
-                                              TransformSource.Data(source),
-                                              [ filterById
-                                                Fuaran.Compute.Project [ "note", "note" ]
-                                                Fuaran.Compute.Limit(
-                                                    Fuaran.Compute.Slot.Lit 1,
-                                                    Fuaran.Compute.Slot.Lit 0
-                                                ) ],
-                                              Some [ ticketIdParam ]
-                                          )
-                                      ) }
-                          ))
-                          None ] }
+                      { node
+                            "detail-note"
+                            (NodeKind.Callout(
+                                { Defaults.callout with
+                                    Heading = Some(TextSource.Literal "Ticket note")
+                                    Body =
+                                        TextSource.Bound(
+                                            Binding.Transform(
+                                                TransformSource.Data(source),
+                                                [ filterById
+                                                  Fuaran.Compute.Project [ "note", "note" ]
+                                                  Fuaran.Compute.Limit(
+                                                      Fuaran.Compute.Slot.Lit 1,
+                                                      Fuaran.Compute.Slot.Lit 0
+                                                  ) ],
+                                                Some [ ticketIdParam ]
+                                            )
+                                        ) }
+                            ))
+                            None with
+                          Style =
+                              Some
+                                  { defaultStyle with
+                                      Tone = ToneVariant.Warning } } ] }
         ))
         None
 
@@ -6492,68 +6558,74 @@ let scalarTransformComposition: Node<obj> =
                                             Field = Some "severity" } ] }
                           ))
                           None
-                      node
-                          "critical-count-badge"
-                          (NodeKind.Badge(
-                              { Defaults.badge with
-                                  Label =
-                                      TextSource.Bound(
-                                          Binding.Transform(
-                                              TransformSource.Data(source),
-                                              [ Fuaran.Compute.Filter(
-                                                    Fuaran.Compute.Binary(
-                                                        Fuaran.Compute.Eq,
-                                                        Fuaran.Compute.Col "severity",
-                                                        Fuaran.Compute.ColExpr.Lit(Fuaran.Core.Str "critical")
-                                                    )
-                                                )
-                                                Fuaran.Compute.GroupBy(
-                                                    [],
-                                                    [ { Name = "n"
-                                                        Fn = Fuaran.Core.AggFn.Count
-                                                        Of = "id" } ]
-                                                ) ],
-                                              None
-                                          )
-                                      )
-                                  Variant = BadgeVariant.Critical }
-                          ))
-                          None
-                      node
-                          "sla-warning"
-                          (NodeKind.Callout(
-                              { Defaults.callout with
-                                  Tone = ToneVariant.Warning
-                                  Heading = Some(TextSource.Literal "SLA breach imminent")
-                                  Body =
-                                      TextSource.Bound(
-                                          Binding.Transform(
-                                              TransformSource.Data(source),
-                                              [ Fuaran.Compute.Filter(
-                                                    Fuaran.Compute.Binary(
-                                                        Fuaran.Compute.Eq,
-                                                        Fuaran.Compute.Col "id",
-                                                        Fuaran.Compute.ColExpr.Param "ticketId"
-                                                    )
-                                                )
-                                                Fuaran.Compute.Project [ "alert", "alert" ]
-                                                Fuaran.Compute.Limit(
-                                                    Fuaran.Compute.Slot.Lit 1,
-                                                    Fuaran.Compute.Slot.Lit 0
-                                                ) ],
-                                              Some
-                                                  [ { From =
-                                                        Binding.Selection(
-                                                            "scalar-ticket-grid",
-                                                            Binding.projectSelectionField<JVal> "id",
-                                                            Some(JStr "TCK-2041"),
-                                                            Some "id"
-                                                        )
-                                                      Name = "ticketId" } ]
-                                          )
-                                      ) }
-                          ))
-                          None ] }
+                      { node
+                            "critical-count-badge"
+                            (NodeKind.Badge(
+                                { Defaults.badge with
+                                    Label =
+                                        TextSource.Bound(
+                                            Binding.Transform(
+                                                TransformSource.Data(source),
+                                                [ Fuaran.Compute.Filter(
+                                                      Fuaran.Compute.Binary(
+                                                          Fuaran.Compute.Eq,
+                                                          Fuaran.Compute.Col "severity",
+                                                          Fuaran.Compute.ColExpr.Lit(Fuaran.Core.Str "critical")
+                                                      )
+                                                  )
+                                                  Fuaran.Compute.GroupBy(
+                                                      [],
+                                                      [ { Name = "n"
+                                                          Fn = Fuaran.Core.AggFn.Count
+                                                          Of = "id" } ]
+                                                  ) ],
+                                                None
+                                            )
+                                        ) }
+                            ))
+                            None with
+                          Style =
+                              Some
+                                  { defaultStyle with
+                                      Tone = ToneVariant.Critical } }
+                      { node
+                            "sla-warning"
+                            (NodeKind.Callout(
+                                { Defaults.callout with
+                                    Heading = Some(TextSource.Literal "SLA breach imminent")
+                                    Body =
+                                        TextSource.Bound(
+                                            Binding.Transform(
+                                                TransformSource.Data(source),
+                                                [ Fuaran.Compute.Filter(
+                                                      Fuaran.Compute.Binary(
+                                                          Fuaran.Compute.Eq,
+                                                          Fuaran.Compute.Col "id",
+                                                          Fuaran.Compute.ColExpr.Param "ticketId"
+                                                      )
+                                                  )
+                                                  Fuaran.Compute.Project [ "alert", "alert" ]
+                                                  Fuaran.Compute.Limit(
+                                                      Fuaran.Compute.Slot.Lit 1,
+                                                      Fuaran.Compute.Slot.Lit 0
+                                                  ) ],
+                                                Some
+                                                    [ { From =
+                                                          Binding.Selection(
+                                                              "scalar-ticket-grid",
+                                                              Binding.projectSelectionField<JVal> "id",
+                                                              Some(JStr "TCK-2041"),
+                                                              Some "id"
+                                                          )
+                                                        Name = "ticketId" } ]
+                                            )
+                                        ) }
+                            ))
+                            None with
+                          Style =
+                              Some
+                                  { defaultStyle with
+                                      Tone = ToneVariant.Warning } } ] }
         ))
         None
 
@@ -6840,7 +6912,8 @@ let private filterEdgeDependsOnDoc (id: string) (declaredChips: FilterSpec<obj> 
                                   Trend = None
                                   TrendFormat = None }
                           ))
-                          None ] }
+                          None
+                      |> withBrandTone ] }
         ))
         None
 
@@ -6877,6 +6950,7 @@ let queryDependsOn: Node<obj> =
                 TrendFormat = None }
         ))
         None
+    |> withBrandTone
 
 [<NodeFixture "Visualisation/Grid (static-table mode — staticRows; absorbed the retired Table kind)">]
 let table: Node<obj> =
@@ -7284,15 +7358,18 @@ let errorBoundary: Node<obj> =
                         ))
                         None
                 Fallback =
-                    node
-                        "boundary-fallback"
-                        (NodeKind.Callout(
-                            { Defaults.callout with
-                                Tone = ToneVariant.Warning
-                                Heading = Some(TextSource.Literal "Couldn't render")
-                                Body = TextSource.Literal "Fallback rendered" }
-                        ))
-                        None })
+                    { node
+                          "boundary-fallback"
+                          (NodeKind.Callout(
+                              { Defaults.callout with
+                                  Heading = Some(TextSource.Literal "Couldn't render")
+                                  Body = TextSource.Literal "Fallback rendered" }
+                          ))
+                          None with
+                        Style =
+                            Some
+                                { defaultStyle with
+                                    Tone = ToneVariant.Warning } } })
         None
 
 // Switch fixture (Phase 392) pinning the wire-form round-trip. The encoder
@@ -7362,17 +7439,20 @@ let switchOnSelection: Node<obj> =
                                       [ { Match = Some "critical"
                                           When = None
                                           Child =
-                                            node
-                                                "ward-critical"
-                                                (NodeKind.Callout(
-                                                    { Defaults.callout with
-                                                        Tone = ToneVariant.Critical
-                                                        Heading = Some(TextSource.Literal "Ward at capacity")
-                                                        Body =
-                                                            TextSource.Literal
-                                                                "Escalate admissions to the on-call manager." }
-                                                ))
-                                                None } ]
+                                            { node
+                                                  "ward-critical"
+                                                  (NodeKind.Callout(
+                                                      { Defaults.callout with
+                                                          Heading = Some(TextSource.Literal "Ward at capacity")
+                                                          Body =
+                                                              TextSource.Literal
+                                                                  "Escalate admissions to the on-call manager." }
+                                                  ))
+                                                  None with
+                                                Style =
+                                                    Some
+                                                        { defaultStyle with
+                                                            Tone = ToneVariant.Critical } } } ]
                                   Default =
                                       node
                                           "ward-steady"
@@ -8359,8 +8439,7 @@ let opEditNodeCommitLocal: TreeOp<obj> =
         NodeKind.Button(
             { Defaults.button with
                 Label = TextSource.Literal "Apply"
-                OnClick = Action.CommitLocal "salary-input"
-                Variant = ButtonVariant.Primary }
+                OnClick = Action.CommitLocal "salary-input" }
         )
     )
 
@@ -8455,14 +8534,17 @@ let badgeTransformLive: Node<obj> =
                   Of = "medication" } ]
           ) ]
 
-    node
-        "badge-transform-live"
-        (NodeKind.Badge(
-            { Defaults.badge with
-                Label = TextSource.Bound(Binding.Transform(TransformSource.Live(source, initial), pipeline, None))
-                Variant = BadgeVariant.Info }
-        ))
-        None
+    { node
+          "badge-transform-live"
+          (NodeKind.Badge(
+              { Defaults.badge with
+                  Label = TextSource.Bound(Binding.Transform(TransformSource.Live(source, initial), pipeline, None)) }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Info } }
 
 /// Phase 1075 — the shared-data-source charter's §3.1 pair, on the wire: ONE
 /// declared table, TWO readers.
@@ -8517,26 +8599,29 @@ let sharedSourceSeededPair: Node<obj> =
     let derivedSource: Binding<JVal> = Binding.State("members", None)
 
     let badge =
-        node
-            "member-count"
-            (NodeKind.Badge(
-                { Defaults.badge with
-                    Label =
-                        TextSource.Bound(
-                            Binding.Transform(
-                                TransformSource.Live(derivedSource, Fuaran.UI.HostPrelude.TransformLive.emptySource),
-                                [ Fuaran.Compute.GroupBy(
-                                      [],
-                                      [ { Name = "n"
-                                          Fn = Fuaran.Core.AggFn.Count
-                                          Of = "team" } ]
-                                  ) ],
-                                None
-                            )
-                        )
-                    Variant = BadgeVariant.Info }
-            ))
-            None
+        { node
+              "member-count"
+              (NodeKind.Badge(
+                  { Defaults.badge with
+                      Label =
+                          TextSource.Bound(
+                              Binding.Transform(
+                                  TransformSource.Live(derivedSource, Fuaran.UI.HostPrelude.TransformLive.emptySource),
+                                  [ Fuaran.Compute.GroupBy(
+                                        [],
+                                        [ { Name = "n"
+                                            Fn = Fuaran.Core.AggFn.Count
+                                            Of = "team" } ]
+                                    ) ],
+                                  None
+                              )
+                          ) }
+              ))
+              None with
+            Style =
+                Some
+                    { defaultStyle with
+                        Tone = ToneVariant.Info } }
 
     node
         "shared-source-seeded-pair"
@@ -8980,22 +9065,25 @@ let gridSortStateKey: Node<obj> =
 /// on purpose so a host that projected the wrong one is caught by bytes.
 [<NodeFixture "Accessibility (Phase 1812 — `speak`: the spoken rendering beside a Static name; inert to ARIA)">]
 let a11ySpeak: Node<obj> =
-    node
-        "a11y-speak"
-        (NodeKind.Callout(
-            { Defaults.callout with
-                Body = TextSource.Literal "All systems operational."
-                Tone = ToneVariant.Success }
-        ))
-        (Some
-            { Defaults.Accessibility.empty with
-                Label = Some(Binding.Static(Some "Service status"))
-                LabelledBy = None
-                DescribedBy = None
-                Role = Some AriaRole.Status
-                Speak = Some(TextSource.Literal "Service status: all systems are operational as of the last check.")
-                LiveRegion = Some LiveRegionKind.Polite
-                Hidden = None })
+    { node
+          "a11y-speak"
+          (NodeKind.Callout(
+              { Defaults.callout with
+                  Body = TextSource.Literal "All systems operational." }
+          ))
+          (Some
+              { Defaults.Accessibility.empty with
+                  Label = Some(Binding.Static(Some "Service status"))
+                  LabelledBy = None
+                  DescribedBy = None
+                  Role = Some AriaRole.Status
+                  Speak = Some(TextSource.Literal "Service status: all systems are operational as of the last check.")
+                  LiveRegion = Some LiveRegionKind.Polite
+                  Hidden = None }) with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Success } }
 
 /// A `Chart` carrying an author-declared `fallback` — a `Box` of `Markdown` a
 /// behind reader can always show — with a `speak` line on the fallback's own
@@ -9092,25 +9180,28 @@ let a11yWrapperStateBound: Node<obj> =
 /// combination a host must project as `role="alert"` + `aria-live="assertive"`.
 [<NodeFixture "Accessibility (Phase 955 — the announcement pair: role alert + liveRegion assertive)">]
 let a11yAlertAssertive: Node<obj> =
-    node
-        "a11y-alert-assertive"
-        (NodeKind.Callout(
-            { Defaults.callout with
-                Tone = ToneVariant.Critical
-                Heading = Some(TextSource.Literal "Upload failed")
-                Body = TextSource.Literal "The file exceeded the size limit."
-                Icon = Some "alert"
-                Dismissable = true }
-        ))
-        (Some
-            { Defaults.Accessibility.empty with
-                Label = None
-                LabelledBy = None
-                DescribedBy = None
-                Role = Some AriaRole.Alert
-                Speak = None
-                LiveRegion = Some LiveRegionKind.Assertive
-                Hidden = None })
+    { node
+          "a11y-alert-assertive"
+          (NodeKind.Callout(
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Upload failed")
+                  Body = TextSource.Literal "The file exceeded the size limit."
+                  Icon = Some "alert"
+                  Dismissable = true }
+          ))
+          (Some
+              { Defaults.Accessibility.empty with
+                  Label = None
+                  LabelledBy = None
+                  DescribedBy = None
+                  Role = Some AriaRole.Alert
+                  Speak = None
+                  LiveRegion = Some LiveRegionKind.Assertive
+                  Hidden = None }) with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Critical } }
 
 /// Semantic element 1 of 3 — the accessible name OVERRIDING the visible text.
 /// The canonical "Read more" link: the trait's `label` is what a screen reader
@@ -9309,10 +9400,13 @@ let tooltipButton: Node<obj> =
           (NodeKind.Button(
               { Defaults.button with
                   Label = TextSource.Literal "Rebuild index"
-                  OnClick = Action.Notify("rebuild", Fuaran.Core.JObj [])
-                  Variant = ButtonVariant.Secondary }
+                  OnClick = Action.Notify("rebuild", Fuaran.Core.JObj []) }
           ))
           None with
+        Style =
+            Some
+                { defaultStyle with
+                    Appearance = Appearance.Outline }
         Tooltip = Some(TextSource.Literal "Re-reads every document; takes about a minute on this corpus.") }
 
 /// A hint on a DISPLAY kind, which forwards nothing — so the description and
@@ -9361,7 +9455,6 @@ let tooltipIconButton: Node<obj> =
                                 { Defaults.button with
                                     Label = TextSource.Literal ""
                                     OnClick = Action.Notify("export", Fuaran.Core.JObj [])
-                                    Variant = ButtonVariant.Tertiary
                                     Icon = Some "download" }
                             ))
                             (Some
@@ -9373,6 +9466,11 @@ let tooltipIconButton: Node<obj> =
                                     Speak = None
                                     LiveRegion = None
                                     Hidden = None }) with
+                          Style =
+                              Some
+                                  { defaultStyle with
+                                      Tone = ToneVariant.Brand
+                                      Appearance = Appearance.Plain }
                           Tooltip = Some(TextSource.Literal "Exports the rows currently shown, not the whole table.") }
                       withId "tooltip-icon-button-note" markdown ] }
         ))
@@ -9732,7 +9830,7 @@ let private emittedOp (bytes: string) : TreeOp<obj> =
 /// reading, a status badge, a command button and a two-field schedule form.
 [<Literal>]
 let private emitterPanelBytes =
-    """{"id":"emitter-panel","kind":{"$type":"Box","children":[{"id":"panel-title","kind":{"$type":"Heading","level":2,"text":"Cold room 3"}},{"id":"panel-temp","kind":{"$type":"Metric","label":"Temperature","value":{"$type":"Static","value":4}}},{"id":"panel-status","kind":{"$type":"Badge","label":"Cooling","variant":"Success"}},{"id":"panel-defrost","kind":{"$type":"Button","label":"Start defrost","onClick":{"$type":"Dispatch"}}},{"id":"panel-schedule","kind":{"$type":"Form","fields":[{"id":"minutes","kind":{"$type":"Number","value":{"$type":"Static","value":45}},"label":"Minutes","required":true},{"id":"start","kind":{"$type":"DateTime","value":{"$type":"Static","value":"06:00"},"variant":"Time"},"label":"Start at"}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Schedule"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
+    """{"id":"emitter-panel","kind":{"$type":"Box","children":[{"id":"panel-title","kind":{"$type":"Heading","level":2,"text":"Cold room 3"}},{"id":"panel-temp","kind":{"$type":"Metric","label":"Temperature","value":{"$type":"Static","value":4}}},{"id":"panel-status","kind":{"$type":"Badge","label":"Cooling"},"style":{"tone":"Success"}},{"id":"panel-defrost","kind":{"$type":"Button","label":"Start defrost","onClick":{"$type":"Dispatch"}}},{"id":"panel-schedule","kind":{"$type":"Form","fields":[{"id":"minutes","kind":{"$type":"Number","value":{"$type":"Static","value":45}},"label":"Minutes","required":true},{"id":"start","kind":{"$type":"DateTime","value":{"$type":"Static","value":"06:00"},"variant":"Time"},"label":"Start at"}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Schedule"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
 
 [<NodeFixture "Display/Divider (Phase 3159 — unlabelled horizontal)">]
 let dividerBasic: Node<obj> =
@@ -9828,7 +9926,7 @@ let opEmitterUpdateProp: TreeOp<obj> =
 [<OpFixture "Emitter-InsertChild">]
 let opEmitterInsertChild: TreeOp<obj> =
     emittedOp
-        """{"$type":"InsertChild","child":{"id":"panel-alarm","kind":{"$type":"Callout","body":"Door open","tone":"Critical"}},"parentId":"emitter-panel"}"""
+        """{"$type":"InsertChild","child":{"id":"panel-alarm","kind":{"$type":"Callout","body":"Door open"},"style":{"tone":"Critical"}},"parentId":"emitter-panel"}"""
 
 [<OpFixture "Emitter-RemoveNode">]
 let opEmitterRemoveNode: TreeOp<obj> =

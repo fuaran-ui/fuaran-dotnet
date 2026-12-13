@@ -166,13 +166,12 @@ let private fuaranChipStrip () : Node<unit> =
             Children =
                 [ for label in [ "Search"; "Display"; "TV"; "OOH"; "Radio" ] ->
                       { Id = "chip-" + label
-                        Kind =
-                          NodeKind.Badge(
-                              { Label = TextSource.Literal label
-                                Variant = BadgeVariant.Neutral }
-                          )
+                        Kind = NodeKind.Badge({ Label = TextSource.Literal label })
                         State = None
-                        Style = None
+                        Style =
+                          Some
+                              { Defaults.style with
+                                  Tone = ToneVariant.Subdued }
                         Accessibility = Defaults.Accessibility.none
                         Motion = Defaults.Motion.none
                         Fallback = None
@@ -192,13 +191,15 @@ let private fuaranStatsList () : Node<unit> =
                         "Cost of sales", 68_400.0, false
                         "Gross profit", 74_100.0, false
                         "Total", 158_900.0, true ] ->
-                      Fuaran.labelValueRow
-                          ("lvr-" + label.Replace(" ", "-"))
-                          { Defaults.labelValueRow with
-                              Label = TextSource.Literal label
-                              Value = Binding.Static(Some value)
-                              Format = format.currency "GBP"
-                              Emphasis = emph } ] }
+                      (let n =
+                          Fuaran.labelValueRow
+                              ("lvr-" + label.Replace(" ", "-"))
+                              { Defaults.labelValueRow with
+                                  Label = TextSource.Literal label
+                                  Value = Binding.Static(Some value)
+                                  Format = format.currency "GBP" }
+
+                       if emph then Node.withEmphasis Emphasis.Loud n else n) ] }
 
 let private fuaranMetricGrid () : Node<unit> =
     Fuaran.gridLayout
@@ -215,12 +216,12 @@ let private fuaranMetricGrid () : Node<unit> =
                           { Defaults.metric with
                               Label = TextSource.Literal label
                               Value = Binding.Static(Some value)
-                              Tone = tone
                               Format =
                                   (if label = "Bounce rate" then
                                        format.percent (Some 0)
                                    else
-                                       format.currency "GBP") } ] }
+                                       format.currency "GBP") }
+                      |> Node.withTone tone ] }
 
 let private fuaranForm () : Node<unit> =
     Fuaran.form
@@ -275,9 +276,9 @@ let private fuaranCalloutStack () : Node<unit> =
                       Fuaran.callout
                           ("co-" + Matrix.toneLabel tone)
                           { Defaults.callout with
-                              Tone = tone
                               Heading = Some(TextSource.Literal headline)
-                              Body = TextSource.Literal body } ] }
+                              Body = TextSource.Literal body }
+                      |> Node.withTone tone ] }
 
 // ─── Public pair list ────────────────────────────────────────────────────
 

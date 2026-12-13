@@ -71,19 +71,17 @@ let private tree (_model: Model) : Node<Msg> =
                       { Defaults.stack with
                           Orientation = Orientation.Horizontal
                           Children =
-                              [ Fuaran.button
+                              [ Fuaran.secondaryButton
                                     "btn-decrement"
                                     { Defaults.button with
                                         Label = TextSource.Literal "− Decrement"
-                                        OnClick = Action.dispatch Decrement
-                                        Variant = ButtonVariant.Secondary }
+                                        OnClick = Action.dispatch Decrement }
 
-                                Fuaran.button
+                                Fuaran.primaryButton
                                     "btn-increment"
                                     { Defaults.button with
                                         Label = TextSource.Literal "+ Increment"
-                                        OnClick = Action.dispatch Increment
-                                        Variant = ButtonVariant.Primary } ] } ] }
+                                        OnClick = Action.dispatch Increment } ] } ] }
 
 // ─── BindingSources (the data side of the tree) ─────────────────────────────
 //

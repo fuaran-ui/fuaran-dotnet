@@ -514,7 +514,7 @@ let private transformDuTags: Set<string> =
 /// fixed across a probe's two halves so a refusal is attributable to the step.
 let private pipelineNode (step: string) : string =
     sprintf
-        """{"id":"n1","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[%s],"source":{"columns":{"km":[1,2],"split":[4.8,5.1]}}}},"variant":"Info"}}"""
+        """{"id":"n1","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[%s],"source":{"columns":{"km":[1,2],"split":[4.8,5.1]}}}}},"style":{"tone":"Info"}}"""
         step
 
 /// One step probe. `Complete` is asserted schema-VALID **and** decodable, so a

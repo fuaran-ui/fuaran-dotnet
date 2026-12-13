@@ -45,8 +45,8 @@ let private revenueMetric: Node<Msg> =
         { Defaults.metric with
             Label = TextSource.Literal "Revenue"
             Value = binding.query "totalRevenue" (fun (r: {| amount: float |}) -> r.amount)
-            Format = format.currency "GBP"
-            Tone = ToneVariant.Brand }
+            Format = format.currency "GBP" }
+    |> Node.withTone ToneVariant.Brand
 
 let private channelGrid: Node<Msg> =
     // fuaran#665 — the required `toRow` projection; accessors read the
@@ -320,14 +320,19 @@ let tests =
 
           // ─── UpdateProp ────────────────────────────────────────────────────
 
-          test "UpdateProp 'Tone' on the Metric writes the new tone via the typed dispatch" {
+          test "UpdateProp 'TrendPolarity' on the Metric writes the new polarity via the typed dispatch" {
               let op =
-                  TreeOp.UpdateProp(NodeId "revenue-metric", "Tone", PropValue.Native(nn ToneVariant.Critical))
+                  TreeOp.UpdateProp(
+                      NodeId "revenue-metric",
+                      "TrendPolarity",
+                      PropValue.Native(nn TrendPolarity.LowerIsBetter)
+                  )
 
               match Apply.apply op dashboard with
               | Ok updated ->
                   match Introspect.findNode (NodeId "revenue-metric") updated with
-                  | Some { Kind = NodeKind.Metric(spec) } -> Expect.equal spec.Tone ToneVariant.Critical "Tone updated"
+                  | Some { Kind = NodeKind.Metric(spec) } ->
+                      Expect.equal spec.TrendPolarity TrendPolarity.LowerIsBetter "TrendPolarity updated"
                   | _ -> failtest "Metric not found / not Metric"
               | Error err -> failtestf "Expected Ok, got Error %A" err
           }
@@ -748,7 +753,7 @@ let tests =
                   [ TreeOp.UpdateStyle(
                         NodeId "revenue-metric",
                         { Defaults.style with
-                            Tone = ToneVariant.Brand }
+                            Tone = ToneVariant.Warning }
                     )
                     TreeOp.UpdateStyle(NodeId "nonexistent-id", Defaults.style) // <- aborts here
                     TreeOp.UpdateStyle(
@@ -770,7 +775,7 @@ let tests =
                   | Some n ->
                       Expect.equal
                           (n.Style |> Option.map _.Tone |> Option.defaultValue ToneVariant.Default)
-                          ToneVariant.Default
+                          ToneVariant.Brand
                           "Metric tone unchanged after batch failure"
                   | None -> failtest "Metric vanished from original"
           }
@@ -798,7 +803,7 @@ let tests =
               | Error err -> failtestf "Expected Ok, got Error %A" err
           }
 
-          test "UpdateProp 'Variant' on a Heading swaps in the HeadingVariant DU value" {
+          test "UpdateProp 'Level' on a Heading swaps in the int value and UpdateStyle updates Role" {
               let headingNode: Node<Msg> =
                   Fuaran.heading
                       "tax-year-banner"
@@ -806,14 +811,25 @@ let tests =
                           Text = TextSource.Literal "Tax year 2025/26" }
 
               let op =
-                  TreeOp.UpdateProp(NodeId "tax-year-banner", "Variant", PropValue.Native(nn HeadingVariant.Eyebrow))
+                  TreeOp.UpdateProp(NodeId "tax-year-banner", "Level", PropValue.Native(nn 3))
 
               match Apply.apply op headingNode with
               | Ok updated ->
                   match updated.Kind with
-                  | NodeKind.Heading(spec) ->
-                      Expect.equal spec.Variant HeadingVariant.Eyebrow "Variant updated to Eyebrow"
+                  | NodeKind.Heading(spec) -> Expect.equal spec.Level 3 "Level updated to 3"
                   | other -> failtestf "Expected Heading, got %A" other
+              | Error err -> failtestf "Expected Ok, got Error %A" err
+
+              let styleOp =
+                  TreeOp.UpdateStyle(
+                      NodeId "tax-year-banner",
+                      { Defaults.style with
+                          Role = StyleRole.Eyebrow }
+                  )
+
+              match Apply.apply styleOp headingNode with
+              | Ok updated ->
+                  Expect.equal (updated.Style |> Option.map _.Role) (Some StyleRole.Eyebrow) "Role updated to Eyebrow"
               | Error err -> failtestf "Expected Ok, got Error %A" err
           }
 
@@ -824,8 +840,8 @@ let tests =
                       { Defaults.labelValueRow with
                           Label = TextSource.Literal "Take-home"
                           Value = binding.``static`` 32500.0
-                          Format = format.currency "GBP"
-                          Emphasis = true }
+                          Format = format.currency "GBP" }
+                  |> Node.withEmphasis Emphasis.Loud
 
               let op =
                   TreeOp.UpdateProp(NodeId "row-take-home", "BogusField", PropValue.Native(nn 0))
@@ -837,7 +853,7 @@ let tests =
                   Expect.equal err.Hint.NodeKind (Some "LabelValueRow") "Hint.NodeKind = LabelValueRow"
                   Expect.contains err.Hint.AvailableFields "Label" "Label listed"
                   Expect.contains err.Hint.AvailableFields "Value" "Source listed"
-                  Expect.contains err.Hint.AvailableFields "Emphasis" "Emphasis listed"
+                  Expect.contains err.Hint.AvailableFields "Format" "Format listed"
                   Expect.contains err.Hint.AvailableFields "Help" "Help listed"
           }
 

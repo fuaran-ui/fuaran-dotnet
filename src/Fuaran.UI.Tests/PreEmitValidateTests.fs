@@ -6046,12 +6046,8 @@ let private toneDefects (tree: Node<Msg>) : PreEmitDefect list =
             | PreEmitDefect.PillToneContradictsValue _ -> true
             | _ -> false)
 
-let private badgeOf (id: string) (label: TextSource) (variant: BadgeVariant) : Node<Msg> =
-    Fuaran.badge
-        id
-        { Defaults.badge with
-            Label = label
-            Variant = variant }
+let private badgeOf (id: string) (label: TextSource) (tone: ToneVariant) : Node<Msg> =
+    Fuaran.badge id { Defaults.badge with Label = label } |> Node.withTone tone
 
 /// A grid whose single column is a `TonedPill` over `map`, falling back to
 /// `dflt`. Every other slot is filled so the fixture raises none of the grid's
@@ -6088,7 +6084,7 @@ let severityToneCoherenceTests =
         "PreEmitValidate — FUARAN153/154, severity/tone coherence (Phase 1734)"
         [ test "FUARAN153: a badge reading Critical toned Success is reported" {
               let tree =
-                  dashboard "root" [ badgeOf "b" (TextSource.Literal "Critical") BadgeVariant.Success ]
+                  dashboard "root" [ badgeOf "b" (TextSource.Literal "Critical") ToneVariant.Success ]
 
               match PreEmitValidate.validate tree with
               | Error defects ->
@@ -6111,7 +6107,7 @@ let severityToneCoherenceTests =
 
           test "FUARAN153 reads the label trimmed and case-insensitively" {
               let tree =
-                  dashboard "root" [ badgeOf "b" (TextSource.Literal "  critical  ") BadgeVariant.Info ]
+                  dashboard "root" [ badgeOf "b" (TextSource.Literal "  critical  ") ToneVariant.Info ]
 
               Expect.contains
                   (toneDefects tree)
@@ -6121,19 +6117,19 @@ let severityToneCoherenceTests =
 
           test "FUARAN153 is silent when the label and the tone AGREE" {
               let tree =
-                  dashboard "root" [ badgeOf "b" (TextSource.Literal "Critical") BadgeVariant.Critical ]
+                  dashboard "root" [ badgeOf "b" (TextSource.Literal "Critical") ToneVariant.Critical ]
 
               Expect.isEmpty (toneDefects tree) "no contradiction: the word and the tone name one severity"
           }
 
           test "FUARAN153 is silent on a tone that claims NO severity" {
-              // Neutral and Brand are a design choice, not a severity claim —
+              // Subdued and Brand are a design choice, not a severity claim —
               // the second of the three narrowings the defect case records.
               let tree =
                   dashboard
                       "root"
-                      [ badgeOf "n" (TextSource.Literal "Critical") BadgeVariant.Neutral
-                        badgeOf "r" (TextSource.Literal "Critical") BadgeVariant.Brand ]
+                      [ badgeOf "n" (TextSource.Literal "Critical") ToneVariant.Subdued
+                        badgeOf "r" (TextSource.Literal "Critical") ToneVariant.Brand ]
 
               Expect.isEmpty (toneDefects tree) "a monochrome badge is left alone"
           }
@@ -6144,9 +6140,9 @@ let severityToneCoherenceTests =
               let tree =
                   dashboard
                       "root"
-                      [ badgeOf "a" (TextSource.Literal "Baking") BadgeVariant.Success
-                        badgeOf "b" (TextSource.Literal "Error") BadgeVariant.Success
-                        badgeOf "c" (TextSource.Literal "OK") BadgeVariant.Critical ]
+                      [ badgeOf "a" (TextSource.Literal "Baking") ToneVariant.Success
+                        badgeOf "b" (TextSource.Literal "Error") ToneVariant.Success
+                        badgeOf "c" (TextSource.Literal "OK") ToneVariant.Critical ]
 
               Expect.isEmpty
                   (toneDefects tree)
@@ -6157,7 +6153,7 @@ let severityToneCoherenceTests =
               // A bound label is not known until runtime; a query that cannot be
               // answered returns no match rather than a guess.
               let tree =
-                  dashboard "root" [ badgeOf "b" (TextSource.Bound(Binding.State("s", None))) BadgeVariant.Success ]
+                  dashboard "root" [ badgeOf "b" (TextSource.Bound(Binding.State("s", None))) ToneVariant.Success ]
 
               Expect.isEmpty (toneDefects tree) "a Bound label is unreadable here, so nothing is claimed about it"
           }

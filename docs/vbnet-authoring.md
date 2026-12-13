@@ -87,7 +87,7 @@ parent's **children**.
   <Metric id="rev" label="Revenue" value="$revenue" format-currency="GBP"/>
   ```
 
-- **Enums** are written by name (case-insensitive): `tone="Brand"`, `variant="Info"`,
+- **Enums** are written by name (case-insensitive): `tone="Brand"`, `tone="Info"`,
   `orientation="Horizontal"`.
 
 - **Lists of things** are child elements: `<Item>` for a list, `<Option>` for a select,
@@ -110,7 +110,7 @@ parent's **children**.
 ```vb
 <Heading id="h" text="Q4 report" level="2"/>
 <Markdown id="md" text="Updated **hourly**."/>
-<Badge id="b" label="Beta" variant="Info"/>
+<Badge id="b" label="Beta" tone="Info"/>
 <List id="l" ordered="true"><Item>First</Item><Item>Second</Item></List>
 <Divider id="hr" label="OR"/>
 <Image id="img" src="/avatar.png" alt="User avatar" variant="Avatar"/>

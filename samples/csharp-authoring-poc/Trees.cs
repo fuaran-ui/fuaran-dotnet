@@ -4,8 +4,6 @@ using static Fuaran.UI.Types;
 // Stage-3 swap: these vocabulary DUs are IDL-generated now; the Types re-exports
 // are erased abbreviations C# cannot see (same aliasing as Builders.cs).
 using ToneVariant = Fuaran.UI.Generated.ToneVariant;
-using BadgeVariant = Fuaran.UI.Generated.BadgeVariant;
-using ButtonVariant = Fuaran.UI.Generated.ButtonVariant;
 using ChartKind = Fuaran.UI.Generated.ChartKind;
 
 namespace Fuaran.UI.CSharp.Poc;
@@ -43,7 +41,7 @@ internal static class Trees
         ("metric-1", Metric1()),
         ("markdown-1", Markdown1()),
         ("heading-1", Heading("heading-1").Level(2).Text("Channel performance")),
-        ("badge-1", Badge("badge-1").Label("Beta").Variant(BadgeVariant.Info)),
+        ("badge-1", Badge("badge-1").Label("Beta").Tone(ToneVariant.Info)),
 
         // ─── Layout (nesting) ────────────────────────────────────────────
         ("card-1", Card("card-1").Heading("Insights").Children(Metric1())),
@@ -55,7 +53,7 @@ internal static class Trees
         ("btn-1", Button("btn-1")
             .Label("Refresh")
             .OnClick(Act.Chain())
-            .Variant(ButtonVariant.Primary)
+            .Primary()
             .Icon("refresh")
             .DisabledWhen("loading")),
 
@@ -63,8 +61,7 @@ internal static class Trees
             .Label("Copy share link")
             .OnClick(Act.Chain(
                 Act.WriteToClipboard("https://example.com/share/abc123"),
-                Act.Dispatch("ClipboardCopied")))
-            .Variant(ButtonVariant.Secondary)),
+                Act.Dispatch("ClipboardCopied")))),
 
         ("form-1", Form("form-1")
             .Fields(

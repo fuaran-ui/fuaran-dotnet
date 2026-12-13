@@ -156,14 +156,14 @@ let wireRoundTrips =
 
               Expect.stringContains wire "\"$type\":\"Icon\"" "Icon discriminator on the wire"
               Expect.stringContains wire "\"size\":\"Large\"" "non-default size emitted"
-              Expect.isFalse (wire.Contains "\"tone\"") "default tone omitted"
+              Expect.isFalse (wire.Contains "\"style\"") "default style omitted"
               Expect.isFalse (wire.Contains "\"label\"") "absent label omitted (decorative)"
 
               match decoded.Kind with
               | NodeKind.Icon spec ->
                   Expect.equal spec.Icon "sparkles" "icon name survives decode"
                   Expect.equal spec.Size IconSize.Large "size survives decode"
-                  Expect.equal spec.Tone ToneVariant.Default "omitted tone decodes to Default"
+                  Expect.equal decoded.Style None "omitted style decodes to None"
                   Expect.equal spec.Label None "no label — decorative"
               | other -> failtestf "expected an Icon, got %A" other)
 
@@ -175,11 +175,13 @@ let wireRoundTrips =
                           { Fuaran.UI.Defaults.icon with
                               Icon = "check-circle"
                               Size = IconSize.Medium
-                              Tone = ToneVariant.Success
                               Label = Some "Payment received" }
                       )
                     State = None
-                    Style = None
+                    Style =
+                      Some
+                          { Fuaran.UI.Defaults.style with
+                              Tone = ToneVariant.Success }
                     Accessibility = None
                     Motion = None
                     Fallback = None
@@ -198,7 +200,7 @@ let wireRoundTrips =
               | NodeKind.Icon spec ->
                   Expect.equal spec.Size IconSize.Medium "omitted size decodes to Medium"
                   Expect.equal spec.Label (Some "Payment received") "label survives decode"
-                  Expect.equal spec.Tone ToneVariant.Success "tone survives decode"
+                  Expect.equal (decoded.Style |> Option.map _.Tone) (Some ToneVariant.Success) "tone survives decode"
               | other -> failtestf "expected an Icon, got %A" other) ]
 
 // ─── 2. Duration decomposition (shared Compact / Clock / Long impl) ──────

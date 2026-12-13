@@ -29,8 +29,7 @@ open Fuaran.UI.Ops
 /// shape (Ordinal-sorted keys, omit-when-default), so a within-limit chain is a
 /// genuinely decodable tree and not merely something the decoder tolerates.
 let private boxChain (depth: int) : string =
-    let leaf =
-        """{"id":"leaf","kind":{"$type":"Heading","level":1,"text":"x","variant":"Standard"}}"""
+    let leaf = """{"id":"leaf","kind":{"$type":"Heading","level":1,"text":"x"}}"""
 
     let mutable acc = leaf
 

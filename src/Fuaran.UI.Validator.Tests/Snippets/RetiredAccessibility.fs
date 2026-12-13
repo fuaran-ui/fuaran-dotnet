@@ -18,8 +18,6 @@ let build () : Node<Msg> =
                       { Defaults.button<Msg> with
                           OnClick = Action.dispatch Go }
                   |> Node.withAccessibility None
-                  Fuaran.callout
-                      "alert"
-                      { Defaults.callout with
-                          Tone = ToneVariant.Critical }
+                  Fuaran.callout "alert" Defaults.callout
+                  |> Node.withTone ToneVariant.Critical
                   |> Node.withAccessibility None ] }

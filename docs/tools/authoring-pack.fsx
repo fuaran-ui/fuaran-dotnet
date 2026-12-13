@@ -2213,7 +2213,21 @@ let private leniencyFamilies: LeniencyFamily list =
           + "landmark roles + `NodeKind.Divider`. Under WIRE_FORMAT §16, backward compatibility is not "
           + "a taught dialect ground — legacy `Box` containers carrying `role: \"Dashboard\" | "
           + "\"Card\" | \"Separator\"` stay decode-accepted on ingest and canonicalise to `Section` / "
-          + "`Divider` without ever being taught or re-emitted." } ]
+          + "`Divider` without ever being taught or re-emitted." }
+      { Name = "Legacy per-spec visual fields and variant enums lowered onto Node.Style (Phase 3160, D79)"
+        Class = NeverTaught
+        FixtureIds =
+          [ "lenient-3160-badge-variants"
+            "lenient-3160-button-variants"
+            "lenient-3160-explicit-style-wins"
+            "lenient-3160-heading-variants"
+            "lenient-3160-spec-tone-weight-emphasis" ]
+        Evidence =
+          "JUDGEMENT: D79 retires the 11 duplicate per-spec visual fields (`Callout`/`Toast`/`Progress`/`Icon`/`Fact`/`Metric` tone, "
+          + "`Metric` weight, `Fact`/`LabelValueRow`/`Metric` emphasis, `Badge`/`Button`/`Heading` variant) and the 3 variant enums "
+          + "(`BadgeVariant`/`ButtonVariant`/`HeadingVariant`) onto `Node.Style`. Under WIRE_FORMAT §16, backward compatibility is not a "
+          + "taught dialect ground — legacy payloads lower onto unset/default `Node.Style` axes (with explicit non-default `Node.Style` winning) "
+          + "and canonicalise onto `style` without ever being taught or re-emitted." } ]
 
 // ── The taught dialect passage (generated into the dialect variant's prompt) ─────
 

@@ -134,8 +134,7 @@ internal static class GapClosureSlots
             Value = 80.0,
             Trend = -0.0734,
             TrendPolarity = TrendPolarity.LowerIsBetter,
-            Tone = Tone.Warning,
-        }).Encode();
+        }).WithTone(Tone.Warning).Encode();
 
         h.Check("867: trendPolarity reaches the wire", inverted.Contains("\"trendPolarity\":\"LowerIsBetter\""), inverted);
 
@@ -145,7 +144,7 @@ internal static class GapClosureSlots
         var ordinary = Fuaran.Metric(new MetricOptions { Id = "rev", Label = "Revenue", Value = 1.0, Trend = 0.07 }).Encode();
         h.Check("867 control: HigherIsBetter is omitted at default", !ordinary.Contains("trendPolarity"), ordinary);
 
-        // And polarity must not disturb `tone` — one slot could never have said both.
+        // And polarity must not disturb `style.tone` — one slot could never have said both.
         h.Check("867: tone survives an inverted polarity", inverted.Contains("\"tone\":\"Warning\""), inverted);
     }
 

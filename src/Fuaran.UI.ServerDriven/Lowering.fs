@@ -83,16 +83,13 @@ module PropSlot =
     let slotOf (kind: NodeKind<'Msg>) (field: string) : PropSlot option =
         match kind, field with
         | NodeKind.Heading spec, "Text" -> Some(PropSlot.Text spec.Text)
-        | NodeKind.Heading _, "Variant" -> Some(PropSlot.Attrs [ "class" ])
         | NodeKind.Badge spec, "Label" -> Some(PropSlot.Text spec.Label)
-        | NodeKind.Badge _, "Variant" -> Some(PropSlot.Attrs [ "class" ])
         // A declared affordance stamps annotations read off the button's own
         // fields, and an icon makes the label one child of two.
         | NodeKind.Button spec, "Label" when spec.Icon.IsNone && spec.Affordance.IsNone ->
             Some(PropSlot.Text spec.Label)
-        | NodeKind.Button spec, "Variant" when spec.Affordance.IsNone -> Some(PropSlot.Attrs [ "class" ])
         | NodeKind.Icon _, "Icon" -> Some(PropSlot.Attrs [ "data-icon" ])
-        | NodeKind.Icon _, ("Size" | "Tone") -> Some(PropSlot.Attrs [ "class" ])
+        | NodeKind.Icon _, "Size" -> Some(PropSlot.Attrs [ "class" ])
         | NodeKind.Icon _, "Label" -> Some(PropSlot.Attrs [ "role"; "aria-label"; "aria-hidden" ])
         // A protected link's anchor is pre-built markup inside its wrap.
         | NodeKind.Link spec, "Label" when spec.Protection.IsNone -> Some(PropSlot.Text spec.Label)
@@ -104,14 +101,14 @@ module PropSlot =
     /// The body plan the server renderer emits for a mapped kind, under no
     /// sources: every value this module reads from it is independent of them
     /// (a `Text` slot is taken only for a literal).
-    let private bodyPlan (kind: NodeKind<'Msg>) : ElementPlan.Plan<unit> option =
+    let private bodyPlan (style: SemanticStyle) (kind: NodeKind<'Msg>) : ElementPlan.Plan<unit> option =
         let sources = BindingResolver.empty
 
         match kind with
-        | NodeKind.Heading spec -> Some(ElementPlan.DisplayPlan.heading sources spec)
-        | NodeKind.Badge spec -> Some(ElementPlan.DisplayPlan.badge sources spec)
-        | NodeKind.Icon spec -> Some(ElementPlan.DisplayPlan.icon spec)
-        | NodeKind.Button spec -> Some(ElementPlan.InputPlan.button sources spec [])
+        | NodeKind.Heading spec -> Some(ElementPlan.DisplayPlan.heading sources style spec)
+        | NodeKind.Badge spec -> Some(ElementPlan.DisplayPlan.badge sources style spec)
+        | NodeKind.Icon spec -> Some(ElementPlan.DisplayPlan.icon style spec)
+        | NodeKind.Button spec -> Some(ElementPlan.InputPlan.button sources style spec [])
         | NodeKind.Link spec ->
             let context: ElementPlan.PlanContext<'Msg, unit> =
                 { Sources = sources
@@ -134,7 +131,9 @@ module PropSlot =
     /// The patches that take the node's rendered body to `node`'s, for one
     /// slot; `None` when the plan does not bear the slot out.
     let patches (node: Node<'Msg>) (slot: PropSlot) : DomPatch list option =
-        match slot, bodyPlan node.Kind with
+        let style = node.Style |> Option.defaultValue Fuaran.UI.Defaults.style
+
+        match slot, bodyPlan style node.Kind with
         | PropSlot.Text(TextSource.Literal _),
           Some(ElementPlan.Plan.Element { Content = ElementPlan.Content.Text text }) ->
             Some [ DomPatch.SetText(node.Id, text) ]
@@ -151,9 +150,8 @@ module PropSlot =
     /// bound or closure-bearing field could differ under an equal plan.
     let textOnlyEdit (before: Node<'Msg>) (after: Node<'Msg>) : DomPatch list option =
         match before.Kind, after.Kind with
-        | NodeKind.Heading a, NodeKind.Heading b when a.Level = b.Level && a.Variant = b.Variant ->
-            patches after (PropSlot.Text b.Text)
-        | NodeKind.Badge a, NodeKind.Badge b when a.Variant = b.Variant -> patches after (PropSlot.Text b.Label)
+        | NodeKind.Heading a, NodeKind.Heading b when a.Level = b.Level -> patches after (PropSlot.Text b.Text)
+        | NodeKind.Badge _, NodeKind.Badge b -> patches after (PropSlot.Text b.Label)
         | _ -> None
 
 let private stateless (node: Node<'Msg>) : bool =

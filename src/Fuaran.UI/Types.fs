@@ -56,7 +56,7 @@ open Fuaran.Core
 
 // ─── Placeholders for types §4b references but does not define inline ──────
 //     Session 2 fleshes out the bodies the canonical seed needs (MetricSpec,
-//     ButtonVariant, CalloutSpec, ProgressSpec). The rest stay as TODO
+//     CalloutSpec, ProgressSpec). The rest stay as TODO
 //     single-case placeholders until session 3+ wires the renderer.
 
 // JSON-valued payloads (NodeKind.Custom props, CellKind.Custom, Action.Notify /
@@ -72,8 +72,6 @@ type Orientation = Generated.Orientation
 type IconSource = IconSource of string
 
 
-type BadgeVariant = Generated.BadgeVariant
-type ButtonVariant = Generated.ButtonVariant
 /// Presentation shape for `NodeKind.Image` (Phase 287). `Default` is a
 /// plain in-flow `<img>`; `Avatar` is a circular crop (the "user picture"
 /// shape that was previously impossible without a Custom escape); `Rounded`
@@ -987,12 +985,9 @@ and LabelValueRowSpec = Generated.LabelValueRowSpec
 and FactSpec = Generated.FactSpec
 
 /// Heading variants beyond
-/// the `<h{Level}>` Standard. Variants emit the same `<h{Level}>` tag but
-/// add a `fuaran-heading-{variant}` class so the consumer's design tokens
-/// can pick out eyebrow / caption / lead text without overriding the
+/// the `<h{Level}>` Standard. Use `Node.Style.Role` (`Eyebrow` / `Caption` /
+/// `Lede`) so the renderer emits `fuaran-heading-{variant}` without overriding
 /// `<h1..h6>` semantics.
-and HeadingVariant = Generated.HeadingVariant
-
 and HeadingSpec = Generated.HeadingSpec
 
 and MarkdownSpec = Generated.MarkdownSpec
@@ -2172,8 +2167,8 @@ and SemanticStyle = Generated.SemanticStyle
 /// §4b (Phase 147) — the bounded, additive-only semantic content-role
 /// vocabulary. The AI emits a role as *intent*; the renderer projects a
 /// stable `fuaran-role-{role}` class and the host CSS owns the pixels — no
-/// raw style escape reaches the typed tree. Generalises the
-/// `HeadingVariant.Eyebrow`/`Caption`/`Lead` precedent to any node.
+/// raw style escape reaches the typed tree. Phase 3160 (D79) retired
+/// `HeadingVariant` in favour of `StyleRole` on `Node.Style`.
 /// **Additive-only post-ship** (like `LayoutFlag`/`StyleFlag`): adding a case
 /// is a minor bump (existing matches gain an `FS0025` warning); redefining a
 /// case breaks every prompt cache that pattern-matched it.

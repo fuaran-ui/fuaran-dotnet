@@ -391,7 +391,7 @@ Why CSS variables (not className tokens)? **AI-emit shape stability.** A variabl
 
 Session 3a shipped the mapping table; session 3b shipped the Vite + Fable browser demo at `samples/demo/` (the reference styling target). Wiring the CSS variables into a production stylesheet remains consumer-side work – consumer app shells provide the palette. Phase 12.K promotes `Theme` to a typed contract.
 
-**Phase 12.H** packages the reference stylesheet as `content/fuaran-reference.css` inside the `Fuaran.UI.Renderer` NuGet and turns the previously-implicit class-hook contract into a documented one. See [`HOST-STYLING-CHECKLIST.md`](HOST-STYLING-CHECKLIST.md) for the full variable + class-hook enumeration (including the Tailwind-safelist list and the `BadgeVariant` ↔ `ToneVariant` vocabulary fork) and [`THEME-BRIDGE-GUIDE.md`](THEME-BRIDGE-GUIDE.md) for the four worked examples bridging consumer design tokens (Tailwind / shadcn / raw CSS / dark mode) through to Fuaran's tone surface.
+**Phase 12.H** packages the reference stylesheet as `content/fuaran-reference.css` inside the `Fuaran.UI.Renderer` NuGet and turns the previously-implicit class-hook contract into a documented one. See [`HOST-STYLING-CHECKLIST.md`](HOST-STYLING-CHECKLIST.md) for the full variable + class-hook enumeration (including the Tailwind-safelist list and the D79 `Node.Style` unification) and [`THEME-BRIDGE-GUIDE.md`](THEME-BRIDGE-GUIDE.md) for the four worked examples bridging consumer design tokens (Tailwind / shadcn / raw CSS / dark mode) through to Fuaran's tone surface.
 
 ---
 

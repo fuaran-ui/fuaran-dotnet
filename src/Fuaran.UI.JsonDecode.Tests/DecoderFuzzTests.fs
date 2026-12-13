@@ -471,7 +471,7 @@ let overCloseCostProfile =
     // worse than no test at all.
     let overClosedList (n: int) =
         let child i =
-            sprintf """{"id":"c%d","kind":{"$type":"Heading","level":1,"text":"x","variant":"Standard"}}""" i
+            sprintf """{"id":"c%d","kind":{"$type":"Heading","level":1,"text":"x"}}""" i
 
         let children =
             [ for i in 1..n -> if i = n / 2 then child i + "}" else child i ]

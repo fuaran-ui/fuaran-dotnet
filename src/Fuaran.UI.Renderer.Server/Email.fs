@@ -318,14 +318,15 @@ let private toneColour (tone: ToneVariant) : string =
     | ToneVariant.Critical -> "#9b2226"
     | ToneVariant.Info -> "#1f4f82"
 
-let private badgeColour (variant: BadgeVariant) : string =
-    match variant with
-    | BadgeVariant.Neutral -> mutedColour
-    | BadgeVariant.Brand -> "#1f4f82"
-    | BadgeVariant.Success -> "#1c6b45"
-    | BadgeVariant.Warning -> "#8a5a06"
-    | BadgeVariant.Critical -> "#9b2226"
-    | BadgeVariant.Info -> "#1f4f82"
+let private badgeColour (tone: ToneVariant) : string =
+    match tone with
+    | ToneVariant.Default
+    | ToneVariant.Subdued -> mutedColour
+    | ToneVariant.Brand -> "#1f4f82"
+    | ToneVariant.Success -> "#1c6b45"
+    | ToneVariant.Warning -> "#8a5a06"
+    | ToneVariant.Critical -> "#9b2226"
+    | ToneVariant.Info -> "#1f4f82"
 
 /// The base text declarations every text-bearing element carries, in an
 /// explicit colour. Email has no inheritance worth relying on, so this is
@@ -404,7 +405,7 @@ let private openLiveAnchor (opts: EmailOptions) (nodeId: string) (label: string)
 /// named function so the intent reads as a decision rather than a missing arm.
 let private omitted: Markup = Markup.empty
 
-let private headingStyle (opts: EmailOptions) (level: int) (variant: HeadingVariant) : string =
+let private headingStyle (opts: EmailOptions) (level: int) (role: StyleRole) : string =
     let size, weight =
         match level with
         | 1 -> "26px", "700"
@@ -414,15 +415,16 @@ let private headingStyle (opts: EmailOptions) (level: int) (variant: HeadingVari
         | 5 -> "15px", "600"
         | _ -> "14px", "600"
 
-    match variant with
-    | HeadingVariant.Eyebrow ->
+    match role with
+    | StyleRole.Eyebrow ->
         textIn
             opts
             mutedColour
             "font-size:12px;line-height:16px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;"
-    | HeadingVariant.Caption -> textIn opts mutedColour "font-size:13px;line-height:18px;font-weight:400;"
-    | HeadingVariant.Lead -> textStyle opts "font-size:18px;line-height:26px;font-weight:400;"
-    | HeadingVariant.Standard -> textStyle opts ("font-size:" + size + ";line-height:1.3;font-weight:" + weight + ";")
+    | StyleRole.Caption -> textIn opts mutedColour "font-size:13px;line-height:18px;font-weight:400;"
+    | StyleRole.Lede -> textStyle opts "font-size:18px;line-height:26px;font-weight:400;"
+    | StyleRole.None
+    | StyleRole.Data -> textStyle opts ("font-size:" + size + ";line-height:1.3;font-weight:" + weight + ";")
 
 /// Drop the `data-fuaran-egress-refused` markers the markdown renderer attaches
 /// to a refused destination, leaving the refused `href` / `src` itself in place.
@@ -569,6 +571,7 @@ and private renderKind
     : Markup =
     // NOT `id` — that would shadow the `id` function inside these arms.
     let selfId = node.Id
+    let nodeStyle = node.Style |> Option.defaultValue Fuaran.UI.Defaults.style
     let text = Render.renderText ctx
 
     /// The label an open-live affordance carries. The node's declared
@@ -784,7 +787,7 @@ and private renderKind
             | 5 -> "h5"
             | _ -> "h6"
 
-        Markup.textElement tag [ "style", headingStyle opts spec.Level spec.Variant ] (text spec.Text)
+        Markup.textElement tag [ "style", headingStyle opts spec.Level nodeStyle.Role ] (text spec.Text)
 
     | NodeKind.Markdown spec ->
         layoutTable
@@ -821,7 +824,7 @@ and private renderKind
                 | Some t ->
                     [ Markup.textElement
                           "p"
-                          [ "style", textIn opts (toneColour spec.Tone) "font-size:13px;line-height:18px;" ]
+                          [ "style", textIn opts (toneColour nodeStyle.Tone) "font-size:13px;line-height:18px;" ]
                           (Render.formatNumber ctx (spec.TrendFormat |> Option.defaultValue CellFormat.None) t) ]
                 | None -> []
             | None -> []
@@ -835,7 +838,7 @@ and private renderKind
                 |> Option.map (fun v ->
                     Markup.textElement
                         "p"
-                        [ "style", textIn opts (toneColour spec.Tone) "font-size:13px;line-height:18px;" ]
+                        [ "style", textIn opts (toneColour nodeStyle.Tone) "font-size:13px;line-height:18px;" ]
                         (Render.formatNumber ctx c.Format v + " " + text c.Label)))
 
         let subtextEls =
@@ -866,7 +869,7 @@ and private renderKind
                                [ "style",
                                  textIn
                                      opts
-                                     (toneColour spec.Tone)
+                                     (toneColour nodeStyle.Tone)
                                      "font-size:28px;line-height:34px;font-weight:700;padding-top:4px;" ]
                                valueText ]
                          @ trendEls
@@ -883,7 +886,7 @@ and private renderKind
                       (text help) ]
             | None -> []
 
-        let weight = if spec.Emphasis then "700" else "600"
+        let weight = if nodeStyle.Emphasis = Emphasis.Loud then "700" else "600"
 
         layoutTable
             ""
@@ -900,7 +903,7 @@ and private renderKind
                                [ "style",
                                  textIn
                                      opts
-                                     (toneColour spec.Tone)
+                                     (toneColour nodeStyle.Tone)
                                      ("font-size:16px;line-height:22px;font-weight:" + weight + ";") ]
                                (text spec.Value) ]
                          @ helpEls) ] ]
@@ -915,7 +918,7 @@ and private renderKind
             | BindingResolver.Errored msg -> "(error: " + msg + ")"
             | BindingResolver.I18nUnresolved key -> "[i18n:" + key + "]"
 
-        let weight = if spec.Emphasis then "700" else "400"
+        let weight = if nodeStyle.Emphasis = Emphasis.Loud then "700" else "400"
 
         layoutTable
             ""
@@ -939,7 +942,7 @@ and private renderKind
                         valueText ] ]
 
     | NodeKind.Badge spec ->
-        let colour = badgeColour spec.Variant
+        let colour = badgeColour nodeStyle.Tone
 
         Markup.textElement
             "span"
@@ -953,7 +956,7 @@ and private renderKind
             (text spec.Label)
 
     | NodeKind.Callout spec ->
-        let colour = toneColour spec.Tone
+        let colour = toneColour nodeStyle.Tone
 
         let headingEls =
             match spec.Heading with
@@ -1046,7 +1049,7 @@ and private renderKind
             | _ -> 0.0
 
         let pct = int (System.Math.Round(fraction * 100.0))
-        let colour = toneColour spec.Tone
+        let colour = toneColour nodeStyle.Tone
 
         let labelEls =
             match spec.Label with
@@ -1124,7 +1127,7 @@ and private renderKind
             // disclosure bug, not a cosmetic one.
             omitted
         else
-            let colour = toneColour spec.Tone
+            let colour = toneColour nodeStyle.Tone
 
             layoutTable
                 ("border:1px solid " + colour + ";background:" + panelColour + ";")

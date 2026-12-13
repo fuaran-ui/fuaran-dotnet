@@ -46,11 +46,10 @@ let update (msg: Msg) (model: Model) : Model =
 let private clipboardPayload = "Hello from Fuaran"
 
 let private copyButton: Node<Msg> =
-    Fuaran.button
+    Fuaran.primaryButton
         "copy-button"
         { Defaults.button<Msg> with
             Label = TextSource.Literal "Copy 'Hello from Fuaran'"
-            Variant = ButtonVariant.Primary
             OnClick =
                 Action.Chain
                     // Phase 1126 — the payload is a `TextSource`; a literal
