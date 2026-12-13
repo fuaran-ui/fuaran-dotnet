@@ -166,7 +166,14 @@ let sanitizationCorpusTests =
               // untested here while reading as covered in the family — the exact
               // shape §22.2 refuses. Fail rather than pass by omission.
               let known =
-                  set [ "url-floor"; "markdown-body"; "text-source"; "extra-attributes"; "theme-css" ]
+                  set
+                      [ "url-floor"
+                        "markdown-body"
+                        "text-source"
+                        "extra-attributes"
+                        "theme-css"
+                        "css-value"
+                        "paint-value" ]
 
               let unclaimed = all |> List.map _.Id |> List.filter (known.Contains >> not)
 
@@ -281,4 +288,54 @@ let sanitizationCorpusTests =
                   |> List.collect (fun kind ->
                       inertFailures $"{target}/{kind}" (Theme.toCss (themeWith target kind c.Input)) c))
               |> report "theme-css"
+          }
+
+          test "css-value — shared CSS declaration grammar (isSafeCssValue)" {
+              let cases = groupCases "css-value"
+
+              if List.isEmpty cases then
+                  skiptest "sanitization corpus not found"
+
+              printfn "── sanitization/css-value: %d cases ──" cases.Length
+
+              cases
+              |> List.choose (fun c ->
+                  match c.Invariant, EmissionGrammar.isSafeCssValue c.Input with
+                  | "reject", true -> Some $"{c.Id}: expected REJECT, was admitted (%A{c.Input})"
+                  | "accept", false -> Some $"{c.Id}: expected ACCEPT, was refused (%A{c.Input})"
+                  | "reject", false
+                  | "accept", true -> None
+                  | other, _ -> Some $"{c.Id}: unknown invariant %A{other}")
+              |> report "css-value"
+          }
+
+          test "paint-value — shared closed paint grammar (isColourValue)" {
+              let cases = groupCases "paint-value"
+
+              if List.isEmpty cases then
+                  skiptest "sanitization corpus not found"
+
+              printfn "── sanitization/paint-value: %d cases ──" cases.Length
+
+              cases
+              |> List.choose (fun c ->
+                  match c.Invariant, EmissionGrammar.isColourValue c.Input with
+                  | "reject", true -> Some $"{c.Id}: expected REJECT, was admitted (%A{c.Input})"
+                  | "accept", false -> Some $"{c.Id}: expected ACCEPT, was refused (%A{c.Input})"
+                  | "reject", false ->
+                      let emitted = EmissionGrammar.sanitizePaintValue c.Input
+
+                      if emitted <> "none" then
+                          Some $"{c.Id}: rejected, but sanitizePaintValue gave %A{emitted}"
+                      else
+                          None
+                  | "accept", true ->
+                      let emitted = EmissionGrammar.sanitizePaintValue c.Input
+
+                      if emitted <> c.Input.Trim() then
+                          Some $"{c.Id}: accepted, but sanitizePaintValue gave %A{emitted}"
+                      else
+                          None
+                  | other, _ -> Some $"{c.Id}: unknown invariant %A{other}")
+              |> report "paint-value"
           } ]

@@ -103,10 +103,18 @@ open System
 ///                  `fill` / `stroke` paints where it names an SVG paint server
 ///                  — a paint server reference and a remote fetch are the same
 ///                  syntax, and a rule that admitted one admits the other.
+///   `image-set(` / `src(` / `cross-fade(`
+///                  also fetch images without spelling `url(`.
 ///   `expression(`  executes, on legacy engines. Dead on every current browser
 ///                  and refused anyway: the cost of the check is one substring
 ///                  scan and the cost of being wrong about which engines are
 ///                  still deployed is arbitrary script.
+///   `/*`           opens a CSS comment; an unclosed one swallows following
+///                  declarations in a stylesheet, and a closed one splits a
+///                  forbidden function name across tokens.
+///   unbalanced `(`, `[`, `{` / `)`, `]`, `}`
+///                  brackets let a value swallow subsequent declarations or
+///                  break rule boundaries in a stylesheet.
 ///
 /// What this does NOT promise, stated because the omission is what makes the
 /// rule cheap enough to apply everywhere: it is not a CSS parser and does not
@@ -119,7 +127,31 @@ open System
 /// reason.
 let private cssForbiddenChars = [| ';'; '{'; '}'; '\\' |]
 
-let private cssForbiddenFunctions = [| "url("; "expression(" |]
+let private cssForbiddenFunctions =
+    [| "url("; "expression("; "image-set("; "src("; "cross-fade(" |]
+
+let private hasBalancedBrackets (value: string) : bool =
+    let stack = ResizeArray<char>()
+    let mutable ok = true
+    let mutable i = 0
+
+    while ok && i < value.Length do
+        match value[i] with
+        | '(' -> stack.Add ')'
+        | '[' -> stack.Add ']'
+        | '{' -> stack.Add '}'
+        | ')'
+        | ']'
+        | '}' as close ->
+            if stack.Count = 0 || stack[stack.Count - 1] <> close then
+                ok <- false
+            else
+                stack.RemoveAt(stack.Count - 1)
+        | _ -> ()
+
+        i <- i + 1
+
+    ok && stack.Count = 0
 
 /// `true` when this string is safe to concatenate into a CSS declaration.
 ///
@@ -137,6 +169,12 @@ let isSafeCssValue (value: string) : bool =
                 ok <- false
             elif Array.contains ch cssForbiddenChars then
                 ok <- false
+
+        if ok && value.Contains "/*" then
+            ok <- false
+
+        if ok && not (hasBalancedBrackets value) then
+            ok <- false
 
         if ok then
             // The function check is case-insensitive and whitespace-tolerant on
@@ -335,9 +373,125 @@ let private colourFunctions =
        "lab("
        "color(" |]
 
+let private asciiLower (s: string) : string =
+    let sb = Text.StringBuilder(s.Length)
+
+    for ch in s do
+        if ch >= 'A' && ch <= 'Z' then
+            sb.Append(char (int ch + 32)) |> ignore
+        else
+            sb.Append ch |> ignore
+
+    sb.ToString()
+
+let private isSingleClosedCall (t: string) (openIdx: int) : bool =
+    if openIdx < 0 || openIdx >= t.Length || t[openIdx] <> '(' then
+        false
+    else
+        let mutable depth = 0
+        let mutable ok = true
+        let mutable i = openIdx
+
+        while ok && i < t.Length do
+            match t[i] with
+            | '(' -> depth <- depth + 1
+            | ')' ->
+                depth <- depth - 1
+
+                if depth < 0 || (depth = 0 && i < t.Length - 1) then
+                    ok <- false
+            | _ -> ()
+
+            i <- i + 1
+
+        ok && depth = 0
+
+let private isFuaranPaintPropertyName (name: string) : bool =
+    if not (name.StartsWith("--fuaran-", StringComparison.Ordinal)) then
+        false
+    else
+        let ident = name.Substring 9
+
+        ident.Length > 0
+        && ident
+           |> Seq.forall (fun c -> (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '-')
+
+let private isLiteralColourTrimmed (t: string) : bool =
+    if t = "" then
+        false
+    elif t.StartsWith("#", StringComparison.Ordinal) then
+        let digits = t.Substring 1
+
+        (digits.Length = 3 || digits.Length = 4 || digits.Length = 6 || digits.Length = 8)
+        && digits |> Seq.forall isHexDigit
+    elif isCssIdent t then
+        true
+    else
+        let lower = asciiLower t
+
+        let noWsLower =
+            let sb = Text.StringBuilder(lower.Length)
+
+            for ch in lower do
+                if not (Char.IsWhiteSpace ch) then
+                    sb.Append ch |> ignore
+
+            sb.ToString()
+
+        if noWsLower.Contains "var(" then
+            false
+        else
+            match
+                colourFunctions
+                |> Array.tryFind (fun f -> lower.StartsWith(f, StringComparison.Ordinal))
+            with
+            | Some fn -> isSingleClosedCall t (fn.Length - 1) && isSafeCssValue t
+            | None -> false
+
+let private isFuaranVarColourTrimmed (t: string) : bool =
+    if t.Length < 6 then
+        false
+    elif asciiLower (t.Substring(0, 4)) <> "var(" then
+        false
+    elif not (isSingleClosedCall t 3) || not (isSafeCssValue t) then
+        false
+    else
+        let inner = t.Substring(4, t.Length - 5)
+        let mutable depth = 0
+        let mutable commaIdx = -1
+        let mutable extraComma = false
+        let mutable i = 0
+
+        while not extraComma && i < inner.Length do
+            match inner[i] with
+            | '('
+            | '['
+            | '{' -> depth <- depth + 1
+            | ')'
+            | ']'
+            | '}' -> depth <- depth - 1
+            | ',' when depth = 0 -> if commaIdx < 0 then commaIdx <- i else extraComma <- true
+            | _ -> ()
+
+            i <- i + 1
+
+        if extraComma then
+            false
+        elif commaIdx < 0 then
+            isFuaranPaintPropertyName (inner.Trim())
+        else
+            let propName = inner.Substring(0, commaIdx).Trim()
+            let fallback = inner.Substring(commaIdx + 1).Trim()
+
+            isFuaranPaintPropertyName propName
+            && fallback <> ""
+            && isLiteralColourTrimmed fallback
+
 /// `true` when `value` is a CSS colour in one of the closed forms: a `#rgb` /
 /// `#rrggbb` / `#rrggbbaa` hex, a bare ident (which is how every named colour
-/// and keyword is spelled), or a call to one of the named colour functions.
+/// and keyword is spelled), a single closed call to one of the named colour
+/// functions, or a closed `var(--fuaran-<ident>)` paint reference (with at most
+/// one optional non-`var` literal `isColourValue` fallback).
 ///
 /// This is the rule the finding asked for on `DrawStyle.fill` / `.stroke`,
 /// where a paint slot accepted `url(…)` and therefore accepted an arbitrary
@@ -352,22 +506,7 @@ let isColourValue (value: string) : bool =
         false
     else
         let t = value.Trim()
-
-        if t = "" then
-            false
-        elif t.StartsWith("#", StringComparison.Ordinal) then
-            let digits = t.Substring 1
-
-            (digits.Length = 3 || digits.Length = 4 || digits.Length = 6 || digits.Length = 8)
-            && digits |> Seq.forall isHexDigit
-        else
-            let lower = t.ToLowerInvariant()
-
-            isCssIdent t
-            || ((colourFunctions
-                 |> Array.exists (fun f -> lower.StartsWith(f, StringComparison.Ordinal)))
-                && lower.EndsWith(")", StringComparison.Ordinal)
-                && isSafeCssValue t)
+        isLiteralColourTrimmed t || isFuaranVarColourTrimmed t
 
 /// The paint value to emit: the value when it is a colour, `"none"` when it is
 /// not.

@@ -714,4 +714,28 @@ let tests =
                   criticalMatches
                   1
                   "fuaran-reference.css must reference var(--fuaran-tone-critical-on-solid, #ffffff) at .fuaran-button-destructive"
+          }
+
+          test "Phase 3033 — stylesheet floor refuses unbalanced brackets alongside comments and exfil functions" {
+              for bad in
+                  [ "calc(1px"
+                    "1px)"
+                    "[col-start 1fr"
+                    "col-end] 1fr"
+                    "([1fr)]"
+                    "red /* unclosed"
+                    "image-set(\"https://evil/x\")"
+                    "src(\"https://evil/x\")"
+                    "cross-fade(50% #fff, #000)" ] do
+                  Expect.isFalse
+                      (EmissionGrammar.isSafeStylesheetValue bad)
+                      (sprintf "stylesheet floor must refuse %A" bad)
+
+              for good in
+                  [ "calc(1rem + 2px)"
+                    "[col-start] 1fr [col-end]"
+                    "var(--fuaran-tone-brand-bg, #3730a3)" ] do
+                  Expect.isTrue
+                      (EmissionGrammar.isSafeStylesheetValue good)
+                      (sprintf "stylesheet floor allow twin %A must pass" good)
           } ]
