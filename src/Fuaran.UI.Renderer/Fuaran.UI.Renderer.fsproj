@@ -21,6 +21,10 @@
          genuinely needs to differ on the two pipelines uses `#if FABLE_COMPILER`. -->
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Fuaran.UI.Tests" />
+    <InternalsVisibleTo Include="FableRender" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
     <Content Include="content\fuaran-reference.css" Pack="true" PackagePath="content\" />
     <!-- The reference table-sort enhancement — progressive enhancement over the

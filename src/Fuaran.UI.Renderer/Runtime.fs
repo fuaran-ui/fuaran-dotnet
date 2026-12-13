@@ -1,5 +1,7 @@
 module Fuaran.UI.Renderer.Runtime
 
+#nowarn "3261"
+
 // ============================================================================
 //  Fuaran — Action runtime substrate (§4b Action<'Msg>, session 3b)
 //
@@ -46,12 +48,48 @@ module JsonBridge =
     open Fable.Core
     open Fable.Core.JsInterop
 
-    /// Structural JS value → `JVal`. The wire model has no null, so `null` /
-    /// `undefined` fields are DROPPED inside objects (absence is the
-    /// encoding) and map to `JStr ""` at the root (a display-safe degenerate
-    /// value). Integral JS numbers bridge to `JInt` (mirroring the decoder's
-    /// number policy); everything else stays `JFloat`.
-    let rec jsToJVal (o: obj) : JVal =
+    let private isBlockedJsKey (k: string) : bool =
+        isNull k || k = "__proto__" || k = "constructor" || k = "prototype"
+
+    let private checkJsonDepth (fnName: string) (depth: int) : unit =
+        if depth > Fuaran.UI.WireLimits.MaxJsonDepth then
+            failwith (
+                sprintf "JsonBridge.%s: nesting exceeds MaxJsonDepth (%d)" fnName Fuaran.UI.WireLimits.MaxJsonDepth
+            )
+
+#if FABLE_COMPILER
+    [<Emit("new Set()")>]
+    let private mkVisitedSet () : obj = jsNative
+
+    [<Emit("$0.has($1)")>]
+    let private visitedHas (visited: obj) (value: obj) : bool = jsNative
+
+    [<Emit("$0.add($1)")>]
+    let private visitedAdd (visited: obj) (value: obj) : obj = jsNative
+
+    [<Emit("$0.delete($1)")>]
+    let private visitedRemove (visited: obj) (value: obj) : bool = jsNative
+
+    [<Emit("(Object.defineProperty($0, $1, { value: $2, writable: true, enumerable: true, configurable: true }), undefined)")>]
+    let private defineOwnProp (target: obj) (key: string) (value: obj) : unit = jsNative
+#else
+    let private mkVisitedSet () : obj =
+        box (System.Collections.Generic.HashSet<obj>(System.Collections.Generic.ReferenceEqualityComparer.Instance))
+
+    let private visitedHas (visited: obj) (value: obj) : bool =
+        (unbox<System.Collections.Generic.HashSet<obj>> visited).Contains value
+
+    let private visitedAdd (visited: obj) (value: obj) : obj =
+        (unbox<System.Collections.Generic.HashSet<obj>> visited).Add value |> ignore
+        visited
+
+    let private visitedRemove (visited: obj) (value: obj) : bool =
+        (unbox<System.Collections.Generic.HashSet<obj>> visited).Remove value
+
+    let private defineOwnProp (target: obj) (key: string) (value: obj) : unit = target?(key) <- value
+#endif
+
+    let rec private jsToJValAt (depth: int) (visited: obj) (o: obj) : JVal =
         if isNull o then
             JStr ""
         else
@@ -70,34 +108,70 @@ module JsonBridge =
                 else
                     JFloat n
             | _ ->
-                if JS.Constructors.Array.isArray o then
-                    JArr(unbox<obj[]> o |> Array.toList |> List.map jsToJVal)
-                else
-                    JObj(
-                        JS.Constructors.Object.keys o
-                        |> Seq.toList
-                        |> List.choose (fun k ->
-                            let v: obj = o?(k)
-                            if isNull v then None else Some(k, jsToJVal v))
-                    )
+                checkJsonDepth "jsToJVal" depth
 
-    /// `JVal` → plain JS value (numbers as JS numbers, arrays as JS arrays,
-    /// objects as plain JS objects) — the shape React props, the state store,
-    /// and host runtime callbacks consume.
-    let rec jvalToJs (j: JVal) : obj =
+                if visitedHas visited o then
+                    failwith "JsonBridge.jsToJVal: cyclic JS object or array reference detected"
+
+                visitedAdd visited o |> ignore
+
+                try
+                    if JS.Constructors.Array.isArray o then
+                        JArr(unbox<obj[]> o |> Array.toList |> List.map (jsToJValAt (depth + 1) visited))
+                    else
+                        JObj(
+                            JS.Constructors.Object.keys o
+                            |> Seq.toList
+                            |> List.choose (fun k ->
+                                if isBlockedJsKey k then
+                                    None
+                                else
+                                    let v: obj = o?(k)
+
+                                    if isNull v then
+                                        None
+                                    else
+                                        Some(k, jsToJValAt (depth + 1) visited v))
+                        )
+                finally
+                    visitedRemove visited o |> ignore
+
+    /// Structural JS value → `JVal`. The wire model has no null, so `null` /
+    /// `undefined` fields are DROPPED inside objects (absence is the
+    /// encoding) and map to `JStr ""` at the root (a display-safe degenerate
+    /// value). Integral JS numbers bridge to `JInt` (mirroring the decoder's
+    /// number policy); everything else stays `JFloat`. Enforces
+    /// `WireLimits.MaxJsonDepth` and rejects cyclic object/array graphs while
+    /// permitting non-cyclic shared references (DAGs).
+    let jsToJVal (o: obj) : JVal = jsToJValAt 1 (mkVisitedSet ()) o
+
+    let rec private jvalToJsAt (depth: int) (j: JVal) : obj =
         match j with
         | JStr s -> box s
         | JInt i -> box i
         | JBool b -> box b
         | JFloat f -> box f
-        | JArr xs -> box (xs |> List.map jvalToJs |> List.toArray)
+        | JArr xs ->
+            checkJsonDepth "jvalToJs" depth
+
+            box (xs |> List.map (jvalToJsAt (depth + 1)) |> List.toArray)
         | JObj fields ->
+            checkJsonDepth "jvalToJs" depth
+
             let target = obj ()
 
             for (k, v) in fields do
-                target?(k) <- jvalToJs v
+                if not (isBlockedJsKey k) then
+                    defineOwnProp target k (jvalToJsAt (depth + 1) v)
 
             target
+
+    /// `JVal` → plain JS value (numbers as JS numbers, arrays as JS arrays,
+    /// objects as plain JS objects) — the shape React props, the state store,
+    /// and host runtime callbacks consume. Prototype-pollution keys (`__proto__`,
+    /// `constructor`, `prototype`) are filtered and own properties are defined via
+    /// `Object.defineProperty`.
+    let jvalToJs (j: JVal) : obj = jvalToJsAt 1 j
 
 /// One registered custom renderer, as a DESCRIPTION rather than as the thing
 /// itself (Phase 1743). The render function is a closure and is deliberately

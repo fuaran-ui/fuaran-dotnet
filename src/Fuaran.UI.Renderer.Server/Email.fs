@@ -268,6 +268,29 @@ let defaults: EmailOptions =
       FontStack = "-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif"
       EgressPolicy = Sanitize.denyNonLocalEgress }
 
+let private isSafeFontToken (token: string) : bool =
+    not (System.String.IsNullOrWhiteSpace token)
+    && token
+       |> Seq.forall (fun ch ->
+           (ch >= 'a' && ch <= 'z')
+           || (ch >= 'A' && ch <= 'Z')
+           || (ch >= '0' && ch <= '9')
+           || ch = '-'
+           || ch = '_'
+           || ch = ' ')
+
+let private isSafeFontStack (stack: string) : bool =
+    not (System.String.IsNullOrWhiteSpace stack)
+    && Fuaran.UI.EmissionGrammar.isSafeCssValue stack
+    && Fuaran.UI.EmissionGrammar.isSafeStylesheetValue stack
+    && (let parts = stack.Split(',')
+
+        parts.Length > 0
+        && parts |> Array.forall (fun part -> isSafeFontToken (part.Trim())))
+
+let private sanitizeFontStack (stack: string) : string =
+    if isSafeFontStack stack then stack else defaults.FontStack
+
 // ─── The inline style vocabulary ────────────────────────────────────────────
 //
 // Literal strings, not a token system. An email client that supports CSS
@@ -457,8 +480,9 @@ let private emailSafeMarkdown
               Label = None })
 
     let html =
-        Sanitize.sanitizeMarkdownHtml (Markdown.toHtmlCited policy cited markdownText)
+        Markdown.toHtmlCited policy cited markdownText
         |> stripEgressMarkers
+        |> Sanitize.sanitizeMarkdownHtml
 
     html
         .Replace("<input class=\"fuaran-task-checkbox\" checked=\"\" disabled=\"\" type=\"checkbox\" /> ", "&#9745; ")
@@ -508,6 +532,8 @@ let rec private renderNode
             ("[subtree omitted: nesting exceeds the wire limit MaxDepth = "
              + string Fuaran.UI.WireLimits.MaxDepth
              + "]")
+    elif not (BindingResolver.isNodeVisible ctx.Sources node) then
+        omitted
     elif
         not (Set.isEmpty expanding)
         && not (FragmentExpansion.tryEnterExpandedNode budget)
@@ -692,24 +718,31 @@ and private renderKind
         renderNode opts (depth + 1) expanding budget ctx (selectedSwitchBranch ctx spec)
 
     | NodeKind.FragmentRef spec ->
-        if Set.contains spec.Name expanding then
+        let raw = spec.Name
+
+        if Set.contains raw expanding then
             Markup.textElement
                 "p"
-                [ "style", textIn opts mutedColour "font-size:13px;" ]
-                (RenderParity.fragmentCycleText spec.Name)
+                [ "style", textIn opts mutedColour "font-size:13px;"
+                  "data-fuaran-fragment-cycle", raw ]
+                (RenderParity.fragmentCycleText raw)
         elif not (FragmentExpansion.hasExpandedNodeBudget budget) then
             Markup.textElement
                 "p"
                 [ "style", textIn opts mutedColour "font-size:13px;" ]
-                ("[fuaran:fragment budget exceeded '" + spec.Name + "']")
+                ("[fuaran:fragment budget exceeded '" + raw + "']")
         else
-            match Map.tryFind spec.Name ctx.Fragments with
-            | Some body -> renderNode opts (depth + 1) (Set.add spec.Name expanding) budget ctx body
+            match Map.tryFind raw ctx.Fragments with
+            | Some body ->
+                let namespaced =
+                    FragmentExpansion.expandNamespaced (FragmentExpansion.refPrefix selfId) body
+
+                renderNode opts (depth + 1) (Set.add raw expanding) budget ctx namespaced
             | None ->
                 Markup.textElement
                     "p"
                     [ "style", textIn opts mutedColour "font-size:13px;" ]
-                    ("[fuaran:fragment unresolved '" + spec.Name + "']")
+                    ("[fuaran:fragment unresolved '" + raw + "']")
 
     | NodeKind.FragmentDecl _ -> omitted
 
@@ -1270,9 +1303,15 @@ let lint (html: string) : LintFinding list =
 let renderWith (opts: EmailOptions) (sources: BindingResolver.BindingSources) (node: Node<obj>) : string =
     // Phase 1026 — the projection's tree-authored destinations are checked
     // against the policy the host declared in `opts`.
-    let ctx = Render.mkContextWithEgress opts.EgressPolicy Registry.empty sources node
+    let safeOpts =
+        { opts with
+            FontStack = sanitizeFontStack opts.FontStack }
+
+    let ctx =
+        Render.mkContextWithEgress safeOpts.EgressPolicy Registry.empty sources node
+
     let budget = FragmentExpansion.createBudget ()
-    let body = renderNode opts 1 Set.empty budget ctx node
+    let body = renderNode safeOpts 1 Set.empty budget ctx node
 
     let column =
         Markup.element
@@ -1281,10 +1320,10 @@ let renderWith (opts: EmailOptions) (sources: BindingResolver.BindingSources) (n
               "cellpadding", "0"
               "cellspacing", "0"
               "border", "0"
-              "width", string opts.MaxWidthPx
+              "width", string safeOpts.MaxWidthPx
               "style",
               "border-collapse:collapse;width:100%;max-width:"
-              + string opts.MaxWidthPx
+              + string safeOpts.MaxWidthPx
               + "px;margin:0 auto;background:#ffffff;" ]
             [ Markup.element "tbody" [] [ row [ Markup.element "td" [ "style", "padding:24px;" ] [ body ] ] ] ]
 
