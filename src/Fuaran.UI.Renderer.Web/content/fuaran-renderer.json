@@ -1,8 +1,8 @@
 {
   "rendererPackage": "@fuaran-ui/renderer",
-  "rendererVersion": "0.31.1",
+  "rendererVersion": "0.31.2",
   "bundleVersion": "0.1.0",
   "wireProfile": "1",
   "vocabularyFingerprint": "fv1:aad124aea4f2ff95",
-  "bundleSha256": "15FD0E9BC5316F7046088251D6AA04C0FF073CDB9C6B1070A27BDBC0A081380D"
+  "bundleSha256": "015644B7E187CEDB2CCD3CF4A3B1986A4619F4D07FCE4CBACC9BF370369FCD2B"
 }

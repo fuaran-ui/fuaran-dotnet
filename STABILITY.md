@@ -7818,6 +7818,7 @@ document that declares no ceiling is exactly the control it was.
 ## 0.116.0 (DRAFT — untagged) — Stage 3 semantic styling unification (`Appearance`, `SurfaceRole`, landmark `BoxRole`, 164-variable `Theme` bijection) and Stage 4 `fuaran-mechanics.css` split
 
 - _Open draft slot for Wave 3 (`fuaran#3033`, `#3035`, `#2385`, `#2875`, `#3158`–`#3162`)._
+- **`Fuaran.UI.Renderer.Web` bundle sync (`fuaran#2384`).** Re-stamped the embedded standalone `@fuaran-ui/renderer` bundle to `@fuaran-ui/renderer@0.31.2` (`sha256:015644B7E187CEDB2CCD3CF4A3B1986A4619F4D07FCE4CBACC9BF370369FCD2B`, `fv1:aad124aea4f2ff95`) alongside `@fuaran-ui/renderer-server@0.28.1` adopting Phase 2290 `R1–R18` input and visualisation SSR markup rulings.
 
 ---
 
