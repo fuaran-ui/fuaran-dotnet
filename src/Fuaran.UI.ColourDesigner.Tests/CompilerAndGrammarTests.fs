@@ -56,12 +56,12 @@ let fuaranReferenceParityAndDeterminismTests =
               Expect.equal
                   rootVars.Length
                   ResolvedTheme.TotalCssVariableCount
-                  ":root emits exact 122 + 42 = 164 distinct --fuaran-* custom properties"
+                  ":root emits exact 122 + 42 + 27 = 191 distinct --fuaran-* custom properties"
 
               Expect.equal
                   (rootVars |> List.map fst |> List.distinct |> List.length)
-                  164
-                  "All 164 :root --fuaran-* variable names are distinct"
+                  191
+                  "All 191 :root --fuaran-* variable names are distinct"
 
               for name, value in rootVars do
                   Expect.isTrue (name.StartsWith "--fuaran-") (sprintf "expected --fuaran- prefix on %s" name)
@@ -541,9 +541,9 @@ let manifestSeedingPolarityAndPatchTests =
                   "Sunken surface re-binds only changed surface/tone variables"
 
               Expect.isTrue
-                  (chromeDiff.Length >= 40 && chromeDiff.Length <= 122)
+                  (chromeDiff.Length >= 40 && chromeDiff.Length <= 128)
                   (sprintf
-                      "Polarity-inverting Chrome re-binds %d surface colour vars (<= 122, zero scale vars)"
+                      "Polarity-inverting Chrome re-binds %d surface/accent colour vars (<= 128, zero scale vars)"
                       chromeDiff.Length)
 
               Expect.isFalse
@@ -718,4 +718,194 @@ let manifestSeedingPolarityAndPatchTests =
               match Compiler.compileBrief FuaranReference.spec impossibleBrief with
               | Error(CompileError.UnsatisfiableColour _) -> ()
               | other -> failtestf "expected UnsatisfiableColour on 20.5:1 over #808080, got %A" other
+          }
+
+          test
+              "Copper luminance dead-zone secondary accent, CodeSyntax >= 4.5:1, TonalDepth, ChromaticDistribution, and pre-3181 decode" {
+              // 1. Secondary Accent (Copper #B46C46 ~ L=0.6025, H=47.8) over warm paper + Sunken:
+              // Graphical passes >= 3.0:1 near #B46C46 while SolidBg+OnSolid step out of the white-text dead zone >= 4.5:1.
+              let copperBrief =
+                  { FuaranReference.defaultBrief with
+                      IdentityHue = Some 191.5
+                      IdentityChroma = Some 0.088
+                      AccentHue = Some 47.8
+                      AccentChroma = Some 0.106
+                      ChromaticDistribution = ChromaticDistribution.Expressive
+                      TonalDepth = 0.85
+                      LockedAnchors =
+                          { ChromaticBrief.emptyLockedAnchors with
+                              PaperHex = Some "#faf9f5"
+                              SecondarySurfaceHex = Some "#e7edea"
+                              AccentGraphicalHex = Some "#b46c46" } }
+
+              let specCopper, resCopper, diagsCopper =
+                  Compiler.compileBrief FuaranReference.spec copperBrief
+                  |> unwrapOk "compile copper/mineral brief"
+
+              let errors =
+                  diagsCopper |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Error)
+
+              Expect.isEmpty errors (sprintf "Copper brief has zero verification errors, got %A" errors)
+
+              Expect.equal
+                  (resCopper.Light.Canvas.Accent.Graphical.ToLowerInvariant())
+                  "#b46c46"
+                  "Locked Copper Graphical accent #b46c46 preserved on Light.Canvas"
+
+              let gfxRatioCanvas =
+                  Oklch.tryContrastRatioHex
+                      resCopper.Light.Canvas.Accent.Graphical
+                      resCopper.Light.Canvas.Baselines.SurfaceBg
+                  |> Option.defaultValue 0.0
+
+              Expect.isGreaterThanOrEqual gfxRatioCanvas 3.0 "Copper Graphical clears >= 3.0:1 on Canvas"
+
+              for mode in ThemeMode.all do
+                  for surf in ConcreteSurface.all do
+                      let pal = ResolvedTheme.surfacePalette mode surf resCopper
+
+                      let onSolidRatio =
+                          Oklch.tryContrastRatioHex pal.Accent.OnSolid pal.Accent.SolidBg
+                          |> Option.defaultValue 0.0
+
+                      let fgRatio =
+                          Oklch.tryContrastRatioHex pal.Accent.Fg pal.Baselines.SurfaceBg
+                          |> Option.defaultValue 0.0
+
+                      let fgSubRatio =
+                          Oklch.tryContrastRatioHex pal.Accent.Fg pal.Accent.SubtleBg
+                          |> Option.defaultValue 0.0
+
+                      Expect.isGreaterThanOrEqual
+                          onSolidRatio
+                          4.499
+                          (sprintf "Accent OnSolid vs SolidBg >= 4.5:1 on %A.%A" mode surf)
+
+                      Expect.isGreaterThanOrEqual
+                          fgRatio
+                          4.499
+                          (sprintf "Accent Fg vs SurfaceBg >= 4.5:1 on %A.%A" mode surf)
+
+                      Expect.isGreaterThanOrEqual
+                          fgSubRatio
+                          4.499
+                          (sprintf "Accent Fg vs SubtleBg >= 4.5:1 on %A.%A" mode surf)
+
+                  // 2. All 7 CodeSyntax tokens clear >= 4.5:1 against Bg in Light and Dark
+                  let syn = ResolvedTheme.codeSyntax mode resCopper
+
+                  for tokName, tokHex in
+                      [ "fg", syn.Fg
+                        "keyword", syn.Keyword
+                        "string", syn.String
+                        "number", syn.Number
+                        "comment", syn.Comment
+                        "type", syn.Type
+                        "punctuation", syn.Punctuation ] do
+                      let r = Oklch.tryContrastRatioHex tokHex syn.Bg |> Option.defaultValue 0.0
+
+                      Expect.isGreaterThanOrEqual
+                          r
+                          4.499
+                          (sprintf "%A code syntax %s (%s) on %s clears 4.5:1" mode tokName tokHex syn.Bg)
+
+              // 3. ResolvedTheme canonical JSON round-trips Widened 191-stem state cleanly
+              let resRound: ResolvedTheme =
+                  resCopper
+                  |> ResolvedTheme.encode
+                  |> ResolvedTheme.decode
+                  |> unwrapOk "roundtrip widened ResolvedTheme"
+
+              Expect.equal resRound.LightCodeSyntax resCopper.LightCodeSyntax "LightCodeSyntax survives JSON roundtrip"
+              Expect.equal resRound.DarkCodeSyntax resCopper.DarkCodeSyntax "DarkCodeSyntax survives JSON roundtrip"
+
+              Expect.equal
+                  resRound.Light.Canvas.Accent
+                  resCopper.Light.Canvas.Accent
+                  "Canvas Accent survives JSON roundtrip"
+
+              Expect.equal
+                  resRound.ChromaticDistribution
+                  ChromaticDistribution.Expressive
+                  "ChromaticDistribution preserved"
+
+              Expect.floatClose Accuracy.medium resRound.TonalDepth 0.85 "TonalDepth preserved"
+
+              // 4. TonalDepth sensitivity: Sunken surface lightness drops monotonically from 0.0 -> 0.5 -> 1.0
+              let compileDepth d =
+                  let b =
+                      { FuaranReference.defaultBrief with
+                          IdentityHue = Some 200.0
+                          TonalDepth = d }
+
+                  let _, res, _ =
+                      Compiler.compileBrief FuaranReference.spec b |> unwrapOk "depth brief"
+
+                  Oklch.tryFromHex res.Light.Sunken.Baselines.SurfaceBg |> Option.get |> _.L
+
+              let lLow = compileDepth 0.0
+              let lMid = compileDepth 0.5
+              let lHigh = compileDepth 1.0
+              Expect.isGreaterThan lLow lMid "TonalDepth 0.0 Light.Sunken is lighter (closer to Canvas) than 0.5"
+              Expect.isGreaterThan lMid lHigh "TonalDepth 1.0 Light.Sunken steps deeper than 0.5"
+
+              // 5. ChromaticDistribution Restrained vs Expressive adjusts wash/chrome chroma
+              let compileDistro dist =
+                  let b =
+                      { FuaranReference.defaultBrief with
+                          IdentityHue = Some 195.0
+                          IdentityChroma = Some 0.14
+                          ChromaticDistribution = dist }
+
+                  let _, res, _ =
+                      Compiler.compileBrief FuaranReference.spec b |> unwrapOk "distro brief"
+
+                  Oklch.tryFromHex res.Light.Canvas.Tones.Brand.SubtleBg |> Option.get |> _.C
+
+              let cRestrained = compileDistro ChromaticDistribution.Restrained
+              let cExpressive = compileDistro ChromaticDistribution.Expressive
+              Expect.isGreaterThan cExpressive cRestrained "Expressive wash chroma exceeds Restrained wash chroma"
+
+              // 6. Patching a code token and an accent token flows into SemanticDiffSummary
+              let _, resPatched, diffSummary, _ =
+                  Compiler.patchSpecification
+                      FuaranReference.spec
+                      specCopper
+                      [ SpecPatchOp.SetToken("light.canvas.accent.fg", "color", "#1f2937", None)
+                        SpecPatchOp.SetToken("scale.measure", "dimension", "60rem", None) ]
+                  |> unwrapOk "patch accent and measure"
+
+              Expect.isTrue
+                  (diffSummary.ResolvedColourChanges
+                   |> List.exists (fun c -> c.CssVar = "--fuaran-accent-fg"))
+                  "Patching light.canvas.accent.fg reports --fuaran-accent-fg in ResolvedColourChanges"
+
+              Expect.isTrue
+                  (diffSummary.ScaleChanges
+                   |> List.exists (fun (k, _, v) -> k = "--fuaran-measure" && v = "60rem"))
+                  "Patching scale.measure reports --fuaran-measure in ScaleChanges"
+
+              Expect.equal resPatched.Spatial.Measure "60rem" "Patched measure propagates into ResolvedSpatial"
+
+              // 7. Backward-compatible decode: pre-3181 ChromaticBrief JSON lacking new fields decodes with safe defaults
+              let legacyBriefJson =
+                  """{"$type":"ChromaticBrief","designLanguageId":"fuaran-reference","name":"Legacy Brief","version":"1.0.0"}"""
+
+              let decodedLegacyBrief: ChromaticBrief =
+                  ChromaticBrief.decode legacyBriefJson
+                  |> unwrapOk "decode legacy pre-3181 ChromaticBrief JSON"
+
+              Expect.isNone decodedLegacyBrief.AccentHue "Missing accentHue decodes as None"
+
+              Expect.equal
+                  decodedLegacyBrief.ChromaticDistribution
+                  ChromaticDistribution.Balanced
+                  "Missing chromaticDistribution defaults to Balanced"
+
+              Expect.floatClose Accuracy.medium decodedLegacyBrief.TonalDepth 0.5 "Missing tonalDepth defaults to 0.5"
+
+              Expect.equal
+                  decodedLegacyBrief.Spatial
+                  SpatialBrief.empty
+                  "Missing spatial defaults to SpatialBrief.empty"
           } ]

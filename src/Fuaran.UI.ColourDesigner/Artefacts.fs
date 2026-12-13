@@ -30,13 +30,12 @@ type LockedColourAnchors =
       SecondaryInkHex: string option
       StructuralChromeHex: string option
       BorderRuleHex: string option
+      AccentGraphicalHex: string option
+      AccentFgHex: string option
       ToneAnchors: Map<ToneVariant, LockedToneAnchor> }
 
-/// Optional font-family overrides for the three typographic voices (`Display`, `Sans`, `Mono`).
-type BriefTypographyOverrides =
-    { DisplayFontFamily: string option
-      SansFontFamily: string option
-      MonoFontFamily: string option }
+/// Compatibility alias for `TypographyBrief` (`FontDesigner`).
+type BriefTypographyOverrides = TypographyBrief
 
 /// Analytical chart series and status colour settings on a `ChromaticBrief`.
 type BriefChartPreset =
@@ -46,7 +45,8 @@ type BriefChartPreset =
       NeutralHex: string option
       OptimisePermutation: bool }
 
-/// Persistent human- and AI-authored chromatic starting point (`*.brief.json`) targeting a `DesignLanguageSpec`.
+/// Persistent human- and AI-authored chromatic, typographic, and spatial starting point (`*.brief.json`)
+/// targeting a `DesignLanguageSpec`.
 type ChromaticBrief =
     { Name: string
       Version: string
@@ -54,11 +54,16 @@ type ChromaticBrief =
       DesignLanguageId: string
       IdentityHue: float option
       IdentityChroma: float option
+      AccentHue: float option
+      AccentChroma: float option
       PaperTemperature: float
+      TonalDepth: float
+      ChromaticDistribution: ChromaticDistribution
       ContrastFloors: BriefContrastFloors
       LockedAnchors: LockedColourAnchors
-      Typography: BriefTypographyOverrides
+      Typography: TypographyBrief
       Density: DensityProfile
+      Spatial: SpatialBrief
       ChartPreset: BriefChartPreset
       CarriedInvariants: Invariant list }
 
@@ -90,13 +95,12 @@ module ChromaticBrief =
           SecondaryInkHex = None
           StructuralChromeHex = None
           BorderRuleHex = None
+          AccentGraphicalHex = None
+          AccentFgHex = None
           ToneAnchors = Map.empty }
 
     /// Empty typography overrides (delegating all voices to the `DesignLanguageSpec`).
-    let emptyTypographyOverrides: BriefTypographyOverrides =
-        { DisplayFontFamily = None
-          SansFontFamily = None
-          MonoFontFamily = None }
+    let emptyTypographyOverrides: TypographyBrief = TypographyBrief.empty
 
     /// Default chart preset (delegating series to the `DesignLanguageSpec`).
     let defaultChartPreset: BriefChartPreset =
@@ -114,11 +118,16 @@ module ChromaticBrief =
           DesignLanguageId = designLanguageId
           IdentityHue = None
           IdentityChroma = None
+          AccentHue = None
+          AccentChroma = None
           PaperTemperature = 0.0
+          TonalDepth = 0.5
+          ChromaticDistribution = ChromaticDistribution.Balanced
           ContrastFloors = defaultContrastFloors
           LockedAnchors = emptyLockedAnchors
-          Typography = emptyTypographyOverrides
+          Typography = TypographyBrief.empty
           Density = DensityProfile.Standard
+          Spatial = SpatialBrief.empty
           ChartPreset = defaultChartPreset
           CarriedInvariants = [] }
 
@@ -195,7 +204,9 @@ module ChromaticBrief =
                 | _ -> None)
 
         JObj(
-            [ optHex "borderRuleHex" la.BorderRuleHex
+            [ optHex "accentFgHex" la.AccentFgHex
+              optHex "accentGraphicalHex" la.AccentGraphicalHex
+              optHex "borderRuleHex" la.BorderRuleHex
               optHex "paperHex" la.PaperHex
               optHex "primaryInkHex" la.PrimaryInkHex
               optHex "secondaryInkHex" la.SecondaryInkHex
@@ -223,44 +234,11 @@ module ChromaticBrief =
                             |> Result.bind (fun chrome ->
                                 decodeOptHex path "borderRuleHex" f
                                 |> Result.bind (fun rule ->
-                                    match tryField "toneAnchors" f with
-                                    | None ->
-                                        Ok
-                                            { PaperHex = paper
-                                              PrimaryInkHex = pInk
-                                              SecondarySurfaceHex = sSurf
-                                              SecondaryInkHex = sInk
-                                              StructuralChromeHex = chrome
-                                              BorderRuleHex = rule
-                                              ToneAnchors = Map.empty }
-                                    | Some taVal ->
-                                        asObj (path + ".toneAnchors") taVal
-                                        |> Result.bind (fun tf ->
-                                            let mutable acc = Map.empty
-                                            let mutable err: CodecError option = None
-                                            let arr = tf |> List.toArray
-                                            let last = arr.Length - 1
-
-                                            for i = 0 to last do
-                                                if err.IsNone then
-                                                    let k, child = arr[i]
-                                                    let cPath = path + ".toneAnchors." + k
-
-                                                    match ToneMap.tryParseTone k with
-                                                    | None ->
-                                                        err <-
-                                                            Some
-                                                                { Code = CodecErrorCode.UnknownToken
-                                                                  Path = cPath
-                                                                  Message =
-                                                                    sprintf "Unknown ToneVariant '%s'." k }
-                                                    | Some tone ->
-                                                        match decodeToneAnchor cPath child with
-                                                        | Ok anchor -> acc <- Map.add tone anchor acc
-                                                        | Error e -> err <- Some e
-
-                                            match err with
-                                            | Some e -> Error e
+                                    decodeOptHex path "accentGraphicalHex" f
+                                    |> Result.bind (fun accG ->
+                                        decodeOptHex path "accentFgHex" f
+                                        |> Result.bind (fun accFg ->
+                                            match tryField "toneAnchors" f with
                                             | None ->
                                                 Ok
                                                     { PaperHex = paper
@@ -269,15 +247,62 @@ module ChromaticBrief =
                                                       SecondaryInkHex = sInk
                                                       StructuralChromeHex = chrome
                                                       BorderRuleHex = rule
-                                                      ToneAnchors = acc }))))))))
+                                                      AccentGraphicalHex = accG
+                                                      AccentFgHex = accFg
+                                                      ToneAnchors = Map.empty }
+                                            | Some taVal ->
+                                                asObj (path + ".toneAnchors") taVal
+                                                |> Result.bind (fun tf ->
+                                                    let mutable acc = Map.empty
+                                                    let mutable err: CodecError option = None
+                                                    let arr = tf |> List.toArray
+                                                    let last = arr.Length - 1
+
+                                                    for i = 0 to last do
+                                                        if err.IsNone then
+                                                            let k, child = arr[i]
+                                                            let cPath = path + ".toneAnchors." + k
+
+                                                            match ToneMap.tryParseTone k with
+                                                            | None ->
+                                                                err <-
+                                                                    Some
+                                                                        { Code = CodecErrorCode.UnknownToken
+                                                                          Path = cPath
+                                                                          Message =
+                                                                            sprintf
+                                                                                "Unknown ToneVariant '%s'."
+                                                                                k }
+                                                            | Some tone ->
+                                                                match decodeToneAnchor cPath child with
+                                                                | Ok anchor -> acc <- Map.add tone anchor acc
+                                                                | Error e -> err <- Some e
+
+                                                    match err with
+                                                    | Some e -> Error e
+                                                    | None ->
+                                                        Ok
+                                                            { PaperHex = paper
+                                                              PrimaryInkHex = pInk
+                                                              SecondarySurfaceHex = sSurf
+                                                              SecondaryInkHex = sInk
+                                                              StructuralChromeHex = chrome
+                                                              BorderRuleHex = rule
+                                                              AccentGraphicalHex = accG
+                                                              AccentFgHex = accFg
+                                                              ToneAnchors = acc }))))))))))
 
     /// Build the canonical `JVal` AST for a `ChromaticBrief`.
     let toJson (brief: ChromaticBrief) : JVal =
         let carriedJson =
             DesignLanguageSpec.encodeCombinedInvariants brief.CarriedInvariants []
 
+        let spatialJson = SpatialBrief.toJson brief.Spatial
+
         JObj(
             [ Some("$type", JStr "ChromaticBrief")
+              brief.AccentChroma |> Option.map (fun c -> "accentChroma", JFloat c)
+              brief.AccentHue |> Option.map (fun h -> "accentHue", JFloat h)
               (if brief.CarriedInvariants.IsEmpty then
                    None
                else
@@ -294,6 +319,7 @@ module ChromaticBrief =
                       |> List.choose id
                   )
               )
+              Some("chromaticDistribution", JStr(ChromaticDistribution.toString brief.ChromaticDistribution))
               Some(
                   "contrastFloors",
                   JObj
@@ -310,18 +336,11 @@ module ChromaticBrief =
               Some("lockedAnchors", encodeLockedAnchors brief.LockedAnchors)
               Some("name", JStr brief.Name)
               Some("paperTemperature", JFloat brief.PaperTemperature)
-              Some(
-                  "typography",
-                  JObj(
-                      [ brief.Typography.DisplayFontFamily
-                        |> Option.map (fun s -> "displayFontFamily", JStr s)
-                        brief.Typography.MonoFontFamily
-                        |> Option.map (fun s -> "monoFontFamily", JStr s)
-                        brief.Typography.SansFontFamily
-                        |> Option.map (fun s -> "sansFontFamily", JStr s) ]
-                      |> List.choose id
-                  )
-              )
+              (match spatialJson with
+               | JObj [] -> None
+               | _ -> Some("spatial", spatialJson))
+              Some("tonalDepth", JFloat brief.TonalDepth)
+              Some("typography", TypographyBrief.toJson brief.Typography)
               Some("version", JStr brief.Version) ]
             |> List.choose id
         )
@@ -361,19 +380,6 @@ module ChromaticBrief =
                           BrandCriticalMinDeltaE = bc }
             }
 
-        let decTypo p j =
-            codecResult {
-                let! tf = asObj p j
-                let! disp = optField p "displayFontFamily" tf asNonEmptyStr
-                let! sans = optField p "sansFontFamily" tf asNonEmptyStr
-                let! mono = optField p "monoFontFamily" tf asNonEmptyStr
-
-                return
-                    { DisplayFontFamily = disp
-                      SansFontFamily = sans
-                      MonoFontFamily = mono }
-            }
-
         let decChart p j =
             codecResult {
                 let! ch = asObj p j
@@ -403,6 +409,13 @@ module ChromaticBrief =
                       OptimisePermutation = optP }
             }
 
+        let decDist p j =
+            asStr p j
+            |> Result.bind (fun s ->
+                match ChromaticDistribution.tryParse s with
+                | Some d -> Ok d
+                | None -> fail CodecErrorCode.UnknownToken p (sprintf "Unknown ChromaticDistribution '%s'." s))
+
         codecResult {
             let! f = asObj "$" root
             let! tagOpt = optField "$" "$type" f asStr
@@ -421,12 +434,17 @@ module ChromaticBrief =
                 let! desc = optField "$" "description" f asStr
                 let! idHue = optField "$" "identityHue" f asFloatVal
                 let! idChroma = optField "$" "identityChroma" f asFloatVal
+                let! accHue = optField "$" "accentHue" f asFloatVal
+                let! accChroma = optField "$" "accentChroma" f asFloatVal
 
-                match idChroma with
-                | Some c when c < 0.0 ->
+                match idChroma, accChroma with
+                | Some c, _ when c < 0.0 ->
                     return! fail CodecErrorCode.OutOfRange "$.identityChroma" "identityChroma must be >= 0.0."
+                | _, Some ac when ac < 0.0 ->
+                    return! fail CodecErrorCode.OutOfRange "$.accentChroma" "accentChroma must be >= 0.0."
                 | _ ->
                     let! temp = dfltField "$" "paperTemperature" 0.0 f asFloatVal
+                    let! depth = dfltField "$" "tonalDepth" 0.5 f asFloatVal
 
                     if temp < -1.0 || temp > 1.0 then
                         return!
@@ -434,10 +452,13 @@ module ChromaticBrief =
                                 CodecErrorCode.OutOfRange
                                 "$.paperTemperature"
                                 "paperTemperature must lie in [-1.0, 1.0]."
+                    elif depth < 0.0 || depth > 1.0 then
+                        return! fail CodecErrorCode.OutOfRange "$.tonalDepth" "tonalDepth must lie in [0.0, 1.0]."
                     else
+                        let! dist = dfltField "$" "chromaticDistribution" ChromaticDistribution.Balanced f decDist
                         let! floors = dfltField "$" "contrastFloors" defaultContrastFloors f decFloors
                         let! anchors = dfltField "$" "lockedAnchors" emptyLockedAnchors f decodeLockedAnchors
-                        let! typo = dfltField "$" "typography" emptyTypographyOverrides f decTypo
+                        let! typo = dfltField "$" "typography" TypographyBrief.empty f TypographyBrief.decode
 
                         let! density =
                             dfltField "$" "density" DensityProfile.Standard f (fun p j ->
@@ -448,6 +469,7 @@ module ChromaticBrief =
                                     | None ->
                                         fail CodecErrorCode.UnknownToken p (sprintf "Unknown DensityProfile '%s'." s)))
 
+                        let! spatial = dfltField "$" "spatial" SpatialBrief.empty f SpatialBrief.decode
                         let! chart = dfltField "$" "chartPreset" defaultChartPreset f decChart
 
                         let! carried =
@@ -466,11 +488,16 @@ module ChromaticBrief =
                               DesignLanguageId = dlId
                               IdentityHue = idHue |> Option.map Oklch.normalizeHue
                               IdentityChroma = idChroma
+                              AccentHue = accHue |> Option.map Oklch.normalizeHue
+                              AccentChroma = accChroma
                               PaperTemperature = temp
+                              TonalDepth = depth
+                              ChromaticDistribution = dist
                               ContrastFloors = floors
                               LockedAnchors = anchors
                               Typography = typo
                               Density = density
+                              Spatial = spatial
                               ChartPreset = chart
                               CarriedInvariants = carried }
         }
@@ -678,7 +705,11 @@ module Brief =
           DesignLanguageId = designLanguageId
           IdentityHue = derivedBrandLch |> Option.map _.H
           IdentityChroma = derivedBrandLch |> Option.map _.C
+          AccentHue = None
+          AccentChroma = None
           PaperTemperature = paperTemp
+          TonalDepth = 0.5
+          ChromaticDistribution = ChromaticDistribution.Balanced
           ContrastFloors =
             { ChromaticBrief.defaultContrastFloors with
                 TextContrastFloor = textFloor
@@ -690,12 +721,16 @@ module Brief =
               SecondaryInkHex = subduedAnchor.FgHex
               StructuralChromeHex = tryHexByStem [ "surface-chrome-bg"; "chrome-bg" ]
               BorderRuleHex = defaultAnchor.BorderHex
+              AccentGraphicalHex = None
+              AccentFgHex = None
               ToneAnchors = toneAnchors }
           Typography =
-            { DisplayFontFamily = displayFont
-              SansFontFamily = sansFont
-              MonoFontFamily = monoFont }
+            { TypographyBrief.empty with
+                DisplayFontFamily = displayFont
+                SansFontFamily = sansFont
+                MonoFontFamily = monoFont }
           Density = DensityProfile.Standard
+          Spatial = SpatialBrief.empty
           ChartPreset = chartPreset
           CarriedInvariants = manifest.Invariants }
 
@@ -785,6 +820,10 @@ type ThemeSpecification =
     { Meta: ManifestMeta
       DesignLanguageId: string
       DesignLanguageVersion: string
+      ChromaticDistribution: ChromaticDistribution
+      TonalDepth: float
+      Typography: TypographyBrief
+      Spatial: SpatialBrief
       Tokens: SpecToken list
       BoxSurfaceRules: BoxSurfaceRule list
       AppearanceRules: AutoAppearanceRule list
@@ -1093,23 +1132,49 @@ module ThemeSpecification =
                 |> List.choose id
             )
 
-        JObj
-            [ "$type", JStr "ThemeSpecification"
-              "appearanceRules", JArr(spec.AppearanceRules |> List.map DesignLanguageSpec.encodeAutoAppearanceRule)
-              "boxSurfaceRules", JArr(spec.BoxSurfaceRules |> List.map DesignLanguageSpec.encodeBoxSurfaceRule)
-              "componentOverrides", JArr(spec.ComponentOverrides |> List.map encodeComponentOverride)
-              "defaultAppearance", JStr(ConcreteAppearance.toString spec.DefaultAppearance)
-              "designLanguageId", JStr spec.DesignLanguageId
-              "designLanguageVersion", JStr spec.DesignLanguageVersion
-              "invariants", DesignLanguageSpec.encodeCombinedInvariants spec.ManifestInvariants spec.DesignerInvariants
-              "meta", metaObj
-              "tokens", tokensTree ]
+        let spatialJson = SpatialBrief.toJson spec.Spatial
+        let typoJson = TypographyBrief.toJson spec.Typography
+
+        JObj(
+            [ Some("$type", JStr "ThemeSpecification")
+              Some(
+                  "appearanceRules",
+                  JArr(spec.AppearanceRules |> List.map DesignLanguageSpec.encodeAutoAppearanceRule)
+              )
+              Some("boxSurfaceRules", JArr(spec.BoxSurfaceRules |> List.map DesignLanguageSpec.encodeBoxSurfaceRule))
+              Some("chromaticDistribution", JStr(ChromaticDistribution.toString spec.ChromaticDistribution))
+              Some("componentOverrides", JArr(spec.ComponentOverrides |> List.map encodeComponentOverride))
+              Some("defaultAppearance", JStr(ConcreteAppearance.toString spec.DefaultAppearance))
+              Some("designLanguageId", JStr spec.DesignLanguageId)
+              Some("designLanguageVersion", JStr spec.DesignLanguageVersion)
+              Some(
+                  "invariants",
+                  DesignLanguageSpec.encodeCombinedInvariants spec.ManifestInvariants spec.DesignerInvariants
+              )
+              Some("meta", metaObj)
+              (match spatialJson with
+               | JObj [] -> None
+               | _ -> Some("spatial", spatialJson))
+              Some("tokens", tokensTree)
+              Some("tonalDepth", JFloat spec.TonalDepth)
+              (match typoJson with
+               | JObj [] -> None
+               | _ -> Some("typography", typoJson)) ]
+            |> List.choose id
+        )
 
     /// Encode a `ThemeSpecification` (`*.theme-spec.json`) to canonical cross-host JSON.
     let encode (spec: ThemeSpecification) : string = writeCanonical (toJson spec)
 
     /// Decode a `ThemeSpecification` from a parsed `JVal` AST.
     let ofJson (root: JVal) : Result<ThemeSpecification, CodecError> =
+        let decDist p j =
+            asStr p j
+            |> Result.bind (fun s ->
+                match ChromaticDistribution.tryParse s with
+                | Some d -> Ok d
+                | None -> fail CodecErrorCode.UnknownToken p (sprintf "Unknown ChromaticDistribution '%s'." s))
+
         asObj "$" root
         |> Result.bind (fun f ->
             optField "$" "$type" f asStr
@@ -1140,51 +1205,102 @@ module ThemeSpecification =
                         |> Result.bind (fun dlId ->
                             dfltField "$" "designLanguageVersion" "1.0.0" f asNonEmptyStr
                             |> Result.bind (fun dlVer ->
-                                reqField "$" "tokens" f (fun p j ->
-                                    asObj p j |> Result.map (fun _ -> walkDtcgTokens "" j))
-                                |> Result.bind (fun tokens ->
-                                    dfltField "$" "boxSurfaceRules" [] f (fun p j ->
-                                        decodeList p DesignLanguageSpec.decodeBoxSurfaceRule j)
-                                    |> Result.bind (fun boxRules ->
-                                        dfltField "$" "appearanceRules" [] f (fun p j ->
-                                            decodeList p DesignLanguageSpec.decodeAutoAppearanceRule j)
-                                        |> Result.bind (fun appRules ->
+                                dfltField "$" "chromaticDistribution" ChromaticDistribution.Balanced f decDist
+                                |> Result.bind (fun dist ->
+                                    dfltField "$" "tonalDepth" 0.5 f asFloatVal
+                                    |> Result.bind (fun depth ->
+                                        if depth < 0.0 || depth > 1.0 then
+                                            fail
+                                                CodecErrorCode.OutOfRange
+                                                "$.tonalDepth"
+                                                "tonalDepth must lie in [0.0, 1.0]."
+                                        else
                                             dfltField
                                                 "$"
-                                                "defaultAppearance"
-                                                ConcreteAppearance.Plain
+                                                "typography"
+                                                TypographyBrief.empty
                                                 f
-                                                (fun p j ->
-                                                    asStr p j
-                                                    |> Result.bind (fun s ->
-                                                        match ConcreteAppearance.tryParse s with
-                                                        | Some a -> Ok a
-                                                        | None ->
-                                                            fail
-                                                                CodecErrorCode.UnknownToken
+                                                TypographyBrief.decode
+                                            |> Result.bind (fun typo ->
+                                                dfltField "$" "spatial" SpatialBrief.empty f SpatialBrief.decode
+                                                |> Result.bind (fun spatial ->
+                                                    reqField "$" "tokens" f (fun p j ->
+                                                        asObj p j |> Result.map (fun _ -> walkDtcgTokens "" j))
+                                                    |> Result.bind (fun tokens ->
+                                                        dfltField "$" "boxSurfaceRules" [] f (fun p j ->
+                                                            decodeList
                                                                 p
-                                                                (sprintf "Unknown ConcreteAppearance '%s'." s)))
-                                            |> Result.bind (fun dfltApp ->
-                                                dfltField "$" "componentOverrides" [] f (fun p j ->
-                                                    decodeList p decodeComponentOverride j)
-                                                |> Result.bind (fun overrides ->
-                                                    dfltField
-                                                        "$"
-                                                        "invariants"
-                                                        ([], [])
-                                                        f
-                                                        DesignLanguageSpec.decodeCombinedInvariants
-                                                    |> Result.map (fun (mInvs, dInvs) ->
-                                                        { Meta = meta
-                                                          DesignLanguageId = dlId
-                                                          DesignLanguageVersion = dlVer
-                                                          Tokens = tokens
-                                                          BoxSurfaceRules = boxRules
-                                                          AppearanceRules = appRules
-                                                          DefaultAppearance = dfltApp
-                                                          ComponentOverrides = overrides
-                                                          ManifestInvariants = mInvs
-                                                          DesignerInvariants = dInvs })))))))))))
+                                                                DesignLanguageSpec.decodeBoxSurfaceRule
+                                                                j)
+                                                        |> Result.bind (fun boxRules ->
+                                                            dfltField "$" "appearanceRules" [] f (fun p j ->
+                                                                decodeList
+                                                                    p
+                                                                    DesignLanguageSpec.decodeAutoAppearanceRule
+                                                                    j)
+                                                            |> Result.bind (fun appRules ->
+                                                                dfltField
+                                                                    "$"
+                                                                    "defaultAppearance"
+                                                                    ConcreteAppearance.Plain
+                                                                    f
+                                                                    (fun p j ->
+                                                                        asStr p j
+                                                                        |> Result.bind (fun s ->
+                                                                            match
+                                                                                ConcreteAppearance.tryParse
+                                                                                    s
+                                                                            with
+                                                                            | Some a -> Ok a
+                                                                            | None ->
+                                                                                fail
+                                                                                    CodecErrorCode.UnknownToken
+                                                                                    p
+                                                                                    (sprintf
+                                                                                        "Unknown ConcreteAppearance '%s'."
+                                                                                        s)))
+                                                                |> Result.bind (fun dfltApp ->
+                                                                    dfltField
+                                                                        "$"
+                                                                        "componentOverrides"
+                                                                        []
+                                                                        f
+                                                                        (fun p j ->
+                                                                            decodeList
+                                                                                p
+                                                                                decodeComponentOverride
+                                                                                j)
+                                                                    |> Result.bind (fun overrides ->
+                                                                        dfltField
+                                                                            "$"
+                                                                            "invariants"
+                                                                            ([], [])
+                                                                            f
+                                                                            DesignLanguageSpec.decodeCombinedInvariants
+                                                                        |> Result.map
+                                                                            (fun (mInvs, dInvs) ->
+                                                                                { Meta = meta
+                                                                                  DesignLanguageId = dlId
+                                                                                  DesignLanguageVersion =
+                                                                                    dlVer
+                                                                                  ChromaticDistribution =
+                                                                                    dist
+                                                                                  TonalDepth = depth
+                                                                                  Typography = typo
+                                                                                  Spatial = spatial
+                                                                                  Tokens = tokens
+                                                                                  BoxSurfaceRules =
+                                                                                    boxRules
+                                                                                  AppearanceRules =
+                                                                                    appRules
+                                                                                  DefaultAppearance =
+                                                                                    dfltApp
+                                                                                  ComponentOverrides =
+                                                                                    overrides
+                                                                                  ManifestInvariants =
+                                                                                    mInvs
+                                                                                  DesignerInvariants =
+                                                                                    dInvs })))))))))))))))
 
     /// Decode a `ThemeSpecification` (`*.theme-spec.json`) under explicit `JsonLimits`.
     let decodeWithLimits (limits: JsonLimits) (json: string) : Result<ThemeSpecification, CodecError> =
@@ -1228,12 +1344,34 @@ type ResolvedToneStates =
       DisabledFg: string
       DisabledBorder: string }
 
-/// Complete 122-slot `#rrggbb` palette (`10` baselines + `42` idle tone slots + `70` state tone slots) for one `(ThemeMode, ConcreteSurface)`.
+/// 6 secondary-accent `#rrggbb` colour slots resolved per `(ThemeMode, ConcreteSurface)`.
+type ResolvedAccent =
+    { SubtleBg: string
+      Fg: string
+      Graphical: string
+      OutlineBorder: string
+      SolidBg: string
+      OnSolid: string }
+
+/// 8 solver-verified code-syntax `#rrggbb` tokens for one `ThemeMode` (`>= 4.5:1` against `Bg`).
+type ResolvedCodeSyntax =
+    { Bg: string
+      Fg: string
+      Keyword: string
+      String: string
+      Number: string
+      Comment: string
+      Type: string
+      Punctuation: string }
+
+/// Complete 122-slot `#rrggbb` palette (`10` baselines + `42` idle tone slots + `70` state tone slots)
+/// plus the 6 secondary `Accent` slots for one `(ThemeMode, ConcreteSurface)`.
 type SurfacePalette =
     { Polarity: SurfacePolarity
       Baselines: SurfaceBaselines
       Tones: ToneMap<ResolvedToneIdle>
-      States: ToneMap<ResolvedToneStates> }
+      States: ToneMap<ResolvedToneStates>
+      Accent: ResolvedAccent }
 
 /// 42 mode-invariant typography, spacing, geometry, and read-only chart CSS tokens (`122 + 42 = 164` distinct `--fuaran-*` stems).
 type ResolvedScaleTokens =
@@ -1283,14 +1421,22 @@ type ResolvedElementStyle =
       IconInkHex: string }
 
 /// Dense, alias-free compiler output (`*.resolved-theme.json`) carrying `2 modes * 5 surfaces * 122 colour slots = 1,220`
-/// concrete `#rrggbb` colour values plus `42` mode-invariant scale tokens (`164` distinct `--fuaran-*` CSS variable names).
+/// concrete `#rrggbb` colour values, `42` mode-invariant scale tokens, and `27` Design Studio tokens (`8` code syntax,
+/// `6` secondary accent, `3` control heights, `2` measure/gutter, `8` live separation rules) for `191` distinct
+/// `--fuaran-*` CSS variable names.
 type ResolvedTheme =
     { Meta: ManifestMeta
       DesignLanguageId: string
       DesignLanguageVersion: string
+      ChromaticDistribution: ChromaticDistribution
+      TonalDepth: float
       Light: SurfaceMap<SurfacePalette>
       Dark: SurfaceMap<SurfacePalette>
+      LightCodeSyntax: ResolvedCodeSyntax
+      DarkCodeSyntax: ResolvedCodeSyntax
       Scale: ResolvedScaleTokens
+      Typography: ResolvedTypography
+      Spatial: ResolvedSpatial
       ButtonFontSize: string
       FocusRingStyle: string
       TabPaddingY: string
@@ -1318,7 +1464,7 @@ module ResolvedTheme =
     [<Literal>]
     let ColourSlotsPerSurface = 122
 
-    /// Total number of concrete colour values across `2 modes * 5 surfaces * 122 slots` (`1,220`).
+    /// Total number of concrete surface/tone colour values across `2 modes * 5 surfaces * 122 slots` (`1,220`).
     [<Literal>]
     let TotalColourValues = 1220
 
@@ -1326,9 +1472,13 @@ module ResolvedTheme =
     [<Literal>]
     let ScaleTokenCount = 42
 
-    /// Total distinct `--fuaran-*` CSS custom-property stems emitted on `:root` (`122 + 42 = 164`).
+    /// Number of Design Studio CSS tokens (`8` code syntax + `6` accent + `3` control height + `2` measure/gutter + `8` separation = `27`).
     [<Literal>]
-    let TotalCssVariableCount = 164
+    let DesignStudioTokenCount = 27
+
+    /// Total distinct `--fuaran-*` CSS custom-property stems emitted on `:root` (`122 + 42 + 27 = 191`).
+    [<Literal>]
+    let TotalCssVariableCount = 191
 
     /// Look up the `SurfacePalette` for `(mode, surface)`.
     let surfacePalette (mode: ThemeMode) (surface: ConcreteSurface) (theme: ResolvedTheme) : SurfacePalette =
@@ -1430,6 +1580,46 @@ module ResolvedTheme =
           "--fuaran-chart-positive", scale.ChartPositiveHex
           "--fuaran-chart-negative", scale.ChartNegativeHex
           "--fuaran-chart-neutral", scale.ChartNeutralHex ]
+
+    /// Project a `ResolvedAccent` into its exact 6 `--fuaran-accent-*` CSS custom-property pairs.
+    let accentCssVariables (accent: ResolvedAccent) : (string * string) list =
+        [ "--fuaran-accent-subtle-bg", accent.SubtleBg
+          "--fuaran-accent-fg", accent.Fg
+          "--fuaran-accent-graphical", accent.Graphical
+          "--fuaran-accent-outline-border", accent.OutlineBorder
+          "--fuaran-accent-solid-bg", accent.SolidBg
+          "--fuaran-accent-on-solid", accent.OnSolid ]
+
+    /// Project a `ResolvedCodeSyntax` into its exact 8 `--fuaran-code-*` CSS custom-property pairs.
+    let codeSyntaxCssVariables (syntax: ResolvedCodeSyntax) : (string * string) list =
+        [ "--fuaran-code-bg", syntax.Bg
+          "--fuaran-code-fg", syntax.Fg
+          "--fuaran-code-keyword", syntax.Keyword
+          "--fuaran-code-string", syntax.String
+          "--fuaran-code-number", syntax.Number
+          "--fuaran-code-comment", syntax.Comment
+          "--fuaran-code-type", syntax.Type
+          "--fuaran-code-punctuation", syntax.Punctuation ]
+
+    /// Look up the `ResolvedCodeSyntax` for `mode`.
+    let codeSyntax (mode: ThemeMode) (theme: ResolvedTheme) : ResolvedCodeSyntax =
+        match mode with
+        | ThemeMode.Light -> theme.LightCodeSyntax
+        | ThemeMode.Dark -> theme.DarkCodeSyntax
+
+    /// Project the 27 Design Studio CSS custom-property pairs (`6` accent + `8` code syntax +
+    /// `3` control heights + `2` measure/gutter + `8` live separation rules) for `(mode, surface)`.
+    let designStudioCssVariables
+        (mode: ThemeMode)
+        (surface: ConcreteSurface)
+        (theme: ResolvedTheme)
+        : (string * string) list =
+        let pal = surfacePalette mode surface theme
+
+        accentCssVariables pal.Accent
+        @ codeSyntaxCssVariables (codeSyntax mode theme)
+        @ FontDesigner.controlHeightCssVariables theme.Typography
+        @ SpatialDesigner.spatialCssVariables mode theme.Spatial
 
     /// Count all concrete colour values stored across `Light` and `Dark` surface palettes (`1,220`).
     let colourValueCount (theme: ResolvedTheme) : int =
@@ -1664,9 +1854,92 @@ module ResolvedTheme =
                                                       DisabledFg = dFg
                                                       DisabledBorder = dB })))))))))))
 
+    let private encodeAccent (a: ResolvedAccent) : JVal =
+        JObj
+            [ "fg", JStr a.Fg
+              "graphical", JStr a.Graphical
+              "onSolid", JStr a.OnSolid
+              "outlineBorder", JStr a.OutlineBorder
+              "solidBg", JStr a.SolidBg
+              "subtleBg", JStr a.SubtleBg ]
+
+    let private decodeAccent (path: string) (v: JVal) : Result<ResolvedAccent, CodecError> =
+        codecResult {
+            let! f = asObj path v
+            let! subBg = reqField path "subtleBg" f decodeHex
+            let! fg = reqField path "fg" f decodeHex
+            let! graph = reqField path "graphical" f decodeHex
+            let! outB = reqField path "outlineBorder" f decodeHex
+            let! solBg = reqField path "solidBg" f decodeHex
+            let! onSol = reqField path "onSolid" f decodeHex
+
+            return
+                { SubtleBg = subBg
+                  Fg = fg
+                  Graphical = graph
+                  OutlineBorder = outB
+                  SolidBg = solBg
+                  OnSolid = onSol }
+        }
+
+    let private defaultCodeSyntaxLight: ResolvedCodeSyntax =
+        { Bg = "#1e1e2e"
+          Fg = "#cdd6f4"
+          Keyword = "#93c5fd"
+          String = "#6ee7b7"
+          Number = "#fcd34d"
+          Comment = "#a6adc8"
+          Type = "#89dceb"
+          Punctuation = "#bac2de" }
+
+    let private defaultCodeSyntaxDark: ResolvedCodeSyntax =
+        { Bg = "#11111b"
+          Fg = "#cdd6f4"
+          Keyword = "#93c5fd"
+          String = "#6ee7b7"
+          Number = "#fcd34d"
+          Comment = "#a6adc8"
+          Type = "#89dceb"
+          Punctuation = "#bac2de" }
+
+    let private encodeCodeSyntax (c: ResolvedCodeSyntax) : JVal =
+        JObj
+            [ "bg", JStr c.Bg
+              "comment", JStr c.Comment
+              "fg", JStr c.Fg
+              "keyword", JStr c.Keyword
+              "number", JStr c.Number
+              "punctuation", JStr c.Punctuation
+              "string", JStr c.String
+              "type", JStr c.Type ]
+
+    let private decodeCodeSyntax (path: string) (v: JVal) : Result<ResolvedCodeSyntax, CodecError> =
+        codecResult {
+            let! f = asObj path v
+            let! bg = reqField path "bg" f decodeHex
+            let! fg = reqField path "fg" f decodeHex
+            let! kw = reqField path "keyword" f decodeHex
+            let! str = reqField path "string" f decodeHex
+            let! num = reqField path "number" f decodeHex
+            let! com = reqField path "comment" f decodeHex
+            let! typ = reqField path "type" f decodeHex
+            let! punc = reqField path "punctuation" f decodeHex
+
+            return
+                { Bg = bg
+                  Fg = fg
+                  Keyword = kw
+                  String = str
+                  Number = num
+                  Comment = com
+                  Type = typ
+                  Punctuation = punc }
+        }
+
     let private encodeSurfacePalette (p: SurfacePalette) : JVal =
         JObj
-            [ "baselines", encodeBaselines p.Baselines
+            [ "accent", encodeAccent p.Accent
+              "baselines", encodeBaselines p.Baselines
               "polarity", JStr(SurfacePolarity.toString p.Polarity)
               "states", encodeToneMap encodeToneStates p.States
               "tones", encodeToneMap encodeToneIdle p.Tones ]
@@ -1686,11 +1959,22 @@ module ResolvedTheme =
                     reqField path "tones" f (decodeToneMap decodeToneIdle)
                     |> Result.bind (fun tones ->
                         reqField path "states" f (decodeToneMap decodeToneStates)
-                        |> Result.map (fun states ->
-                            { Polarity = pol
-                              Baselines = baseL
-                              Tones = tones
-                              States = states })))))
+                        |> Result.bind (fun states ->
+                            let fallbackAccent: ResolvedAccent =
+                                { SubtleBg = tones.Brand.SubtleBg
+                                  Fg = tones.Brand.Fg
+                                  Graphical = tones.Brand.OutlineBorder
+                                  OutlineBorder = tones.Brand.OutlineBorder
+                                  SolidBg = tones.Brand.SolidBg
+                                  OnSolid = tones.Brand.OnSolid }
+
+                            dfltField path "accent" fallbackAccent f decodeAccent
+                            |> Result.map (fun accent ->
+                                { Polarity = pol
+                                  Baselines = baseL
+                                  Tones = tones
+                                  States = states
+                                  Accent = accent }))))))
 
     let private encodeScaleTokens (s: ResolvedScaleTokens) : JVal =
         JObj
@@ -1769,9 +2053,11 @@ module ResolvedTheme =
               "boxSurfaceRules", JArr(theme.BoxSurfaceRules |> List.map DesignLanguageSpec.encodeBoxSurfaceRule)
               "breakpoints", encodeBreakpoints theme.Breakpoints
               "buttonFontSize", JStr theme.ButtonFontSize
+              "chromaticDistribution", JStr(ChromaticDistribution.toString theme.ChromaticDistribution)
               "componentOverrides",
               JArr(theme.ComponentOverrides |> List.map ThemeSpecification.encodeComponentOverride)
               "dark", encodeSurfaceMap encodeSurfacePalette theme.Dark
+              "darkCodeSyntax", encodeCodeSyntax theme.DarkCodeSyntax
               "defaultAppearance", JStr(ConcreteAppearance.toString theme.DefaultAppearance)
               "designLanguageId", JStr theme.DesignLanguageId
               "designLanguageVersion", JStr theme.DesignLanguageVersion
@@ -1782,13 +2068,17 @@ module ResolvedTheme =
               "legacyActiveBorders", encodeToneMap JStr theme.LegacyActiveBorders
               "legacyHoverBorders", encodeToneMap JStr theme.LegacyHoverBorders
               "light", encodeSurfaceMap encodeSurfacePalette theme.Light
+              "lightCodeSyntax", encodeCodeSyntax theme.LightCodeSyntax
               "meta", metaObj
               "rampLabelHex", JStr theme.RampLabelHex
               "scale", encodeScaleTokens theme.Scale
               "sequentialRampHex", JArr(theme.SequentialRampHex |> List.map JStr)
+              "spatial", SpatialDesigner.resolvedToJson theme.Spatial
               "tabIndicatorHeight", JStr theme.TabIndicatorHeight
               "tabPaddingX", JStr theme.TabPaddingX
-              "tabPaddingY", JStr theme.TabPaddingY ]
+              "tabPaddingY", JStr theme.TabPaddingY
+              "tonalDepth", JFloat theme.TonalDepth
+              "typography", FontDesigner.resolvedToJson theme.Typography ]
 
     /// Encode a `ResolvedTheme` (`*.resolved-theme.json`) to canonical cross-host JSON.
     let encode (theme: ResolvedTheme) : string = writeCanonical (toJson theme)
@@ -1808,6 +2098,13 @@ module ResolvedTheme =
                       Description = d }
             }
 
+        let decDist p j =
+            asStr p j
+            |> Result.bind (fun s ->
+                match ChromaticDistribution.tryParse s with
+                | Some d -> Ok d
+                | None -> fail CodecErrorCode.UnknownToken p (sprintf "Unknown ChromaticDistribution '%s'." s))
+
         codecResult {
             let! f = asObj "$" root
             let! tagOpt = optField "$" "$type" f asStr
@@ -1823,8 +2120,12 @@ module ResolvedTheme =
                 let! meta = dfltField "$" "meta" ManifestMeta.anonymous f decMeta
                 let! dlId = reqField "$" "designLanguageId" f asNonEmptyStr
                 let! dlVer = dfltField "$" "designLanguageVersion" "1.0.0" f asNonEmptyStr
+                let! dist = dfltField "$" "chromaticDistribution" ChromaticDistribution.Balanced f decDist
+                let! depth = dfltField "$" "tonalDepth" 0.5 f asFloatVal
                 let! light = reqField "$" "light" f (decodeSurfaceMap decodeSurfacePalette)
                 let! dark = reqField "$" "dark" f (decodeSurfaceMap decodeSurfacePalette)
+                let! lightCode = dfltField "$" "lightCodeSyntax" defaultCodeSyntaxLight f decodeCodeSyntax
+                let! darkCode = dfltField "$" "darkCodeSyntax" defaultCodeSyntaxDark f decodeCodeSyntax
                 let! scale = reqField "$" "scale" f decodeScaleTokens
                 let! bfs = dfltField "$" "buttonFontSize" "var(--fuaran-text-base, 14px)" f asNonEmptyStr
                 let! frs = dfltField "$" "focusRingStyle" "solid" f asNonEmptyStr
@@ -1861,13 +2162,83 @@ module ResolvedTheme =
 
                 let! mInvs, dInvs = dfltField "$" "invariants" ([], []) f DesignLanguageSpec.decodeCombinedInvariants
 
+                let fallbackTypoGrammar: TypographyGrammarSpec =
+                    { DisplayFontFamily = scale.FontDisplay
+                      ReadingFontFamily = scale.FontSans
+                      SansFontFamily = scale.FontSans
+                      MonoFontFamily = scale.FontMono
+                      BaseSizePx = 14.0
+                      ScaleRatio = 1.20
+                      LineHeightBias = 0.0
+                      TrackingBiasEm = 0.0
+                      FontScale = scale.FontScale
+                      FontWeight = scale.FontWeight
+                      LineHeight = scale.LineHeight }
+
+                let fallbackTypo =
+                    FontDesigner.derive fallbackTypoGrammar TypographyBrief.empty DensityProfile.Standard 1.0
+
+                let fallbackGeomGrammar: GeometryGrammarSpec =
+                    { SpacingCompact = scale.Spacing
+                      SpacingStandard = scale.Spacing
+                      SpacingSpacious = scale.Spacing
+                      Radius = scale.Radius
+                      BorderWidth = scale.BorderWidth
+                      ButtonSizeCompact =
+                        { PadY = scale.ButtonPadY
+                          PadX = scale.ButtonPadX
+                          FontSize = bfs }
+                      ButtonSizeStandard =
+                        { PadY = scale.ButtonPadY
+                          PadX = scale.ButtonPadX
+                          FontSize = bfs }
+                      ButtonSizeSpacious =
+                        { PadY = scale.ButtonPadY
+                          PadX = scale.ButtonPadX
+                          FontSize = bfs }
+                      FocusRingWidth = scale.FocusRingWidth
+                      FocusRingOffset = scale.FocusRingOffset
+                      FocusRingStyle = frs
+                      BaselineFocusRingColorHex = None
+                      TabPaddingY = tpy
+                      TabPaddingX = tpx
+                      TabIndicatorHeight = tih
+                      Breakpoints = bp
+                      DefaultSeparation = SeparationStrategy.Borders
+                      SecondarySeparationMix = None
+                      ReadingMeasureRem = 56.0
+                      GutterCompact = "1rem"
+                      GutterStandard = "clamp(1rem, 3vw, 2rem)"
+                      GutterSpacious = "clamp(1.25rem, 4vw, 2.5rem)"
+                      ElevationShadowSm = "0 1px 2px rgba(0, 0, 0, 0.08)"
+                      ElevationShadowMd = "0 4px 12px rgba(0, 0, 0, 0.12)" }
+
+                let fallbackSpatial =
+                    SpatialDesigner.derive
+                        fallbackGeomGrammar
+                        DensityProfile.Standard
+                        SpatialBrief.empty
+                        light.Region.Baselines.SurfaceBg
+                        dark.Region.Baselines.SurfaceBg
+                        boxR
+                        appR
+
+                let! resolvedTypo = dfltField "$" "typography" fallbackTypo f FontDesigner.resolvedOfJson
+                let! resolvedSpatial = dfltField "$" "spatial" fallbackSpatial f SpatialDesigner.resolvedOfJson
+
                 return
                     { Meta = meta
                       DesignLanguageId = dlId
                       DesignLanguageVersion = dlVer
+                      ChromaticDistribution = dist
+                      TonalDepth = depth
                       Light = light
                       Dark = dark
+                      LightCodeSyntax = lightCode
+                      DarkCodeSyntax = darkCode
                       Scale = scale
+                      Typography = resolvedTypo
+                      Spatial = resolvedSpatial
                       ButtonFontSize = bfs
                       FocusRingStyle = frs
                       TabPaddingY = tpy
