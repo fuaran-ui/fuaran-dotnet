@@ -500,16 +500,25 @@ module DisplayPlan =
 
     /// A skeleton's rows are interchangeable placeholders with no identity
     /// beyond their position, so the index IS the key.
-    let skeleton (spec: SkeletonSpec) : Plan<'E> =
-        Plan.classChildren
-            "div"
-            Css.Class.Skeleton
-            [ for i in 1 .. spec.Rows ->
+    let skeletonWith (rows: int) (truncated: bool) : Plan<'E> =
+        let rowPlans =
+            [ for i in 1..rows ->
                   Plan.Element
                       { Tag = "div"
                         Props = [ Prop.Attr("class", Css.Class.SkeletonRow) ]
                         Key = Some(reconciliationKey None i)
                         Content = Content.Empty } ]
+
+        Plan.element
+            "div"
+            ([ Prop.Attr("class", Css.Class.Skeleton) ]
+             @ (if truncated then
+                    [ Prop.Attr("data-fuaran-skeleton-truncated", "true") ]
+                else
+                    []))
+            (Content.Children rowPlans)
+
+    let skeleton (spec: SkeletonSpec) : Plan<'E> = skeletonWith spec.Rows false
 
     /// Phase 821 — the standalone icon. Decorative (`Label = None`) is
     /// `aria-hidden`; labelled is `role="img"` + `aria-label`.
@@ -3843,6 +3852,15 @@ module StructuralPlan =
             [ Prop.Attr("class", Css.Class.FragmentUnresolvedPlaceholder)
               Prop.Attr("data-fuaran-fragment-unresolved", name) ]
             (Content.Text(sprintf "[fuaran:fragment unresolved '%s']" name))
+
+    /// A `FragmentRef` that exceeded the global expanded-node budget (`MaxNodes`).
+    let fragmentBudgetExceeded (name: string) : Plan<'E> =
+        Plan.element
+            "div"
+            [ Prop.Attr("class", Css.Class.DepthExceeded)
+              Prop.Attr("data-fuaran-fragment-budget", "exceeded")
+              Prop.Attr("data-fuaran-fragment", name) ]
+            (Content.Text(sprintf "[fuaran:fragment budget exceeded '%s']" name))
 
     /// A `Mount`'s boundary around what the guest seam rendered (or the
     /// placeholder).

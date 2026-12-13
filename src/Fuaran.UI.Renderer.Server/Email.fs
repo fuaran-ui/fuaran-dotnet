@@ -521,6 +521,7 @@ let rec private renderNode
     (opts: EmailOptions)
     (depth: int)
     (expanding: Set<string>)
+    (budget: FragmentExpansion.RenderBudget)
     (ctx: Render.ServerRenderContext)
     (node: Node<obj>)
     : Markup =
@@ -533,22 +534,32 @@ let rec private renderNode
              + "]")
     elif not (BindingResolver.isNodeVisible ctx.Sources node) then
         omitted
+    elif
+        not (Set.isEmpty expanding)
+        && not (FragmentExpansion.tryEnterExpandedNode budget)
+    then
+        Markup.textElement
+            "p"
+            [ "style", textIn opts mutedColour "font-size:13px;" ]
+            ("[fuaran:fragment budget exceeded '" + Set.minElement expanding + "']")
     else
-        renderKind opts depth expanding ctx node
+        renderKind opts depth expanding budget ctx node
 
 and private children
     (opts: EmailOptions)
     (depth: int)
     (expanding: Set<string>)
+    (budget: FragmentExpansion.RenderBudget)
     (ctx: Render.ServerRenderContext)
     (nodes: Node<obj> list)
     : Markup list =
-    nodes |> List.map (renderNode opts (depth + 1) expanding ctx)
+    nodes |> List.map (renderNode opts (depth + 1) expanding budget ctx)
 
 and private renderKind
     (opts: EmailOptions)
     (depth: int)
     (expanding: Set<string>)
+    (budget: FragmentExpansion.RenderBudget)
     (ctx: Render.ServerRenderContext)
     (node: Node<obj>)
     : Markup =
@@ -573,7 +584,7 @@ and private renderKind
 
     // ── Structure ────────────────────────────────────────────────────────────
     | NodeKind.Box spec ->
-        let kids = children opts depth expanding ctx spec.Children
+        let kids = children opts depth expanding budget ctx spec.Children
 
         match spec.Role, spec.Layout with
         | BoxRole.Separator, _ ->
@@ -644,7 +655,7 @@ and private renderKind
         | _ -> stacked kids
 
     | NodeKind.SplitPanel spec ->
-        let kids = children opts depth expanding ctx spec.Children
+        let kids = children opts depth expanding budget ctx spec.Children
         let leftWeight = max 0.0 (min 1.0 spec.Weight)
         let leftPct = int (System.Math.Round(leftWeight * 100.0))
 
@@ -671,7 +682,7 @@ and private renderKind
                         [ stacked rightKids ] ] ]
 
     | NodeKind.SummaryList spec ->
-        let kids = children opts depth expanding ctx spec.Children
+        let kids = children opts depth expanding budget ctx spec.Children
 
         let headingEls =
             match spec.Heading with
@@ -687,7 +698,7 @@ and private renderKind
     | NodeKind.Disclosure spec ->
         // Always expanded. `<details>` is inert in Outlook, so a collapsed
         // section would be content the reader never learns exists.
-        let kids = children opts depth expanding ctx spec.Children
+        let kids = children opts depth expanding budget ctx spec.Children
 
         stacked (
             [ Markup.textElement
@@ -697,14 +708,14 @@ and private renderKind
             @ kids
         )
 
-    | NodeKind.ScrollArea spec -> stacked (children opts depth expanding ctx spec.Children)
+    | NodeKind.ScrollArea spec -> stacked (children opts depth expanding budget ctx spec.Children)
 
-    | NodeKind.ErrorBoundary spec -> renderNode opts (depth + 1) expanding ctx spec.Child
+    | NodeKind.ErrorBoundary spec -> renderNode opts (depth + 1) expanding budget ctx spec.Child
 
     | NodeKind.Switch spec ->
         // The same branch SSR picks, resolved through the same sources, so the
         // digest and the page it links to show the same case.
-        renderNode opts (depth + 1) expanding ctx (selectedSwitchBranch ctx spec)
+        renderNode opts (depth + 1) expanding budget ctx (selectedSwitchBranch ctx spec)
 
     | NodeKind.FragmentRef spec ->
         let raw = spec.Name
@@ -715,13 +726,18 @@ and private renderKind
                 [ "style", textIn opts mutedColour "font-size:13px;"
                   "data-fuaran-fragment-cycle", raw ]
                 (RenderParity.fragmentCycleText raw)
+        elif not (FragmentExpansion.hasExpandedNodeBudget budget) then
+            Markup.textElement
+                "p"
+                [ "style", textIn opts mutedColour "font-size:13px;" ]
+                ("[fuaran:fragment budget exceeded '" + raw + "']")
         else
             match Map.tryFind raw ctx.Fragments with
             | Some body ->
                 let namespaced =
                     FragmentExpansion.expandNamespaced (FragmentExpansion.refPrefix selfId) body
 
-                renderNode opts (depth + 1) (Set.add raw expanding) ctx namespaced
+                renderNode opts (depth + 1) (Set.add raw expanding) budget ctx namespaced
             | None ->
                 Markup.textElement
                     "p"
@@ -1294,7 +1310,8 @@ let renderWith (opts: EmailOptions) (sources: BindingResolver.BindingSources) (n
     let ctx =
         Render.mkContextWithEgress safeOpts.EgressPolicy Registry.empty sources node
 
-    let body = renderNode safeOpts 1 Set.empty ctx node
+    let budget = FragmentExpansion.createBudget ()
+    let body = renderNode safeOpts 1 Set.empty budget ctx node
 
     let column =
         Markup.element

@@ -130,4 +130,37 @@ let tests =
               match Decode.decode (Encode.encode m) with
               | Ok back -> Expect.equal back m "and it reads back"
               | Error e -> failtestf "re-decode: %s" e
+          }
+
+          test "Phase 3035 — tryOfJson enforces MaxJsonDepth on in-memory JVal ASTs and limits/ corpus fixtures" {
+              let buildAst (depth: int) =
+                  let mutable cur =
+                      Fuaran.Core.JObj [ "$type", Fuaran.Core.JStr "color"; "$value", Fuaran.Core.JStr "#000000" ]
+
+                  for _ in 1 .. depth - 1 do
+                      cur <- Fuaran.Core.JObj [ "t", cur ]
+
+                  cur
+
+              Expect.isOk
+                  (Decode.tryOfJson (buildAst Fuaran.UI.WireLimits.MaxJsonDepth))
+                  "in-memory AST at MaxJsonDepth succeeds"
+
+              match Decode.tryOfJson (buildAst (Fuaran.UI.WireLimits.MaxJsonDepth + 1)) with
+              | Ok _ -> failtest "in-memory AST past MaxJsonDepth must refuse"
+              | Error msg -> Expect.stringContains msg "MaxJsonDepth" "AST depth refusal names MaxJsonDepth"
+
+              // Non-throwing ofJson safely returns without stack overflow
+              ignore (Decode.ofJson (buildAst (Fuaran.UI.WireLimits.MaxJsonDepth + 50)))
+
+              match Fuaran.Tests.CorpusRoot.tryFind () with
+              | None -> ()
+              | Some root ->
+                  let read (name: string) =
+                      System.IO.File.ReadAllText(System.IO.Path.Combine(root, "limits", name))
+
+                  decodes "limits/theme-manifest-at-max-depth.json" (read "theme-manifest-at-max-depth.json")
+
+                  let overErr = refusal (read "theme-manifest-over-max-depth.json")
+                  Expect.stringContains overErr "256" "limits/theme-manifest-over-max-depth.json refused at 256"
           } ]

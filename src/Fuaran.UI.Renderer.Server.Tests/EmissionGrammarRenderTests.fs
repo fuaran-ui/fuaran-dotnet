@@ -176,10 +176,30 @@ let emissionGrammarRenderTests =
               // list refuses `steelblue`, and its failure mode is silent: the
               // shape is repainted, not reported. A document that was correct
               // yesterday must still be correct.
-              for paint in [ "#39c"; "#336699"; "steelblue"; "currentColor"; "rgb(1 2 3)" ] do
+              for paint in
+                  [ "#39c"
+                    "#336699"
+                    "steelblue"
+                    "currentColor"
+                    "rgb(1 2 3)"
+                    "var(--fuaran-tone-brand-bg)"
+                    "var(--fuaran-tone-brand-bg, #3730a3)" ] do
                   let html = Render.render BindingResolver.empty (paintedCircle paint)
 
                   Expect.isTrue (contains (sprintf "fill=\"%s\"" paint) html) (sprintf "'%s' is a colour" paint)
+          }
+
+          test
+              "Phase 3033 — server render refuses multi-token paint and exfiltration functions, admits closed var(--fuaran-*)" {
+              for bad in
+                  [ "image-set(\"https://evil.example/x\")"
+                    "src(\"https://evil.example/x\")"
+                    "rgb(0,0,0) image-set(\"https://evil.example/x\")"
+                    "var(--evil)"
+                    "var(--fuaran-a, var(--fuaran-b))" ] do
+                  let html = Render.render BindingResolver.empty (paintedCircle bad)
+                  Expect.isFalse (contains "evil.example" html) (sprintf "'%s' must not leak" bad)
+                  Expect.isTrue (contains "fill=\"none\"" html) (sprintf "'%s' degrades to none" bad)
           }
 
           // ─── Anchor token slots ───────────────────────────────────────────

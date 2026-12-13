@@ -1,5 +1,7 @@
 module Fuaran.UI.Tests.Markdown
 
+#nowarn "3261"
+
 // ============================================================================
 //  Deterministic GFM markdown renderer (Phase 292).
 //
@@ -16,6 +18,7 @@ module Fuaran.UI.Tests.Markdown
 // ============================================================================
 
 open Expecto
+open Fuaran.UI
 open Fuaran.UI.Renderer
 
 let private check (name: string) (source: string) (expected: string) =
@@ -119,4 +122,101 @@ let tests =
           test "rendering is pure / idempotent (SSR == CSR by construction)" {
               let src = "# H\n\ntext **bold** and `code`\n\n- one\n- two"
               Expect.equal (Markdown.toHtml src) (Markdown.toHtml src) "same input → same output (no nondeterminism)"
+          } ]
+
+[<Tests>]
+let adversarialMarkdownTests =
+    let countOccurrences (needle: string) (haystack: string) =
+        let rec loop (from: int) (n: int) =
+            match haystack.IndexOf(needle, from, System.StringComparison.Ordinal) with
+            | -1 -> n
+            | i -> loop (i + needle.Length) (n + 1)
+
+        loop 0 0
+
+    testList
+        "Deterministic GFM markdown renderer — §21.10 adversarial limits & O(N)"
+        [ test "inline nesting caps blockquotes, lists, links, and deep emphasis safely without CorpusRoot" {
+              let deepBq = String.replicate 64 "> " + "leaf"
+              let bqHtml = Markdown.toHtml deepBq
+
+              Expect.isLessThanOrEqual
+                  (countOccurrences "<blockquote>" bqHtml)
+                  WireLimits.MaxMarkdownDepth
+                  "blockquotes capped at 32"
+
+              Expect.stringContains bqHtml "leaf" "leaf text survives"
+
+              let deepList =
+                  String.concat "\n" [ for i in 0..63 -> String.replicate i "  " + "- item" ]
+
+              let listHtml = Markdown.toHtml deepList
+
+              Expect.isLessThanOrEqual
+                  (countOccurrences "<ul>" listHtml)
+                  WireLimits.MaxMarkdownDepth
+                  "lists capped at 32"
+
+              Expect.stringContains listHtml "item" "list item survives"
+
+              let deepLinks =
+                  String.replicate 64 "[" + "leaf" + String.replicate 64 "](https://example.test)"
+
+              let linkHtml = Markdown.toHtml deepLinks
+
+              Expect.isLessThanOrEqual
+                  (countOccurrences "<a " linkHtml)
+                  WireLimits.MaxMarkdownDepth
+                  "links capped at 32"
+
+              Expect.stringContains linkHtml "leaf" "link text survives"
+
+              let deepEmph = String.replicate 2000 "*a " + "core" + String.replicate 2000 " a*"
+              let sw = System.Diagnostics.Stopwatch.StartNew()
+              let emphHtml = Markdown.toHtml deepEmph
+              sw.Stop()
+              Expect.stringContains emphHtml "core" "deep nested emphasis completes without StackOverflow"
+              Expect.isLessThan sw.ElapsedMilliseconds 1500L "2000-deep emphasis finishes fast"
+          }
+
+          test "shared wire-format-fixtures/limits/markdown-adversarial.json vectors render within O(N) & depth caps" {
+              match Fuaran.Tests.CorpusRoot.tryFind () with
+              | None -> ()
+              | Some root ->
+                  let path = System.IO.Path.Combine(root, "limits", "markdown-adversarial.json")
+                  let doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText path)
+
+                  for item in doc.RootElement.GetProperty("cases").EnumerateArray() do
+                      let id = item.GetProperty("id").GetString()
+                      let kind = item.GetProperty("kind").GetString()
+                      let source = item.GetProperty("source").GetString()
+                      let sw = System.Diagnostics.Stopwatch.StartNew()
+                      let html = Markdown.toHtml source
+                      sw.Stop()
+
+                      Expect.isLessThan
+                          sw.ElapsedMilliseconds
+                          2000L
+                          (sprintf "%s rendered in %dms" id sw.ElapsedMilliseconds)
+
+                      match item.TryGetProperty("mustContain") with
+                      | true, v ->
+                          let needle = v.GetString()
+
+                          if not (id.Contains("angles")) then
+                              Expect.stringContains html needle (sprintf "%s output contains %s" id needle)
+                          else
+                              Expect.stringContains html "&lt;a" (sprintf "%s escapes raw angles" id)
+                      | false, _ -> ()
+
+                      if kind.StartsWith("nesting-") && kind <> "nesting-emphasis" then
+                          let tag = item.GetProperty("tagName").GetString()
+                          let maxCount = item.GetProperty("maxTagCount").GetInt32()
+                          let openTag = if tag = "a" then "<a " else "<" + tag + ">"
+                          let count = countOccurrences openTag html
+
+                          Expect.isLessThanOrEqual
+                              count
+                              maxCount
+                              (sprintf "%s tag <%s> count %d <= %d" id tag count maxCount)
           } ]

@@ -342,137 +342,141 @@ let private emitSelfClosing
         e.Add ">"
 
 let rec private emitShape
+    (depth: int)
     (e: Emitter)
     (sources: BindingResolver.BindingSources)
     (textOf: TextSource -> string)
     (shape: Shape)
     : unit =
     if not e.Overflowed then
-        match shape with
-        | Shape.Group(children, style) ->
-            e.Add "<g class=\"fuaran-drawing-group\""
-            e.Add(styleAttrs sources false style)
-            e.Add ">"
-            emitTip e textOf style
+        if depth > Fuaran.UI.WireLimits.MaxDepth then
+            e.Add "<g class=\"fuaran-drawing-group fuaran-depth-exceeded\" data-fuaran-drawing-depth=\"exceeded\" />"
+        else
+            match shape with
+            | Shape.Group(children, style) ->
+                e.Add "<g class=\"fuaran-drawing-group\""
+                e.Add(styleAttrs sources false style)
+                e.Add ">"
+                emitTip e textOf style
 
-            let mutable rest = children
+                let mutable rest = children
 
-            while not (List.isEmpty rest) && not e.Overflowed do
-                emitShape e sources textOf (List.head rest)
-                rest <- List.tail rest
+                while not (List.isEmpty rest) && not e.Overflowed do
+                    emitShape (depth + 1) e sources textOf (List.head rest)
+                    rest <- List.tail rest
 
-            e.Add "</g>"
-        | Shape.Rectangle(x, y, w, h, cornerRadius, style) ->
-            let rx =
-                match cornerRadius with
-                | Some r -> " rx=\"" + formatNum r + "\""
-                | None -> ""
+                e.Add "</g>"
+            | Shape.Rectangle(x, y, w, h, cornerRadius, style) ->
+                let rx =
+                    match cornerRadius with
+                    | Some r -> " rx=\"" + formatNum r + "\""
+                    | None -> ""
 
-            e.Add "<rect class=\"fuaran-drawing-rect\" x=\""
-            e.Add(formatNum x)
-            e.Add "\" y=\""
-            e.Add(formatNum y)
-            e.Add "\" width=\""
-            e.Add(formatNum w)
-            e.Add "\" height=\""
-            e.Add(formatNum h)
-            e.Add "\""
-            e.Add rx
-            e.Add(styleAttrs sources false style)
-            emitSelfClosing e textOf style "rect"
-        | Shape.Line(x1, y1, x2, y2, style) ->
-            e.Add "<line class=\"fuaran-drawing-line\" x1=\""
-            e.Add(formatNum x1)
-            e.Add "\" y1=\""
-            e.Add(formatNum y1)
-            e.Add "\" x2=\""
-            e.Add(formatNum x2)
-            e.Add "\" y2=\""
-            e.Add(formatNum y2)
-            e.Add "\""
-            e.Add(styleAttrs sources false style)
-            emitSelfClosing e textOf style "line"
-        | Shape.Polyline(points, style) ->
-            e.Add "<polyline class=\"fuaran-drawing-polyline\" points=\""
-            emitPoints e points
-            e.Add "\""
-            e.Add(styleAttrs sources true style)
-            e.Add(strokeJoinAttrs sources style)
-            emitSelfClosing e textOf style "polyline"
-        | Shape.Polygon(points, style) ->
-            e.Add "<polygon class=\"fuaran-drawing-polygon\" points=\""
-            emitPoints e points
-            e.Add "\""
-            e.Add(styleAttrs sources false style)
-            e.Add(strokeJoinAttrs sources style)
-            emitSelfClosing e textOf style "polygon"
-        | Shape.Curve(commands, style) ->
-            e.Add "<path class=\"fuaran-drawing-curve\" d=\""
-            emitPathD e commands
-            e.Add "\""
-            e.Add(styleAttrs sources true style)
-            e.Add(strokeJoinAttrs sources style)
-            emitSelfClosing e textOf style "path"
-        | Shape.Circle(cx, cy, r, style) ->
-            e.Add "<circle class=\"fuaran-drawing-circle\" cx=\""
-            e.Add(formatNum cx)
-            e.Add "\" cy=\""
-            e.Add(formatNum cy)
-            e.Add "\" r=\""
-            e.Add(formatNum r)
-            e.Add "\""
-            e.Add(styleAttrs sources false style)
-            emitSelfClosing e textOf style "circle"
-        | Shape.Ellipse(cx, cy, rx, ry, style) ->
-            e.Add "<ellipse class=\"fuaran-drawing-ellipse\" cx=\""
-            e.Add(formatNum cx)
-            e.Add "\" cy=\""
-            e.Add(formatNum cy)
-            e.Add "\" rx=\""
-            e.Add(formatNum rx)
-            e.Add "\" ry=\""
-            e.Add(formatNum ry)
-            e.Add "\""
-            e.Add(styleAttrs sources false style)
-            emitSelfClosing e textOf style "ellipse"
-        | Shape.Label(x, y, text, style) ->
-            e.Add "<text class=\"fuaran-drawing-label\" x=\""
-            e.Add(formatNum x)
-            e.Add "\" y=\""
-            e.Add(formatNum y)
-            e.Add "\""
-
-            // Phase 877 — text rotation. Emitted HERE rather than in
-            // `styleAttrs` because the pivot is the label's own anchor point,
-            // which the style record does not know; `styleAttrs` is shared by
-            // every shape and stays position-free. Anchoring at (x, y) is what
-            // makes the rotation compose with `TextAnchor`: the text turns
-            // about the point it is aligned to, so a `Middle`-anchored tilted
-            // category label stays centred under its band and an `End`-anchored
-            // one still ends at the axis. Degrees, clockwise (SVG's own
-            // convention), so no sign conversion is needed on any host.
-            //
-            // A rotation on any OTHER shape is deliberately not emitted — the
-            // Phase 528.1 text fields are documented as ignored off `Label`,
-            // and SVG's `transform` would otherwise *move geometry*, making the
-            // one text field with side-effects elsewhere.
-            style.Rotation
-            |> Option.iter (fun deg ->
-                e.Add " transform=\"rotate("
-                e.Add(formatNum deg)
-                e.Add " "
+                e.Add "<rect class=\"fuaran-drawing-rect\" x=\""
                 e.Add(formatNum x)
-                e.Add " "
+                e.Add "\" y=\""
                 e.Add(formatNum y)
-                e.Add ")\"")
+                e.Add "\" width=\""
+                e.Add(formatNum w)
+                e.Add "\" height=\""
+                e.Add(formatNum h)
+                e.Add "\""
+                e.Add rx
+                e.Add(styleAttrs sources false style)
+                emitSelfClosing e textOf style "rect"
+            | Shape.Line(x1, y1, x2, y2, style) ->
+                e.Add "<line class=\"fuaran-drawing-line\" x1=\""
+                e.Add(formatNum x1)
+                e.Add "\" y1=\""
+                e.Add(formatNum y1)
+                e.Add "\" x2=\""
+                e.Add(formatNum x2)
+                e.Add "\" y2=\""
+                e.Add(formatNum y2)
+                e.Add "\""
+                e.Add(styleAttrs sources false style)
+                emitSelfClosing e textOf style "line"
+            | Shape.Polyline(points, style) ->
+                e.Add "<polyline class=\"fuaran-drawing-polyline\" points=\""
+                emitPoints e points
+                e.Add "\""
+                e.Add(styleAttrs sources true style)
+                e.Add(strokeJoinAttrs sources style)
+                emitSelfClosing e textOf style "polyline"
+            | Shape.Polygon(points, style) ->
+                e.Add "<polygon class=\"fuaran-drawing-polygon\" points=\""
+                emitPoints e points
+                e.Add "\""
+                e.Add(styleAttrs sources false style)
+                e.Add(strokeJoinAttrs sources style)
+                emitSelfClosing e textOf style "polygon"
+            | Shape.Curve(commands, style) ->
+                e.Add "<path class=\"fuaran-drawing-curve\" d=\""
+                emitPathD e commands
+                e.Add "\""
+                e.Add(styleAttrs sources true style)
+                e.Add(strokeJoinAttrs sources style)
+                emitSelfClosing e textOf style "path"
+            | Shape.Circle(cx, cy, r, style) ->
+                e.Add "<circle class=\"fuaran-drawing-circle\" cx=\""
+                e.Add(formatNum cx)
+                e.Add "\" cy=\""
+                e.Add(formatNum cy)
+                e.Add "\" r=\""
+                e.Add(formatNum r)
+                e.Add "\""
+                e.Add(styleAttrs sources false style)
+                emitSelfClosing e textOf style "circle"
+            | Shape.Ellipse(cx, cy, rx, ry, style) ->
+                e.Add "<ellipse class=\"fuaran-drawing-ellipse\" cx=\""
+                e.Add(formatNum cx)
+                e.Add "\" cy=\""
+                e.Add(formatNum cy)
+                e.Add "\" rx=\""
+                e.Add(formatNum rx)
+                e.Add "\" ry=\""
+                e.Add(formatNum ry)
+                e.Add "\""
+                e.Add(styleAttrs sources false style)
+                emitSelfClosing e textOf style "ellipse"
+            | Shape.Label(x, y, text, style) ->
+                e.Add "<text class=\"fuaran-drawing-label\" x=\""
+                e.Add(formatNum x)
+                e.Add "\" y=\""
+                e.Add(formatNum y)
+                e.Add "\""
 
-            e.Add(styleAttrs sources false style)
-            e.Add ">"
-            // Before the visible run: `<title>` is the accessible name only as
-            // the FIRST child, and SVG does not render it either way.
-            emitTip e textOf style
-            e.Add(escape (textOf text))
-            e.Add "</text>"
+                // Phase 877 — text rotation. Emitted HERE rather than in
+                // `styleAttrs` because the pivot is the label's own anchor point,
+                // which the style record does not know; `styleAttrs` is shared by
+                // every shape and stays position-free. Anchoring at (x, y) is what
+                // makes the rotation compose with `TextAnchor`: the text turns
+                // about the point it is aligned to, so a `Middle`-anchored tilted
+                // category label stays centred under its band and an `End`-anchored
+                // one still ends at the axis. Degrees, clockwise (SVG's own
+                // convention), so no sign conversion is needed on any host.
+                //
+                // A rotation on any OTHER shape is deliberately not emitted — the
+                // Phase 528.1 text fields are documented as ignored off `Label`,
+                // and SVG's `transform` would otherwise *move geometry*, making the
+                // one text field with side-effects elsewhere.
+                style.Rotation
+                |> Option.iter (fun deg ->
+                    e.Add " transform=\"rotate("
+                    e.Add(formatNum deg)
+                    e.Add " "
+                    e.Add(formatNum x)
+                    e.Add " "
+                    e.Add(formatNum y)
+                    e.Add ")\"")
+
+                e.Add(styleAttrs sources false style)
+                e.Add ">"
+                // Before the visible run: `<title>` is the accessible name only as
+                // the FIRST child, and SVG does not render it either way.
+                emitTip e textOf style
+                e.Add(escape (textOf text))
+                e.Add "</text>"
 
 // ─── The root's announced accessible name (Phase 921) ────────────────────────
 //
@@ -668,7 +672,7 @@ let tryRenderWithMetadataAndLimit
     let mutable rest = spec.Shapes
 
     while not (List.isEmpty rest) && not e.Overflowed do
-        emitShape e sources textOf (List.head rest)
+        emitShape 1 e sources textOf (List.head rest)
         rest <- List.tail rest
 
     e.Add "</svg>"

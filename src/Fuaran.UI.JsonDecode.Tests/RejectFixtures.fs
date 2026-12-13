@@ -2194,6 +2194,24 @@ let all: RejectFixture list =
         IsOp = false
         Description =
           "§21.5 the tree-item axis — 25 nested TreeItem rows inside ONE node. Counted separately from the node axis, which cannot see it at all (the whole hierarchy is one node) and from the syntactic bound, which at ~50 levels is nowhere near reached. The `TreeOp.Batch` lesson on a third axis" }
+      { Id = "reject-limit-shape-group-depth"
+        Json = Fixtures.shapeGroupChain (Fuaran.UI.WireLimits.MaxDepth + 1)
+        ExpectedCode = DecodeErrorCode.LIMIT_EXCEEDED
+        ExpectedPath =
+          "$.kind.shapes[0]"
+          + String.replicate Fuaran.UI.WireLimits.MaxDepth ".children[0]"
+        IsOp = false
+        Description =
+          "§21.5 / §21.12 the shape-group axis — 25 nested Shape.Group levels inside ONE Drawing node (MaxDepth = 24); its at-the-bound twin is `limit-shape-group-depth-at-max`" }
+      { Id = "reject-limit-binding-depth"
+        Json = Fixtures.bindingLocalChain (Fuaran.UI.WireLimits.MaxDepth + 1)
+        ExpectedCode = DecodeErrorCode.LIMIT_EXCEEDED
+        ExpectedPath =
+          "$.kind.fields[0].kind.value"
+          + String.replicate Fuaran.UI.WireLimits.MaxDepth ".initialFrom"
+        IsOp = false
+        Description =
+          "§21.5 / §21.12 the binding-nesting axis — 25 nested Binding.Local levels (MaxDepth = 24); its at-the-bound twin is `limit-binding-depth-at-max`" }
       // Fuaran-UI Phase 1666 — §21.9, and the FIRST §21 bound on a scalar VALUE
       // rather than on the shape of the document. The other bounds are breached
       // by an input that is itself large; this one is breached by four digits,
