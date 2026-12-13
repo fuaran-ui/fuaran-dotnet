@@ -820,3 +820,99 @@ let behindReaderSsrTests =
                   (contains "all systems operational" (Render.renderStatic spoken))
                   "and never leaks into the markup"
           } ]
+
+[<Tests>]
+let limitsAndAmplificationTests =
+    let countOccurrences (needle: string) (haystack: string) =
+        let rec loop (from: int) (n: int) =
+            match haystack.IndexOf(needle, from, System.StringComparison.Ordinal) with
+            | -1 -> n
+            | i -> loop (i + needle.Length) (n + 1)
+
+        loop 0 0
+
+    let decodeOrFail (label: string) (json: string) =
+        match Fuaran.UI.Ops.JsonDecode.decodeNodeObj json with
+        | Ok node -> node
+        | Error err -> failtestf "%s: decode failed: %A" label err
+
+    testList
+        "Server Render & Projections — §21 amplification & recursion limits (Phase 3035)"
+        [ test "shared limits/ FragmentRef DAG, cycle, and Skeleton cumulative row limits" {
+              match Fuaran.Tests.CorpusRoot.tryFind () with
+              | None -> ()
+              | Some root ->
+                  let read (name: string) =
+                      System.IO.File.ReadAllText(System.IO.Path.Combine(root, "limits", name))
+
+                  let dagOver =
+                      decodeOrFail "fragment-dag-explosion" (read "fragment-dag-explosion.json")
+
+                  let dagHtml = Render.renderStatic dagOver
+
+                  Expect.isTrue
+                      (contains "data-fuaran-fragment-budget=\"exceeded\"" dagHtml)
+                      "DAG capped cleanly with marker"
+
+                  let emailDag = Email.renderStatic dagOver
+                  Expect.isTrue (contains "fuaran:fragment budget exceeded" emailDag) "Email projection caps DAG"
+                  let _cardDag = AdaptiveCard.projectStatic dagOver
+                  let _speechDag = Speech.projectStatic dagOver
+
+                  let dagOk =
+                      decodeOrFail "fragment-dag-within-budget" (read "fragment-dag-within-budget.json")
+
+                  let dagOkHtml = Render.renderStatic dagOk
+                  Expect.isFalse (contains "data-fuaran-fragment-budget" dagOkHtml) "small DAG is untruncated"
+                  Expect.isTrue (contains "leaf" dagOkHtml) "small DAG renders leaves"
+
+                  let cyc = decodeOrFail "fragment-cycle" (read "fragment-cycle.json")
+                  let cycHtml = Render.renderStatic cyc
+                  Expect.isTrue (contains "fuaran-fragment-cycle-placeholder" cycHtml) "SSR handles FragmentRef cycle"
+                  let emailCyc = Email.renderStatic cyc
+                  Expect.isTrue (contains "fuaran:fragment cycle" emailCyc) "Email handles FragmentRef cycle"
+                  let _cardCyc = AdaptiveCard.projectStatic cyc
+                  let _speechCyc = Speech.projectStatic cyc
+
+                  for overSkel in
+                      [ "skeleton-cumulative-over-limit.json"
+                        "skeleton-cumulative-via-fragment.json" ] do
+                      let skNode = decodeOrFail overSkel (read overSkel)
+                      let skHtml = Render.renderStatic skNode
+                      let rowCount = countOccurrences "fuaran-skeleton-row" skHtml
+
+                      Expect.equal
+                          rowCount
+                          WireLimits.MaxSkeletonRows
+                          (sprintf "%s caps cumulative rows at MaxSkeletonRows" overSkel)
+
+                      Expect.isTrue
+                          (contains "data-fuaran-skeleton-truncated=\"true\"" skHtml)
+                          (sprintf "%s marks skeleton truncated" overSkel)
+
+                  let okSkel =
+                      decodeOrFail "skeleton-cumulative-within-limit" (read "skeleton-cumulative-within-limit.json")
+
+                  let okSkelHtml = Render.renderStatic okSkel
+
+                  Expect.equal
+                      (countOccurrences "fuaran-skeleton-row" okSkelHtml)
+                      WireLimits.MaxSkeletonRows
+                      "within-limit renders full 10 000 rows"
+
+                  Expect.isFalse
+                      (contains "data-fuaran-skeleton-truncated" okSkelHtml)
+                      "within-limit emits no truncated attr"
+          }
+
+          test "BindingResolver.resolve caps nested Binding chains past MaxDepth without stack overflow" {
+              let mutable b: Binding<string> = Binding.Static(Some "leaf")
+
+              for _ in 1 .. WireLimits.MaxDepth do
+                  b <- Binding.Local(LocalFlushTrigger.OnBlur, (fun s -> s), b, None, (fun s -> Ok s), None, None)
+
+              match BindingResolver.resolve BindingResolver.empty b with
+              | BindingResolver.Errored msg ->
+                  Expect.isTrue (contains "Binding nesting depth" msg) "errored message names Binding nesting depth"
+              | other -> failtestf "expected Errored on 25-level Binding.Local, got %A" other
+          } ]

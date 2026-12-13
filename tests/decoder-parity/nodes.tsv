@@ -191,10 +191,12 @@ image-expandable-1	ok 9b2ffae1b783796d 162	steps=9 units=162 nesting=3 parses=1	
 image-expandable-figure-1	ok f54a0644bda35277 423	steps=24 units=423 nesting=5 parses=1	ok f54a0644bda35277 423	recovered=	refused=	ok f54a0644bda35277 423
 image-presentation-1	ok cc1335169d846d19 186	steps=11 units=186 nesting=3 parses=1	ok cc1335169d846d19 186	recovered=	refused=	ok cc1335169d846d19 186
 image-srcset-1	ok 0865862574664329 351	steps=24 units=351 nesting=5 parses=1	ok 0865862574664329 351	recovered=	refused=	ok 0865862574664329 351
+limit-binding-depth-at-max	ok 2efac6d99da0be8f 2538	steps=155 units=2538 nesting=29 parses=1	ok 2efac6d99da0be8f 2538	recovered=	refused=	ok 2efac6d99da0be8f 2538
 limit-expr-nodes-pipeline-at-max	ok 029c3c5267579ba1 14106	steps=1559 units=14106 nesting=8 parses=1	ok 029c3c5267579ba1 14106	recovered=	refused=	ok 029c3c5267579ba1 14106
 limit-node-depth-at-max	ok f1e37f368a4a413d 2703	steps=216 units=2703 nesting=72 parses=1	ok f1e37f368a4a413d 2703	recovered=	refused=	ok f1e37f368a4a413d 2703
 limit-node-depth-at-max-errorboundary-fallback	ok 8a4dfba686c4114a 2789	steps=216 units=2789 nesting=71 parses=1	ok 8a4dfba686c4114a 2789	recovered=	refused=	ok 8a4dfba686c4114a 2789
 limit-node-depth-at-max-switch-case	ok af324c3639b825cd 2823	steps=220 units=2823 nesting=73 parses=1	ok af324c3639b825cd 2823	recovered=	refused=	ok af324c3639b825cd 2823
+limit-shape-group-depth-at-max	ok a3a2af0bbbaa163f 1131	steps=109 units=1131 nesting=50 parses=1	ok a3a2af0bbbaa163f 1131	recovered=	refused=	ok a3a2af0bbbaa163f 1131
 limit-skeleton-rows-at-max	ok 508e37cbc9b5c415 51	steps=5 units=51 nesting=2 parses=1	ok 508e37cbc9b5c415 51	recovered=	refused=	ok 508e37cbc9b5c415 51
 limit-tree-item-depth-at-max	ok d52581a4bdbdc04d 983	steps=100 units=983 nesting=50 parses=1	ok d52581a4bdbdc04d 983	recovered=	refused=	ok d52581a4bdbdc04d 983
 link-1	ok e7ba97dd7f5142e4 136	steps=10 units=136 nesting=3 parses=1	ok e7ba97dd7f5142e4 136	recovered=	refused=	ok e7ba97dd7f5142e4 136

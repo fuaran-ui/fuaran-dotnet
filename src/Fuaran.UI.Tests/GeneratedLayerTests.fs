@@ -932,6 +932,8 @@ let generatedLayerTests =
                     // Phase 462 and its raw-control-character rule), so the
                     // structural decoder refuses them before any policy runs —
                     // as rows 3's leading zero and 6 closed at the 0.34.0 pin.
+                    // §21.11–§21.12 — Binding and Shape.Group nesting depth bounds.
+                    "reject-limit-binding-depth.json"
                     // Fuaran-UI Phase 1662 — §21.8's node bound on the PIPELINE
                     // surface. The `reject-limit-node-depth` class on the
                     // expression axis: a COUNT over a recursive structure,
@@ -957,6 +959,7 @@ let generatedLayerTests =
                     // carries it — so this fixture is structure-inexpressible and
                     // schema-EXPRESSIBLE, which is the split `staticRows`'
                     // negative column index first drew.
+                    "reject-limit-shape-group-depth.json"
                     "reject-limit-skeleton-rows.json"
                     "reject-limit-tree-item-depth.json"
                     // Fuaran-UI Phase 1538 — `Binding.Local`'s two refusals, and

@@ -492,51 +492,61 @@ let private jvalToArgObj (v: JVal) : obj =
 // mis-match under Fable erasure. So these paths resolve at `obj` through this
 // erasure and COERCE afterwards: a genuine `JVal` payload (an authored Static,
 // a decoded defaultValue) passes through as itself; a raw store value stays raw.
-let rec private objOfJValBinding (b: Binding<JVal>) : Binding<obj> =
-    match b with
-    | Binding.Static v -> Binding.Static(v |> Option.map box)
-    | Binding.Query(name, accessor, dependsOn) -> Binding.Query(name, accessor >> box, dependsOn)
-    | Binding.Filter(name, dv) -> Binding.Filter(name, dv |> Option.map box)
-    | Binding.Selection(nodeId, _, dv, fld) ->
-        // The JVal-typed accessor is bypassed on this path: project the RAW
-        // row field (the store holds raw cells), matching the pre-swap
-        // `Binding<obj>` param behaviour byte-for-byte at resolution time.
-        let accessor: obj -> obj =
-            match fld with
-            | Some f -> Binding.projectSelectionField<obj> f
-            | None -> id
+let rec private objOfJValBindingAt (depth: int) (b: Binding<JVal>) : Binding<obj> =
+    if depth > Fuaran.UI.WireLimits.MaxDepth then
+        Binding.Computed(fun _ ->
+            raise (
+                Fuaran.UI.HostPrelude.WireSurvivabilityError(
+                    sprintf "Binding nesting depth %d exceeds MaxDepth = %d" depth Fuaran.UI.WireLimits.MaxDepth
+                )
+            ))
+    else
+        match b with
+        | Binding.Static v -> Binding.Static(v |> Option.map box)
+        | Binding.Query(name, accessor, dependsOn) -> Binding.Query(name, accessor >> box, dependsOn)
+        | Binding.Filter(name, dv) -> Binding.Filter(name, dv |> Option.map box)
+        | Binding.Selection(nodeId, _, dv, fld) ->
+            // The JVal-typed accessor is bypassed on this path: project the RAW
+            // row field (the store holds raw cells), matching the pre-swap
+            // `Binding<obj>` param behaviour byte-for-byte at resolution time.
+            let accessor: obj -> obj =
+                match fld with
+                | Some f -> Binding.projectSelectionField<obj> f
+                | None -> id
 
-        Binding.Selection(nodeId, accessor, dv |> Option.map box, fld)
-    | Binding.State(key, dv) -> Binding.State(key, dv |> Option.map box)
-    | Binding.Computed f -> Binding.Computed(f >> box)
-    // Phase 765 — the JVal-typed accessor is bypassed here for the same
-    // reason `Selection`'s is: the host furnishes a RAW string, not a
-    // `JVal`, so resolving at `JVal` would unbox-cast a primitive to a
-    // union (a throw on .NET, a silent mismatch under Fable erasure).
-    // Phase 1533 — the GRAIN is carried through: it is a property of the
-    // document, not of the slot type it is being erased to, and dropping it here
-    // would make the same `Now` resolve at two resolutions depending on which
-    // slot read it.
-    | Binding.Now(_, grain) -> Binding.Now(id, grain)
-    | Binding.I18n(key, args) -> Binding.I18n(key, args)
-    // Fuaran-UI Phase 1538 — wire data, preserved across the erasure.
-    | Binding.Local(flushOn, format, initialFrom, onCommit, parse, codec, commitTo) ->
-        Binding.Local(
-            flushOn,
-            (fun (o: obj) -> format (unbox<JVal> o)),
-            objOfJValBinding initialFrom,
-            onCommit |> Option.map (fun oc -> fun (o: obj) -> oc (unbox<JVal> o)),
-            (fun s -> parse s |> Result.map box),
-            codec,
-            commitTo
-        )
-    | Binding.Format(source, format, locale) -> Binding.Format(source, format, locale)
-    | Binding.Transform(source, pipeline, parameters) -> Binding.Transform(source, pipeline, parameters)
-    // Fuaran-UI Phase 1534 — the expression and its params carry no 'T payload of
-    // their own (the params are themselves `Binding<JVal>` sources, like I18n's
-    // args), so the case passes through the erasure unchanged.
-    | Binding.Expr(expr, parameters) -> Binding.Expr(expr, parameters)
-    | Binding.Invoke(capabilityId, args) -> Binding.Invoke(capabilityId, args)
+            Binding.Selection(nodeId, accessor, dv |> Option.map box, fld)
+        | Binding.State(key, dv) -> Binding.State(key, dv |> Option.map box)
+        | Binding.Computed f -> Binding.Computed(f >> box)
+        // Phase 765 — the JVal-typed accessor is bypassed here for the same
+        // reason `Selection`'s is: the host furnishes a RAW string, not a
+        // `JVal`, so resolving at `JVal` would unbox-cast a primitive to a
+        // union (a throw on .NET, a silent mismatch under Fable erasure).
+        // Phase 1533 — the GRAIN is carried through: it is a property of the
+        // document, not of the slot type it is being erased to, and dropping it here
+        // would make the same `Now` resolve at two resolutions depending on which
+        // slot read it.
+        | Binding.Now(_, grain) -> Binding.Now(id, grain)
+        | Binding.I18n(key, args) -> Binding.I18n(key, args)
+        // Fuaran-UI Phase 1538 — wire data, preserved across the erasure.
+        | Binding.Local(flushOn, format, initialFrom, onCommit, parse, codec, commitTo) ->
+            Binding.Local(
+                flushOn,
+                (fun (o: obj) -> format (unbox<JVal> o)),
+                objOfJValBindingAt (depth + 1) initialFrom,
+                onCommit |> Option.map (fun oc -> fun (o: obj) -> oc (unbox<JVal> o)),
+                (fun s -> parse s |> Result.map box),
+                codec,
+                commitTo
+            )
+        | Binding.Format(source, format, locale) -> Binding.Format(source, format, locale)
+        | Binding.Transform(source, pipeline, parameters) -> Binding.Transform(source, pipeline, parameters)
+        // Fuaran-UI Phase 1534 — the expression and its params carry no 'T payload of
+        // their own (the params are themselves `Binding<JVal>` sources, like I18n's
+        // args), so the case passes through the erasure unchanged.
+        | Binding.Expr(expr, parameters) -> Binding.Expr(expr, parameters)
+        | Binding.Invoke(capabilityId, args) -> Binding.Invoke(capabilityId, args)
+
+let private objOfJValBinding (b: Binding<JVal>) : Binding<obj> = objOfJValBindingAt 1 b
 
 /// Coerce a param source's resolved `obj` to a `Cell`: a genuine `JVal`
 /// (authored/decoded payload) via [[jvalToCell]]; anything else raw via
@@ -793,320 +803,333 @@ let private closeOver
 /// tree level.  The resolver hands the obj-typed source value straight to
 /// the captured accessor; the accessor closure was built by `binding.query` /
 /// `binding.selection` and knows how to unbox internally.  No reflection.
-let rec resolve<'T> (sources: BindingSources) (binding: Binding<'T>) : Resolution<'T> =
-    match binding with
-    // Since the swap the payload is `'T option`; the absent form resolves to
-    // the slot's default representation — exactly the value the pre-swap
-    // `Static` carried in the absent case (`null` / inner `None`), so an
-    // option-typed slot still reads "no selection" and renders its placeholder.
-    | Binding.Static(Some value) -> Resolved value
-    | Binding.Static None -> Resolved Unchecked.defaultof<'T>
-    | Binding.Query(name, _, _) when name = Fuaran.UI.Defaults.NotProvidedSentinel ->
-        // `Defaults.noBinding<'T>` encodes "Source = is mandatory but the
-        // author hasn't overridden the default yet" as a Query against this
-        // sentinel name. Short-circuit before the accessor closure
-        // (which would return `Unchecked.defaultof<'T>`) is ever called.
-        NotResolved
-    // `dependsOn` (Phase 421) is a re-render/invalidation edge, not a resolution input — the accessor
-    // still owns the predicate. The renderer subscribes on those filter keys (Render.fs `keysOfBinding`),
-    // so a filter-store change re-resolves this Query; resolution itself is unchanged.
-    | Binding.Query(name, accessor, _) ->
-        match Map.tryFind name sources.QueryResults with
-        // Phase 2523 — a source its resolver refused holds the refusal in place of
-        // a value, so the stale result cannot be read; the error names the source.
-        | Some(:? Fuaran.UI.SourceRefusal as refusal) -> Errored(sprintf "Query '%s' refused: %s" name refusal.Reason)
-        | Some raw ->
-            try
-                Resolved(accessor raw)
-            with ex ->
-                Errored(sprintf "Query '%s' accessor threw: %s" name ex.Message)
-        | None -> NotResolved
-    | Binding.Filter(name, defaultValue) ->
-        match Map.tryFind name sources.Filters with
-        | Some raw ->
-            try
-                Resolved(unbox<'T> raw)
-            with ex ->
-                // Fable erases generic type info at runtime so we can't quote
-                // `typeof<'T>.Name` here — keep the message Fable-compatible.
-                Errored(sprintf "Filter '%s' value did not unbox to expected type: %s" name ex.Message)
-        | None ->
-            // 0.2.0 — the pre-selected-filter gap: an unwritten filter key
-            // resolves to the binding's declared default (the renderer also
-            // seeds the store from it on first write-back).
-            match defaultValue with
-            | Some d -> Resolved d
-            | None -> NotResolved
-    | Binding.Selection(nodeId, accessor, defaultValue, _) ->
-        match Map.tryFind (NodeId nodeId) sources.Selections with
-        | Some raw ->
-            try
-                Resolved(accessor raw)
-            with ex ->
-                Errored(sprintf "Selection on %A accessor threw: %s" nodeId ex.Message)
-        | None ->
-            // 0.2.9 (Phase 629) — the pre-selected-row gap, the Filter law
-            // replayed for the selection channel: no row selected yet resolves
-            // to the binding's declared default; the first real selection
-            // (a SelectionStore write) takes over and the default never
-            // reapplies while the entry exists.
-            match defaultValue with
-            | Some d -> Resolved d
-            | None -> NotResolved
-    | Binding.State(key, defaultValue) ->
-        match Map.tryFind key sources.State with
-        | Some raw ->
-            try
-                Resolved(unbox<'T> (stateValue raw))
-            with ex ->
-                Errored(sprintf "State '%s' value did not unbox to expected type: %s" key ex.Message)
-        | None ->
-            // `Binding.State` declares its own default, so an unwritten slot is
-            // not a `NotResolved` condition when a default is DECLARED — it is
-            // the "no override yet" steady state and resolves to the default.
-            //
-            // Phase 1690 — a BARE `State` (no declared default) at an unwritten,
-            // unseeded slot is UNRESOLVED, at every slot type. This arm used to
-            // answer `Resolved Unchecked.defaultof<'T>`, which is not a decision
-            // but a CLR artefact: it means `null` at a reference-typed slot (and
-            // the `Transform` live arm below reads that very null back as
-            // ABSENCE) and a fabricated `0` / `false` at a value-typed one. A
-            // `Metric` labelled "Revenue" then reads `0` where the truth is that
-            // no figure was furnished, and a reader cannot tell the two apart.
-            //
-            // `Filter` and `Selection` — the two arms §24.1 calls this one's
-            // mirrors — already answer `NotResolved` for exactly this case, so
-            // the format's own mirror argument (§24.2) runs in this direction
-            // too. WIRE_FORMAT.md §24.8 is the normative statement.
-            match defaultValue with
-            | Some d -> Resolved d
-            | None -> NotResolved
-    | Binding.Now(accessor, grain) ->
-        // Phase 765 — the host-furnished instant. The clock is NOT read here:
-        // `sources.Now` was resolved once, host-side, for the whole render pass,
-        // which is what makes a replayed op-stream reproduce its original render
-        // instead of drifting to replay-time "now".
-        //
-        // An unset instant is `NotResolved`, so the node shows its
-        // `onLoading`/placeholder surface. That is deliberately loud — a host
-        // that forgets to furnish the clock must not silently render a
-        // plausible wrong date, which is exactly the failure the models were
-        // producing by hardcoding one.
-        //
-        // Phase 1533 — the declared GRAIN truncates the instant BEFORE the
-        // accessor sees it. Before, not after: the accessor is the document's
-        // projection onto its slot type, and a `Transform` param projecting to
-        // `JStr` would otherwise carry a full datetime into `DateDiffDays`,
-        // which reads only the leading `YYYY-MM-DD` — so the truncation has to
-        // be upstream of every projection or it is not the document's
-        // declaration at all. Absent grain is `Second`, which is the identity.
-        if System.String.IsNullOrEmpty sources.Now then
+let rec private resolveAt<'T> (depth: int) (sources: BindingSources) (binding: Binding<'T>) : Resolution<'T> =
+    if depth > Fuaran.UI.WireLimits.MaxDepth then
+        Errored(sprintf "Binding nesting depth %d exceeds MaxDepth = %d" depth Fuaran.UI.WireLimits.MaxDepth)
+    else
+        match binding with
+        // Since the swap the payload is `'T option`; the absent form resolves to
+        // the slot's default representation — exactly the value the pre-swap
+        // `Static` carried in the absent case (`null` / inner `None`), so an
+        // option-typed slot still reads "no selection" and renders its placeholder.
+        | Binding.Static(Some value) -> Resolved value
+        | Binding.Static None -> Resolved Unchecked.defaultof<'T>
+        | Binding.Query(name, _, _) when name = Fuaran.UI.Defaults.NotProvidedSentinel ->
+            // `Defaults.noBinding<'T>` encodes "Source = is mandatory but the
+            // author hasn't overridden the default yet" as a Query against this
+            // sentinel name. Short-circuit before the accessor closure
+            // (which would return `Unchecked.defaultof<'T>`) is ever called.
             NotResolved
-        else
-            let instant =
-                match grain with
-                | Some g -> Formatting.truncateToGrain g sources.Now
-                | None -> sources.Now
-
-            Resolved(accessor (box instant))
-    | Binding.Computed f ->
-        // Phase 137: hand the closure a context with typed read access to the
-        // live module-state bag. `sources.State` is authoritative (the same map
-        // `Binding.State` resolves against); any keys explicitly injected via
-        // `ComputedContext` are merged underneath, live state winning on a clash.
-        let ctx =
-            let injected = sources.ComputedContext.State
-
-            let merged =
-                if Map.isEmpty injected then
-                    sources.State
-                else
-                    sources.State |> Map.fold (fun acc k v -> Map.add k v acc) injected
-
-            { sources.ComputedContext with
-                State = merged }
-
-        try
-            Resolved(f ctx)
-        with
-        // Fuaran-UI Phase 1538 — the DECODED `Computed`. Its `fn` is the whole
-        // payload of the case and it encodes as `"<closure>"`, so a decoded
-        // `Computed` has nothing to compute with; the stand-in raises this
-        // instead of returning the slot's zero, and the message is surfaced
-        // VERBATIM rather than wrapped in "Computed binding threw" — the reader
-        // needs the remedy, not the mechanism, and the sentence already names
-        // the cases that do cross the wire.
-        | Fuaran.UI.HostPrelude.WireSurvivabilityError msg -> Errored msg
-        | ex -> Errored(sprintf "Computed binding threw: %s" ex.Message)
-    | Binding.Local(_, _, initialFrom, _, _, _, _) ->
-        // A `Binding.Local` is structurally a re-sync source +
-        // local-buffer overlay. Pure resolution returns the InitialFrom-
-        // side value — the per-NodeId React.useState slot is mounted by
-        // the renderer's `LocalBindings` module and overrides this read
-        // at the form-field render layer. Bindings used outside that
-        // context (e.g. accidentally placed on a Metric Source) resolve to
-        // the underlying source, which is the principled behaviour: the
-        // validator's FUARAN044 catches the misplacement at build time,
-        // but if it slips to runtime the read is still meaningful.
-        resolve<'T> sources initialFrom
-    | Binding.I18n(key, argsOpt) ->
-        // Resolve args (each `Binding<obj>`) into a `Map<string, obj>`
-        // for the resolver. Failed arg resolutions substitute an empty string;
-        // the resolver still gets called so the key-level template substitution
-        // proceeds. The resolver returns a string; cast to 'T via unbox — only
-        // valid when 'T = string (same shape as `Binding.Query` accessor's cast).
-        let resolvedArgs =
-            argsOpt
-            |> Option.map (fun args ->
-                args
-                |> Map.map (fun _ b ->
-                    // Resolve at obj through the store-reading erasure (see
-                    // objOfJValBinding); a genuine JVal payload projects to the
-                    // resolver-contract obj shape, a raw store value stays raw.
-                    match resolve<obj> sources (objOfJValBinding b) with
-                    | Resolved v ->
-                        (match v with
-                         | :? JVal as jv -> jvalToArgObj jv
-                         | other -> other)
-                    | NotResolved
-                    | Errored _
-                    | I18nUnresolved _ -> box ""))
-
-        let resolved = sources.I18nResolver.Resolve(key, resolvedArgs)
-        // Detect debug-placeholder shape (the passthrough resolver's
-        // `[i18n:<key>]` and the map-backed resolver's miss-fallback)
-        // so the renderer can branch on `I18nUnresolved` for missing
-        // translations. A real resolver that genuinely returns a string
-        // that happens to match this shape is technically conflated; the
-        // signal is intentional (an i18n catalog should never contain a
-        // translation of the form `[i18n:something-else]`).
-        let placeholderShape = sprintf "[i18n:%s]" key
-
-        if resolved = placeholderShape then
-            I18nUnresolved key
-        else
-            try
-                Resolved(unbox<'T> (box resolved))
-            with ex ->
-                Errored(
-                    sprintf
-                        "I18n '%s' resolved string did not unbox to expected type (Binding.I18n is constrained to Binding<string>): %s"
-                        key
-                        ex.Message
-                )
-    | Binding.Format(source, fmt, localeSource) ->
-        // Resolve the numeric source, then project to a localised
-        // string via the Intl (Fable) / Globalization (.NET) formatter. The
-        // resolved string is cast to 'T via unbox — only valid when 'T =
-        // string (same constraint + failure shape as Binding.I18n).
-        match resolve<float> sources source with
-        | Resolved n ->
-            let localeTag =
-                match localeSource with
-                | LocaleSource.Explicit tag -> tag
-                | LocaleSource.Ambient -> sources.Locale
-
-            // Phase 1533 — `Since` is the one `Format` case whose rendering is a
-            // function of the HOST instant as well as of its source, so the
-            // delta is taken here, where the instant lives, and `Formatting`
-            // stays a pure projection of its arguments. The source is read as an
-            // instant in whole Unix-epoch seconds (`Date`'s convention) and the
-            // sign follows `Intl.RelativeTimeFormat`'s: negative is the past.
-            //
-            // An unset or unreadable host instant is `NotResolved`, for exactly
-            // the reason `Binding.Now` gives above: a relative time computed
-            // against an invented "now" is a plausible wrong answer, which is
-            // worse than a visible placeholder.
-            let projected =
-                match fmt with
-                | Format.Since _ ->
-                    match Formatting.epochSecondsOfInstant sources.Now with
-                    | Some nowEpoch -> Ok(Formatting.format localeTag fmt (n - nowEpoch))
-                    | None -> Error()
-                | _ -> Ok(Formatting.format localeTag fmt n)
-
-            match projected with
-            | Error() -> NotResolved
-            | Ok formatted ->
-
+        // `dependsOn` (Phase 421) is a re-render/invalidation edge, not a resolution input — the accessor
+        // still owns the predicate. The renderer subscribes on those filter keys (Render.fs `keysOfBinding`),
+        // so a filter-store change re-resolves this Query; resolution itself is unchanged.
+        | Binding.Query(name, accessor, _) ->
+            match Map.tryFind name sources.QueryResults with
+            // Phase 2523 — a source its resolver refused holds the refusal in place of
+            // a value, so the stale result cannot be read; the error names the source.
+            | Some(:? Fuaran.UI.SourceRefusal as refusal) ->
+                Errored(sprintf "Query '%s' refused: %s" name refusal.Reason)
+            | Some raw ->
                 try
-                    Resolved(unbox<'T> (box formatted))
+                    Resolved(accessor raw)
+                with ex ->
+                    Errored(sprintf "Query '%s' accessor threw: %s" name ex.Message)
+            | None -> NotResolved
+        | Binding.Filter(name, defaultValue) ->
+            match Map.tryFind name sources.Filters with
+            | Some raw ->
+                try
+                    Resolved(unbox<'T> raw)
+                with ex ->
+                    // Fable erases generic type info at runtime so we can't quote
+                    // `typeof<'T>.Name` here — keep the message Fable-compatible.
+                    Errored(sprintf "Filter '%s' value did not unbox to expected type: %s" name ex.Message)
+            | None ->
+                // 0.2.0 — the pre-selected-filter gap: an unwritten filter key
+                // resolves to the binding's declared default (the renderer also
+                // seeds the store from it on first write-back).
+                match defaultValue with
+                | Some d -> Resolved d
+                | None -> NotResolved
+        | Binding.Selection(nodeId, accessor, defaultValue, _) ->
+            match Map.tryFind (NodeId nodeId) sources.Selections with
+            | Some raw ->
+                try
+                    Resolved(accessor raw)
+                with ex ->
+                    Errored(sprintf "Selection on %A accessor threw: %s" nodeId ex.Message)
+            | None ->
+                // 0.2.9 (Phase 629) — the pre-selected-row gap, the Filter law
+                // replayed for the selection channel: no row selected yet resolves
+                // to the binding's declared default; the first real selection
+                // (a SelectionStore write) takes over and the default never
+                // reapplies while the entry exists.
+                match defaultValue with
+                | Some d -> Resolved d
+                | None -> NotResolved
+        | Binding.State(key, defaultValue) ->
+            match Map.tryFind key sources.State with
+            | Some raw ->
+                try
+                    Resolved(unbox<'T> (stateValue raw))
+                with ex ->
+                    Errored(sprintf "State '%s' value did not unbox to expected type: %s" key ex.Message)
+            | None ->
+                // `Binding.State` declares its own default, so an unwritten slot is
+                // not a `NotResolved` condition when a default is DECLARED — it is
+                // the "no override yet" steady state and resolves to the default.
+                //
+                // Phase 1690 — a BARE `State` (no declared default) at an unwritten,
+                // unseeded slot is UNRESOLVED, at every slot type. This arm used to
+                // answer `Resolved Unchecked.defaultof<'T>`, which is not a decision
+                // but a CLR artefact: it means `null` at a reference-typed slot (and
+                // the `Transform` live arm below reads that very null back as
+                // ABSENCE) and a fabricated `0` / `false` at a value-typed one. A
+                // `Metric` labelled "Revenue" then reads `0` where the truth is that
+                // no figure was furnished, and a reader cannot tell the two apart.
+                //
+                // `Filter` and `Selection` — the two arms §24.1 calls this one's
+                // mirrors — already answer `NotResolved` for exactly this case, so
+                // the format's own mirror argument (§24.2) runs in this direction
+                // too. WIRE_FORMAT.md §24.8 is the normative statement.
+                match defaultValue with
+                | Some d -> Resolved d
+                | None -> NotResolved
+        | Binding.Now(accessor, grain) ->
+            // Phase 765 — the host-furnished instant. The clock is NOT read here:
+            // `sources.Now` was resolved once, host-side, for the whole render pass,
+            // which is what makes a replayed op-stream reproduce its original render
+            // instead of drifting to replay-time "now".
+            //
+            // An unset instant is `NotResolved`, so the node shows its
+            // `onLoading`/placeholder surface. That is deliberately loud — a host
+            // that forgets to furnish the clock must not silently render a
+            // plausible wrong date, which is exactly the failure the models were
+            // producing by hardcoding one.
+            //
+            // Phase 1533 — the declared GRAIN truncates the instant BEFORE the
+            // accessor sees it. Before, not after: the accessor is the document's
+            // projection onto its slot type, and a `Transform` param projecting to
+            // `JStr` would otherwise carry a full datetime into `DateDiffDays`,
+            // which reads only the leading `YYYY-MM-DD` — so the truncation has to
+            // be upstream of every projection or it is not the document's
+            // declaration at all. Absent grain is `Second`, which is the identity.
+            if System.String.IsNullOrEmpty sources.Now then
+                NotResolved
+            else
+                let instant =
+                    match grain with
+                    | Some g -> Formatting.truncateToGrain g sources.Now
+                    | None -> sources.Now
+
+                Resolved(accessor (box instant))
+        | Binding.Computed f ->
+            // Phase 137: hand the closure a context with typed read access to the
+            // live module-state bag. `sources.State` is authoritative (the same map
+            // `Binding.State` resolves against); any keys explicitly injected via
+            // `ComputedContext` are merged underneath, live state winning on a clash.
+            let ctx =
+                let injected = sources.ComputedContext.State
+
+                let merged =
+                    if Map.isEmpty injected then
+                        sources.State
+                    else
+                        sources.State |> Map.fold (fun acc k v -> Map.add k v acc) injected
+
+                { sources.ComputedContext with
+                    State = merged }
+
+            try
+                Resolved(f ctx)
+            with
+            // Fuaran-UI Phase 1538 — the DECODED `Computed`. Its `fn` is the whole
+            // payload of the case and it encodes as `"<closure>"`, so a decoded
+            // `Computed` has nothing to compute with; the stand-in raises this
+            // instead of returning the slot's zero, and the message is surfaced
+            // VERBATIM rather than wrapped in "Computed binding threw" — the reader
+            // needs the remedy, not the mechanism, and the sentence already names
+            // the cases that do cross the wire.
+            | Fuaran.UI.HostPrelude.WireSurvivabilityError msg -> Errored msg
+            | ex -> Errored(sprintf "Computed binding threw: %s" ex.Message)
+        | Binding.Local(_, _, initialFrom, _, _, _, _) ->
+            // A `Binding.Local` is structurally a re-sync source +
+            // local-buffer overlay. Pure resolution returns the InitialFrom-
+            // side value — the per-NodeId React.useState slot is mounted by
+            // the renderer's `LocalBindings` module and overrides this read
+            // at the form-field render layer. Bindings used outside that
+            // context (e.g. accidentally placed on a Metric Source) resolve to
+            // the underlying source, which is the principled behaviour: the
+            // validator's FUARAN044 catches the misplacement at build time,
+            // but if it slips to runtime the read is still meaningful.
+            resolveAt<'T> (depth + 1) sources initialFrom
+        | Binding.I18n(key, argsOpt) ->
+            // Resolve args (each `Binding<obj>`) into a `Map<string, obj>`
+            // for the resolver. Failed arg resolutions substitute an empty string;
+            // the resolver still gets called so the key-level template substitution
+            // proceeds. Depth exhaustion inside an arg propagates loudly as `Errored`.
+            let mutable depthErr: string option = None
+
+            let resolvedArgs =
+                argsOpt
+                |> Option.map (fun args ->
+                    args
+                    |> Map.map (fun _ b ->
+                        // Resolve at obj through the store-reading erasure (see
+                        // objOfJValBinding); a genuine JVal payload projects to the
+                        // resolver-contract obj shape, a raw store value stays raw.
+                        match resolveAt<obj> (depth + 1) sources (objOfJValBindingAt (depth + 1) b) with
+                        | Resolved v ->
+                            (match v with
+                             | :? JVal as jv -> jvalToArgObj jv
+                             | other -> other)
+                        | Errored m when m.StartsWith("Binding nesting depth") ->
+                            if depthErr.IsNone then
+                                depthErr <- Some m
+
+                            box ""
+                        | NotResolved
+                        | Errored _
+                        | I18nUnresolved _ -> box ""))
+
+            match depthErr with
+            | Some m -> Errored m
+            | None ->
+                let resolved = sources.I18nResolver.Resolve(key, resolvedArgs)
+                // Detect debug-placeholder shape (the passthrough resolver's
+                // `[i18n:<key>]` and the map-backed resolver's miss-fallback)
+                // so the renderer can branch on `I18nUnresolved` for missing
+                // translations. A real resolver that genuinely returns a string
+                // that happens to match this shape is technically conflated; the
+                // signal is intentional (an i18n catalog should never contain a
+                // translation of the form `[i18n:something-else]`).
+                let placeholderShape = sprintf "[i18n:%s]" key
+
+                if resolved = placeholderShape then
+                    I18nUnresolved key
+                else
+                    try
+                        Resolved(unbox<'T> (box resolved))
+                    with ex ->
+                        Errored(
+                            sprintf
+                                "I18n '%s' resolved string did not unbox to expected type (Binding.I18n is constrained to Binding<string>): %s"
+                                key
+                                ex.Message
+                        )
+        | Binding.Format(source, fmt, localeSource) ->
+            // Resolve the numeric source, then project to a localised
+            // string via the Intl (Fable) / Globalization (.NET) formatter. The
+            // resolved string is cast to 'T via unbox — only valid when 'T =
+            // string (same constraint + failure shape as Binding.I18n).
+            match resolveAt<float> (depth + 1) sources source with
+            | Resolved n ->
+                let localeTag =
+                    match localeSource with
+                    | LocaleSource.Explicit tag -> tag
+                    | LocaleSource.Ambient -> sources.Locale
+
+                // Phase 1533 — `Since` is the one `Format` case whose rendering is a
+                // function of the HOST instant as well as of its source, so the
+                // delta is taken here, where the instant lives, and `Formatting`
+                // stays a pure projection of its arguments. The source is read as an
+                // instant in whole Unix-epoch seconds (`Date`'s convention) and the
+                // sign follows `Intl.RelativeTimeFormat`'s: negative is the past.
+                //
+                // An unset or unreadable host instant is `NotResolved`, for exactly
+                // the reason `Binding.Now` gives above: a relative time computed
+                // against an invented "now" is a plausible wrong answer, which is
+                // worse than a visible placeholder.
+                let projected =
+                    match fmt with
+                    | Format.Since _ ->
+                        match Formatting.epochSecondsOfInstant sources.Now with
+                        | Some nowEpoch -> Ok(Formatting.format localeTag fmt (n - nowEpoch))
+                        | None -> Error()
+                    | _ -> Ok(Formatting.format localeTag fmt n)
+
+                match projected with
+                | Error() -> NotResolved
+                | Ok formatted ->
+
+                    try
+                        Resolved(unbox<'T> (box formatted))
+                    with ex ->
+                        Errored(
+                            sprintf
+                                "Format binding produced a string that did not unbox to the expected type (Binding.Format is constrained to Binding<string>): %s"
+                                ex.Message
+                        )
+            | NotResolved -> NotResolved
+            | Errored m -> Errored m
+            | I18nUnresolved k -> I18nUnresolved k
+        | Binding.Transform(source, pipeline, parameters) ->
+            // Phase 282 — the declarative Compute layer. Evaluate the serialisable dataframe pipeline
+            // via the `Fuaran.Compute.DataFrame` reference evaluator (the same evaluator `transformLaws`
+            // certifies — the param/prune/eval machinery lives in `evalTransformFrame`, shared with the
+            // Phase-632 scalar path), then surface the result rows as `Row seq` — each row the
+            // `Map<string,obj>` keyed by column name, the cell scalar boxed (fuaran#665 named the
+            // shape; the representation is unchanged). Constrained to `Binding<Row seq>` use at a
+            // data-bearing node (same 'T-constraint posture as `Binding.Format` / `Binding.I18n`);
+            // a SCALAR slot (TextSource, Metric/LabelValueRow values) resolves through
+            // `resolveScalarWith` instead (Phase 632).
+            match evalTransformFrameAt (depth + 1) sources source pipeline (defaultArg parameters []) with
+            | Error m -> Errored m
+            | Ok result ->
+                // Phase 2976 — the rows keep the result's column order (`TableRows`).
+                try
+                    Resolved(unbox<'T> (box (TableRows.OfTable result)))
                 with ex ->
                     Errored(
                         sprintf
-                            "Format binding produced a string that did not unbox to the expected type (Binding.Format is constrained to Binding<string>): %s"
+                            "Transform binding produced rows that did not unbox to the expected type (Binding.Transform is constrained to Binding<Row seq>): %s"
                             ex.Message
                     )
-        | NotResolved -> NotResolved
-        | Errored m -> Errored m
-        | I18nUnresolved k -> I18nUnresolved k
-    | Binding.Transform(source, pipeline, parameters) ->
-        // Phase 282 — the declarative Compute layer. Evaluate the serialisable dataframe pipeline
-        // via the `Fuaran.Compute.DataFrame` reference evaluator (the same evaluator `transformLaws`
-        // certifies — the param/prune/eval machinery lives in `evalTransformFrame`, shared with the
-        // Phase-632 scalar path), then surface the result rows as `Row seq` — each row the
-        // `Map<string,obj>` keyed by column name, the cell scalar boxed (fuaran#665 named the
-        // shape; the representation is unchanged). Constrained to `Binding<Row seq>` use at a
-        // data-bearing node (same 'T-constraint posture as `Binding.Format` / `Binding.I18n`);
-        // a SCALAR slot (TextSource, Metric/LabelValueRow values) resolves through
-        // `resolveScalarWith` instead (Phase 632).
-        match evalTransformFrame sources source pipeline (defaultArg parameters []) with
-        | Error m -> Errored m
-        | Ok result ->
-            // Phase 2976 — the rows keep the result's column order (`TableRows`).
-            try
-                Resolved(unbox<'T> (box (TableRows.OfTable result)))
-            with ex ->
-                Errored(
-                    sprintf
-                        "Transform binding produced rows that did not unbox to the expected type (Binding.Transform is constrained to Binding<Row seq>): %s"
-                        ex.Message
-                )
-    // Fuaran-UI Phase 1534 — the scalar expression. This is the GENERIC arm, for
-    // a slot that reached the resolver without a coercion (`Binding<string>`
-    // read directly, a `Query`'s accessor path): the cell is unboxed to `'T` the
-    // way `Binding.Transform`'s rows are, and a mismatch is loud. A slot that
-    // has a coercion — every text and numeric slot — goes through
-    // `resolveScalarWith` below and gets `cellToText` / `cellToFloat` /
-    // `cellToBool` instead, which is where the string/float/bool conversions
-    // live. A NULL result is `NotResolved`, matching what the scalar Transform
-    // path already does with a null cell: the slot's empty state, not an error.
-    | Binding.Expr(expr, parameters) ->
-        match evalExprCell sources expr (defaultArg parameters []) with
-        | Error m -> Errored m
-        | Ok Fuaran.Core.Cell.Null -> NotResolved
-        | Ok cell ->
-            try
-                Resolved(unbox<'T> (cellToObj cell))
-            with ex ->
-                Errored(
-                    sprintf
-                        "Expr binding produced a %s cell that did not unbox to this slot's type — an Expr resolves through the slot's own coercion in a text or numeric slot; here the value is taken as-is: %s"
-                        (match cell with
-                         | Fuaran.Core.Int _ -> "int"
-                         | Fuaran.Core.Float _ -> "float"
-                         | Fuaran.Core.Cell.Bool _ -> "bool"
-                         | Fuaran.Core.Str _ -> "string"
-                         | Fuaran.Core.Cell.Date _ -> "date"
-                         | Fuaran.Core.Cell.Timestamp _ -> "timestamp"
-                         | Fuaran.Core.Cell.Null -> "null"
-                         | Fuaran.Core.Cell.Decimal _ -> "decimal")
-                        ex.Message
-                )
-    | Binding.Invoke(capabilityId, args) ->
-        // Phase 283 — dispatch a host-registered capability for a value. The host invoker resolves
-        // (capabilityId, args) to a `Deferred<obj>`; map `Pending` → `NotResolved` (the node's
-        // `onLoading`), `Ready` → `Resolved`, `Error` → `Errored` (its `onError`) — reusing the
-        // `StateBehaviour` surface, no new node. The default invoker is `Pending` until a host
-        // (the AiTools registry) wires real dispatch + Phase-27 replay.
-        match sources.CapabilityInvoker capabilityId (args |> List.map (fun (a: InvokeArg) -> a.Addr, a.Value)) with
-        | Fuaran.UI.Types.Deferred.Pending -> NotResolved
-        | Fuaran.UI.Types.Deferred.Error m -> Errored m
-        | Fuaran.UI.Types.Deferred.Ready v ->
-            try
-                Resolved(unbox<'T> v)
-            with ex ->
-                Errored(sprintf "Invoke '%s' result did not unbox to the expected type: %s" capabilityId ex.Message)
+        // Fuaran-UI Phase 1534 — the scalar expression. This is the GENERIC arm, for
+        // a slot that reached the resolver without a coercion (`Binding<string>`
+        // read directly, a `Query`'s accessor path): the cell is unboxed to `'T` the
+        // way `Binding.Transform`'s rows are, and a mismatch is loud. A slot that
+        // has a coercion — every text and numeric slot — goes through
+        // `resolveScalarWith` below and gets `cellToText` / `cellToFloat` /
+        // `cellToBool` instead, which is where the string/float/bool conversions
+        // live. A NULL result is `NotResolved`, matching what the scalar Transform
+        // path already does with a null cell: the slot's empty state, not an error.
+        | Binding.Expr(expr, parameters) ->
+            match evalExprCellAt (depth + 1) sources expr (defaultArg parameters []) with
+            | Error m -> Errored m
+            | Ok Fuaran.Core.Cell.Null -> NotResolved
+            | Ok cell ->
+                try
+                    Resolved(unbox<'T> (cellToObj cell))
+                with ex ->
+                    Errored(
+                        sprintf
+                            "Expr binding produced a %s cell that did not unbox to this slot's type — an Expr resolves through the slot's own coercion in a text or numeric slot; here the value is taken as-is: %s"
+                            (match cell with
+                             | Fuaran.Core.Int _ -> "int"
+                             | Fuaran.Core.Float _ -> "float"
+                             | Fuaran.Core.Cell.Bool _ -> "bool"
+                             | Fuaran.Core.Str _ -> "string"
+                             | Fuaran.Core.Cell.Date _ -> "date"
+                             | Fuaran.Core.Cell.Timestamp _ -> "timestamp"
+                             | Fuaran.Core.Cell.Null -> "null"
+                             | Fuaran.Core.Cell.Decimal _ -> "decimal")
+                            ex.Message
+                    )
+        | Binding.Invoke(capabilityId, args) ->
+            // Phase 283 — dispatch a host-registered capability for a value. The host invoker resolves
+            // (capabilityId, args) to a `Deferred<obj>`; map `Pending` → `NotResolved` (the node's
+            // `onLoading`), `Ready` → `Resolved`, `Error` → `Errored` (its `onError`) — reusing the
+            // `StateBehaviour` surface, no new node. The default invoker is `Pending` until a host
+            // (the AiTools registry) wires real dispatch + Phase-27 replay.
+            match sources.CapabilityInvoker capabilityId (args |> List.map (fun (a: InvokeArg) -> a.Addr, a.Value)) with
+            | Fuaran.UI.Types.Deferred.Pending -> NotResolved
+            | Fuaran.UI.Types.Deferred.Error m -> Errored m
+            | Fuaran.UI.Types.Deferred.Ready v ->
+                try
+                    Resolved(unbox<'T> v)
+                with ex ->
+                    Errored(sprintf "Invoke '%s' result did not unbox to the expected type: %s" capabilityId ex.Message)
 
 /// The shared Transform evaluation (Phase 282/424 machinery, extracted in Phase 632 so the
 /// rows path and the scalar path evaluate identically): resolve each `parameters` entry's
@@ -1127,13 +1150,14 @@ let rec resolve<'T> (sources: BindingSources) (binding: Binding<'T>) : Resolutio
 /// shows the unfiltered table rather than an empty one. A list bound to a name the pipeline reads
 /// as a SCALAR `param` (or a scalar bound to one it reads as an `in`/`param`) substitutes nothing
 /// and reaches Core's strict `UnboundParam` — loud, never a silent wrong scoping.
-and private evalTransformFrame
+and private evalTransformFrameAt
+    (depth: int)
     (sources: BindingSources)
     (source: TransformSource)
     (pipeline: Fuaran.Compute.Transform list)
     (parameters: TransformParam list)
     : Result<Fuaran.Core.Table, string> =
-    evalTransformFrameWithin TransformBudget.defaults sources sources source pipeline parameters
+    evalTransformFrameWithinAt depth TransformBudget.defaults sources sources source pipeline parameters
 
 /// `evalTransformFrame` under an EXPLICIT budget (Phase 1532). The budgeted form
 /// is the real one; the arity above is it at `TransformBudget.defaults`, which
@@ -1144,7 +1168,8 @@ and private evalTransformFrame
 /// (Phase 1890, `PreparedSources`); it is `sources` itself except where a caller
 /// evaluates under a narrowed copy of the render's sources, as `evalExprCell`
 /// does, and must not open a second scope for it.
-and private evalTransformFrameWithin
+and private evalTransformFrameWithinAt
+    (depth: int)
     (budget: TransformBudget)
     (render: BindingSources)
     (sources: BindingSources)
@@ -1152,7 +1177,7 @@ and private evalTransformFrameWithin
     (pipeline: Fuaran.Compute.Transform list)
     (parameters: TransformParam list)
     : Result<Fuaran.Core.Table, string> =
-    match transformParams sources parameters with
+    match transformParamsAt depth sources parameters with
     | Error m -> Error m
     | Ok(env, listEnv, unbound) ->
 
@@ -1239,13 +1264,14 @@ and private evalTransformFrameWithin
                     |> Result.mapError (fun e -> "Transform evaluation failed: " + e)
             | _ -> evalTable input
 
-        transformInput render sources source
+        transformInputAt depth render sources source
         |> Result.bind (fun (input, siteKeyOf) -> evalSite (siteKeyOf closedPipeline) input)
 
 /// A Transform's `parameters` resolved to the evaluation environment (Phase 282/424/610, extracted
 /// in Phase 2749 so the derivation trace reads exactly the environment the slot evaluates under):
 /// the bound scalar params, the bound LIST params, and the names left unbound.
-and private transformParams
+and private transformParamsAt
+    (depth: int)
     (sources: BindingSources)
     (parameters: TransformParam list)
     : Result<Map<string, Fuaran.Core.Cell> * Map<string, Fuaran.Core.Cell list> * Set<string>, string> =
@@ -1299,7 +1325,7 @@ and private transformParams
         | (p: TransformParam) :: rest ->
             let name = p.Name
 
-            match resolve<obj> sources (objOfJValBinding p.From) with
+            match resolveAt<obj> depth sources (objOfJValBindingAt depth p.From) with
             | Resolved v ->
                 match resolvedToCell v with
                 | Some cell -> resolveParams (Map.add name cell env) listEnv unbound rest
@@ -1318,7 +1344,8 @@ and private transformParams
 /// A Transform's source resolved to the PREPARED table its pipeline reads, with the rule that
 /// names its store site over a pipeline (Phase 1586 / 1761). Extracted in Phase 2749 so the
 /// derivation trace reads exactly the input the slot evaluates over.
-and private transformInput
+and private transformInputAt
+    (depth: int)
     (render: BindingSources)
     (sources: BindingSources)
     (source: TransformSource)
@@ -1375,7 +1402,7 @@ and private transformInput
             match heldVersion with
             | Some version -> Ok version
             | None ->
-                match resolve<obj> sources (objOfJValBinding binding) with
+                match resolveAt<obj> depth sources (objOfJValBindingAt depth binding) with
                 // Phase 1085 — an ABSENT resolved value is the initial snapshot,
                 // not an error. `Binding.State(key, None)` on a slot nothing has
                 // seeded or written resolves to the slot's default
@@ -1449,7 +1476,8 @@ and private transformInput
 /// expression never reads it (a `Col` reference is refused at decode), and the
 /// trailing `project` drops it so what comes back is 1×1 by construction rather
 /// than by inspection.
-and private evalExprCell
+and private evalExprCellAt
+    (depth: int)
     (sources: BindingSources)
     (expr: Fuaran.Compute.ColExpr)
     (parameters: TransformParam list)
@@ -1469,7 +1497,8 @@ and private evalExprCell
     let narrowed = { sources with LiveTransforms = None }
 
     match
-        evalTransformFrameWithin
+        evalTransformFrameWithinAt
+            depth
             TransformBudget.defaults
             sources
             narrowed
@@ -1493,6 +1522,46 @@ and private evalExprCell
                     "Expr evaluation produced no result column (columns present: %s) — a host defect, not a document one"
                     (Fuaran.Core.Table.columnNames result |> String.concat ", ")
             )
+
+let resolve<'T> (sources: BindingSources) (binding: Binding<'T>) : Resolution<'T> = resolveAt 1 sources binding
+
+let private evalTransformFrame
+    (sources: BindingSources)
+    (source: TransformSource)
+    (pipeline: Fuaran.Compute.Transform list)
+    (parameters: TransformParam list)
+    : Result<Fuaran.Core.Table, string> =
+    evalTransformFrameAt 1 sources source pipeline parameters
+
+let private evalTransformFrameWithin
+    (budget: TransformBudget)
+    (render: BindingSources)
+    (sources: BindingSources)
+    (source: TransformSource)
+    (pipeline: Fuaran.Compute.Transform list)
+    (parameters: TransformParam list)
+    : Result<Fuaran.Core.Table, string> =
+    evalTransformFrameWithinAt 1 budget render sources source pipeline parameters
+
+let private transformParams
+    (sources: BindingSources)
+    (parameters: TransformParam list)
+    : Result<Map<string, Fuaran.Core.Cell> * Map<string, Fuaran.Core.Cell list> * Set<string>, string> =
+    transformParamsAt 1 sources parameters
+
+let private transformInput
+    (render: BindingSources)
+    (sources: BindingSources)
+    (source: TransformSource)
+    : Result<Fuaran.Compute.Prepared * (Fuaran.Compute.Transform list -> string), string> =
+    transformInputAt 1 render sources source
+
+let private evalExprCell
+    (sources: BindingSources)
+    (expr: Fuaran.Compute.ColExpr)
+    (parameters: TransformParam list)
+    : Result<Fuaran.Core.Cell, string> =
+    evalExprCellAt 1 sources expr parameters
 
 /// Phase 2749 — the RESOLVED sources a pipeline binding's derivation trace
 /// reads: the input table and the parameter environment, through the same

@@ -312,3 +312,33 @@ let registryOf<'Key, 'Msg when 'Key: comparison>
         registry
     else
         collectFragments key Map.empty node
+
+/// Mutable per-render resource budget shared across an entire tree render pass
+/// (WIRE_FORMAT.md §21.11): caps global `FragmentRef` expanded nodes at `MaxNodes`
+/// and cumulative rendered `Skeleton` rows at `MaxSkeletonRows`.
+type RenderBudget =
+    { mutable ExpandedNodes: int
+      mutable SkeletonRows: int }
+
+let createBudget () : RenderBudget = { ExpandedNodes = 0; SkeletonRows = 0 }
+
+let hasExpandedNodeBudget (budget: RenderBudget) : bool =
+    budget.ExpandedNodes < Fuaran.UI.WireLimits.MaxNodes
+
+let tryEnterExpandedNode (budget: RenderBudget) : bool =
+    if budget.ExpandedNodes >= Fuaran.UI.WireLimits.MaxNodes then
+        false
+    else
+        budget.ExpandedNodes <- budget.ExpandedNodes + 1
+        true
+
+let consumeSkeletonRows (budget: RenderBudget) (requested: int) : int * bool =
+    let req = max 0 requested
+    let remaining = max 0 (Fuaran.UI.WireLimits.MaxSkeletonRows - budget.SkeletonRows)
+
+    if req <= remaining then
+        budget.SkeletonRows <- budget.SkeletonRows + req
+        req, false
+    else
+        budget.SkeletonRows <- Fuaran.UI.WireLimits.MaxSkeletonRows
+        remaining, true

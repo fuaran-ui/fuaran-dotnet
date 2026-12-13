@@ -738,4 +738,43 @@ let tests =
                   Expect.isTrue
                       (EmissionGrammar.isSafeStylesheetValue good)
                       (sprintf "stylesheet floor allow twin %A must pass" good)
+          }
+
+          test "Phase 3035 — Theme.fromJson caps JSON depth at MaxJsonDepth and parses numbers culture-invariantly" {
+              let tooDeep =
+                  String.replicate (WireLimits.MaxJsonDepth + 1) "{\"a\":"
+                  + "\"#000000\""
+                  + String.replicate (WireLimits.MaxJsonDepth + 1) "}"
+
+              match Theme.fromJson tooDeep with
+              | Ok _ -> failtest "Theme.fromJson must refuse nesting deeper than MaxJsonDepth"
+              | Error msg -> Expect.stringContains msg "MaxJsonDepth" "error names MaxJsonDepth"
+
+              match Fuaran.Tests.CorpusRoot.tryFind () with
+              | None -> ()
+              | Some root ->
+                  let payload =
+                      File.ReadAllText(Path.Combine(root, "limits", "theme-json-over-max-depth.json"))
+
+                  match Theme.fromJson payload with
+                  | Ok _ -> failtest "limits/theme-json-over-max-depth.json must be refused"
+                  | Error msg -> Expect.stringContains msg "MaxJsonDepth" "corpus refusal names MaxJsonDepth"
+
+              let savedCulture = System.Globalization.CultureInfo.CurrentCulture
+
+              try
+                  System.Globalization.CultureInfo.CurrentCulture <- System.Globalization.CultureInfo("de-DE")
+                  let encoded = Theme.toJson Defaults.theme
+
+                  match Theme.fromJson encoded with
+                  | Error e -> failtestf "Theme.fromJson failed under comma-decimal culture de-DE: %s" e
+                  | Ok decoded ->
+                      Expect.equal
+                          decoded.LineHeight
+                          Defaults.theme.LineHeight
+                          "LineHeight floats parse invariantly under de-DE"
+
+                      Expect.equal decoded Defaults.theme "full Theme round-trips cleanly under de-DE"
+              finally
+                  System.Globalization.CultureInfo.CurrentCulture <- savedCulture
           } ]

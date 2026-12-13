@@ -941,21 +941,32 @@ let projectWith
 
             inputs @ help
 
+        let budget = FragmentExpansion.createBudget ()
+
         /// Walk one node to its pieces.
-        let rec walk (depth: int) (n: Node<obj>) : Piece list =
+        let rec walk (depth: int) (expanding: Set<string>) (n: Node<obj>) : Piece list =
             if depth > WireLimits.MaxDepth then
                 degradeSubtree DegradationRule.DepthExceeded n.Id n
                 []
+            elif
+                not (Set.isEmpty expanding)
+                && not (FragmentExpansion.tryEnterExpandedNode budget)
+            then
+                degradeSubtree DegradationRule.DepthExceeded n.Id n
+
+                [ Piece.Element(
+                      line ("[fuaran:fragment budget exceeded '" + Set.minElement expanding + "']") (subtle ())
+                  ) ]
             elif not (BindingResolver.isNodeVisible ctx.Sources n) then
                 degradeSubtree DegradationRule.NotVisible n.Id n
                 []
             else
-                walkVisible depth n
+                walkVisible depth expanding n
 
-        and walkChildren (depth: int) (kids: Node<obj> list) : JsonObject list =
-            kids |> List.collect (walk (depth + 1)) |> assemble
+        and walkChildren (depth: int) (expanding: Set<string>) (kids: Node<obj> list) : JsonObject list =
+            kids |> List.collect (walk (depth + 1) expanding) |> assemble
 
-        and walkVisible (depth: int) (n: Node<obj>) : Piece list =
+        and walkVisible (depth: int) (expanding: Set<string>) (n: Node<obj>) : Piece list =
             // The node's ordered children and the nodes its kind holds in named
             // arms, read through the tier's one enumeration (`NodeChildren`),
             // never by taking the kind apart here.
@@ -974,12 +985,12 @@ let projectWith
                     |> Option.map (fun h -> line h (bold ()))
                     |> Option.toList
 
-                match head @ walkChildren depth kids with
+                match head @ walkChildren depth expanding kids with
                 | [] -> []
                 | items -> [ Piece.Element(container style items) ]
 
             let rowsOf (perRow: int) =
-                let cells = kids |> List.map (fun k -> walk (depth + 1) k |> assemble)
+                let cells = kids |> List.map (fun k -> walk (depth + 1) expanding k |> assemble)
 
                 cells
                 |> List.chunkBySize (max 1 perRow)
@@ -1005,7 +1016,7 @@ let projectWith
                 | _, BoxLayout.Flex(Orientation.Horizontal, _, _) ->
                     let cols =
                         kids
-                        |> List.map (fun k -> walk (depth + 1) k |> assemble)
+                        |> List.map (fun k -> walk (depth + 1) expanding k |> assemble)
                         |> List.filter (fun items -> not items.IsEmpty)
                         |> List.map (column (jstr "stretch"))
 
@@ -1020,7 +1031,7 @@ let projectWith
                     [ Piece.Element(container style (head @ rowsOf cols)) ]
                 | _, BoxLayout.Flex _
                 | _, BoxLayout.Auto ->
-                    match head @ walkChildren depth kids with
+                    match head @ walkChildren depth expanding kids with
                     | [] -> []
                     | items -> [ Piece.Element(container style items) ]
             | NodeKind.SplitPanel spec ->
@@ -1034,8 +1045,8 @@ let projectWith
 
                 [ Piece.Element(
                       columnSet
-                          [ column (jint (max 1 left)) (walkChildren depth leftKids)
-                            column (jint (max 1 (100 - left))) (walkChildren depth rightKids) ]
+                          [ column (jint (max 1 left)) (walkChildren depth expanding leftKids)
+                            column (jint (max 1 (100 - left))) (walkChildren depth expanding rightKids) ]
                   ) ]
             | NodeKind.ScrollArea _ -> structural None None
             | NodeKind.SummaryList spec -> structural None (spec.Heading |> Option.map text)
@@ -1050,18 +1061,25 @@ let projectWith
                 structural None (Some(text spec.Heading))
             | NodeKind.ErrorBoundary spec ->
                 reportNotTaken spec.Child
-                walk (depth + 1) spec.Child
+                walk (depth + 1) expanding spec.Child
             | NodeKind.Switch spec ->
                 let chosen = Email.selectedSwitchBranch ctx spec
 
                 reportNotTaken chosen
-                walk (depth + 1) chosen
+                walk (depth + 1) expanding chosen
             | NodeKind.FragmentRef spec ->
-                match Map.tryFind spec.Name ctx.Fragments with
-                | Some body -> walk (depth + 1) body
-                | None ->
-                    degrade (DegradationRule.UnresolvedFragment spec.Name) n.Id n
-                    [ Piece.Element(line ("[fragment unresolved: " + spec.Name + "]") (subtle ())) ]
+                if Set.contains spec.Name expanding then
+                    degrade DegradationRule.DepthExceeded n.Id n
+                    [ Piece.Element(line (RenderParity.fragmentCycleText spec.Name) (subtle ())) ]
+                elif not (FragmentExpansion.hasExpandedNodeBudget budget) then
+                    degrade DegradationRule.DepthExceeded n.Id n
+                    [ Piece.Element(line ("[fuaran:fragment budget exceeded '" + spec.Name + "']") (subtle ())) ]
+                else
+                    match Map.tryFind spec.Name ctx.Fragments with
+                    | Some body -> walk (depth + 1) (Set.add spec.Name expanding) body
+                    | None ->
+                        degrade (DegradationRule.UnresolvedFragment spec.Name) n.Id n
+                        [ Piece.Element(line ("[fragment unresolved: " + spec.Name + "]") (subtle ())) ]
 
             // ── Mapped display ───────────────────────────────────────────────
             | NodeKind.Heading spec ->
@@ -1298,7 +1316,7 @@ let projectWith
                 degradeSubtree DegradationRule.Omitted n.Id n
                 []
 
-        let body = walk 1 root |> assemble
+        let body = walk 1 Set.empty root |> assemble
 
         let card =
             jobj

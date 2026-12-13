@@ -236,16 +236,28 @@ let private namedEntities =
       "para", "¶" ]
     |> Map.ofList
 
+/// Check whether `c` can appear inside an entity reference body (`#`, hex/dec digits, ASCII letters).
+let private isEntityChar (c: char) : bool =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
+    || c = '#'
+
 /// Try to decode an entity reference starting at `text[i]` (which is `&`).
 /// Returns `Some (decodedChars, nextIndex)` or `None` (leave the `&` literal).
+/// Scans strictly linearly: stops at the first non-entity char (`'&'`, space, etc.)
+/// so malformed inputs never re-scan shared tails.
 let private tryDecodeEntity (text: string) (i: int) : (string * int) option =
-    // i points at '&'. Find the ';'.
-    let semi = text.IndexOf(';', i)
+    let n = text.Length
+    let mutable k = i + 1
 
-    if semi < 0 || semi = i + 1 then
+    while k < n && isEntityChar text[k] do
+        k <- k + 1
+
+    if k >= n || text[k] <> ';' || k = i + 1 then
         None
     else
-        let body = text.Substring(i + 1, semi - i - 1)
+        let body = text.Substring(i + 1, k - i - 1)
 
         if body.StartsWith "#" then
             // Numeric: &#NN; (decimal) or &#xHH; / &#XHH; (hex).
@@ -256,32 +268,54 @@ let private tryDecodeEntity (text: string) (i: int) : (string * int) option =
                 None
             else
                 let mutable code = 0
+                let mutable overflow = false
                 let mutable ok = true
 
                 for c in digits do
                     if isHex then
                         if c >= '0' && c <= '9' then
-                            code <- code * 16 + int c - int '0'
+                            if not overflow then
+                                code <- code * 16 + int c - int '0'
+
+                                if code > 0x10FFFF then
+                                    overflow <- true
                         elif c >= 'a' && c <= 'f' then
-                            code <- code * 16 + int c - int 'a' + 10
+                            if not overflow then
+                                code <- code * 16 + int c - int 'a' + 10
+
+                                if code > 0x10FFFF then
+                                    overflow <- true
                         elif c >= 'A' && c <= 'F' then
-                            code <- code * 16 + int c - int 'A' + 10
+                            if not overflow then
+                                code <- code * 16 + int c - int 'A' + 10
+
+                                if code > 0x10FFFF then
+                                    overflow <- true
                         else
                             ok <- false
                     else if c >= '0' && c <= '9' then
-                        code <- code * 10 + int c - int '0'
+                        if not overflow then
+                            code <- code * 10 + int c - int '0'
+
+                            if code > 0x10FFFF then
+                                overflow <- true
                     else
                         ok <- false
 
                 if not ok then
                     None
                 else
-                    // CommonMark: invalid / null code points map to U+FFFD.
-                    let cp = if code = 0 || code > 0x10FFFF then 0xFFFD else code
-                    Some(fromCodePoint cp, semi + 1)
+                    // CommonMark: invalid / null / overflowing code points map to U+FFFD.
+                    let cp =
+                        if overflow || code = 0 || code > 0x10FFFF then
+                            0xFFFD
+                        else
+                            code
+
+                    Some(fromCodePoint cp, k + 1)
         else
             match Map.tryFind body namedEntities with
-            | Some s -> Some(s, semi + 1)
+            | Some s -> Some(s, k + 1)
             | None -> None
 
 // ─── Inline AST ─────────────────────────────────────────────────────────────
@@ -371,65 +405,348 @@ type private Delim =
       CanOpen: bool
       CanClose: bool
       mutable Active: bool
-      // index into the token ResizeArray
-      Pos: int }
+      Seq: int }
 
 type private Tok =
     | TNode of Inline
     | TDelim of Delim
 
-/// Scan a backtick code span starting at `text[i]` (a backtick). Returns
-/// `Some (Inline, nextIndex)` or `None` (no closing run → treat ticks literal).
-let private scanCodeSpan (text: string) (i: int) : (Inline * int) option =
+/// Count consecutive backticks starting at `text[i]`.
+let private countBackticks (text: string) (i: int) : int =
     let n = text.Length
-    // Count opening backticks.
     let mutable j = i
 
     while j < n && text[j] = '`' do
         j <- j + 1
 
-    let openLen = j - i
-    // Find a closing run of EXACTLY openLen backticks.
-    let mutable k = j
-    let mutable closeStart = -1
+    j - i
 
-    while k < n && closeStart < 0 do
-        if text[k] = '`' then
-            let mutable m = k
+/// Lazy O(N) pre-computed indices over one inline string (`text`), built on demand
+/// so short strings without special tokens allocate nothing and pathological strings
+/// never re-scan unmatched tails quadratically.
+type private InlineIndex(text: string) =
+    let n = text.Length
+    let mutable backtickIndexBuilt = false
+    let runsByLen = System.Collections.Generic.Dictionary<int, ResizeArray<int>>()
+    let bracketCursors = System.Collections.Generic.Dictionary<int, int>()
+    let tokCursors = System.Collections.Generic.Dictionary<int, int>()
 
-            while m < n && text[m] = '`' do
-                m <- m + 1
+    let mutable bracketsBuilt = false
+    let mutable closeBracket: int[] = Array.empty
 
-            if m - k = openLen then
-                closeStart <- k
+    let mutable parensBuilt = false
+    let mutable nextWs: int[] = Array.empty
+    let mutable closeParen: int[] = Array.empty
+    let mutable nextUnmatchedClose: int[] = Array.empty
 
-                k <- m
-            else
-                k <- m
+    let mutable noDoubleQuoteAfter = n
+    let mutable noSingleQuoteAfter = n
+
+    let wsTailCache =
+        System.Collections.Generic.Dictionary<int, (string option * int) option>()
+
+    let buildBackticks () =
+        if not backtickIndexBuilt then
+            backtickIndexBuilt <- true
+            let mutable k = 0
+
+            while k < n do
+                if text[k] = '`' then
+                    let mutable m = k
+
+                    while m < n && text[m] = '`' do
+                        m <- m + 1
+
+                    let len = m - k
+
+                    let bucket =
+                        match runsByLen.TryGetValue len with
+                        | true, b -> b
+                        | false, _ ->
+                            let b = ResizeArray<int>()
+                            runsByLen[len] <- b
+                            b
+
+                    bucket.Add k
+                    k <- m
+                else
+                    k <- k + 1
+
+    /// Find the start of the first backtick run of exact length `openLen` at >= `minPos`,
+    /// advancing the monotonic `cursors` table so total lookup across a monotonic pass is O(N).
+    let findClosingBacktickRun
+        (cursors: System.Collections.Generic.Dictionary<int, int>)
+        (openLen: int)
+        (minPos: int)
+        : int =
+        buildBackticks ()
+
+        match runsByLen.TryGetValue openLen with
+        | false, _ -> -1
+        | true, runs ->
+            let mutable ptr =
+                match cursors.TryGetValue openLen with
+                | true, c -> c
+                | false, _ -> 0
+
+            while ptr < runs.Count && runs[ptr] < minPos do
+                ptr <- ptr + 1
+
+            cursors[openLen] <- ptr
+            if ptr < runs.Count then runs[ptr] else -1
+
+    let buildBrackets () =
+        if not bracketsBuilt then
+            bracketsBuilt <- true
+            closeBracket <- Array.create n -1
+            let stack = ResizeArray<int>()
+            let mutable k = 0
+
+            while k < n do
+                let c = text[k]
+
+                if c = '\\' && k + 1 < n then
+                    k <- k + 2
+                elif c = '`' then
+                    let openLen = countBackticks text k
+                    let afterOpen = k + openLen
+                    let closeStart = findClosingBacktickRun bracketCursors openLen afterOpen
+
+                    if closeStart >= 0 then
+                        k <- closeStart + openLen
+                    else
+                        k <- afterOpen
+                elif c = '[' then
+                    stack.Add k
+                    k <- k + 1
+                elif c = ']' then
+                    if stack.Count > 0 then
+                        let topIdx = stack.Count - 1
+                        let openPos = stack[topIdx]
+                        stack.RemoveAt topIdx
+                        closeBracket[openPos] <- k
+
+                    k <- k + 1
+                else
+                    k <- k + 1
+
+    let buildParens () =
+        if not parensBuilt then
+            parensBuilt <- true
+            nextWs <- Array.create (n + 1) n
+            closeParen <- Array.create n -1
+            nextUnmatchedClose <- Array.create n -1
+
+            let mutable curWs = n
+
+            for k in n - 1 .. -1 .. 0 do
+                let c = text[k]
+
+                if c = ' ' || c = '\t' || c = '\n' then
+                    curWs <- k
+
+                nextWs[k] <- curWs
+
+            let stack = ResizeArray<int>()
+            let unmatched = ResizeArray<int>()
+            let mutable p = 0
+
+            while p < n do
+                let c = text[p]
+
+                if c = ' ' || c = '\t' || c = '\n' then
+                    p <- p + 1
+                else
+                    let segStart = p
+                    let segEnd = nextWs[p]
+                    stack.Clear()
+                    unmatched.Clear()
+
+                    while p < segEnd do
+                        let ch = text[p]
+
+                        if ch = '\\' && p + 1 < segEnd && isAsciiPunct text[p + 1] then
+                            p <- p + 2
+                        elif ch = '(' then
+                            stack.Add p
+                            p <- p + 1
+                        elif ch = ')' then
+                            if stack.Count > 0 then
+                                let topIdx = stack.Count - 1
+                                let openP = stack[topIdx]
+                                stack.RemoveAt topIdx
+                                closeParen[openP] <- p
+                            else
+                                unmatched.Add p
+
+                            p <- p + 1
+                        else
+                            p <- p + 1
+
+                    let mutable uPtr = 0
+
+                    for pos in segStart .. segEnd - 1 do
+                        while uPtr < unmatched.Count && unmatched[uPtr] < pos do
+                            uPtr <- uPtr + 1
+
+                        if uPtr < unmatched.Count then
+                            nextUnmatchedClose[pos] <- unmatched[uPtr]
+
+    let findQuoteClose (q: char) (fromPos: int) : int =
+        let watermark = if q = '"' then noDoubleQuoteAfter else noSingleQuoteAfter
+
+        if fromPos >= watermark then
+            -1
         else
-            k <- k + 1
+            let found = text.IndexOf(q, fromPos)
 
-    if closeStart < 0 then
-        None
-    else
-        let raw = text.Substring(j, closeStart - j)
-        // CommonMark code-span content normalisation: line endings → space,
-        // and a single leading+trailing space is stripped iff the content is
-        // not all spaces and has both.
-        let collapsed = raw.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ')
+            if found < 0 then
+                if q = '"' then
+                    if fromPos < noDoubleQuoteAfter then
+                        noDoubleQuoteAfter <- fromPos
+                else if fromPos < noSingleQuoteAfter then
+                    noSingleQuoteAfter <- fromPos
 
-        let trimmed =
-            if
-                collapsed.Length >= 2
-                && collapsed[0] = ' '
-                && collapsed[collapsed.Length - 1] = ' '
-                && collapsed.Trim() <> ""
-            then
-                collapsed.Substring(1, collapsed.Length - 2)
+            found
+
+    /// Cached check of trailing optional whitespace + optional title + `')'` at a whitespace offset `ws`.
+    let checkWsTail (ws: int) : (string option * int) option =
+        match wsTailCache.TryGetValue ws with
+        | true, cached -> cached
+        | false, _ ->
+            let mutable j = ws
+
+            while j < n && (text[j] = ' ' || text[j] = '\t' || text[j] = '\n') do
+                j <- j + 1
+
+            let mutable title = None
+
+            if j < n && (text[j] = '"' || text[j] = '\'') then
+                let q = text[j]
+                let tClose = findQuoteClose q (j + 1)
+
+                if tClose >= 0 then
+                    title <- Some(text.Substring(j + 1, tClose - j - 1))
+                    j <- tClose + 1
+
+                    while j < n && (text[j] = ' ' || text[j] = '\t' || text[j] = '\n') do
+                        j <- j + 1
+
+            let res = if j < n && text[j] = ')' then Some(title, j + 1) else None
+
+            wsTailCache[ws] <- res
+            res
+
+    member _.MatchBracket(openPos: int) : int =
+        buildBrackets ()
+
+        if openPos >= 0 && openPos < n then
+            closeBracket[openPos]
+        else
+            -1
+
+    member _.ScanCodeSpan(i: int) : Result<Inline * int, int> =
+        let openLen = countBackticks text i
+        let afterOpen = i + openLen
+        let closeStart = findClosingBacktickRun tokCursors openLen afterOpen
+
+        if closeStart < 0 then
+            // Unmatched maximal backtick run: consume the entire run as literal text so
+            // repeated backticks (e.g. ` * 5000) cannot trigger quadratic suffix retries.
+            Error afterOpen
+        else
+            let raw = text.Substring(afterOpen, closeStart - afterOpen)
+            // CommonMark code-span content normalisation: line endings → space,
+            // and a single leading+trailing space is stripped iff the content is
+            // not all spaces and has both.
+            let collapsed = raw.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ')
+
+            let trimmed =
+                if
+                    collapsed.Length >= 2
+                    && collapsed[0] = ' '
+                    && collapsed[collapsed.Length - 1] = ' '
+                    && collapsed.Trim() <> ""
+                then
+                    collapsed.Substring(1, collapsed.Length - 2)
+                else
+                    collapsed
+
+            Ok(Raw("<code>" + escapeHtml trimmed + "</code>"), closeStart + openLen)
+
+    member _.ScanInlineDestination(openParenPos: int) : (string * string option * int) option =
+        let start = openParenPos + 1
+        let mutable i = start
+
+        while i < n && (text[i] = ' ' || text[i] = '\n' || text[i] = '\t') do
+            i <- i + 1
+
+        if i < n && text[i] = '<' then
+            // `<url>` destination: scan forward up to `>` (disallowing unescaped `<` and line endings).
+            let mutable k = i + 1
+            let mutable closeGt = -1
+            let mutable aborted = false
+
+            while k < n && closeGt < 0 && not aborted do
+                let ch = text[k]
+
+                if ch = '\\' && k + 1 < n then k <- k + 2
+                elif ch = '>' then closeGt <- k
+                elif ch = '<' || ch = '\n' || ch = '\r' then aborted <- true
+                else k <- k + 1
+
+            if closeGt < 0 then
+                None
             else
-                collapsed
+                match checkWsTail (closeGt + 1) with
+                | Some(title, after) -> Some(text.Substring(i + 1, closeGt - i - 1), title, after)
+                | None -> None
+        else
+            buildParens ()
+            let ws = nextWs[i]
 
-        Some(Raw("<code>" + escapeHtml trimmed + "</code>"), closeStart + openLen)
+            let closePos =
+                if i = start then
+                    closeParen[openParenPos]
+                else
+                    nextUnmatchedClose[i]
+
+            if closePos >= 0 then
+                // Balanced destination ending before any whitespace (no title possible).
+                let sb = StringBuilder()
+                let mutable k = i
+
+                while k < closePos do
+                    let c = text[k]
+
+                    if c = '\\' && k + 1 < closePos && isAsciiPunct text[k + 1] then
+                        sb.Append text[k + 1] |> ignore
+                        k <- k + 2
+                    else
+                        sb.Append c |> ignore
+                        k <- k + 1
+
+                Some(sb.ToString(), None, closePos + 1)
+            elif ws = n then
+                None
+            else
+                match checkWsTail ws with
+                | None -> None
+                | Some(title, after) ->
+                    let sb = StringBuilder()
+                    let mutable k = i
+
+                    while k < ws do
+                        let c = text[k]
+
+                        if c = '\\' && k + 1 < ws && isAsciiPunct text[k + 1] then
+                            sb.Append text[k + 1] |> ignore
+                            k <- k + 2
+                        else
+                            sb.Append c |> ignore
+                            k <- k + 1
+
+                    Some(sb.ToString(), title, after)
 
 /// Is `c` a URL-ish scheme char?
 let private isSchemeChar (c: char) : bool =
@@ -441,44 +758,81 @@ let private isSchemeChar (c: char) : bool =
     || c = '-'
 
 /// Try an autolink `<scheme:...>` or `<email>` at `text[i]` (`<`).
+/// Scans strictly linearly: stops at `<` or whitespace so failing `<` scans never overlap.
 let private scanAutolink (policy: Sanitize.EgressPolicy) (text: string) (i: int) : (Inline * int) option =
-    let close = text.IndexOf('>', i)
+    let n = text.Length
+    let mutable k = i + 1
+    let mutable close = -1
+    let mutable aborted = false
 
-    if close < 0 then
+    while k < n && close < 0 && not aborted do
+        let ch = text[k]
+
+        if ch = '>' then
+            close <- k
+        elif ch = '<' || ch = ' ' || ch = '\t' || ch = '\n' || ch = '\r' then
+            aborted <- true
+        else
+            k <- k + 1
+
+    if close < 0 || close = i + 1 then
         None
     else
         let body = text.Substring(i + 1, close - i - 1)
+        // URI autolink: scheme:rest where scheme is 2..32 chars.
+        let colon = body.IndexOf ':'
 
-        if body = "" || body.Contains " " || body.Contains "<" then
-            None
-        else
-            // URI autolink: scheme:rest where scheme is 2..32 chars.
-            let colon = body.IndexOf ':'
+        let looksUri =
+            colon >= 2
+            && colon <= 32
+            && (let mutable ok = true
 
-            let looksUri =
-                colon >= 2
-                && colon <= 32
-                && (let mutable ok = true
+                for idx in 0 .. colon - 1 do
+                    if not (isSchemeChar body[idx]) then
+                        ok <- false
 
-                    for idx in 0 .. colon - 1 do
-                        if not (isSchemeChar body[idx]) then
-                            ok <- false
+                ok && (let c0 = body[0] in (c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z')))
 
-                    ok && (let c0 = body[0] in (c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z')))
+        let looksEmail =
+            not looksUri
+            && body.Contains "@"
+            && not (body.Contains ":")
+            && body.IndexOf '@' > 0
 
-            let looksEmail =
-                not looksUri
-                && body.Contains "@"
-                && not (body.Contains ":")
-                && body.IndexOf '@' > 0
+        if looksUri then
+            let safe, markers = markdownDestination policy Sanitize.EgressClass.Hyperlink body
 
-            if looksUri then
-                let safe, markers = markdownDestination policy Sanitize.EgressClass.Hyperlink body
+            Some(
+                Raw(
+                    "<a href=\""
+                    + escapeHtml safe
+                    + "\""
+                    + egressAttrs markers
+                    + ">"
+                    + escapeHtml body
+                    + "</a>"
+                ),
+                close + 1
+            )
+        elif looksEmail then
+            // An email autolink has no URL of its own — the `mailto:` is
+            // the renderer's, so the policy is asked about the destination
+            // the renderer is about to emit. On acceptance the ORIGINAL
+            // bytes are emitted rather than the normalised form, so a
+            // permissive render is unchanged to the byte.
+            match Sanitize.checkDestination policy Sanitize.EgressClass.Hyperlink ("mailto:" + body) with
+            | Sanitize.EgressVerdict.Allowed _ ->
+                Some(Raw("<a href=\"mailto:" + escapeHtml body + "\">" + escapeHtml body + "</a>"), close + 1)
+            | refused ->
+                let markers =
+                    match Sanitize.egressRefusalMarker refused with
+                    | Some kv -> [ kv ]
+                    | None -> []
 
                 Some(
                     Raw(
                         "<a href=\""
-                        + escapeHtml safe
+                        + escapeHtml Sanitize.egressRefusalUrl
                         + "\""
                         + egressAttrs markers
                         + ">"
@@ -487,199 +841,124 @@ let private scanAutolink (policy: Sanitize.EgressPolicy) (text: string) (i: int)
                     ),
                     close + 1
                 )
-            elif looksEmail then
-                // An email autolink has no URL of its own — the `mailto:` is
-                // the renderer's, so the policy is asked about the destination
-                // the renderer is about to emit. On acceptance the ORIGINAL
-                // bytes are emitted rather than the normalised form, so a
-                // permissive render is unchanged to the byte.
-                match Sanitize.checkDestination policy Sanitize.EgressClass.Hyperlink ("mailto:" + body) with
-                | Sanitize.EgressVerdict.Allowed _ ->
-                    Some(Raw("<a href=\"mailto:" + escapeHtml body + "\">" + escapeHtml body + "</a>"), close + 1)
-                | refused ->
-                    let markers =
-                        match Sanitize.egressRefusalMarker refused with
-                        | Some kv -> [ kv ]
-                        | None -> []
-
-                    Some(
-                        Raw(
-                            "<a href=\""
-                            + escapeHtml Sanitize.egressRefusalUrl
-                            + "\""
-                            + egressAttrs markers
-                            + ">"
-                            + escapeHtml body
-                            + "</a>"
-                        ),
-                        close + 1
-                    )
-            else
-                None
-
-/// Parse a link/image destination + optional title starting just after the
-/// opening `(`. Returns `Some (url, titleOpt, indexAfterCloseParen)` or None.
-let private scanInlineDestination (text: string) (start: int) : (string * string option * int) option =
-    let n = text.Length
-    let mutable i = start
-
-    while i < n && (text[i] = ' ' || text[i] = '\n' || text[i] = '\t') do
-        i <- i + 1
-
-    // Destination: <...> form or a run of non-space chars (balanced parens).
-    let mutable url = ""
-    let mutable ok = true
-
-    if i < n && text[i] = '<' then
-        let close = text.IndexOf('>', i)
-
-        if close < 0 then
-            ok <- false
         else
-            url <- text.Substring(i + 1, close - i - 1)
-            i <- close + 1
-    else
-        let mutable depth = 0
-        let sb = StringBuilder()
-        let mutable go = true
+            None
 
-        while go && i < n do
-            let c = text[i]
-
-            if c = ' ' || c = '\t' || c = '\n' then
-                go <- false
-            elif c = '(' then
-                depth <- depth + 1
-                sb.Append c |> ignore
-                i <- i + 1
-            elif c = ')' then
-                if depth = 0 then
-                    go <- false
-                else
-                    depth <- depth - 1
-                    sb.Append c |> ignore
-                    i <- i + 1
-            elif c = '\\' && i + 1 < n && isAsciiPunct text[i + 1] then
-                sb.Append text[i + 1] |> ignore
-                i <- i + 2
-            else
-                sb.Append c |> ignore
-                i <- i + 1
-
-        url <- sb.ToString()
-
-    // Optional whitespace then title in "...", '...', or (...).
-    let mutable title = None
-
-    if ok then
-        let mutable j = i
-
-        while j < n && (text[j] = ' ' || text[j] = '\t' || text[j] = '\n') do
-            j <- j + 1
-
-        if j < n && (text[j] = '"' || text[j] = '\'') then
-            let q = text[j]
-            let tClose = text.IndexOf(q, j + 1)
-
-            if tClose >= 0 then
-                title <- Some(text.Substring(j + 1, tClose - j - 1))
-                i <- tClose + 1
-
-                while i < n && (text[i] = ' ' || text[i] = '\t' || text[i] = '\n') do
-                    i <- i + 1
-
-    if not ok then None
-    elif i < n && text[i] = ')' then Some(url, title, i + 1)
-    else None
-
-// Forward reference: parseInlines is recursive (link text is parsed as inlines).
-// Declared via a mutable ref so the tokenizer can call back into it.
+// Forward reference: parseInlines is recursive (link text is parsed as inlines,
+// bounded at `WireLimits.MaxMarkdownDepth`).
 let mutable private parseInlinesRef
-    : (Sanitize.EgressPolicy -> Citation list -> Map<string, string * string option> -> string -> Inline list) =
-    fun _ _ _ _ -> []
+    : (int -> Sanitize.EgressPolicy -> Citation list -> Map<string, string * string option> -> string -> Inline list) =
+    fun _ _ _ _ _ -> []
 
-/// Find the index of the matching `]` for a `[` at `open0`, honouring
-/// backslash escapes and nested brackets. Returns -1 if unbalanced.
-let private matchBracket (text: string) (open0: int) : int =
-    let n = text.Length
-    let mutable i = open0 + 1
-    let mutable depth = 1
-    let mutable result = -1
-
-    while i < n && result < 0 do
-        let c = text[i]
-
-        if c = '\\' && i + 1 < n then
-            i <- i + 2
-        elif c = '`' then
-            // Skip code spans so brackets inside them don't count.
-            match scanCodeSpan text i with
-            | Some(_, nxt) -> i <- nxt
-            | None -> i <- i + 1
-        elif c = '[' then
-            depth <- depth + 1
-            i <- i + 1
-        elif c = ']' then
-            depth <- depth - 1
-            if depth = 0 then result <- i else i <- i + 1
-        else
-            i <- i + 1
-
-    result
-
-/// Build a link/image inline from already-resolved parts. `isImage` chooses
-/// `<img …/>` vs `<a …>…</a>`. The label inlines are rendered for the link
-/// body; for an image the alt text is the plain-text flattening.
-let rec private renderInlinesImpl (nodes: Inline list) : string =
+/// Iteratively render an `Inline list` to HTML without growing the call stack.
+let private renderInlinesImpl (nodes: Inline list) : string =
     let sb = StringBuilder()
+    let frames = ResizeArray<Inline list * string>()
+    let mutable cur = nodes
+    let mutable running = true
 
-    for node in nodes do
-        match node with
-        | Text t -> sb.Append(escapeHtml t) |> ignore
-        | Raw h -> sb.Append h |> ignore
-        | Emphasis inner -> sb.Append("<em>").Append(renderInlinesImpl inner).Append("</em>") |> ignore
-        | Strong inner ->
-            sb.Append("<strong>").Append(renderInlinesImpl inner).Append("</strong>")
-            |> ignore
-        | Strikethrough inner -> sb.Append("<del>").Append(renderInlinesImpl inner).Append("</del>") |> ignore
-        | SoftBreak -> sb.Append("\n") |> ignore
-        | HardBreak -> sb.Append("<br />\n") |> ignore
+    while running do
+        match cur with
+        | [] ->
+            if frames.Count = 0 then
+                running <- false
+            else
+                let top = frames.Count - 1
+                let nextSiblings, closeTag = frames[top]
+                frames.RemoveAt top
+                sb.Append closeTag |> ignore
+                cur <- nextSiblings
+        | head :: tail ->
+            match head with
+            | Text t ->
+                sb.Append(escapeHtml t) |> ignore
+                cur <- tail
+            | Raw h ->
+                sb.Append h |> ignore
+                cur <- tail
+            | SoftBreak ->
+                sb.Append "\n" |> ignore
+                cur <- tail
+            | HardBreak ->
+                sb.Append "<br />\n" |> ignore
+                cur <- tail
+            | Emphasis inner ->
+                sb.Append "<em>" |> ignore
+                frames.Add(tail, "</em>")
+                cur <- inner
+            | Strong inner ->
+                sb.Append "<strong>" |> ignore
+                frames.Add(tail, "</strong>")
+                cur <- inner
+            | Strikethrough inner ->
+                sb.Append "<del>" |> ignore
+                frames.Add(tail, "</del>")
+                cur <- inner
 
     sb.ToString()
 
-/// Flatten inlines to plain text (for image alt attributes).
-let rec private plainText (nodes: Inline list) : string =
+/// Iteratively flatten inlines to plain text (for image alt attributes).
+let private plainText (nodes: Inline list) : string =
     let sb = StringBuilder()
+    let stack = ResizeArray<Inline list>()
+    let mutable cur = nodes
+    let mutable running = true
 
-    for node in nodes do
-        match node with
-        | Text t -> sb.Append t |> ignore
-        | Raw _ -> () // code spans / nested anchors contribute no alt text here
-        | Emphasis inner
-        | Strong inner
-        | Strikethrough inner -> sb.Append(plainText inner) |> ignore
-        | SoftBreak
-        | HardBreak -> sb.Append " " |> ignore
+    while running do
+        match cur with
+        | [] ->
+            if stack.Count = 0 then
+                running <- false
+            else
+                let top = stack.Count - 1
+                cur <- stack[top]
+                stack.RemoveAt top
+        | head :: tail ->
+            match head with
+            | Text t ->
+                sb.Append t |> ignore
+                cur <- tail
+            | Raw _ -> cur <- tail // code spans / nested anchors contribute no alt text here
+            | Emphasis inner
+            | Strong inner
+            | Strikethrough inner ->
+                stack.Add tail
+                cur <- inner
+            | SoftBreak
+            | HardBreak ->
+                sb.Append " " |> ignore
+                cur <- tail
 
     sb.ToString()
+
+let private startsWithAt (text: string) (i: int) (prefix: string) : bool =
+    if i + prefix.Length > text.Length then
+        false
+    else
+        let mutable ok = true
+        let mutable k = 0
+
+        while ok && k < prefix.Length do
+            if text[i + k] <> prefix[k] then
+                ok <- false
+
+            k <- k + 1
+
+        ok
 
 /// Detect a GFM bare-URL autolink (`http://`, `https://`, `www.`) at a word
 /// boundary starting at `i`. Returns `Some (Inline, nextIndex)` or None.
 let private scanBareAutolink (policy: Sanitize.EgressPolicy) (text: string) (i: int) : (Inline * int) option =
     let n = text.Length
 
-    let starts (p: string) =
-        i + p.Length <= n && text.Substring(i, p.Length) = p
+    let hasPrefix =
+        startsWithAt text i "https://"
+        || startsWithAt text i "http://"
+        || startsWithAt text i "www."
 
-    let scheme =
-        if starts "https://" then Some "https://"
-        elif starts "http://" then Some "http://"
-        elif starts "www." then Some "www."
-        else None
-
-    match scheme with
-    | None -> None
-    | Some _ ->
+    if not hasPrefix then
+        None
+    else
         // Consume until whitespace or a `<`.
         let mutable j = i
 
@@ -725,6 +1004,7 @@ let private scanBareAutolink (policy: Sanitize.EgressPolicy) (text: string) (i: 
 /// autolinks, links, images, escapes, entities, and breaks; delimiter runs
 /// of `* _ ~` become `TDelim` for the emphasis pass.
 let private tokenize
+    (depth: int)
     (policy: Sanitize.EgressPolicy)
     (citations: Citation list)
     (refs: Map<string, string * string option>)
@@ -732,7 +1012,10 @@ let private tokenize
     : ResizeArray<Tok> =
     let toks = ResizeArray<Tok>()
     let n = text.Length
+    let idx = InlineIndex text
+    let hasRefs = not (Map.isEmpty refs)
     let mutable i = 0
+    let mutable delimSeq = 1
     // Accumulate literal text; flush as a Text node when we hit a special char.
     let pending = StringBuilder()
 
@@ -756,14 +1039,14 @@ let private tokenize
             pending.Append text[i + 1] |> ignore
             i <- i + 2
         | '`' ->
-            match scanCodeSpan text i with
-            | Some(node, nxt) ->
+            match idx.ScanCodeSpan i with
+            | Ok(node, nxt) ->
                 flush ()
                 toks.Add(TNode node)
                 i <- nxt
-            | None ->
-                pending.Append c |> ignore
-                i <- i + 1
+            | Error nxt ->
+                pending.Append(repeatChar '`' (nxt - i)) |> ignore
+                i <- nxt
         | '&' ->
             match tryDecodeEntity text i with
             | Some(s, nxt) ->
@@ -772,7 +1055,7 @@ let private tokenize
             | None ->
                 pending.Append c |> ignore
                 i <- i + 1
-        | '<' ->
+        | '<' when depth < Fuaran.UI.WireLimits.MaxMarkdownDepth ->
             match scanAutolink policy text i with
             | Some(node, nxt) ->
                 flush ()
@@ -782,22 +1065,21 @@ let private tokenize
                 // Raw inline HTML is OUT — escape the `<` and move on.
                 pending.Append c |> ignore
                 i <- i + 1
-        | '!' when i + 1 < n && text[i + 1] = '[' ->
+        | '!' when depth < Fuaran.UI.WireLimits.MaxMarkdownDepth && i + 1 < n && text[i + 1] = '[' ->
             // Image.
-            let close = matchBracket text (i + 1)
+            let close = idx.MatchBracket(i + 1)
 
             match close with
             | -1 ->
                 pending.Append c |> ignore
                 i <- i + 1
             | _ ->
-                let labelText = text.Substring(i + 2, close - (i + 2))
-
                 if close + 1 < n && text[close + 1] = '(' then
-                    match scanInlineDestination text (close + 2) with
+                    match idx.ScanInlineDestination(close + 1) with
                     | Some(url, titleOpt, after) ->
                         flush ()
-                        let alt = plainText (parseInlinesRef policy citations refs labelText)
+                        let labelText = text.Substring(i + 2, close - (i + 2))
+                        let alt = plainText (parseInlinesRef (depth + 1) policy citations refs labelText)
                         let safe, markers = markdownDestination policy Sanitize.EgressClass.Media url
 
                         let titleAttr =
@@ -824,63 +1106,76 @@ let private tokenize
                     | None ->
                         pending.Append c |> ignore
                         i <- i + 1
-                else
+                elif hasRefs then
                     // Reference image: ![alt][ref] or ![ref].
-                    let refLabel, consumedTo =
+                    let r2 =
                         if close + 1 < n && text[close + 1] = '[' then
-                            let r2 = matchBracket text (close + 1)
+                            idx.MatchBracket(close + 1)
+                        else
+                            -1
 
+                    let refLen = if r2 > 0 then r2 - (close + 2) else close - (i + 2)
+                    let labelLen = close - (i + 2)
+
+                    if refLen > 1000 && labelLen > 1000 then
+                        pending.Append c |> ignore
+                        i <- i + 1
+                    else
+                        let labelText = text.Substring(i + 2, labelLen)
+
+                        let refLabel, consumedTo =
                             if r2 > 0 then
                                 let inner = text.Substring(close + 2, r2 - (close + 2))
                                 (if inner.Trim() = "" then labelText else inner), r2 + 1
                             else
                                 labelText, close + 1
-                        else
-                            labelText, close + 1
 
-                    match Map.tryFind (normLabel refLabel) refs with
-                    | Some(url, titleOpt) ->
-                        flush ()
-                        let alt = plainText (parseInlinesRef policy citations refs labelText)
-                        let safe, markers = markdownDestination policy Sanitize.EgressClass.Media url
+                        match Map.tryFind (normLabel refLabel) refs with
+                        | Some(url, titleOpt) ->
+                            flush ()
+                            let alt = plainText (parseInlinesRef (depth + 1) policy citations refs labelText)
+                            let safe, markers = markdownDestination policy Sanitize.EgressClass.Media url
 
-                        let titleAttr =
-                            match titleOpt with
-                            | Some t -> " title=\"" + escapeHtml t + "\""
-                            | None -> ""
+                            let titleAttr =
+                                match titleOpt with
+                                | Some t -> " title=\"" + escapeHtml t + "\""
+                                | None -> ""
 
-                        toks.Add(
-                            TNode(
-                                Raw(
-                                    "<img src=\""
-                                    + escapeHtml safe
-                                    + "\" alt=\""
-                                    + escapeHtml alt
-                                    + "\""
-                                    + titleAttr
-                                    + egressAttrs markers
-                                    + " />"
+                            toks.Add(
+                                TNode(
+                                    Raw(
+                                        "<img src=\""
+                                        + escapeHtml safe
+                                        + "\" alt=\""
+                                        + escapeHtml alt
+                                        + "\""
+                                        + titleAttr
+                                        + egressAttrs markers
+                                        + " />"
+                                    )
                                 )
                             )
-                        )
 
-                        i <- consumedTo
-                    | None ->
-                        pending.Append c |> ignore
-                        i <- i + 1
-        | '[' ->
-            let close = matchBracket text i
+                            i <- consumedTo
+                        | None ->
+                            pending.Append c |> ignore
+                            i <- i + 1
+                else
+                    pending.Append c |> ignore
+                    i <- i + 1
+        | '[' when depth < Fuaran.UI.WireLimits.MaxMarkdownDepth ->
+            let close = idx.MatchBracket i
 
             match close with
             | -1 ->
                 pending.Append c |> ignore
                 i <- i + 1
             | _ ->
-                let labelText = text.Substring(i + 1, close - (i + 1))
-
-                let makeLink url titleOpt =
+                let makeLink labelText url titleOpt =
                     flush ()
-                    let inner = renderInlinesImpl (parseInlinesRef policy citations refs labelText)
+
+                    let inner =
+                        renderInlinesImpl (parseInlinesRef (depth + 1) policy citations refs labelText)
 
                     let titleAttr =
                         match titleOpt with
@@ -908,34 +1203,48 @@ let private tokenize
                         )
 
                 if close + 1 < n && text[close + 1] = '(' then
-                    match scanInlineDestination text (close + 2) with
+                    match idx.ScanInlineDestination(close + 1) with
                     | Some(url, titleOpt, after) ->
-                        makeLink url titleOpt
+                        let labelText = text.Substring(i + 1, close - (i + 1))
+                        makeLink labelText url titleOpt
                         i <- after
                     | None ->
                         pending.Append c |> ignore
                         i <- i + 1
-                else
+                elif hasRefs then
                     // Reference link: [text][ref], [text][], or [ref].
-                    let refLabel, consumedTo =
+                    let r2 =
                         if close + 1 < n && text[close + 1] = '[' then
-                            let r2 = matchBracket text (close + 1)
+                            idx.MatchBracket(close + 1)
+                        else
+                            -1
 
+                    let refLen = if r2 > 0 then r2 - (close + 2) else close - (i + 1)
+                    let labelLen = close - (i + 1)
+
+                    if refLen > 1000 && labelLen > 1000 then
+                        pending.Append c |> ignore
+                        i <- i + 1
+                    else
+                        let labelText = text.Substring(i + 1, labelLen)
+
+                        let refLabel, consumedTo =
                             if r2 > 0 then
                                 let inner = text.Substring(close + 2, r2 - (close + 2))
                                 (if inner.Trim() = "" then labelText else inner), r2 + 1
                             else
                                 labelText, close + 1
-                        else
-                            labelText, close + 1
 
-                    match Map.tryFind (normLabel refLabel) refs with
-                    | Some(url, titleOpt) ->
-                        makeLink url titleOpt
-                        i <- consumedTo
-                    | None ->
-                        pending.Append c |> ignore
-                        i <- i + 1
+                        match Map.tryFind (normLabel refLabel) refs with
+                        | Some(url, titleOpt) ->
+                            makeLink labelText url titleOpt
+                            i <- consumedTo
+                        | None ->
+                            pending.Append c |> ignore
+                            i <- i + 1
+                else
+                    pending.Append c |> ignore
+                    i <- i + 1
         | '*'
         | '_'
         | '~' ->
@@ -974,8 +1283,10 @@ let private tokenize
                           CanOpen = canOpen
                           CanClose = canClose
                           Active = true
-                          Pos = toks.Count }
+                          Seq = delimSeq }
                 )
+
+                delimSeq <- delimSeq + 1
 
             i <- j
         | '\n' ->
@@ -989,7 +1300,8 @@ let private tokenize
             toks.Add(TNode(if hard then HardBreak else SoftBreak))
             i <- i + 1
         | ('h' | 'w') when
-            (let p = prevChar () in i = 0 || isUnicodeWhitespace p || p = '(' || p = '*' || p = '_' || p = '~')
+            depth < Fuaran.UI.WireLimits.MaxMarkdownDepth
+            && (let p = prevChar () in i = 0 || isUnicodeWhitespace p || p = '(' || p = '*' || p = '_' || p = '~')
             ->
             // GFM bare-URL autolink (http(s):// / www.) at a word boundary.
             match scanBareAutolink policy text i with
@@ -1007,118 +1319,249 @@ let private tokenize
     flush ()
     toks
 
-/// Run the CommonMark emphasis algorithm (simplified) over the token list,
-/// collapsing matched `*`/`_` runs into Emphasis/Strong and `~~` into
-/// Strikethrough. Unmatched delimiters degrade to literal text.
+type private EmphNode =
+    { mutable Inline: Inline option
+      mutable Delim: Delim option
+      mutable Prev: int
+      mutable Next: int
+      mutable DPrev: int
+      mutable DNext: int }
+
+/// Run the CommonMark emphasis algorithm in O(N) using doubly-linked nodes and
+/// `openersBottom` floors, collapsing matched runs into Emphasis, Strong, or
+/// Strikethrough nodes. Unmatched delimiters degrade to literal text.
 let private processEmphasis (toks: ResizeArray<Tok>) : Inline list =
-    // Walk closers left→right; for each, find the nearest preceding opener of
-    // the same char that can open. Wrap the nodes between them.
-    let mutable closerIdx = 0
+    if toks.Count = 0 then
+        []
+    else
+        let nodes = ResizeArray<EmphNode>(toks.Count + 4)
+        let mutable headNode = -1
+        let mutable tailNode = -1
+        let mutable delimHead = -1
+        let mutable delimTail = -1
 
-    while closerIdx < toks.Count do
-        match toks[closerIdx] with
-        | TDelim closer when closer.CanClose && closer.Active && closer.Count > 0 ->
-            // Search backwards for a matching opener.
-            let mutable openerIdx = closerIdx - 1
-            let mutable found = -1
+        for tok in toks do
+            let idx = nodes.Count
 
-            while openerIdx >= 0 && found < 0 do
-                match toks[openerIdx] with
-                | TDelim opener when opener.Char = closer.Char && opener.CanOpen && opener.Active && opener.Count > 0 ->
-                    // Rule-of-3: if either can both open and close, the sum of
-                    // the two run lengths must not be a multiple of 3 unless
-                    // both are multiples of 3. (CommonMark.)
-                    let sumOk =
-                        if (opener.CanClose || closer.CanOpen) && closer.Char <> '~' then
-                            not ((opener.Count + closer.Count) % 3 = 0)
-                            || (opener.Count % 3 = 0 && closer.Count % 3 = 0)
-                        else
-                            true
+            let node =
+                match tok with
+                | TNode nd ->
+                    { Inline = Some nd
+                      Delim = None
+                      Prev = tailNode
+                      Next = -1
+                      DPrev = -1
+                      DNext = -1 }
+                | TDelim d ->
+                    { Inline = None
+                      Delim = Some d
+                      Prev = tailNode
+                      Next = -1
+                      DPrev = delimTail
+                      DNext = -1 }
 
-                    if sumOk then
-                        found <- openerIdx
-                    else
-                        openerIdx <- openerIdx - 1
-                | _ -> openerIdx <- openerIdx - 1
+            nodes.Add node
 
-            if found < 0 then
-                // No opener; if it also can't open, deactivate to literal.
-                if not closer.CanOpen then
-                    closer.Active <- false
-                    toks[closerIdx] <- TNode(Text(repeatChar closer.Char closer.Count))
-
-                closerIdx <- closerIdx + 1
+            if tailNode >= 0 then
+                nodes[tailNode].Next <- idx
             else
-                let opener =
-                    match toks[found] with
-                    | TDelim d -> d
-                    | _ -> failwith "unreachable"
+                headNode <- idx
 
-                let useCount =
-                    if closer.Char = '~' then 2
-                    elif opener.Count >= 2 && closer.Count >= 2 then 2
-                    else 1
+            tailNode <- idx
 
-                // Collect the inner nodes between opener and closer.
-                let inner = ResizeArray<Inline>()
+            if node.Delim.IsSome then
+                if delimTail >= 0 then
+                    nodes[delimTail].DNext <- idx
+                else
+                    delimHead <- idx
 
-                for k in found + 1 .. closerIdx - 1 do
-                    match toks[k] with
-                    | TNode nd -> inner.Add nd
-                    | TDelim d when d.Count > 0 -> inner.Add(Text(repeatChar d.Char d.Count))
-                    | TDelim _ -> ()
+                delimTail <- idx
 
-                let wrapped =
-                    if closer.Char = '~' then Strikethrough(List.ofSeq inner)
-                    elif useCount = 2 then Strong(List.ofSeq inner)
-                    else Emphasis(List.ofSeq inner)
+        let unlinkDelim (idx: int) =
+            let dp = nodes[idx].DPrev
+            let dn = nodes[idx].DNext
 
-                // Remove the consumed tokens (found+1 .. closerIdx) and replace
-                // with the wrapped node; decrement delimiter counts.
-                opener.Count <- opener.Count - useCount
-                closer.Count <- closer.Count - useCount
+            if dp >= 0 then nodes[dp].DNext <- dn else delimHead <- dn
 
-                // Rebuild: keep [0..found] (opener possibly drained), insert
-                // wrapped, then keep closer (possibly drained) .. end.
-                let rebuilt = ResizeArray<Tok>()
+            if dn >= 0 then nodes[dn].DPrev <- dp else delimTail <- dp
 
-                for k in 0 .. found - 1 do
-                    rebuilt.Add toks[k]
+            nodes[idx].DPrev <- -1
+            nodes[idx].DNext <- -1
 
-                if opener.Count > 0 then
-                    rebuilt.Add(TNode(Text(repeatChar opener.Char opener.Count)))
+        // 13 buckets: 6 for '*' (CanOpen * (Count % 3)), 6 for '_', 1 for '~'.
+        let openersBottom = Array.create 13 0
+        let mutable curCloser = delimHead
 
-                rebuilt.Add(TNode wrapped)
+        while curCloser >= 0 do
+            match nodes[curCloser].Delim with
+            | Some closer when closer.CanClose && closer.Active && closer.Count > 0 ->
+                let charIdx =
+                    if closer.Char = '*' then 0
+                    elif closer.Char = '_' then 1
+                    else 2
 
-                if closer.Count > 0 then
-                    // Keep the closer as an active delimiter for further matching.
-                    closer.Active <- closer.Count > 0
-                    rebuilt.Add(TNode(Text(repeatChar closer.Char closer.Count)))
+                let bucket =
+                    if charIdx = 2 then
+                        12
+                    else
+                        charIdx * 6 + (if closer.CanOpen then 3 else 0) + (closer.Count % 3)
 
-                for k in closerIdx + 1 .. toks.Count - 1 do
-                    rebuilt.Add toks[k]
+                let bottomSeq = openersBottom[bucket]
+                let mutable cand = nodes[curCloser].DPrev
+                let mutable found = -1
 
-                toks.Clear()
-                toks.AddRange rebuilt
-                // Re-scan from the opener position (positions shifted).
-                closerIdx <- found
-        | _ -> closerIdx <- closerIdx + 1
+                while cand >= 0 && found < 0 do
+                    let opener = nodes[cand].Delim.Value
 
-    // Flatten remaining tokens to Inline list (leftover delimiters → text).
-    [ for t in toks do
-          match t with
-          | TNode nd -> yield nd
-          | TDelim d when d.Count > 0 -> yield Text(repeatChar d.Char d.Count)
-          | TDelim _ -> () ]
+                    if opener.Seq <= bottomSeq then
+                        cand <- -1
+                    elif opener.Char = closer.Char && opener.CanOpen && opener.Active && opener.Count > 0 then
+                        let sumOk =
+                            if (opener.CanClose || closer.CanOpen) && closer.Char <> '~' then
+                                not ((opener.Count + closer.Count) % 3 = 0)
+                                || (opener.Count % 3 = 0 && closer.Count % 3 = 0)
+                            else
+                                true
 
-/// Public inline parser: string → Inline list. Used recursively for link text.
+                        if sumOk then found <- cand else cand <- nodes[cand].DPrev
+                    else
+                        cand <- nodes[cand].DPrev
+
+                if found < 0 then
+                    let nextCloser = nodes[curCloser].DNext
+                    let dp = nodes[curCloser].DPrev
+
+                    if dp >= 0 then
+                        let prevSeq = nodes[dp].Delim.Value.Seq
+
+                        if prevSeq > openersBottom[bucket] then
+                            openersBottom[bucket] <- prevSeq
+
+                    if not closer.CanOpen then
+                        closer.Active <- false
+                        nodes[curCloser].Inline <- Some(Text(repeatChar closer.Char closer.Count))
+                        nodes[curCloser].Delim <- None
+                        unlinkDelim curCloser
+
+                    curCloser <- nextCloser
+                else
+                    let opener = nodes[found].Delim.Value
+
+                    let useCount =
+                        if closer.Char = '~' then 2
+                        elif opener.Count >= 2 && closer.Count >= 2 then 2
+                        else 1
+
+                    let inner = ResizeArray<Inline>()
+                    let mutable k = nodes[found].Next
+
+                    while k >= 0 && k <> curCloser do
+                        match nodes[k].Inline with
+                        | Some nd -> inner.Add nd
+                        | None ->
+                            match nodes[k].Delim with
+                            | Some d when d.Count > 0 -> inner.Add(Text(repeatChar d.Char d.Count))
+                            | _ -> ()
+
+                        k <- nodes[k].Next
+
+                    let wrapped =
+                        if closer.Char = '~' then Strikethrough(List.ofSeq inner)
+                        elif useCount = 2 then Strong(List.ofSeq inner)
+                        else Emphasis(List.ofSeq inner)
+
+                    opener.Count <- opener.Count - useCount
+                    closer.Count <- closer.Count - useCount
+
+                    // Unlink [found .. curCloser] from the active delimiter chain in O(1).
+                    let prevDelim = nodes[found].DPrev
+                    let nextDelim = nodes[curCloser].DNext
+
+                    if prevDelim >= 0 then
+                        nodes[prevDelim].DNext <- nextDelim
+                    else
+                        delimHead <- nextDelim
+
+                    if nextDelim >= 0 then
+                        nodes[nextDelim].DPrev <- prevDelim
+                    else
+                        delimTail <- prevDelim
+
+                    // Splice [(opener remainder?); wrapped; (closer remainder?)] between leftAnchor and rightAnchor.
+                    let leftAnchor = nodes[found].Prev
+                    let rightAnchor = nodes[curCloser].Next
+                    let mutable segHead = -1
+                    let mutable segTail = -1
+
+                    let appendSeg (nd: Inline) =
+                        let nIdx = nodes.Count
+
+                        nodes.Add
+                            { Inline = Some nd
+                              Delim = None
+                              Prev = segTail
+                              Next = -1
+                              DPrev = -1
+                              DNext = -1 }
+
+                        if segTail >= 0 then
+                            nodes[segTail].Next <- nIdx
+                        else
+                            segHead <- nIdx
+
+                        segTail <- nIdx
+
+                    if opener.Count > 0 then
+                        appendSeg (Text(repeatChar opener.Char opener.Count))
+
+                    appendSeg wrapped
+
+                    if closer.Count > 0 then
+                        closer.Active <- true
+                        appendSeg (Text(repeatChar closer.Char closer.Count))
+
+                    nodes[segHead].Prev <- leftAnchor
+
+                    if leftAnchor >= 0 then
+                        nodes[leftAnchor].Next <- segHead
+                    else
+                        headNode <- segHead
+
+                    nodes[segTail].Next <- rightAnchor
+
+                    if rightAnchor >= 0 then
+                        nodes[rightAnchor].Prev <- segTail
+                    else
+                        tailNode <- segTail
+
+                    curCloser <- nextDelim
+            | _ -> curCloser <- nodes[curCloser].DNext
+
+        let out = ResizeArray<Inline>()
+        let mutable cur = headNode
+
+        while cur >= 0 do
+            match nodes[cur].Inline with
+            | Some nd -> out.Add nd
+            | None ->
+                match nodes[cur].Delim with
+                | Some d when d.Count > 0 -> out.Add(Text(repeatChar d.Char d.Count))
+                | _ -> ()
+
+            cur <- nodes[cur].Next
+
+        List.ofSeq out
+
+/// Public inline parser: string → Inline list. Used recursively for link text,
+/// capped at `WireLimits.MaxMarkdownDepth`.
 let private parseInlines
+    (depth: int)
     (policy: Sanitize.EgressPolicy)
     (citations: Citation list)
     (refs: Map<string, string * string option>)
     (text: string)
     : Inline list =
-    text |> tokenize policy citations refs |> processEmphasis
+    text |> tokenize depth policy citations refs |> processEmphasis
 
 // Wire the forward reference now that parseInlines exists.
 parseInlinesRef <- parseInlines
@@ -1129,7 +1572,7 @@ let private renderInline
     (refs: Map<string, string * string option>)
     (text: string)
     : string =
-    parseInlines policy citations refs text |> renderInlinesImpl
+    parseInlines 0 policy citations refs text |> renderInlinesImpl
 
 // ─── Block parsing ──────────────────────────────────────────────────────────
 
@@ -1339,9 +1782,9 @@ let private extractRefDefs (lines: string[]) : Map<string, string * string optio
     let map = refs |> Seq.map (fun kv -> kv.Key, kv.Value) |> Map.ofSeq
     map, kept.ToArray()
 
-/// Parse a sequence of lines into blocks. Recursive for blockquote / list item
-/// contents. `refs` carries reference-link definitions for inline parsing.
-let rec private parseBlocks (lines: string[]) : Block list =
+/// Parse a sequence of lines into blocks. Container nesting (`>` / lists)
+/// is capped at `WireLimits.MaxMarkdownDepth`.
+let rec private parseBlocks (depth: int) (lines: string[]) : Block list =
     let blocks = ResizeArray<Block>()
     let n = lines.Length
     let mutable i = 0
@@ -1403,8 +1846,8 @@ let rec private parseBlocks (lines: string[]) : Block list =
                     blocks.Add(IndentedCode(String.concat "\n" (List.ofSeq content)))
                     i <- j
 
-                // Blockquote.
-                elif trimmedStart.StartsWith ">" then
+                // Blockquote (stops recursing at MaxMarkdownDepth; excess `>` stay literal).
+                elif depth < Fuaran.UI.WireLimits.MaxMarkdownDepth && trimmedStart.StartsWith ">" then
                     let inner = ResizeArray<string>()
                     let mutable j = i
 
@@ -1413,7 +1856,7 @@ let rec private parseBlocks (lines: string[]) : Block list =
                         inner.Add(if l.StartsWith " " then l.Substring 1 else l)
                         j <- j + 1
 
-                    blocks.Add(BlockQuote(parseBlocks (inner.ToArray())))
+                    blocks.Add(BlockQuote(parseBlocks (depth + 1) (inner.ToArray())))
                     i <- j
 
                 // GFM table: current line has `|` and the NEXT line is an
@@ -1437,9 +1880,9 @@ let rec private parseBlocks (lines: string[]) : Block list =
                     blocks.Add(Table(headers, aligns, List.ofSeq rows))
                     i <- j
 
-                // List (ordered or unordered).
-                elif isListMarker trimmedStart then
-                    let listBlock, next = parseList lines i
+                // List (ordered or unordered), capped at MaxMarkdownDepth.
+                elif depth < Fuaran.UI.WireLimits.MaxMarkdownDepth && isListMarker trimmedStart then
+                    let listBlock, next = parseList depth lines i
                     blocks.Add listBlock
                     i <- next
 
@@ -1470,8 +1913,9 @@ let rec private parseBlocks (lines: string[]) : Block list =
                             j > i
                             && (isThematicBreak l
                                 || (tryAtxHeading l).IsSome
-                                || l.TrimStart([| ' ' |]).StartsWith ">"
-                                || isListMarker (l.TrimStart([| ' '; '\t' |])))
+                                || (depth < Fuaran.UI.WireLimits.MaxMarkdownDepth
+                                    && (l.TrimStart([| ' ' |]).StartsWith ">"
+                                        || isListMarker (l.TrimStart([| ' '; '\t' |])))))
                         then
                             // Interrupting construct ends the paragraph.
                             stop <- true
@@ -1513,7 +1957,7 @@ and private isListMarker (s: string) : bool =
         && (s[k] = '.' || s[k] = ')')
         && (s[k + 1] = ' ' || s[k + 1] = '\t')
 
-and private parseList (lines: string[]) (start: int) : Block * int =
+and private parseList (depth: int) (lines: string[]) (start: int) : Block * int =
     let n = lines.Length
     // Determine ordered vs bullet from the first marker.
     let first = lines[start].TrimStart([| ' '; '\t' |])
@@ -1617,7 +2061,7 @@ and private parseList (lines: string[]) (start: int) : Block * int =
             if itemLines |> Seq.exists (fun l -> l = "") then
                 tight <- false
 
-            let itemBlocks = parseBlocks (itemLines.ToArray())
+            let itemBlocks = parseBlocks (depth + 1) (itemLines.ToArray())
             items.Add { Task = task; Blocks = itemBlocks }
         else
             go <- false
@@ -1805,7 +2249,7 @@ let toHtmlCited (policy: Sanitize.EgressPolicy) (citations: Citation list) (sour
         // by trailing spaces preserved in paragraph text.
         let rawLines = normalized.Split('\n')
         let refs, lines = extractRefDefs rawLines
-        let blocks = parseBlocks lines
+        let blocks = parseBlocks 0 lines
         let html = renderBlocks policy citations refs blocks
         Sanitize.sanitizeMarkdownHtml html
 

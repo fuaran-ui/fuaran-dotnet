@@ -662,4 +662,24 @@ let drawingSvgTests =
               Expect.isFalse (contains "data-fuaran-handle-id" htmlHandles) "SSR emits no inert handle DOM"
               Expect.isFalse (contains "pt.a.x" htmlHandles) "SSR discloses no xStateKey in HTML"
               Expect.isFalse (contains "pt.a.y" htmlHandles) "SSR discloses no yStateKey in HTML"
+          }
+
+          test "Shape.Group SVG rendering caps cleanly at MaxDepth = 24 without crashing on 25-deep input (Phase 3035)" {
+              let rec nested (levels: int) =
+                  if levels <= 1 then
+                      Shape.Circle(5.0, 5.0, 2.0, noStyle)
+                  else
+                      Shape.Group([ nested (levels - 1) ], noStyle)
+
+              let okSvg = render (drawing [ nested WireLimits.MaxDepth ] None)
+              Expect.isTrue (contains "<circle " okSvg) "24-deep Shape.Group emits the innermost circle"
+              Expect.isFalse (contains "data-fuaran-drawing-depth" okSvg) "no depth exceeded marker at MaxDepth"
+
+              let overSvg = render (drawing [ nested (WireLimits.MaxDepth + 1) ] None)
+
+              Expect.isTrue
+                  (contains "data-fuaran-drawing-depth=\"exceeded\"" overSvg)
+                  "25-deep Shape.Group emits the depth-exceeded marker"
+
+              Expect.isFalse (contains "<circle " overSvg) "leaf past MaxDepth is omitted cleanly"
           } ]

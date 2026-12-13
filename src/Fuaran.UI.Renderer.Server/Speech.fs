@@ -333,9 +333,17 @@ let project (ctx: Render.ServerRenderContext) (root: Node<obj>) : SpeechScript *
         | "" -> normalise fallback
         | l -> l
 
+    let budget = FragmentExpansion.createBudget ()
+
     /// Walk one node. Returns whether anything in its subtree was said.
-    let rec walk (depth: int) (n: Node<obj>) : bool =
+    let rec walk (depth: int) (expanding: Set<string>) (n: Node<obj>) : bool =
         if depth > Fuaran.UI.WireLimits.MaxDepth then
+            omitSubtree OmissionReason.DepthExceeded n.Id n
+            false
+        elif
+            not (Set.isEmpty expanding)
+            && not (FragmentExpansion.tryEnterExpandedNode budget)
+        then
             omitSubtree OmissionReason.DepthExceeded n.Id n
             false
         elif not (BindingResolver.isNodeVisible ctx.Sources n) then
@@ -345,14 +353,14 @@ let project (ctx: Render.ServerRenderContext) (root: Node<obj>) : SpeechScript *
             omitSubtree OmissionReason.Hidden n.Id n
             false
         else
-            walkVisible depth n
+            walkVisible depth expanding n
 
-    and walkChildren (depth: int) (kids: Node<obj> list) : bool =
+    and walkChildren (depth: int) (expanding: Set<string>) (kids: Node<obj> list) : bool =
         // Every child is walked (its omissions matter even after a sibling
         // spoke), so this is a fold rather than a short-circuiting `exists`.
-        kids |> List.fold (fun acc k -> walk (depth + 1) k || acc) false
+        kids |> List.fold (fun acc k -> walk (depth + 1) expanding k || acc) false
 
-    and walkVisible (depth: int) (n: Node<obj>) : bool =
+    and walkVisible (depth: int) (expanding: Set<string>) (n: Node<obj>) : bool =
         let speak =
             n.Accessibility
             |> Option.bind _.Speak
@@ -384,14 +392,16 @@ let project (ctx: Render.ServerRenderContext) (root: Node<obj>) : SpeechScript *
         /// A structure carrier: its own lines (a heading), then its children.
         /// Reported as nothing sayable only when neither it nor any descendant
         /// said anything.
-        let container (own: Own) (kids: Node<obj> list) : bool =
+        let containerWith (exp: Set<string>) (own: Own) (kids: Node<obj> list) : bool =
             let self = saySelf own
-            let fromKids = walkChildren depth kids
+            let fromKids = walkChildren depth exp kids
 
             if not (self || fromKids) then
                 omitOne OmissionReason.NothingSayable n
 
             self || fromKids
+
+        let container (own: Own) (kids: Node<obj> list) : bool = containerWith expanding own kids
 
         /// An announced-only node: the announcement, and every structural
         /// descendant reported as inside it.
@@ -441,14 +451,27 @@ let project (ctx: Render.ServerRenderContext) (root: Node<obj>) : SpeechScript *
 
             container (derived []) [ chosen ]
         | NodeKind.FragmentRef spec ->
-            match Map.tryFind spec.Name ctx.Fragments with
-            | Some body -> container (derived []) [ body ]
-            | None ->
+            if Set.contains spec.Name expanding then
                 if speak <> "" then
                     say n.Id UtteranceSource.Speak (speak, false, Pause.Short)
                 else
-                    omitOne (OmissionReason.UnresolvedFragment spec.Name) n
+                    omitOne OmissionReason.DepthExceeded n
                     false
+            elif not (FragmentExpansion.hasExpandedNodeBudget budget) then
+                if speak <> "" then
+                    say n.Id UtteranceSource.Speak (speak, false, Pause.Short)
+                else
+                    omitOne OmissionReason.DepthExceeded n
+                    false
+            else
+                match Map.tryFind spec.Name ctx.Fragments with
+                | Some body -> containerWith (Set.add spec.Name expanding) (derived []) [ body ]
+                | None ->
+                    if speak <> "" then
+                        say n.Id UtteranceSource.Speak (speak, false, Pause.Short)
+                    else
+                        omitOne (OmissionReason.UnresolvedFragment spec.Name) n
+                        false
 
         // ── Spoken: authored prose, as written ───────────────────────────────
         | NodeKind.Heading spec -> leaf (derived [ heading (text spec.Text) ])
@@ -612,7 +635,7 @@ let project (ctx: Render.ServerRenderContext) (root: Node<obj>) : SpeechScript *
         | NodeKind.Skeleton _
         | NodeKind.FragmentDecl _ -> silent ()
 
-    walk 1 root |> ignore
+    walk 1 Set.empty root |> ignore
 
     { Utterances = List.ofSeq said }, List.ofSeq omitted
 

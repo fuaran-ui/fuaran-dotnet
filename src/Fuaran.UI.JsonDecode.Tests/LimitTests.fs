@@ -412,4 +412,52 @@ let tests =
                   WireLimits.MaxJsonDepth
                   (5 * WireLimits.MaxDepth)
                   "MaxJsonDepth must leave room for a MaxDepth-deep tree"
+          }
+
+          // ─── Phase 3035 (§21.5 / §21.12) — Shape.Group + Binding depth + shared limits/ corpus ─
+          test "Shape.Group nesting admits MaxDepth and rejects MaxDepth + 1 with LIMIT_EXCEEDED" {
+              Expect.isOk
+                  (JsonDecode.decodeNodeObj (Fixtures.shapeGroupChain WireLimits.MaxDepth))
+                  "Shape.Group at MaxDepth (24) decodes"
+
+              expectLimit
+                  "Shape.Group at MaxDepth + 1 (25)"
+                  (JsonDecode.decodeNodeObj (Fixtures.shapeGroupChain (WireLimits.MaxDepth + 1)))
+          }
+
+          test "Binding nesting admits MaxDepth and rejects MaxDepth + 1 with LIMIT_EXCEEDED" {
+              Expect.isOk
+                  (JsonDecode.decodeNodeObj (Fixtures.bindingLocalChain WireLimits.MaxDepth))
+                  "Binding.Local at MaxDepth (24) decodes"
+
+              expectLimit
+                  "Binding.Local at MaxDepth + 1 (25)"
+                  (JsonDecode.decodeNodeObj (Fixtures.bindingLocalChain (WireLimits.MaxDepth + 1)))
+          }
+
+          test "shared wire-format-fixtures/limits decode vectors match §21 expectations" {
+              match Fuaran.Tests.CorpusRoot.tryFind () with
+              | None -> ()
+              | Some root ->
+                  let read (name: string) =
+                      System.IO.File.ReadAllText(System.IO.Path.Combine(root, "limits", name))
+
+                  expectLimit
+                      "limits/shape-group-over-max-depth.json"
+                      (JsonDecode.decodeNodeObj (read "shape-group-over-max-depth.json"))
+
+                  expectLimit
+                      "limits/binding-over-max-depth.json"
+                      (JsonDecode.decodeNodeObj (read "binding-over-max-depth.json"))
+
+                  for okFile in
+                      [ "fragment-dag-explosion.json"
+                        "fragment-dag-within-budget.json"
+                        "fragment-cycle.json"
+                        "skeleton-cumulative-over-limit.json"
+                        "skeleton-cumulative-via-fragment.json"
+                        "skeleton-cumulative-within-limit.json" ] do
+                      Expect.isOk
+                          (JsonDecode.decodeNodeObj (read okFile))
+                          (sprintf "limits/%s must decode structurally" okFile)
           } ]

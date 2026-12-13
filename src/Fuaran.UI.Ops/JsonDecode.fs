@@ -3018,8 +3018,9 @@ let private pipelineExprsAdmissible
     |> Option.map Error
     |> Option.defaultValue (Ok())
 
-let rec private decodeBindingObj (path: string) (j: Json) : Result<Binding<obj>, DecodeError> =
-    bindingGeneric<obj>
+let rec private decodeBindingObjAt (depth: int) (path: string) (j: Json) : Result<Binding<obj>, DecodeError> =
+    bindingGenericAt<obj>
+        depth
         path
         (fun _ v -> Ok(decodeObj v))
         Fuaran.UI.Types.Binding.projectSelectionField<obj>
@@ -3031,7 +3032,11 @@ let rec private decodeBindingObj (path: string) (j: Json) : Result<Binding<obj>,
 /// byte-identical to the Phase-282 shape; the §3.6 name→binding MAP coercion
 /// rides along, so the leniency an author gets on one case they get on the
 /// other.
-and private decodeExprParams (path: string) (fields: Map<string, Json>) : Result<TransformParam list, DecodeError> =
+and private decodeExprParamsAt
+    (depth: int)
+    (path: string)
+    (fields: Map<string, Json>)
+    : Result<TransformParam list, DecodeError> =
     // Each element's path carries its index (WIRE_FORMAT §29.3: two elements'
     // defects are two entries, so each must name its own element).
     let decodeParam (i: int) (el: Json) : Result<string * Binding<JVal>, DecodeError> =
@@ -3055,7 +3060,9 @@ and private decodeExprParams (path: string) (fields: Map<string, Json>) : Result
             let fromJR = requireFieldAliased ep pf "from" [ "value" ] "param source Binding"
 
             match nameR, fromJR with
-            | Ok name, Ok fromJ -> decodeBindingJVal (ep + ".from") fromJ |> Result.map (fun fromB -> name, fromB)
+            | Ok name, Ok fromJ ->
+                decodeBindingJValAt depth (ep + ".from") fromJ
+                |> Result.map (fun fromB -> name, fromB)
             | Error e, _
             | _, Error e -> Error e
 
@@ -3075,7 +3082,7 @@ and private decodeExprParams (path: string) (fields: Map<string, Json>) : Result
                 pf
                 |> Map.toList
                 |> traverse (fun (name, v) ->
-                    decodeBindingJVal (path + ".params." + name + ".from") v
+                    decodeBindingJValAt depth (path + ".params." + name + ".from") v
                     |> Result.map (fun b -> name, b))
         | Some pJ -> requireArray (path + ".params") pJ |> Result.bind (traverseIndexed decodeParam)
 
@@ -3084,8 +3091,9 @@ and private decodeExprParams (path: string) (fields: Map<string, Json>) : Result
 
 /// The `Binding<JVal>` flavour (the swap's typed verbatim carrier, D3) —
 /// `Binding.I18n` args and `Binding.Transform` param sources since the swap.
-and private decodeBindingJVal (path: string) (j: Json) : Result<Binding<JVal>, DecodeError> =
-    bindingGeneric<JVal>
+and private decodeBindingJValAt (depth: int) (path: string) (j: Json) : Result<Binding<JVal>, DecodeError> =
+    bindingGenericAt<JVal>
+        depth
         path
         (fun p v -> jsonToJVal 1 p v)
         Fuaran.UI.Types.Binding.projectSelectionField<JVal>
@@ -3097,7 +3105,7 @@ and private decodeBindingJVal (path: string) (j: Json) : Result<Binding<JVal>, D
 /// holds a null goes, and a default still holding a null (an array element) is no default
 /// and is not written. The `Binding<JVal>` parser alone reads such a null as `""`, so `[null]`
 /// seeded and wrote `[""]`, a value the author never wrote. Nothing else about a null moves.
-and private decodeI18nArgBinding (path: string) (j: Json) : Result<Binding<JVal>, DecodeError> =
+and private decodeI18nArgBindingAt (depth: int) (path: string) (j: Json) : Result<Binding<JVal>, DecodeError> =
     let arg =
         match j with
         | JObject fields when Map.tryFind "$type" fields = Some(JString "State") ->
@@ -3118,7 +3126,7 @@ and private decodeI18nArgBinding (path: string) (j: Json) : Result<Binding<JVal>
             |> JObject
         | other -> other
 
-    decodeBindingJVal path arg
+    decodeBindingJValAt depth path arg
 
 /// Fuaran-UI Phase 1661 — a `TextSource.I18n` argument bag, discriminated BY
 /// INSPECTION (WIRE_FORMAT.md §5).
@@ -3175,7 +3183,7 @@ and private decodeI18nArgMap (path: string) (j: Json) : Result<Map<string, Bindi
                     // spelling below.
                     | Some(JString "Static"), Some raw ->
                         decodeJVal (argPath + ".value") raw |> Result.map (Some >> Binding.Static)
-                    | _ -> decodeI18nArgBinding argPath v
+                    | _ -> decodeI18nArgBindingAt 1 argPath v
                 | literal -> decodeJVal argPath literal |> Result.map (Some >> Binding.Static)
 
             decoded |> Result.map (fun b -> k, b))
@@ -3198,7 +3206,25 @@ and private decodeLocalFlushTrigger (path: string) (j: Json) : Result<LocalFlush
             | Ok v -> requireInt (path + ".milliseconds") v |> Result.map LocalFlushTrigger.OnDebounce
         | Ok s -> unknownDuCase path s "OnBlur | OnSubmit | OnDebounce | OnCommitAction"
 
-and private bindingGeneric<'T>
+and private bindingGenericAt<'T>
+    (depth: int)
+    (path: string)
+    (parseStatic: string -> Json -> Result<'T, DecodeError>)
+    (projectField: string -> obj -> 'T)
+    (placeholder: 'T)
+    (j: Json)
+    : Result<Binding<'T>, DecodeError> =
+    if depth > Fuaran.UI.WireLimits.MaxDepth then
+        err
+            DecodeErrorCode.LIMIT_EXCEEDED
+            path
+            (sprintf "binding nesting depth %d exceeds the wire limit MaxDepth = %d" depth Fuaran.UI.WireLimits.MaxDepth)
+            (Some(sprintf "a binding nesting no more than %d levels deep" Fuaran.UI.WireLimits.MaxDepth))
+    else
+        bindingGenericAtCore<'T> depth path parseStatic projectField placeholder j
+
+and private bindingGenericAtCore<'T>
+    (depth: int)
     (path: string)
     (parseStatic: string -> Json -> Result<'T, DecodeError>)
     // Phase 2174 - the `Selection` arm's row-field projection, supplied at each concrete
@@ -3434,7 +3460,7 @@ and private bindingGeneric<'T>
                      |> Result.bind (requireString (path + ".key")))
                     (match tryField fields "args" with
                      | None -> Ok None
-                     | Some argsJ -> decodeBindingObjArgs (path + ".args") argsJ |> Result.map Some)
+                     | Some argsJ -> decodeBindingObjArgsAt (depth + 1) (path + ".args") argsJ |> Result.map Some)
                 |> Result.map Binding.I18n
             | Ok "Local" ->
                 // Local-binding decode. `initialFrom` recurses through the same
@@ -3527,7 +3553,9 @@ and private bindingGeneric<'T>
                 // each one's defects are collected (WIRE_FORMAT §29.1).
                 let initialFromR =
                     requireField path fields "initialFrom" "Local InitialFrom Binding<'T>"
-                    |> Result.bind (bindingGeneric<'T> (path + ".initialFrom") parseStatic projectField placeholder)
+                    |> Result.bind (
+                        bindingGenericAt<'T> (depth + 1) (path + ".initialFrom") parseStatic projectField placeholder
+                    )
 
                 let flushR =
                     match tryField fields "flushOn" with
@@ -3615,7 +3643,8 @@ and private bindingGeneric<'T>
                 let sourceR =
                     requireField path fields "source" "Binding<float> source object"
                     |> Result.bind (
-                        bindingGeneric<float>
+                        bindingGenericAt<float>
+                            (depth + 1)
                             (path + ".source")
                             requireFloat
                             Fuaran.UI.Types.Binding.projectSelectionField<float>
@@ -3679,7 +3708,7 @@ and private bindingGeneric<'T>
                         match liveTag with
                         | None -> snapshot () |> Result.map TransformSource.Data
                         | Some tag ->
-                            decodeBindingJVal (path + ".source") srcJ
+                            decodeBindingJValAt (depth + 1) (path + ".source") srcJ
                             |> Result.bind (fun b ->
                                 let carried =
                                     match b with
@@ -3741,7 +3770,7 @@ and private bindingGeneric<'T>
                     |> Result.bind (fun pipeline ->
                         pipelineExprsAdmissible path pipeline |> Result.map (fun () -> pipeline))
 
-                let paramsR = decodeExprParams path fields
+                let paramsR = decodeExprParamsAt (depth + 1) path fields
 
                 both sourceR (both pipelineR paramsR)
                 |> Result.map (fun (source, (pipeline, ps)) ->
@@ -3783,7 +3812,7 @@ and private bindingGeneric<'T>
                         |> Result.mapError (coreError (path + ".expr")))
                     |> Result.bind (fun expr -> exprAdmissible (path + ".expr") expr |> Result.map (fun () -> expr))
 
-                match both exprR (decodeExprParams path fields) with
+                match both exprR (decodeExprParamsAt (depth + 1) path fields) with
                 | Error e -> Error e
                 | Ok(expr, ps) ->
                     Ok ps
@@ -3830,7 +3859,8 @@ and private bindingGeneric<'T>
             | Ok "Bound" ->
                 match requireField path fields "binding" "the wrapped Binding object" with
                 | Error e -> Error e
-                | Ok inner -> bindingGeneric<'T> (path + ".binding") parseStatic projectField placeholder inner
+                | Ok inner ->
+                    bindingGenericAt<'T> (depth + 1) (path + ".binding") parseStatic projectField placeholder inner
             | Ok s ->
                 // The vocabulary this arm advertises is `ExpectedShape` on the
                 // error a refused host reads, so a stale list tells an author
@@ -3846,16 +3876,45 @@ and private bindingGeneric<'T>
                     s
                     "Static | Query | Filter | Selection | State | Now | Computed | I18n | Local | Format | Transform | Expr | Invoke | Bound"
 
-and private decodeBindingObjArgs (path: string) (j: Json) : Result<Map<string, Binding<JVal>>, DecodeError> =
+and private decodeBindingObjArgsAt
+    (depth: int)
+    (path: string)
+    (j: Json)
+    : Result<Map<string, Binding<JVal>>, DecodeError> =
     match requireMap path j with
     | Error e -> Error e
     | Ok fields ->
         let entries = fields |> Map.toList
 
         let mapped =
-            traverse (fun (k, v) -> decodeI18nArgBinding (path + "." + k) v |> Result.map (fun b -> k, b)) entries
+            traverse
+                (fun (k, v) -> decodeI18nArgBindingAt depth (path + "." + k) v |> Result.map (fun b -> k, b))
+                entries
 
         mapped |> Result.map Map.ofList
+
+let private bindingGeneric<'T>
+    (path: string)
+    (parseStatic: string -> Json -> Result<'T, DecodeError>)
+    (projectField: string -> obj -> 'T)
+    (placeholder: 'T)
+    (j: Json)
+    : Result<Binding<'T>, DecodeError> =
+    bindingGenericAt<'T> 1 path parseStatic projectField placeholder j
+
+let private decodeBindingObj (path: string) (j: Json) : Result<Binding<obj>, DecodeError> = decodeBindingObjAt 1 path j
+
+let private decodeExprParams (path: string) (fields: Map<string, Json>) : Result<TransformParam list, DecodeError> =
+    decodeExprParamsAt 1 path fields
+
+let private decodeBindingJVal (path: string) (j: Json) : Result<Binding<JVal>, DecodeError> =
+    decodeBindingJValAt 1 path j
+
+let private decodeI18nArgBinding (path: string) (j: Json) : Result<Binding<JVal>, DecodeError> =
+    decodeI18nArgBindingAt 1 path j
+
+let private decodeBindingObjArgs (path: string) (j: Json) : Result<Map<string, Binding<JVal>>, DecodeError> =
+    decodeBindingObjArgsAt 1 path j
 
 let private decodeBindingFloat (path: string) (j: Json) : Result<Binding<float>, DecodeError> =
     bindingGeneric<float> path requireFloat Fuaran.UI.Types.Binding.projectSelectionField<float> 0.0 j
@@ -5753,115 +5812,135 @@ let private decodeCurveCommand (path: string) (j: Json) : Result<CurveCommand, D
             // command is a typed defect, not a pass-through.
             | s -> unknownDuCase path s "MoveTo | LineTo | CubicTo | QuadraticTo | Close"
 
-let rec private decodeShape (path: string) (j: Json) : Result<Shape, DecodeError> =
-    match requireObject path j with
-    | Error e -> Error e
-    | Ok fields ->
-        match requireDiscriminator path fields with
+let rec private decodeShapeAt (depth: int) (path: string) (j: Json) : Result<Shape, DecodeError> =
+    if depth > Fuaran.UI.WireLimits.MaxDepth then
+        err
+            DecodeErrorCode.LIMIT_EXCEEDED
+            path
+            (sprintf
+                "shape group nesting depth %d exceeds the wire limit MaxDepth = %d"
+                depth
+                Fuaran.UI.WireLimits.MaxDepth)
+            (Some(sprintf "shapes nesting Group nodes no more than %d levels deep" Fuaran.UI.WireLimits.MaxDepth))
+    else
+        match requireObject path j with
         | Error e -> Error e
-        | Ok disc ->
-            let floatField key =
-                requireField path fields key ("Shape " + key + " float")
-                |> Result.bind (requireFloat (path + "." + key))
+        | Ok fields ->
+            match requireDiscriminator path fields with
+            | Error e -> Error e
+            | Ok disc ->
+                let floatField key =
+                    requireField path fields key ("Shape " + key + " float")
+                    |> Result.bind (requireFloat (path + "." + key))
 
-            let styleR =
-                match tryField fields "style" with
-                | None -> Ok emptyDrawStyle
-                | Some v -> decodeDrawStyle (path + ".style") v
+                let styleR =
+                    match tryField fields "style" with
+                    | None -> Ok emptyDrawStyle
+                    | Some v -> decodeDrawStyle (path + ".style") v
 
-            let pointArray key =
-                requireField path fields key ("Shape " + key + " DrawPoint array")
-                |> Result.bind (requireArray (path + "." + key))
-                |> Result.bind (traverseIndexed (fun i item -> decodeDrawPoint (sprintf "%s.%s[%d]" path key i) item))
-
-            match disc with
-            | "Group" ->
-                let childrenR =
-                    requireField path fields "children" "Shape children array"
-                    |> Result.bind (requireArray (path + ".children"))
-                    |> Result.bind (traverseIndexed (fun i item -> decodeShape (sprintf "%s.children[%d]" path i) item))
-
-                match childrenR, styleR with
-                | Ok children, Ok style -> Ok(Shape.Group(children, style))
-                | Error e, _
-                | _, Error e -> Error e
-            | "Rectangle" ->
-                let cornerRadiusR =
-                    match tryField fields "cornerRadius" with
-                    | None -> Ok None
-                    | Some v -> requireFloat (path + ".cornerRadius") v |> Result.map Some
-
-                match
-                    floatField "x", floatField "y", floatField "width", floatField "height", cornerRadiusR, styleR
-                with
-                | Ok x, Ok y, Ok w, Ok h, Ok cornerRadius, Ok style ->
-                    Ok(Shape.Rectangle(x, y, w, h, cornerRadius, style))
-                | Error e, _, _, _, _, _
-                | _, Error e, _, _, _, _
-                | _, _, Error e, _, _, _
-                | _, _, _, Error e, _, _
-                | _, _, _, _, Error e, _
-                | _, _, _, _, _, Error e -> Error e
-            | "Line" ->
-                match floatField "x1", floatField "y1", floatField "x2", floatField "y2", styleR with
-                | Ok x1, Ok y1, Ok x2, Ok y2, Ok style -> Ok(Shape.Line(x1, y1, x2, y2, style))
-                | Error e, _, _, _, _
-                | _, Error e, _, _, _
-                | _, _, Error e, _, _
-                | _, _, _, Error e, _
-                | _, _, _, _, Error e -> Error e
-            | "Polyline" ->
-                match pointArray "points", styleR with
-                | Ok points, Ok style -> Ok(Shape.Polyline(points, style))
-                | Error e, _
-                | _, Error e -> Error e
-            | "Polygon" ->
-                match pointArray "points", styleR with
-                | Ok points, Ok style -> Ok(Shape.Polygon(points, style))
-                | Error e, _
-                | _, Error e -> Error e
-            | "Curve" ->
-                let commandsR =
-                    requireField path fields "commands" "Shape Curve commands array"
-                    |> Result.bind (requireArray (path + ".commands"))
+                let pointArray key =
+                    requireField path fields key ("Shape " + key + " DrawPoint array")
+                    |> Result.bind (requireArray (path + "." + key))
                     |> Result.bind (
-                        traverseIndexed (fun i item -> decodeCurveCommand (sprintf "%s.commands[%d]" path i) item)
+                        traverseIndexed (fun i item -> decodeDrawPoint (sprintf "%s.%s[%d]" path key i) item)
                     )
 
-                match commandsR, styleR with
-                | Ok commands, Ok style -> Ok(Shape.Curve(commands, style))
-                | Error e, _
-                | _, Error e -> Error e
-            | "Circle" ->
-                match floatField "cx", floatField "cy", floatField "r", styleR with
-                | Ok cx, Ok cy, Ok r, Ok style -> Ok(Shape.Circle(cx, cy, r, style))
-                | Error e, _, _, _
-                | _, Error e, _, _
-                | _, _, Error e, _
-                | _, _, _, Error e -> Error e
-            | "Ellipse" ->
-                match floatField "cx", floatField "cy", floatField "rx", floatField "ry", styleR with
-                | Ok cx, Ok cy, Ok rx, Ok ry, Ok style -> Ok(Shape.Ellipse(cx, cy, rx, ry, style))
-                | Error e, _, _, _, _
-                | _, Error e, _, _, _
-                | _, _, Error e, _, _
-                | _, _, _, Error e, _
-                | _, _, _, _, Error e -> Error e
-            | "Label" ->
-                let textR =
-                    requireField path fields "text" "Shape Label text TextSource"
-                    |> Result.bind (decodeTextSource (path + ".text"))
+                match disc with
+                | "Group" ->
+                    let childrenR =
+                        requireField path fields "children" "Shape children array"
+                        |> Result.bind (requireArray (path + ".children"))
+                        |> Result.bind (
+                            traverseIndexed (fun i item ->
+                                decodeShapeAt (depth + 1) (sprintf "%s.children[%d]" path i) item)
+                        )
 
-                match floatField "x", floatField "y", textR, styleR with
-                | Ok x, Ok y, Ok text, Ok style -> Ok(Shape.Label(x, y, text, style))
-                | Error e, _, _, _
-                | _, Error e, _, _
-                | _, _, Error e, _
-                | _, _, _, Error e -> Error e
-            // Default-deny (WIRE_FORMAT §11 / Phase 524 typed-surface guard): an
-            // unrecognised shape is a typed defect, not a pass-through.
-            | s ->
-                unknownDuCase path s "Group | Rectangle | Line | Polyline | Polygon | Curve | Circle | Ellipse | Label"
+                    match childrenR, styleR with
+                    | Ok children, Ok style -> Ok(Shape.Group(children, style))
+                    | Error e, _
+                    | _, Error e -> Error e
+                | "Rectangle" ->
+                    let cornerRadiusR =
+                        match tryField fields "cornerRadius" with
+                        | None -> Ok None
+                        | Some v -> requireFloat (path + ".cornerRadius") v |> Result.map Some
+
+                    match
+                        floatField "x", floatField "y", floatField "width", floatField "height", cornerRadiusR, styleR
+                    with
+                    | Ok x, Ok y, Ok w, Ok h, Ok cornerRadius, Ok style ->
+                        Ok(Shape.Rectangle(x, y, w, h, cornerRadius, style))
+                    | Error e, _, _, _, _, _
+                    | _, Error e, _, _, _, _
+                    | _, _, Error e, _, _, _
+                    | _, _, _, Error e, _, _
+                    | _, _, _, _, Error e, _
+                    | _, _, _, _, _, Error e -> Error e
+                | "Line" ->
+                    match floatField "x1", floatField "y1", floatField "x2", floatField "y2", styleR with
+                    | Ok x1, Ok y1, Ok x2, Ok y2, Ok style -> Ok(Shape.Line(x1, y1, x2, y2, style))
+                    | Error e, _, _, _, _
+                    | _, Error e, _, _, _
+                    | _, _, Error e, _, _
+                    | _, _, _, Error e, _
+                    | _, _, _, _, Error e -> Error e
+                | "Polyline" ->
+                    match pointArray "points", styleR with
+                    | Ok points, Ok style -> Ok(Shape.Polyline(points, style))
+                    | Error e, _
+                    | _, Error e -> Error e
+                | "Polygon" ->
+                    match pointArray "points", styleR with
+                    | Ok points, Ok style -> Ok(Shape.Polygon(points, style))
+                    | Error e, _
+                    | _, Error e -> Error e
+                | "Curve" ->
+                    let commandsR =
+                        requireField path fields "commands" "Shape Curve commands array"
+                        |> Result.bind (requireArray (path + ".commands"))
+                        |> Result.bind (
+                            traverseIndexed (fun i item -> decodeCurveCommand (sprintf "%s.commands[%d]" path i) item)
+                        )
+
+                    match commandsR, styleR with
+                    | Ok commands, Ok style -> Ok(Shape.Curve(commands, style))
+                    | Error e, _
+                    | _, Error e -> Error e
+                | "Circle" ->
+                    match floatField "cx", floatField "cy", floatField "r", styleR with
+                    | Ok cx, Ok cy, Ok r, Ok style -> Ok(Shape.Circle(cx, cy, r, style))
+                    | Error e, _, _, _
+                    | _, Error e, _, _
+                    | _, _, Error e, _
+                    | _, _, _, Error e -> Error e
+                | "Ellipse" ->
+                    match floatField "cx", floatField "cy", floatField "rx", floatField "ry", styleR with
+                    | Ok cx, Ok cy, Ok rx, Ok ry, Ok style -> Ok(Shape.Ellipse(cx, cy, rx, ry, style))
+                    | Error e, _, _, _, _
+                    | _, Error e, _, _, _
+                    | _, _, Error e, _, _
+                    | _, _, _, Error e, _
+                    | _, _, _, _, Error e -> Error e
+                | "Label" ->
+                    let textR =
+                        requireField path fields "text" "Shape Label text TextSource"
+                        |> Result.bind (decodeTextSource (path + ".text"))
+
+                    match floatField "x", floatField "y", textR, styleR with
+                    | Ok x, Ok y, Ok text, Ok style -> Ok(Shape.Label(x, y, text, style))
+                    | Error e, _, _, _
+                    | _, Error e, _, _
+                    | _, _, Error e, _
+                    | _, _, _, Error e -> Error e
+                // Default-deny (WIRE_FORMAT §11 / Phase 524 typed-surface guard): an
+                // unrecognised shape is a typed defect, not a pass-through.
+                | s ->
+                    unknownDuCase
+                        path
+                        s
+                        "Group | Rectangle | Line | Polyline | Polygon | Curve | Circle | Ellipse | Label"
+
+let private decodeShape (path: string) (j: Json) : Result<Shape, DecodeError> = decodeShapeAt 1 path j
 
 let private decodeDrawingAxisBinding (isZoom: bool) (path: string) (j: Json) : Result<DrawingAxisBinding, DecodeError> =
     match requireObject path j with
