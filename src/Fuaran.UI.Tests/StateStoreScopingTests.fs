@@ -283,7 +283,7 @@ let mountScopeTests =
                       (NodeKind.Box(
                           { Fuaran.UI.Defaults.box with
                               Layout = BoxLayout.Auto
-                              Role = BoxRole.Dashboard
+                              Role = BoxRole.Section
                               Children = [] }
                       ))
 

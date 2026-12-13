@@ -365,7 +365,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-grid","kind":{"$type":"Box","children":[{"id":"len-flexrow","kind":{"$type":"Box","children":[],"layout":{"$type":"Flex","direction":"row","wrap":false},"role":"Group"}}],"layout":{"$type":"Grid","columns":2},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"len-grid","kind":{"$type":"Box","children":[{"id":"len-flexrow","kind":{"$type":"Box","children":[],"layout":{"$type":"Flex","direction":"Horizontal"},"role":"Group"}}],"layout":{"$type":"Grid","cols":2},"role":"Group"}}"""
+          """{"id":"len-grid","kind":{"$type":"Box","children":[{"id":"len-flexrow","kind":{"$type":"Box","children":[],"layout":{"$type":"Flex","direction":"Horizontal"}}}],"layout":{"$type":"Grid","cols":2}}}"""
         Description =
           "Web-prior aliases — Grid `columns`→`cols` (CSS/Tailwind prior) + Flex direction `row`→`Horizontal` (CSS flex-direction prior)" }
 
@@ -449,8 +449,7 @@ let all: LenientFixture list =
       { Id = "lenient-shape-grid-no-cols"
         LenientJson =
           """{"id":"len-autogrid","kind":{"$type":"Box","children":[],"layout":{"$type":"Grid"},"role":"Group"}}"""
-        VerboseJson =
-          """{"id":"len-autogrid","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"},"role":"Group"}}"""
+        VerboseJson = """{"id":"len-autogrid","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"}}}"""
         Description =
           "Grid with NO column spec (no cols/columns/templateColumns) is the CSS auto-grid prior — accept-and-canonicalise to the language's existing `Auto` responsive auto-tile layout. 35 launch-eval cells across 8 tasks, every provider." }
 
@@ -534,7 +533,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-tmpl","kind":{"$type":"Box","children":[],"layout":{"$type":"Grid","templateColumns":"1fr 2fr"},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"len-tmpl","kind":{"$type":"Box","children":[],"layout":{"$type":"Grid","cols":1,"templateColumns":"1fr 2fr"},"role":"Group"}}"""
+          """{"id":"len-tmpl","kind":{"$type":"Box","children":[],"layout":{"$type":"Grid","cols":1,"templateColumns":"1fr 2fr"}}}"""
         Description =
           "Grid with `templateColumns` but no `cols` — `Cols` is documented-ignored when `templateColumns` is present, so absence defaults to 1 instead of MISSING_FIELD (the 0.1.6 pilot residual). Distinct from the no-column-spec-at-all form, which canonicalises to `Auto`." }
 
@@ -550,7 +549,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-emph","kind":{"$type":"Box","children":[{"id":"len-emph-row","kind":{"$type":"LabelValueRow","emphasis":"Strong","label":"Total","value":{"$type":"Static","value":42}},"style":{"emphasis":true}},{"id":"len-emph-fact","kind":{"$type":"Fact","emphasis":"Loud","label":"Status","value":"Open"}}],"layout":{"$type":"Flex","direction":"Vertical","wrap":false},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"len-emph","kind":{"$type":"Box","children":[{"id":"len-emph-row","kind":{"$type":"LabelValueRow","emphasis":true,"label":"Total","value":{"$type":"Static","value":42}},"style":{"emphasis":"Loud"}},{"id":"len-emph-fact","kind":{"$type":"Fact","emphasis":true,"label":"Status","value":"Open"}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+          """{"id":"len-emph","kind":{"$type":"Box","children":[{"id":"len-emph-row","kind":{"$type":"LabelValueRow","emphasis":true,"label":"Total","value":{"$type":"Static","value":42}},"style":{"emphasis":"Loud"}},{"id":"len-emph-fact","kind":{"$type":"Fact","emphasis":true,"label":"Status","value":"Open"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
         Description =
           "2026-07-19 collision sweep — `emphasis` cross-vocabulary coercion, both directions: the style enum + Phase-460 aliases in the Fact/LabelValueRow BOOL slots (Loud/Strong/Bold ⇒ true, Normal/Quiet/Subtle/Muted ⇒ false) and a bool in the style-enum slot (true ⇒ Loud). One-to-one; the encoder still emits the canonical types." }
 
@@ -908,7 +907,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-1656","kind":{"$type":"Box","children":[{"id":"len-1656-select","kind":{"$type":"Select","label":"Region","source":{"$type":"State","defaultValue":null,"key":"regionOptions"},"value":{"$type":"State","defaultValue":"uk","key":"region"}}},{"id":"len-1656-spark","kind":{"$type":"Sparkline","source":{"$type":"State","initialValue":null,"key":"series"}}}],"layout":{"$type":"Flex","direction":"Vertical","wrap":false},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"len-1656","kind":{"$type":"Box","children":[{"id":"len-1656-select","kind":{"$type":"Select","label":"Region","source":{"$type":"State","key":"regionOptions"},"value":{"$type":"State","defaultValue":"uk","key":"region"}}},{"id":"len-1656-spark","kind":{"$type":"Sparkline","source":{"$type":"State","key":"series"}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+          """{"id":"len-1656","kind":{"$type":"Box","children":[{"id":"len-1656-select","kind":{"$type":"Select","label":"Region","source":{"$type":"State","key":"regionOptions"},"value":{"$type":"State","defaultValue":"uk","key":"region"}}},{"id":"len-1656-spark","kind":{"$type":"Sparkline","source":{"$type":"State","key":"series"}}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
         Description =
           "§5 — a `null` State.defaultValue is the null SPELLING OF ABSENCE and normalises to the omitted key, not to the slot's typed empty. The `initialValue` alias carrying null takes the same arm. The typed-empty read-compat belongs to `Static.value` (`lenient-null-static-options`); at a collection slot a declared `[]` is a claim the seeding rule reads, and normalising absence into it fabricates one (Phase 1656)" }
 
@@ -991,7 +990,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-1962","kind":{"$type":"Box","children":[{"id":"len-1962-tags","kind":{"$type":"Select","label":"Tags","multiple":true,"source":{"$type":"Static","value":[{"label":"Red","value":"red"},{"label":"Green","value":"green"}]},"value":{"$type":"Static"},"values":{"$type":"State","key":"tags"}}},{"id":"len-1962-depts","kind":{"$type":"Select","label":"Departments","multiple":true,"source":{"$type":"Static","value":[{"label":"Sales","value":"sales"}]},"value":{"$type":"Static","value":null},"values":{"$type":"Filter","name":"depts"}}},{"id":"len-1962-cats","kind":{"$type":"Select","label":"Categories","multiple":true,"source":{"$type":"Static","value":[{"label":"Auth","value":"Auth"}]},"value":{"$type":"State","defaultValue":"Auth","key":"category-primary"},"values":{"$type":"State","key":"categories"}}}],"layout":{"$type":"Flex","direction":"Vertical","wrap":false},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"len-1962","kind":{"$type":"Box","children":[{"id":"len-1962-tags","kind":{"$type":"Select","label":"Tags","multiple":true,"source":{"$type":"Static","value":[{"label":"Red","value":"red"},{"label":"Green","value":"green"}]},"values":{"$type":"State","key":"tags"}}},{"id":"len-1962-depts","kind":{"$type":"Select","label":"Departments","multiple":true,"source":{"$type":"Static","value":[{"label":"Sales","value":"sales"}]},"values":{"$type":"Filter","name":"depts"}}},{"id":"len-1962-cats","kind":{"$type":"Select","label":"Categories","multiple":true,"source":{"$type":"Static","value":[{"label":"Auth","value":"Auth"}]},"values":{"$type":"State","key":"categories"}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+          """{"id":"len-1962","kind":{"$type":"Box","children":[{"id":"len-1962-tags","kind":{"$type":"Select","label":"Tags","multiple":true,"source":{"$type":"Static","value":[{"label":"Red","value":"red"},{"label":"Green","value":"green"}]},"values":{"$type":"State","key":"tags"}}},{"id":"len-1962-depts","kind":{"$type":"Select","label":"Departments","multiple":true,"source":{"$type":"Static","value":[{"label":"Sales","value":"sales"}]},"values":{"$type":"Filter","name":"depts"}}},{"id":"len-1962-cats","kind":{"$type":"Select","label":"Categories","multiple":true,"source":{"$type":"Static","value":[{"label":"Auth","value":"Auth"}]},"values":{"$type":"State","key":"categories"}}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
         Description =
           "§3.2 — a multi-select (`\"multiple\":true`) carrying a `value` beside its `values` decodes and re-encodes WITHOUT `value`: a multi-select carries `values` and no `value`, and never reads one. Three spellings, one per child: the empty-`Static` placeholder every pre-1962 multi-select carried (bare, and with `\"value\":null`) and a real State binding of the kind models wrote beside `values`. A malformed `value` still refuses as a malformed binding (Phase 1962)" }
 
@@ -1011,7 +1010,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-2300-bool","kind":{"$type":"Box","children":[{"id":"len-2300-link","kind":{"$type":"Link","download":false,"href":{"$type":"Static","value":"/about"},"label":"About us"}},{"id":"len-2300-list","kind":{"$type":"List","items":["First"],"ordered":false}},{"id":"len-2300-code","kind":{"$type":"CodeBlock","code":"let x = 1","copyable":true,"highlightLines":[],"language":"fsharp","lineNumbers":false}},{"id":"len-2300-upload","kind":{"$type":"FileUpload","accept":[".csv"],"label":"Upload CSV","multiple":false}},{"id":"len-2300-form","kind":{"$type":"Form","fields":[{"id":"guest-name","kind":{"$type":"Text"},"label":"Name","required":false}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Book"}},{"id":"len-2300-modal","kind":{"$type":"Modal","children":[{"id":"len-2300-md","kind":{"$type":"Markdown","text":"Updated hourly."}}],"dismissable":true,"heading":"Confirm","open":{"$type":"Static","value":false}}}],"layout":{"$type":"Flex","direction":"Vertical","wrap":false},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"len-2300-bool","kind":{"$type":"Box","children":[{"id":"len-2300-link","kind":{"$type":"Link","href":{"$type":"Static","value":"/about"},"label":"About us"}},{"id":"len-2300-list","kind":{"$type":"List","items":["First"]}},{"id":"len-2300-code","kind":{"$type":"CodeBlock","code":"let x = 1","language":"fsharp"}},{"id":"len-2300-upload","kind":{"$type":"FileUpload","accept":[".csv"],"label":"Upload CSV"}},{"id":"len-2300-form","kind":{"$type":"Form","fields":[{"id":"guest-name","kind":{"$type":"Text"},"label":"Name"}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Book"}},{"id":"len-2300-modal","kind":{"$type":"Modal","children":[{"id":"len-2300-md","kind":{"$type":"Markdown","text":"Updated hourly."}}],"heading":"Confirm","open":{"$type":"Static","value":false}}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+          """{"id":"len-2300-bool","kind":{"$type":"Box","children":[{"id":"len-2300-link","kind":{"$type":"Link","href":{"$type":"Static","value":"/about"},"label":"About us"}},{"id":"len-2300-list","kind":{"$type":"List","items":["First"]}},{"id":"len-2300-code","kind":{"$type":"CodeBlock","code":"let x = 1","language":"fsharp"}},{"id":"len-2300-upload","kind":{"$type":"FileUpload","accept":[".csv"],"label":"Upload CSV"}},{"id":"len-2300-form","kind":{"$type":"Form","fields":[{"id":"guest-name","kind":{"$type":"Text"},"label":"Name"}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Book"}},{"id":"len-2300-modal","kind":{"$type":"Modal","children":[{"id":"len-2300-md","kind":{"$type":"Markdown","text":"Updated hourly."}}],"heading":"Confirm","open":{"$type":"Static","value":false}}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
         Description =
           "§3.6 — the declared-default rule over the boolean and list fields Phase 2300 declared: `Flex.wrap`, `Link.download`, `List.ordered`, `CodeBlock.lineNumbers` / `highlightLines`, `FileUpload.multiple`, `FormField.required` (each `false` / `[]`), and the two that omit when TRUE — `CodeBlock.copyable` (a code block is copyable unless it says otherwise) and `Modal.dismissable` (an overlay is dismissable unless it says otherwise, the `Toast` polarity). Each written explicitly at its default decodes to the same tree and re-encodes WITHOUT the member; the same field at the non-default value is unchanged (Phase 2300)" }
 
@@ -1019,7 +1018,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"len-2300-enum","kind":{"$type":"Box","children":[{"id":"len-2300-heading","kind":{"$type":"Heading","level":2,"text":"Channel performance","variant":"Standard"}},{"id":"len-2300-badge","kind":{"$type":"Badge","label":"Beta","variant":"Neutral"}},{"id":"len-2300-button","kind":{"$type":"Button","label":"Save","onClick":{"$type":"Chain","ops":[]},"variant":"Secondary"}},{"id":"len-2300-image","kind":{"$type":"Image","alt":"Logo","src":{"$type":"Static","value":"/logo.png"},"variant":"Default"}},{"id":"len-2300-filters","kind":{"$type":"Filters","items":[{"kind":{"$type":"SegmentedChoice","options":{"$type":"Static","value":[{"label":"Low","value":"low"},{"label":"High","value":"high"}]},"orientation":"Horizontal"},"label":"Tier","name":"tier"}]}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"len-2300-enum","kind":{"$type":"Box","children":[{"id":"len-2300-heading","kind":{"$type":"Heading","level":2,"text":"Channel performance"}},{"id":"len-2300-badge","kind":{"$type":"Badge","label":"Beta"}},{"id":"len-2300-button","kind":{"$type":"Button","label":"Save","onClick":{"$type":"Chain","ops":[]}}},{"id":"len-2300-image","kind":{"$type":"Image","alt":"Logo","src":{"$type":"Static","value":"/logo.png"}}},{"id":"len-2300-filters","kind":{"$type":"Filters","items":[{"kind":{"$type":"SegmentedChoice","options":{"$type":"Static","value":[{"label":"Low","value":"low"},{"label":"High","value":"high"}]}},"label":"Tier","name":"tier"}]}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+          """{"id":"len-2300-enum","kind":{"$type":"Box","children":[{"id":"len-2300-heading","kind":{"$type":"Heading","level":2,"text":"Channel performance"}},{"id":"len-2300-badge","kind":{"$type":"Badge","label":"Beta"}},{"id":"len-2300-button","kind":{"$type":"Button","label":"Save","onClick":{"$type":"Chain","ops":[]}}},{"id":"len-2300-image","kind":{"$type":"Image","alt":"Logo","src":{"$type":"Static","value":"/logo.png"}}},{"id":"len-2300-filters","kind":{"$type":"Filters","items":[{"kind":{"$type":"SegmentedChoice","options":{"$type":"Static","value":[{"label":"Low","value":"low"},{"label":"High","value":"high"}]}},"label":"Tier","name":"tier"}]}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
         Description =
           "§3.6 — the declared-default rule over the enum-valued fields Phase 2300 declared: `Heading.variant` (`Standard`), `Badge.variant` (`Neutral`), `Button.variant` (`Secondary`), `Image.variant` (`Default`) and `SegmentedChoice.orientation` (`Horizontal`, which the decoder restored on absence since Phase 460 while the encoder still emitted it). Each written explicitly at its default re-encodes WITHOUT the member (Phase 2300)" }
 
@@ -1045,7 +1044,7 @@ let all: LenientFixture list =
         LenientJson =
           """{"id":"emitter-panel","kind":{"$type":"Box","children":[{"id":"panel-title","kind":{"$type":"Heading","level":2,"text":"Cold room 3"}},{"id":"panel-temp","kind":{"$type":"Metric","label":"Temperature","value":{"$type":"Static","value":4}}},{"id":"panel-status","kind":{"$type":"Badge","label":"Cooling","variant":"Success"}},{"id":"panel-defrost","kind":{"$type":"Button","label":"Start defrost","onClick":{"$type":"Dispatch"}}},{"id":"panel-schedule","kind":{"$type":"Form","fields":[{"id":"minutes","kind":{"$type":"Number","value":{"$type":"Static","value":45}},"label":"Minutes","required":true},{"id":"start","kind":{"$type":"Date","value":{"$type":"Static","value":"06:00"},"variant":"Time"},"label":"Start at"}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Schedule"}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
         VerboseJson =
-          """{"id":"emitter-panel","kind":{"$type":"Box","children":[{"id":"panel-title","kind":{"$type":"Heading","level":2,"text":"Cold room 3"}},{"id":"panel-temp","kind":{"$type":"Metric","label":"Temperature","value":{"$type":"Static","value":4}}},{"id":"panel-status","kind":{"$type":"Badge","label":"Cooling","variant":"Success"}},{"id":"panel-defrost","kind":{"$type":"Button","label":"Start defrost","onClick":{"$type":"Dispatch"}}},{"id":"panel-schedule","kind":{"$type":"Form","fields":[{"id":"minutes","kind":{"$type":"Number","value":{"$type":"Static","value":45}},"label":"Minutes","required":true},{"id":"start","kind":{"$type":"DateTime","value":{"$type":"Static","value":"06:00"},"variant":"Time"},"label":"Start at"}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Schedule"}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}"""
+          """{"id":"emitter-panel","kind":{"$type":"Box","children":[{"id":"panel-title","kind":{"$type":"Heading","level":2,"text":"Cold room 3"}},{"id":"panel-temp","kind":{"$type":"Metric","label":"Temperature","value":{"$type":"Static","value":4}}},{"id":"panel-status","kind":{"$type":"Badge","label":"Cooling","variant":"Success"}},{"id":"panel-defrost","kind":{"$type":"Button","label":"Start defrost","onClick":{"$type":"Dispatch"}}},{"id":"panel-schedule","kind":{"$type":"Form","fields":[{"id":"minutes","kind":{"$type":"Number","value":{"$type":"Static","value":45}},"label":"Minutes","required":true},{"id":"start","kind":{"$type":"DateTime","value":{"$type":"Static","value":"06:00"},"variant":"Time"},"label":"Start at"}],"onSubmit":{"$type":"Dispatch"},"submitLabel":"Schedule"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
         Description =
           "§15.6 producer-support shim (Phase 2451) — the `panel@1.0` emitter profile's first frame, written in the spelling before Phase 1811 (a `Date` form field with `variant` `Time`). Every codec host decodes it through the §16 alias and re-encodes the `panel@1.1` panel byte for byte" }
 
@@ -1086,4 +1085,41 @@ let all: LenientFixture list =
       // now would fail the reference host on arrival, which is how a corpus stops
       // being read. Recorded here rather than left as an unexplained asymmetry;
       // the note in `Vocabulary.fs` beside the field is the other half.
-      ]
+
+      // ─── Phase 3159 (D78) — legacy `BoxRole` §16 lowering ──────────────────
+      { Id = "lenient-3159-box-role-dashboard"
+        LenientJson =
+          """{"id":"len-3159-dash","kind":{"$type":"Box","children":[{"id":"len-3159-d1","kind":{"$type":"Markdown","text":"Metrics"}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Dashboard"}}"""
+        VerboseJson =
+          """{"id":"len-3159-dash","kind":{"$type":"Box","children":[{"id":"len-3159-d1","kind":{"$type":"Markdown","text":"Metrics"}}],"layout":{"$type":"Auto"},"role":"Section"}}"""
+        Description =
+          "§16 / D78 (Phase 3159) — legacy Box role:\"Dashboard\" lowers to Role=Section and Layout=Auto (never Main)" }
+
+      { Id = "lenient-3159-box-role-card"
+        LenientJson =
+          """{"id":"len-3159-card","kind":{"$type":"Box","children":[{"id":"len-3159-c1","kind":{"$type":"Markdown","text":"Body"}}],"heading":"Card","layout":{"$type":"Flex","direction":"Vertical"},"role":"Card"}}"""
+        VerboseJson =
+          """{"id":"len-3159-card","kind":{"$type":"Box","children":[{"id":"len-3159-c1","kind":{"$type":"Markdown","text":"Body"}}],"heading":"Card","layout":{"$type":"Flex","direction":"Vertical"},"role":"Section"},"style":{"appearance":"Outline","surface":"Region"}}"""
+        Description =
+          "§16 / D78 (Phase 3159) — legacy Box role:\"Card\" lowers to Role=Section and supplies Region surface + Outline appearance when unset" }
+
+      { Id = "lenient-3159-box-role-card-preserves-style"
+        LenientJson =
+          """{"id":"len-3159-card-styled","kind":{"$type":"Box","children":[],"layout":{"$type":"Flex","direction":"Horizontal"},"role":"Card"},"style":{"appearance":"Subtle","surface":"Sunken"}}"""
+        VerboseJson =
+          """{"id":"len-3159-card-styled","kind":{"$type":"Box","children":[],"layout":{"$type":"Flex","direction":"Horizontal"},"role":"Section"},"style":{"appearance":"Subtle","surface":"Sunken"}}"""
+        Description =
+          "§16 / D78 (Phase 3159) — legacy Box role:\"Card\" lowers to Role=Section while preserving explicit non-Auto surface/appearance" }
+
+      { Id = "lenient-3159-box-role-separator"
+        LenientJson =
+          """{"id":"len-3159-sep","kind":{"$type":"Box","children":[],"layout":{"$type":"Flex","direction":"Horizontal"},"role":"Separator"}}"""
+        VerboseJson = """{"id":"len-3159-sep","kind":{"$type":"Divider"}}"""
+        Description = "§16 / D78 (Phase 3159) — childless legacy Box role:\"Separator\" lowers to leaf NodeKind.Divider" }
+
+      { Id = "lenient-3159-box-role-separator-labelled-vertical"
+        LenientJson =
+          """{"id":"len-3159-sep-v","kind":{"$type":"Box","children":[],"heading":"OR","layout":{"$type":"Flex","direction":"Vertical"},"role":"Separator"}}"""
+        VerboseJson = """{"id":"len-3159-sep-v","kind":{"$type":"Divider","label":"OR","orientation":"Vertical"}}"""
+        Description =
+          "§16 / D78 (Phase 3159) — childless legacy Box role:\"Separator\" carrying heading + vertical layout lowers to labelled vertical NodeKind.Divider" } ]

@@ -637,7 +637,7 @@ let tests =
 
               Expect.equal
                   (Fuaran.Core.Hash.sha256Hex (String.concat "\n" lines))
-                  "5ebed2d4d257964310986bd69880e5dc9244ca1c3dbd2b0d57c600412ed6faba"
+                  "9c9c149aa5db193659d8ba73a13a5218a7aff441df576ee85c8db58c7d69215e"
                   "every precedence derivation is byte-identical to before"
 
               Expect.isGreaterThan settledNothing 0 "some precedence merge refused"

@@ -496,7 +496,7 @@ type private Absence =
 let private unstyledFamilies: (string * string) list =
     [ "fuaran-kind-",
       "§2.1 per-NodeKind base hook. The kind class says WHAT a node is; the inner per-kind class \
-       (`fuaran-layout-card`, `fuaran-callout`, `fuaran-metric`) carries the chrome. Styling the kind \
+       (`.fuaran-box-section`, `.fuaran-callout`, `.fuaran-metric`) carries the chrome. Styling the kind \
        class instead would put a rule on every node of that kind including ones a host has replaced."
 
       "fuaran-tone-",
@@ -521,7 +521,8 @@ let private unstyledFamilies: (string * string) list =
 /// reason. Ordered as the coverage failure prints them.
 let private declaredAbsences: (string * Absence) list =
     [ "fuaran-callout-body", CoveredBy("fuaran-callout", "structural body wrapper; the callout carries the chrome")
-      "fuaran-card-body", CoveredBy("fuaran-layout-card", "structural body wrapper; the card carries the chrome")
+      "fuaran-card-body",
+      CoveredBy("fuaran-box-section", "structural body wrapper; the box / surface carries the chrome")
       "fuaran-modal-body", CoveredBy("fuaran-modal-dialog", "structural body wrapper; the dialog carries the chrome")
       "fuaran-stepper-body", CoveredBy("fuaran-stepper-step", "structural body wrapper; the steps carry the chrome")
       "fuaran-link-protected-wrap",
@@ -554,7 +555,6 @@ let private declaredAbsences: (string * Absence) list =
       "fuaran-filter-checkbox", BareHook "the filter twin of the form checkbox; same posture"
       "fuaran-filter-toggle", BareHook "the filter twin of the form toggle; same posture"
       "fuaran-file-upload-input", BareHook "native file-input chrome, deliberately not restyled"
-      "fuaran-layout-separator", BareHook "the element is an <hr>; the reference sheet keeps the native rule"
       "fuaran-island", BareHook "hydration boundary, zero-paint by construction — a rule here would shift layout"
       "fuaran-mount-boundary",
       BareHook "isolation boundary marker; the guest's own subtree carries its scoped classes inside it"

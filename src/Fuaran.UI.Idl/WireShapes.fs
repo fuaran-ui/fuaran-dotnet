@@ -308,6 +308,7 @@ let private written: (string * string * Rule option) list =
                 "pathField" ]
           plain "Custom" [ "moduleId"; "componentId" ]
           rule "Custom" "exposedNodeIds" "ExposedNodeIdsOption" None
+          plain "Divider" [ "label"; "orientation" ]
           plain
               "DataGrid"
               [ "sortStateKey"

@@ -78,7 +78,9 @@ type Disposition =
 let scope: (string * Disposition) list =
     [ "Badge", Disposition.Rendered "an inline pill: the resolved label in a bordered, tone-coloured span"
 
-      "Box", Disposition.Structural "the container becomes a layout table; a Card gains a bordered heading row"
+      "Box",
+      Disposition.Structural
+          "the container becomes a layout table; a Box with a heading or Region surface/Outline appearance gains a bordered card frame"
 
       "Button",
       Disposition.OpenLive
@@ -105,6 +107,8 @@ let scope: (string * Disposition) list =
       "Disclosure",
       Disposition.Structural
           "always EXPANDED - `<details>` does not open in Outlook, and a permanently-shut section is content the reader silently loses"
+
+      "Divider", Disposition.Rendered "a zero-height bordered hairline row (with an optional centred muted label)"
 
       "Drawing", Disposition.OpenLive "inline SVG, for the same reason as Chart"
 
@@ -586,18 +590,49 @@ and private renderKind
     | NodeKind.Box spec ->
         let kids = children opts depth expanding budget ctx spec.Children
 
-        match spec.Role, spec.Layout with
-        | BoxRole.Separator, _ ->
-            // A bordered, zero-height cell rather than `<hr>`: Word's engine
-            // gives `<hr>` a margin no declaration reliably removes.
-            layoutTable
-                ""
-                [ row
-                      [ Markup.element
-                            "td"
-                            [ "style", "border-top:1px solid " + ruleColour + ";font-size:0;line-height:0;height:1px;" ]
-                            [ Markup.text " " ] ] ]
-        | BoxRole.Card, _ ->
+        let inner =
+            match spec.Layout with
+            | BoxLayout.Grid(cols, _, _) ->
+                // The one place a table earns its keep: N-across KPI rows, which is
+                // exactly the shape a digest opens with, and which flex/grid cannot
+                // express in an inbox at all.
+                let columns = max 1 cols
+                let width = string (100 / columns) + "%"
+
+                layoutTable
+                    ""
+                    [ for rowKids in chunk columns kids ->
+                          row
+                              [ for kid in rowKids ->
+                                    Markup.element
+                                        "td"
+                                        [ "width", width
+                                          "valign", "top"
+                                          "style", "padding:0 8px 12px 0;vertical-align:top;width:" + width ]
+                                        [ kid ] ] ]
+            | BoxLayout.Flex(Orientation.Horizontal, _, _) ->
+                let count = max 1 (List.length kids)
+                let width = string (100 / count) + "%"
+
+                layoutTable
+                    ""
+                    [ row
+                          [ for kid in kids ->
+                                Markup.element
+                                    "td"
+                                    [ "width", width
+                                      "valign", "top"
+                                      "style", "padding:0 8px 0 0;vertical-align:top;width:" + width ]
+                                    [ kid ] ] ]
+            | _ -> stacked kids
+
+        let hasCardFrame =
+            spec.Heading.IsSome
+            || match node.Style with
+               | Some st -> st.Surface = SurfaceRole.Region || st.Appearance = Appearance.Outline
+               | None -> false
+
+        if hasCardFrame then
             let headingRow =
                 match spec.Heading with
                 | Some heading ->
@@ -619,40 +654,32 @@ and private renderKind
             layoutTable
                 ("border:1px solid " + ruleColour + ";")
                 (headingRow
-                 @ [ row [ Markup.element "td" [ "style", "padding:16px;" ] [ stacked kids ] ] ])
-        | BoxRole.Group, BoxLayout.Grid(cols, _, _) ->
-            // The one place a table earns its keep: N-across KPI rows, which is
-            // exactly the shape a digest opens with, and which flex/grid cannot
-            // express in an inbox at all.
-            let columns = max 1 cols
-            let width = string (100 / columns) + "%"
-
-            layoutTable
-                ""
-                [ for rowKids in chunk columns kids ->
-                      row
-                          [ for kid in rowKids ->
-                                Markup.element
-                                    "td"
-                                    [ "width", width
-                                      "valign", "top"
-                                      "style", "padding:0 8px 12px 0;vertical-align:top;width:" + width ]
-                                    [ kid ] ] ]
-        | BoxRole.Group, BoxLayout.Flex(Orientation.Horizontal, _, _) ->
-            let count = max 1 (List.length kids)
-            let width = string (100 / count) + "%"
-
+                 @ [ row [ Markup.element "td" [ "style", "padding:16px;" ] [ inner ] ] ])
+        else
+            inner
+    | NodeKind.Divider spec ->
+        match spec.Label with
+        | None ->
+            // A bordered, zero-height cell rather than `<hr>`: Word's engine
+            // gives `<hr>` a margin no declaration reliably removes.
             layoutTable
                 ""
                 [ row
-                      [ for kid in kids ->
-                            Markup.element
-                                "td"
-                                [ "width", width
-                                  "valign", "top"
-                                  "style", "padding:0 8px 0 0;vertical-align:top;width:" + width ]
-                                [ kid ] ] ]
-        | _ -> stacked kids
+                      [ Markup.element
+                            "td"
+                            [ "style", "border-top:1px solid " + ruleColour + ";font-size:0;line-height:0;height:1px;" ]
+                            [ Markup.text " " ] ] ]
+        | Some label ->
+            layoutTable
+                ""
+                [ row
+                      [ Markup.element
+                            "td"
+                            [ "style", "border-top:1px solid " + ruleColour + ";padding:6px 0;text-align:center;" ]
+                            [ Markup.textElement
+                                  "p"
+                                  [ "style", textStyle opts "font-size:13px;color:" + mutedColour + ";" ]
+                                  (text label) ] ] ]
 
     | NodeKind.SplitPanel spec ->
         let kids = children opts depth expanding budget ctx spec.Children

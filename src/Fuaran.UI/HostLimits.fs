@@ -283,6 +283,7 @@ module HostLimits =
         | NodeKind.CodeBlock _
         | NodeKind.Math _
         | NodeKind.Drawing _
+        | NodeKind.Divider _
         | NodeKind.Form _
         | NodeKind.Filters _
         | NodeKind.Button _

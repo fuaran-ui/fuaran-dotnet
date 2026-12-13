@@ -262,11 +262,13 @@ public static partial class Fuaran
                 Fs.List((options.Items ?? Enumerable.Empty<Text>()).Select(t => t.Inner)),
                 options.Ordered)));
 
-    /// <summary>A separator — a plain horizontal rule (Phase 459: the retired
-    /// <c>Divider</c>, now a <c>Box</c> <c>Separator</c> role). For a labelled or
-    /// vertical separator, author a <see cref="Fuaran.Box"/> with
-    /// <c>Role = Separator</c> directly.</summary>
-    public static FuaranNode Divider(DividerOptions options) => new(FsFactory.divider<object>(options.Id));
+    /// <summary>A separator rule (<see cref="FsGen.DividerSpec"/>) with optional orientation and centred caption.</summary>
+    public static FuaranNode Divider(DividerOptions options) =>
+        new(FsFactory.dividerSpec<object>(
+            options.Id,
+            new FsGen.DividerSpec(
+                options.Label is { } label ? Fs.Some(label.Inner) : Fs.None<FsGen.TextSource>(),
+                options.Orientation.ToFs())));
 
     /// <summary>A transient in-tree toast notification.</summary>
     public static FuaranNode Toast(ToastOptions options) =>

@@ -3129,6 +3129,7 @@ let rec private renderKind
         |> Option.bind (Fuaran.UI.Charts.tryLowerSparkline spec)
         |> ElementPlan.DisplayPlan.sparkline ctx.Sources
         |> Emit.plan
+    | NodeKind.Divider spec -> Emit.plan (ElementPlan.DisplayPlan.divider ctx.Sources spec)
     | NodeKind.Drawing spec ->
         let svgEl = Emit.plan (ElementPlan.DisplayPlan.drawing ctx.Sources spec)
 

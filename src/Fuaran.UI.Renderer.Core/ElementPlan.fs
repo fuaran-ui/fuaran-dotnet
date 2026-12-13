@@ -820,6 +820,39 @@ module DisplayPlan =
              | Some markup -> Content.InnerHtml markup
              | None -> Content.Children [ Plan.classText "span" Css.Class.MathSource spec.Source ])
 
+    /// Phase 3159 — leaf separator rule (`<hr>` or `role="separator"`), promoted
+    /// out of `BoxRole.Separator`. Unlabelled horizontal rules emit `<hr>`; vertical
+    /// or labelled dividers emit `<div role="separator">` with `.fuaran-divider*`.
+    let divider (sources: BindingResolver.BindingSources) (spec: DividerSpec) : Plan<'E> =
+        let isVertical = spec.Orientation = Orientation.Vertical
+
+        match spec.Label with
+        | None when not isVertical ->
+            Plan.element
+                "hr"
+                [ Prop.Attr("class", Css.Class.Divider + " " + Css.Class.DividerHorizontal) ]
+                Content.Empty
+        | None ->
+            Plan.element
+                "div"
+                [ Prop.Attr("class", Css.Class.Divider + " " + Css.Class.DividerVertical)
+                  Prop.Attr("role", "separator")
+                  Prop.Attr("aria-orientation", "vertical") ]
+                Content.Empty
+        | Some label ->
+            let dirClass = if isVertical then " " + Css.Class.DividerVertical else ""
+
+            Plan.element
+                "div"
+                ([ Prop.Attr("class", Css.Class.Divider + " " + Css.Class.DividerLabelled + dirClass)
+                   Prop.Attr("role", "separator") ]
+                 @ (if isVertical then
+                        [ Prop.Attr("aria-orientation", "vertical") ]
+                    else
+                        []))
+                (Content.Children
+                    [ Plan.classText "span" Css.Class.DividerLabel (BindingResolver.resolveTextSource sources label) ])
+
 // ─── Container kinds (Phase 2278) ──────────────────────────────────────────
 
 /// What a container kind's plan needs from the emitting renderer: the
@@ -1217,12 +1250,11 @@ type TabsModel<'Msg> =
 module TabsModel =
 
     let ofSpec (sources: BindingResolver.BindingSources) (spec: TabsSpec<'Msg>) : TabsModel<'Msg> =
-        // A child without a declared header is labelled by its Card heading,
+        // A child without a declared header is labelled by its heading if any,
         // else by its id.
         let labelFromChild (child: Node<'Msg>) : string =
             match child.Kind with
-            | NodeKind.Box { Role = BoxRole.Card
-                             Heading = Some h } -> BindingResolver.resolveTextSource sources h
+            | NodeKind.Box { Heading = Some h } -> BindingResolver.resolveTextSource sources h
             | _ -> child.Id
 
         let tabs =
@@ -1340,70 +1372,64 @@ module LayoutPlan =
 
         Plan.element "div" ([ Prop.Attr("class", className + siteClass) ] @ styleProps @ extra) (children pc nodes)
 
-    /// Phase 390 — the unified container. Role + layout drive the element and
-    /// classes: Card → `<section>` with header + body; Dashboard / Group+Auto
-    /// → dashboard div; Separator → `<hr>`; Grid / Masonry / Flex → a div whose
-    /// continuous values ride the CSP style site. Phase 1473 — the print-break
-    /// classes ride the container's own class in every arm.
+    /// Phase 390 / Phase 3159 (D78) — orthogonal landmark container. Every
+    /// `BoxRole` emits its semantic landmark element and `.fuaran-box-{role}` class,
+    /// AND honours every `BoxLayout` (`Auto | Flex | Grid | Masonry`). Headed boxes
+    /// emit `<header class="fuaran-card-heading">` + `<div class="fuaran-card-body ...">`.
     let box (pc: PlanContext<'Msg, 'E>) (spec: BoxSpec<'Msg>) : Plan<'E> =
         let brk = Theme.printBreakClasses spec.KeepTogether spec.BreakBefore
+        let roleTag, roleClass = Css.boxRoleTagAndClass spec.Role
 
-        match spec.Role, spec.Layout with
-        | BoxRole.Card, _ ->
+        let layoutClass, siteClass, styleProps, extra =
+            match spec.Layout with
+            | BoxLayout.Auto -> Css.Class.LayoutDashboard, "", [], []
+            | BoxLayout.Grid(cols, gridTemplateColumns, gridGap) ->
+                let declared =
+                    match gridTemplateColumns with
+                    | Some custom -> custom
+                    | None -> sprintf "repeat(%d, 1fr)" cols
+
+                let templateColumns, refusalAttrs =
+                    Sanitize.sanitizeCssValueForSlot "grid-template-columns" declared
+
+                let sc, sp =
+                    styleSite pc.Csp pc.Collector pc.NodeId "grid" (Csp.Declarations.grid templateColumns gridGap)
+
+                Css.Class.LayoutGrid, sc, sp, Plan.attrs refusalAttrs
+            | BoxLayout.Masonry(cols, masonryGap) ->
+                let sc, sp =
+                    styleSite pc.Csp pc.Collector pc.NodeId "masonry" (Csp.Declarations.masonry cols masonryGap)
+
+                Css.Class.LayoutMasonry, sc, sp, []
+            | BoxLayout.Flex(direction, flexWrap, flexGap) ->
+                let sc, sp =
+                    styleSite pc.Csp pc.Collector pc.NodeId "flex" (Csp.Declarations.flex flexGap)
+
+                Css.layoutStack (Css.stackDirection direction) (Css.stackWrap flexWrap), sc, sp, []
+
+        match spec.Heading with
+        | None ->
             Plan.element
-                "section"
-                [ Prop.Attr("class", Css.Class.LayoutCard + brk) ]
+                roleTag
+                ([ Prop.Attr("class", roleClass + " " + layoutClass + siteClass + brk) ]
+                 @ styleProps
+                 @ extra)
+                (children pc spec.Children)
+        | Some heading ->
+            Plan.element
+                roleTag
+                [ Prop.Attr("class", roleClass + brk) ]
                 (Content.Children
-                    [ spec.Heading
-                      |> Plan.ofOption (fun heading ->
-                          Plan.classText
-                              "header"
-                              Css.Class.CardHeading
-                              (BindingResolver.resolveTextSource pc.Sources heading))
-                      Plan.element "div" [ Prop.Attr("class", Css.Class.CardBody) ] (children pc spec.Children) ])
-        | BoxRole.Dashboard, _
-        | BoxRole.Group, BoxLayout.Auto ->
-            Plan.element "div" [ Prop.Attr("class", Css.Class.LayoutDashboard + brk) ] (children pc spec.Children)
-        | BoxRole.Separator, _ ->
-            Plan.element "hr" [ Prop.Attr("class", Css.Class.LayoutSeparator + brk) ] Content.Empty
-        | BoxRole.Group, BoxLayout.Grid(cols, gridTemplateColumns, gridGap) ->
-            // Column count rides inline style, not a `-cols-N` class, so hosts
-            // need not pre-declare every N. Phase 1523 — the template passes the
-            // CSS-value grammar on both tiers; a refused value is replaced and
-            // marked visibly, the same way on every host.
-            let declared =
-                match gridTemplateColumns with
-                | Some custom -> custom
-                | None -> sprintf "repeat(%d, 1fr)" cols
-
-            let templateColumns, refusalAttrs =
-                Sanitize.sanitizeCssValueForSlot "grid-template-columns" declared
-
-            styled
-                pc
-                "grid"
-                (Css.Class.LayoutGrid + brk)
-                (Csp.Declarations.grid templateColumns gridGap)
-                (Plan.attrs refusalAttrs)
-                spec.Children
-        | BoxRole.Group, BoxLayout.Masonry(cols, masonryGap) ->
-            // Phase 1082 — column-FILL through the CSS multi-column family.
-            styled
-                pc
-                "masonry"
-                (Css.Class.LayoutMasonry + brk)
-                (Csp.Declarations.masonry cols masonryGap)
-                []
-                spec.Children
-        | BoxRole.Group, BoxLayout.Flex(direction, flexWrap, flexGap) ->
-            // `gap` emits only when set (Phase 459).
-            styled
-                pc
-                "flex"
-                (Css.layoutStack (Css.stackDirection direction) (Css.stackWrap flexWrap) + brk)
-                (Csp.Declarations.flex flexGap)
-                []
-                spec.Children
+                    [ Plan.classText
+                          "header"
+                          Css.Class.CardHeading
+                          (BindingResolver.resolveTextSource pc.Sources heading)
+                      Plan.element
+                          "div"
+                          ([ Prop.Attr("class", Css.Class.CardBody + " " + layoutClass + siteClass) ]
+                           @ styleProps
+                           @ extra)
+                          (children pc spec.Children) ])
 
     /// Two panes: the first child takes `Weight` (clamped to 0..1) of the row,
     /// the rest the remainder. Tolerant of any child count.

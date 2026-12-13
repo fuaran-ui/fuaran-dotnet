@@ -431,11 +431,11 @@ let tests =
                           Children = [] }
 
               match dashboardNode.Kind with
-              | NodeKind.Box({ Role = BoxRole.Dashboard }) -> ()
-              | other -> failtestf "Expected Layout.Box with Dashboard role, got %A" other
+              | NodeKind.Box({ Role = BoxRole.Section }) -> ()
+              | other -> failtestf "Expected Layout.Box with Section role, got %A" other
 
-              // Dashboard's default is Main role
+              // Dashboard's default is Region role (Phase 3159) so multiple dashboards remain valid
               match dashboardNode.Accessibility with
-              | Some a -> Expect.equal a.Role (Some AriaRole.Main) "Dashboard defaults to Role=Main"
+              | Some a -> Expect.equal a.Role (Some AriaRole.Region) "Dashboard defaults to Role=Region"
               | None -> failtest "Expected Accessibility on dashboard"
           } ]

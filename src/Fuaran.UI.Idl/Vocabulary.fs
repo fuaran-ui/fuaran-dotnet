@@ -78,12 +78,12 @@ let private badgeVariant =
 
 let private orientation = Declare.enumOf "Orientation" [ "Vertical"; "Horizontal" ]
 
-/// `Box.role` — the container-role enum (Fuaran-UI 0.2.0 Box unification: Dashboard /
-/// Card / Stack / GridLayout collapsed into one `Box` kind with a `role` + `layout`).
+/// `Box.role` — the container's HTML landmark role (D78: Group is the plain
+/// `<div>` default and is omitted on the wire; the six landmark roles select
+/// `<section>`, `<main>`, `<nav>`, `<aside>`, `<header>`, and `<footer>`, all
+/// orthogonal to `BoxSpec.layout` and semantic `Surface`/`Appearance`).
 let private boxRole =
-    // `Separator` (the divider role) is wire vocabulary the hand-written
-    // encoder emits with no corpus fixture — found by the stage-3 swap.
-    Declare.enumOf "BoxRole" [ "Dashboard"; "Card"; "Group"; "Separator" ]
+    Declare.enumOf "BoxRole" [ "Group"; "Section"; "Main"; "Navigation"; "Aside"; "Header"; "Footer" ]
 
 let private mathDisplay = Declare.enumOf "MathDisplay" [ "Inline"; "Block" ]
 
@@ -2979,7 +2979,15 @@ let displayKinds: IdlKind list =
             req "shapes" (TList(TUnion("Shape", [])))
             req "style" (TRecord("DrawStyle", []))
             opt "title" TS
-            req "viewBox" (TRecord("ViewBox", [])) ] } ]
+            req "viewBox" (TRecord("ViewBox", [])) ] }
+      // Phase 3159 — `Divider`: leaf separator rule with an optional label and
+      // orientation (promoted out of `BoxRole.Separator`).
+      { Tag = "Divider"
+        Category = "Display"
+        Annotations = Annotations.Empty
+        Fields =
+          [ opt "label" TS
+            omit "orientation" (TEnum "Orientation") (VEnum "Horizontal") ] } ]
 
 // ─── Layout kinds (child-bearing; `children : Node list` recurses via TNode) ─
 //
@@ -3014,7 +3022,7 @@ let layoutKinds: IdlKind list =
           [ req "children" (TList TNode)
             opt "heading" TS
             req "layout" (TUnion("BoxLayout", []))
-            req "role" (TEnum "BoxRole")
+            omit "role" (TEnum "BoxRole") (VEnum "Group")
             omit "keepTogether" TBool (VBool false)
             omit "breakBefore" TBool (VBool false) ] }
       { Tag = "SplitPanel"
@@ -4447,7 +4455,7 @@ let private docs: (string * string) list =
       "kind-field:Box.layout",
       "How the children arrange: `Flex` flow, an explicit `Grid`, `Masonry` columns or the responsive `Auto` tile."
       "kind-field:Box.role",
-      "What the container means (`Dashboard`, `Card`, `Group`, `Separator`), which selects the emitted element, ARIA landmark and chrome."
+      "Which semantic landmark the container represents (`Group`, `Section`, `Main`, `Navigation`, `Aside`, `Header`, `Footer`). Omitted on the wire at `Group`."
       "kind-field:Box.keepTogether",
       "When the rendering is paged, keep this box and everything under it on one page; a continuous medium ignores it. Omitted on the wire at `false`."
       "kind-field:Box.breakBefore",
@@ -4577,6 +4585,11 @@ let private docs: (string * string) list =
       "kind-field:Disclosure.onToggle",
       "An in-process handler called with the new open state. Omitted means a toggle is written back to `open` when it is bound to State or a filter."
       "kind-field:Disclosure.open", "The controlled open state of the section."
+      "kind:Divider",
+      "Display kind (§4b): a horizontal or vertical thematic break (`<hr>` or `role=\"separator\"`), with an optional text label."
+      "kind-field:Divider.label", "An optional text label centred across the rule. Omitted means an unlabelled divider."
+      "kind-field:Divider.orientation",
+      "The axis along which the divider separates content (`Horizontal` or `Vertical`). Omitted on the wire at `Horizontal`."
       "kind:Drawing",
       "Display kind (§4b): a resolved vector drawing of shapes in a user-space coordinate box, the render target charts lower to."
       "kind-field:Drawing.description",
@@ -5711,12 +5724,16 @@ let private docs: (string * string) list =
       "enum-case:BadgeVariant.Warning", "Tinted as a warning state."
       "enum-case:BadgeVariant.Critical", "Tinted as an error or critical state."
       "enum-case:BadgeVariant.Info", "Tinted as an informational accent."
-      "enum:BoxRole", "What a `Box` container is for: a responsive dashboard, a card, a plain group, or a separator."
-      "enum-case:BoxRole.Dashboard", "A dashboard surface whose children tile like cards."
-      "enum-case:BoxRole.Card", "A card: a bounded surface, usually with a `heading`."
-      "enum-case:BoxRole.Group", "A plain grouping container with no surface of its own."
-      "enum-case:BoxRole.Separator",
-      "A divider; a childless `Box` with this role renders as a separator line, its `heading` as the label."
+      "enum:BoxRole", "Which semantic landmark element a `Box` container emits, orthogonal to its layout and surface."
+      "enum-case:BoxRole.Group",
+      "A plain grouping container (`<div>`) with no landmark or surface of its own; the default."
+      "enum-case:BoxRole.Section", "A thematic section landmark (`<section>`)."
+      "enum-case:BoxRole.Main",
+      "The unique primary document content landmark (`<main>`); at most one non-hidden instance per scope."
+      "enum-case:BoxRole.Navigation", "A navigation link group landmark (`<nav>`)."
+      "enum-case:BoxRole.Aside", "A complementary or marginalia landmark (`<aside>`)."
+      "enum-case:BoxRole.Header", "An introductory header landmark (`<header>`)."
+      "enum-case:BoxRole.Footer", "A trailing footer landmark (`<footer>`)."
       "enum:ButtonVariant", "The visual weight of a `Button`, from the primary call to action to a destructive one."
       "enum-case:ButtonVariant.Primary", "The main call to action."
       "enum-case:ButtonVariant.Secondary", "A standard, lower-emphasis action; the default."

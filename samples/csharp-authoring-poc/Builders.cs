@@ -197,7 +197,7 @@ internal sealed class CardBuilder : NodeBuilder
                 Fs.List(_children.Select(c => c.Build()).ToArray()),
                 _heading,
                 BoxLayout.NewFlex(Orientation.Vertical, false, Fs.None<int>()),
-                BoxRole.Card,
+                BoxRole.Section,
                 // Phase 1473 - the print-break declarations; a builder declares neither.
                 false,
                 false));
@@ -263,7 +263,7 @@ internal sealed class DashboardBuilder : NodeBuilder
                 Fs.List(_children.Select(c => c.Build()).ToArray()),
                 Fs.None<TextSource>(),
                 BoxLayout.Auto,
-                BoxRole.Dashboard,
+                BoxRole.Section,
                 // Phase 1473 - the print-break declarations; a builder declares neither.
                 false,
                 false));

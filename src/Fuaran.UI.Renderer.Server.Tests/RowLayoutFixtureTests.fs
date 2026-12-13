@@ -213,7 +213,9 @@ let tests =
               Expect.stringContains html "fuaran-kind-button" "button kind wrapper present"
 
               // Row of unequal-height cards
-              Expect.stringContains html "fuaran-kind-card" "card kind wrappers present"
+              Expect.stringContains html "fuaran-box-section" "card role class present"
+              Expect.stringContains html "fuaran-appearance-outline" "card outline appearance class present"
+              Expect.stringContains html "fuaran-surface-region" "card region surface class present"
 
               // Static table and bound grid with long unbroken token
               Expect.stringContains html "class=\"fuaran-table\"" "static table emitted"

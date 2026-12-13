@@ -199,6 +199,8 @@ let internal handFields (kind: NodeKind<'Msg>) : string list =
     // `ViewBox`, `Title` and `Description` are written whole by the reach table.
     // `Shapes` has no per-item identity, so there is no nested path into it.
     | NodeKind.Drawing _ -> []
+    // `Label` and `Orientation` are written whole by the reach table (Phase 3159).
+    | NodeKind.Divider _ -> []
     // -- Input --
     // `Fields` and `OnSubmit` are written by the reach table (Phase 2968).
     | NodeKind.Form _ -> [ "SubmitLabel" ]

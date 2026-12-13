@@ -194,7 +194,7 @@ module SeedCatalogue =
             fun v ->
                 vbox
                     "dash"
-                    BoxRole.Dashboard
+                    BoxRole.Section
                     (Some(TextSource.Literal(strOf v "title" "Dashboard")))
                     [ hbox
                           "dash-strip"
@@ -339,7 +339,7 @@ module SeedCatalogue =
             fun v ->
                 vbox
                     "cd"
-                    BoxRole.Dashboard
+                    BoxRole.Section
                     (Some(TextSource.Literal(strOf v "title" "Revenue")))
                     [ Fuaran.metric
                           "cd-m"

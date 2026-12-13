@@ -348,6 +348,7 @@ and private renderKind
         |> Option.bind (Fuaran.UI.Charts.tryLowerSparkline spec)
         |> ElementPlan.DisplayPlan.sparkline ctx.Sources
         |> Markup.ofPlan
+    | NodeKind.Divider spec -> Markup.ofPlan (ElementPlan.DisplayPlan.divider ctx.Sources spec)
     | NodeKind.Drawing spec -> Markup.ofPlan (ElementPlan.DisplayPlan.drawing ctx.Sources spec)
     | NodeKind.LabelValueRow spec ->
         // Phase 632 — a scalar slot, as `Metric`'s.

@@ -1697,7 +1697,12 @@ module Fuaran =
     #nowarn "44"
 
     let dashboard (id: string) (spec: DashboardSpec<'Msg>) : Node<'Msg> =
-        boxed id BoxLayout.Auto BoxRole.Dashboard Option.None spec.Children Defaults.Accessibility.dashboard
+        boxed id BoxLayout.Auto BoxRole.Section Option.None spec.Children Defaults.Accessibility.dashboard
+
+    /// A semantic `<section>` container (`BoxRole.Section`, `BoxLayout.Auto`), leaving
+    /// `Style` at `Auto` (`SurfaceRole.Auto`, `Appearance.Auto`).
+    let section (id: string) (children: Node<'Msg> list) : Node<'Msg> =
+        boxed id BoxLayout.Auto BoxRole.Section Option.None children Defaults.Accessibility.none
 
     let stack (id: string) (spec: StackSpec<'Msg>) : Node<'Msg> =
         boxed
@@ -1772,10 +1777,12 @@ module Fuaran =
         boxed
             id
             (BoxLayout.Flex(Orientation.Vertical, false, Option.None))
-            BoxRole.Card
+            BoxRole.Section
             spec.Heading
             spec.Children
             Defaults.Accessibility.card
+        |> Node.withSurface SurfaceRole.Region
+        |> Node.withAppearance Appearance.Outline
 
     #warnon "44"
 
@@ -2003,18 +2010,13 @@ module Fuaran =
     let treeSpec (id: string) (spec: TreeSpec<'Msg>) : Node<'Msg> =
         buildNode id (NodeKind.Tree(spec)) Defaults.Accessibility.none
 
-    /// A separator — a plain horizontal rule (Phase 459: the retired `Divider`,
-    /// now a `Box` `Separator` role). Renders `<hr class="fuaran-layout-separator">`.
-    /// For a labelled / vertical separator, author a `Fuaran.box` with
-    /// `Role = Separator` + a `Heading` / horizontal layout axis directly.
+    /// A horizontal divider rule (`NodeKind.Divider` with default `DividerSpec`).
     let divider (id: string) : Node<'Msg> =
-        boxed
-            id
-            (BoxLayout.Flex(Orientation.Horizontal, false, Option.None))
-            BoxRole.Separator
-            Option.None
-            []
-            Defaults.Accessibility.none
+        buildNode id (NodeKind.Divider(Defaults.divider)) Defaults.Accessibility.none
+
+    /// A divider rule (`NodeKind.Divider`) built from an explicit `DividerSpec`.
+    let dividerSpec (id: string) (spec: DividerSpec) : Node<'Msg> =
+        buildNode id (NodeKind.Divider(spec)) Defaults.Accessibility.none
 
     /// Transient notification surface (Phase 289). The declarative, in-tree,
     /// SSR-rendered counterpart to `Action.Notify`. Renders inline (no portal)

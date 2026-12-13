@@ -311,6 +311,11 @@ let supplementSpecimens: Specimen list =
                 Height = 60.0 }
               [ Shape.Rectangle(4.0, 4.0, 52.0, 52.0, Some 6.0, Defaults.drawStyle)
                 Shape.Circle(90.0, 30.0, 24.0, Defaults.drawStyle) ])
+      sample "Divider" "A horizontal or vertical rule separating groups, optionally labelled." (fun () ->
+          Fuaran.dividerSpec
+              "divider"
+              { Defaults.divider with
+                  Label = Some(TextSource.Literal "Section break") })
       sample "Embed" "Sandboxed third-party frame; grants no permission by default." (fun () ->
           Fuaran.embed "embed" "https://player.example.org/v/demo" "Walkthrough video")
       { Kind = "ErrorBoundary"
@@ -1288,12 +1293,14 @@ let private spacingCard (styles: CardStyles) (theme: Theme) : Card =
                               (Fuaran.box
                                   $"spacing-{Matrix.weightLabel w}"
                                   { Defaults.box with
-                                      Role = BoxRole.Card
+                                      Role = BoxRole.Section
                                       Heading = Some(literal $"Weight: {Matrix.weightLabel w}")
                                       Children =
                                           [ Fuaran.markdown
                                                 $"spacing-{Matrix.weightLabel w}-body"
-                                                "Density follows the weight axis." ] }) ] }
+                                                "Density follows the weight axis." ] }
+                               |> Fuaran.UI.Node.withSurface SurfaceRole.Region
+                               |> Fuaran.UI.Node.withAppearance Appearance.Outline) ] }
 
     let body =
         [ "<h1>Spacing</h1>"

@@ -2199,7 +2199,21 @@ let private leniencyFamilies: LeniencyFamily list =
           "JUDGEMENT: the omit-every-default rule, at one more position — `Self` is the default and the "
           + "canonical form carries no `target` member; an explicit `target: \"Self\"` normalises away "
           + "with nothing to lose. The dialect passage already states the rule for every optional "
-          + "field, so this fixture needs no teaching of its own." } ]
+          + "field, so this fixture needs no teaching of its own." }
+      { Name = "Legacy BoxRole values lowered (Phase 3159, D78)"
+        Class = NeverTaught
+        FixtureIds =
+          [ "lenient-3159-box-role-dashboard"
+            "lenient-3159-box-role-card"
+            "lenient-3159-box-role-card-preserves-style"
+            "lenient-3159-box-role-separator"
+            "lenient-3159-box-role-separator-labelled-vertical" ]
+        Evidence =
+          "JUDGEMENT: D78 replaces `BoxRole` (`Dashboard | Card | Separator`) with the seven semantic "
+          + "landmark roles + `NodeKind.Divider`. Under WIRE_FORMAT §16, backward compatibility is not "
+          + "a taught dialect ground — legacy `Box` containers carrying `role: \"Dashboard\" | "
+          + "\"Card\" | \"Separator\"` stay decode-accepted on ingest and canonicalise to `Section` / "
+          + "`Divider` without ever being taught or re-emitted." } ]
 
 // ── The taught dialect passage (generated into the dialect variant's prompt) ─────
 

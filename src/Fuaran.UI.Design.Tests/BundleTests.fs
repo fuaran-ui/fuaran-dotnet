@@ -774,10 +774,10 @@ let commonShapes =
           test "status with rows: one Card region, the Badge carries the tone" {
               let html =
                   serverRender (
-                      Fuaran.box
+                      (Fuaran.box
                           "q"
                           { Defaults.box with
-                              Role = BoxRole.Card
+                              Role = BoxRole.Section
                               Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                               Heading = Some(TextSource.Literal "Data quality")
                               Children =
@@ -791,6 +791,8 @@ let commonShapes =
                                         { Defaults.labelValueRow with
                                             Label = TextSource.Literal "Rows checked"
                                             Value = Binding.Static(Some 1200.0) } ] }
+                       |> Fuaran.UI.Node.withSurface SurfaceRole.Region
+                       |> Fuaran.UI.Node.withAppearance Appearance.Outline)
                   )
 
               let body = html.IndexOf "fuaran-card-body"

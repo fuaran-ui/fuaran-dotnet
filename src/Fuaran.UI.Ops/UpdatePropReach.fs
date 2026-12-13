@@ -32,6 +32,7 @@ let members: Map<string, Map<string, Reach>> =
             "Custom", Map.ofList [ "ComponentId", Reach.Reached; "ContentHash", Reach.Reached; "ExposedNodeIds", Reach.Reached; "ModuleId", Reach.Reached; "Props", Reach.Reached ]
             "DataGrid", Map.ofList [ "Columns", Reach.Reached; "DefaultSort", Reach.Reached; "EditOpKey", Reach.Reached; "EditStateKey", Reach.Reached; "Editable", Reach.Reached; "Exportable", Reach.Reached; "KeepRowsTogether", Reach.Reached; "OnRowClick", Reach.Excluded; "PageSize", Reach.Reached; "PageStateKey", Reach.Reached; "Reorderable", Reach.Reached; "RepeatHeader", Reach.Reached; "RowKey", Reach.Excluded; "RowKeyField", Reach.Reached; "RowTotal", Reach.Binding; "SortStateKey", Reach.Reached; "Source", Reach.Binding; "StaticRows", Reach.Reached; "TransferInKey", Reach.Reached; "TransferOutKey", Reach.Reached; "WindowStateKey", Reach.Reached ]
             "Disclosure", Map.ofList [ "Children", Reach.Excluded; "DefaultOpen", Reach.Reached; "Heading", Reach.Reached; "OnToggle", Reach.Excluded; "Open", Reach.Binding ]
+            "Divider", Map.ofList [ "Label", Reach.Reached; "Orientation", Reach.Reached ]
             "Drawing", Map.ofList [ "Description", Reach.Reached; "Handles", Reach.Reached; "Manipulation", Reach.Reached; "Shapes", Reach.Reached; "Style", Reach.Reached; "Title", Reach.Reached; "ViewBox", Reach.Reached ]
             "Embed", Map.ofList [ "AspectRatio", Reach.Reached; "Permissions", Reach.Reached; "Src", Reach.Binding; "Title", Reach.Reached ]
             "ErrorBoundary", Map.ofList [ "Child", Reach.Excluded; "Fallback", Reach.Excluded ]
@@ -247,6 +248,16 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
         Some(
             read.Read(JsonDecode.Coerce.tryStringOption, v)
             |> Result.map (fun x -> NodeKind.DataGrid { spec with WindowStateKey = x })
+        )
+    | NodeKind.Divider spec, "Label" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryTextSourceOption, v)
+            |> Result.map (fun x -> NodeKind.Divider { spec with Label = x })
+        )
+    | NodeKind.Divider spec, "Orientation" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryOrientation, v)
+            |> Result.map (fun x -> NodeKind.Divider { spec with Orientation = x })
         )
     | NodeKind.Drawing spec, "Description" ->
         Some(

@@ -101,6 +101,11 @@ let box<'Msg> : BoxSpec<'Msg> =
       KeepTogether = false
       BreakBefore = false }
 
+/// Phase 3159 — default `DividerSpec`: unlabelled horizontal rule.
+let divider: DividerSpec =
+    { Label = Option.None
+      Orientation = Orientation.Horizontal }
+
 // The retired-kind convenience records are obsolete (Phase 2055); their seeds
 // stay, and name the type, so the warning is scoped off for exactly them.
 #nowarn "44"
@@ -925,9 +930,12 @@ module Accessibility =
 
     // ─── Layout defaults ──────────────────────────────────────────────────
 
-    /// Dashboard: `Role = Main` — the dashboard is the page's primary
-    /// content region.
-    let dashboard: Accessibility option = Some { empty with Role = Some AriaRole.Main }
+    /// Dashboard: `Role = Region` (Phase 3159, D78) — lowered dashboards become
+    /// `<section>` regions rather than `<main>` so multi-panel trees stay valid.
+    let dashboard: Accessibility option =
+        Some
+            { empty with
+                Role = Some AriaRole.Region }
 
     /// Card: `Role = Region` — cards group related content.
     let card: Accessibility option =

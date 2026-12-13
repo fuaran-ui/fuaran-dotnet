@@ -661,6 +661,13 @@ module TreeOpDiff =
                     Kind = NodeKind.SplitPanel { sa with Weight = sb.Weight } }
         | NodeKind.Tabs(sa), NodeKind.Tabs(sb) ->
             scalar "Orientation" (pvOrientation sb.Orientation) (sa.Orientation <> sb.Orientation)
+        | NodeKind.Divider(sa), NodeKind.Divider(sb) ->
+            scalar "Orientation" (pvOrientation sb.Orientation) (sa.Orientation <> sb.Orientation)
+            @ propOpt
+                "Label"
+                (pvTextOpt sb.Label)
+                { a with
+                    Kind = NodeKind.Divider { sa with Label = sb.Label } }
         | NodeKind.SummaryList(sa), NodeKind.SummaryList(sb) ->
             propOpt
                 "Heading"

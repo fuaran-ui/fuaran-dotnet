@@ -2404,6 +2404,7 @@ let private walkTree<'Msg>
                 recordText inUses readerId h.Label
                 visitHandleKey h.XStateKey
                 visitHandleKey h.YStateKey
+        | NodeKind.Divider d -> recordTextOpt inUses readerId d.Label
         // ── Input ──
         | NodeKind.Button b ->
             recordBindingOpt inUses readerId b.Disabled

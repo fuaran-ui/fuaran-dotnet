@@ -786,8 +786,13 @@ and BoxLayout = Generated.BoxLayout
 /// models all said `BoxLayout` — so the artefact followed the hosts.
 and LayoutMode = Generated.BoxLayout
 
-/// What a `Box` means — drives the emitted element, ARIA landmark, and chrome.
+/// What a `Box` means — drives the emitted HTML landmark element (`Group` omits
+/// on wire and renders `<div>`; landmark cases emit their matching semantic tags).
 and BoxRole = Generated.BoxRole
+
+/// A horizontal or vertical divider rule (`<hr>` or `role="separator"`) with an
+/// optional centred text label (Phase 3159 — promoted out of `BoxRole.Separator`).
+and DividerSpec = Generated.DividerSpec
 
 /// Phase 2055 — the five retired-kind convenience records below
 /// (`DashboardSpec`, `StackSpec`, `GridLayoutSpec`, `MasonryLayoutSpec`,
@@ -796,7 +801,7 @@ and BoxRole = Generated.BoxRole
 /// removed, and the convenience constructors that take them (`Fuaran.dashboard`,
 /// `Fuaran.stack`, …) are not obsolete: `Fuaran.dashboard "id" { Defaults.dashboard
 /// with Children = … }` names no obsolete type, so it raises no warning.
-and [<System.Obsolete("A retired-kind convenience record that lowers to Box (Phase 2055). Build the Box directly: Fuaran.box id { Defaults.box with Layout = BoxLayout.Auto; Role = BoxRole.Dashboard; Children = … }. Fuaran.dashboard stays and need not name this type.")>] DashboardSpec<'Msg>
+and [<System.Obsolete("A retired-kind convenience record that lowers to Box (Phase 2055, D78). Build the Box directly: Fuaran.box id { Defaults.box with Layout = BoxLayout.Auto; Role = BoxRole.Section; Children = … }. Fuaran.dashboard stays and need not name this type.")>] DashboardSpec<'Msg>
     = { Children: Node<'Msg> list }
 
 and [<System.Obsolete("A retired-kind convenience record that lowers to Box (Phase 2055). Build the Box directly: Fuaran.box id { Defaults.box with Layout = BoxLayout.Flex(orientation, wrap, gap); Children = … }. Fuaran.stack stays and need not name this type.")>] StackSpec<'Msg>
@@ -897,7 +902,7 @@ and TabsSpec<'Msg> = Generated.TabsSpec<'Msg>
 /// binding's resolution path does not need to flow `'Msg` through.
 and TabHeader = Generated.TabHeader
 
-and [<System.Obsolete("A retired-kind convenience record that lowers to Box (Phase 2055). Build the Box directly: Fuaran.box id { Defaults.box with Role = BoxRole.Card; Heading = …; Children = … }. Fuaran.card stays and need not name this type.")>] CardSpec<'Msg>
+and [<System.Obsolete("A retired-kind convenience record that lowers to Box (Phase 2055, D78). Build the Box directly: Fuaran.box id { Defaults.box with Role = BoxRole.Section; Heading = …; Children = … } |> Node.withSurface SurfaceRole.Region |> Node.withAppearance Appearance.Outline. Fuaran.card stays and need not name this type.")>] CardSpec<'Msg>
     =
     { Heading: TextSource option
       Children: Node<'Msg> list }
