@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.UI.ColourDesigner</PackageId>
+    <Description>Perceptual OKLCH colour-math, binary-search chroma-reduction sRGB gamut mapping, WCAG 2.x lightness/chroma envelope contrast solver, Machado (2009) colour-vision-deficiency evaluation, and deterministic chart palette optimisation (exhaustive 8! series-order permutation search plus sequential and diverging OKLab ramps) for Fuaran UI design languages and themes. Fable-portable. Apache-2.0 licensed.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>fuaran;colour;oklch;oklab;accessibility;wcag;cvd;charts;design-system;fable</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable\" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Oklch.fs" />
+    <Compile Include="Gamut.fs" />
+    <Compile Include="ContrastSolver.fs" />
+    <Compile Include="Cvd.fs" />
+    <Compile Include="AnalyticalPalettes.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
+    <ProjectReference Include="..\Fuaran.UI.ThemeManifest\Fuaran.UI.ThemeManifest.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <PackageReference Include="Fuaran.Core.Wire" />
+  </ItemGroup>
+</Project>

@@ -180,6 +180,7 @@ let private packableProjects =
       "Fuaran.UI.StyleObserver.Abstractions"
       "Fuaran.UI.StyleObserver"
       "Fuaran.UI.ThemeManifest"
+      "Fuaran.UI.ColourDesigner"
       "Fuaran.UI.ServerDriven"
       "Fuaran.UI.ServerDriven.AspNetCore"
       "Fuaran.UI.ServerDriven.WebSocket"

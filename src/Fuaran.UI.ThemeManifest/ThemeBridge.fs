@@ -749,14 +749,13 @@ module CoverageReport =
           yield! unusedTable ]
         |> String.concat "\n"
 
-// ─── WCAG contrast (deliberate small re-implementation) ─────────
+// ─── WCAG contrast (hex parsing + ChartPalette delegation) ──────
 //
-// `Fuaran.UI.StyleObserver` carries the canonical compositing + WCAG
-// formula, but it depends on this package, so we cannot reference it
-// upward. These three helpers are a faithful copy of that formula
-// (`Color.tryParseHex` + `Flags.relativeLuminance` + `Flags.contrastRatio`)
-// operating on the manifest's opaque hex token values. Resolved manifest
-// colours are opaque, so no alpha compositing is needed here.
+// Manifest tokens carry 3-, 6-, or 8-digit CSS hex strings (resolved manifest
+// colours are opaque, so any 8-digit alpha suffix is validated and ignored).
+// Once parsed to normalised [0, 1] sRGB channels, WCAG 2.x relative luminance
+// and contrast ratio delegate directly to `Fuaran.UI.ChartPalette.contrastRatio`
+// so Layer-0 `Fuaran.UI` owns the single formula.
 
 /// `Int32.TryParse(s, NumberStyles.HexNumber, InvariantCulture)` hand-rolled —
 /// the same helper `Color.tryParseHexDigits` carries, for the same reason: Fable
@@ -800,10 +799,11 @@ let private tryParseHex (raw: string) : (float * float * float) option =
         let s = raw.Trim().TrimStart('#')
 
         let hex2 (i: int) =
-            tryParseHexDigits (s.Substring(i, 2)) |> Option.map float
+            tryParseHexDigits (s.Substring(i, 2)) |> Option.map (fun v -> float v / 255.0)
 
         let hex1 (i: int) =
-            tryParseHexDigits (string s[i]) |> Option.map (fun v -> float (v * 16 + v))
+            tryParseHexDigits (string s[i])
+            |> Option.map (fun v -> float (v * 16 + v) / 255.0)
 
         match s.Length with
         | 3 ->
@@ -819,24 +819,6 @@ let private tryParseHex (raw: string) : (float * float * float) option =
             | Some r, Some g, Some b, Some _ -> Some(r, g, b)
             | _ -> None
         | _ -> None
-
-let private relativeLuminance (r: float, g: float, b: float) : float =
-    let channel (v: float) =
-        let s = v / 255.0
-
-        if s <= 0.03928 then
-            s / 12.92
-        else
-            ((s + 0.055) / 1.055) ** 2.4
-
-    0.2126 * channel r + 0.7152 * channel g + 0.0722 * channel b
-
-let private contrastRatio (fg: float * float * float) (bg: float * float * float) : float =
-    let lf = relativeLuminance fg
-    let lb = relativeLuminance bg
-    let lighter = max lf lb
-    let darker = min lf lb
-    (lighter + 0.05) / (darker + 0.05)
 
 // ─── Verification (the deterministic Phase 146 half) ────────────
 
@@ -972,7 +954,7 @@ let verify (manifest: ThemeManifest) : VerificationResult =
                     | Some fgVal, Some bgVal ->
                         match tryParseHex fgVal, tryParseHex bgVal with
                         | Some fgc, Some bgc ->
-                            let ratio = contrastRatio fgc bgc
+                            let ratio = Fuaran.UI.ChartPalette.contrastRatio fgc bgc
 
                             { Role = role
                               Floor = floor

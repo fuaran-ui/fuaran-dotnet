@@ -207,6 +207,10 @@
     {
       "project": "src/Fuaran.UI.Program.Bench/Fuaran.UI.Program.Bench.fsproj",
       "note": "fuaran#2012 — the RunQuery benchmark's smoke pass through the server UI adapter; the measurement runs under `--full`."
+    },
+    {
+      "project": "src/Fuaran.UI.ColourDesigner.Tests/Fuaran.UI.ColourDesigner.Tests.fsproj",
+      "note": "fuaran#3154 — Fuaran.UI.ColourDesigner colour-math, binary-search chroma-reduction sRGB gamut mapping, lightness/chroma envelope contrast solver, Machado (2009) CVD and Brand/Critical separation diagnostics, exhaustive 8! categorical series-order permutation optimiser, and sequential/diverging OKLab ramps."
     }
   ]
 }
