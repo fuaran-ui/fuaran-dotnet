@@ -9799,6 +9799,33 @@ let treeItemChain (rows: int) : string =
 
     "{\"id\":\"t\",\"kind\":{\"$type\":\"Tree\",\"items\":[" + acc + "]}}"
 
+/// Phase 3035 — `depth` nested Shape levels (`depth - 1` Group wrappers around a Circle leaf)
+/// inside a canonical Drawing node (`Drawing` style/viewBox matching `drawing-1.json`).
+let shapeGroupChain (depth: int) : string =
+    let mutable acc = """{"$type":"Circle","cx":5,"cy":5,"r":2,"style":{}}"""
+
+    for _ in 1 .. depth - 1 do
+        acc <- "{\"$type\":\"Group\",\"children\":[" + acc + "],\"style\":{}}"
+
+    "{\"id\":\"sg\",\"kind\":{\"$type\":\"Drawing\",\"shapes\":["
+    + acc
+    + "],\"style\":{},\"viewBox\":{\"height\":100,\"minX\":0,\"minY\":0,\"width\":200}}}"
+
+/// Phase 3035 — `depth` nested Binding levels (`depth - 1` Local wrappers around Static("ok"))
+/// inside a canonical Form.fields[0].Text value slot.
+let bindingLocalChain (depth: int) : string =
+    let mutable acc = """{"$type":"Static","value":"ok"}"""
+
+    for _ in 1 .. depth - 1 do
+        acc <-
+            "{\"$type\":\"Local\",\"flushOn\":{\"$type\":\"OnBlur\"},\"format\":\"<closure>\",\"initialFrom\":"
+            + acc
+            + ",\"parse\":\"<closure>\"}"
+
+    "{\"id\":\"lb\",\"kind\":{\"$type\":\"Form\",\"fields\":[{\"id\":\"f\",\"kind\":{\"$type\":\"Text\",\"value\":"
+    + acc
+    + "},\"label\":\"F\"}],\"onSubmit\":{\"$type\":\"Chain\",\"ops\":[]},\"submitLabel\":\"Save\"}}"
+
 /// Fuaran-UI Phase 1662 — a canonical-wire `DataGrid` whose `Binding.Transform`
 /// pipeline carries ONE step embedding an expression of exactly `nodes`
 /// `ColExpr` nodes: a `coalesce` over `nodes - 1` copies of `leaf`.
@@ -9899,4 +9926,11 @@ let storedNodes: (string * string * string) list =
       // prototype chain, or writes one onto it, decodes a different document.
       "proto-safe-keys",
       "Prototype-safe wire keys (fuaran#1931) — `__proto__`, `constructor` and `toString` as a TonedPill map's keys, a state key, a row field and its key field, and a column label. Every host must round-trip the document byte for byte: the keys are data, never members of the host's own object model",
-      """{"id":"proto-safe-keys","kind":{"$type":"DataGrid","columns":[{"field":"constructor","kind":{"$type":"TonedPill","field":"constructor","map":{"__proto__":"Info","constructor":"Success","toString":"Warning"}},"label":"__proto__"}],"rowKeyField":"constructor","source":{"$type":"State","defaultValue":[{"constructor":"__proto__"}],"key":"__proto__"}}}""" ]
+      """{"id":"proto-safe-keys","kind":{"$type":"DataGrid","columns":[{"field":"constructor","kind":{"$type":"TonedPill","field":"constructor","map":{"__proto__":"Info","constructor":"Success","toString":"Warning"}},"label":"__proto__"}],"rowKeyField":"constructor","source":{"$type":"State","defaultValue":[{"constructor":"__proto__"}],"key":"__proto__"}}}"""
+      // Phase 3035 — §21.5 / §21.12 nested Shape.Group and nested Binding boundaries at MaxDepth = 24.
+      "limit-shape-group-depth-at-max",
+      "§21.5 the shape-group axis — a Drawing nesting Shape.Group at EXACTLY the limit (24 levels). Rule 1: every conformant host MUST decode and SVG-render this. Its past-the-bound twin is `reject-limit-shape-group-depth`",
+      shapeGroupChain Fuaran.UI.WireLimits.MaxDepth
+      "limit-binding-depth-at-max",
+      "§21.5 the binding-nesting axis — a Binding.Local chain at EXACTLY the limit (24 levels). Rule 1: every conformant host MUST decode and resolve this. Its past-the-bound twin is `reject-limit-binding-depth`",
+      bindingLocalChain Fuaran.UI.WireLimits.MaxDepth ]

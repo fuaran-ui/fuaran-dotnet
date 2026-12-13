@@ -640,3 +640,29 @@ let modalMarkupTests =
             | other -> failtestf "expected one dialog element under the overlay, got %A" other
         | other -> failtestf "expected the overlay element, got %A" other
     }
+
+[<Tests>]
+let renderBudgetTests =
+    testList
+        "Phase 3035 — FragmentExpansion RenderBudget & StructuralPlan parity"
+        [ test "RenderBudget caps expanded nodes at MaxNodes and cumulative Skeleton rows at MaxSkeletonRows" {
+              let b = FragmentExpansion.createBudget ()
+
+              for _ in 1 .. WireLimits.MaxNodes do
+                  Expect.isTrue (FragmentExpansion.tryEnterExpandedNode b) "within MaxNodes succeeds"
+
+              Expect.isFalse (FragmentExpansion.tryEnterExpandedNode b) "node MaxNodes + 1 fails"
+              Expect.isFalse (FragmentExpansion.hasExpandedNodeBudget b) "peek reflects exhausted budget"
+
+              let r1, t1 = FragmentExpansion.consumeSkeletonRows b 6000
+              Expect.equal r1 6000 "first 6000 admitted"
+              Expect.isFalse t1 "first 6000 untruncated"
+
+              let r2, t2 = FragmentExpansion.consumeSkeletonRows b 6000
+              Expect.equal r2 (WireLimits.MaxSkeletonRows - 6000) "remaining 4000 admitted cumulatively"
+              Expect.isTrue t2 "second chunk truncated"
+
+              let r3, t3 = FragmentExpansion.consumeSkeletonRows b 1
+              Expect.equal r3 0 "further rows emit 0"
+              Expect.isTrue t3 "further rows flagged truncated"
+          } ]

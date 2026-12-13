@@ -1200,24 +1200,39 @@ let private parseNumber (s: ParseState) : Result<float, string> =
     if raw.Length = 0 || raw = "-" then
         Error(sprintf "expected number at position %d" start)
     else
-        // Fable rejects `Double.TryParse(string, NumberStyles, IFormatProvider)`.
-        // AI emissions are en-US-shaped (dot-decimal, no thousand-separators),
-        // so the invariant-culture overload is redundant — single-arg suffices.
+#if FABLE_COMPILER
         match System.Double.TryParse raw with
+#else
+        match
+            System.Double.TryParse(
+                raw,
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture
+            )
+        with
+#endif
         | true, n -> Ok n
         | false, _ -> Error(sprintf "invalid number literal: %s" raw)
 
-let rec private parseValue (s: ParseState) : Result<JsonValue, string> =
+let rec private parseValue (depth: int) (s: ParseState) : Result<JsonValue, string> =
     skipWhitespace s
 
     match peek s with
-    | '{' -> parseObject s
+    | '{' -> parseObject depth s
     | '"' -> parseString s |> Result.map JsonValue.JStr
     | c when c = '-' || (c >= '0' && c <= '9') -> parseNumber s |> Result.map JsonValue.JNum
     | other -> Error(sprintf "unexpected character '%c' at position %d" other s.Pos)
 
-and private parseObject (s: ParseState) : Result<JsonValue, string> =
-    if peek s <> '{' then
+and private parseObject (depth: int) (s: ParseState) : Result<JsonValue, string> =
+    if depth > Fuaran.UI.WireLimits.MaxJsonDepth then
+        Error(
+            sprintf
+                "JSON nesting depth %d exceeds MaxJsonDepth (%d) at position %d"
+                depth
+                Fuaran.UI.WireLimits.MaxJsonDepth
+                s.Pos
+        )
+    elif peek s <> '{' then
         Error(sprintf "expected '{' at position %d" s.Pos)
     else
         advance s
@@ -1243,7 +1258,7 @@ and private parseObject (s: ParseState) : Result<JsonValue, string> =
                 else
                     advance s
 
-                    match parseValue s with
+                    match parseValue (depth + 1) s with
                     | Error e -> err <- Some e
                     | Ok value ->
                         pairs <- (key, value) :: pairs
@@ -1271,7 +1286,7 @@ and private parseObject (s: ParseState) : Result<JsonValue, string> =
 
 let private parseJson (json: string) : Result<JsonValue, string> =
     let state = { Source = json; Pos = 0 }
-    let result = parseValue state
+    let result = parseValue 1 state
     // Trailing whitespace is allowed; trailing non-whitespace is not.
     skipWhitespace state
 

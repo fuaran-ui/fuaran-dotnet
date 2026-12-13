@@ -84,6 +84,7 @@
     "laws/transformLaws": {
       "pending": "the reference host consumes Fuaran.Core and Fuaran.Compute as packages and certifies only the capabilityLaws and propagationLaws vectors against its pin; this family's vectors are produced and certified in their producing repository, not by this suite yet"
     },
+    "limits": "covered",
     "lenient-accept": "covered",
     "lowers-to": "covered",
     "merge-conformance": "covered",

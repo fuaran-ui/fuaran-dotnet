@@ -218,7 +218,14 @@ let MaxExprNodes = 512
 /// the input, so the document's own size bounds them, while these rows are
 /// named rather than carried and the input gives a host no size signal at all.
 /// 10 000 is three orders of magnitude above any real loading placeholder.
+/// Also governs the cumulative `.fuaran-skeleton-row` budget across all
+/// `Skeleton` nodes in a single tree render pass (WIRE_FORMAT §21.11).
 /// Changing it is a protocol change — it moves in `WIRE_FORMAT.md` §21 and
 /// across the conformant hosts, not here alone.
 [<Literal>]
 let MaxSkeletonRows = 10000
+
+/// Maximum block container or nested inline link depth in Markdown rendering
+/// (WIRE_FORMAT.md §21.10).
+[<Literal>]
+let MaxMarkdownDepth = 32

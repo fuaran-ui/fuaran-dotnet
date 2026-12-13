@@ -202,6 +202,8 @@ let private schemaInexpressibleRejects: Set<string> =
           "reject-limit-node-depth-errorboundary-fallback"
           "reject-limit-op-depth"
           "reject-limit-tree-item-depth"
+          "reject-limit-shape-group-depth"
+          "reject-limit-binding-depth"
 
           // ─── Phase 1521 — the §20 rows a JSON Schema validator cannot see ──
           //

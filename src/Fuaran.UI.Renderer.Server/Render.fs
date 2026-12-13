@@ -147,14 +147,16 @@ let private registeredContentHash (digest: string) : ContentHash =
 type private Walk =
     { Depth: int
       InErrorBoundary: bool
-      Expanding: Set<string> }
+      Expanding: Set<string>
+      Budget: FragmentExpansion.RenderBudget }
 
 [<RequireQualifiedAccess>]
 module private Walk =
-    let root: Walk =
+    let create () : Walk =
         { Depth = 1
           InErrorBoundary = false
-          Expanding = Set.empty }
+          Expanding = Set.empty
+          Budget = FragmentExpansion.createBudget () }
 
     /// The same walk one level down.
     let deeper (walk: Walk) : Walk = { walk with Depth = walk.Depth + 1 }
@@ -167,6 +169,11 @@ let rec private renderNode (walk: Walk) (ctx: ServerRenderContext) (node: Node<o
         // costs ~15 KB of stack per level in Release). Every wire path refused such
         // a tree already, so a host reaching it built the tree in-process.
         Markup.ofPlan (ElementPlan.NodePlan.depthExceeded node.Id)
+    elif
+        not (Set.isEmpty walk.Expanding)
+        && not (FragmentExpansion.tryEnterExpandedNode walk.Budget)
+    then
+        Markup.ofPlan (ElementPlan.StructuralPlan.fragmentBudgetExceeded (Set.minElement walk.Expanding))
     // Fuaran-UI Phase 1535 — CONDITIONAL PRESENCE. A resolved `false` on
     // `node.Visible` emits NOTHING: no element, no placeholder, no comment
     // marker and no `aria-hidden`. The rule is `BindingResolver.isNodeVisible`,
@@ -313,7 +320,9 @@ and private renderKind
                         (ElementPlan.DisplayPlan.metric ctx.Sources resolution field spec))
             )
     | NodeKind.Badge spec -> Markup.ofPlan (ElementPlan.DisplayPlan.badge ctx.Sources spec)
-    | NodeKind.Skeleton spec -> Markup.ofPlan (ElementPlan.DisplayPlan.skeleton spec)
+    | NodeKind.Skeleton spec ->
+        let emitted, truncated = FragmentExpansion.consumeSkeletonRows walk.Budget spec.Rows
+        Markup.ofPlan (ElementPlan.DisplayPlan.skeletonWith emitted truncated)
     | NodeKind.Icon spec -> Markup.ofPlan (ElementPlan.DisplayPlan.icon spec)
     | NodeKind.Callout spec -> Markup.ofPlan (ElementPlan.DisplayPlan.callout ctx.Sources spec)
     | NodeKind.Progress spec ->
@@ -514,6 +523,8 @@ and private renderKind
 
         if Set.contains raw walk.Expanding then
             Markup.ofPlan (ElementPlan.StructuralPlan.fragmentCycle raw)
+        elif not (FragmentExpansion.hasExpandedNodeBudget walk.Budget) then
+            Markup.ofPlan (ElementPlan.StructuralPlan.fragmentBudgetExceeded raw)
         else
             match Map.tryFind raw ctx.Fragments with
             | Some body ->
@@ -783,7 +794,7 @@ let mkContext (sources: BindingResolver.BindingSources) (node: Node<obj>) : Serv
 /// `Markup.toHtml` when ready; a host composing with another HTML library
 /// places that string in its own document as raw markup.
 let renderToElement (sources: BindingResolver.BindingSources) (node: Node<obj>) : Markup =
-    renderNode Walk.root (mkContext sources node) node
+    renderNode (Walk.create ()) (mkContext sources node) node
 
 /// Render a `Node<obj>` tree to an HTML string on plain .NET. The body-fragment
 /// HTML only — the host owns `<html>` / `<head>` / meta / the reference CSS.
@@ -829,7 +840,7 @@ let renderWith
     (sources: BindingResolver.BindingSources)
     (node: Node<obj>)
     : string =
-    Markup.toHtml (renderNode Walk.root (mkContextWith customs sources node) node)
+    Markup.toHtml (renderNode (Walk.create ()) (mkContextWith customs sources node) node)
 
 /// `renderWith` under an EXPLICIT destination policy (Phase 1026) — the named
 /// opt-out for a host composing this tier without going through the Giraffe
@@ -840,7 +851,7 @@ let renderWithEgress
     (sources: BindingResolver.BindingSources)
     (node: Node<obj>)
     : string =
-    Markup.toHtml (renderNode Walk.root (mkContextWithEgress egressPolicy customs sources node) node)
+    Markup.toHtml (renderNode (Walk.create ()) (mkContextWithEgress egressPolicy customs sources node) node)
 
 /// Render under a named render SCOPE with a host-supplied registry (Phase 783).
 /// Only renderers registered for `scope` are reachable from the tree.
@@ -850,7 +861,7 @@ let renderWithInScope
     (sources: BindingResolver.BindingSources)
     (node: Node<obj>)
     : string =
-    Markup.toHtml (renderNode Walk.root (mkContextInScope scope customs sources node) node)
+    Markup.toHtml (renderNode (Walk.create ()) (mkContextInScope scope customs sources node) node)
 
 /// `renderWith` under a chart-provenance scope this render DECLARES (Phase
 /// 2068): every lowered chart in the tree is stamped under `provenance`,
@@ -866,7 +877,7 @@ let renderWithChartProvenance
 
     Markup.toHtml (
         renderNode
-            Walk.root
+            (Walk.create ())
             { ctx with
                 ChartProvenance = Some provenance }
             node
@@ -881,7 +892,7 @@ let renderWithCards
     (sources: BindingResolver.BindingSources)
     (node: Node<obj>)
     : string =
-    Markup.toHtml (renderNode Walk.root (mkContextWithCards cards customs sources node) node)
+    Markup.toHtml (renderNode (Walk.create ()) (mkContextWithCards cards customs sources node) node)
 
 /// `renderWith` under an explicit render POLICY (Phase 2749): the whole
 /// `RenderPolicy` record, for a posture that has no named entry of its own —
@@ -895,7 +906,7 @@ let renderWithPolicy
     (node: Node<obj>)
     : string =
     let ctx = mkContextWith customs sources node
-    Markup.toHtml (renderNode Walk.root { ctx with Policy = policy } node)
+    Markup.toHtml (renderNode (Walk.create ()) { ctx with Policy = policy } node)
 
 /// A `<style>` element carrying the Phase 12.K `Theme` → CSS-variable `:root`
 /// projection — parity with the client `themeStyleElement`. The host mounts
@@ -980,7 +991,7 @@ let renderWithCsp
     (node: Node<obj>)
     : string =
     let ctx = mkContextWithCsp csp customs sources node
-    let body = Markup.toHtml (renderNode Walk.root ctx node)
+    let body = Markup.toHtml (renderNode (Walk.create ()) ctx node)
     collectedStyleHtml ctx + body
 
 /// `renderWithCsp` with no host Custom-renderer registry — the strict-mode twin

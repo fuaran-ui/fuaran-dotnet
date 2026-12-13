@@ -71,40 +71,60 @@ let private asObject =
 
 // ─── DTCG token-tree walk ───────────────────────────────────────
 
-/// Walk a DTCG group/leaf node, accumulating flat dotted-name tokens.
-/// A node is a leaf when it carries a `$value`; otherwise it is a group
-/// whose non-`$`-prefixed children are recursed (prefixing names).
-let rec private walkTokens (prefix: string) (node: JVal) : ManifestToken list =
-    match node with
-    | JObj fields ->
-        match field "$value" fields with
-        | Some _ ->
-            let value = field "$value" fields |> Option.bind asString |> Option.defaultValue ""
+/// Walk a DTCG group/leaf node, accumulating flat dotted-name tokens cleanly
+/// up to `MaxJsonDepth`. Returns `Error` if nesting exceeds `MaxJsonDepth`.
+let rec private walkTokensResult (depth: int) (prefix: string) (node: JVal) : Result<ManifestToken list, string> =
+    if depth > Fuaran.UI.WireLimits.MaxJsonDepth then
+        Error(
+            sprintf
+                "Theme manifest token nesting depth %d exceeds MaxJsonDepth = %d"
+                depth
+                Fuaran.UI.WireLimits.MaxJsonDepth
+        )
+    else
+        match node with
+        | JObj fields ->
+            match field "$value" fields with
+            | Some _ ->
+                let value = field "$value" fields |> Option.bind asString |> Option.defaultValue ""
+                let typ = field "$type" fields |> Option.bind asString |> Option.defaultValue ""
+                let desc = field "$description" fields |> Option.bind asString
 
-            let typ = field "$type" fields |> Option.bind asString |> Option.defaultValue ""
+                let role =
+                    field "$extensions" fields
+                    |> Option.bind asObject
+                    |> Option.bind (field "fuaran")
+                    |> Option.bind asObject
+                    |> Option.bind (field "role")
+                    |> Option.bind asString
 
-            let desc = field "$description" fields |> Option.bind asString
+                Ok
+                    [ { Name = prefix
+                        Type = typ
+                        Value = value
+                        Description = desc
+                        Role = role } ]
+            | None ->
+                let acc = ResizeArray<ManifestToken>()
+                let mutable failure: string option = None
 
-            let role =
-                field "$extensions" fields
-                |> Option.bind asObject
-                |> Option.bind (field "fuaran")
-                |> Option.bind asObject
-                |> Option.bind (field "role")
-                |> Option.bind asString
+                for k, child in fields do
+                    if failure.IsNone && not (k.StartsWith("$")) then
+                        let childPrefix = if prefix = "" then k else prefix + "." + k
 
-            [ { Name = prefix
-                Type = typ
-                Value = value
-                Description = desc
-                Role = role } ]
-        | None ->
-            fields
-            |> List.filter (fun (k, _) -> not (k.StartsWith("$")))
-            |> List.collect (fun (k, child) ->
-                let childPrefix = if prefix = "" then k else prefix + "." + k
-                walkTokens childPrefix child)
-    | _ -> []
+                        match walkTokensResult (depth + 1) childPrefix child with
+                        | Ok ts -> acc.AddRange ts
+                        | Error e -> failure <- Some e
+
+                match failure with
+                | Some e -> Error e
+                | None -> Ok(List.ofSeq acc)
+        | _ -> Ok []
+
+let rec private walkTokens (depth: int) (prefix: string) (node: JVal) : ManifestToken list =
+    match walkTokensResult depth prefix node with
+    | Ok ts -> ts
+    | Error _ -> []
 
 // ─── roles + invariants ─────────────────────────────────────────
 
@@ -200,14 +220,14 @@ let private parseMeta (fields: (string * JVal) list) : ManifestMeta =
 
 // ─── Top-level ──────────────────────────────────────────────────
 
-/// Build a manifest from a parsed `JVal` AST (exposed for tests/tooling).
-let ofJson (root: JVal) : ThemeManifest =
+/// Build a manifest from a parsed `JVal` AST, failing with `Error` when
+/// the token tree exceeds `WireLimits.MaxJsonDepth`.
+let tryOfJson (root: JVal) : Result<ThemeManifest, string> =
     match asObject root with
-    | None -> ThemeManifest.empty
+    | None -> Ok ThemeManifest.empty
     | Some fields ->
         match field "tokens" fields with
         | Some tokensNode ->
-            // Fuaran manifest wrapper.
             let meta =
                 field "meta" fields
                 |> Option.bind asObject
@@ -226,14 +246,53 @@ let ofJson (root: JVal) : ThemeManifest =
                 |> Option.defaultValue []
                 |> List.choose parseInvariant
 
-            { Meta = meta
-              Tokens = walkTokens "" tokensNode
-              Roles = roles
-              Invariants = invariants }
+            walkTokensResult 2 "" tokensNode
+            |> Result.map (fun tokens ->
+                { Meta = meta
+                  Tokens = tokens
+                  Roles = roles
+                  Invariants = invariants })
         | None ->
-            // Vanilla DTCG file — the whole object is the token tree.
-            { ThemeManifest.empty with
-                Tokens = walkTokens "" root }
+            walkTokensResult 1 "" root
+            |> Result.map (fun tokens ->
+                { ThemeManifest.empty with
+                    Tokens = tokens })
+
+/// Build a manifest from a parsed `JVal` AST (exposed for tests/tooling).
+let ofJson (root: JVal) : ThemeManifest =
+    match tryOfJson root with
+    | Ok m -> m
+    | Error _ ->
+        match asObject root with
+        | None -> ThemeManifest.empty
+        | Some fields ->
+            match field "tokens" fields with
+            | Some tokensNode ->
+                let meta =
+                    field "meta" fields
+                    |> Option.bind asObject
+                    |> Option.map parseMeta
+                    |> Option.defaultValue ManifestMeta.anonymous
+
+                let roles =
+                    field "roles" fields
+                    |> Option.bind asArray
+                    |> Option.defaultValue []
+                    |> List.choose parseRoleBinding
+
+                let invariants =
+                    field "invariants" fields
+                    |> Option.bind asArray
+                    |> Option.defaultValue []
+                    |> List.choose parseInvariant
+
+                { Meta = meta
+                  Tokens = walkTokens 2 "" tokensNode
+                  Roles = roles
+                  Invariants = invariants }
+            | None ->
+                { ThemeManifest.empty with
+                    Tokens = walkTokens 1 "" root }
 
 /// Decode a manifest from canonical JSON under `readOptions`. `Error` carries
 /// the refusal as Core's decode-error sentence: malformed JSON, or a bound of
@@ -241,4 +300,4 @@ let ofJson (root: JVal) : ThemeManifest =
 let decode (json: string) : Result<ThemeManifest, string> =
     match Json.read readOptions json with
     | Error refusal -> Error(DecodeError.render (DecodeError.ofJsonRefusal refusal))
-    | Ok root -> Ok(ofJson root)
+    | Ok root -> tryOfJson root

@@ -496,6 +496,8 @@ let internal selectedSwitchBranch (ctx: Render.ServerRenderContext) (spec: Switc
 let rec private renderNode
     (opts: EmailOptions)
     (depth: int)
+    (expanding: Set<string>)
+    (budget: FragmentExpansion.RenderBudget)
     (ctx: Render.ServerRenderContext)
     (node: Node<obj>)
     : Markup =
@@ -506,18 +508,35 @@ let rec private renderNode
             ("[subtree omitted: nesting exceeds the wire limit MaxDepth = "
              + string Fuaran.UI.WireLimits.MaxDepth
              + "]")
+    elif
+        not (Set.isEmpty expanding)
+        && not (FragmentExpansion.tryEnterExpandedNode budget)
+    then
+        Markup.textElement
+            "p"
+            [ "style", textIn opts mutedColour "font-size:13px;" ]
+            ("[fuaran:fragment budget exceeded '" + Set.minElement expanding + "']")
     else
-        renderKind opts depth ctx node
+        renderKind opts depth expanding budget ctx node
 
 and private children
     (opts: EmailOptions)
     (depth: int)
+    (expanding: Set<string>)
+    (budget: FragmentExpansion.RenderBudget)
     (ctx: Render.ServerRenderContext)
     (nodes: Node<obj> list)
     : Markup list =
-    nodes |> List.map (renderNode opts (depth + 1) ctx)
+    nodes |> List.map (renderNode opts (depth + 1) expanding budget ctx)
 
-and private renderKind (opts: EmailOptions) (depth: int) (ctx: Render.ServerRenderContext) (node: Node<obj>) : Markup =
+and private renderKind
+    (opts: EmailOptions)
+    (depth: int)
+    (expanding: Set<string>)
+    (budget: FragmentExpansion.RenderBudget)
+    (ctx: Render.ServerRenderContext)
+    (node: Node<obj>)
+    : Markup =
     // NOT `id` — that would shadow the `id` function inside these arms.
     let selfId = node.Id
     let text = Render.renderText ctx
@@ -539,7 +558,7 @@ and private renderKind (opts: EmailOptions) (depth: int) (ctx: Render.ServerRend
 
     // ── Structure ────────────────────────────────────────────────────────────
     | NodeKind.Box spec ->
-        let kids = children opts depth ctx spec.Children
+        let kids = children opts depth expanding budget ctx spec.Children
 
         match spec.Role, spec.Layout with
         | BoxRole.Separator, _ ->
@@ -610,7 +629,7 @@ and private renderKind (opts: EmailOptions) (depth: int) (ctx: Render.ServerRend
         | _ -> stacked kids
 
     | NodeKind.SplitPanel spec ->
-        let kids = children opts depth ctx spec.Children
+        let kids = children opts depth expanding budget ctx spec.Children
         let leftWeight = max 0.0 (min 1.0 spec.Weight)
         let leftPct = int (System.Math.Round(leftWeight * 100.0))
 
@@ -637,7 +656,7 @@ and private renderKind (opts: EmailOptions) (depth: int) (ctx: Render.ServerRend
                         [ stacked rightKids ] ] ]
 
     | NodeKind.SummaryList spec ->
-        let kids = children opts depth ctx spec.Children
+        let kids = children opts depth expanding budget ctx spec.Children
 
         let headingEls =
             match spec.Heading with
@@ -653,7 +672,7 @@ and private renderKind (opts: EmailOptions) (depth: int) (ctx: Render.ServerRend
     | NodeKind.Disclosure spec ->
         // Always expanded. `<details>` is inert in Outlook, so a collapsed
         // section would be content the reader never learns exists.
-        let kids = children opts depth ctx spec.Children
+        let kids = children opts depth expanding budget ctx spec.Children
 
         stacked (
             [ Markup.textElement
@@ -663,23 +682,34 @@ and private renderKind (opts: EmailOptions) (depth: int) (ctx: Render.ServerRend
             @ kids
         )
 
-    | NodeKind.ScrollArea spec -> stacked (children opts depth ctx spec.Children)
+    | NodeKind.ScrollArea spec -> stacked (children opts depth expanding budget ctx spec.Children)
 
-    | NodeKind.ErrorBoundary spec -> renderNode opts (depth + 1) ctx spec.Child
+    | NodeKind.ErrorBoundary spec -> renderNode opts (depth + 1) expanding budget ctx spec.Child
 
     | NodeKind.Switch spec ->
         // The same branch SSR picks, resolved through the same sources, so the
         // digest and the page it links to show the same case.
-        renderNode opts (depth + 1) ctx (selectedSwitchBranch ctx spec)
+        renderNode opts (depth + 1) expanding budget ctx (selectedSwitchBranch ctx spec)
 
     | NodeKind.FragmentRef spec ->
-        match Map.tryFind spec.Name ctx.Fragments with
-        | Some body -> renderNode opts (depth + 1) ctx body
-        | None ->
+        if Set.contains spec.Name expanding then
             Markup.textElement
                 "p"
                 [ "style", textIn opts mutedColour "font-size:13px;" ]
-                ("[fuaran:fragment unresolved '" + spec.Name + "']")
+                (RenderParity.fragmentCycleText spec.Name)
+        elif not (FragmentExpansion.hasExpandedNodeBudget budget) then
+            Markup.textElement
+                "p"
+                [ "style", textIn opts mutedColour "font-size:13px;" ]
+                ("[fuaran:fragment budget exceeded '" + spec.Name + "']")
+        else
+            match Map.tryFind spec.Name ctx.Fragments with
+            | Some body -> renderNode opts (depth + 1) (Set.add spec.Name expanding) budget ctx body
+            | None ->
+                Markup.textElement
+                    "p"
+                    [ "style", textIn opts mutedColour "font-size:13px;" ]
+                    ("[fuaran:fragment unresolved '" + spec.Name + "']")
 
     | NodeKind.FragmentDecl _ -> omitted
 
@@ -1241,7 +1271,8 @@ let renderWith (opts: EmailOptions) (sources: BindingResolver.BindingSources) (n
     // Phase 1026 — the projection's tree-authored destinations are checked
     // against the policy the host declared in `opts`.
     let ctx = Render.mkContextWithEgress opts.EgressPolicy Registry.empty sources node
-    let body = renderNode opts 1 ctx node
+    let budget = FragmentExpansion.createBudget ()
+    let body = renderNode opts 1 Set.empty budget ctx node
 
     let column =
         Markup.element

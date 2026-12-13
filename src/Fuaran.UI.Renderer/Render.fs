@@ -2272,6 +2272,20 @@ module private RenderDepth =
     let set (depth: int) : unit = cell.Value <- depth
 #endif
 
+[<RequireQualifiedAccess>]
+module private RenderBudgetScope =
+#if FABLE_COMPILER
+    let mutable private cell: FragmentExpansion.RenderBudget option = None
+    let current () : FragmentExpansion.RenderBudget option = cell
+    let set (budget: FragmentExpansion.RenderBudget option) : unit = cell <- budget
+#else
+    let private cell =
+        new System.Threading.ThreadLocal<FragmentExpansion.RenderBudget option>(fun () -> None)
+
+    let current () : FragmentExpansion.RenderBudget option = cell.Value
+    let set (budget: FragmentExpansion.RenderBudget option) : unit = cell.Value <- budget
+#endif
+
 
 // State-slot dispatch is inlined at each data-bound per-Kind renderer
 // below (Metric / Progress / Grid). The shape is uniform:
@@ -2470,9 +2484,14 @@ let private readerBoundary (props: BoundaryProps) : RenderedElement =
     let savedFrame = activeFrame
     let savedEntering = enteringNode
     let savedDepth = RenderDepth.current ()
+    let savedBudget = RenderBudgetScope.current ()
+    let ownsBudget = savedBudget.IsNone
     activeFrame <- Some props.frame
     enteringNode <- Some(box props.node)
     RenderDepth.set props.depth
+
+    if ownsBudget then
+        RenderBudgetScope.set (Some(FragmentExpansion.createBudget ()))
 
     try
         try
@@ -2499,6 +2518,9 @@ let private readerBoundary (props: BoundaryProps) : RenderedElement =
         activeFrame <- savedFrame
         enteringNode <- savedEntering
         RenderDepth.set savedDepth
+
+        if ownsBudget then
+            RenderBudgetScope.set savedBudget
 
 let private memoReaderBoundary: obj =
     reactMemo
@@ -3081,7 +3103,12 @@ let rec private renderKind
                         (ElementPlan.DisplayPlan.metric ctx.Sources resolution field spec))
             )
     | NodeKind.Badge spec -> Emit.plan (ElementPlan.DisplayPlan.badge ctx.Sources spec)
-    | NodeKind.Skeleton spec -> Emit.plan (ElementPlan.DisplayPlan.skeleton spec)
+    | NodeKind.Skeleton spec ->
+        match RenderBudgetScope.current () with
+        | Some b ->
+            let emitted, truncated = FragmentExpansion.consumeSkeletonRows b spec.Rows
+            Emit.plan (ElementPlan.DisplayPlan.skeletonWith emitted truncated)
+        | None -> Emit.plan (ElementPlan.DisplayPlan.skeleton spec)
     | NodeKind.Icon spec -> Emit.plan (ElementPlan.DisplayPlan.icon spec)
     | NodeKind.Callout spec -> Emit.plan (ElementPlan.DisplayPlan.callout ctx.Sources spec)
     | NodeKind.Progress spec ->
@@ -3763,6 +3790,18 @@ let rec private renderKind
             )
 
             Emit.plan (ElementPlan.StructuralPlan.fragmentCycle rawName)
+        elif
+            RenderBudgetScope.current ()
+            |> Option.exists (fun b -> not (FragmentExpansion.hasExpandedNodeBudget b))
+        then
+            ctx.Runtime.Warn(
+                sprintf
+                    "[fuaran:fragment] expanded node budget exceeded at ref '%s' → fragment '%s'; rendering placeholder."
+                    parentNodeId
+                    rawName
+            )
+
+            Emit.plan (ElementPlan.StructuralPlan.fragmentBudgetExceeded rawName)
         else
             match Map.tryFind fragmentKey ctx.Fragments with
             | None ->
@@ -6142,7 +6181,9 @@ and private renderMemoised (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : Rende
     // the node, the context, and the store write generation. A node under an
     // action sink is never memoised: `renderPresent` stamps a per-node copy of
     // the context there, so no two renders share one.
-    if ctx.SubtreeMemo && ctx.ActionSink.IsNone then
+    // Skip SubtreeMemo while expanding fragments so every expanded node counts
+    // against the render-wide MaxNodes budget rather than returning cached elements.
+    if ctx.SubtreeMemo && ctx.ActionSink.IsNone && Set.isEmpty ctx.ExpandingFragments then
         let generation = StateStore.generation ()
 
         match SubtreeMemo.hit (SubtreeMemo.tryGet (box node)) (box ctx) generation with
@@ -6162,12 +6203,38 @@ and private renderMemoised (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : Rende
 
 and private renderUnmemoised (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : RenderedElement =
     let depth = RenderDepth.current () + 1
+    let prevBudget = RenderBudgetScope.current ()
+    let ownsBudget = depth = 1 || prevBudget.IsNone
+
+    let budget =
+        match prevBudget with
+        | Some b when depth > 1 -> b
+        | _ -> FragmentExpansion.createBudget ()
 
     if depth > Fuaran.UI.WireLimits.MaxDepth then
         ctx.Runtime.Warn(sprintf "[Fuaran] node '%s' %s" node.Id RenderParity.depthExceededText)
         Emit.plan (ElementPlan.NodePlan.depthExceeded node.Id)
+    elif
+        not (Set.isEmpty ctx.ExpandingFragments)
+        && not (FragmentExpansion.tryEnterExpandedNode budget)
+    then
+        let fragName =
+            match Set.minElement ctx.ExpandingFragments with
+            | FragmentId n -> n
+
+        ctx.Runtime.Warn(
+            sprintf
+                "[Fuaran] expanded node budget (%d) exceeded inside fragment '%s'"
+                Fuaran.UI.WireLimits.MaxNodes
+                fragName
+        )
+
+        Emit.plan (ElementPlan.StructuralPlan.fragmentBudgetExceeded fragName)
     else
         RenderDepth.set depth
+
+        if ownsBudget then
+            RenderBudgetScope.set (Some budget)
 
         try
             match BindingResolver.nodeVisibility ctx.Sources node with
@@ -6181,6 +6248,9 @@ and private renderUnmemoised (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : Ren
             | _ -> renderPresent ctx node
         finally
             RenderDepth.set (depth - 1)
+
+            if ownsBudget then
+                RenderBudgetScope.set prevBudget
 
 and private renderPresent (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : RenderedElement =
     // `Node.Id` is a bare string in the generated envelope (the `NodeId`
