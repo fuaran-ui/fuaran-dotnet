@@ -7815,7 +7815,13 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.115.1 (DRAFT — untagged) — patch fix for Fable 5 JSDoc comment emission
+## 0.116.0 (DRAFT — untagged) — Stage 3 semantic styling unification (`Appearance`, `SurfaceRole`, landmark `BoxRole`, 164-variable `Theme` bijection) and Stage 4 `fuaran-mechanics.css` split
+
+- _Open draft slot for Wave 3 (`fuaran#3033`, `#3035`, `#2385`, `#2875`, `#3158`–`#3162`)._
+
+---
+
+## 0.115.1 (RELEASED — tagged v0.115.1 at 54d1ffd8, 2026-12-13) — patch fix for Fable 5 JSDoc comment emission
 
 - **Patch fix (`Fuaran.UI.ThemeManifest`, `Fuaran.UI`)**: Replaced literal block-comment closing sequences inside `///` F# XML doc comments in `ThemeBridge.fs`, `Project.fs`, and `MediaCapture.fs` (which Fable 5.0.0 emits unescaped inside `/** ... */` JSDoc blocks in `.fs.js`, causing a JavaScript syntax error when bundled by Vite/Rollup), and added a repository-wide source invariant test preventing recurrence. Zero public API or wire changes.
 
