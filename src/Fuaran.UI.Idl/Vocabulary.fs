@@ -169,6 +169,12 @@ let private trendPolarity =
 // stated grounds that no corpus fixture carried one — which Phase 674 found to be
 // false (`style-role-voice-1` does, and the generated layer was corrupting it).
 
+let private appearance =
+    Declare.enumOf "Appearance" [ "Auto"; "Plain"; "Subtle"; "Outline"; "Solid" ]
+
+let private surfaceRole =
+    Declare.enumOf "SurfaceRole" [ "Auto"; "Canvas"; "Region"; "Sunken"; "Chrome"; "Overlay" ]
+
 let private styleRole =
     Declare.enumOf "StyleRole" [ "None"; "Eyebrow"; "Data"; "Lede"; "Caption" ]
 
@@ -2523,9 +2529,11 @@ let private semanticStyleRecord =
       Fields =
         // A `VEnum` names the WIRE string (Fuaran.Core 0.34.0 resolves it to the host case
         // through the enum's mapping and refuses a string the enum does not admit).
-        [ omit "direction" (TEnum "TextDirection") (VEnum "auto")
+        [ omit "appearance" (TEnum "Appearance") (VEnum "Auto")
+          omit "direction" (TEnum "TextDirection") (VEnum "auto")
           omit "emphasis" (TEnum "Emphasis") (VEnum "Normal")
           omit "role" (TEnum "StyleRole") (VEnum "None")
+          omit "surface" (TEnum "SurfaceRole") (VEnum "Auto")
           omit "tone" (TEnum "ToneVariant") (VEnum "Default")
           omit "voice" (TEnum "FontVoice") (VEnum "Default")
           omit "weight" (TEnum "StyleWeight") (VEnum "Standard") ]
@@ -2533,7 +2541,7 @@ let private semanticStyleRecord =
       Inline = false
       Params = [] }
 
-/// Phase 2291 — the `PatchStyle` payload. The same six members as
+/// Phase 2291 — the `PatchStyle` payload. The same eight members as
 /// `SemanticStyle`, each OPTIONAL with no default: absence means "leave this
 /// field as it is", so a present default token is a real edit and is never
 /// omitted. Reachable from no kind and no envelope field — only from the op —
@@ -2542,9 +2550,11 @@ let private semanticStyleRecord =
 let private styleDeltaRecord =
     { Name = "StyleDelta"
       Fields =
-        [ opt "direction" (TEnum "TextDirection")
+        [ opt "appearance" (TEnum "Appearance")
+          opt "direction" (TEnum "TextDirection")
           opt "emphasis" (TEnum "Emphasis")
           opt "role" (TEnum "StyleRole")
+          opt "surface" (TEnum "SurfaceRole")
           opt "tone" (TEnum "ToneVariant")
           opt "voice" (TEnum "FontVoice")
           opt "weight" (TEnum "StyleWeight") ]
@@ -4231,6 +4241,8 @@ let private declared: Idl =
           determinismSource
           channelDirection
           textAnchor
+          appearance
+          surfaceRole
           styleRole
           fontVoice
           textDirection
@@ -5683,6 +5695,15 @@ let private docs: (string * string) list =
       "case-field:TextSource.I18n.args",
       "Named arguments that fill the message's placeholders, each a literal value or a binding."
       // Enums and their cases
+      "enum:Appearance",
+      "The visual surface treatment of a node, rendered as a `fuaran-appearance-*` class when non-default."
+      "enum-case:Appearance.Auto",
+      "Default treatment chosen by the host design rules for this kind; omitted on the wire."
+      "enum-case:Appearance.Plain",
+      "Text-only, transparent background and borderless treatment (with Compact on Button, an inline link-style button)."
+      "enum-case:Appearance.Subtle", "Soft tinted fill without hard contrast border."
+      "enum-case:Appearance.Outline", "Transparent or neutral fill with a visible perimeter border."
+      "enum-case:Appearance.Solid", "High-emphasis filled ground with contrasting foreground ink."
       "enum:BadgeVariant", "The visual tone of a `Badge`, from neutral through brand to the status colours."
       "enum-case:BadgeVariant.Neutral", "A plain, untinted badge; the default."
       "enum-case:BadgeVariant.Brand", "Tinted with the primary brand accent."
@@ -5971,6 +5992,14 @@ let private docs: (string * string) list =
       "enum-case:StyleWeight.Compact", "Tighter spacing."
       "enum-case:StyleWeight.Standard", "Ordinary spacing; the default."
       "enum-case:StyleWeight.Spacious", "Looser spacing."
+      "enum:SurfaceRole",
+      "The hierarchical ground context a node establishes for itself and descendants, rendered as a `fuaran-surface-*` class when non-default."
+      "enum-case:SurfaceRole.Auto", "Inherit ambient surface ground; omitted on the wire."
+      "enum-case:SurfaceRole.Canvas", "Primary top-level document or page canvas ground."
+      "enum-case:SurfaceRole.Region", "Bounded content region or card ground."
+      "enum-case:SurfaceRole.Sunken", "Recessed well or inset panel ground."
+      "enum-case:SurfaceRole.Chrome", "Persistent navigation, chrome, or toolbar ground."
+      "enum-case:SurfaceRole.Overlay", "Elevated floating dialog or popover ground."
       "enum:TextAnchor", "The horizontal alignment of a drawing `Label` about its anchor point."
       "enum-case:TextAnchor.Start", "The text starts at the anchor point."
       "enum-case:TextAnchor.Middle", "The text is centred on the anchor point."
@@ -6228,10 +6257,12 @@ let private docs: (string * string) list =
       "record-field:SelectOptionGroup.values", "The `value`s of the options in this group."
       "record:SemanticStyle",
       "The node envelope's semantic style: direction, emphasis, role, tone, voice and weight. Each member omits at its default, and the whole object is omitted when all are default."
+      "record-field:SemanticStyle.appearance", "The node's visual appearance treatment. Defaults to `Auto`."
       "record-field:SemanticStyle.direction",
       "The text direction of the node's value; a declared direction isolates the run from surrounding bidirectional text. Defaults to `auto`."
       "record-field:SemanticStyle.emphasis", "The node's emphasis. Defaults to `Normal`."
       "record-field:SemanticStyle.role", "The node's semantic style role. Defaults to `None`."
+      "record-field:SemanticStyle.surface", "The node's hierarchical surface role. Defaults to `Auto`."
       "record-field:SemanticStyle.tone", "The node's tone. Defaults to `Default`."
       "record-field:SemanticStyle.voice", "The node's font voice. Defaults to `Default`."
       "record-field:SemanticStyle.weight", "The node's weight. Defaults to `Standard`."
@@ -6255,9 +6286,11 @@ let private docs: (string * string) list =
       "Whether the table invites interactive column sorting; a host honours it with whatever sorting it has. Omitted means no sorting is declared."
       "record:StyleDelta",
       "The payload of a `PatchStyle` op: the semantic style members to change, each absent member left as it is."
+      "record-field:StyleDelta.appearance", "The new appearance. Omitted leaves it unchanged."
       "record-field:StyleDelta.direction", "The new text direction. Omitted leaves it unchanged."
       "record-field:StyleDelta.emphasis", "The new emphasis. Omitted leaves it unchanged."
       "record-field:StyleDelta.role", "The new style role. Omitted leaves it unchanged."
+      "record-field:StyleDelta.surface", "The new surface role. Omitted leaves it unchanged."
       "record-field:StyleDelta.tone", "The new tone. Omitted leaves it unchanged."
       "record-field:StyleDelta.voice", "The new font voice. Omitted leaves it unchanged."
       "record-field:StyleDelta.weight", "The new weight. Omitted leaves it unchanged."

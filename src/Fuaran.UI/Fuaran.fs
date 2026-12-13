@@ -165,6 +165,23 @@ module Node =
         { node with
             Style = normaliseStyle { styleOf node with Voice = voice } }
 
+    /// Set the node's visual appearance treatment (`Appearance`). Non-`Auto`
+    /// values emit a `fuaran-appearance-{appearance}` class; `Appearance.Auto`
+    /// clears it back to the default.
+    let withAppearance (appearance: Appearance) (node: Node<'Msg>) : Node<'Msg> =
+        { node with
+            Style =
+                normaliseStyle
+                    { styleOf node with
+                        Appearance = appearance } }
+
+    /// Set the node's hierarchical surface role (`SurfaceRole`). Non-`Auto`
+    /// values emit a `fuaran-surface-{surface}` class; `SurfaceRole.Auto`
+    /// clears it back to the default.
+    let withSurface (surface: SurfaceRole) (node: Node<'Msg>) : Node<'Msg> =
+        { node with
+            Style = normaliseStyle { styleOf node with Surface = surface } }
+
     /// Declare the base direction of the value this node carries (Phase 1472)
     /// — `Ltr` or `Rtl` says the value reads that way WHATEVER surrounds it, and
     /// the renderer emits `dir` plus the isolating `fuaran-dir-{direction}`

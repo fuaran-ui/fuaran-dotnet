@@ -1833,6 +1833,22 @@ let all: RejectFixture list =
         IsOp = false
         Description = "style.direction not a JSON string (Phase 1472)" }
 
+      { Id = "reject-style-appearance-unknown"
+        Json =
+          """{"id":"n1","kind":{"$type":"Markdown","text":{"$type":"Literal","text":"x"}},"style":{"appearance":"Glow"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.style.appearance"
+        IsOp = false
+        Description = "style.appearance outside the closed set Auto | Plain | Subtle | Outline | Solid (Phase 3158)" }
+
+      { Id = "reject-style-surface-nonstring"
+        Json =
+          """{"id":"n1","kind":{"$type":"Markdown","text":{"$type":"Literal","text":"x"}},"style":{"surface":42}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.style.surface"
+        IsOp = false
+        Description = "style.surface not a JSON string (Phase 3158)" }
+
       // (3) The closed token set, OP arm — the second decoder arm.
       { Id = "reject-op-updatestyle-direction-unknown"
         Json = """{"$type":"UpdateStyle","target":"n1","style":{"direction":"rtl-isolate"}}"""
@@ -1917,6 +1933,27 @@ let all: RejectFixture list =
         ExpectedPath = "$.style"
         IsOp = true
         Description = "PatchStyle missing style (Phase 2291)" }
+
+      { Id = "reject-op-patchstyle-appearance-unknown"
+        Json = """{"$type":"PatchStyle","style":{"appearance":"Glow"},"target":"n1"}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.style.appearance"
+        IsOp = true
+        Description = "PatchStyle style.appearance outside the closed set (Phase 3158)" }
+
+      { Id = "reject-op-patchstyle-surface-unknown"
+        Json = """{"$type":"PatchStyle","style":{"surface":"Floating"},"target":"n1"}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.style.surface"
+        IsOp = true
+        Description = "PatchStyle style.surface outside the closed set (Phase 3158)" }
+
+      { Id = "reject-op-patchstyle-appearance-nonstring"
+        Json = """{"$type":"PatchStyle","style":{"appearance":false},"target":"n1"}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.style.appearance"
+        IsOp = true
+        Description = "PatchStyle style.appearance not a JSON string (Phase 3158)" }
 
       // (3) `role` is the OPEN slot — any string decodes, as `AriaRole.Custom`
       // verbatim — so a non-string is the only way to malform it, and pinning

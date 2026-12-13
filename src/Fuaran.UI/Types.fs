@@ -2180,6 +2180,12 @@ and FontVoice = Generated.FontVoice
 and ToneVariant = Generated.ToneVariant
 and StyleWeight = Generated.StyleWeight
 and Emphasis = Generated.Emphasis
+/// §4b (Phase 3158) — bounded visual surface treatment (`Auto` emits no class
+/// and omits on the wire).
+and Appearance = Generated.Appearance
+/// §4b (Phase 3158) — bounded hierarchical ground context (`Auto` emits no
+/// class and omits on the wire).
+and SurfaceRole = Generated.SurfaceRole
 
 /// Phase 1472 — the base direction of ONE authored value, and the only
 /// direction vocabulary the language has. `Auto` is the identity and is

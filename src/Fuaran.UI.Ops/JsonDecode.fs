@@ -2288,6 +2288,29 @@ let private decodeEmphasisFlag (path: string) (j: Json) : Result<bool, DecodeErr
             (Some "JSON boolean")
     | _ -> requireBool path j
 
+// Phase 3158 — orthogonal visual appearance and hierarchical surface role.
+// Optional on the wire (omitted at `Auto`); semantic decoder restores `Auto`.
+let private decodeAppearance (path: string) (j: Json) : Result<Appearance, DecodeError> =
+    match j with
+    | JString "Auto" -> Ok Appearance.Auto
+    | JString "Plain" -> Ok Appearance.Plain
+    | JString "Subtle" -> Ok Appearance.Subtle
+    | JString "Outline" -> Ok Appearance.Outline
+    | JString "Solid" -> Ok Appearance.Solid
+    | JString s -> unknownEnumCase path s "Auto | Plain | Subtle | Outline | Solid"
+    | _ -> wrongType path "JSON string (Appearance)"
+
+let private decodeSurfaceRole (path: string) (j: Json) : Result<SurfaceRole, DecodeError> =
+    match j with
+    | JString "Auto" -> Ok SurfaceRole.Auto
+    | JString "Canvas" -> Ok SurfaceRole.Canvas
+    | JString "Region" -> Ok SurfaceRole.Region
+    | JString "Sunken" -> Ok SurfaceRole.Sunken
+    | JString "Chrome" -> Ok SurfaceRole.Chrome
+    | JString "Overlay" -> Ok SurfaceRole.Overlay
+    | JString s -> unknownEnumCase path s "Auto | Canvas | Region | Sunken | Chrome | Overlay"
+    | _ -> wrongType path "JSON string (SurfaceRole)"
+
 // Phase 147 — the additive style-role / font-voice DUs. Optional on the wire
 // (omitted at default); the style decoder restores the default on absence.
 let private decodeStyleRole (path: string) (j: Json) : Result<StyleRole, DecodeError> =
@@ -10814,15 +10837,33 @@ and private decodeSemanticStyle (path: string) (j: Json) : Result<SemanticStyle,
             | None -> Ok TextDirection.Auto
             | Some v -> decodeTextDirection (path + ".direction") v
 
+        // `appearance` / `surface` (Phase 3158) are optional on the wire —
+        // omitted at `Auto`; restore the identity default on absence.
+        let appearanceR =
+            match tryField fields "appearance" with
+            | None -> Ok Appearance.Auto
+            | Some v -> decodeAppearance (path + ".appearance") v
+
+        let surfaceR =
+            match tryField fields "surface" with
+            | None -> Ok SurfaceRole.Auto
+            | Some v -> decodeSurfaceRole (path + ".surface") v
+
         match toneR, weightR, emphasisR, roleR, voiceR, directionR with
         | Ok tone, Ok weight, Ok emphasis, Ok role, Ok voice, Ok direction ->
-            Ok
-                { Tone = tone
-                  Weight = weight
-                  Emphasis = emphasis
-                  Role = role
-                  Voice = voice
-                  Direction = direction }
+            match appearanceR, surfaceR with
+            | Ok appearance, Ok surface ->
+                Ok
+                    { Appearance = appearance
+                      Direction = direction
+                      Emphasis = emphasis
+                      Role = role
+                      Surface = surface
+                      Tone = tone
+                      Voice = voice
+                      Weight = weight }
+            | Error e, _
+            | _, Error e -> Error e
         | Error e, _, _, _, _, _
         | _, Error e, _, _, _, _
         | _, _, Error e, _, _, _
@@ -10830,7 +10871,7 @@ and private decodeSemanticStyle (path: string) (j: Json) : Result<SemanticStyle,
         | _, _, _, _, Error e, _
         | _, _, _, _, _, Error e -> Error e
 
-/// Phase 2291 — the `PatchStyle` payload. The same six members, the same closed
+/// Phase 2291 — the `PatchStyle` payload. The same eight members, the same closed
 /// token sets and the same per-field decoders as `decodeSemanticStyle`; the one
 /// difference is what ABSENCE means: here it is "leave this field as it is", so
 /// an absent member decodes to `None` rather than to the field's default, and a
@@ -10847,18 +10888,22 @@ and private decodeStyleDelta (path: string) (j: Json) : Result<StyleDelta, Decod
             | Some v -> decode (path + "." + key) v |> Result.map Some
 
         match
+            optional "appearance" decodeAppearance,
             optional "direction" decodeTextDirection,
             optional "emphasis" decodeEmphasis,
             optional "role" decodeStyleRole,
+            optional "surface" decodeSurfaceRole,
             optional "tone" decodeTone,
             optional "voice" decodeFontVoice,
             optional "weight" decodeWeight
         with
-        | Ok direction, Ok emphasis, Ok role, Ok tone, Ok voice, Ok weight ->
+        | Ok appearance, Ok direction, Ok emphasis, Ok role, Ok surface, Ok tone, Ok voice, Ok weight ->
             let delta: StyleDelta =
-                { Direction = direction
+                { Appearance = appearance
+                  Direction = direction
                   Emphasis = emphasis
                   Role = role
+                  Surface = surface
                   Tone = tone
                   Voice = voice
                   Weight = weight }
@@ -10866,15 +10911,17 @@ and private decodeStyleDelta (path: string) (j: Json) : Result<StyleDelta, Decod
             if StyleDelta.isEmpty delta then
                 wrongType
                     path
-                    "StyleDelta naming at least one field (direction | emphasis | role | tone | voice | weight)"
+                    "StyleDelta naming at least one field (appearance | direction | emphasis | role | surface | tone | voice | weight)"
             else
                 Ok delta
-        | Error e, _, _, _, _, _
-        | _, Error e, _, _, _, _
-        | _, _, Error e, _, _, _
-        | _, _, _, Error e, _, _
-        | _, _, _, _, Error e, _
-        | _, _, _, _, _, Error e -> Error e
+        | Error e, _, _, _, _, _, _, _
+        | _, Error e, _, _, _, _, _, _
+        | _, _, Error e, _, _, _, _, _
+        | _, _, _, Error e, _, _, _, _
+        | _, _, _, _, Error e, _, _, _
+        | _, _, _, _, _, Error e, _, _
+        | _, _, _, _, _, _, Error e, _
+        | _, _, _, _, _, _, _, Error e -> Error e
 
 /// The single gate every node in the document passes through — both structural
 /// bounds are enforced here, on the way DOWN (Phase 781; WIRE_FORMAT §21).

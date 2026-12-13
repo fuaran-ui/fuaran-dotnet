@@ -879,7 +879,12 @@
          a breaking change (the surface guard retypes six members of
          Fuaran.UI.Program and Fuaran.UI.Program.Server), which a pre-1.0 line
          takes as the next minor: this number. An UNTAGGED DRAFT: changes of
-         this class or lower ride it. See STABILITY.md "0.115.0". -->
+         this class or lower ride it. See STABILITY.md "0.115.0".
+         0.116.0 (UNTAGGED DRAFT — opened after v0.115.0, carrying Wave 3 /
+         Phase 3158) - SemanticStyle and StyleDelta widen with Appearance and
+         SurfaceRole (breaking record widening on full record literals), while
+         omitting Auto on the wire preserves pre-3158 bytes. See STABILITY.md
+         "0.116.0". -->
     <Version>0.116.0</Version>
   </PropertyGroup>
 

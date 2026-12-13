@@ -185,7 +185,9 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // Phase 3077 — interactive drawing handle overlay hooks (`fuaran-drawing-handles-overlay`,
 // `fuaran-drawing-handles`, `fuaran-drawing-handle`, `fuaran-drawing-handle--dragging`,
 // `fuaran-drawing-handle-hit`, `fuaran-drawing-handle-dot`).
-let vocabularyFingerprint = "fv1:aad124aea4f2ff95"
+// Phase 3158 — Appearance (`fuaran-appearance-{plain|subtle|outline|solid}`)
+// and SurfaceRole (`fuaran-surface-{canvas|region|sunken|chrome|overlay}`).
+let vocabularyFingerprint = "fv1:44bd49838d075ac2"
 
 /// A float as JavaScript's `String(x)` spells it (ECMA-262 Number::toString), on both pipelines:
 /// the shortest round-trip digits, positional from 1e-6 up to (not including) 1e21 and exponential
@@ -398,6 +400,29 @@ let fontVoiceVar (voice: FontVoice) : string option =
     | FontVoice.Display -> Some "display"
     | FontVoice.Structural -> Some "structural"
 
+/// Map an `Appearance` to its `fuaran-appearance-{suffix}` class suffix (Phase
+/// 3158). `Appearance.Auto` returns `None` (no fragment, byte-identical
+/// default).
+let appearanceVar (appearance: Appearance) : string option =
+    match appearance with
+    | Appearance.Auto -> None
+    | Appearance.Plain -> Some "plain"
+    | Appearance.Subtle -> Some "subtle"
+    | Appearance.Outline -> Some "outline"
+    | Appearance.Solid -> Some "solid"
+
+/// Map a `SurfaceRole` to its `fuaran-surface-{suffix}` class suffix (Phase
+/// 3158). `SurfaceRole.Auto` returns `None` (no fragment, byte-identical
+/// default).
+let surfaceRoleVar (surface: SurfaceRole) : string option =
+    match surface with
+    | SurfaceRole.Auto -> None
+    | SurfaceRole.Canvas -> Some "canvas"
+    | SurfaceRole.Region -> Some "region"
+    | SurfaceRole.Sunken -> Some "sunken"
+    | SurfaceRole.Chrome -> Some "chrome"
+    | SurfaceRole.Overlay -> Some "overlay"
+
 /// Map a `TextDirection` to its `fuaran-dir-{suffix}` class suffix (Phase
 /// 1472). `TextDirection.Auto` returns `None` (no fragment, byte-identical
 /// default).
@@ -490,9 +515,15 @@ let className (style: SemanticStyle) : string =
         + " fuaran-emphasis-"
         + emphasisVar style.Emphasis
 
-    match styleRoleVar style.Role, fontVoiceVar style.Voice, textDirectionVar style.Direction with
-    | None, None, None -> baseClass
-    | role, voice, direction ->
+    match
+        styleRoleVar style.Role,
+        fontVoiceVar style.Voice,
+        appearanceVar style.Appearance,
+        surfaceRoleVar style.Surface,
+        textDirectionVar style.Direction
+    with
+    | None, None, None, None, None -> baseClass
+    | role, voice, appearance, surface, direction ->
         let sb = System.Text.StringBuilder(baseClass)
 
         match role with
@@ -503,8 +534,16 @@ let className (style: SemanticStyle) : string =
         | Some v -> sb.Append(" fuaran-voice-").Append(v) |> ignore
         | None -> ()
 
-        // Phase 1472 — appended LAST, after the Phase 147 pair, so every class
-        // string a pre-1472 document produced is byte-identical.
+        match appearance with
+        | Some a -> sb.Append(" fuaran-appearance-").Append(a) |> ignore
+        | None -> ()
+
+        match surface with
+        | Some s -> sb.Append(" fuaran-surface-").Append(s) |> ignore
+        | None -> ()
+
+        // Phase 1472 — appended LAST, after the style fragments, so every class
+        // string a pre-3158 document produced is byte-identical.
         match direction with
         | Some d -> sb.Append(" fuaran-dir-").Append(d) |> ignore
         | None -> ()

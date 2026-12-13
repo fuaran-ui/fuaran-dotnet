@@ -115,9 +115,11 @@ module PropValue =
 /// same lower-camel names (`WIRE_FORMAT.md` §3.4). A delta naming no field is
 /// not an edit, and the wire refuses it.
 type StyleDelta =
-    { Direction: TextDirection option
+    { Appearance: Appearance option
+      Direction: TextDirection option
       Emphasis: Emphasis option
       Role: StyleRole option
+      Surface: SurfaceRole option
       Tone: ToneVariant option
       Voice: FontVoice option
       Weight: StyleWeight option }
@@ -126,9 +128,11 @@ type StyleDelta =
 module StyleDelta =
     /// The delta that names no field.
     let empty: StyleDelta =
-        { Direction = None
+        { Appearance = None
+          Direction = None
           Emphasis = None
           Role = None
+          Surface = None
           Tone = None
           Voice = None
           Weight = None }
@@ -140,6 +144,14 @@ module StyleDelta =
     /// case is a build failure here rather than a silent mis-spelling. A
     /// default token is spelled like any other: in a delta it is a real edit.
     let wireMembers (d: StyleDelta) : (string * string) list =
+        let appearance (v: Appearance) =
+            match v with
+            | Appearance.Auto -> "Auto"
+            | Appearance.Plain -> "Plain"
+            | Appearance.Subtle -> "Subtle"
+            | Appearance.Outline -> "Outline"
+            | Appearance.Solid -> "Solid"
+
         let direction (v: TextDirection) =
             match v with
             | TextDirection.Auto -> "auto"
@@ -159,6 +171,15 @@ module StyleDelta =
             | StyleRole.Data -> "Data"
             | StyleRole.Lede -> "Lede"
             | StyleRole.Caption -> "Caption"
+
+        let surface (v: SurfaceRole) =
+            match v with
+            | SurfaceRole.Auto -> "Auto"
+            | SurfaceRole.Canvas -> "Canvas"
+            | SurfaceRole.Region -> "Region"
+            | SurfaceRole.Sunken -> "Sunken"
+            | SurfaceRole.Chrome -> "Chrome"
+            | SurfaceRole.Overlay -> "Overlay"
 
         let tone (v: ToneVariant) =
             match v with
@@ -182,7 +203,10 @@ module StyleDelta =
             | StyleWeight.Standard -> "Standard"
             | StyleWeight.Spacious -> "Spacious"
 
-        [ match d.Direction with
+        [ match d.Appearance with
+          | Some v -> "appearance", appearance v
+          | None -> ()
+          match d.Direction with
           | Some v -> "direction", direction v
           | None -> ()
           match d.Emphasis with
@@ -190,6 +214,9 @@ module StyleDelta =
           | None -> ()
           match d.Role with
           | Some v -> "role", role v
+          | None -> ()
+          match d.Surface with
+          | Some v -> "surface", surface v
           | None -> ()
           match d.Tone with
           | Some v -> "tone", tone v
@@ -212,9 +239,11 @@ module StyleDelta =
     /// The patch: every field the delta sets replaces the style's own; every
     /// other field is carried through unchanged.
     let applyTo (style: SemanticStyle) (d: StyleDelta) : SemanticStyle =
-        { Direction = defaultArg d.Direction style.Direction
+        { Appearance = defaultArg d.Appearance style.Appearance
+          Direction = defaultArg d.Direction style.Direction
           Emphasis = defaultArg d.Emphasis style.Emphasis
           Role = defaultArg d.Role style.Role
+          Surface = defaultArg d.Surface style.Surface
           Tone = defaultArg d.Tone style.Tone
           Voice = defaultArg d.Voice style.Voice
           Weight = defaultArg d.Weight style.Weight }
@@ -226,9 +255,11 @@ module StyleDelta =
     let between (before: SemanticStyle) (after: SemanticStyle) : StyleDelta =
         let moved (a: 'T) (b: 'T) = if a = b then None else Some b
 
-        { Direction = moved before.Direction after.Direction
+        { Appearance = moved before.Appearance after.Appearance
+          Direction = moved before.Direction after.Direction
           Emphasis = moved before.Emphasis after.Emphasis
           Role = moved before.Role after.Role
+          Surface = moved before.Surface after.Surface
           Tone = moved before.Tone after.Tone
           Voice = moved before.Voice after.Voice
           Weight = moved before.Weight after.Weight }
@@ -236,9 +267,11 @@ module StyleDelta =
     /// True when the delta sets EVERY field — the one case a style change is
     /// recorded as the whole-record `TreeOp.UpdateStyle` rather than a patch.
     let isTotal (d: StyleDelta) : bool =
-        d.Direction.IsSome
+        d.Appearance.IsSome
+        && d.Direction.IsSome
         && d.Emphasis.IsSome
         && d.Role.IsSome
+        && d.Surface.IsSome
         && d.Tone.IsSome
         && d.Voice.IsSome
         && d.Weight.IsSome

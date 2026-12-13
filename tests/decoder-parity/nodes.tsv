@@ -31,6 +31,7 @@ btn-copy-link	ok 303f0a7fb9b5dff3 202	steps=13 units=202 nesting=5 parses=1	ok 3
 btn-invoke	ok 840141fefc4cc200 182	steps=13 units=182 nesting=5 parses=1	ok 840141fefc4cc200 182	recovered=	refused=	ok 840141fefc4cc200 182
 btn-json-payloads	ok 2f1c3c6bdfc2a709 757	steps=60 units=757 nesting=8 parses=1	ok 2f1c3c6bdfc2a709 757	recovered=	refused=	ok 2f1c3c6bdfc2a709 757
 btn-read-workbook	ok 2a592f03eb9bf500 202	steps=11 units=202 nesting=3 parses=1	ok 2a592f03eb9bf500 202	recovered=	refused=	ok 2a592f03eb9bf500 202
+button-plain-compact-1	ok 282abfd99631677a 188	steps=11 units=188 nesting=3 parses=1	ok 282abfd99631677a 188	recovered=	refused=	ok 282abfd99631677a 188
 button-print	ok 99e26ada907ea4d2 189	steps=14 units=189 nesting=5 parses=1	ok 99e26ada907ea4d2 189	recovered=	refused=	ok 99e26ada907ea4d2 189
 button-setstate-valuefrom	ok 641fe4fba76f5342 206	steps=12 units=206 nesting=4 parses=1	ok 641fe4fba76f5342 206	recovered=	refused=	ok 641fe4fba76f5342 206
 call-into	ok 265cd4303aff73c2 874	steps=59 units=874 nesting=7 parses=1	ok 265cd4303aff73c2 874	recovered=	refused=	ok 265cd4303aff73c2 874
@@ -263,6 +264,7 @@ stack-1	ok 416a5c3096ba83fd 485	steps=34 units=485 nesting=6 parses=1	ok 416a5c3
 state-absent-default	ok c892d6d933e38daa 996	steps=68 units=996 nesting=8 parses=1	ok c892d6d933e38daa 996	recovered=	refused=	ok c892d6d933e38daa 996
 step-1	ok 2682475ff99473c1 266	steps=19 units=266 nesting=5 parses=1	ok 2682475ff99473c1 266	recovered=	refused=	ok 2682475ff99473c1 266
 stepper-no-onselect	ok 10b2761f8b7f9b25 256	steps=18 units=256 nesting=5 parses=1	ok 10b2761f8b7f9b25 256	recovered=	refused=	ok 10b2761f8b7f9b25 256
+style-appearance-surface-1	ok 9f1640cc76800d13 143	steps=8 units=143 nesting=2 parses=1	ok 9f1640cc76800d13 143	recovered=	refused=	ok 9f1640cc76800d13 143
 style-direction-isolated-1	ok 45c4f5bd55e54d0b 368	steps=23 units=368 nesting=5 parses=1	ok 45c4f5bd55e54d0b 368	recovered=	refused=	ok 45c4f5bd55e54d0b 368
 style-direction-ltr-1	ok c641bd2ba8ba6dc0 109	steps=7 units=109 nesting=2 parses=1	ok c641bd2ba8ba6dc0 109	recovered=	refused=	ok c641bd2ba8ba6dc0 109
 style-role-voice-1	ok 137067b84cc289d1 117	steps=8 units=117 nesting=2 parses=1	ok 137067b84cc289d1 117	recovered=	refused=	ok 137067b84cc289d1 117

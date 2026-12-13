@@ -465,9 +465,11 @@ let tests =
                   { Fuaran.markdown "m" "text" with
                       Style =
                           Some
-                              { Direction = TextDirection.Ltr
+                              { Appearance = Appearance.Subtle
+                                Direction = TextDirection.Ltr
                                 Emphasis = Emphasis.Loud
                                 Role = StyleRole.Eyebrow
+                                Surface = SurfaceRole.Canvas
                                 Tone = ToneVariant.Brand
                                 Voice = FontVoice.Display
                                 Weight = StyleWeight.Spacious } }
@@ -476,9 +478,11 @@ let tests =
                   { start with
                       Style =
                           Some
-                              { Direction = TextDirection.Rtl
+                              { Appearance = Appearance.Solid
+                                Direction = TextDirection.Rtl
                                 Emphasis = Emphasis.Quiet
                                 Role = StyleRole.Caption
+                                Surface = SurfaceRole.Overlay
                                 Tone = ToneVariant.Info
                                 Voice = FontVoice.Structural
                                 Weight = StyleWeight.Compact } }
@@ -490,7 +494,7 @@ let tests =
                    |> List.exists (function
                        | TreeOp.UpdateStyle(NodeId "m", _) -> true
                        | _ -> false))
-                  "all six fields moved: the record IS the edit"
+                  "all eight fields moved: the record IS the edit"
 
               Expect.isFalse
                   (ops

@@ -707,13 +707,13 @@ let tests =
 
               Expect.equal
                   brandMatches
-                  2
-                  "fuaran-reference.css must reference var(--fuaran-tone-brand-on-solid, #ffffff) at .fuaran-button-primary and .fuaran-form-submit"
+                  4
+                  "fuaran-reference.css must reference var(--fuaran-tone-brand-on-solid, #ffffff) at .fuaran-button-primary, .fuaran-form-submit, .fuaran-appearance-solid, and .fuaran-kind-button.fuaran-appearance-solid > .fuaran-button"
 
               Expect.equal
                   criticalMatches
-                  1
-                  "fuaran-reference.css must reference var(--fuaran-tone-critical-on-solid, #ffffff) at .fuaran-button-destructive"
+                  3
+                  "fuaran-reference.css must reference var(--fuaran-tone-critical-on-solid, #ffffff) at .fuaran-button-destructive, .fuaran-appearance-solid.fuaran-tone-critical, and .fuaran-kind-button.fuaran-appearance-solid.fuaran-tone-critical > .fuaran-button"
           }
 
           test "Phase 3033 — stylesheet floor refuses unbalanced brackets alongside comments and exfil functions" {

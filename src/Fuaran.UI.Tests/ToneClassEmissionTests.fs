@@ -173,4 +173,56 @@ let tests =
                 test "StyleRole.None / FontVoice.Default suffixes resolve to no fragment" {
                     Expect.equal (Theme.styleRoleVar StyleRole.None) None "StyleRole.None → no fragment"
                     Expect.equal (Theme.fontVoiceVar FontVoice.Default) None "FontVoice.Default → no fragment"
+                } ]
+
+          // ── (6) Phase 3158 — Appearance / SurfaceRole class emission ────────
+          testList
+              "Phase 3158 — appearance/surface fragments append only when non-Auto"
+              [ test "Appearance.Auto / SurfaceRole.Auto resolve to no fragment" {
+                    Expect.equal (Theme.appearanceVar Appearance.Auto) None "Appearance.Auto → no fragment"
+                    Expect.equal (Theme.surfaceRoleVar SurfaceRole.Auto) None "SurfaceRole.Auto → no fragment"
+                }
+
+                for (appearance, suffix) in
+                    [ Appearance.Plain, "plain"
+                      Appearance.Subtle, "subtle"
+                      Appearance.Outline, "outline"
+                      Appearance.Solid, "solid" ] do
+                    test (sprintf "Appearance.%A → fuaran-appearance-%s" appearance suffix) {
+                        let className =
+                            Theme.className
+                                { defaultStyle with
+                                    Appearance = appearance }
+
+                        Expect.isTrue
+                            (className.Contains(sprintf "fuaran-appearance-%s" suffix))
+                            (sprintf "expected '%s' to contain 'fuaran-appearance-%s'" className suffix)
+                    }
+
+                for (surface, suffix) in
+                    [ SurfaceRole.Canvas, "canvas"
+                      SurfaceRole.Region, "region"
+                      SurfaceRole.Sunken, "sunken"
+                      SurfaceRole.Chrome, "chrome"
+                      SurfaceRole.Overlay, "overlay" ] do
+                    test (sprintf "SurfaceRole.%A → fuaran-surface-%s" surface suffix) {
+                        let className = Theme.className { defaultStyle with Surface = surface }
+
+                        Expect.isTrue
+                            (className.Contains(sprintf "fuaran-surface-%s" suffix))
+                            (sprintf "expected '%s' to contain 'fuaran-surface-%s'" className suffix)
+                    }
+
+                test "appearance and surface emit before dir and do not alter default className" {
+                    let styled =
+                        Theme.className
+                            { defaultStyle with
+                                Appearance = Appearance.Plain
+                                Surface = SurfaceRole.Chrome
+                                Direction = TextDirection.Rtl }
+
+                    Expect.equal
+                        styled
+                        "fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal fuaran-appearance-plain fuaran-surface-chrome fuaran-dir-rtl"
+                        "composition order preserves fuaran-dir-* last"
                 } ] ]
