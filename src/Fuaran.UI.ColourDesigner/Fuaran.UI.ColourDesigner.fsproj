@@ -4,9 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Fuaran.UI.ColourDesigner</PackageId>
-    <Description>Perceptual OKLCH colour-math, binary-search chroma-reduction sRGB gamut mapping, WCAG 2.x lightness/chroma envelope contrast solver, Machado (2009) colour-vision-deficiency evaluation, and deterministic chart palette optimisation (exhaustive 8! series-order permutation search plus sequential and diverging OKLab ramps) for Fuaran UI design languages and themes. Fable-portable. Apache-2.0 licensed.</Description>
+    <Description>Perceptual OKLCH colour-math, binary-search chroma-reduction sRGB gamut mapping, WCAG 2.x lightness/chroma envelope contrast solver, Machado (2009) colour-vision-deficiency evaluation, deterministic 8! chart palette optimisation, pure-data DesignLanguageSpec grammar, FuaranReference baseline, and ChromaticBrief -> ThemeSpecification -> ResolvedTheme compiler for Fuaran UI design languages and DTCG themes. Fable-portable. Apache-2.0 licensed.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageTags>fuaran;colour;oklch;oklab;accessibility;wcag;cvd;charts;design-system;fable</PackageTags>
+    <PackageTags>fuaran;colour;oklch;oklab;accessibility;wcag;cvd;charts;design-system;dtcg;theme;fable</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
@@ -20,6 +20,10 @@
     <Compile Include="ContrastSolver.fs" />
     <Compile Include="Cvd.fs" />
     <Compile Include="AnalyticalPalettes.fs" />
+    <Compile Include="DesignLanguage.fs" />
+    <Compile Include="Artefacts.fs" />
+    <Compile Include="Compiler.fs" />
+    <Compile Include="FuaranReference.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
