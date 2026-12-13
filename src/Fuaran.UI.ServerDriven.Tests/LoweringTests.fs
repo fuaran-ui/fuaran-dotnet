@@ -499,11 +499,10 @@ let private opFor (node: Node<obj>) (r: Rng) : TreeOp<obj> =
 
     match node.Kind with
     | NodeKind.Heading _ ->
-        match below 5 r with
-        | 0 -> prop "Variant" (native (pick [ HeadingVariant.Standard; HeadingVariant.Eyebrow; HeadingVariant.Lead ] r))
-        | 1 -> prop "Level" (PropValue.Wire(JInt(1 + below 6 r)))
-        | 2 -> prop "Text" (native boundText)
-        | 3 ->
+        match below 4 r with
+        | 0 -> prop "Level" (PropValue.Wire(JInt(1 + below 6 r)))
+        | 1 -> prop "Text" (native boundText)
+        | 2 ->
             TreeOp.EditNode(
                 id,
                 NodeKind.Heading
@@ -512,19 +511,14 @@ let private opFor (node: Node<obj>) (r: Rng) : TreeOp<obj> =
             )
         | _ -> prop "Text" (text r)
     | NodeKind.Badge _ ->
-        match below 3 r with
-        | 0 -> prop "Variant" (native (pick [ BadgeVariant.Neutral; BadgeVariant.Critical; BadgeVariant.Info ] r))
-        | 1 -> TreeOp.UpdateState(id, Defaults.stateBehaviour<obj>)
-        | _ -> prop "Label" (text r)
-    | NodeKind.Button _ ->
         match below 2 r with
-        | 0 -> prop "Variant" (native (pick [ ButtonVariant.Primary; ButtonVariant.Destructive ] r))
+        | 0 -> TreeOp.UpdateState(id, Defaults.stateBehaviour<obj>)
         | _ -> prop "Label" (text r)
+    | NodeKind.Button _ -> prop "Label" (text r)
     | NodeKind.Icon _ ->
-        match below 4 r with
+        match below 3 r with
         | 0 -> prop "Icon" (PropValue.Wire(JStr "moon"))
         | 1 -> prop "Size" (native (pick [ IconSize.Small; IconSize.Large ] r))
-        | 2 -> prop "Tone" (native (pick [ ToneVariant.Brand; ToneVariant.Critical ] r))
         | _ -> prop "Label" (optional [ "A moon"; "<A> star" ] r)
     | NodeKind.Link _ ->
         match below 4 r with
@@ -590,14 +584,10 @@ let private mapped: (Node<obj> * string) list =
                 Download = true }
 
     [ heading, "Text"
-      heading, "Variant"
       badge, "Label"
-      badge, "Variant"
       button, "Label"
-      button, "Variant"
       icon, "Icon"
       icon, "Size"
-      icon, "Tone"
       icon, "Label"
       link, "Label"
       link, "Rel"

@@ -310,19 +310,12 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
           (match spec.MaxWidth with
            | Some w -> valueEntry "MaxWidth" w
            | None -> entry "MaxWidth" None (Some "int option")) ]
-    | NodeKind.Heading(spec) ->
-        // Include Variant alongside Level + Text.
-        [ valueEntry "Level" spec.Level
-          textEntry "Text" spec.Text
-          valueEntry "Variant" spec.Variant ]
+    | NodeKind.Heading(spec) -> [ valueEntry "Level" spec.Level; textEntry "Text" spec.Text ]
     | NodeKind.Markdown(spec) -> [ textEntry "Text" spec.Text ]
     | NodeKind.Text(spec) -> [ textEntry "Text" spec.Text ]
     | NodeKind.Metric(spec) ->
         [ textEntry "Label" spec.Label
           valueEntry "Format" spec.Format
-          valueEntry "Tone" spec.Tone
-          valueEntry "Weight" spec.Weight
-          valueEntry "Emphasis" spec.Emphasis
           (match spec.TrendFormat with
            | Some f -> valueEntry "TrendFormat" f
            | None -> entry "TrendFormat" None (Some "CellFormat option"))
@@ -333,11 +326,10 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
           (match spec.Subtext with
            | Some s -> textEntry "Subtext" s
            | None -> entry "Subtext" None (Some "TextSource option")) ]
-    | NodeKind.Badge(spec) -> [ textEntry "Label" spec.Label; valueEntry "Variant" spec.Variant ]
+    | NodeKind.Badge(spec) -> [ textEntry "Label" spec.Label ]
     | NodeKind.Sparkline(_) -> []
     | NodeKind.Callout(spec) ->
-        [ valueEntry "Tone" spec.Tone
-          (match spec.Heading with
+        [ (match spec.Heading with
            | Some h -> textEntry "Heading" h
            | None -> entry "Heading" None (Some "TextSource option"))
           textEntry "Body" spec.Body
@@ -352,33 +344,27 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
           (match spec.Caveat with
            | Some c -> textEntry "Caveat" c
            | None -> entry "Caveat" None (Some "TextSource option"))
-          valueEntry "Indeterminate" spec.Indeterminate
-          valueEntry "Tone" spec.Tone ]
+          valueEntry "Indeterminate" spec.Indeterminate ]
     | NodeKind.Skeleton(spec) -> [ valueEntry "Rows" spec.Rows ]
     | NodeKind.Icon(spec) ->
-        // Phase 821 — all four Icon fields are scalar props (no Binding slot).
         [ valueEntry "Icon" spec.Icon
           valueEntry "Size" spec.Size
-          valueEntry "Tone" spec.Tone
           (match spec.Label with
            | Some l -> valueEntry "Label" l
            | None -> entry "Label" None (Some "string option")) ]
     | NodeKind.LabelValueRow(spec) ->
         // Source is a Binding slot exposed via
-        // extractBindings; the remaining four fields are scalar props.
+        // extractBindings; the remaining two fields are scalar props.
         [ textEntry "Label" spec.Label
           valueEntry "Format" spec.Format
-          valueEntry "Emphasis" spec.Emphasis
           (match spec.Help with
            | Some h -> textEntry "Help" h
            | None -> entry "Help" None (Some "TextSource option")) ]
     | NodeKind.Fact(spec) ->
         // No Binding slot: `Value` is a TextSource (its Bound leg resolves
-        // through renderText, not the slot surface) — all six are props.
+        // through renderText, not the slot surface).
         [ textEntry "Label" spec.Label
           textEntry "Value" spec.Value
-          valueEntry "Tone" spec.Tone
-          valueEntry "Emphasis" spec.Emphasis
           (match spec.Help with
            | Some h -> textEntry "Help" h
            | None -> entry "Help" None (Some "TextSource option"))
@@ -464,11 +450,9 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
         [ valueEntry "Ordered" spec.Ordered
           entry "ItemCount" (Some(boxNN (List.length spec.Items))) (Some "TextSource list (count)") ]
     | NodeKind.Toast(spec) ->
-        // Phase 289 — Open is a Binding<bool>; Message + Tone + Dismissable are
+        // Phase 289 — Open is a Binding<bool>; Message + Dismissable are
         // scalar props.
-        [ textEntry "Message" spec.Message
-          valueEntry "Tone" spec.Tone
-          valueEntry "Dismissable" spec.Dismissable ]
+        [ textEntry "Message" spec.Message; valueEntry "Dismissable" spec.Dismissable ]
     | NodeKind.CodeBlock(spec) ->
         // Phase 290 — Language + LineNumbers + Copyable scalars + a code-length
         // peek (the raw source itself is not surfaced as a scalar prop).
@@ -507,7 +491,6 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
         [ entry "FilterCount" (Some(boxNN (List.length spec.Items))) (Some "FilterSpec list (count)") ]
     | NodeKind.Button(spec) ->
         [ textEntry "Label" spec.Label
-          valueEntry "Variant" spec.Variant
           (match spec.Icon with
            | Some i -> valueEntry "Icon" i
            | None -> entry "Icon" None (Some "IconSource option"))

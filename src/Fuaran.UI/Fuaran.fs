@@ -152,8 +152,9 @@ module Node =
 
     /// Tag the node with a semantic content role (Phase 147) — emits a
     /// `fuaran-role-{role}` class the host CSS owns. `StyleRole.None` clears
-    /// the role (back to the byte-identical default). On a `Heading`, prefer
-    /// `HeadingVariant.Eyebrow` / `Caption` over the matching `StyleRole`.
+    /// the role (back to the byte-identical default). On a `Heading`,
+    /// `StyleRole.Eyebrow` / `Caption` / `Lede` apply those heading treatments
+    /// without changing the heading element.
     let withRole (role: StyleRole) (node: Node<'Msg>) : Node<'Msg> =
         { node with
             Style = normaliseStyle { styleOf node with Role = role } }
@@ -1826,11 +1827,9 @@ module Fuaran =
         buildNode id (NodeKind.Metric(spec)) Defaults.Accessibility.metric
 
     /// Feliz-parity additive: typed heading
-    /// constructor. Use `Variant = Eyebrow` / `Caption` / `Lead` for
-    /// uppercase mini-label / italic small-print / hero text shapes; the
-    /// `<h{Level}>` tag is preserved across variants for screen-reader
-    /// semantics. Default callers see no class change (Variant defaults
-    /// to Standard via `Defaults.heading`).
+    /// constructor. Pair with `Node.withRole StyleRole.Eyebrow` / `Caption` /
+    /// `Lede` for eyebrow / caption / lead shapes; the `<h{Level}>` tag is
+    /// preserved across roles for screen-reader semantics.
     let heading (id: string) (spec: HeadingSpec) : Node<'Msg> =
         buildNode id (NodeKind.Heading(spec)) Defaults.Accessibility.none
 
@@ -1844,8 +1843,9 @@ module Fuaran =
 
     /// A labeled TEXT fact tile — the complementary kind to the numeric
     /// `Metric` / `LabelValueRow`. Positional 80% case:
-    /// `Fuaran.fact "id" "Patient" "Alice Smith"`; the record form via
-    /// `factSpec` for tone / emphasis / icon / help.
+    /// `Fuaran.fact "id" "Patient" "Alice Smith"`; compose with
+    /// `Node.withTone` / `Node.withEmphasis` or `factSpec` for icon / help /
+    /// reference.
     let fact (id: string) (label: string) (value: string) : Node<'Msg> =
         buildNode
             id
@@ -1856,7 +1856,8 @@ module Fuaran =
             ))
             Defaults.Accessibility.none
 
-    /// Record-form `Fact` (tone / emphasis / icon / help / reference).
+    /// Record-form `Fact` (icon / help / reference); compose with
+    /// `Node.withTone` / `Node.withEmphasis`.
     let factSpec (id: string) (spec: FactSpec) : Node<'Msg> =
         buildNode id (NodeKind.Fact(spec)) Defaults.Accessibility.none
 
@@ -2176,6 +2177,35 @@ module Fuaran =
 
     let button (id: string) (spec: ButtonSpec<'Msg>) : Node<'Msg> =
         buildNode id (NodeKind.Button(spec)) Defaults.Accessibility.button
+
+    /// Ergonomic `Primary` button constructor (Phase 3160, D79): sets
+    /// `Tone = ToneVariant.Brand` and `Appearance = Appearance.Solid` on
+    /// `Node.Style`.
+    let primaryButton (id: string) (spec: ButtonSpec<'Msg>) : Node<'Msg> =
+        button id spec
+        |> Node.withTone ToneVariant.Brand
+        |> Node.withAppearance Appearance.Solid
+
+    /// Ergonomic `Secondary` button constructor (Phase 3160, D79): sets
+    /// `Appearance = Appearance.Outline` on `Node.Style`.
+    let secondaryButton (id: string) (spec: ButtonSpec<'Msg>) : Node<'Msg> =
+        button id spec |> Node.withAppearance Appearance.Outline
+
+    /// Ergonomic `Tertiary` button constructor (Phase 3160, D79): sets
+    /// `Tone = ToneVariant.Brand` and `Appearance = Appearance.Plain` on
+    /// `Node.Style`.
+    let tertiaryButton (id: string) (spec: ButtonSpec<'Msg>) : Node<'Msg> =
+        button id spec
+        |> Node.withTone ToneVariant.Brand
+        |> Node.withAppearance Appearance.Plain
+
+    /// Ergonomic `Destructive` button constructor (Phase 3160, D79): sets
+    /// `Tone = ToneVariant.Critical` and `Appearance = Appearance.Solid` on
+    /// `Node.Style`.
+    let destructiveButton (id: string) (spec: ButtonSpec<'Msg>) : Node<'Msg> =
+        button id spec
+        |> Node.withTone ToneVariant.Critical
+        |> Node.withAppearance Appearance.Solid
 
     /// A `Select`. Phase 1962 — the constructor enforces the single/multi
     /// `value` rule the record type cannot state: a multi-select

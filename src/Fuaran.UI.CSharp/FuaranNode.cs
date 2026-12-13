@@ -225,18 +225,10 @@ public sealed class FuaranNode
     /// <see cref="WithTooltip"/> gives: the slot is uniform across every kind.
     /// </para>
     /// </remarks>
-    public FuaranNode WithDirection(TextDirection direction)
+    private FuaranNode WithStyle(Func<FsGen.SemanticStyle, FsGen.SemanticStyle> update)
     {
         var style = Fs.ToNullable(Inner.Style) ?? global::Fuaran.UI.Defaults.style;
-        var updated = new FsGen.SemanticStyle(
-            style.Appearance,
-            direction.ToFs(),
-            style.Emphasis,
-            style.Role,
-            style.Surface,
-            style.Tone,
-            style.Voice,
-            style.Weight);
+        var updated = update(style);
 
         return new(new FsNode(
             Inner.Id,
@@ -253,6 +245,103 @@ public sealed class FuaranNode
             Inner.Tooltip,
             Inner.Visible));
     }
+
+    /// <summary>Declare the base direction of the value this node carries
+    /// (Fuaran-UI Phase 1472). Returns a new handle; the receiver is unchanged.</summary>
+    public FuaranNode WithDirection(TextDirection direction) =>
+        WithStyle(s => new FsGen.SemanticStyle(
+            s.Appearance,
+            direction.ToFs(),
+            s.Emphasis,
+            s.Role,
+            s.Surface,
+            s.Tone,
+            s.Voice,
+            s.Weight));
+
+    /// <summary>Set the node's semantic tone. Returns a new handle; the receiver is unchanged.</summary>
+    public FuaranNode WithTone(Tone tone) =>
+        WithStyle(s => new FsGen.SemanticStyle(
+            s.Appearance,
+            s.Direction,
+            s.Emphasis,
+            s.Role,
+            s.Surface,
+            tone.ToFs(),
+            s.Voice,
+            s.Weight));
+
+    /// <summary>Set the node's density weight. Returns a new handle; the receiver is unchanged.</summary>
+    public FuaranNode WithWeight(Weight weight) =>
+        WithStyle(s => new FsGen.SemanticStyle(
+            s.Appearance,
+            s.Direction,
+            s.Emphasis,
+            s.Role,
+            s.Surface,
+            s.Tone,
+            s.Voice,
+            weight.ToFs()));
+
+    /// <summary>Set the node's visual emphasis. Returns a new handle; the receiver is unchanged.</summary>
+    public FuaranNode WithEmphasis(Emphasis emphasis) =>
+        WithStyle(s => new FsGen.SemanticStyle(
+            s.Appearance,
+            s.Direction,
+            emphasis.ToFs(),
+            s.Role,
+            s.Surface,
+            s.Tone,
+            s.Voice,
+            s.Weight));
+
+    /// <summary>Set the node's semantic content role. Returns a new handle; the receiver is unchanged.</summary>
+    public FuaranNode WithRole(StyleRole role) =>
+        WithStyle(s => new FsGen.SemanticStyle(
+            s.Appearance,
+            s.Direction,
+            s.Emphasis,
+            role.ToFs(),
+            s.Surface,
+            s.Tone,
+            s.Voice,
+            s.Weight));
+
+    /// <summary>Set the node's font voice. Returns a new handle; the receiver is unchanged.</summary>
+    public FuaranNode WithVoice(FontVoice voice) =>
+        WithStyle(s => new FsGen.SemanticStyle(
+            s.Appearance,
+            s.Direction,
+            s.Emphasis,
+            s.Role,
+            s.Surface,
+            s.Tone,
+            voice.ToFs(),
+            s.Weight));
+
+    /// <summary>Set the node's visual appearance treatment. Returns a new handle; the receiver is unchanged.</summary>
+    public FuaranNode WithAppearance(Appearance appearance) =>
+        WithStyle(s => new FsGen.SemanticStyle(
+            appearance.ToFs(),
+            s.Direction,
+            s.Emphasis,
+            s.Role,
+            s.Surface,
+            s.Tone,
+            s.Voice,
+            s.Weight));
+
+    /// <summary>Set the node's hierarchical surface role. Returns a new handle; the receiver is unchanged.</summary>
+    public FuaranNode WithSurface(SurfaceRole surface) =>
+        WithStyle(s => new FsGen.SemanticStyle(
+            s.Appearance,
+            s.Direction,
+            s.Emphasis,
+            s.Role,
+            surface.ToFs(),
+            s.Tone,
+            s.Voice,
+            s.Weight));
 }
 
 /// <summary>

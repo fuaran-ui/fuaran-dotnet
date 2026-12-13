@@ -204,24 +204,18 @@ let scrollArea<'Msg> : ScrollAreaSpec<'Msg> =
 
 // ─── Display defaults ───────────────────────────────────────────────────────
 
-let heading: HeadingSpec =
-    { Level = 2
-      Text = emptyLiteral
-      Variant = HeadingVariant.Standard }
+let heading: HeadingSpec = { Level = 2; Text = emptyLiteral }
 
 let labelValueRow: LabelValueRowSpec =
     { Label = emptyLiteral
       Value = noBinding<float>
       Format = CellFormat.None
-      Emphasis = false
       Help = Option.None }
 
 let fact: FactSpec =
     { Label = emptyLiteral
       Value = emptyLiteral
       Icon = Option.None
-      Tone = ToneVariant.Default
-      Emphasis = false
       Help = Option.None
       Reference = Option.None }
 
@@ -234,9 +228,6 @@ let metric: MetricSpec =
     { Label = emptyLiteral
       Value = noBinding<float>
       Format = CellFormat.None
-      Tone = ToneVariant.Default
-      Weight = StyleWeight.Standard
-      Emphasis = Emphasis.Normal
       Trend = Option.None
       TrendFormat = Option.None
       TrendPolarity = TrendPolarity.HigherIsBetter
@@ -244,9 +235,7 @@ let metric: MetricSpec =
       Icon = Option.None
       Subtext = Option.None }
 
-let badge: BadgeSpec =
-    { Label = emptyLiteral
-      Variant = BadgeVariant.Neutral }
+let badge: BadgeSpec = { Label = emptyLiteral }
 
 /// Phase 2055 — the standalone icon seed: a decorative (`Label = None` →
 /// `aria-hidden`) medium icon in the default tone. `Icon` names the glyph and
@@ -254,7 +243,6 @@ let badge: BadgeSpec =
 let icon: IconSpec =
     { Icon = ""
       Size = IconSize.Medium
-      Tone = ToneVariant.Default
       Label = Option.None }
 
 let link: LinkSpec =
@@ -352,7 +340,6 @@ let treeItem: TreeItem =
 
 let toast: ToastSpec =
     { Message = emptyLiteral
-      Tone = ToneVariant.Info
       Open = Binding.Static(Some false)
       Dismissable = true }
 
@@ -425,8 +412,7 @@ let drawing: DrawingSpec =
 let skeleton: SkeletonSpec = { Rows = 3 }
 
 let callout: CalloutSpec =
-    { Tone = ToneVariant.Info
-      Heading = Option.None
+    { Heading = Option.None
       Body = emptyLiteral
       Icon = Option.None
       Dismissable = false }
@@ -435,15 +421,13 @@ let progress: ProgressSpec =
     { Fraction = Binding.Static(Some 0.0)
       Label = Option.None
       Caveat = Option.None
-      Indeterminate = false
-      Tone = ToneVariant.Default }
+      Indeterminate = false }
 
 // ─── Input defaults ─────────────────────────────────────────────────────────
 
 let button<'Msg> : ButtonSpec<'Msg> =
     { Label = emptyLiteral
       OnClick = Action.Chain []
-      Variant = ButtonVariant.Secondary
       Icon = Option.None
       Tooltip = Option.None
       Disabled = Option.None

@@ -449,7 +449,7 @@ module DisplayPlan =
         | BindingResolver.Errored msg -> sprintf "(error: %s)" msg
         | BindingResolver.I18nUnresolved key -> sprintf "[i18n:%s]" key
 
-    let heading (sources: BindingResolver.BindingSources) (spec: HeadingSpec) : Plan<'E> =
+    let heading (sources: BindingResolver.BindingSources) (style: SemanticStyle) (spec: HeadingSpec) : Plan<'E> =
         // HTML heading levels are 1..6; anything outside that range falls to h6.
         let tag =
             match spec.Level with
@@ -462,7 +462,7 @@ module DisplayPlan =
 
         Plan.classText
             tag
-            (Css.heading (Css.headingVariant spec.Variant))
+            (Css.heading (Css.headingVariant style.Role))
             (BindingResolver.resolveTextSource sources spec.Text)
 
     /// Phase 292 / 1032 — one deterministic GFM renderer, its link and image
@@ -492,10 +492,10 @@ module DisplayPlan =
     let text (sources: BindingResolver.BindingSources) (spec: TextSpec) : Plan<'E> =
         Plan.element "span" [] (Content.Text(BindingResolver.resolveTextSource sources spec.Text))
 
-    let badge (sources: BindingResolver.BindingSources) (spec: BadgeSpec) : Plan<'E> =
+    let badge (sources: BindingResolver.BindingSources) (style: SemanticStyle) (spec: BadgeSpec) : Plan<'E> =
         Plan.classText
             "span"
-            (Css.badge (Css.badgeVariant spec.Variant))
+            (Css.badge (Css.badgeVariant style.Tone))
             (BindingResolver.resolveTextSource sources spec.Label)
 
     /// A skeleton's rows are interchangeable placeholders with no identity
@@ -522,10 +522,10 @@ module DisplayPlan =
 
     /// Phase 821 — the standalone icon. Decorative (`Label = None`) is
     /// `aria-hidden`; labelled is `role="img"` + `aria-label`.
-    let icon (spec: IconSpec) : Plan<'E> =
+    let icon (style: SemanticStyle) (spec: IconSpec) : Plan<'E> =
         Plan.element
             "span"
-            ([ Prop.Attr("class", Css.icon (Theme.iconSizeClass spec.Size) (Theme.toneVar spec.Tone))
+            ([ Prop.Attr("class", Css.icon (Theme.iconSizeClass spec.Size) (Theme.toneVar style.Tone))
                Prop.Attr("data-icon", spec.Icon) ]
              @ (match spec.Label with
                 | Some label -> [ Prop.Attr("role", "img"); Prop.Attr("aria-label", label) ]
@@ -540,6 +540,7 @@ module DisplayPlan =
         (sources: BindingResolver.BindingSources)
         (resolution: BindingResolver.Resolution<float>)
         (field: Fuaran.Core.Field option)
+        (style: SemanticStyle)
         (spec: MetricSpec)
         : Plan<'E> =
         let text = BindingResolver.resolveTextSource sources
@@ -601,7 +602,7 @@ module DisplayPlan =
             spec.Subtext
             |> Plan.ofOption (fun s -> Plan.classText "div" Css.Class.MetricSubtext (text s))
 
-        Plan.classChildren "div" (Css.metric (Theme.toneVar spec.Tone)) (head @ comparisons @ [ subtext ])
+        Plan.classChildren "div" (Css.metric (Theme.toneVar style.Tone)) (head @ comparisons @ [ subtext ])
 
     /// Phase 2535 — the attribute a cited figure carries: `data-fact` holding the reference
     /// (WIRE_FORMAT.md §3.6.31). Nothing when the figure cites nothing. Every citing element
@@ -611,12 +612,12 @@ module DisplayPlan =
         reference |> Option.map (fun r -> Prop.Attr("data-fact", r)) |> Option.toList
 
     /// A labelled TEXT fact tile — Metric's chrome for a TextSource value.
-    let fact (sources: BindingResolver.BindingSources) (spec: FactSpec) : Plan<'E> =
+    let fact (sources: BindingResolver.BindingSources) (style: SemanticStyle) (spec: FactSpec) : Plan<'E> =
         let text = BindingResolver.resolveTextSource sources
 
         Plan.element
             "div"
-            (Prop.Attr("class", Css.fact (Theme.toneVar spec.Tone) (Css.factEmphasis spec.Emphasis))
+            (Prop.Attr("class", Css.fact (Theme.toneVar style.Tone) (Css.factEmphasis (style.Emphasis = Emphasis.Loud)))
              :: citationProps spec.Reference)
             (Content.Children
                 [ Plan.classText "div" Css.Class.FactLabel (text spec.Label)
@@ -630,12 +631,12 @@ module DisplayPlan =
 
     /// The dismiss affordance is inert on BOTH tiers — no handler is attached
     /// on the client either (Phase 2108 parity fix (a): the server omitted it).
-    let callout (sources: BindingResolver.BindingSources) (spec: CalloutSpec) : Plan<'E> =
+    let callout (sources: BindingResolver.BindingSources) (style: SemanticStyle) (spec: CalloutSpec) : Plan<'E> =
         let text = BindingResolver.resolveTextSource sources
 
         Plan.classChildren
             "div"
-            (Css.callout (Theme.toneVar spec.Tone))
+            (Css.callout (Theme.toneVar style.Tone))
             [ spec.Icon |> Plan.ofOption (iconHook Css.Class.CalloutIcon)
               spec.Heading
               |> Plan.ofOption (fun h -> Plan.classText "div" Css.Class.CalloutHeading (text h))
@@ -656,6 +657,7 @@ module DisplayPlan =
         (sources: BindingResolver.BindingSources)
         (styleSite: string -> (string * string) list -> string * Prop list)
         (resolution: BindingResolver.Resolution<float>)
+        (style: SemanticStyle)
         (spec: ProgressSpec)
         : Plan<'E> =
         let text = BindingResolver.resolveTextSource sources
@@ -670,7 +672,7 @@ module DisplayPlan =
 
         Plan.classChildren
             "div"
-            (Css.progress (Theme.toneVar spec.Tone) (Css.progressIndeterminate spec.Indeterminate))
+            (Css.progress (Theme.toneVar style.Tone) (Css.progressIndeterminate spec.Indeterminate))
             [ spec.Label
               |> Plan.ofOption (fun l -> Plan.classText "div" Css.Class.ProgressLabel (text l))
               Plan.classChildren
@@ -708,13 +710,14 @@ module DisplayPlan =
     let labelValueRow
         (sources: BindingResolver.BindingSources)
         (resolution: BindingResolver.Resolution<float>)
+        (style: SemanticStyle)
         (spec: LabelValueRowSpec)
         : Plan<'E> =
         let text = BindingResolver.resolveTextSource sources
 
         Plan.classChildren
             "div"
-            (Css.labelValueRow (Css.labelValueRowEmphasis spec.Emphasis))
+            (Css.labelValueRow (Css.labelValueRowEmphasis (style.Emphasis = Emphasis.Loud)))
             [ Plan.classChildren
                   "div"
                   "fuaran-label-value-row-label-block"
@@ -742,13 +745,13 @@ module DisplayPlan =
 
     /// Phase 289 — ALWAYS in the DOM (no portal); closed is the `hidden`
     /// attribute; `role="status"` + `aria-live="polite"` announce politely.
-    let toast (sources: BindingResolver.BindingSources) (spec: ToastSpec) : Plan<'E> =
+    let toast (sources: BindingResolver.BindingSources) (style: SemanticStyle) (spec: ToastSpec) : Plan<'E> =
         let isOpen =
             BindingResolver.tryResolve sources spec.Open |> Option.defaultValue false
 
         Plan.element
             "div"
-            ([ Prop.Attr("class", Css.toast (Theme.toneVar spec.Tone))
+            ([ Prop.Attr("class", Css.toast (Theme.toneVar style.Tone))
                Prop.Attr("role", "status")
                Prop.Attr("aria-live", "polite") ]
              @ (if isOpen then [] else [ Prop.Attr("hidden", "") ]))
@@ -2036,6 +2039,7 @@ module InputPlan =
     /// decoration its emitter applies (Phase 2290 ruling R1), not plan.
     let button
         (sources: BindingResolver.BindingSources)
+        (style: SemanticStyle)
         (spec: ButtonSpec<'Msg>)
         (semanticAttrs: (string * string) list)
         : Plan<'E> =
@@ -2043,7 +2047,7 @@ module InputPlan =
 
         Plan.element
             "button"
-            [ Prop.Attr("class", Css.button (Css.buttonVariant spec.Variant))
+            [ Prop.Attr("class", Css.button (Css.buttonVariant style.Appearance style.Tone))
               match spec.Tooltip with
               | Some t -> Prop.Attr("title", BindingResolver.resolveTextSource sources t)
               | None -> ()

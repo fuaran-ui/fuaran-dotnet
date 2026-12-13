@@ -51,8 +51,7 @@ let private exemplarTree () : Node<TestMsg> =
             [ Fuaran.heading
                   "wiz-title"
                   { Level = 1
-                    Text = TextSource.Literal "Onboarding"
-                    Variant = HeadingVariant.Standard }
+                    Text = TextSource.Literal "Onboarding" }
               Fuaran.stepper
                   "wiz-steps"
                   { ActiveStep = binding.state "wizard-step" 0

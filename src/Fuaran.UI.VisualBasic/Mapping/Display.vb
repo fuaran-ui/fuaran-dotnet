@@ -10,8 +10,7 @@ Friend Module DisplayMapping
         d("Badge") = Function(el) Csharp.Fuaran.Badge(
             New Csharp.BadgeOptions With {
                 .Id = Attr(el, "id"),
-                .Label = AsText(Attr(el, "label")),
-                .Variant = AsEnum(Of Csharp.BadgeVariant)(el, "variant", Csharp.BadgeVariant.Neutral)})
+                .Label = AsText(Attr(el, "label"))})
 
         d("Sparkline") = Function(el) Csharp.Fuaran.Sparkline(
             New Csharp.SparklineOptions With {.Id = Attr(el, "id"), .Source = OptDoubleSeqBinding(el, "source")})
@@ -23,7 +22,6 @@ Friend Module DisplayMapping
                 .Id = Attr(el, "id"),
                 .Body = AsText(Attr(el, "body")),
                 .Heading = OptText(el, "heading"),
-                .Tone = AsEnum(Of Csharp.Tone)(el, "tone", Csharp.Tone.Info),
                 .Icon = OptStr(el, "icon"),
                 .Dismissable = AttrBool(el, "dismissable")})
 
@@ -33,8 +31,7 @@ Friend Module DisplayMapping
                 .Fraction = OptDoubleBinding(el, "fraction"),
                 .Label = OptText(el, "label"),
                 .Caveat = OptText(el, "caveat"),
-                .Indeterminate = AttrBool(el, "indeterminate"),
-                .Tone = AsEnum(Of Csharp.Tone)(el, "tone", Csharp.Tone.Default)})
+                .Indeterminate = AttrBool(el, "indeterminate")})
 
         d("Skeleton") = Function(el) Csharp.Fuaran.Skeleton(
             New Csharp.SkeletonOptions With {.Id = Attr(el, "id"), .Rows = AttrInt(el, "rows", 3)})
@@ -44,7 +41,6 @@ Friend Module DisplayMapping
                 .Id = Attr(el, "id"),
                 .Icon = Attr(el, "icon"),
                 .Size = AsEnum(Of Csharp.IconSize)(el, "size", Csharp.IconSize.Medium),
-                .Tone = AsEnum(Of Csharp.Tone)(el, "tone", Csharp.Tone.Default),
                 .Label = Attr(el, "label")})
 
         d("LabelValueRow") = Function(el) Csharp.Fuaran.LabelValueRow(
@@ -53,7 +49,6 @@ Friend Module DisplayMapping
                 .Label = AsText(Attr(el, "label")),
                 .Value = AsDoubleBinding(Attr(el, "value")),
                 .Format = ReadFormat(el),
-                .Emphasis = AttrBool(el, "emphasis"),
                 .Help = OptText(el, "help")})
 
         ' 0.2.0 wave - the labeled TEXT fact tile (Metric's complement).
@@ -63,8 +58,6 @@ Friend Module DisplayMapping
                 .Label = AsText(Attr(el, "label")),
                 .Value = AsText(Attr(el, "value")),
                 .Icon = OptStr(el, "icon"),
-                .Tone = AsEnum(Of Csharp.Tone)(el, "tone", Csharp.Tone.Default),
-                .Emphasis = AttrBool(el, "emphasis"),
                 .Help = OptText(el, "help"),
                 .Reference = OptStr(el, "reference")})
 
@@ -167,7 +160,6 @@ Friend Module DisplayMapping
             New Csharp.ToastOptions With {
                 .Id = Attr(el, "id"),
                 .Message = AsText(Attr(el, "message")),
-                .Tone = AsEnum(Of Csharp.Tone)(el, "tone", Csharp.Tone.Info),
                 .Open = OptBoolBinding(el, "open"),
                 .Dismissable = AttrBool(el, "dismissable", True)})
 

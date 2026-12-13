@@ -66,9 +66,9 @@ let baseTree: Node<obj> =
                                         Label = TextSource.Literal "Revenue"
                                         Value = Binding.Static(Some 1234.5)
                                         Format = format.currency "GBP"
-                                        Tone = ToneVariant.Brand
                                         Trend = Some(Binding.Static(Some 0.07))
                                         TrendFormat = Some(format.percent (Some 1)) }
+                                |> Node.withTone ToneVariant.Brand
                                 Fuaran.markdown "markdown-1" "hello" ] }
                   Fuaran.card "card-1" { Defaults.card with Children = [] }
                   Fuaran.dashboard "dash-empty" Defaults.dashboard

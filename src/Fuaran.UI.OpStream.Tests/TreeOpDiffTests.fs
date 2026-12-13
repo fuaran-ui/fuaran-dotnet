@@ -67,25 +67,25 @@ let tests =
           }
 
           test "Metric single-scalar change → just that UpdateProp" {
-              let metric tone =
+              let metric polarity =
                   Fuaran.metric
                       "rev"
                       { Defaults.metric with
                           Label = TextSource.Literal "Revenue"
-                          Tone = tone }
+                          TrendPolarity = polarity }
 
-              let a = container "dash" [ metric ToneVariant.Default ]
-              let b = container "dash" [ metric ToneVariant.Brand ]
+              let a = container "dash" [ metric TrendPolarity.HigherIsBetter ]
+              let b = container "dash" [ metric TrendPolarity.LowerIsBetter ]
               let ops = roundTrip a b
 
-              // Only Tone drifted → exactly one UpdateProp("Tone"), no others.
+              // Only TrendPolarity drifted → exactly one UpdateProp("TrendPolarity"), no others.
               let updateProps =
                   ops
                   |> List.choose (function
                       | TreeOp.UpdateProp(NodeId "rev", field, _) -> Some field
                       | _ -> None)
 
-              Expect.equal updateProps [ "Tone" ] "only the changed scalar field is patched"
+              Expect.equal updateProps [ "TrendPolarity" ] "only the changed scalar field is patched"
 
               Expect.isFalse
                   (ops
@@ -585,26 +585,26 @@ let tests =
               | None -> failtest "expected an UpdateProp(\"Text\")"
           }
 
-          test "a variant-DU change (Metric.Tone) emits Wire with the canonical case name" {
-              let metric tone =
+          test "a variant-DU change (Metric.TrendPolarity) emits Wire with the canonical case name" {
+              let metric polarity =
                   Fuaran.metric
                       "rev"
                       { Defaults.metric with
                           Label = TextSource.Literal "Revenue"
-                          Tone = tone }
+                          TrendPolarity = polarity }
 
-              let a = container "dash" [ metric ToneVariant.Default ]
-              let b = container "dash" [ metric ToneVariant.Brand ]
+              let a = container "dash" [ metric TrendPolarity.HigherIsBetter ]
+              let b = container "dash" [ metric TrendPolarity.LowerIsBetter ]
               let ops = roundTrip a b
 
               match
                   ops
                   |> List.tryPick (function
-                      | TreeOp.UpdateProp(NodeId "rev", "Tone", pv) -> Some pv
+                      | TreeOp.UpdateProp(NodeId "rev", "TrendPolarity", pv) -> Some pv
                       | _ -> None)
               with
-              | Some(PropValue.Wire(JStr "Brand")) -> ()
-              | other -> failtestf "expected Wire(JStr \"Brand\"), got %A" other
+              | Some(PropValue.Wire(JStr "LowerIsBetter")) -> ()
+              | other -> failtestf "expected Wire(JStr \"LowerIsBetter\"), got %A" other
           }
 
           test "an int field change (Heading.Level) emits Wire JInt" {
@@ -656,14 +656,15 @@ let tests =
                               "h"
                               { Defaults.heading with
                                   Level = 1
-                                  Text = TextSource.Literal "T" } ],
+                                  Text = TextSource.Literal "T" }
+                          |> Node.withRole StyleRole.None ],
                     dashO
                         [ Fuaran.heading
                               "h"
                               { Defaults.heading with
                                   Level = 3
-                                  Text = TextSource.Literal "T"
-                                  Variant = HeadingVariant.Eyebrow } ]
+                                  Text = TextSource.Literal "T" }
+                          |> Node.withRole StyleRole.Eyebrow ]
 
                     "optional field Some → Some",
                     dashO

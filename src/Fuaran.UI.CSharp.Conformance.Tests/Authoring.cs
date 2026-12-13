@@ -15,7 +15,7 @@ internal static class Authoring
             return;
         }
 
-        Match(h, "badge-1", Fuaran.Badge(new() { Id = "badge-1", Label = "Beta", Variant = BadgeVariant.Info }));
+        Match(h, "badge-1", Fuaran.Badge(new() { Id = "badge-1", Label = "Beta" }).WithTone(Tone.Info));
 
         Match(h, "list-1", Fuaran.List(new()
         {

@@ -27,8 +27,8 @@ let private calloutWith (tone: ToneVariant) (a11y: Accessibility option) : Node<
         Fuaran.callout
             "c"
             { Defaults.callout with
-                Body = TextSource.Literal "Disk almost full"
-                Tone = tone }
+                Body = TextSource.Literal "Disk almost full" }
+        |> Node.withTone tone
 
     { n with Accessibility = a11y }
 

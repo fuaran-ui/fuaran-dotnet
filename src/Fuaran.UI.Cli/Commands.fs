@@ -440,22 +440,18 @@ let private analyticalPreviewScreen (resolved: ResolvedTheme) : Node<unit> =
                       { Defaults.box with
                           Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
                           Children =
-                              [ Fuaran.button
+                              [ Fuaran.primaryButton
                                     "cd-preview-primary"
                                     { Defaults.button with
-                                        Label = TextSource.Literal "Run Analysis"
-                                        Variant = ButtonVariant.Primary }
-                                |> Node.withTone ToneVariant.Brand
-                                Fuaran.button
+                                        Label = TextSource.Literal "Run Analysis" }
+                                Fuaran.secondaryButton
                                     "cd-preview-secondary"
                                     { Defaults.button with
-                                        Label = TextSource.Literal "Export Bundle"
-                                        Variant = ButtonVariant.Secondary }
-                                Fuaran.button
+                                        Label = TextSource.Literal "Export Bundle" }
+                                Fuaran.destructiveButton
                                     "cd-preview-critical"
                                     { Defaults.button with
-                                        Label = TextSource.Literal "Reset"
-                                        Variant = ButtonVariant.Destructive } ] }
+                                        Label = TextSource.Literal "Reset" } ] }
                   Fuaran.box
                       "cd-preview-kpis"
                       { Defaults.box with
@@ -481,7 +477,6 @@ let private analyticalPreviewScreen (resolved: ResolvedTheme) : Node<unit> =
                   Fuaran.callout
                       "cd-preview-callout"
                       { Defaults.callout with
-                          Tone = ToneVariant.Info
                           Heading = Some(TextSource.Literal "Theme Verification")
                           Body =
                               TextSource.Literal(
@@ -491,6 +486,7 @@ let private analyticalPreviewScreen (resolved: ResolvedTheme) : Node<unit> =
                                       resolved.Light.Canvas.Baselines.PrimaryInk
                                       resolved.Light.Chrome.Baselines.SurfaceBg
                               ) }
+                  |> Node.withTone ToneVariant.Info
                   Fuaran.chart
                       "cd-preview-chart"
                       { Defaults.chart with

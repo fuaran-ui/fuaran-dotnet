@@ -46,26 +46,47 @@ internal static class EnumMap
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared Emphasis case"),
         };
 
-    internal static FsGen.ButtonVariant ToFs(this ButtonVariant v) =>
+    internal static FsGen.StyleRole ToFs(this StyleRole v) =>
         v switch
         {
-            ButtonVariant.Primary => FsGen.ButtonVariant.Primary,
-            ButtonVariant.Secondary => FsGen.ButtonVariant.Secondary,
-            ButtonVariant.Tertiary => FsGen.ButtonVariant.Tertiary,
-            ButtonVariant.Destructive => FsGen.ButtonVariant.Destructive,
-            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ButtonVariant case"),
+            StyleRole.None => FsGen.StyleRole.None,
+            StyleRole.Eyebrow => FsGen.StyleRole.Eyebrow,
+            StyleRole.Data => FsGen.StyleRole.Data,
+            StyleRole.Lede => FsGen.StyleRole.Lede,
+            StyleRole.Caption => FsGen.StyleRole.Caption,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared StyleRole case"),
         };
 
-    internal static FsGen.BadgeVariant ToFs(this BadgeVariant v) =>
+    internal static FsGen.FontVoice ToFs(this FontVoice v) =>
         v switch
         {
-            BadgeVariant.Neutral => FsGen.BadgeVariant.Neutral,
-            BadgeVariant.Brand => FsGen.BadgeVariant.Brand,
-            BadgeVariant.Success => FsGen.BadgeVariant.Success,
-            BadgeVariant.Warning => FsGen.BadgeVariant.Warning,
-            BadgeVariant.Critical => FsGen.BadgeVariant.Critical,
-            BadgeVariant.Info => FsGen.BadgeVariant.Info,
-            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared BadgeVariant case"),
+            FontVoice.Default => FsGen.FontVoice.Default,
+            FontVoice.Display => FsGen.FontVoice.Display,
+            FontVoice.Structural => FsGen.FontVoice.Structural,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared FontVoice case"),
+        };
+
+    internal static FsGen.Appearance ToFs(this Appearance v) =>
+        v switch
+        {
+            Appearance.Auto => FsGen.Appearance.Auto,
+            Appearance.Plain => FsGen.Appearance.Plain,
+            Appearance.Subtle => FsGen.Appearance.Subtle,
+            Appearance.Outline => FsGen.Appearance.Outline,
+            Appearance.Solid => FsGen.Appearance.Solid,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared Appearance case"),
+        };
+
+    internal static FsGen.SurfaceRole ToFs(this SurfaceRole v) =>
+        v switch
+        {
+            SurfaceRole.Auto => FsGen.SurfaceRole.Auto,
+            SurfaceRole.Canvas => FsGen.SurfaceRole.Canvas,
+            SurfaceRole.Region => FsGen.SurfaceRole.Region,
+            SurfaceRole.Sunken => FsGen.SurfaceRole.Sunken,
+            SurfaceRole.Chrome => FsGen.SurfaceRole.Chrome,
+            SurfaceRole.Overlay => FsGen.SurfaceRole.Overlay,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared SurfaceRole case"),
         };
 
     internal static FsGen.TextDirection ToFs(this TextDirection v) =>
@@ -83,16 +104,6 @@ internal static class EnumMap
             Orientation.Vertical => FsGen.Orientation.Vertical,
             Orientation.Horizontal => FsGen.Orientation.Horizontal,
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared Orientation case"),
-        };
-
-    internal static FsGen.HeadingVariant ToFs(this HeadingVariant v) =>
-        v switch
-        {
-            HeadingVariant.Standard => FsGen.HeadingVariant.Standard,
-            HeadingVariant.Eyebrow => FsGen.HeadingVariant.Eyebrow,
-            HeadingVariant.Caption => FsGen.HeadingVariant.Caption,
-            HeadingVariant.Lead => FsGen.HeadingVariant.Lead,
-            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared HeadingVariant case"),
         };
 
     internal static FsGen.ImageVariant ToFs(this ImageVariant v) =>

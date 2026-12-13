@@ -64,17 +64,11 @@ open Fuaran.Core.Idl
 
 
 
-let private headingVariant =
-    Declare.enumOf "HeadingVariant" [ "Standard"; "Eyebrow"; "Caption"; "Lead" ]
-
 /// Phase 812 — the anti-scraper render strategy for a `Link`. `Email` marks a
 /// `mailto:` link whose address must not appear in plaintext in emitted HTML.
 /// The wire string is lower-case (`"email"`), so the enum declares an explicit
 /// case-to-wire mapping rather than relying on the identity default.
 let private linkProtection = Declare.enumWith "LinkProtection" [ "Email", "email" ]
-
-let private badgeVariant =
-    Declare.enumOf "BadgeVariant" [ "Neutral"; "Brand"; "Success"; "Warning"; "Critical"; "Info" ]
 
 let private orientation = Declare.enumOf "Orientation" [ "Vertical"; "Horizontal" ]
 
@@ -233,9 +227,6 @@ let private motion =
 /// adds `Both`).
 let private scrollOrientation =
     Declare.enumOf "ScrollOrientation" [ "Vertical"; "Horizontal"; "Both" ]
-
-let private buttonVariant =
-    Declare.enumOf "ButtonVariant" [ "Primary"; "Secondary"; "Tertiary"; "Destructive" ]
 
 /// Fuaran-UI Phase 1119 — WHICH overlay a `Modal` node is. `Modal` is the
 /// blocking task surface (scrim, focus trap, `aria-modal`); `Popover` is the
@@ -2639,18 +2630,11 @@ let displayKinds: IdlKind list =
     [ { Tag = "Heading"
         Category = "Display"
         Annotations = Annotations.Empty
-        // Phase 2300 — the declared-default rule (WIRE_FORMAT §3.6): every
-        // `variant` whose authoring default is one of its cases omits at that
-        // case. The declared default IS the `Defaults.fs` value, so a
-        // default-authored node and an absent member mean the same thing.
-        Fields =
-          [ req "level" TInt
-            req "text" TS
-            omit "variant" (TEnum "HeadingVariant") (VEnum "Standard") ] }
+        Fields = [ req "level" TInt; req "text" TS ] }
       { Tag = "Badge"
         Category = "Display"
         Annotations = Annotations.Empty
-        Fields = [ req "label" TS; omit "variant" (TEnum "BadgeVariant") (VEnum "Neutral") ] }
+        Fields = [ req "label" TS ] }
       { Tag = "Markdown"
         Category = "Display"
         Annotations = Annotations.Empty
@@ -2685,7 +2669,6 @@ let displayKinds: IdlKind list =
         Fields =
           [ req "icon" icon
             omit "size" (TEnum "IconSize") (VEnum "Medium")
-            omit "tone" (TEnum "ToneVariant") (VEnum "Default")
             opt "label" TStr ] }
       { Tag = "List"
         Category = "Display"
@@ -2872,7 +2855,6 @@ let displayKinds: IdlKind list =
         Fields =
           [ req "body" TS
             omit "dismissable" TBool (VBool false)
-            omit "tone" (TEnum "ToneVariant") (VEnum "Default")
             opt "heading" TS
             opt "icon" icon ] }
       { Tag = "Progress"
@@ -2881,7 +2863,6 @@ let displayKinds: IdlKind list =
         Fields =
           [ req "fraction" (bindingOf TFloat)
             omit "indeterminate" TBool (VBool false)
-            omit "tone" (TEnum "ToneVariant") (VEnum "Default")
             opt "label" TS
             opt "caveat" TS ] }
       { Tag = "Metric"
@@ -2892,9 +2873,6 @@ let displayKinds: IdlKind list =
             // Fuaran-UI 0.2.x renamed Metric's binding slot `source` → `value`.
             req "value" (bindingOf TFloat)
             omit "format" CF (VUnion("None", []))
-            omit "tone" (TEnum "ToneVariant") (VEnum "Default")
-            omit "weight" (TEnum "StyleWeight") (VEnum "Standard")
-            omit "emphasis" (TEnum "Emphasis") (VEnum "Normal")
             opt "trend" (bindingOf TFloat)
             opt "trendFormat" CF
             // Phase 867 — which direction of this quantity is GOOD. Omitted at
@@ -2912,24 +2890,20 @@ let displayKinds: IdlKind list =
         Category = "Display"
         Annotations = Annotations.Empty
         Fields =
-          [ omit "emphasis" TBool (VBool false)
-            omit "format" CF (VUnion("None", []))
+          [ omit "format" CF (VUnion("None", []))
             req "label" TS
             // Fuaran-UI 0.2.x renamed the binding slot `source` → `value`.
             req "value" (bindingOf TFloat)
             opt "help" TS ] }
       // `Fact` — a labelled TEXT fact (LabelValueRow's sibling: that one's `value`
-      // is a numeric binding, this one's is a TextSource). `emphasis` is the
-      // behavioural bool, emitted only when true; `tone` omits at Default.
+      // is a numeric binding, this one's is a TextSource).
       { Tag = "Fact"
         Category = "Display"
         Annotations = Annotations.Empty
         Fields =
-          [ omit "emphasis" TBool (VBool false)
-            opt "help" TS
+          [ opt "help" TS
             opt "icon" icon
             req "label" TS
-            omit "tone" (TEnum "ToneVariant") (VEnum "Default")
             req "value" TS
             factReference ] }
       { Tag = "Sparkline"
@@ -2963,8 +2937,7 @@ let displayKinds: IdlKind list =
         Fields =
           [ omit "dismissable" TBool (VBool true)
             req "message" TS
-            req "open" (bindingOf TBool)
-            omit "tone" (TEnum "ToneVariant") (VEnum "Default") ] }
+            req "open" (bindingOf TBool) ] }
       // Phase 679 — `Drawing`. Its closure (Shape / DrawStyle / DrawPoint /
       // CurveCommand / ViewBox / TextAnchor) is declared above the meta kinds.
       // Phase 3076 — additive optional `manipulation` slot (omitted when None).
@@ -3141,7 +3114,6 @@ let inputKinds: IdlKind list =
         Fields =
           [ req "label" (TUnion("TextSource", []))
             req "onClick" (TUnion("Action", []))
-            omit "variant" (TEnum "ButtonVariant") (VEnum "Secondary")
             opt "icon" TStr
             // WIRE_FORMAT.md §10.1 — `ButtonSpec.Tooltip` is typed surface but
             // NOT wire vocabulary: never emitted, restored to `None` on decode.
@@ -4208,9 +4180,7 @@ let private declared: Idl =
           chartAnnotation
           chartScale ]
       Enums =
-        [ headingVariant
-          linkProtection
-          badgeVariant
+        [ linkProtection
           orientation
           boxRole
           mathDisplay
@@ -4224,7 +4194,6 @@ let private declared: Idl =
           emphasis
           trendPolarity
           scrollOrientation
-          buttonVariant
           modalityKind
           fileReadEncoding
           navigateTarget
@@ -4445,9 +4414,8 @@ let private lines (ls: string list) : string = String.concat "\n" ls
 let private docs: (string * string) list =
     [
       // Kinds and their fields
-      "kind:Badge", "Display kind (§4b): a short inline status label coloured by a variant."
+      "kind:Badge", "Display kind (§4b): a short inline status label styled via `Node.style`."
       "kind-field:Badge.label", "The badge text."
-      "kind-field:Badge.variant", "The badge's colour role. Omitted means `Neutral`."
       "kind:Box",
       "Layout kind (§4b): the general container, whose `layout` says how its children arrange and whose `role` says what the container means."
       "kind-field:Box.children", "The child nodes the box arranges, in order."
@@ -4463,7 +4431,6 @@ let private docs: (string * string) list =
       "kind:Button", "Input kind (§4b): a clickable control that dispatches an `Action`."
       "kind-field:Button.label", "The visible button text."
       "kind-field:Button.onClick", "The `Action` dispatched when the button is activated."
-      "kind-field:Button.variant", "The button's visual emphasis. Omitted means `Secondary`."
       "kind-field:Button.icon", "An optional icon name rendered with the label. Omitted means no icon."
       "kind-field:Button.tooltip",
       "Superseded host-only hint that never reaches the wire (§10.1); use the node-level `Tooltip` trait instead."
@@ -4476,7 +4443,6 @@ let private docs: (string * string) list =
       "kind-field:Callout.body", "The callout's message text."
       "kind-field:Callout.dismissable",
       "Whether the callout offers a close affordance. Omitted means `false` (the opposite default to `Toast.dismissable`)."
-      "kind-field:Callout.tone", "The status colour of the banner. Omitted means `Default`."
       "kind-field:Callout.heading", "An optional title shown above the body. Omitted means no heading."
       "kind-field:Callout.icon", "An optional icon name shown beside the message. Omitted means no icon."
       "kind:Chart", "Visualisation kind (§4b): a chart of bound rows, plotting `yFields` against `xField`."
@@ -4617,11 +4583,9 @@ let private docs: (string * string) list =
       "kind-field:ErrorBoundary.fallback", "The subtree rendered instead when `child` fails."
       "kind:Fact",
       "Display kind (§4b): a labelled text fact such as Patient: Alice Smith, the text counterpart of the numeric `LabelValueRow`."
-      "kind-field:Fact.emphasis", "Whether the value gets KPI-tile prominence. Omitted means `false`."
       "kind-field:Fact.help", "Optional small print shown under the label. Omitted means none."
       "kind-field:Fact.icon", "An optional icon name shown with the fact. Omitted means no icon."
       "kind-field:Fact.label", "The fact's label."
-      "kind-field:Fact.tone", "The status colour of the fact. Omitted means `Default`."
       "kind-field:Fact.value", "The fact's text value, which may be literal, translated or bound."
       "kind-field:Fact.reference",
       "The citation naming the fact behind this value, a bare string the language never parses or resolves; a renderer stamps it as `data-fact` (§3.6.31). Omitted means no citation."
@@ -4671,8 +4635,6 @@ let private docs: (string * string) list =
       "kind:Heading", "Display kind (§4b): a section heading rendered as `<h1>`–`<h6>`."
       "kind-field:Heading.level", "The heading rank, rendered as the matching `<h1>`–`<h6>` element."
       "kind-field:Heading.text", "The heading text."
-      "kind-field:Heading.variant",
-      "A presentation variant (eyebrow, caption, lead) added as a class without changing the heading element. Omitted means `Standard`."
       "kind:Icon",
       lines
           [ "Phase 821 — the standalone icon-only display kind: a decorative or"
@@ -4682,7 +4644,6 @@ let private docs: (string * string) list =
             "(`role=\"img\"` + `aria-label`)." ]
       "kind-field:Icon.icon", "The icon name to render."
       "kind-field:Icon.size", "The glyph size. Omitted means `Medium`."
-      "kind-field:Icon.tone", "The glyph colour. Omitted means `Default`."
       "kind-field:Icon.label",
       "The icon's accessible name. Omitted means the icon is decorative and hidden from assistive technology."
       "kind:Image",
@@ -4703,7 +4664,6 @@ let private docs: (string * string) list =
       "An optional caption; present, the image renders as a `<figure>` with `<figcaption>`. Omitted means a bare image."
       "kind:LabelValueRow",
       "Display kind (§4b): a label beside a formatted numeric value, such as one line of a summary."
-      "kind-field:LabelValueRow.emphasis", "Whether the row is emphasised, as for a total. Omitted means `false`."
       "kind-field:LabelValueRow.format",
       "How the number is formatted for display. Omitted means `None` (no formatting)."
       "kind-field:LabelValueRow.label", "The row's label."
@@ -4750,9 +4710,6 @@ let private docs: (string * string) list =
       "kind-field:Metric.label", "The metric's label."
       "kind-field:Metric.value", "The headline number, static or bound."
       "kind-field:Metric.format", "How the headline number is formatted. Omitted means `None` (no formatting)."
-      "kind-field:Metric.tone", "The colour of the tile, saying how this reading stands. Omitted means `Default`."
-      "kind-field:Metric.weight", "The tile's density. Omitted means `Standard`."
-      "kind-field:Metric.emphasis", "The tile's visual prominence. Omitted means `Normal`."
       "kind-field:Metric.trend", "An optional change value shown as the primary trend line. Omitted means no trend."
       "kind-field:Metric.trendFormat",
       "An optional format for the trend value. Omitted means the trend is not given its own format."
@@ -4789,7 +4746,6 @@ let private docs: (string * string) list =
       "kind-field:Progress.fraction", "The completed fraction, from 0 to 1, static or bound."
       "kind-field:Progress.indeterminate",
       "Whether the indicator shows activity with no measurable bound; pair it with a `caveat`. Omitted means `false`."
-      "kind-field:Progress.tone", "The indicator's colour. Omitted means `Default`."
       "kind-field:Progress.label", "An optional label describing the task. Omitted means none."
       "kind-field:Progress.caveat",
       "An optional note qualifying the progress, such as why no honest bound exists. Omitted means none."
@@ -4869,7 +4825,6 @@ let private docs: (string * string) list =
       "Whether the toast offers a close affordance. Omitted means `true` (the opposite default to `Callout.dismissable`)."
       "kind-field:Toast.message", "The notification text."
       "kind-field:Toast.open", "Whether the toast is shown; resolving `true` shows it."
-      "kind-field:Toast.tone", "The status colour of the toast. Omitted means `Default`."
       "kind:Tree",
       "Display kind (§4b): a hierarchy of `TreeItem` rows the reader walks with one focus, opening and closing rows, following the WAI-ARIA tree pattern."
       "kind-field:Tree.expandedStateKey",
@@ -5717,13 +5672,6 @@ let private docs: (string * string) list =
       "enum-case:Appearance.Subtle", "Soft tinted fill without hard contrast border."
       "enum-case:Appearance.Outline", "Transparent or neutral fill with a visible perimeter border."
       "enum-case:Appearance.Solid", "High-emphasis filled ground with contrasting foreground ink."
-      "enum:BadgeVariant", "The visual tone of a `Badge`, from neutral through brand to the status colours."
-      "enum-case:BadgeVariant.Neutral", "A plain, untinted badge; the default."
-      "enum-case:BadgeVariant.Brand", "Tinted with the primary brand accent."
-      "enum-case:BadgeVariant.Success", "Tinted as a success state."
-      "enum-case:BadgeVariant.Warning", "Tinted as a warning state."
-      "enum-case:BadgeVariant.Critical", "Tinted as an error or critical state."
-      "enum-case:BadgeVariant.Info", "Tinted as an informational accent."
       "enum:BoxRole", "Which semantic landmark element a `Box` container emits, orthogonal to its layout and surface."
       "enum-case:BoxRole.Group",
       "A plain grouping container (`<div>`) with no landmark or surface of its own; the default."
@@ -5734,11 +5682,6 @@ let private docs: (string * string) list =
       "enum-case:BoxRole.Aside", "A complementary or marginalia landmark (`<aside>`)."
       "enum-case:BoxRole.Header", "An introductory header landmark (`<header>`)."
       "enum-case:BoxRole.Footer", "A trailing footer landmark (`<footer>`)."
-      "enum:ButtonVariant", "The visual weight of a `Button`, from the primary call to action to a destructive one."
-      "enum-case:ButtonVariant.Primary", "The main call to action."
-      "enum-case:ButtonVariant.Secondary", "A standard, lower-emphasis action; the default."
-      "enum-case:ButtonVariant.Tertiary", "The lightest-weight action."
-      "enum-case:ButtonVariant.Destructive", "An action that deletes or destroys something."
       "enum:CaptureSource",
       "Which of the reader's recording devices a `FileUpload` asks the platform to open instead of the file picker; a request the user agent may ignore."
       "enum-case:CaptureSource.Camera", "Ask for the environment-facing camera."
@@ -5898,11 +5841,6 @@ let private docs: (string * string) list =
       "A mismatch is routed through the node's error path instead of rendering."
       "enum-case:HashStrictness.AdvisoryWarning", "A mismatch renders normally and logs a warning."
       "enum-case:HashStrictness.Enforced", "A mismatch is also a build-time error from the validator."
-      "enum:HeadingVariant", "The typographic treatment of a `Heading`; the heading level is kept whatever the variant."
-      "enum-case:HeadingVariant.Standard", "An ordinary heading; the default."
-      "enum-case:HeadingVariant.Eyebrow", "A small, upper-case kicker shown above a title."
-      "enum-case:HeadingVariant.Caption", "A small, muted caption-style heading."
-      "enum-case:HeadingVariant.Lead", "A larger, prominent lead heading."
       "enum:HostEffect",
       "The host-effect axis of an `EffectClass`: whether a fragment leaves the host alone, reads from it, or writes to it."
       "enum-case:HostEffect.Pure", "Touches no host state."

@@ -40,12 +40,14 @@ let private revenueMetric: Node<obj> =
             { Defaults.metric with
                 Label = TextSource.Literal "Revenue"
                 Value = Binding.Static(Some 0.0)
-                Format = CellFormat.Currency("USD", None, None)
-                Tone = ToneVariant.Brand }
+                Format = CellFormat.Currency("USD", None, None) }
         )
       // `None` is the canonical empty-state / default-style shape since the swap.
       State = None
-      Style = None
+      Style =
+        Some
+            { Defaults.style with
+                Tone = ToneVariant.Brand }
       Accessibility = None
       Motion = None
       Fallback = None
@@ -158,9 +160,10 @@ let tests =
                       | other -> failtestf "Expected Currency 'GBP', got %A" other
           }
 
-          test "UpdateProp { path=\"Tone\", value=\"Warning\" } applies the string-enum DU via wire decode" {
+          test
+              "UpdateProp { path=\"TrendPolarity\", value=\"LowerIsBetter\" } applies the string-enum DU via wire decode" {
               let wire =
-                  """{"$type":"UpdateProp","target":"revenue","path":"Tone","value":"Warning"}"""
+                  """{"$type":"UpdateProp","target":"revenue","path":"TrendPolarity","value":"LowerIsBetter"}"""
 
               match JsonDecode.decodeOp wire with
               | Error e -> failtestf "decodeOp failed: %A" e
@@ -169,7 +172,11 @@ let tests =
                   | Error err -> failtestf "Apply.apply failed: %A" err
                   | Ok updated ->
                       let spec = metricOf updated
-                      Expect.equal spec.Tone ToneVariant.Warning "Tone updated to Warning"
+
+                      Expect.equal
+                          spec.TrendPolarity
+                          TrendPolarity.LowerIsBetter
+                          "TrendPolarity updated to LowerIsBetter"
           }
 
           // ─── Nested paths via wire decode (Phase 364) ──────────────────────

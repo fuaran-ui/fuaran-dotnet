@@ -82,7 +82,7 @@ let tests =
               "the behaviour attachment points each planned kind declares"
               [ test "Button: one click point" {
                     let plan: ElementPlan.Plan<string> =
-                        ElementPlan.InputPlan.button BindingResolver.empty Defaults.button []
+                        ElementPlan.InputPlan.button BindingResolver.empty Defaults.style Defaults.button []
 
                     Expect.equal (ElementPlan.Attach.points plan) [ ElementPlan.Attach.ButtonClick, "" ] "click"
                 }

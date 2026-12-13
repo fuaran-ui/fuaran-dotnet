@@ -190,6 +190,7 @@ let tests =
                             BindingResolver.empty
                             (styleSite Csp.Permissive None "p")
                             (BindingResolver.Resolved 0.5)
+                            Defaults.style
                             { Defaults.progress with
                                 Fraction = Binding.Static(Some 0.5) }
 

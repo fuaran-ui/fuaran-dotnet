@@ -310,40 +310,30 @@ let private withOnly (kind: string) (replacement: Bundle.Specimen) =
 let shown =
     testList
         "Design-system bundle — the cards show what they say"
-        [ test "a spec-toned kind is swept through its spec, the rest through the node style" {
+        [ test "every styled kind is swept through its node style" {
               let callout = (specimen "Callout").Build brandAxes
-
-              match callout.Kind with
-              | NodeKind.Callout spec -> Expect.equal spec.Tone ToneVariant.Brand "Callout reads its tone from its spec"
-              | other -> failtest $"the Callout specimen built {other}"
 
               Expect.equal
                   (callout.Style |> Option.map _.Tone)
-                  (Some ToneVariant.Default)
-                  "and its node style is left at the default"
+                  (Some ToneVariant.Brand)
+                  "Callout carries its tone in its node style"
 
-              match ((specimen "Metric").Build(ToneVariant.Default, StyleWeight.Compact, Emphasis.Loud)).Kind with
-              | NodeKind.Metric spec ->
-                  Expect.equal spec.Weight StyleWeight.Compact "Metric's own weight field carries the weight axis"
-                  Expect.equal spec.Emphasis Emphasis.Loud "and its emphasis field the emphasis axis"
-              | other -> failtest $"the Metric specimen built {other}"
+              match ((specimen "Metric").Build(ToneVariant.Default, StyleWeight.Compact, Emphasis.Loud)).Style with
+              | Some style ->
+                  Expect.equal style.Weight StyleWeight.Compact "Metric carries weight in its node style"
+                  Expect.equal style.Emphasis Emphasis.Loud "and emphasis in its node style"
+              | None -> failtest "the Metric specimen built with Style = None"
 
               let chart = (specimen "Chart").Build brandAxes
 
               Expect.equal
                   (chart.Style |> Option.map _.Tone)
                   (Some ToneVariant.Brand)
-                  "Chart declares no spec tone, so the node style carries it"
+                  "Chart carries its tone in its node style"
           }
 
-          test "every kind whose spec carries a tone shows all seven tones" {
-              let toned =
-                  Bundle.idlKinds ()
-                  |> List.filter (fun k -> k.Fields |> List.exists (fun f -> f.Type = "ToneVariant"))
-                  |> List.map _.Tag
-
-              Expect.containsAll toned [ "Callout"; "Metric" ] "the IDL declares Callout and Metric spec tones"
-
+          test "every tone-bearing kind shows all seven tones" {
+              let toned = [ "Badge"; "Callout"; "Icon"; "Metric"; "Progress" ]
               let bundle = Bundle.build Defaults.theme None (defaults ())
 
               for kind in toned do
@@ -784,8 +774,8 @@ let commonShapes =
                                   [ Fuaran.badge
                                         "q-status"
                                         { Defaults.badge with
-                                            Label = TextSource.Literal "Needs attention"
-                                            Variant = BadgeVariant.Warning }
+                                            Label = TextSource.Literal "Needs attention" }
+                                    |> Fuaran.UI.Node.withTone ToneVariant.Warning
                                     Fuaran.labelValueRow
                                         "q-rows"
                                         { Defaults.labelValueRow with

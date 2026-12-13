@@ -239,33 +239,39 @@ let inline metricTrend (sentiment: string) : string =
 //  each kept a copy of these maps were two places a new case could be spelled
 //  two ways.
 
-/// The badge variant's class fragment, for [[badge]].
-let badgeVariant (variant: BadgeVariant) : string =
-    match variant with
-    | BadgeVariant.Neutral -> "neutral"
-    | BadgeVariant.Brand -> "brand"
-    | BadgeVariant.Success -> "success"
-    | BadgeVariant.Warning -> "warning"
-    | BadgeVariant.Critical -> "critical"
-    | BadgeVariant.Info -> "info"
+/// The badge tone's class fragment, for [[badge]]. `Default` and `Subdued` map
+/// to `neutral` so badges without an explicit severity keep their neutral
+/// styling.
+let badgeVariant (tone: ToneVariant) : string =
+    match tone with
+    | ToneVariant.Default
+    | ToneVariant.Subdued -> "neutral"
+    | ToneVariant.Brand -> "brand"
+    | ToneVariant.Success -> "success"
+    | ToneVariant.Warning -> "warning"
+    | ToneVariant.Critical -> "critical"
+    | ToneVariant.Info -> "info"
 
-/// The button variant's class fragment, for [[button]] / [[buttonUnwired]].
-let buttonVariant (variant: ButtonVariant) : string =
-    match variant with
-    | ButtonVariant.Primary -> "primary"
-    | ButtonVariant.Secondary -> "secondary"
-    | ButtonVariant.Tertiary -> "tertiary"
-    | ButtonVariant.Destructive -> "destructive"
+/// The button variant's class fragment, for [[button]] / [[buttonUnwired]],
+/// resolved from `Node.Style` (`Appearance` + `Tone`).
+let buttonVariant (appearance: Appearance) (tone: ToneVariant) : string =
+    match appearance, tone with
+    | Appearance.Solid, ToneVariant.Critical -> "destructive"
+    | Appearance.Solid, _ -> "primary"
+    | Appearance.Plain, _ -> "tertiary"
+    | Appearance.Auto, _
+    | Appearance.Subtle, _
+    | Appearance.Outline, _ -> "secondary"
 
-/// The heading variant's modifier, for [[heading]]: `""` for the standard
-/// heading (so its class is byte-identical to a pre-variant tree), else a
-/// leading-space `fuaran-heading-<variant>`.
-let headingVariant (variant: HeadingVariant) : string =
-    match variant with
-    | HeadingVariant.Standard -> ""
-    | HeadingVariant.Eyebrow -> " fuaran-heading-eyebrow"
-    | HeadingVariant.Caption -> " fuaran-heading-caption"
-    | HeadingVariant.Lead -> " fuaran-heading-lead"
+/// The heading role's modifier, for [[heading]]: `""` for standard headings,
+/// else a leading-space `fuaran-heading-<variant>` matching `StyleRole`.
+let headingVariant (role: StyleRole) : string =
+    match role with
+    | StyleRole.Eyebrow -> " fuaran-heading-eyebrow"
+    | StyleRole.Caption -> " fuaran-heading-caption"
+    | StyleRole.Lede -> " fuaran-heading-lead"
+    | StyleRole.None
+    | StyleRole.Data -> ""
 
 /// A flex stack's direction class, for [[layoutStack]].
 let stackDirection (direction: Orientation) : string =

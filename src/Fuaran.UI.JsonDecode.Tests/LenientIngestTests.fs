@@ -45,7 +45,7 @@ let tests =
 
           test "bare-string canonical form holds for a nested text position (a Button label)" {
               let shorthand =
-                  """{"id":"btn-1","kind":{"$type":"Button","disabled":{"$type":"State","defaultValue":false,"key":"loading"},"icon":"refresh","label":"Refresh","onClick":{"$type":"Chain","ops":[]},"variant":"Primary"}}"""
+                  """{"id":"btn-1","kind":{"$type":"Button","disabled":{"$type":"State","defaultValue":false,"key":"loading"},"icon":"refresh","label":"Refresh","onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Solid","tone":"Brand"}}"""
 
               let n = decodeOk "button-shorthand" shorthand
 

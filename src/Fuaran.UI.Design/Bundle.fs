@@ -205,85 +205,20 @@ let idlKinds () : IdlKind list = snd idl.Value
 let referenceStylesheet: Lazy<string> =
     lazy (resource "Fuaran.UI.Design.fuaran-reference.css")
 
-// ─── The style axes, set where each kind reads them ──────────────────────────
-
-/// The IDL type names of the three swept axes.
-let private axisTypes = [ "ToneVariant"; "StyleWeight"; "Emphasis" ]
-
-/// Phase 2468 — per kind tag, the spec field carrying each axis, keyed by the axis's
-/// IDL type name: a field typed `ToneVariant`, `StyleWeight` or `Emphasis`. Read from
-/// the IDL, so a kind that gains a spec tone is swept through it with no edit here.
-/// The type is the test, not the name: `Fact.emphasis` is a `bool` and
-/// `SplitPanel.weight` a `float`, and neither is an axis.
-let private specAxisFields: Lazy<Map<string, Map<string, string>>> =
-    lazy
-        (idlKinds ()
-         |> List.map (fun k ->
-             k.Tag,
-             k.Fields
-             |> List.filter (fun f -> List.contains f.Type axisTypes)
-             |> List.map (fun f -> f.Type, f.Name)
-             |> Map.ofList)
-         |> Map.ofList)
-
-/// Replace one field of a node's spec record, named as the IDL names it.
-let private setSpecField (node: Node<unit>) (idlName: string) (value: obj) : Node<unit> =
-    let case, fields =
-        Reflection.FSharpValue.GetUnionFields(node.Kind, typeof<NodeKind<unit>>)
-
-    let spec = fields |> Array.tryExactlyOne |> Option.filter (isNull >> not)
-
-    let target =
-        spec
-        |> Option.bind (fun spec ->
-            let props = Reflection.FSharpType.GetRecordFields(spec.GetType())
-
-            props
-            |> Array.tryFindIndex (fun p ->
-                String.Equals(p.Name, idlName, StringComparison.OrdinalIgnoreCase)
-                && p.PropertyType = value.GetType())
-            |> Option.map (fun i -> spec, i))
-
-    match target with
-    | Some(spec, i) ->
-        let values = Reflection.FSharpValue.GetRecordFields spec
-        values[i] <- value
-
-        { node with
-            Kind =
-                Reflection.FSharpValue.MakeUnion(case, [| Reflection.FSharpValue.MakeRecord(spec.GetType(), values) |])
-                :?> NodeKind<unit> }
-    | None ->
-        failwithf "Fuaran.UI.Design: the IDL declares %s.%s but its spec record has no such field" case.Name idlName
-
 // ─── Specimens ────────────────────────────────────────────────────────────────
 
-/// Set the axes on a node where its kind reads them: the spec's own field when the
-/// IDL declares one, the node style otherwise. Callout reads its tone from its spec,
-/// so a node-style tone on it would caption a variant the card does not show.
+/// Set the three swept style axes directly on `Node.Style`. Phase 3160 (D79)
+/// retired the per-spec visual fields, so every kind reads styling from `Node.Style`.
 let private styled (tone: ToneVariant, weight: StyleWeight, emphasis: Emphasis) (node: Node<unit>) : Node<unit> =
-    let fields =
-        specAxisFields.Value
-        |> Map.tryFind (Kind.wireTag node.Kind)
-        |> Option.defaultValue Map.empty
+    let style = node.Style |> Option.defaultValue Defaults.style
 
-    let onSpec (typeName: string) (value: obj) (n: Node<unit>) =
-        match Map.tryFind typeName fields with
-        | Some name -> setSpecField n name value, true
-        | None -> n, false
-
-    let n, toneOnSpec = onSpec "ToneVariant" (box tone) node
-    let n, weightOnSpec = onSpec "StyleWeight" (box weight) n
-    let n, emphasisOnSpec = onSpec "Emphasis" (box emphasis) n
-    let style = n.Style |> Option.defaultValue Defaults.style
-
-    { n with
+    { node with
         Style =
             Some
                 { style with
-                    Tone = (if toneOnSpec then style.Tone else tone)
-                    Weight = (if weightOnSpec then style.Weight else weight)
-                    Emphasis = (if emphasisOnSpec then style.Emphasis else emphasis) } }
+                    Tone = tone
+                    Weight = weight
+                    Emphasis = emphasis } }
 
 let private literal (s: string) = TextSource.Literal s
 
@@ -798,12 +733,12 @@ let private commonShapes: CommonShape list =
             "Not a `Box` with a `Flex` layout: a flex row sizes each child to its content and has no grow or basis,"
             "so the columns render narrow." ] }
       { Name = "A status message holding rows"
-        Uses = [ "Box", [ "role"; "heading"; "children" ]; "Badge", [ "label"; "variant" ] ]
+        Uses = [ "Box", [ "role"; "heading"; "children" ]; "Badge", [ "label" ] ]
         Fragments = []
         Tempting = [ "Callout", "its body" ]
         Text =
-          [ "One bordered region: a `Box` with `role` Card, its `heading` naming the subject, and its `children` a"
-            "`Badge` carrying the status (its `variant` is the tone) followed by the rows (LabelValueRow, Fact,"
+          [ "One bordered region: a `Box` with `role` Section, `surface` Region and `appearance` Outline, its `heading` naming the subject, and its `children` a"
+            "`Badge` carrying the status (its node `style.tone` sets the tone) followed by the rows (LabelValueRow, Fact,"
             "Markdown). The tone goes on the Badge: the Box card shows Tone as not painted, so a tone set on the"
             "Card itself would not show."
             ""
@@ -1344,9 +1279,9 @@ let private colorsCard (styles: CardStyles) (roles: ColorRole list) : Card =
                           Fuaran.callout
                               $"colors-{Matrix.toneLabel t}"
                               { Defaults.callout with
-                                  Tone = t
                                   Heading = Some(literal $"Tone.{Matrix.toneLabel t}")
-                                  Body = literal "A role, resolved by the theme." } ] }
+                                  Body = literal "A role, resolved by the theme." }
+                          |> Node.withTone t ] }
 
     let body =
         [ "<h1>Colors</h1>"

@@ -33,8 +33,7 @@ let dashboard: Node<obj> =
                 [ Fuaran.heading
                       "sales-title"
                       { Level = 1
-                        Text = TextSource.Literal "Q4 sales"
-                        Variant = HeadingVariant.Standard }
+                        Text = TextSource.Literal "Q4 sales" }
                   Fuaran.gridLayout
                       "sales-kpis"
                       { Defaults.gridLayout<obj> with
@@ -45,8 +44,8 @@ let dashboard: Node<obj> =
                                     { Defaults.metric with
                                         Label = TextSource.Literal "Revenue"
                                         Value = Binding.Static(Some 142500.0)
-                                        Format = CellFormat.Currency("GBP", None, None)
-                                        Tone = ToneVariant.Brand }
+                                        Format = CellFormat.Currency("GBP", None, None) }
+                                |> Node.withTone ToneVariant.Brand
                                 Fuaran.metric
                                     "sales-orders"
                                     { Defaults.metric with
@@ -58,15 +57,15 @@ let dashboard: Node<obj> =
                                     { Defaults.metric with
                                         Label = TextSource.Literal "Conversion"
                                         Value = Binding.Static(Some 0.043)
-                                        Format = CellFormat.Percent(Some 1, None)
-                                        Tone = ToneVariant.Success } ] }
+                                        Format = CellFormat.Percent(Some 1, None) }
+                                |> Node.withTone ToneVariant.Success ] }
                   Fuaran.callout
                       "sales-note"
                       { Defaults.callout with
-                          Tone = ToneVariant.Info
                           Heading = Some(TextSource.Literal "Where this came from")
                           Body =
-                              TextSource.Literal "This whole page is one value. The JSON below is all a renderer needs." } ] }
+                              TextSource.Literal "This whole page is one value. The JSON below is all a renderer needs." }
+                  |> Node.withTone ToneVariant.Info ] }
 
 let run () =
     printfn "The tree, as canonical wire JSON:"

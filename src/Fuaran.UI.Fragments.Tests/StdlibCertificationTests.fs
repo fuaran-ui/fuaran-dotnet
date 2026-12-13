@@ -1762,7 +1762,11 @@ let tests =
                         | Some shownInstead ->
                             match shownInstead.Kind with
                             | NodeKind.Callout c ->
-                                Expect.equal c.Tone ToneVariant.Critical (sprintf "%s: a refusal reads as one" id)
+                                Expect.equal
+                                    (shownInstead.Style |> Option.map _.Tone)
+                                    (Some ToneVariant.Critical)
+                                    (sprintf "%s: a refusal reads as one" id)
+
                                 Expect.stringContains (labelText c.Body) stepWords (sprintf "%s: the step's words" id)
                             | other -> failtestf "%s shows %A instead of the refusal" id other
                         | None -> failtestf "%s renders its body over a refused fit (%A)" id resolution

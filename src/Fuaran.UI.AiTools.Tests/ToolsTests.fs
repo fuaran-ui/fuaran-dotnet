@@ -54,8 +54,8 @@ let private revenueMetric: Node<Msg> =
             Label = TextSource.Literal "Revenue"
             Value = binding.query "totalRevenue" (fun (r: TotalRevenueRow) -> r.amount)
             Format = format.currency "GBP"
-            Tone = ToneVariant.Brand
             Trend = Some(binding.query "totalRevenue" (fun (r: TotalRevenueRow) -> r.trendPct)) }
+    |> Node.withTone ToneVariant.Brand
 
 let private channelGrid: Node<Msg> =
     // fuaran#665 — the required `toRow` projection; accessors read the

@@ -30,8 +30,7 @@ let private heading (id: string) (text: string) : Node<Msg> =
     Fuaran.heading
         id
         { Level = 2
-          Text = TextSource.Literal text
-          Variant = HeadingVariant.Standard }
+          Text = TextSource.Literal text }
 
 /// A small privileged "document": a dashboard with two clause cards (each a
 /// heading) + a prose markdown + a metric. Ids are opaque structural tokens;

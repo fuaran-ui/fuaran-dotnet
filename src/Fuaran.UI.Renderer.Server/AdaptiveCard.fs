@@ -266,14 +266,15 @@ let private toneStyle (tone: ToneVariant) : string =
     | ToneVariant.Subdued
     | ToneVariant.Default -> "emphasis"
 
-let private badgeColour (variant: BadgeVariant) : (string * JsonNode) list =
-    match variant with
-    | BadgeVariant.Success -> [ "color", jstr "good" ]
-    | BadgeVariant.Warning -> [ "color", jstr "warning" ]
-    | BadgeVariant.Critical -> [ "color", jstr "attention" ]
-    | BadgeVariant.Info
-    | BadgeVariant.Brand -> [ "color", jstr "accent" ]
-    | BadgeVariant.Neutral -> []
+let private badgeColour (tone: ToneVariant) : (string * JsonNode) list =
+    match tone with
+    | ToneVariant.Success -> [ "color", jstr "good" ]
+    | ToneVariant.Warning -> [ "color", jstr "warning" ]
+    | ToneVariant.Critical -> [ "color", jstr "attention" ]
+    | ToneVariant.Info
+    | ToneVariant.Brand -> [ "color", jstr "accent" ]
+    | ToneVariant.Subdued
+    | ToneVariant.Default -> []
 
 // ─── Text safety ────────────────────────────────────────────────────────────
 
@@ -1128,18 +1129,28 @@ let projectWith
                    |> Option.map (fun h -> Piece.Element(line (text h) (subtle ())))
                    |> Option.toList)
             | NodeKind.Callout spec ->
+                let nodeTone =
+                    n.Style
+                    |> Option.map (fun s -> s.Tone)
+                    |> Option.defaultValue ToneVariant.Default
+
                 let head =
                     spec.Heading |> Option.map (fun h -> line (text h) (bold ())) |> Option.toList
 
-                [ Piece.Element(container (Some(toneStyle spec.Tone)) (head @ [ line (text spec.Body) [] ])) ]
+                [ Piece.Element(container (Some(toneStyle nodeTone)) (head @ [ line (text spec.Body) [] ])) ]
             | NodeKind.Metric spec ->
+                let nodeTone =
+                    n.Style
+                    |> Option.map (fun s -> s.Tone)
+                    |> Option.defaultValue ToneVariant.Default
+
                 let trend =
                     spec.Trend
                     |> Option.bind (BindingResolver.tryResolveScalarFloat ctx.Sources)
                     |> Option.map (fun t ->
                         line
                             (Render.formatNumber ctx (spec.TrendFormat |> Option.defaultValue CellFormat.None) t)
-                            (toneColour spec.Tone))
+                            (toneColour nodeTone))
                     |> Option.toList
 
                 let comparisons =
@@ -1147,7 +1158,7 @@ let projectWith
                     |> List.choose (fun c ->
                         BindingResolver.tryResolveScalarFloat ctx.Sources c.Value
                         |> Option.map (fun v ->
-                            line (Render.formatNumber ctx c.Format v + " " + text c.Label) (toneColour spec.Tone)))
+                            line (Render.formatNumber ctx c.Format v + " " + text c.Label) (toneColour nodeTone)))
 
                 let subtext =
                     spec.Subtext |> Option.map (fun s -> line (text s) (subtle ())) |> Option.toList
@@ -1158,7 +1169,7 @@ let projectWith
                           ([ line (text spec.Label) (subtle ())
                              line
                                  (figure spec.Format spec.Value)
-                                 (bold () @ [ "size", jstr "extraLarge" ] @ toneColour spec.Tone) ]
+                                 (bold () @ [ "size", jstr "extraLarge" ] @ toneColour nodeTone) ]
                            @ trend
                            @ comparisons
                            @ subtext)
@@ -1273,7 +1284,13 @@ let projectWith
                     | CardAction.NotProjectable rule -> openLive n rule "Form"
 
             // ── Flattened to text ────────────────────────────────────────────
-            | NodeKind.Badge spec -> flattened n [ line (text spec.Label) (bold () @ badgeColour spec.Variant) ]
+            | NodeKind.Badge spec ->
+                let nodeTone =
+                    n.Style
+                    |> Option.map (fun s -> s.Tone)
+                    |> Option.defaultValue ToneVariant.Default
+
+                flattened n [ line (text spec.Label) (bold () @ badgeColour nodeTone) ]
             | NodeKind.List spec ->
                 flattened
                     n
@@ -1301,7 +1318,12 @@ let projectWith
                 flattened n [ line (label + ": " + status) [] ]
             | NodeKind.Toast spec ->
                 if BindingResolver.tryResolve ctx.Sources spec.Open |> Option.defaultValue false then
-                    flattened n [ container (Some(toneStyle spec.Tone)) [ line (text spec.Message) [] ] ]
+                    let nodeTone =
+                        n.Style
+                        |> Option.map (fun s -> s.Tone)
+                        |> Option.defaultValue ToneVariant.Default
+
+                    flattened n [ container (Some(toneStyle nodeTone)) [ line (text spec.Message) [] ] ]
                 else
                     degrade DegradationRule.Closed n.Id n
                     []

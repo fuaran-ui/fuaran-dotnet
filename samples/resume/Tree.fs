@@ -22,11 +22,10 @@ open Fuaran.UI
 open Fuaran.UI.Types
 
 let private navButton<'Msg> (id: string) (label: string) (route: string) : Node<'Msg> =
-    Fuaran.button
+    Fuaran.secondaryButton
         id
         { Defaults.button<'Msg> with
             Label = TextSource.Literal label
-            Variant = ButtonVariant.Secondary
             OnClick = Action.navigate route }
 
 let build<'Msg> (count: int) (onBoot: Action<'Msg>) : Node<'Msg> =
@@ -87,11 +86,10 @@ let build<'Msg> (count: int) (onBoot: Action<'Msg>) : Node<'Msg> =
                       { Defaults.card<'Msg> with
                           Heading = Some(TextSource.Literal "Dispatch (boot — lazy chunk on first click)")
                           Children =
-                              [ Fuaran.button
+                              [ Fuaran.primaryButton
                                     "bootBtn"
                                     { Defaults.button<'Msg> with
                                         Label = TextSource.Literal "Boot the interactive island"
-                                        Variant = ButtonVariant.Primary
                                         OnClick = onBoot } ] }
 
                   Fuaran.disclosure

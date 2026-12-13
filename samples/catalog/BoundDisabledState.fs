@@ -60,11 +60,10 @@ let private readerPane: Node<Msg> =
                       { Defaults.heading with
                           Level = 3
                           Text = TextSource.Literal "Bound disabled across interactive kinds" }
-                  Fuaran.button
+                  Fuaran.primaryButton
                       "idp-button"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Calculate"
-                          Variant = ButtonVariant.Primary
                           Disabled = Some busyBinding }
                   Fuaran.select
                       "idp-select"
@@ -109,17 +108,15 @@ let private togglePane: Node<Msg> =
         { Defaults.stack with
             Orientation = Orientation.Horizontal
             Children =
-                [ Fuaran.button
+                [ Fuaran.secondaryButton
                       "set-busy"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Start (disable all)"
-                          Variant = ButtonVariant.Secondary
                           OnClick = Action.setState busyKey (JBool true) }
-                  Fuaran.button
+                  Fuaran.primaryButton
                       "clear-busy"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Finish (enable all)"
-                          Variant = ButtonVariant.Primary
                           OnClick = Action.setState busyKey (JBool false) } ] }
 
 let view (_model: Model) (dispatch: Msg -> unit) : ReactElement =

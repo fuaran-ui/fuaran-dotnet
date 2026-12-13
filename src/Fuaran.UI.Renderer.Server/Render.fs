@@ -215,7 +215,8 @@ and private renderNodeCore (walk: Walk) (ctx: ServerRenderContext) (node: Node<o
     // in place of a placeholder where the bad leaf was.
     let kindBody =
         try
-            renderKind walk ctx id node.State node.Kind routing.SemanticAttrs
+            let style = node.Style |> Option.defaultValue Fuaran.UI.Defaults.style
+            renderKind walk ctx id node.State style node.Kind routing.SemanticAttrs
         with ex when not walk.InErrorBoundary ->
             let kindName = RenderParity.nodeKindName node.Kind
 
@@ -263,6 +264,7 @@ and private renderKind
     (ctx: ServerRenderContext)
     (parentNodeId: string)
     (state: StateBehaviour<obj> option)
+    (style: SemanticStyle)
     (kind: NodeKind<obj>)
     // Phase 951 — the node's a11y projection, for the kinds that carry it on
     // their own semantic element. `[]` for every other kind, which is every
@@ -290,7 +292,7 @@ and private renderKind
     | NodeKind.Modal spec -> Markup.ofPlan (ElementPlan.LayoutPlan.modal (planContext walk ctx parentNodeId) spec)
     | NodeKind.ScrollArea spec ->
         Markup.ofPlan (ElementPlan.LayoutPlan.scrollArea (planContext walk ctx parentNodeId) spec)
-    | NodeKind.Heading spec -> Markup.ofPlan (ElementPlan.DisplayPlan.heading ctx.Sources spec)
+    | NodeKind.Heading spec -> Markup.ofPlan (ElementPlan.DisplayPlan.heading ctx.Sources style spec)
     | NodeKind.Markdown spec -> Markup.ofPlan (ElementPlan.DisplayPlan.markdown ctx.Policy.Egress ctx.Sources spec)
     | NodeKind.Text spec -> Markup.ofPlan (ElementPlan.DisplayPlan.text ctx.Sources spec)
     | NodeKind.Metric spec ->
@@ -317,14 +319,14 @@ and private renderKind
                         // Phase 2751 — the refresh marks, inside the derivation
                         // host (`Off`: the metric's plan, untouched).
                         (ElementPlan.RefreshPlan.forBinding ctx.Policy ctx.Sources spec.Value)
-                        (ElementPlan.DisplayPlan.metric ctx.Sources resolution field spec))
+                        (ElementPlan.DisplayPlan.metric ctx.Sources resolution field style spec))
             )
-    | NodeKind.Badge spec -> Markup.ofPlan (ElementPlan.DisplayPlan.badge ctx.Sources spec)
+    | NodeKind.Badge spec -> Markup.ofPlan (ElementPlan.DisplayPlan.badge ctx.Sources style spec)
     | NodeKind.Skeleton spec ->
         let emitted, truncated = FragmentExpansion.consumeSkeletonRows walk.Budget spec.Rows
         Markup.ofPlan (ElementPlan.DisplayPlan.skeletonWith emitted truncated)
-    | NodeKind.Icon spec -> Markup.ofPlan (ElementPlan.DisplayPlan.icon spec)
-    | NodeKind.Callout spec -> Markup.ofPlan (ElementPlan.DisplayPlan.callout ctx.Sources spec)
+    | NodeKind.Icon spec -> Markup.ofPlan (ElementPlan.DisplayPlan.icon style spec)
+    | NodeKind.Callout spec -> Markup.ofPlan (ElementPlan.DisplayPlan.callout ctx.Sources style spec)
     | NodeKind.Progress spec ->
         let resolution = BindingResolver.resolve ctx.Sources spec.Fraction
 
@@ -341,6 +343,7 @@ and private renderKind
                     ctx.Sources
                     (ElementPlan.styleSite ctx.Policy.Csp (Some ctx.Styles) parentNodeId)
                     resolution
+                    style
                     spec
             )
     | NodeKind.Sparkline spec ->
@@ -361,8 +364,8 @@ and private renderKind
                 resolution
         with
         | Some slot -> renderNode (Walk.deeper walk) ctx slot
-        | None -> Markup.ofPlan (ElementPlan.DisplayPlan.labelValueRow ctx.Sources resolution spec)
-    | NodeKind.Fact spec -> Markup.ofPlan (ElementPlan.DisplayPlan.fact ctx.Sources spec)
+        | None -> Markup.ofPlan (ElementPlan.DisplayPlan.labelValueRow ctx.Sources resolution style spec)
+    | NodeKind.Fact spec -> Markup.ofPlan (ElementPlan.DisplayPlan.fact ctx.Sources style spec)
     // Phase 2278 — the media kinds are `ElementPlan.MediaPlan` values.
     | NodeKind.Link spec ->
         Markup.ofPlan (ElementPlan.MediaPlan.link (planContext walk ctx parentNodeId) spec semanticAttrs)
@@ -375,11 +378,11 @@ and private renderKind
     | NodeKind.Tree spec ->
         Markup.ofPlan (ElementPlan.VisPlan.tree ctx.Sources spec (ElementPlan.VisPlan.treeState ctx.Sources spec))
     | NodeKind.List spec -> Markup.ofPlan (ElementPlan.DisplayPlan.list ctx.Sources spec)
-    | NodeKind.Toast spec -> Markup.ofPlan (ElementPlan.DisplayPlan.toast ctx.Sources spec)
+    | NodeKind.Toast spec -> Markup.ofPlan (ElementPlan.DisplayPlan.toast ctx.Sources style spec)
     | NodeKind.CodeBlock spec -> Markup.ofPlan (ElementPlan.DisplayPlan.codeBlock spec)
     | NodeKind.Math spec -> Markup.ofPlan (ElementPlan.DisplayPlan.math spec)
     // -- Input --
-    | NodeKind.Button spec -> Markup.ofPlan (ElementPlan.InputPlan.button ctx.Sources spec semanticAttrs)
+    | NodeKind.Button spec -> Markup.ofPlan (ElementPlan.InputPlan.button ctx.Sources style spec semanticAttrs)
     | NodeKind.Select spec -> Markup.ofPlan (ElementPlan.InputPlan.select ctx.Sources spec)
     | NodeKind.Form spec ->
         Markup.ofPlan (

@@ -157,19 +157,11 @@ public static partial class Fuaran
         new(FsFactory.metric<object>(
             options.Id,
             // Generated MetricSpec ctor is Generated.fs declaration order (Label, Value,
-            // Format, Tone, Weight, Emphasis, Trend, TrendFormat, TrendPolarity, Comparisons,
-            // Icon, Subtext). Phase 2472 added `comparisons`. Phase 867 added `trendPolarity`; a payload FIELD binds neither
-            // the C# coverage reflection nor the VB analyzer vocabulary (both pin
-            // NodeKind cases), so nothing failed while this passed the default —
-            // Phase 873 surfaced it on MetricOptions, which is what the absence of a
-            // binding gate makes a deliberate act rather than an automatic one.
+            // Format, Trend, TrendFormat, TrendPolarity, Comparisons, Icon, Subtext).
             new FsGen.MetricSpec(
                 options.Label.Inner,
                 options.Value.Inner,
                 options.Format.Inner,
-                options.Tone.ToFs(),
-                options.Weight.ToFs(),
-                options.Emphasis.ToFs(),
                 options.Trend is { } t ? Fs.Some(t.Inner) : Fs.None<global::Fuaran.UI.Generated.Binding<double>>(),
                 options.TrendFormat is { } tf ? Fs.Some(tf.Inner) : Fs.None<FsGen.CellFormat>(),
                 options.TrendPolarity.ToFs(),
@@ -186,7 +178,7 @@ public static partial class Fuaran
     public static FuaranNode Heading(HeadingOptions options) =>
         new(FsFactory.heading<object>(
             options.Id,
-            new FsGen.HeadingSpec(options.Level, options.Text.Inner, options.Variant.ToFs())));
+            new FsGen.HeadingSpec(options.Level, options.Text.Inner)));
 
     /// <summary>A markdown block.</summary>
     public static FuaranNode Markdown(MarkdownOptions options) =>
@@ -211,13 +203,28 @@ public static partial class Fuaran
         new(FsFactory.button<object>(
             options.Id,
             // Generated ButtonSpec ctor is Generated.fs declaration order (Label,
-            // OnClick, Variant, Icon, Tooltip, Disabled).
+            // OnClick, Icon, Tooltip, Disabled, Affordance).
             new FsGen.ButtonSpec<object>(
                 options.Label.Inner,
                 (options.OnClick ?? FuaranAction.Empty).Inner,
-                options.Variant.ToFs(),
                 Icon(options.Icon),
                 Fs.None<FsGen.TextSource>(),
                 Fs.None<global::Fuaran.UI.Generated.Binding<bool>>(),
                 Fs.None<FsGen.Affordance>())));
+
+    /// <summary>An ergonomic primary button (<c>Tone = Brand</c>, <c>Appearance = Solid</c>).</summary>
+    public static FuaranNode PrimaryButton(ButtonOptions options) =>
+        Button(options).WithTone(Tone.Brand).WithAppearance(Appearance.Solid);
+
+    /// <summary>An ergonomic secondary button (<c>Appearance = Outline</c>).</summary>
+    public static FuaranNode SecondaryButton(ButtonOptions options) =>
+        Button(options).WithAppearance(Appearance.Outline);
+
+    /// <summary>An ergonomic tertiary button (<c>Tone = Brand</c>, <c>Appearance = Plain</c>).</summary>
+    public static FuaranNode TertiaryButton(ButtonOptions options) =>
+        Button(options).WithTone(Tone.Brand).WithAppearance(Appearance.Plain);
+
+    /// <summary>An ergonomic destructive button (<c>Tone = Critical</c>, <c>Appearance = Solid</c>).</summary>
+    public static FuaranNode DestructiveButton(ButtonOptions options) =>
+        Button(options).WithTone(Tone.Critical).WithAppearance(Appearance.Solid);
 }

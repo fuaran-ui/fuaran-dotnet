@@ -63,8 +63,8 @@ let private kpiTile: FastPath.Pattern =
                 { Defaults.metric with
                     Label = TextSource.Literal label
                     Value = Binding.Static(Some value)
-                    Format = CellFormat.Currency("GBP", None, None)
-                    Tone = ToneVariant.Brand } }
+                    Format = CellFormat.Currency("GBP", None, None) }
+            |> Node.withTone ToneVariant.Brand }
 
 let private noticeBanner: FastPath.Pattern =
     { Id = "sample.notice"
@@ -79,13 +79,13 @@ let private noticeBanner: FastPath.Pattern =
             Fuaran.callout
                 "notice"
                 { Defaults.callout with
-                    Tone = ToneVariant.Warning
                     Heading = holes |> Map.tryFind "notice.heading" |> Option.map TextSource.Literal
                     Body =
                         holes
                         |> Map.tryFind "notice.body"
                         |> Option.defaultValue ""
-                        |> TextSource.Literal } }
+                        |> TextSource.Literal }
+            |> Node.withTone ToneVariant.Warning }
 
 let private progressBar: FastPath.Pattern =
     { Id = "sample.progress"

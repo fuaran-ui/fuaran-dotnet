@@ -47,12 +47,11 @@ internal static class Program
             Label = "Revenue",
             Value = 1234.5,
             Format = CellFormat.Currency("GBP"),
-            Tone = Tone.Brand,
             Trend = 0.07,
             TrendFormat = CellFormat.Percent(1),
             Icon = "trending-up",
             Subtext = "vs last month",
-        });
+        }).WithTone(Tone.Brand);
         h.ByteEqual("metric mirrors F# smart-ctor", csMetric.Encode(), Oracle.MetricFsHost());
 
         // The ARIA is genuinely present (the smart-ctor coupling is real, Phase 304).
@@ -164,14 +163,11 @@ internal static class Oracle
     internal static string MetricFsHost()
     {
         // Ctor arg order = Generated.fs MetricSpec declaration order (Label, Value, Format,
-        // Tone, Weight, Emphasis, Trend, TrendFormat, TrendPolarity, Comparisons, Icon, Subtext).
+        // Trend, TrendFormat, TrendPolarity, Comparisons, Icon, Subtext).
         var spec = new global::Fuaran.UI.Generated.MetricSpec(
             global::Fuaran.UI.Generated.TextSource.NewLiteral("Revenue"),
             global::Fuaran.UI.Generated.Binding<double>.NewStatic(Microsoft.FSharp.Core.FSharpOption<double>.Some(1234.5)),
             global::Fuaran.UI.Generated.CellFormat.NewCurrency("GBP", Microsoft.FSharp.Core.FSharpOption<int>.None, Microsoft.FSharp.Core.FSharpOption<global::Fuaran.UI.Generated.LocaleSource>.None),
-            global::Fuaran.UI.Generated.ToneVariant.Brand,
-            global::Fuaran.UI.Generated.StyleWeight.Standard,
-            global::Fuaran.UI.Generated.Emphasis.Normal,
             Microsoft.FSharp.Core.FSharpOption<global::Fuaran.UI.Generated.Binding<double>>.Some(
                 global::Fuaran.UI.Generated.Binding<double>.NewStatic(Microsoft.FSharp.Core.FSharpOption<double>.Some(0.07))),
             Microsoft.FSharp.Core.FSharpOption<global::Fuaran.UI.Generated.CellFormat>.Some(
@@ -182,7 +178,9 @@ internal static class Oracle
             Microsoft.FSharp.Core.FSharpOption<global::Fuaran.UI.Generated.TextSource>.Some(
                 global::Fuaran.UI.Generated.TextSource.NewLiteral("vs last month")));
 
-        var node = global::Fuaran.UI.Fuaran.metric<object>("metric-1", spec);
+        var node = global::Fuaran.UI.Node.withTone(
+            global::Fuaran.UI.Generated.ToneVariant.Brand,
+            global::Fuaran.UI.Fuaran.metric<object>("metric-1", spec));
         return FsCanon.encodeNode(node);
     }
 }

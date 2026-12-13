@@ -22,7 +22,7 @@ A node is **flat**. Exactly two keys are required — `id` and `kind` — and `k
 
 <!-- fuaran:example fixture=metric-1 -->
 ```json
-{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","tone":"Brand","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}}}
+{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}},"style":{"tone":"Brand"}}
 ```
 <!-- /fuaran:example -->
 
@@ -71,21 +71,24 @@ orthogonal fields:
   **no** separate spacer node), `{ "$type": "Grid", "cols": <int> }` (an N-column grid; or
   `"templateColumns": "<grid-template-columns>"` verbatim; optional `"gap"`), or
   `{ "$type": "Auto" }` (renderer-owned responsive auto-tiling).
-- `role` — what the container means, driving the element + ARIA landmark + chrome: `"Group"`
-  (a plain `<div>`), `"Card"` (bordered chrome with an optional `heading`), `"Dashboard"` (a
-  landmark tiling region), or `"Separator"` (a rule; `children: []`, optional `heading` label).
+- `role` — semantic landmark of the container, driving the HTML element + ARIA role: `"Group"`
+  (default, plain `<div>`, omitted on the wire), `"Section"` (`<section>`), `"Main"` (`<main>`,
+  at most one per mount scope), `"Navigation"` (`<nav>`), `"Aside"` (`<aside>`), `"Header"`
+  (`<header>`), or `"Footer"` (`<footer>`). Visual surface and border chrome sit on `node.style`
+  (`"surface": "Region"`, `"appearance": "Outline"`), and horizontal/vertical dividers use the
+  dedicated `"Divider"` leaf kind (`{ "$type": "Divider", "label"?: …, "orientation"?: … }`).
 
-So a card is `{ "$type": "Box", …, "layout": { "$type": "Flex", "direction": "Vertical",
-"wrap": false }, "role": "Card" }`; a dashboard tile region is `layout` `Auto` + `role`
-`"Dashboard"`; a plain vertical stack is `Flex` + `role` `"Group"`. **The direction is a
-FIELD, never the discriminator** — `{ "$type": "Vertical", "wrap": false }` does not
-decode (`Flex` | `Grid` | `Auto` are the only layout `$type`s); the vertical stack is
-`{ "$type": "Flex", "direction": "Vertical", "wrap": false }`. The example below nests all
-three:
+So a card is `{ "$type": "Box", …, "layout": { "$type": "Flex", "direction": "Vertical" },
+"role": "Section" }` with `"style": { "appearance": "Outline", "surface": "Region" }`; a dashboard
+tile region is `layout` `Auto` + `role` `"Section"`; a plain vertical stack is `Flex` + omitted
+`role` (`Group`). **The direction is a FIELD, never the discriminator** — `{ "$type": "Vertical",
+"wrap": false }` does not decode (`Flex` | `Grid` | `Auto` | `Masonry` are the only layout
+`$type`s); the vertical stack is `{ "$type": "Flex", "direction": "Vertical" }`. The example below
+nests them:
 
 <!-- fuaran:example fixture=composite-root -->
 ```json
-{"id":"composite-root","kind":{"$type":"Box","children":[{"id":"composite-card","kind":{"$type":"Box","children":[{"id":"metric-2","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","tone":"Brand","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}}},{"id":"lvr-1","kind":{"$type":"LabelValueRow","emphasis":true,"format":{"$type":"Number","decimals":2},"help":"Last 30 days","label":"Total","value":{"$type":"Static","value":42}}}],"heading":"Composite","layout":{"$type":"Flex","direction":"Vertical"},"role":"Section"}},{"id":"stack-1","kind":{"$type":"Box","children":[{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","tone":"Brand","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}}},{"id":"markdown-1","kind":{"$type":"Markdown","text":"Updated hourly."}}],"layout":{"$type":"Flex","direction":"Vertical"}}}],"layout":{"$type":"Auto"},"role":"Section"}}
+{"id":"composite-root","kind":{"$type":"Box","children":[{"id":"composite-card","kind":{"$type":"Box","children":[{"id":"metric-2","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}},"style":{"tone":"Brand"}},{"id":"lvr-1","kind":{"$type":"LabelValueRow","format":{"$type":"Number","decimals":2},"help":"Last 30 days","label":"Total","value":{"$type":"Static","value":42}},"style":{"emphasis":"Loud"}}],"heading":"Composite","layout":{"$type":"Flex","direction":"Vertical"},"role":"Section"}},{"id":"stack-1","kind":{"$type":"Box","children":[{"id":"metric-1","kind":{"$type":"Metric","format":{"$type":"Currency","code":"GBP"},"icon":"trending-up","label":"Revenue","subtext":"vs last month","trend":{"$type":"Static","value":0.07},"trendFormat":{"$type":"Percent","decimals":1},"value":{"$type":"Static","value":1234.5}},"style":{"tone":"Brand"}},{"id":"markdown-1","kind":{"$type":"Markdown","text":"Updated hourly."}}],"layout":{"$type":"Flex","direction":"Vertical"}}}],"layout":{"$type":"Auto"},"role":"Section"}}
 ```
 <!-- /fuaran:example -->
 
@@ -99,7 +102,7 @@ request names a control's starting value, that control arrives PRE-FILLED** — 
 
 <!-- fuaran:example fixture=composite-tabs-panels -->
 ```json
-{"id":"composite-tabs-panels","kind":{"$type":"Tabs","activeTag":{"$type":"Static","value":"overview"},"children":[{"id":"overview-panel","kind":{"$type":"Box","children":[{"id":"spark-1","kind":{"$type":"Sparkline","source":{"$type":"Static","value":[1,2,3,2,4]}}},{"id":"badge-1","kind":{"$type":"Badge","label":"Beta","variant":"Info"}}],"heading":"This month","layout":{"$type":"Grid","cols":2,"gap":16},"role":"Section"}},{"id":"settings-panel","kind":{"$type":"Box","children":[{"id":"preferences-form","kind":{"$type":"Form","fields":[{"id":"displayName","kind":{"$type":"Text","value":{"$type":"Static","value":"Ada Lovelace"}},"label":"Display name","required":true},{"id":"theme","kind":{"$type":"Choice","options":{"$type":"Static","value":[{"label":"Light","value":"light"},{"label":"Dark","value":"dark"}]},"value":{"$type":"Static","value":"dark"}},"label":"Theme","required":true}],"onSubmit":{"$type":"Call","endpoint":"/api/preferences"},"submitLabel":"Save preferences"}}],"heading":"Preferences","layout":{"$type":"Flex","direction":"Vertical","gap":12},"role":"Section"}}],"tabHeaders":[{"icon":"chart-glyph","label":"Overview"},{"disabled":{"$type":"Static","value":false},"label":"Settings"}],"tabTags":["overview","settings"]}}
+{"id":"composite-tabs-panels","kind":{"$type":"Tabs","activeTag":{"$type":"Static","value":"overview"},"children":[{"id":"overview-panel","kind":{"$type":"Box","children":[{"id":"spark-1","kind":{"$type":"Sparkline","source":{"$type":"Static","value":[1,2,3,2,4]}}},{"id":"badge-1","kind":{"$type":"Badge","label":"Beta"},"style":{"tone":"Info"}}],"heading":"This month","layout":{"$type":"Grid","cols":2,"gap":16},"role":"Section"}},{"id":"settings-panel","kind":{"$type":"Box","children":[{"id":"preferences-form","kind":{"$type":"Form","fields":[{"id":"displayName","kind":{"$type":"Text","value":{"$type":"Static","value":"Ada Lovelace"}},"label":"Display name","required":true},{"id":"theme","kind":{"$type":"Choice","options":{"$type":"Static","value":[{"label":"Light","value":"light"},{"label":"Dark","value":"dark"}]},"value":{"$type":"Static","value":"dark"}},"label":"Theme","required":true}],"onSubmit":{"$type":"Call","endpoint":"/api/preferences"},"submitLabel":"Save preferences"}}],"heading":"Preferences","layout":{"$type":"Flex","direction":"Vertical","gap":12},"role":"Section"}}],"tabHeaders":[{"icon":"chart-glyph","label":"Overview"},{"disabled":{"$type":"Static","value":false},"label":"Settings"}],"tabTags":["overview","settings"]}}
 ```
 <!-- /fuaran:example -->
 
@@ -111,7 +114,7 @@ sentinel string `"<closure>"`; the host re-attaches real behaviour:
 
 <!-- fuaran:example fixture=btn-1 -->
 ```json
-{"id":"btn-1","kind":{"$type":"Button","disabled":{"$type":"State","defaultValue":false,"key":"loading"},"icon":"refresh","label":"Refresh","onClick":{"$type":"Chain","ops":[]},"variant":"Primary"}}
+{"id":"btn-1","kind":{"$type":"Button","disabled":{"$type":"State","defaultValue":false,"key":"loading"},"icon":"refresh","label":"Refresh","onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Solid","tone":"Brand"}}
 ```
 <!-- /fuaran:example -->
 
@@ -244,14 +247,14 @@ closed vocabulary — generated from the same schema the decoder enforces. How t
 it: `Name { field:type; opt?:type }` declares an object — `?` marks a field you may
 omit; every unmarked field is REQUIRED on every emission of that shape, and the
 decoder rejects an absent one with `MISSING_FIELD` and **never infers a default**,
-even when one seems obvious (a `Heading` without `variant`, a `Metric` without `value`
+even when one seems obvious (a `Button` without `label`, a `Metric` without `value`
 are rejects). `A = B | C` is a closed union discriminated by `$type`: each case is an
 object carrying `"$type": "<CaseName>"` with that case's fields directly beside it,
 and a bare case name (`Now`) is just `{"$type":"Now"}`. Quoted value lists
 (`"asc"|"desc"`) and named enums (`ToneVariant = …`) are CLOSED vocabularies — emit a
 listed spelling exactly as written; a plausible synonym is an `UNKNOWN_DU_CASE`
 reject, and the same field name can carry a different vocabulary on different kinds
-(`variant` on a `Button` is not `variant` on a `Heading`), so read the owning
+(`kind` on a `Media` is not `kind` on a `Chart`), so read the owning
 declaration, not your prior. `str` / `num` / `int` / `bool` take the plain JSON value;
 `T[]` is an array; `{ [key]:T }` a string-keyed map; `any` any JSON value; `object`
 an object whose shape prose elsewhere defines (the `Transform` columnar source).
@@ -290,25 +293,25 @@ LayoutKind =
 | Modal { children:Node[]; open:Binding_bool; anchor?:str; dismissable?:bool; heading?:TextSource; modality?:"Modal"|"Popover"; onDismiss?:Action }
 | ScrollArea { children:Node[]; orientation:"Vertical"|"Horizontal"|"Both"; maxHeight?:int; maxWidth?:int }
 DisplayKind =
-| Heading { level:int; text:TextSource; variant?:"Standard"|"Eyebrow"|"Caption"|"Lead" }
+| Heading { level:int; text:TextSource }
 | Markdown { text:TextSource; citations?:MarkdownCitation[] }
 | Text { text:TextSource }
-| Metric { label:TextSource; value:Binding_float; comparisons?:MetricComparison[]; emphasis?:Emphasis; format?:CellFormat; icon?:str; subtext?:TextSource; tone?:ToneVariant; trend?:Binding_float; trendFormat?:CellFormat; trendPolarity?:TrendPolarity; weight?:StyleWeight }
-| Badge { label:TextSource; variant?:"Neutral"|"Brand"|"Success"|"Warning"|"Critical"|"Info" }
+| Metric { label:TextSource; value:Binding_float; comparisons?:MetricComparison[]; format?:CellFormat; icon?:str; subtext?:TextSource; trend?:Binding_float; trendFormat?:CellFormat; trendPolarity?:TrendPolarity }
+| Badge { label:TextSource }
 | Sparkline { source:Binding_list_float }
-| Callout { body:TextSource; dismissable?:bool; heading?:TextSource; icon?:str; tone?:ToneVariant }
-| Progress { fraction:Binding_float; caveat?:TextSource; indeterminate?:bool; label?:TextSource; tone?:ToneVariant }
+| Callout { body:TextSource; dismissable?:bool; heading?:TextSource; icon?:str }
+| Progress { fraction:Binding_float; caveat?:TextSource; indeterminate?:bool; label?:TextSource }
 | Skeleton { rows:int }
-| Icon { icon:str; label?:str; size?:"Small"|"Medium"|"Large"; tone?:ToneVariant }
-| LabelValueRow { label:TextSource; value:Binding_float; emphasis?:bool; format?:CellFormat; help?:TextSource }
-| Fact { label:TextSource; value:TextSource; emphasis?:bool; help?:TextSource; icon?:str; reference?:str; tone?:ToneVariant }
+| Icon { icon:str; label?:str; size?:"Small"|"Medium"|"Large" }
+| LabelValueRow { label:TextSource; value:Binding_float; format?:CellFormat; help?:TextSource }
+| Fact { label:TextSource; value:TextSource; help?:TextSource; icon?:str; reference?:str }
 | Link { href:Binding_str; label:TextSource; download?:bool; protection?:"email"; rel?:str; target?:str }
 | Image { alt:TextSource; src:Binding_str; aspectRatio?:ImageAspect; caption?:TextSource; expandable?:bool; fit?:"Natural"|"Cover"|"Contain"; loading?:"Eager"|"Lazy"; srcSet?:SrcSetEntry[]; variant?:"Default"|"Avatar"|"Rounded" }
 | Media { kind:MediaKind; label:TextSource; src:Binding_str; controls?:bool; loop?:bool; tracks?:TrackEntry[]; transcript?:TextSource }
 | Embed { src:Binding_str; title:TextSource; aspectRatio?:ImageAspect; permissions?:("AllowScripts"|"AllowSameOrigin"|"AllowForms"|"AllowFullscreen")[] }
 | Tree { items:TreeItem[]; expandedStateKey?:str; selectionStateKey?:str }
 | List { items:TextSource[]; ordered?:bool }
-| Toast { message:TextSource; open:Binding_bool; dismissable?:bool; tone?:ToneVariant }
+| Toast { message:TextSource; open:Binding_bool; dismissable?:bool }
 | CodeBlock { code:str; language:str; copyable?:bool; highlightLines?:int[]; lineNumbers?:bool }
 | Math { display:"Inline"|"Block"; source:str }
 | Drawing { shapes:Shape[]; style:DrawStyle; viewBox:ViewBox; description?:TextSource; handles?:DrawingHandle[]; manipulation?:DrawingManipulation; title?:TextSource }
@@ -316,7 +319,7 @@ DisplayKind =
 InputKind =
 | Form { fields:FormField[]; onSubmit:Action; submitLabel:TextSource; disabled?:Binding_bool }
 | Filters { items:FilterSpec[] }
-| Button { label:TextSource; onClick:Action; affordance?:Affordance; disabled?:Binding_bool; icon?:str; variant?:"Primary"|"Secondary"|"Tertiary"|"Destructive" }
+| Button { label:TextSource; onClick:Action; affordance?:Affordance; disabled?:Binding_bool; icon?:str }
 | FileUpload { accept:str[]; label:TextSource; acceptPaste?:bool; capture?:"Camera"|"Microphone"; destination?:str; disabled?:Binding_bool; dropTarget?:bool; maxBytes?:int; maxFiles?:int; multiple?:bool }
 | Select { label:TextSource; source:Binding_list_SelectOption; affordance?:Affordance; disabled?:Binding_bool; groups?:SelectOptionGroup[]; multiple?:bool; placeholder?:TextSource; value?:Binding_str_choice; values?:Binding_list_str }
 VisKind =
@@ -821,7 +824,7 @@ A whole `Badge` is two fields:
 
 <!-- fuaran:example fixture=badge-1 -->
 ```json
-{"id":"badge-1","kind":{"$type":"Badge","label":"Beta","variant":"Info"}}
+{"id":"badge-1","kind":{"$type":"Badge","label":"Beta"},"style":{"tone":"Info"}}
 ```
 <!-- /fuaran:example -->
 
@@ -858,7 +861,7 @@ target, `trendPolarity` says the fall is the good direction:
 
 <!-- fuaran:example fixture=metric-inverted-polarity -->
 ```json
-{"id":"metric-inverted-polarity","kind":{"$type":"Metric","format":{"$type":"Duration","style":"Compact","unit":"Minutes"},"label":"Avg wait","subtext":"still above target","tone":"Warning","trend":{"$type":"Static","value":-0.0734},"trendFormat":{"$type":"Percent","decimals":2},"trendPolarity":"LowerIsBetter","value":{"$type":"Static","value":80}}}
+{"id":"metric-inverted-polarity","kind":{"$type":"Metric","format":{"$type":"Duration","style":"Compact","unit":"Minutes"},"label":"Avg wait","subtext":"still above target","trend":{"$type":"Static","value":-0.0734},"trendFormat":{"$type":"Percent","decimals":2},"trendPolarity":"LowerIsBetter","value":{"$type":"Static","value":80}},"style":{"tone":"Warning"}}
 ```
 <!-- /fuaran:example -->
 
@@ -919,7 +922,7 @@ a `Callout` whose body follows the same selection:
 
 <!-- fuaran:example fixture=master-detail-multi-field -->
 ```json
-{"id":"master-detail-multi-field","kind":{"$type":"Box","children":[{"id":"ticket-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"priority","kind":{"$type":"Text"},"label":"Priority"},{"field":"assignee","kind":{"$type":"Text"},"label":"Assignee"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"assignee":{"validity":[true,true],"values":["R. Okafor","M. Lindqvist"]},"id":{"validity":[true,true],"values":["TCK-2041","TCK-2042"]},"priority":{"validity":[true,true],"values":["high","low"]}},"schema":[{"name":"id","type":"string"},{"name":"priority","type":"string"},{"name":"assignee","type":"string"}]}}}},{"id":"ticket-detail","kind":{"$type":"Box","children":[{"id":"detail-ticket","kind":{"$type":"Fact","label":"Selected ticket","value":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"ticket-grid"}}}},{"id":"detail-priority","kind":{"$type":"Fact","label":"Priority","value":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"TCK-2041","field":"priority","nodeId":"ticket-grid"}}}},{"id":"detail-assignee","kind":{"$type":"Fact","label":"Assignee","value":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"TCK-2041","field":"assignee","nodeId":"ticket-grid"}}}},{"id":"detail-note","kind":{"$type":"Callout","body":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"R. Okafor","field":"assignee","nodeId":"ticket-grid"}},"heading":"Assigned to","tone":"Info"}}],"heading":"Ticket detail","layout":{"$type":"Flex","direction":"Vertical"},"role":"Section"}}],"layout":{"$type":"Auto"},"role":"Section"}}
+{"id":"master-detail-multi-field","kind":{"$type":"Box","children":[{"id":"ticket-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ticket"},{"field":"priority","kind":{"$type":"Text"},"label":"Priority"},{"field":"assignee","kind":{"$type":"Text"},"label":"Assignee"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"assignee":{"validity":[true,true],"values":["R. Okafor","M. Lindqvist"]},"id":{"validity":[true,true],"values":["TCK-2041","TCK-2042"]},"priority":{"validity":[true,true],"values":["high","low"]}},"schema":[{"name":"id","type":"string"},{"name":"priority","type":"string"},{"name":"assignee","type":"string"}]}}}},{"id":"ticket-detail","kind":{"$type":"Box","children":[{"id":"detail-ticket","kind":{"$type":"Fact","label":"Selected ticket","value":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"TCK-2041","field":"id","nodeId":"ticket-grid"}}}},{"id":"detail-priority","kind":{"$type":"Fact","label":"Priority","value":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"TCK-2041","field":"priority","nodeId":"ticket-grid"}}}},{"id":"detail-assignee","kind":{"$type":"Fact","label":"Assignee","value":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"TCK-2041","field":"assignee","nodeId":"ticket-grid"}}}},{"id":"detail-note","kind":{"$type":"Callout","body":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":"R. Okafor","field":"assignee","nodeId":"ticket-grid"}},"heading":"Assigned to"}}],"heading":"Ticket detail","layout":{"$type":"Flex","direction":"Vertical"},"role":"Section"}}],"layout":{"$type":"Auto"},"role":"Section"}}
 ```
 <!-- /fuaran:example -->
 
@@ -1295,8 +1298,8 @@ Three things to get right:
   comes from code you cannot write, so a `Pill` renders every row the same. (A `Pill`
   carrying a `map` is accepted and read as a `TonedPill`, but emit the right tag.)
 
-The same tone vocabulary distinguishes non-tabular things: a `Badge` `variant`, a
-`Callout` `tone`, a `Metric` `tone`. `TonedPill` is the per-row form of it. A static `staticRows` table
+The same tone vocabulary distinguishes non-tabular things via `node.style.tone`: a `Badge`,
+a `Callout`, or a `Metric`. `TonedPill` is the per-row form of it. A static `staticRows` table
 takes it too, through a declared column — see "Which tabular shape" above.
 
 ### Closure cells cannot be authored from the wire — no `*Fn` payloads, no invented bindings
@@ -1464,7 +1467,7 @@ follow the **selected row of a grid with no state wiring at all**:
 
 <!-- fuaran:example fixture=switch-on-selection -->
 ```json
-{"id":"switch-on-selection","kind":{"$type":"Box","children":[{"id":"ward-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ward"},{"field":"status","kind":{"$type":"Text"},"label":"Status"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"id":{"validity":[true,true],"values":["WARD-A","WARD-B"]},"status":{"validity":[true,true],"values":["steady","critical"]}},"schema":[{"name":"id","type":"string"},{"name":"status","type":"string"}]}}}},{"id":"ward-status-panel","kind":{"$type":"Switch","cases":[{"child":{"id":"ward-critical","kind":{"$type":"Callout","body":"Escalate admissions to the on-call manager.","heading":"Ward at capacity","tone":"Critical"}},"match":"critical"}],"default":{"id":"ward-steady","kind":{"$type":"Markdown","text":"Occupancy within normal range."}},"on":{"$type":"Selection","defaultValue":"steady","field":"status","nodeId":"ward-grid"}}}],"layout":{"$type":"Auto"},"role":"Section"}}
+{"id":"switch-on-selection","kind":{"$type":"Box","children":[{"id":"ward-grid","kind":{"$type":"DataGrid","columns":[{"field":"id","kind":{"$type":"Text"},"label":"Ward"},{"field":"status","kind":{"$type":"Text"},"label":"Status"}],"rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"id":{"validity":[true,true],"values":["WARD-A","WARD-B"]},"status":{"validity":[true,true],"values":["steady","critical"]}},"schema":[{"name":"id","type":"string"},{"name":"status","type":"string"}]}}}},{"id":"ward-status-panel","kind":{"$type":"Switch","cases":[{"child":{"id":"ward-critical","kind":{"$type":"Callout","body":"Escalate admissions to the on-call manager.","heading":"Ward at capacity"},"style":{"tone":"Critical"}},"match":"critical"}],"default":{"id":"ward-steady","kind":{"$type":"Markdown","text":"Occupancy within normal range."}},"on":{"$type":"Selection","defaultValue":"steady","field":"status","nodeId":"ward-grid"}}}],"layout":{"$type":"Auto"},"role":"Section"}}
 ```
 <!-- /fuaran:example -->
 
@@ -1530,7 +1533,7 @@ row; `Medium` is the default — omit it:
 
 <!-- fuaran:example fixture=empty-state-card -->
 ```json
-{"id":"empty-state-card","kind":{"$type":"Box","children":[{"id":"empty-state-note","kind":{"$type":"Markdown","text":"Searches you save will appear here so you can re-run them with one click."}},{"id":"empty-state-cta","kind":{"$type":"Button","icon":"search","label":"Browse jobs","onClick":{"$type":"Chain","ops":[]},"variant":"Primary"}}],"heading":"No saved searches yet","layout":{"$type":"Flex","direction":"Vertical"},"role":"Section"}}
+{"id":"empty-state-card","kind":{"$type":"Box","children":[{"id":"empty-state-note","kind":{"$type":"Markdown","text":"Searches you save will appear here so you can re-run them with one click."}},{"id":"empty-state-cta","kind":{"$type":"Button","icon":"search","label":"Browse jobs","onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Solid","tone":"Brand"}}],"heading":"No saved searches yet","layout":{"$type":"Flex","direction":"Vertical"},"role":"Section"}}
 ```
 <!-- /fuaran:example -->
 
@@ -1549,10 +1552,10 @@ loses part of the shape:
   `Box` whose `layout` is `{ "$type": "Grid", "cols": 3 }`, which shares the width equally. **Not**
   a `Box` with a `Flex` layout: a flex row sizes each child to its content, so the columns
   render narrow.
-- **A status message holding rows.** One Card `Box`: `heading` names the subject, and `children`
-  are a `Badge` carrying the status (its `variant` is the tone) followed by the rows
-  (`LabelValueRow`, `Fact`, `Markdown`). Put the tone on the `Badge` — a tone set on the Card
-  `Box` itself does not paint. **Not** a `Callout`: its `body` is text and it holds no children,
+- **A status message holding rows.** One card `Box` (`role: "Section"`, `style: { "surface": "Region", "appearance": "Outline" }`): `heading` names the subject, and `children`
+  are a `Badge` carrying the status (`node.style.tone`) followed by the rows
+  (`LabelValueRow`, `Fact`, `Markdown`). Put the tone on the `Badge`'s `style.tone` — a tone set on the card
+  `Box` itself does not paint the badge. **Not** a `Callout`: its `body` is text and it holds no children,
   so the rows end up in a second region beside it (the section above).
 - **A progress bar showing its value.** Three cells in a `Box` whose `layout` is
   `{ "$type": "Grid", "cols": 3, "templateColumns": "minmax(0, 1fr) minmax(0, 2fr) auto" }`: the
@@ -1594,27 +1597,24 @@ thing entirely: the state-bound **conditional** node kind that picks a child by 
 key. Reaching for `"$type": "Switch"` when you want an on/off control emits a
 conditional with no cases.
 
-## Style vocabularies — density & prominence, not font styling
+## Style vocabularies — `node.style` is the single visual surface
 
-Four style fields carry a **small closed vocabulary** (spellings in the catalogue), and
-every one is **omittable** — `?`-marked, with an identity default on absence. The
-cases describe **density and prominence**, not font styling — a common misread:
+Visual styling (tone, prominence, density, appearance, surface elevation, and semantic role) sits on
+every node's optional `style` object (`SemanticStyle`), **not** on per-kind fields. Every member of
+`node.style` is individually omitted when default; leave `style` out altogether when all axes are at
+their default. Key closed vocabularies:
 
 - **`tone` — `ToneVariant`** (semantic colour role). Identity default: `Default`.
-- **`emphasis` — `Emphasis`** (visual **prominence**, *not* font-weight). Identity
-  default: `Normal`. `Loud` raises an element's prominence — it is **not** "bold text".
-- **`weight` — `StyleWeight`** (layout **density**, *not* font-weight). Identity
-  default: `Standard`. This tunes spacing/density, never the typeface weight.
-- **`format` — `CellFormat`** (metric/column number formatting): identity default `None`
+- **`emphasis` — `Emphasis`** (visual **prominence**, *not* font-weight — replaces per-spec `emphasis` flags on `Fact`, `LabelValueRow`, and `Metric`). Identity default: `Normal`. `Loud` raises an element's prominence — it is **not** "bold text".
+- **`weight` — `StyleWeight`** (layout **density**, *not* font-weight). Identity default: `Standard`. This tunes spacing/density, never the typeface weight.
+- **`appearance` — `Appearance`** (chrome density: `Auto` / `Plain` / `Subtle` / `Outline` / `Solid`; e.g., primary button `Tone = Brand, Appearance = Solid`). Identity default: `Auto`.
+- **`surface` — `SurfaceRole`** (elevation context: `Auto` / `Canvas` / `Region` / `Sunken` / `Chrome` / `Overlay`). Identity default: `Auto`.
+- **`role` — `StyleRole`** (semantic content role, including heading `Eyebrow` / `Caption` / `Lede` and numeric `Data`). Identity default: `None`.
+- **`format` — `CellFormat`** (metric/row/column number formatting): identity default `None`
   (the raw value).
 
-**Same name, different type — `emphasis`.** On `Metric` (and node `style`), `emphasis` is the
-Emphasis ENUM above. On **`LabelValueRow`** it is a **BOOL** — "is this row a highlighted
-total?" — and on `Fact` likewise. Write `true`/`false` there, never the enum string; omit it
-for an ordinary row (false is the default).
-
 **Omit when unsure.** Every one of these has an identity default the decoder restores on
-absence. If you have no specific colour / prominence / density intent, **leave the field
+absence. If you have no specific colour / prominence / density / role intent, **leave the field
 out** — that is the correct minimal emission and never raises `MISSING_FIELD`. Emit a case
 only when you mean it, and only a catalogue-listed spelling; an unknown case fails with
 `UNKNOWN_DU_CASE` and the expected-case list.

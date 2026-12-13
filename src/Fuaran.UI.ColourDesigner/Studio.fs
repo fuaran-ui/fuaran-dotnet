@@ -1438,8 +1438,8 @@ module Studio =
                                           (ThemeMode.toString model.PreviewMode)
                                           (ConcreteSurface.toString model.InspectedSurface)
                                           (SurfacePolarity.toString palette.Polarity)
-                                  )
-                              Variant = BadgeVariant.Info }
+                                  ) }
+                      |> Node.withTone ToneVariant.Info
                       Fuaran.table
                           "studio-baselines-table"
                           { Defaults.table with
@@ -1497,7 +1497,6 @@ module Studio =
                 Fuaran.callout
                     "studio-cvd-sep-callout"
                     { Defaults.callout with
-                        Tone = ToneVariant.Success
                         Heading = Some(TextSource.Literal "Brand vs Critical separation passed")
                         Body =
                             TextSource.Literal(
@@ -1508,24 +1507,25 @@ module Studio =
                                     sep.WorstDeltaE
                                     sep.MinRequiredDeltaE
                             ) }
+                |> Node.withTone ToneVariant.Success
             | Ok sep ->
                 Fuaran.callout
                     "studio-cvd-sep-callout"
                     { Defaults.callout with
-                        Tone = ToneVariant.Warning
                         Heading = Some(TextSource.Literal "Brand vs Critical perceptual warning")
                         Body =
                             TextSource.Literal(
                                 sep.Diagnostic
                                 |> Option.defaultValue "Brand and Critical fall below required separation."
                             ) }
+                |> Node.withTone ToneVariant.Warning
             | Error e ->
                 Fuaran.callout
                     "studio-cvd-sep-callout"
                     { Defaults.callout with
-                        Tone = ToneVariant.Critical
                         Heading = Some(TextSource.Literal "Brand vs Critical audit error")
                         Body = TextSource.Literal e }
+                |> Node.withTone ToneVariant.Critical
 
         let diagRows =
             if model.Diagnostics.IsEmpty then
@@ -1651,17 +1651,15 @@ module Studio =
                           { Defaults.box with
                               Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
                               Children =
-                                  [ Fuaran.button
+                                  [ Fuaran.primaryButton
                                         "studio-chart-optimise-btn"
                                         { Defaults.button with
                                             Label = TextSource.Literal "Apply 8! Optimal Order"
-                                            Variant = ButtonVariant.Primary
                                             OnClick = Action.dispatch StudioMsg.OptimiseChartOrder }
-                                    Fuaran.button
+                                    Fuaran.secondaryButton
                                         "studio-chart-reset-btn"
                                         { Defaults.button with
                                             Label = TextSource.Literal "Reset Grammar Order"
-                                            Variant = ButtonVariant.Secondary
                                             OnClick = Action.dispatch StudioMsg.ResetChartOrder } ] }
                       Fuaran.box
                           "studio-chart-metrics"
@@ -1759,24 +1757,20 @@ module Studio =
                           { Defaults.box with
                               Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
                               Children =
-                                  [ Fuaran.button
+                                  [ Fuaran.primaryButton
                                         "studio-specimen-primary-btn"
                                         { Defaults.button with
                                             Label = TextSource.Literal "Primary action"
-                                            Variant = ButtonVariant.Primary
                                             OnClick = Action.dispatch StudioMsg.NoOp }
-                                    |> Node.withTone ToneVariant.Brand
-                                    Fuaran.button
+                                    Fuaran.secondaryButton
                                         "studio-specimen-secondary-btn"
                                         { Defaults.button with
                                             Label = TextSource.Literal "Secondary action"
-                                            Variant = ButtonVariant.Secondary
                                             OnClick = Action.dispatch StudioMsg.NoOp }
-                                    Fuaran.button
+                                    Fuaran.destructiveButton
                                         "studio-specimen-critical-btn"
                                         { Defaults.button with
                                             Label = TextSource.Literal "Destructive action"
-                                            Variant = ButtonVariant.Destructive
                                             OnClick = Action.dispatch StudioMsg.NoOp } ] }
                       Fuaran.box
                           "studio-specimen-kpis"
@@ -1803,11 +1797,11 @@ module Studio =
                       Fuaran.callout
                           "studio-specimen-callout"
                           { Defaults.callout with
-                              Tone = ToneVariant.Warning
                               Heading = Some(TextSource.Literal "Diagnostic Notice")
                               Body =
                                   TextSource.Literal
                                       "Specimen surface contrasts and OnSolid inks follow the active compiled theme." }
+                      |> Node.withTone ToneVariant.Warning
                       Fuaran.chart
                           "studio-specimen-chart"
                           { Defaults.chart with
@@ -1860,12 +1854,12 @@ module Studio =
                           { Defaults.heading with
                               Level = 2
                               Text = TextSource.Literal "Data-only Grammar, Brief & ThemeSpecification JSON" }
-                      Fuaran.callout
+                      (Fuaran.callout
                           "studio-import-status-callout"
                           { Defaults.callout with
-                              Tone = statusTone
                               Heading = Some(TextSource.Literal statusHeading)
                               Body = TextSource.Literal statusBody }
+                       |> Node.withTone statusTone)
                       Fuaran.form
                           "studio-json-recipe-form"
                           { Defaults.form with
@@ -1959,9 +1953,9 @@ module Studio =
                 Fuaran.callout
                     "studio-compile-error"
                     { Defaults.callout with
-                        Tone = ToneVariant.Critical
                         Heading = Some(TextSource.Literal "Compilation Error")
-                        Body = TextSource.Literal err })
+                        Body = TextSource.Literal err }
+                |> Node.withTone ToneVariant.Critical)
 
         Fuaran.box
             "studio-root"

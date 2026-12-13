@@ -91,7 +91,7 @@ let private repoRoot () = Fuaran.Tests.CorpusRoot.tryRepoRoot ()
 
 // ─── reflection helpers ────────────────────────────────────────────────────
 
-let private uiAssembly = typeof<Fuaran.UI.Generated.BadgeVariant>.Assembly
+let private uiAssembly = typeof<Fuaran.UI.Generated.ImageVariant>.Assembly
 let private opsAssembly = typeof<Fuaran.UI.Ops.JsonDecode.DecodeError>.Assembly
 
 let private moduleType (asm: Assembly) (name: string) : Type =

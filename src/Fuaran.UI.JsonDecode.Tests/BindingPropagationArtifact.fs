@@ -74,7 +74,7 @@ let private bound (binding: string) =
     sprintf """{"$type":"Bound","binding":%s}""" binding
 
 let private badge (id: string) (label: string) =
-    sprintf """{"id":"%s","kind":{"$type":"Badge","label":%s,"variant":"Info"}}""" id label
+    sprintf """{"id":"%s","kind":{"$type":"Badge","label":%s},"style":{"tone":"Info"}}""" id label
 
 let private stateRead (key: string) =
     sprintf """{"$type":"State","key":"%s"}""" key

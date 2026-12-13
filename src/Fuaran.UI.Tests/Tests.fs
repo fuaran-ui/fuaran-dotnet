@@ -82,15 +82,15 @@ let tests =
                       { Defaults.metric with
                           Label = TextSource.Literal "Revenue"
                           Value = binding.query "totalRevenue" (fun (r: {| amount: float |}) -> r.amount)
-                          Format = format.currency "GBP"
-                          Tone = ToneVariant.Brand }
+                          Format = format.currency "GBP" }
+                  |> Node.withTone ToneVariant.Brand
 
               Expect.equal (idOf node) "revenue-metric" "Id is set"
+              Expect.equal (node.Style |> Option.map _.Tone) (Some ToneVariant.Brand) "Tone overridden via Style"
 
               match node.Kind with
               | NodeKind.Metric(spec) ->
                   Expect.equal (literalOf spec.Label) "Revenue" "Label set"
-                  Expect.equal spec.Tone ToneVariant.Brand "Tone overridden"
 
                   match spec.Format with
                   | CellFormat.Currency(code, _, _) -> Expect.equal code "GBP" "Currency code"
@@ -180,21 +180,21 @@ let tests =
               | other -> failtestf "Expected NodeKind.Markdown, got %A" other
           }
 
-          test "Fuaran.button wraps a ButtonSpec with the given OnClick action" {
+          test "Fuaran.primaryButton wraps a ButtonSpec with Style Brand+Solid and OnClick" {
               let node: Node<Msg> =
-                  Fuaran.button
+                  Fuaran.primaryButton
                       "submit-button"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Submit"
-                          OnClick = Action.dispatch (SelectRow 0)
-                          Variant = ButtonVariant.Primary }
+                          OnClick = Action.dispatch (SelectRow 0) }
 
               Expect.equal (idOf node) "submit-button" "Id is set"
+              Expect.equal (node.Style |> Option.map _.Tone) (Some ToneVariant.Brand) "Primary tone set"
+              Expect.equal (node.Style |> Option.map _.Appearance) (Some Appearance.Solid) "Primary appearance set"
 
               match node.Kind with
               | NodeKind.Button(spec) ->
                   Expect.equal (literalOf spec.Label) "Submit" "Label set"
-                  Expect.equal spec.Variant ButtonVariant.Primary "Variant overridden"
 
                   match spec.OnClick with
                   | Action.Dispatch(SelectRow 0) -> ()
@@ -207,16 +207,15 @@ let tests =
                   Fuaran.callout
                       "tier-banner"
                       { Defaults.callout with
-                          Tone = ToneVariant.Warning
                           Body = TextSource.Literal "Tier 1 — pseudonymised."
                           Dismissable = true }
+                  |> Node.withTone ToneVariant.Warning
 
               Expect.equal (idOf node) "tier-banner" "Id is set"
+              Expect.equal (node.Style |> Option.map _.Tone) (Some ToneVariant.Warning) "Tone overridden via Style"
 
               match node.Kind with
-              | NodeKind.Callout(spec) ->
-                  Expect.equal spec.Tone ToneVariant.Warning "Tone overridden"
-                  Expect.equal spec.Dismissable true "Dismissable overridden"
+              | NodeKind.Callout(spec) -> Expect.equal spec.Dismissable true "Dismissable overridden"
               | other -> failtestf "Expected NodeKind.Callout, got %A" other
           }
 
@@ -417,23 +416,23 @@ let tests =
               | other -> failtestf "Expected NodeKind.Box, got %A" other
           }
 
-          test "Defaults.heading.Variant is Standard (preserves legacy behaviour)" {
-              Expect.equal Defaults.heading.Variant HeadingVariant.Standard "Heading.Variant defaults to Standard"
+          test "Defaults.style.Role is StyleRole.None (preserves legacy behaviour)" {
+              Expect.equal Defaults.style.Role StyleRole.None "Style.Role defaults to None"
           }
 
-          test "Fuaran.heading honours Variant override + smart-ctor wires the kind" {
+          test "Fuaran.heading honours Node.withRole override + smart-ctor wires the kind" {
               let node: Node<Msg> =
                   Fuaran.heading
                       "tax-year-banner"
                       { Defaults.heading with
-                          Text = TextSource.Literal "Tax year 2025/26"
-                          Variant = HeadingVariant.Eyebrow }
+                          Text = TextSource.Literal "Tax year 2025/26" }
+                  |> Node.withRole StyleRole.Eyebrow
 
               Expect.equal (idOf node) "tax-year-banner" "Id is set"
+              Expect.equal (node.Style |> Option.map _.Role) (Some StyleRole.Eyebrow) "Role = Eyebrow propagated"
 
               match node.Kind with
-              | NodeKind.Heading(spec) ->
-                  Expect.equal spec.Variant HeadingVariant.Eyebrow "Variant = Eyebrow propagated"
+              | NodeKind.Heading(spec) -> Expect.equal (literalOf spec.Text) "Tax year 2025/26" "Text preserved"
               | other -> failtestf "Expected NodeKind.Heading, got %A" other
           }
 
@@ -444,14 +443,14 @@ let tests =
                       { Defaults.labelValueRow with
                           Label = TextSource.Literal "Take-home"
                           Value = binding.``static`` 32500.0
-                          Format = format.currency "GBP"
-                          Emphasis = true }
+                          Format = format.currency "GBP" }
+                  |> Node.withEmphasis Emphasis.Loud
 
               Expect.equal (idOf node) "row-take-home" "Id is set"
+              Expect.equal (node.Style |> Option.map _.Emphasis) (Some Emphasis.Loud) "Emphasis propagated"
 
               match node.Kind with
               | NodeKind.LabelValueRow(spec) ->
-                  Expect.equal spec.Emphasis true "Emphasis propagated"
 
                   match spec.Format with
                   | CellFormat.Currency(code, _, _) -> Expect.equal code "GBP" "Currency code set"

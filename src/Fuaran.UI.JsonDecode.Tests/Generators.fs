@@ -119,29 +119,6 @@ let private genSmallList (g: Gen<'a>) : Gen<'a list> =
 let private genOrientation =
     Gen.elements [ Orientation.Vertical; Orientation.Horizontal ]
 
-let private genBadgeVariant =
-    Gen.elements
-        [ BadgeVariant.Neutral
-          BadgeVariant.Brand
-          BadgeVariant.Success
-          BadgeVariant.Warning
-          BadgeVariant.Critical
-          BadgeVariant.Info ]
-
-let private genButtonVariant =
-    Gen.elements
-        [ ButtonVariant.Primary
-          ButtonVariant.Secondary
-          ButtonVariant.Tertiary
-          ButtonVariant.Destructive ]
-
-let private genHeadingVariant =
-    Gen.elements
-        [ HeadingVariant.Standard
-          HeadingVariant.Eyebrow
-          HeadingVariant.Caption
-          HeadingVariant.Lead ]
-
 let private genTone =
     Gen.elements
         [ ToneVariant.Default
@@ -490,12 +467,8 @@ let private genHeadingSpec: Gen<HeadingSpec> =
     gen {
         let! level = Gen.choose (1, 6)
         let! text = genTextSource
-        let! variant = genHeadingVariant
 
-        return
-            { Level = level
-              Text = text
-              Variant = variant }
+        return { Level = level; Text = text }
     }
 
 /// Phase 2472 — one further comparison on a Metric.
@@ -518,9 +491,6 @@ let private genMetricSpec: Gen<MetricSpec> =
         let! label = genTextSource
         let! source = genBindingFloat
         let! format = genCellFormat
-        let! tone = genTone
-        let! weight = genWeight
-        let! emphasis = genEmphasis
         let! trend = genOption genBindingFloat
         let! trendFormat = genOption genCellFormat
         let! trendPolarity = genTrendPolarity
@@ -533,9 +503,6 @@ let private genMetricSpec: Gen<MetricSpec> =
                 Label = label
                 Value = source
                 Format = format
-                Tone = tone
-                Weight = weight
-                Emphasis = emphasis
                 Trend = trend
                 TrendFormat = trendFormat
                 TrendPolarity = trendPolarity
@@ -546,7 +513,6 @@ let private genMetricSpec: Gen<MetricSpec> =
 
 let private genCalloutSpec: Gen<CalloutSpec> =
     gen {
-        let! tone = genTone
         let! heading = genOption genTextSource
         let! body = genTextSource
         let! icon = genOption genNonEmptyString
@@ -554,7 +520,6 @@ let private genCalloutSpec: Gen<CalloutSpec> =
 
         return
             { Defaults.callout with
-                Tone = tone
                 Heading = heading
                 Body = body
                 Icon = icon
@@ -567,15 +532,13 @@ let private genProgressSpec: Gen<ProgressSpec> =
         let! label = genOption genTextSource
         let! caveat = genOption genTextSource
         let! indeterminate = genBool
-        let! tone = genTone
 
         return
             { Defaults.progress with
                 Fraction = fraction
                 Label = label
                 Caveat = caveat
-                Indeterminate = indeterminate
-                Tone = tone }
+                Indeterminate = indeterminate }
     }
 
 let private genLabelValueRowSpec: Gen<LabelValueRowSpec> =
@@ -583,7 +546,6 @@ let private genLabelValueRowSpec: Gen<LabelValueRowSpec> =
         let! label = genTextSource
         let! source = genBindingFloat
         let! format = genCellFormat
-        let! emphasis = genBool
         let! help = genOption genTextSource
 
         return
@@ -591,7 +553,6 @@ let private genLabelValueRowSpec: Gen<LabelValueRowSpec> =
                 Label = label
                 Value = source
                 Format = format
-                Emphasis = emphasis
                 Help = help }
     }
 
@@ -602,8 +563,7 @@ let private genDisplayKind: Gen<NodeKind<obj>> =
           Gen.map NodeKind.Metric genMetricSpec
           gen {
               let! label = genTextSource
-              let! variant = genBadgeVariant
-              return NodeKind.Badge { Label = label; Variant = variant }
+              return NodeKind.Badge { Label = label }
           }
           Gen.map
               (fun b -> NodeKind.Sparkline { Source = b })
@@ -615,7 +575,6 @@ let private genDisplayKind: Gen<NodeKind<obj>> =
           gen {
               let! name = genNonEmptyString
               let! size = Gen.elements [ IconSize.Small; IconSize.Medium; IconSize.Large ]
-              let! tone = genTone
               let! label = genOption genNonEmptyString
 
               return
@@ -623,7 +582,6 @@ let private genDisplayKind: Gen<NodeKind<obj>> =
                       { Defaults.icon with
                           Icon = name
                           Size = size
-                          Tone = tone
                           Label = label }
           }
           Gen.map NodeKind.LabelValueRow genLabelValueRowSpec ]
@@ -853,7 +811,6 @@ let private genButtonSpec: Gen<ButtonSpec<obj>> =
     gen {
         let! label = genTextSource
         let! onClick = genAction
-        let! variant = genButtonVariant
         let! icon = genOption genNonEmptyString
         let! tooltip = genOption genTextSource
         let! disabled = genOption genBindingBool
@@ -862,7 +819,6 @@ let private genButtonSpec: Gen<ButtonSpec<obj>> =
             { Defaults.button with
                 Label = label
                 OnClick = onClick
-                Variant = variant
                 Icon = icon
                 Tooltip = tooltip
                 Disabled = disabled }

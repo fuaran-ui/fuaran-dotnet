@@ -141,6 +141,27 @@ Public Module FuaranXml
         Dim visible = OptBoolBinding(el, "visible")
         If visible IsNot Nothing Then result = result.WithVisible(visible)
 
+        Dim tone = OptEnum(Of Csharp.Tone)(el, "tone")
+        If tone IsNot Nothing Then result = result.WithTone(tone.Value)
+
+        Dim weight = OptEnum(Of Csharp.Weight)(el, "weight")
+        If weight IsNot Nothing Then result = result.WithWeight(weight.Value)
+
+        Dim emphasis = OptEnum(Of Csharp.Emphasis)(el, "emphasis")
+        If emphasis IsNot Nothing Then result = result.WithEmphasis(emphasis.Value)
+
+        Dim role = OptEnum(Of Csharp.StyleRole)(el, "role")
+        If role IsNot Nothing Then result = result.WithRole(role.Value)
+
+        Dim voice = OptEnum(Of Csharp.FontVoice)(el, "voice")
+        If voice IsNot Nothing Then result = result.WithVoice(voice.Value)
+
+        Dim appearance = OptEnum(Of Csharp.Appearance)(el, "appearance")
+        If appearance IsNot Nothing Then result = result.WithAppearance(appearance.Value)
+
+        Dim surface = OptEnum(Of Csharp.SurfaceRole)(el, "surface")
+        If surface IsNot Nothing Then result = result.WithSurface(surface.Value)
+
         Return result
     End Function
 

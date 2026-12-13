@@ -178,7 +178,9 @@ let switchOnTests =
 // ─── O3 — SetState.valueFrom ────────────────────────────────────────────────
 
 let private buttonWith (onClick: string) =
-    sprintf """{"id":"b1","kind":{"$type":"Button","label":"Go","onClick":%s,"variant":"Primary"}}""" onClick
+    sprintf
+        """{"id":"b1","kind":{"$type":"Button","label":"Go","onClick":%s},"style":{"appearance":"Solid","tone":"Brand"}}"""
+        onClick
 
 [<Tests>]
 let setStateValueFromTests =

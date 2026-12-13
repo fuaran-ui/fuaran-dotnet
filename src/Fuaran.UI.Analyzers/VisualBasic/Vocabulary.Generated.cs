@@ -23,7 +23,7 @@ internal static partial class Vocabulary
 
     /// <summary>Attributes every element admits: node-envelope traits rather than fields of any one kind.</summary>
     private static readonly ImmutableHashSet<string> Universal =
-        ImmutableHashSet.Create(StringComparer.Ordinal, "tooltip", "direction", "visible");
+        ImmutableHashSet.Create(StringComparer.Ordinal, "tooltip", "direction", "visible", "tone", "weight", "emphasis", "role", "voice", "appearance", "surface");
 
     /// <summary>Per-element allowed attributes. An element absent from this table is not
     /// attribute-checked (allow-any).</summary>
@@ -34,9 +34,9 @@ internal static partial class Vocabulary
         var b = ImmutableDictionary.CreateBuilder<string, ImmutableHashSet<string>>(StringComparer.Ordinal);
         void Add(string el, params string[] attrs) => b[el] = Universal.Union(attrs);
 
-        Add("Badge", "id", "label", "variant");
-        Add("Button", "id", "label", "variant");
-        Add("Callout", "body", "dismissable", "heading", "icon", "id", "tone");
+        Add("Badge", "id", "label");
+        Add("Button", "id", "label");
+        Add("Callout", "body", "dismissable", "heading", "icon", "id");
         Add("Card", "heading", "id");
         Add("Case", "match");
         Add("Chart", "data-labels", "id", "interval-high", "interval-low", "kind", "legend-position", "path-field", "size-field", "sort-by", "sort-direction", "source", "stacked", "subtitle", "title", "value-format-currency", "value-format-number", "value-format-percent", "x-field", "x-scale", "x-title", "y-fields", "y-title");
@@ -51,7 +51,7 @@ internal static partial class Vocabulary
         Add("Embed", "aspect-ratio", "id", "permissions", "src", "title");
         Add("ErrorBoundary", "id");
         Add("EventMarker", "category", "date", "label");
-        Add("Fact", "emphasis", "help", "icon", "id", "label", "reference", "tone", "value");
+        Add("Fact", "help", "icon", "id", "label", "reference", "value");
         Add("Field", "allowFreeText", "allowHalf", "help", "id", "initial", "kind", "label", "max", "required", "rows", "rule-compare-field", "rule-compare-op", "rule-format", "rule-max-length", "rule-message", "rule-min-length", "rule-pattern", "selected");
         Add("FileUpload", "accept", "accept-paste", "capture", "destination", "drop-target", "id", "label", "max-bytes", "max-files", "multiple");
         Add("Filter", "allowFreeText", "allowHalf", "kind", "label", "max", "name");
@@ -60,10 +60,10 @@ internal static partial class Vocabulary
         Add("FragmentDecl", "id", "name");
         Add("FragmentRef", "id", "name");
         Add("Grid", "cols", "id");
-        Add("Heading", "id", "level", "text", "variant");
-        Add("Icon", "icon", "id", "label", "size", "tone");
+        Add("Heading", "id", "level", "text");
+        Add("Icon", "icon", "id", "label", "size");
         Add("Image", "alt", "aspect-ratio", "caption", "expandable", "fit", "id", "loading", "src", "variant");
-        Add("LabelValueRow", "emphasis", "format-currency", "format-date-time", "format-number", "format-percent", "help", "id", "label", "value");
+        Add("LabelValueRow", "format-currency", "format-date-time", "format-number", "format-percent", "help", "id", "label", "value");
         Add("Link", "download", "href", "id", "label", "rel", "target");
         Add("List", "id", "ordered");
         Add("Map", "centre-lat", "centre-lng", "id", "zoom");
@@ -71,12 +71,12 @@ internal static partial class Vocabulary
         Add("Marker", "label", "lat", "lng");
         Add("Math", "display", "id", "source");
         Add("Media", "autoplay", "controls", "id", "kind", "label", "loop", "poster", "src", "transcript");
-        Add("Metric", "format-currency", "format-date-time", "format-number", "format-percent", "id", "label", "tone", "trend", "trend-polarity", "value");
+        Add("Metric", "format-currency", "format-date-time", "format-number", "format-percent", "id", "label", "trend", "trend-polarity", "value");
         Add("Modal", "anchor", "dismissable", "heading", "id", "modality", "open");
         Add("Mount", "capabilities", "id", "message-shape", "scope-id", "two-way");
         Add("MultiSelect", "id", "label", "values");
         Add("Option", "label", "value");
-        Add("Progress", "caveat", "fraction", "id", "indeterminate", "label", "tone");
+        Add("Progress", "caveat", "fraction", "id", "indeterminate", "label");
         Add("Prop", "name", "value");
         Add("RangeBand", "fromCategory", "fromDate", "fromValue", "label", "toCategory", "toDate", "toValue");
         Add("ReferenceLine", "label", "value");
@@ -93,7 +93,7 @@ internal static partial class Vocabulary
         Add("Table", "default-sort-column", "default-sort-direction", "id", "sortable");
         Add("Tabs", "active-index", "id", "orientation");
         Add("Text", "id", "text");
-        Add("Toast", "dismissable", "id", "message", "open", "tone");
+        Add("Toast", "dismissable", "id", "message", "open");
         Add("Tone", "tone", "value");
         Add("Track", "default", "kind", "label", "src", "srclang");
         Add("Tree", "expanded-state-key", "id", "selection-state-key");

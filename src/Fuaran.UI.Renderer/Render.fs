@@ -2959,6 +2959,7 @@ let rec private renderKind
     (ctx: RenderContext<'Msg>)
     (parentNodeId: string)
     (state: StateBehaviour<'Msg>)
+    (style: SemanticStyle)
     (kind: NodeKind<'Msg>)
     // Phase 951 — the node's a11y projection, for the kinds that carry it on
     // their own semantic element. `[]` for every other kind, which is every arm
@@ -3078,7 +3079,7 @@ let rec private renderKind
         else
             Emit.planWith attach (ElementPlan.LayoutPlan.modal pc spec)
     | NodeKind.ScrollArea spec -> Emit.plan (ElementPlan.LayoutPlan.scrollArea (planContext ctx parentNodeId) spec)
-    | NodeKind.Heading spec -> Emit.plan (ElementPlan.DisplayPlan.heading ctx.Sources spec)
+    | NodeKind.Heading spec -> Emit.plan (ElementPlan.DisplayPlan.heading ctx.Sources style spec)
     | NodeKind.Markdown spec -> Emit.plan (ElementPlan.DisplayPlan.markdown ctx.Policy.Egress ctx.Sources spec)
     | NodeKind.Text spec -> Emit.plan (ElementPlan.DisplayPlan.text ctx.Sources spec)
     | NodeKind.Metric spec ->
@@ -3100,17 +3101,17 @@ let rec private renderKind
                         // Phase 2751 — the refresh marks, inside the derivation
                         // host (`Off`: the metric's plan, untouched).
                         (ElementPlan.RefreshPlan.forBinding ctx.Policy ctx.Sources spec.Value)
-                        (ElementPlan.DisplayPlan.metric ctx.Sources resolution field spec))
+                        (ElementPlan.DisplayPlan.metric ctx.Sources resolution field style spec))
             )
-    | NodeKind.Badge spec -> Emit.plan (ElementPlan.DisplayPlan.badge ctx.Sources spec)
+    | NodeKind.Badge spec -> Emit.plan (ElementPlan.DisplayPlan.badge ctx.Sources style spec)
     | NodeKind.Skeleton spec ->
         match RenderBudgetScope.current () with
         | Some b ->
             let emitted, truncated = FragmentExpansion.consumeSkeletonRows b spec.Rows
             Emit.plan (ElementPlan.DisplayPlan.skeletonWith emitted truncated)
         | None -> Emit.plan (ElementPlan.DisplayPlan.skeleton spec)
-    | NodeKind.Icon spec -> Emit.plan (ElementPlan.DisplayPlan.icon spec)
-    | NodeKind.Callout spec -> Emit.plan (ElementPlan.DisplayPlan.callout ctx.Sources spec)
+    | NodeKind.Icon spec -> Emit.plan (ElementPlan.DisplayPlan.icon style spec)
+    | NodeKind.Callout spec -> Emit.plan (ElementPlan.DisplayPlan.callout ctx.Sources style spec)
     | NodeKind.Progress spec ->
         let resolution = BindingResolver.resolve ctx.Sources spec.Fraction
 
@@ -3122,6 +3123,7 @@ let rec private renderKind
                     ctx.Sources
                     (ElementPlan.styleSite ctx.Policy.Csp None parentNodeId)
                     resolution
+                    style
                     spec
             )
     | NodeKind.Sparkline spec ->
@@ -3175,8 +3177,8 @@ let rec private renderKind
 
         match ElementPlan.DisplayPlan.stateSlot parentNodeId state resolution with
         | Some slot -> render ctx slot
-        | None -> Emit.plan (ElementPlan.DisplayPlan.labelValueRow ctx.Sources resolution spec)
-    | NodeKind.Fact spec -> Emit.plan (ElementPlan.DisplayPlan.fact ctx.Sources spec)
+        | None -> Emit.plan (ElementPlan.DisplayPlan.labelValueRow ctx.Sources resolution style spec)
+    | NodeKind.Fact spec -> Emit.plan (ElementPlan.DisplayPlan.fact ctx.Sources style spec)
     // Phase 2278 — the media kinds are `ElementPlan.MediaPlan` values.
     | NodeKind.Link spec -> Emit.plan (ElementPlan.MediaPlan.link (planContext ctx parentNodeId) spec semanticAttrs)
     | NodeKind.Image spec -> Emit.plan (ElementPlan.MediaPlan.image (planContext ctx parentNodeId) spec semanticAttrs)
@@ -3348,11 +3350,11 @@ let rec private renderKind
                 | _ -> [])
             (ElementPlan.VisPlan.tree ctx.Sources spec treeState)
     | NodeKind.List spec -> Emit.plan (ElementPlan.DisplayPlan.list ctx.Sources spec)
-    | NodeKind.Toast spec -> Emit.plan (ElementPlan.DisplayPlan.toast ctx.Sources spec)
+    | NodeKind.Toast spec -> Emit.plan (ElementPlan.DisplayPlan.toast ctx.Sources style spec)
     | NodeKind.CodeBlock spec -> Emit.plan (ElementPlan.DisplayPlan.codeBlock spec)
     | NodeKind.Math spec -> Emit.plan (ElementPlan.DisplayPlan.math spec)
     // -- Input --
-    | NodeKind.Button spec -> renderButton ctx spec semanticAttrs
+    | NodeKind.Button spec -> renderButton ctx style spec semanticAttrs
     | NodeKind.Select spec -> renderSelect ctx spec
     | NodeKind.Form spec -> renderForm ctx parentNodeId spec
     | NodeKind.Filters spec -> renderFilters ctx spec.Items
@@ -3996,6 +3998,7 @@ and private planContext (ctx: RenderContext<'Msg>) (nodeId: string) : ElementPla
 
 and private renderButton
     (ctx: RenderContext<'Msg>)
+    (style: SemanticStyle)
     (spec: ButtonSpec<'Msg>)
     // Phase 951 — the node's a11y projection, emitted on the `<button>` itself.
     (semanticAttrs: (string * string) list)
@@ -4007,12 +4010,12 @@ and private renderButton
     // class, and — unless the author's tooltip already speaks — a title naming
     // the substrate it routes through. It helps the operator see which buttons
     // rely on substrate vs pure Elmish; dispatching still works.
-    let plan = ElementPlan.InputPlan.button ctx.Sources spec semanticAttrs
+    let plan = ElementPlan.InputPlan.button ctx.Sources style spec semanticAttrs
 
     let decorated =
         match plan with
         | ElementPlan.Plan.Element element when containsUnwiredAction spec.OnClick ->
-            let unwiredClass = Css.buttonUnwired (Css.buttonVariant spec.Variant)
+            let unwiredClass = Css.buttonUnwired (Css.buttonVariant style.Appearance style.Tone)
 
             let hasTitle =
                 element.Props
@@ -6305,6 +6308,7 @@ and private renderPresent (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : Render
                 ctx
                 id
                 (node.State |> Option.defaultValue Fuaran.UI.Defaults.stateBehaviour)
+                (node.Style |> Option.defaultValue Fuaran.UI.Defaults.style)
                 node.Kind
                 routing.SemanticAttrs
         with ex when not ctx.InErrorBoundary ->

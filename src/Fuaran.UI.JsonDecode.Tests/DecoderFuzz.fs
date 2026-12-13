@@ -399,7 +399,7 @@ let check (subject: Subject) (budgets: Budgets) (input: string) : Verdict =
 /// not depend on the conformance corpus being checked out alongside this repo in
 /// order to prove that the harness can fail.
 let private builtinSeeds: string[] =
-    [| """{"id":"a","kind":{"$type":"Heading","level":1,"text":"x","variant":"Standard"}}"""
+    [| """{"id":"a","kind":{"$type":"Heading","level":1,"text":"x"}}"""
        """{"id":"b","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"},"role":"Group"}}"""
        """{"id":"c","kind":{"$type":"Markdown","source":"# hi"}}"""
        """{"$type":"RemoveNode","path":["a"]}"""
@@ -885,7 +885,7 @@ let private genPathological (rng: Rng) (cfg: Config) : string =
         let depth = rng.Range(2, 400)
 
         let mutable acc =
-            """{"id":"leaf","kind":{"$type":"Heading","level":1,"text":"x","variant":"Standard"}}"""
+            """{"id":"leaf","kind":{"$type":"Heading","level":1,"text":"x"}}"""
 
         for i in 1..depth do
             if acc.Length < cap then

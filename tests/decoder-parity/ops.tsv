@@ -1,13 +1,13 @@
 fixture	strict	work	lenient	recovered	refusedRecoveries	admission
 op-batch	ok 91e9b5226b9c1e85 177	steps=13 units=177 nesting=4 parses=1	-	-	-	ok 91e9b5226b9c1e85 177
 op-editnode	ok b05cdd589ff9efeb 87	steps=6 units=87 nesting=2 parses=1	-	-	-	ok b05cdd589ff9efeb 87
-op-editnode-action-commitlocal	ok 994ff78e6d5eee85 164	steps=10 units=164 nesting=3 parses=1	-	-	-	ok 994ff78e6d5eee85 164
-op-emitter-insertchild	ok 4675103a37a74743 143	steps=9 units=143 nesting=3 parses=1	-	-	-	ok 4675103a37a74743 143
+op-editnode-action-commitlocal	ok 35702098f7971100 144	steps=9 units=144 nesting=3 parses=1	-	-	-	ok 35702098f7971100 144
+op-emitter-insertchild	ok 410a205298ba1c54 153	steps=10 units=153 nesting=3 parses=1	-	-	-	ok 410a205298ba1c54 153
 op-emitter-removenode	ok d65bd02fffdc89b1 45	steps=3 units=45 nesting=1 parses=1	-	-	-	ok d65bd02fffdc89b1 45
 op-emitter-replacebinding	ok f970d8ac56b2fa91 102	steps=7 units=102 nesting=2 parses=1	-	-	-	ok f970d8ac56b2fa91 102
-op-emitter-replaceroot	ok a185bdef2e0b5481 864	steps=63 units=864 nesting=10 parses=1	-	-	-	ok a185bdef2e0b5481 864
+op-emitter-replaceroot	ok ae05572591a0fe31 871	steps=64 units=871 nesting=10 parses=1	-	-	-	ok ae05572591a0fe31 871
 op-emitter-updateprop	ok 0d9b45e00df06362 82	steps=5 units=82 nesting=1 parses=1	-	-	-	ok 0d9b45e00df06362 82
-op-insertchild	ok 4e05e653c7f6ff25 351	steps=23 units=351 nesting=4 parses=1	-	-	-	ok 4e05e653c7f6ff25 351
+op-insertchild	ok e9fe1fa4b38f6e65 361	steps=24 units=361 nesting=4 parses=1	-	-	-	ok e9fe1fa4b38f6e65 361
 op-movenode	ok 38f3b9f4d8061058 63	steps=4 units=63 nesting=1 parses=1	-	-	-	ok 38f3b9f4d8061058 63
 op-patchstyle	ok 6a5d4c58500f7f58 87	steps=6 units=87 nesting=2 parses=1	-	-	-	ok 6a5d4c58500f7f58 87
 op-patchstyle (phase 2291 all six members)	ok c9f2de841988a895 160	steps=10 units=160 nesting=2 parses=1	-	-	-	ok c9f2de841988a895 160
@@ -19,7 +19,7 @@ op-patchstyle (phase 3158 appearance=auto + surface=auto)	ok fd48bfb50a50f15c 89
 op-removenode	ok 60c1d5f0d87b18c1 42	steps=3 units=42 nesting=1 parses=1	-	-	-	ok 60c1d5f0d87b18c1 42
 op-reorderchildren	ok 60061a1639f9f360 85	steps=6 units=85 nesting=2 parses=1	-	-	-	ok 60061a1639f9f360 85
 op-replacebinding	ok 4f4f07b52ab23a7a 103	steps=7 units=103 nesting=2 parses=1	-	-	-	ok 4f4f07b52ab23a7a 103
-op-replaceroot	ok 7bda937cf8ae5d31 1229	steps=86 units=1229 nesting=10 parses=1	-	-	-	ok 7bda937cf8ae5d31 1229
+op-replaceroot	ok cbb4a318788e6b6e 1261	steps=89 units=1261 nesting=10 parses=1	-	-	-	ok cbb4a318788e6b6e 1261
 op-updateaccessibility	ok 8be09908123e6d09 196	steps=10 units=196 nesting=3 parses=1	-	-	-	ok 8be09908123e6d09 196
 op-updateaccessibility (phase 2527 empty record removes the trait)	ok 3fd695dbadcbc337 70	steps=4 units=70 nesting=1 parses=1	-	-	-	ok 3fd695dbadcbc337 70
 op-updateprop	ok fb89528fa90e3db6 83	steps=5 units=83 nesting=1 parses=1	-	-	-	ok fb89528fa90e3db6 83

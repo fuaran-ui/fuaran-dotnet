@@ -887,6 +887,15 @@ let generatedLayerTests =
                     "reject-3077-drawing-handles-nonpositive-step.json"
                     "reject-3077-drawing-handles-same-axis-state-key.json"
                     "reject-3077-drawing-handles-too-many.json"
+                    // Fuaran-UI Phase 3160 (D79) — retired per-spec visual fields rejected
+                    // with §16 invalid-case / wrong-type policy checks in JsonDecode; the pure
+                    // structural IDL decoder ignores undeclared members per §2 rule 2 while
+                    // schema.json enforces forbidding constraints.
+                    "reject-3160-badge-unknown-variant.json"
+                    "reject-3160-button-unknown-variant.json"
+                    "reject-3160-callout-unknown-tone.json"
+                    "reject-3160-fact-invalid-emphasis.json"
+                    "reject-3160-heading-unknown-variant.json"
                     "reject-action-print-with-payload.json"
                     "reject-box-masonry-nonpositive-cols.json"
                     "reject-chart-annotation-date-unparseable.json"
@@ -1621,14 +1630,14 @@ let policyPositionTests =
                   // Since Core 0.43.0 (Phase 635) a generic seam's Decode takes each argument's
                   // instantiation witness after its decoder.
                   [ "cReqAt __ov __holder j \"value\" __fs (fun __j -> __ov.Binding.Decode(__ov, (__ov.Float __ov), Instantiation.Float(id, id), __j))"
-                    "cDefAt __ov __holder j \"tone\" __fs (__ov.ToneVariant __ov) (ToneVariant.Default)"
+                    "cDefAt __ov __holder j \"trendPolarity\" __fs (__ov.TrendPolarity __ov) (TrendPolarity.HigherIsBetter)"
                     "cOptAt __ov __holder j \"icon\" __fs (__ov.String __ov)" ] do
                   Expect.stringContains
                       metric
                       read
                       "a kind spec's Binding, enumeration or scalar member is read past the record again, so a host's policy there is unreachable (fuaran#2344's finding)"
 
-              for privateRead in [ "colBinding __ov"; "decToneVariant"; "dStr" ] do
+              for privateRead in [ "colBinding __ov"; "decTrendPolarity"; "dStr" ] do
                   Expect.isFalse
                       (metric.Contains privateRead)
                       (sprintf "the Metric spec reads a member through the private %s again" privateRead)

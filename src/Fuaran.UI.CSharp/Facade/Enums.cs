@@ -52,34 +52,62 @@ public enum Emphasis
     Loud,
 }
 
-/// <summary>Button presentation — maps to the F# <c>ButtonVariant</c>.</summary>
-public enum ButtonVariant
+/// <summary>Semantic content role — maps to the F# <c>StyleRole</c>.</summary>
+public enum StyleRole
 {
-    /// <summary>The <c>Primary</c> value of <see cref="ButtonVariant"/>.</summary>
-    Primary,
-    /// <summary>The <c>Secondary</c> value of <see cref="ButtonVariant"/>.</summary>
-    Secondary,
-    /// <summary>The <c>Tertiary</c> value of <see cref="ButtonVariant"/>.</summary>
-    Tertiary,
-    /// <summary>The <c>Destructive</c> value of <see cref="ButtonVariant"/>.</summary>
-    Destructive,
+    /// <summary>The <c>None</c> value of <see cref="StyleRole"/>.</summary>
+    None,
+    /// <summary>The <c>Eyebrow</c> value of <see cref="StyleRole"/>.</summary>
+    Eyebrow,
+    /// <summary>The <c>Data</c> value of <see cref="StyleRole"/>.</summary>
+    Data,
+    /// <summary>The <c>Lede</c> value of <see cref="StyleRole"/>.</summary>
+    Lede,
+    /// <summary>The <c>Caption</c> value of <see cref="StyleRole"/>.</summary>
+    Caption,
 }
 
-/// <summary>Badge presentation — maps to the F# <c>BadgeVariant</c>.</summary>
-public enum BadgeVariant
+/// <summary>Font voice — maps to the F# <c>FontVoice</c>.</summary>
+public enum FontVoice
 {
-    /// <summary>The <c>Neutral</c> value of <see cref="BadgeVariant"/>.</summary>
-    Neutral,
-    /// <summary>The <c>Brand</c> value of <see cref="BadgeVariant"/>.</summary>
-    Brand,
-    /// <summary>The <c>Success</c> value of <see cref="BadgeVariant"/>.</summary>
-    Success,
-    /// <summary>The <c>Warning</c> value of <see cref="BadgeVariant"/>.</summary>
-    Warning,
-    /// <summary>The <c>Critical</c> value of <see cref="BadgeVariant"/>.</summary>
-    Critical,
-    /// <summary>The <c>Info</c> value of <see cref="BadgeVariant"/>.</summary>
-    Info,
+    /// <summary>The <c>Default</c> value of <see cref="FontVoice"/>.</summary>
+    Default,
+    /// <summary>The <c>Display</c> value of <see cref="FontVoice"/>.</summary>
+    Display,
+    /// <summary>The <c>Structural</c> value of <see cref="FontVoice"/>.</summary>
+    Structural,
+}
+
+/// <summary>Visual appearance treatment — maps to the F# <c>Appearance</c>.</summary>
+public enum Appearance
+{
+    /// <summary>The <c>Auto</c> value of <see cref="Appearance"/>.</summary>
+    Auto,
+    /// <summary>The <c>Plain</c> value of <see cref="Appearance"/>.</summary>
+    Plain,
+    /// <summary>The <c>Subtle</c> value of <see cref="Appearance"/>.</summary>
+    Subtle,
+    /// <summary>The <c>Outline</c> value of <see cref="Appearance"/>.</summary>
+    Outline,
+    /// <summary>The <c>Solid</c> value of <see cref="Appearance"/>.</summary>
+    Solid,
+}
+
+/// <summary>Hierarchical surface role — maps to the F# <c>SurfaceRole</c>.</summary>
+public enum SurfaceRole
+{
+    /// <summary>The <c>Auto</c> value of <see cref="SurfaceRole"/>.</summary>
+    Auto,
+    /// <summary>The <c>Canvas</c> value of <see cref="SurfaceRole"/>.</summary>
+    Canvas,
+    /// <summary>The <c>Region</c> value of <see cref="SurfaceRole"/>.</summary>
+    Region,
+    /// <summary>The <c>Sunken</c> value of <see cref="SurfaceRole"/>.</summary>
+    Sunken,
+    /// <summary>The <c>Chrome</c> value of <see cref="SurfaceRole"/>.</summary>
+    Chrome,
+    /// <summary>The <c>Overlay</c> value of <see cref="SurfaceRole"/>.</summary>
+    Overlay,
 }
 
 /// <summary>The base direction of ONE authored value — maps to the F#
@@ -118,19 +146,6 @@ public enum Orientation
     Vertical,
     /// <summary>The <c>Horizontal</c> value of <see cref="Orientation"/>.</summary>
     Horizontal,
-}
-
-/// <summary>Heading presentation — maps to the F# <c>HeadingVariant</c>.</summary>
-public enum HeadingVariant
-{
-    /// <summary>The <c>Standard</c> value of <see cref="HeadingVariant"/>.</summary>
-    Standard,
-    /// <summary>The <c>Eyebrow</c> value of <see cref="HeadingVariant"/>.</summary>
-    Eyebrow,
-    /// <summary>The <c>Caption</c> value of <see cref="HeadingVariant"/>.</summary>
-    Caption,
-    /// <summary>The <c>Lead</c> value of <see cref="HeadingVariant"/>.</summary>
-    Lead,
 }
 
 /// <summary>Image presentation — maps to the F# <c>ImageVariant</c>.</summary>

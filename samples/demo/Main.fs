@@ -182,9 +182,9 @@ let private canonicalSection (model: Model) : Node<Msg> =
                           Label = TextSource.Literal "Revenue"
                           Value = binding.query "totalRevenue" (fun (r: TotalRevenue) -> r.amount)
                           Format = format.currency "GBP"
-                          Tone = ToneVariant.Brand
                           Trend = Some(binding.query "totalRevenue" (fun (r: TotalRevenue) -> r.trendPct))
                           TrendFormat = Some(format.percent (Some 1)) }
+                  |> Node.withTone ToneVariant.Brand
                   |> Node.onEmpty (Fuaran.markdown "no-data" "No revenue data yet.")
 
                   // fuaran#665 — `toRow` projects each Channel to the wire-expressible

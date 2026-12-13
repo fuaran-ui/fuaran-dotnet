@@ -212,7 +212,17 @@ let noAttributeRow: (string * string) list =
 /// rather than a field of any one kind: `tooltip` (Phase 1112), `direction`
 /// (Phase 1472), `visible` (Phase 1535). Each must name an attribute-eligible
 /// envelope field.
-let universal: string list = [ "tooltip"; "direction"; "visible" ]
+let universal: string list =
+    [ "tooltip"
+      "direction"
+      "visible"
+      "tone"
+      "weight"
+      "emphasis"
+      "role"
+      "voice"
+      "appearance"
+      "surface" ]
 
 /// Kinds whose row carries the shared `format-*` sugar family — four
 /// attributes authoring the one CellFormat-valued `format` field.
@@ -243,8 +253,6 @@ let unspelledFields: (string * string) list =
       "Link.protection", "GAP — no VB spelling"
       "Metric.icon", "GAP — no VB spelling"
       "Metric.subtext", "GAP — no VB spelling"
-      "Metric.emphasis", "GAP — no VB spelling"
-      "Metric.weight", "GAP — no VB spelling"
       "Tabs.active-tag", "GAP — no VB spelling"
       "Chart.withheld-field", "GAP — no VB spelling; the C# veneer passes the F# default (Phase 2809)" ]
 
@@ -389,11 +397,12 @@ let csharpEnums: CSharpEnumMirror list =
     [ mirror "Tone" "ToneVariant"
       mirror "Weight" "StyleWeight"
       mirror "Emphasis" "Emphasis"
-      mirror "ButtonVariant" "ButtonVariant"
-      mirror "BadgeVariant" "BadgeVariant"
+      mirror "StyleRole" "StyleRole"
+      mirror "FontVoice" "FontVoice"
+      mirror "Appearance" "Appearance"
+      mirror "SurfaceRole" "SurfaceRole"
       mirror "TextDirection" "TextDirection"
       mirror "Orientation" "Orientation"
-      mirror "HeadingVariant" "HeadingVariant"
       mirror "ImageVariant" "ImageVariant"
       mirror "ImageFit" "ImageFit"
       mirror "ImageAspect" "ImageAspect"

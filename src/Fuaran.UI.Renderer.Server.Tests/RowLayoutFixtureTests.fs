@@ -39,14 +39,13 @@ let private buildFixtureTree () : Node<obj> =
                     [ Fuaran.badge
                           "row-badge"
                           { Defaults.badge with
-                              Label = TextSource.Literal "Active"
-                              Variant = BadgeVariant.Brand }
+                              Label = TextSource.Literal "Active" }
+                      |> Node.withTone ToneVariant.Brand
                       Fuaran.text "row-text" "Deployment ready"
-                      Fuaran.button
+                      Fuaran.primaryButton
                           "row-btn"
                           { Defaults.button with
                               Label = TextSource.Literal "Deploy"
-                              Variant = ButtonVariant.Primary
                               OnClick = Action.Notify("deploy", Fuaran.Core.JStr "") } ] }
 
     let unequalCardsRow =
@@ -105,19 +104,18 @@ let private buildFixtureTree () : Node<obj> =
                               Fuaran.badge
                                   "grid-badge"
                                   { Defaults.badge with
-                                      Label = TextSource.Literal "Pending"
-                                      Variant = BadgeVariant.Warning }))
+                                      Label = TextSource.Literal "Pending" }
+                              |> Node.withTone ToneVariant.Warning))
                       col "Text" None (CellKindErased.Custom(fun _ -> Fuaran.text "grid-text" "Waiting review"))
                       col "Artifact" (Some "token") CellKindErased.Text
                       col
                           "Button"
                           None
                           (CellKindErased.Custom(fun _ ->
-                              Fuaran.button
+                              Fuaran.primaryButton
                                   "grid-btn"
                                   { Defaults.button with
                                       Label = TextSource.Literal "Approve"
-                                      Variant = ButtonVariant.Primary
                                       OnClick = Action.Notify("approve", Fuaran.Core.JStr "") })) ] }
 
     let controlsColumn =

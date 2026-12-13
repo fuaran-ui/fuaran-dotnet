@@ -57,15 +57,14 @@ let private revenueMetric: Node<Msg> =
             Label = TextSource.Literal "Revenue"
             Value = Binding.Static(Some 142500.0)
             Format = CellFormat.Currency("GBP", None, None)
-            Tone = ToneVariant.Brand
             Subtext = Some(TextSource.Literal "vs last quarter") }
+    |> Node.withTone ToneVariant.Brand
 
 let private exportButton: Node<Msg> =
-    Fuaran.button
+    Fuaran.secondaryButton
         "export-button"
         { Defaults.button<Msg> with
-            Label = TextSource.Literal "Export"
-            Variant = ButtonVariant.Secondary }
+            Label = TextSource.Literal "Export" }
 
 let private regionSelect: Node<Msg> =
     Fuaran.select
@@ -159,8 +158,14 @@ let wireSpellingTests =
               // Compared as printed structure: Node<'Msg> has no structural
               // equality (its handlers are functions), but the printed form is
               // deterministic and is sensitive to every field that matters here.
-              let camel = controlPanel |> update "revenue-metric" "tone" ToneVariant.Critical
-              let pascal = controlPanel |> update "revenue-metric" "Tone" ToneVariant.Critical
+              let camel =
+                  controlPanel
+                  |> update "revenue-metric" "trendPolarity" TrendPolarity.LowerIsBetter
+
+              let pascal =
+                  controlPanel
+                  |> update "revenue-metric" "TrendPolarity" TrendPolarity.LowerIsBetter
+
               Expect.equal (sprintf "%A" camel) (sprintf "%A" pascal) "Spelling is not semantics"
           }
 
@@ -200,9 +205,13 @@ let wireSpellingTests =
 
           test "'kind.' prefixed and bare paths produce the identical tree" {
               let prefixed =
-                  controlPanel |> update "revenue-metric" "kind.tone" ToneVariant.Critical
+                  controlPanel
+                  |> update "revenue-metric" "kind.trendPolarity" TrendPolarity.LowerIsBetter
 
-              let bare = controlPanel |> update "revenue-metric" "tone" ToneVariant.Critical
+              let bare =
+                  controlPanel
+                  |> update "revenue-metric" "trendPolarity" TrendPolarity.LowerIsBetter
+
               Expect.equal (sprintf "%A" prefixed) (sprintf "%A" bare) "The prefix is redundant, not semantic"
           }
 
@@ -238,10 +247,17 @@ let inputFieldUpdateTests =
               Expect.equal (literalOf (buttonAt updated "export-button").Label) "Start free trial" "Label written"
           }
 
-          test "a Button's variant is writable" {
-              let updated = controlPanel |> update "export-button" "variant" ButtonVariant.Primary
+          test "a Button's icon is writable and retired 'variant' is refused" {
+              let updated = controlPanel |> update "export-button" "icon" (Some "download")
 
-              Expect.equal (buttonAt updated "export-button").Variant ButtonVariant.Primary "Variant written"
+              Expect.equal (buttonAt updated "export-button").Icon (Some "download") "Icon written"
+
+              let retiredOp =
+                  TreeOp.UpdateProp(NodeId "export-button", "variant", PropValue.Native(nn "Primary"))
+
+              match Apply.apply retiredOp controlPanel with
+              | Ok _ -> failtest "Expected retired Button.variant UpdateProp to be refused"
+              | Error err -> Expect.equal err.Code ApplyErrorCode.FieldNotFound "Names FieldNotFound"
           }
 
           // D56 — `tooltip` is the superseded host-only hint, closure-typed in the IDL: the

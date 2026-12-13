@@ -40,14 +40,14 @@ let private fmtCell (id: string) (caption: string) (source: float) (fmt: Format)
                       (id + "-cap")
                       { Defaults.heading with
                           Level = 4
-                          Variant = HeadingVariant.Eyebrow
                           Text = TextSource.Literal caption }
+                  |> Node.withRole StyleRole.Eyebrow
                   Fuaran.heading
                       (id + "-val")
                       { Defaults.heading with
                           Level = 3
-                          Variant = HeadingVariant.Lead
-                          Text = TextSource.Bound(binding.format (binding.``static`` source) fmt locale) } ] }
+                          Text = TextSource.Bound(binding.format (binding.``static`` source) fmt locale) }
+                  |> Node.withRole StyleRole.Lede ] }
 
 // A labelled axis: a heading + a horizontal strip of cells (one per locale).
 let private axis (id: string) (title: string) (cells: Node<Msg> list) : Node<Msg> =

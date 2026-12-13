@@ -2044,31 +2044,30 @@ let private decodeFileReadEncoding (path: string) (j: Json) : Result<FileReadEnc
     | JString s -> unknownEnumCase path s "Text | Base64 | DataUrl"
     | _ -> wrongType path "JSON string (FileReadEncoding)"
 
-let private decodeBadgeVariant (path: string) (j: Json) : Result<BadgeVariant, DecodeError> =
+let private decodeBadgeVariant (path: string) (j: Json) : Result<ToneVariant, DecodeError> =
     match j with
-    | JString "Neutral" -> Ok BadgeVariant.Neutral
-    | JString "Brand" -> Ok BadgeVariant.Brand
-    | JString "Success" -> Ok BadgeVariant.Success
-    | JString "Warning" -> Ok BadgeVariant.Warning
-    | JString "Critical" -> Ok BadgeVariant.Critical
-    | JString "Info" -> Ok BadgeVariant.Info
-    // Lenient-ingest aliases (decode-only): 'Default' is the universal
-    // no-special-variant prior (21 observed guesses across the variant enums);
-    // BadgeVariant's identity case is Neutral. Danger is the Bootstrap prior.
-    | JString "Default" -> Ok BadgeVariant.Neutral
-    | JString "Danger" -> Ok BadgeVariant.Critical
+    | JString "Neutral" -> Ok ToneVariant.Subdued
+    | JString "Brand" -> Ok ToneVariant.Brand
+    | JString "Success" -> Ok ToneVariant.Success
+    | JString "Warning" -> Ok ToneVariant.Warning
+    | JString "Critical" -> Ok ToneVariant.Critical
+    | JString "Info" -> Ok ToneVariant.Info
+    // Lenient-ingest aliases (decode-only; D79 §16): 'Default' maps to Subdued
+    // (BadgeVariant's former Neutral default), 'Danger' maps to Critical.
+    | JString "Default" -> Ok ToneVariant.Subdued
+    | JString "Danger" -> Ok ToneVariant.Critical
     | JString s -> unknownEnumCase path s "Neutral | Brand | Success | Warning | Critical | Info"
     | _ -> wrongType path "JSON string (BadgeVariant)"
 
-let private decodeButtonVariant (path: string) (j: Json) : Result<ButtonVariant, DecodeError> =
+let private decodeButtonVariant (path: string) (j: Json) : Result<ToneVariant * Appearance, DecodeError> =
     match j with
-    | JString "Primary" -> Ok ButtonVariant.Primary
-    | JString "Secondary" -> Ok ButtonVariant.Secondary
-    | JString "Tertiary" -> Ok ButtonVariant.Tertiary
-    | JString "Destructive" -> Ok ButtonVariant.Destructive
+    | JString "Primary" -> Ok(ToneVariant.Brand, Appearance.Solid)
+    | JString "Secondary" -> Ok(ToneVariant.Default, Appearance.Outline)
+    | JString "Tertiary" -> Ok(ToneVariant.Brand, Appearance.Plain)
+    | JString "Destructive" -> Ok(ToneVariant.Critical, Appearance.Solid)
     // Lenient-ingest alias (decode-only): Bootstrap's 'Danger' names the same
-    // concept as Destructive (the red delete-class button).
-    | JString "Danger" -> Ok ButtonVariant.Destructive
+    // concept as Destructive.
+    | JString "Danger" -> Ok(ToneVariant.Critical, Appearance.Solid)
     | JString s -> unknownEnumCase path s "Primary | Secondary | Tertiary | Destructive"
     | _ -> wrongType path "JSON string (ButtonVariant)"
 
@@ -2184,16 +2183,14 @@ let private decodeMathDisplay (path: string) (j: Json) : Result<MathDisplay, Dec
     | JString s -> unknownEnumCase path s "Inline | Block"
     | _ -> wrongType path "JSON string (MathDisplay)"
 
-let private decodeHeadingVariant (path: string) (j: Json) : Result<HeadingVariant, DecodeError> =
+let private decodeHeadingVariant (path: string) (j: Json) : Result<StyleRole, DecodeError> =
     match j with
-    | JString "Standard" -> Ok HeadingVariant.Standard
-    | JString "Eyebrow" -> Ok HeadingVariant.Eyebrow
-    | JString "Caption" -> Ok HeadingVariant.Caption
-    | JString "Lead" -> Ok HeadingVariant.Lead
-    // Lenient-ingest alias (decode-only): 'Default' → the identity case. The
-    // OTHER observed guesses ('Title', 'Page', 'Section') stay rejects — their
-    // mapping is ambiguous (Standard? Lead?), so aliasing would guess intent.
-    | JString "Default" -> Ok HeadingVariant.Standard
+    | JString "Standard" -> Ok StyleRole.None
+    | JString "Eyebrow" -> Ok StyleRole.Eyebrow
+    | JString "Caption" -> Ok StyleRole.Caption
+    | JString "Lead" -> Ok StyleRole.Lede
+    // Lenient-ingest alias (decode-only): 'Default' → Standard (StyleRole.None).
+    | JString "Default" -> Ok StyleRole.None
     | JString s -> unknownEnumCase path s "Standard | Eyebrow | Caption | Lead"
     | _ -> wrongType path "JSON string (HeadingVariant)"
 
@@ -4794,18 +4791,18 @@ let private decodeMetricSpec (path: string) (j: Json) : Result<MetricSpec, Decod
 
         let toneR =
             match tryField fields "tone" with
-            | None -> Ok ToneVariant.Default
-            | Some v -> decodeTone (path + ".tone") v
+            | None -> Ok()
+            | Some v -> decodeTone (path + ".tone") v |> Result.map ignore
 
         let weightR =
             match tryField fields "weight" with
-            | None -> Ok StyleWeight.Standard
-            | Some v -> decodeWeight (path + ".weight") v
+            | None -> Ok()
+            | Some v -> decodeWeight (path + ".weight") v |> Result.map ignore
 
         let emphasisR =
             match tryField fields "emphasis" with
-            | None -> Ok Emphasis.Normal
-            | Some v -> decodeEmphasis (path + ".emphasis") v
+            | None -> Ok()
+            | Some v -> decodeEmphasis (path + ".emphasis") v |> Result.map ignore
 
         let trendR =
             match tryField fields "trend" with
@@ -4862,9 +4859,9 @@ let private decodeMetricSpec (path: string) (j: Json) : Result<MetricSpec, Decod
         | Ok label,
           Ok source,
           Ok format,
-          Ok tone,
-          Ok weight,
-          Ok emphasis,
+          Ok(),
+          Ok(),
+          Ok(),
           Ok trend,
           Ok trendFormat,
           Ok trendPolarity,
@@ -4875,9 +4872,6 @@ let private decodeMetricSpec (path: string) (j: Json) : Result<MetricSpec, Decod
                 { Label = label
                   Value = source
                   Format = format
-                  Tone = tone
-                  Weight = weight
-                  Emphasis = emphasis
                   Trend = trend
                   TrendFormat = trendFormat
                   TrendPolarity = trendPolarity
@@ -4924,8 +4918,8 @@ let private decodeLabelValueRowSpec (path: string) (j: Json) : Result<LabelValue
         // and Fact's identical flag had no coercion at all).
         let emphasisR =
             match tryField fields "emphasis" with
-            | None -> Ok false
-            | Some v -> decodeEmphasisFlag (path + ".emphasis") v
+            | None -> Ok()
+            | Some v -> decodeEmphasisFlag (path + ".emphasis") v |> Result.map ignore
 
         let helpR =
             match tryField fields "help" with
@@ -4933,12 +4927,11 @@ let private decodeLabelValueRowSpec (path: string) (j: Json) : Result<LabelValue
             | Some v -> decodeTextSource (path + ".help") v |> Result.map Some
 
         match labelR, sourceR, formatR, emphasisR, helpR with
-        | Ok label, Ok source, Ok format, Ok emphasis, Ok help ->
+        | Ok label, Ok source, Ok format, Ok(), Ok help ->
             Ok
                 { Label = label
                   Value = source
                   Format = format
-                  Emphasis = emphasis
                   Help = help }
         | Error e, _, _, _, _
         | _, Error e, _, _, _
@@ -5516,11 +5509,11 @@ let private decodeToastSpec (path: string) (j: Json) : Result<ToastSpec, DecodeE
             requireField path fields "message" "toast message TextSource"
             |> Result.bind (decodeTextSource (path + ".message"))
 
-        // Phase 460 — `tone` omitted-when-default (`ToneVariant.Default`).
+        // Phase 460 / D79 — retired `tone` validates and lowers onto `Node.Style`.
         let toneR =
             match tryField fields "tone" with
-            | None -> Ok ToneVariant.Default
-            | Some v -> decodeTone (path + ".tone") v
+            | None -> Ok()
+            | Some v -> decodeTone (path + ".tone") v |> Result.map ignore
 
         let openR =
             requireField path fields "open" "toast Binding<bool> Open"
@@ -5532,10 +5525,9 @@ let private decodeToastSpec (path: string) (j: Json) : Result<ToastSpec, DecodeE
             | Some v -> requireBool (path + ".dismissable") v
 
         match messageR, toneR, openR, dismissableR with
-        | Ok message, Ok tone, Ok openB, Ok dismissable ->
+        | Ok message, Ok(), Ok openB, Ok dismissable ->
             Ok
                 { Message = message
-                  Tone = tone
                   Open = openB
                   Dismissable = dismissable }
         | Error e, _, _, _
@@ -5594,11 +5586,11 @@ let private decodeProgressSpec (path: string) (j: Json) : Result<ProgressSpec, D
             | None -> Ok false
             | Some v -> requireBool (path + ".indeterminate") v
 
-        // Phase 460 — `tone` omitted-when-default (`ToneVariant.Default`).
+        // Phase 460 / D79 — retired `tone` validates and lowers onto `Node.Style`.
         let toneR =
             match tryField fields "tone" with
-            | None -> Ok ToneVariant.Default
-            | Some v -> decodeTone (path + ".tone") v
+            | None -> Ok()
+            | Some v -> decodeTone (path + ".tone") v |> Result.map ignore
 
         let labelR =
             match tryField fields "label" with
@@ -5611,13 +5603,12 @@ let private decodeProgressSpec (path: string) (j: Json) : Result<ProgressSpec, D
             | Some v -> decodeTextSource (path + ".caveat") v |> Result.map Some
 
         match fractionR, indeterminateR, toneR, labelR, caveatR with
-        | Ok fraction, Ok indeterminate, Ok tone, Ok label, Ok caveat ->
+        | Ok fraction, Ok indeterminate, Ok(), Ok label, Ok caveat ->
             Ok
                 { Fraction = fraction
                   Label = label
                   Caveat = caveat
-                  Indeterminate = indeterminate
-                  Tone = tone }
+                  Indeterminate = indeterminate }
         | Error e, _, _, _, _
         | _, Error e, _, _, _
         | _, _, Error e, _, _
@@ -6690,15 +6681,6 @@ let private skeletonRowsBound (spec: SkeletonSpec) : Result<SkeletonSpec, Fuaran
 // (2639 finding 4): each is a HOLDER-level override that hands the generated
 // structure the reader the member needs, or checks what the structure cannot.
 
-/// `Fact.emphasis` reads the `Emphasis` aliases at its `bool` slot
-/// (`decodeEmphasisFlag`). It is the spec's only `bool`, so the holder hands its
-/// walk that reader at `Bool`.
-let private factSpec (ov: Fuaran.UI.Generated.CollectingDecoders) (j: JVal) =
-    Fuaran.UI.Generated.collectingDecoders.FactSpec
-        { ov with
-            Bool = Bridge.field decodeEmphasisFlag }
-        j
-
 /// Phase 2591 — a citation's name is a `cite:<name>` token (WIRE_FORMAT.md §3.6.32).
 let private markdownCitation =
     Bridge.record (fun ov j ->
@@ -6862,12 +6844,9 @@ let private policy: Fuaran.UI.Generated.CollectingDecoders =
         Float = Bridge.field requireFloat
         Bool = Bridge.field requireBool
         TextSource = Bridge.field decodeTextSource
-        HeadingVariant = Bridge.field decodeHeadingVariant
         MathDisplay = Bridge.field decodeMathDisplay
         IconSize = Bridge.field decodeIconSize
         ToneVariant = Bridge.field decodeTone
-        BadgeVariant = Bridge.field decodeBadgeVariant
-        FactSpec = factSpec
         CustomSpec = customSpec
         ContentHash = Bridge.record Fuaran.UI.Generated.collectingDecoders.ContentHash
         HashStrictness = Bridge.field decodeHashStrictness
@@ -6907,10 +6886,22 @@ let private decodeDisplayKind (path: string) (j: Json) : Result<NodeKind<obj>, D
 
             let getSpec () = Ok j
 
+            let optLegacy path dec key =
+                match tryField fields key with
+                | None -> Ok()
+                | Some v -> dec (path + "." + key) v |> Result.map ignore
+
             match disc with
             | "Heading" ->
-                Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeHeadingSpecAllWith policy) j
-                |> Result.map NodeKind.Heading
+                let specR =
+                    Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeHeadingSpecAllWith policy) j
+
+                let variantR = optLegacy specPath decodeHeadingVariant "variant"
+
+                match specR, variantR with
+                | Ok spec, Ok() -> Ok(NodeKind.Heading spec)
+                | Error e, _
+                | _, Error e -> Error e
             | "Markdown" ->
                 Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeMarkdownSpecAllWith policy) j
                 |> Result.map NodeKind.Markdown
@@ -6922,15 +6913,29 @@ let private decodeDisplayKind (path: string) (j: Json) : Result<NodeKind<obj>, D
                 |> Result.bind (decodeMetricSpec specPath)
                 |> Result.map NodeKind.Metric
             | "Badge" ->
-                Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeBadgeSpecAllWith policy) j
-                |> Result.map NodeKind.Badge
+                let specR =
+                    Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeBadgeSpecAllWith policy) j
+
+                let variantR = optLegacy specPath decodeBadgeVariant "variant"
+
+                match specR, variantR with
+                | Ok spec, Ok() -> Ok(NodeKind.Badge spec)
+                | Error e, _
+                | _, Error e -> Error e
             | "Sparkline" ->
                 getSpec ()
                 |> Result.bind (decodeSparklineSpec specPath)
                 |> Result.map NodeKind.Sparkline
             | "Callout" ->
-                Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeCalloutSpecAllWith policy) j
-                |> Result.map NodeKind.Callout
+                let specR =
+                    Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeCalloutSpecAllWith policy) j
+
+                let toneR = optLegacy specPath decodeTone "tone"
+
+                match specR, toneR with
+                | Ok spec, Ok() -> Ok(NodeKind.Callout spec)
+                | Error e, _
+                | _, Error e -> Error e
             | "Progress" ->
                 getSpec ()
                 |> Result.bind (decodeProgressSpec specPath)
@@ -6939,15 +6944,31 @@ let private decodeDisplayKind (path: string) (j: Json) : Result<NodeKind<obj>, D
                 Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeSkeletonSpecAllWith policy) j
                 |> Result.map NodeKind.Skeleton
             | "Icon" ->
-                Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeIconSpecAllWith policy) j
-                |> Result.map NodeKind.Icon
+                let specR =
+                    Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeIconSpecAllWith policy) j
+
+                let toneR = optLegacy specPath decodeTone "tone"
+
+                match specR, toneR with
+                | Ok spec, Ok() -> Ok(NodeKind.Icon spec)
+                | Error e, _
+                | _, Error e -> Error e
             | "LabelValueRow" ->
                 getSpec ()
                 |> Result.bind (decodeLabelValueRowSpec specPath)
                 |> Result.map NodeKind.LabelValueRow
             | "Fact" ->
-                Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeFactSpecAllWith policy) j
-                |> Result.map NodeKind.Fact
+                let specR =
+                    Bridge.decodeAt specPath (Fuaran.UI.Generated.decodeFactSpecAllWith policy) j
+
+                let toneR = optLegacy specPath decodeTone "tone"
+                let emphasisR = optLegacy specPath decodeEmphasisFlag "emphasis"
+
+                match specR, toneR, emphasisR with
+                | Ok spec, Ok(), Ok() -> Ok(NodeKind.Fact spec)
+                | Error e, _, _
+                | _, Error e, _
+                | _, _, Error e -> Error e
             | "Link" -> getSpec () |> Result.bind (decodeLinkSpec specPath) |> Result.map NodeKind.Link
             | "Image" ->
                 getSpec ()
@@ -7874,7 +7895,9 @@ let private decodeButtonSpec (path: string) (j: Json) : Result<ButtonSpec<obj>, 
             |> Result.bind (decodeAction (path + ".onClick"))
 
         let variantR =
-            fieldOrDefault fields "variant" ButtonVariant.Secondary (decodeButtonVariant (path + ".variant"))
+            match tryField fields "variant" with
+            | None -> Ok()
+            | Some v -> decodeButtonVariant (path + ".variant") v |> Result.map ignore
 
         let iconR =
             match tryField fields "icon" with
@@ -7891,14 +7914,13 @@ let private decodeButtonSpec (path: string) (j: Json) : Result<ButtonSpec<obj>, 
         let affordanceR = decodeOptionalAffordance AffordanceSlotRule.Forbidden path fields
 
         match labelR, onClickR, variantR, iconR, disabledR, affordanceR with
-        | Ok label, Ok onClick, Ok variant, Ok icon, Ok disabled, Ok affordance ->
+        | Ok label, Ok onClick, Ok(), Ok icon, Ok disabled, Ok affordance ->
             // Tooltip is currently not emitted by the encoder; decode to
             // None. See `docs/migrations/12-E-0-json-decoder.md` "Encoder
             // gaps" for the tracked follow-up.
             Ok
                 { Label = label
                   OnClick = onClick
-                  Variant = variant
                   Icon = icon
                   Tooltip = None
                   Disabled = disabled
@@ -11129,37 +11151,127 @@ and private decodeNodeAstCore (w: Walk) (path: string) (j: Json) : Result<Node<o
 
         match idR, kindR, stateR, styleR, accessibilityR, tooltipR, visibleR, fallbackR with
         | Ok id, Ok kind, Ok state, Ok style, Ok accessibility, Ok tooltip, Ok visible, Ok fallback ->
-            let isLegacyCard =
-                match kind, Map.tryFind "kind" fields with
-                | NodeKind.Box _, Some(JObject kfields) ->
-                    match Map.tryFind "$type" kfields, Map.tryFind "role" kfields with
-                    | Some(JString "Box"), Some(JString "Card") -> true
-                    | _ -> false
-                | _ -> false
+            let withLegacyStyle (update: SemanticStyle -> SemanticStyle) =
+                let baseStyle = Option.defaultValue Fuaran.UI.Defaults.style style
+                let next = update baseStyle
+
+                if style.IsNone && next = Fuaran.UI.Defaults.style then
+                    None
+                else
+                    Some next
+
+            let setTone t (s: SemanticStyle) =
+                if s.Tone = ToneVariant.Default then
+                    { s with Tone = t }
+                else
+                    s
+
+            let setWeight w (s: SemanticStyle) =
+                if s.Weight = StyleWeight.Standard then
+                    { s with Weight = w }
+                else
+                    s
+
+            let setEmphasis e (s: SemanticStyle) =
+                if s.Emphasis = Emphasis.Normal then
+                    { s with Emphasis = e }
+                else
+                    s
+
+            let setRole r (s: SemanticStyle) =
+                if s.Role = StyleRole.None then { s with Role = r } else s
+
+            let setAppearance a (s: SemanticStyle) =
+                if s.Appearance = Appearance.Auto then
+                    { s with Appearance = a }
+                else
+                    s
+
+            let setSurface sf (s: SemanticStyle) =
+                if s.Surface = SurfaceRole.Auto then
+                    { s with Surface = sf }
+                else
+                    s
 
             let effectiveStyle =
-                if isLegacyCard then
-                    match style with
-                    | None ->
-                        Some
-                            { Fuaran.UI.Defaults.style with
-                                Surface = SurfaceRole.Region
-                                Appearance = Appearance.Outline }
-                    | Some s ->
-                        Some
-                            { s with
-                                Surface =
-                                    if s.Surface = SurfaceRole.Auto then
-                                        SurfaceRole.Region
-                                    else
-                                        s.Surface
-                                Appearance =
-                                    if s.Appearance = Appearance.Auto then
-                                        Appearance.Outline
-                                    else
-                                        s.Appearance }
-                else
-                    style
+                match Map.tryFind "kind" fields with
+                | Some(JObject kfields) ->
+                    let tryLegacyTone s =
+                        match Map.tryFind "tone" kfields with
+                        | Some v ->
+                            match quietly (fun () -> decodeTone "" v) with
+                            | Ok t -> setTone t s
+                            | Error _ -> s
+                        | None -> s
+
+                    match kind with
+                    | NodeKind.Box _ ->
+                        match Map.tryFind "$type" kfields, Map.tryFind "role" kfields with
+                        | Some(JString "Box"), Some(JString "Card") ->
+                            withLegacyStyle (setSurface SurfaceRole.Region >> setAppearance Appearance.Outline)
+                        | _ -> style
+                    | NodeKind.Heading _ ->
+                        match Map.tryFind "variant" kfields with
+                        | Some v ->
+                            match quietly (fun () -> decodeHeadingVariant "" v) with
+                            | Ok role -> withLegacyStyle (setRole role)
+                            | Error _ -> style
+                        | None -> style
+                    | NodeKind.Badge _ ->
+                        match Map.tryFind "variant" kfields with
+                        | Some v ->
+                            match quietly (fun () -> decodeBadgeVariant "" v) with
+                            | Ok tone -> withLegacyStyle (setTone tone)
+                            | Error _ -> style
+                        | None -> style
+                    | NodeKind.Button _ ->
+                        match Map.tryFind "variant" kfields with
+                        | Some v ->
+                            match quietly (fun () -> decodeButtonVariant "" v) with
+                            | Ok(tone, app) -> withLegacyStyle (setTone tone >> setAppearance app)
+                            | Error _ -> style
+                        | None -> style
+                    | NodeKind.Callout _
+                    | NodeKind.Toast _
+                    | NodeKind.Progress _
+                    | NodeKind.Icon _ -> withLegacyStyle tryLegacyTone
+                    | NodeKind.Metric _ ->
+                        withLegacyStyle (fun s ->
+                            let s = tryLegacyTone s
+
+                            let s =
+                                match Map.tryFind "weight" kfields with
+                                | Some v ->
+                                    match quietly (fun () -> decodeWeight "" v) with
+                                    | Ok w -> setWeight w s
+                                    | Error _ -> s
+                                | None -> s
+
+                            match Map.tryFind "emphasis" kfields with
+                            | Some v ->
+                                match quietly (fun () -> decodeEmphasis "" v) with
+                                | Ok e -> setEmphasis e s
+                                | Error _ -> s
+                            | None -> s)
+                    | NodeKind.Fact _ ->
+                        withLegacyStyle (fun s ->
+                            let s = tryLegacyTone s
+
+                            match Map.tryFind "emphasis" kfields with
+                            | Some v ->
+                                match quietly (fun () -> decodeEmphasisFlag "" v) with
+                                | Ok true -> setEmphasis Emphasis.Loud s
+                                | _ -> s
+                            | None -> s)
+                    | NodeKind.LabelValueRow _ ->
+                        match Map.tryFind "emphasis" kfields with
+                        | Some v ->
+                            match quietly (fun () -> decodeEmphasisFlag "" v) with
+                            | Ok true -> withLegacyStyle (setEmphasis Emphasis.Loud)
+                            | _ -> style
+                        | None -> style
+                    | _ -> style
+                | _ -> style
 
             // Motion / ExtraAttributes are not emitted by the encoder
             // (see Types.fs lines 213-218 — ExtraAttributes is "the §4d
@@ -11711,19 +11823,6 @@ module Coerce =
 
     /// Phase 867 - `Metric.trendPolarity`.
     let tryTrendPolarity (v: obj) : Result<TrendPolarity, DecodeError> = viaJson decodeTrendPolarity v
-
-    /// The behavioural `emphasis` BOOL on Fact / LabelValueRow — the
-    /// UpdateProp twin of `decodeEmphasisFlag`, so a TreeOp edit gets the
-    /// same cross-vocabulary admission as a fresh decode (2026-07-19 sweep).
-    let tryEmphasisFlag (v: obj) : Result<bool, DecodeError> = viaJson decodeEmphasisFlag v
-    let tryHeadingVariant (v: obj) : Result<HeadingVariant, DecodeError> = viaJson decodeHeadingVariant v
-    let tryBadgeVariant (v: obj) : Result<BadgeVariant, DecodeError> = viaJson decodeBadgeVariant v
-
-    /// `Button.Variant : ButtonVariant` — the UpdateProp twin of
-    /// `decodeButtonVariant`, added with the Input family's field-level
-    /// UpdateProp surface so a `Button` is editable field-by-field rather than
-    /// only swappable wholesale via `EditNode`.
-    let tryButtonVariant (v: obj) : Result<ButtonVariant, DecodeError> = viaJson decodeButtonVariant v
 
     /// A JSON array, each element read by `item` at its index, as the node decoder reads a list.
     let private listOf (item: string -> Json -> Result<'T, DecodeError>) (path: string) (j: Json) =
