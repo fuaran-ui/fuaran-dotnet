@@ -355,6 +355,27 @@ let tests =
                             (TrustedTypes.html payload)
                             (Sanitize.sanitizeMarkdownHtml payload)
                             "the .NET path is the floor with no wrapper"
+                }
+
+                test "html refuses raw script, event handlers, and javascript URIs rather than passing through verbatim" {
+                    let scriptCleared = TrustedTypes.html "<p>ok</p><script>alert(1)</script>"
+
+                    Expect.isFalse
+                        (scriptCleared.Contains("<script", StringComparison.OrdinalIgnoreCase))
+                        "TrustedTypes.html must strip raw <script> elements"
+
+                    Expect.stringContains scriptCleared "<p>ok</p>" "safe surrounding markup survives"
+
+                    let linkCleared =
+                        TrustedTypes.html "<a href=\"javascript:alert(1)\" onclick=\"evil()\">x</a>"
+
+                    Expect.isFalse
+                        (linkCleared.Contains("onclick", StringComparison.OrdinalIgnoreCase))
+                        "TrustedTypes.html must strip inline event handlers"
+
+                    Expect.isFalse
+                        (linkCleared.Contains("javascript:", StringComparison.OrdinalIgnoreCase))
+                        "TrustedTypes.html must neutralize javascript: URLs"
                 } ]
 
           test "the policy name is the one the contract and the CSP directive share" {
