@@ -202,6 +202,36 @@ let scopeIsolationTests =
               Expect.equal (again.Get "k") None "the dropped scope's value is gone"
               StateStore.reset ()
               StateStore.resetAllScopes ()
+          }
+
+          // Phase 3176 — the store-level half of the children's scoping law: two children binding one key hold
+          // separate values, their host a third, and a child dropped and initialised again starts from its seed,
+          // because its new incarnation is a new scope and its old one was disposed.
+          test "two child scopes and their host hold one key apart, and a disposed scope comes back empty" {
+              StateStore.reset ()
+              let childA = StateStore.forScope "p3176-child:a#1"
+              let childB = StateStore.forScope "p3176-child:b#1"
+
+              childA.Set("draft", nn "draft of a")
+              childB.Set("draft", nn "draft of b")
+              StateStore.set "draft" (nn "draft of the host")
+
+              Expect.equal (childA.Get "draft") (Some(nn "draft of a")) "child a holds its own"
+              Expect.equal (childB.Get "draft") (Some(nn "draft of b")) "child b holds its own"
+              Expect.equal (StateStore.get "draft") (Some(nn "draft of the host")) "and the host a third"
+
+              StateStore.disposeScope "p3176-child:a#1"
+
+              Expect.equal
+                  ((StateStore.forScope "p3176-child:a#1").Get "draft")
+                  None
+                  "a disposed scope, asked for again, is a fresh store"
+
+              Expect.equal ((StateStore.forScope "p3176-child:a#2").Get "draft") None "as is the next incarnation's"
+              Expect.equal (childB.Get "draft") (Some(nn "draft of b")) "and child b is untouched"
+              Expect.equal (StateStore.get "draft") (Some(nn "draft of the host")) "as is the host"
+              StateStore.reset ()
+              StateStore.resetAllScopes ()
           } ]
 
 // ============================================================================
@@ -321,6 +351,83 @@ let mountScopeTests =
                       ()
 
               Expect.equal (List.ofSeq loaded) [ "guest-266b" ] "the seam was consulted with the guest scope id"
+          }
+
+          // Phase 3176 — the guest-sources hook is asked for the mount's scope and the tree it loaded, and an
+          // unset hook is never a question: the guest reads its host's sources, as every mount did before it.
+          test "the Mount arm asks the guest-sources hook for the guest's scope id" {
+              let loaded = ResizeArray<string>()
+              let asked = ResizeArray<string>()
+              let guest = mkNode "guest-3176" (NodeKind.Box Fuaran.UI.Defaults.box)
+              let rt = recordingRuntime loaded (Some guest)
+
+              Render.installGuestSources (fun scopeId tree ->
+                  asked.Add(scopeId + " " + tree.Id)
+                  None)
+
+              try
+                  let _ =
+                      try
+                          Render.renderWithSourcesInScope
+                              "host-3176"
+                              BindingResolver.empty
+                              rt
+                              ignore
+                              (mountNode "m3176" "guest-3176")
+                          |> ignore
+                      with _ ->
+                          ()
+
+                  Expect.equal
+                      (List.ofSeq asked)
+                      [ "guest-3176 guest-3176" ]
+                      "the hook was asked once, for the guest's scope and tree"
+              finally
+                  Render.clearGuestSources ()
+
+              Expect.isNone (Render.currentGuestSources ()) "and cleared, no hook is installed"
+          }
+
+          // Phase 3176 — a seam may carry its runtime decision for a mount to its bubble decision by the identity
+          // of the context the renderer hands both (`Children.install` does), so the order and the shared value
+          // are pinned here.
+          test "the Mount arm asks WrapRuntime before GateBubble, with one context value" {
+              let loaded = ResizeArray<string>()
+              let calls = ResizeArray<string * obj>()
+              let guest = mkNode "guest-3176b" (NodeKind.Box Fuaran.UI.Defaults.box)
+              let rt = recordingRuntime loaded (Some guest)
+
+              Render.installGuestSeam
+                  { WrapRuntime =
+                      fun ctx runtime ->
+                          calls.Add("wrap", nn ctx)
+                          runtime
+                    GateBubble =
+                      fun ctx raw ->
+                          calls.Add("gate", nn ctx)
+                          raw
+                    GrantTwoWay = fun _ -> false }
+
+              try
+                  let _ =
+                      try
+                          Render.renderWithSourcesInScope
+                              "host-3176b"
+                              BindingResolver.empty
+                              rt
+                              ignore
+                              (mountNode "m3176b" "guest-3176b")
+                          |> ignore
+                      with _ ->
+                          ()
+
+                  Expect.equal (calls |> Seq.map fst |> List.ofSeq) [ "wrap"; "gate" ] "WrapRuntime, then GateBubble"
+
+                  Expect.isTrue
+                      (System.Object.ReferenceEquals(snd calls[0], snd calls[1]))
+                      "and both receive the same context value"
+              finally
+                  Render.clearGuestSeam ()
           }
 
           test "the diagnostic runtime's TryLoadGuest is None (seam default)" {

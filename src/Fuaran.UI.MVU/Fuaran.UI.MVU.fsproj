@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Fuaran.UI.MVU</PackageId>
-    <Description>Fuaran UI on the Fuaran.MVU runtime: a component whose view returns a Fuaran UI tree (TreeView, the tree and the binding sources it reads) is mounted directly, with no element bridge in the application. Live.trees mounts it as Fuaran.MVU.React's Live.elements mounts an element view; TreeMount.draw draws a tree view as a React element, for a host still on the element bridge. Control state stays in the renderer's store. The plain tier: nothing here claims governed mode. Apache-2.0 licensed.</Description>
+    <Description>Fuaran UI on the Fuaran.MVU runtime: a component whose view returns a Fuaran UI tree (TreeView, the tree and the binding sources it reads) is mounted directly, with no element bridge in the application. Live.trees mounts it as Fuaran.MVU.React's Live.elements mounts an element view; TreeMount.draw draws a tree view as a React element, for a host still on the element bridge. Children.place places a composed or lazily loaded child's tree in its host's tree through a Mount, under a scope of its own. Control state stays in the renderer's store. The plain tier: nothing here claims governed mode. Apache-2.0 licensed.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>fuaran;mvu;elm;renderer;react;fable</PackageTags>
     <!-- Nullness off, on Fuaran.UI.Renderer's own terms: under Fable the ENTRY
@@ -24,6 +24,7 @@
   <ItemGroup>
     <Compile Include="TreeView.fs" />
     <Compile Include="Mount.fs" />
+    <Compile Include="Children.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />

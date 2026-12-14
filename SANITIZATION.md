@@ -382,6 +382,52 @@ same thing on another. This sentence is the rule a further host ports, and the .
 (`RenderEntrySeamTests.fs`, "Mount guest capability seam") and the TypeScript parity oracle
 (`mountGuestPrivilege.test.tsx`) cite it.
 
+**A first-party child is granted its host's runtime, and nothing else is (Phase 3176).**
+`Fuaran.UI.MVU`'s `Children` places a host's own children through this same `Mount`, and its adapter
+(`Children.install`) installs a `GuestSeam` and a guest-sources hook (`Render.installGuestSources`),
+each composed over the one the host installed first. A scope id is a name any mount may write, so no
+grant rests on the scope id alone. Each of the three grants requires exactly this:
+
+- **The host's runtime, unwrapped** (`WrapRuntime`): the mount's scope is one a placement
+  (`Children.place`) recorded for a child that is live now, AND the runtime the mount is drawn under
+  is the loader itself (the runtime `Children.runtime` made, not one wrapping it). The renderer loaded
+  the guest's tree from that runtime for that scope, and the loader answers a live child's scope with
+  the tree the placement recorded and nothing else, so the tree drawn is the child's own: the host's
+  code, compiled into the host, whose effects are its host's to perform.
+- **A bubble not passed to the host's earlier gate** (`GateBubble`): the runtime grant above, made for
+  THIS mount. `GuestSeamContext` carries no runtime and no tree, so the adapter's `WrapRuntime`
+  records its verdict keyed by the identity of the context value the renderer hands it, and
+  `GateBubble` uses that verdict only when it is handed the same value, once. The renderer asks
+  `WrapRuntime` first and hands both the one value (pinned in `StateStoreScopingTests.fs`); a
+  `GateBubble` call that does not pair finds no verdict and is gated, so a change in that order fails
+  closed. A placement's bubble wraps the child's message as the host's own child case, carrying the
+  child's id and incarnation, and the host's composition decides whether to accept it.
+- **The child's own binding sources** (the guest-sources hook): the mount's scope is a live child's,
+  AND the tree the `Mount` arm is about to draw is, by reference (`obj.ReferenceEquals`, never
+  structural or boxed equality), the tree the placement recorded. The hook is handed that tree for
+  this reason.
+
+A first-party child's channel stays `OutOnly`: no mount naming a live child's scope is granted
+two-way, whatever runtime draws it. Every other guest, including a tree drawn under a live child's
+scope by a runtime that is not the loader, is decided by the seam the host installed before the
+adapter (its runtime, its bubble gate, its sources hook), and with none it is unprivileged as above,
+reads its host's sources, and its bubble is the mount's own `OnBubble`, run in the context that drew
+the mount, as for any guest with no seam installed. The grants follow the registration, never the
+mount's declared `Capabilities`, which a placement leaves empty, and they end when the child does: a
+child dropped, or placed again at a new incarnation, is no longer live under its old scope, and that
+scope's state store is disposed.
+
+**What remains, and why it is acceptable.** A tree drawn under a live child's scope by a runtime that
+is not the loader still shares that scope's STATE STORE, as any two mounts naming one scope do
+(Phase 266: a scope's store is addressed by its id). Only a loader the host wrote can draw such a
+tree, because a guest's runtime loads guests only as its host's policy allows: an unprivileged
+guest's runtime loads none, so a `Mount` naming a live child's scope inside an unprivileged guest
+draws the mount's empty state, not the child. A host whose earlier seam hands a guest its own runtime
+has granted that guest everything the host can do, including drawing the host's children; such a
+nested child is then first-party in its own right, because the tree drawn is still the one its
+placement recorded. A host that draws foreign trees through a runtime of its own must not answer a
+`mvu-child:` scope with them.
+
 ## `sanitizeMarkdownHtml` is a floor over escaped-by-construction input, not a general sanitizer (Phase 303)
 
 `Sanitize.sanitizeMarkdownHtml` is a **public** binding, but its correctness rests on a precondition: its

@@ -2413,6 +2413,11 @@ let private identitySet (table: obj) (key: obj) (value: obj) : unit = Fable.Core
 [<Fable.Core.Emit("($0.get($1) ?? null)")>]
 let private identityGet (table: obj) (key: obj) : obj = Fable.Core.Util.jsNative
 
+/// `props` with React's reconciliation `key` (Phase 3176): an element keyed
+/// differently from its predecessor at the same place is a new component.
+[<Fable.Core.Emit("Object.assign({ key: $0 }, $1)")>]
+let private withReactKey (key: string) (props: obj) : obj = Fable.Core.Util.jsNative
+
 /// The reactive surface a render is under: its boundaries by node identity,
 /// and the live, seeded sources a boundary renders against.
 type private ReactiveFrame =
@@ -2441,7 +2446,8 @@ type private BoundaryProps =
        node: Node<obj>
        keys: Fuaran.UI.BindingWalk.ReactiveKeys
        frame: ReactiveFrame
-       depth: int |}
+       depth: int
+       scope: string option |}
 
 /// Two contexts that differ at most in `Sources`, which a boundary rebuilds.
 let private sameContextButSources (a: RenderContext<obj>) (b: RenderContext<obj>) : bool =
@@ -2473,7 +2479,14 @@ let private boundaryUnchanged (previous: BoundaryProps) (next: BoundaryProps) : 
 /// renders its node in place against the live sources.
 let private readerBoundary (props: BoundaryProps) : RenderedElement =
     let keys = props.keys
-    StateStore.useStateKeys keys.State |> ignore
+
+    // One hook either way, so a boundary's hook order never depends on its scope.
+    let subscribeState =
+        match props.scope with
+        | None -> StateStore.subscribeKeys
+        | Some scopeId -> fun keys callback -> (StateStore.forScope scopeId).SubscribeKeys(keys, callback)
+
+    StateStore.useKeys subscribeState keys.State |> ignore
     FilterStore.useFilterKeys keys.Filter |> ignore
     SelectionStore.useSelectionKeys keys.Selection |> ignore
     QueryStore.useQueryKeys keys.Query |> ignore
@@ -2557,13 +2570,70 @@ let private placeBoundary (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : Render
                        node = unbox<Node<obj>> (box node)
                        keys = unbox<Fuaran.UI.BindingWalk.ReactiveKeys> keys
                        frame = frame
-                       depth = RenderDepth.current () |}
+                       depth = RenderDepth.current ()
+                       scope = None |}
 
                 Some(ReactInterop.createComponent memoReaderBoundary (box props))
 #else
     ignore ctx
     ignore node
     None
+#endif
+
+/// Phase 3176 — how the `Mount` arm draws a guest it loaded, prepared as
+/// `prepared`, reading `sources`, under the scope `scopeId`. `guestCtx` is the
+/// context the arm built for it (`RenderContext.inScope` over those sources).
+///
+/// Under a reactive surface (the browser's `renderStateReactive*`) the guest
+/// draws behind a reader boundary of its own, keyed by its scope and subscribed
+/// to the state keys its tree reads in its SCOPE's store, which re-reads that
+/// store on every render. A guest's control writes to its scope's store, so
+/// before this a write there re-rendered nothing: the surface subscribes only
+/// the default store, and its boundaries are the host tree's nodes. Keyed by the
+/// scope, a guest drawn under a new scope is a new boundary, never the old one's
+/// subscription. Everywhere else (`renderWithSources*`, .NET) the guest is drawn
+/// in place, as it always was.
+let private renderMountedGuest
+    (renderGuest: RenderContext<obj> -> Node<obj> -> RenderedElement)
+    (scopeId: string)
+    (prepared: PreparedTree<obj>)
+    (sources: BindingResolver.BindingSources)
+    (guestCtx: RenderContext<obj>)
+    : RenderedElement =
+#if FABLE_COMPILER
+    match activeFrame with
+    | Some _ ->
+        let frame: ReactiveFrame =
+            { Boundaries = newIdentityTable ()
+              Sources =
+                fun () ->
+                    (RenderContext.ofPrepared prepared sources guestCtx.Dispatch
+                     |> RenderContext.inScope scopeId)
+                        .Sources }
+
+        // State keys only: the boundary's sources re-read the scope's state
+        // store and nothing else, so a subscription to the process-wide filter,
+        // selection or query stores would re-render the guest against the
+        // sources it already holds. Those channels reach a guest as they did
+        // before, with its host's render.
+        let props: BoundaryProps =
+            {| ctx = guestCtx
+               node = prepared.Node
+               keys =
+                { prepared.Facts.Keys with
+                    Filter = Set.empty
+                    Selection = Set.empty
+                    Query = Set.empty }
+               frame = frame
+               depth = RenderDepth.current ()
+               scope = Some scopeId |}
+
+        ReactInterop.createComponent memoReaderBoundary (withReactKey scopeId (box props))
+    | None -> renderGuest guestCtx prepared.Node
+#else
+    ignore scopeId
+    ignore sources
+    renderGuest guestCtx prepared.Node
 #endif
 
 // ─── Host-pluggable guest capability seam (§4o) ─────────────────────────────
@@ -2669,6 +2739,55 @@ let clearGuestSeam () : unit = guestSeam <- None
 /// host that needs to know whether it (or another component) already installed
 /// one before replacing it.
 let currentGuestSeam () : GuestSeam option = guestSeam
+
+// ─── The guest's own binding sources (Phase 3176) ───────────────────────────
+//
+// The loader seam (`IFuaranRuntime.TryLoadGuest`) answers a scope with a tree
+// and nothing else, so a guest was drawn with the HOST's binding sources: its
+// own query tables, state seeds and locale had no way in, and the host's state
+// sat over the guest's seeds. Widening `TryLoadGuest` would break every runtime,
+// so the sources arrive through a hook installed beside it, in the shape of the
+// guest seam above: a module-level `mutable` holding an `option`, consulted by
+// the `Mount` arm, and `None` by default, so a host that installs nothing draws
+// every mount exactly as before.
+
+/// The installed guest-sources hook: given a mount's scope id and the tree the
+/// `Mount` arm is about to draw for it (the one `TryLoadGuest` answered), the
+/// binding sources that tree's bindings read, or `None` for the host's own.
+/// The tree is handed over so a hook can answer for the tree it knows by
+/// reference rather than for whatever is drawn under a scope id, which is a name
+/// any mount may write. `None` (the default) leaves every guest on the host's
+/// sources.
+let mutable private guestSources: (string -> Node<obj> -> BindingResolver.BindingSources option) option =
+    None
+
+/// Install the guest-sources hook: the `Mount` arm asks it for each guest it
+/// draws, before it falls back to the host's sources. Replaces any hook already
+/// installed (one per process, as the guest seam is); a hook that composes with
+/// one installed before it reads `currentGuestSources` first.
+let installGuestSources (sourcesOf: string -> Node<obj> -> BindingResolver.BindingSources option) : unit =
+    guestSources <- Some sourcesOf
+
+/// Remove any installed guest-sources hook, so every guest reads its host's
+/// sources again. For host teardown and test isolation.
+let clearGuestSources () : unit = guestSources <- None
+
+/// The currently-installed guest-sources hook, if any.
+let currentGuestSources () : (string -> Node<obj> -> BindingResolver.BindingSources option) option = guestSources
+
+/// The sources `guestTree`, drawn under `scopeId`, reads: the hook's answer,
+/// else `hostSources`.
+let private sourcesForGuest
+    (scopeId: string)
+    (guestTree: Node<obj>)
+    (hostSources: BindingResolver.BindingSources)
+    : BindingResolver.BindingSources =
+    match guestSources with
+    | Some sourcesOf ->
+        match sourcesOf scopeId guestTree with
+        | Some own -> own
+        | None -> hostSources
+    | None -> hostSources
 
 /// The SELECTION DECISION for one already-identified chart datum: dispatch the
 /// author's closure, or publish under the node's own id.
@@ -4006,11 +4125,24 @@ let rec private renderKind
                 // host's own runtime unwrapped, which meant a host that had
                 // installed nothing granted a mounted guest everything the host
                 // could do. Unregistered must mean unprivileged.
+                //
+                // Phase 3176 — `WrapRuntime` is asked BEFORE `GateBubble`, and both
+                // receive this one `seamCtx` value, so a seam may carry its
+                // runtime decision for this mount to its bubble decision by the
+                // context's identity (`Children.install` does; it fails closed
+                // when the two calls do not pair). Pinned in
+                // `StateStoreScopingTests.fs`.
                 let guestRuntime, guestDispatch =
                     match seamOpt with
                     | Some seam -> seam.WrapRuntime seamCtx ctx.Runtime, seam.GateBubble seamCtx rawBubble
                     | None ->
                         Runtime.UnprivilegedGuestRuntime(ctx.Runtime, spec.ScopeId) :> Runtime.IFuaranRuntime, rawBubble
+
+                // Phase 3176 — the guest reads its OWN sources when the
+                // guest-sources hook answers for its scope and this tree, and the
+                // host's otherwise (the hook unset: every mount as before).
+                let guestSources = sourcesForGuest spec.ScopeId guestTree ctx.Sources
+                let guestPrepared = RenderContext.prepare guestTree
 
                 let guestCtx: RenderContext<obj> =
                     // Phase 1075 — the guest seeds from ITS OWN tree, into its
@@ -4024,7 +4156,7 @@ let rec private renderKind
                     // guest's seeds (`RenderContext.inScope`), the precedence
                     // every other entry point applies; the host's default store
                     // is untouched.
-                    { (RenderContext.create ctx.Sources guestDispatch guestTree
+                    { (RenderContext.ofPrepared guestPrepared guestSources guestDispatch
                        |> RenderContext.inScope spec.ScopeId) with
                         Runtime = guestRuntime
                         TelemetrySink = ctx.TelemetrySink
@@ -4051,7 +4183,7 @@ let rec private renderKind
                 // direct call into the recursive `render` group at type obj —
                 // F# forbids polymorphic recursion, so the obj-typed guest render
                 // crosses the type boundary via the hook set at module init below.
-                renderGuest guestCtx guestTree
+                renderMountedGuest renderGuest spec.ScopeId guestPrepared guestSources guestCtx
             | _ -> Emit.plan (ElementPlan.StructuralPlan.mountPlaceholder spec.ScopeId)
 
         Emit.plan (ElementPlan.StructuralPlan.mountBoundary spec.ScopeId (ElementPlan.Plan.Host boundaryChild))
