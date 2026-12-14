@@ -26,6 +26,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
+    <Content Include="content\fuaran-mechanics.css" Pack="true" PackagePath="content\" />
+    <Content Include="content\fuaran-reference-skin.css" Pack="true" PackagePath="content\" />
     <Content Include="content\fuaran-reference.css" Pack="true" PackagePath="content\" />
     <!-- The reference table-sort enhancement — progressive enhancement over the
          server-rendered .fuaran-table markup, shipped beside the stylesheet so a

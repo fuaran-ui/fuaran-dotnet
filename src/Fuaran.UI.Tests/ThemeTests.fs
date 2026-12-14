@@ -24,6 +24,12 @@ open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 
+let private mechanicsCssPath: string =
+    Path.Combine(System.AppContext.BaseDirectory, "fuaran-mechanics.css")
+
+let private skinCssPath: string =
+    Path.Combine(System.AppContext.BaseDirectory, "fuaran-reference-skin.css")
+
 let private referenceCssPath: string =
     // The fsproj copies `fuaran-reference.css` into the test bin via a
     // <Content Link=...> entry. AppContext.BaseDirectory is the test
@@ -31,9 +37,9 @@ let private referenceCssPath: string =
     Path.Combine(System.AppContext.BaseDirectory, "fuaran-reference.css")
 
 /// Pull `(name, value)` pairs for every `--fuaran-X: value;` declaration
-/// inside the reference CSS's `:root { ... }` block. Whitespace-tolerant.
-let private referenceCssVariables () : Map<string, string> =
-    let text = File.ReadAllText referenceCssPath
+/// inside a stylesheet's `:root { ... }` block. Whitespace-tolerant.
+let private rootCssVariablesFrom (cssPath: string) : Map<string, string> =
+    let text = File.ReadAllText cssPath
 
     // Match the first `:root { ... }` block — there's only one in the
     // reference CSS, but the regex is non-greedy + scoped to that
@@ -42,7 +48,7 @@ let private referenceCssVariables () : Map<string, string> =
         Regex.Match(text, @":root\s*\{([\s\S]*?)\}", RegexOptions.Compiled)
 
     if not rootBlockMatch.Success then
-        failwithf "Could not locate :root { ... } block in %s" referenceCssPath
+        failwithf "Could not locate :root { ... } block in %s" cssPath
 
     let body = rootBlockMatch.Groups[1].Value
 
@@ -62,6 +68,8 @@ let private referenceCssVariables () : Map<string, string> =
     |> Seq.cast<Match>
     |> Seq.map (fun m -> m.Groups[1].Value.Trim(), m.Groups[2].Value.Trim())
     |> Map.ofSeq
+
+let private referenceCssVariables () : Map<string, string> = rootCssVariablesFrom referenceCssPath
 
 let private themeVariables (theme: Theme) : Map<string, string> =
     Theme.toCssVariables theme |> Map.ofList
@@ -822,4 +830,28 @@ let tests =
                       Expect.equal decoded Defaults.theme "full Theme round-trips cleanly under de-DE"
               finally
                   System.Globalization.CultureInfo.CurrentCulture <- savedCulture
+          }
+
+          test
+              "fuaran-reference-skin.css carries the exact 191 :root bijection while fuaran-mechanics.css carries zero :root declarations" {
+              let skinVars = rootCssVariablesFrom skinCssPath
+              let refVars = referenceCssVariables ()
+              let defaultsVars = themeVariables Defaults.theme
+
+              Expect.equal
+                  skinVars
+                  refVars
+                  "fuaran-reference-skin.css :root must match concatenated fuaran-reference.css :root"
+
+              Expect.equal
+                  skinVars
+                  defaultsVars
+                  "fuaran-reference-skin.css :root must maintain exact 191-variable bijection with Theme.toCssVariables"
+
+              let mechanicsStripped =
+                  Regex.Replace(File.ReadAllText mechanicsCssPath, @"/\*[\s\S]*?\*/", "")
+
+              Expect.isFalse
+                  (Regex.IsMatch(mechanicsStripped, @":root\b"))
+                  "fuaran-mechanics.css must not declare :root"
           } ]

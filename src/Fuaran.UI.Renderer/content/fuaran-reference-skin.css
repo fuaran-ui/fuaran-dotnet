@@ -1,0 +1,2879 @@
+/* ============================================================================
+   Fuaran UI — reference stylesheet (canonical, packaged with Fuaran.UI.Renderer)
+
+   Licence: Apache 2.0 — Copyright (c) Diametrical Ltd.
+   Forked / extended versions retain this header and remain Apache 2.0 per the
+   §4l down-shift portability promise: a consumer retiring the typed
+   Fuaran.UI.Renderer library can keep using the class vocabulary indefinitely.
+
+   This is the contract `Fuaran.UI.Renderer/Render.fs` styles against. Consumers
+   who want to override either:
+     (a) re-bind the `--fuaran-*` variables below at their app shell layer
+         (preferred — see docs/THEME-BRIDGE-GUIDE.md for worked examples), or
+     (b) replace this file wholesale and re-implement against the class hooks
+         enumerated in HOST-STYLING-CHECKLIST.md.
+
+   Every `var(--X)` reference uses the `var(--X, fallback)` form so an
+   unstyled-mode renderer (no consumer stylesheet, no reference stylesheet
+   bound) still shows recognisable defaults — fail-soft, not silently empty.
+
+   Token vocabulary (exact 191-stem :root bijection with Typed Theme & ColourDesigner;
+   host-overrideable §1.4b extension hooks documented in HOST-STYLING-CHECKLIST.md):
+     --fuaran-surface-{bg|ink|secondary-ink|muted-ink|rule|control-border}
+     --fuaran-focus-ring-{color|width|offset}
+     --fuaran-selection-{bg|fg|indicator}
+     --fuaran-tone-{default|subdued|brand|success|warning|critical|info}-{bg|border|fg|outline-border|solid-bg|on-solid}
+     --fuaran-tone-{tone}-{hover-bg|active-bg|hover-fg|active-fg|focus-border|hover-solid-bg|active-solid-bg|disabled-bg|disabled-fg|disabled-border}
+     --fuaran-font-{display|sans|mono}
+     --fuaran-text-{xs|sm|base|lg|xl|2xl|3xl}
+     --fuaran-font-weight-{regular|medium|semibold|bold}
+     --fuaran-line-height-{tight|normal|relaxed}
+     --fuaran-space-{xs|sm|md|lg|xl}
+     --fuaran-radius-{sm|md|lg|full}
+     --fuaran-border-width
+     --fuaran-button-pad-{y|x}
+     --fuaran-chart-{series-1..8|positive|negative|neutral}
+     --fuaran-accent-{subtle-bg|fg|graphical|outline-border|solid-bg|on-solid}
+     --fuaran-code-{bg|fg|keyword|string|number|comment|type|punctuation}
+     --fuaran-control-height-{sm|md|lg}
+     --fuaran-measure / --fuaran-gutter
+     --fuaran-section-auto-{bg|border-width|border-color|rule-top|shadow|radius|padding}
+     --fuaran-aside-auto-rule-start
+
+   Writing direction. Every inline-axis rule below is expressed in
+   CSS LOGICAL properties (`margin-inline-start`, `padding-inline-end`,
+   `border-inline-start`, `inset-inline-{start|end}`, `float: inline-end`, and
+   `text-align: start|end`, spelled `var(--fuaran-dir-context-start, start)` so
+   a declared direction cannot re-resolve it: see "declared text direction"),
+   so the whole sheet's LAYOUT mirrors under `dir="rtl"`
+   with no RTL override block and no second stylesheet. The document's `dir` is
+   the only input — a host that sets it on `<html>` gets a mirrored layout for
+   free, and a subtree that sets it locally mirrors only itself. The one
+   exception is a DIRECTIONAL GLYPH, which no logical property can mirror: the
+   disclosure chevron carries the sheet's only two `[dir="rtl"]` rules, and they
+   flip glyph content, never geometry.
+
+   Three physical usages survive DELIBERATELY, and each has a reason:
+     - `background-position` in `fuaran-skeleton-shimmer` — no logical longhand
+       exists for background-position, and a shimmer sweep is cosmetic.
+     - `transform: translateX` in `fuaran-motion-slide-in-right` — the animation
+       is NAMED by its physical direction and the name is part of the class
+       vocabulary; mirroring it would change what the author asked for.
+       `fuaran-motion-shake` is symmetric (±4px), so direction cannot affect it.
+     - `overflow` / scrollbar and `box-shadow` geometry — block-axis or
+       symmetric, so no inline-axis mirroring applies.
+   ============================================================================ */
+
+/* fuaran-vocabulary-fingerprint: fv1:a1bf6735327dd490
+   The class vocabulary this stylesheet is written against. A host
+   serving this file can assert it matches the renderer emitting the classes —
+   see docs/HOST-STYLING-CHECKLIST.md §1.5d for the contract and the recommended
+   startup check. STAMPED, not hand-edited: the value is generated from
+   `Theme.vocabularyFingerprint` by `Build.fsproj -- Css` and pinned by
+   `-- CssCheck`. It fingerprints the class VOCABULARY, not the rules — a
+   re-coloured rule leaves it unchanged, by design. */
+
+@layer fuaran.mechanics, fuaran.surfaces, fuaran.components, fuaran.utilities;
+
+@layer fuaran.surfaces {
+:root {
+  font-family: var(--fuaran-font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  color-scheme: light;
+
+  /* ── surface baselines & focus / selection (10 vars) ─────────── */
+  --fuaran-surface-bg: #ffffff;
+  --fuaran-surface-ink: #1f2937;
+  --fuaran-surface-secondary-ink: #6b7280;
+  --fuaran-surface-muted-ink: #6b7280;
+  --fuaran-surface-rule: #e5e7eb;
+  --fuaran-surface-control-border: #d1d5db;
+  --fuaran-focus-ring-color: #93c5fd;
+  --fuaran-selection-bg: #eff6ff;
+  --fuaran-selection-fg: #1d4ed8;
+  --fuaran-selection-indicator: #1d4ed8;
+
+  /* ── tone palette (7 × 6 = 42 vars) ──────────────────────────── */
+  --fuaran-tone-default-bg: #ffffff;
+  --fuaran-tone-default-border: #e5e7eb;
+  --fuaran-tone-default-fg: #1f2937;
+  --fuaran-tone-default-outline-border: #e5e7eb;
+  --fuaran-tone-default-solid-bg: #1f2937;
+  --fuaran-tone-default-on-solid: #ffffff;
+
+  --fuaran-tone-subdued-bg: #f3f4f6;
+  --fuaran-tone-subdued-border: #d1d5db;
+  --fuaran-tone-subdued-fg: #6b7280;
+  --fuaran-tone-subdued-outline-border: #d1d5db;
+  --fuaran-tone-subdued-solid-bg: #6b7280;
+  --fuaran-tone-subdued-on-solid: #ffffff;
+
+  --fuaran-tone-brand-bg: #eff6ff;
+  --fuaran-tone-brand-border: #93c5fd;
+  --fuaran-tone-brand-fg: #1d4ed8;
+  --fuaran-tone-brand-outline-border: #93c5fd;
+  --fuaran-tone-brand-solid-bg: #1d4ed8;
+  --fuaran-tone-brand-on-solid: #ffffff;
+
+  --fuaran-tone-success-bg: #ecfdf5;
+  --fuaran-tone-success-border: #6ee7b7;
+  --fuaran-tone-success-fg: #047857;
+  --fuaran-tone-success-outline-border: #6ee7b7;
+  --fuaran-tone-success-solid-bg: #047857;
+  --fuaran-tone-success-on-solid: #ffffff;
+
+  --fuaran-tone-warning-bg: #fffbeb;
+  --fuaran-tone-warning-border: #fcd34d;
+  --fuaran-tone-warning-fg: #b45309;
+  --fuaran-tone-warning-outline-border: #fcd34d;
+  --fuaran-tone-warning-solid-bg: #b45309;
+  --fuaran-tone-warning-on-solid: #ffffff;
+
+  --fuaran-tone-critical-bg: #fef2f2;
+  --fuaran-tone-critical-border: #fca5a5;
+  --fuaran-tone-critical-fg: #b91c1c;
+  --fuaran-tone-critical-outline-border: #fca5a5;
+  --fuaran-tone-critical-solid-bg: #b91c1c;
+  --fuaran-tone-critical-on-solid: #ffffff;
+
+  --fuaran-tone-info-bg: #eff6ff;
+  --fuaran-tone-info-border: #93c5fd;
+  --fuaran-tone-info-fg: #1e40af;
+  --fuaran-tone-info-outline-border: #93c5fd;
+  --fuaran-tone-info-solid-bg: #1e40af;
+  --fuaran-tone-info-on-solid: #ffffff;
+
+  /* ── interaction state matrix (7 × 10 = 70 vars) ─────────────── */
+  --fuaran-tone-default-hover-bg: #f9fafb;
+  --fuaran-tone-default-active-bg: #f3f4f6;
+  --fuaran-tone-default-hover-fg: #111827;
+  --fuaran-tone-default-active-fg: #111827;
+  --fuaran-tone-default-focus-border: #93c5fd;
+  --fuaran-tone-default-hover-solid-bg: #16202f;
+  --fuaran-tone-default-active-solid-bg: #0e1826;
+  --fuaran-tone-default-disabled-bg: #f3f4f6;
+  --fuaran-tone-default-disabled-fg: #6b7280;
+  --fuaran-tone-default-disabled-border: #d1d5db;
+
+  --fuaran-tone-subdued-hover-bg: #e5e7eb;
+  --fuaran-tone-subdued-active-bg: #d1d5db;
+  --fuaran-tone-subdued-hover-fg: #4b5563;
+  --fuaran-tone-subdued-active-fg: #374151;
+  --fuaran-tone-subdued-focus-border: #93c5fd;
+  --fuaran-tone-subdued-hover-solid-bg: #616876;
+  --fuaran-tone-subdued-active-solid-bg: #575e6c;
+  --fuaran-tone-subdued-disabled-bg: #f3f4f6;
+  --fuaran-tone-subdued-disabled-fg: #6b7280;
+  --fuaran-tone-subdued-disabled-border: #d1d5db;
+
+  --fuaran-tone-brand-hover-bg: #dbeafe;
+  --fuaran-tone-brand-active-bg: #bfdbfe;
+  --fuaran-tone-brand-hover-fg: #1e40af;
+  --fuaran-tone-brand-active-fg: #1e3a8a;
+  --fuaran-tone-brand-focus-border: #93c5fd;
+  --fuaran-tone-brand-hover-solid-bg: #1140d0;
+  --fuaran-tone-brand-active-solid-bg: #0731c7;
+  --fuaran-tone-brand-disabled-bg: #f3f4f6;
+  --fuaran-tone-brand-disabled-fg: #6b7280;
+  --fuaran-tone-brand-disabled-border: #d1d5db;
+
+  --fuaran-tone-success-hover-bg: #d1fae5;
+  --fuaran-tone-success-active-bg: #a7f3d0;
+  --fuaran-tone-success-hover-fg: #065f46;
+  --fuaran-tone-success-active-fg: #064e3b;
+  --fuaran-tone-success-focus-border: #93c5fd;
+  --fuaran-tone-success-hover-solid-bg: #006d4e;
+  --fuaran-tone-success-active-solid-bg: #006146;
+  --fuaran-tone-success-disabled-bg: #f3f4f6;
+  --fuaran-tone-success-disabled-fg: #6b7280;
+  --fuaran-tone-success-disabled-border: #d1d5db;
+
+  --fuaran-tone-warning-hover-bg: #fef3c7;
+  --fuaran-tone-warning-active-bg: #fde68a;
+  --fuaran-tone-warning-hover-fg: #92400e;
+  --fuaran-tone-warning-active-fg: #78350f;
+  --fuaran-tone-warning-focus-border: #93c5fd;
+  --fuaran-tone-warning-hover-solid-bg: #a64a00;
+  --fuaran-tone-warning-active-solid-bg: #974300;
+  --fuaran-tone-warning-disabled-bg: #f3f4f6;
+  --fuaran-tone-warning-disabled-fg: #6b7280;
+  --fuaran-tone-warning-disabled-border: #d1d5db;
+
+  --fuaran-tone-critical-hover-bg: #fee2e2;
+  --fuaran-tone-critical-active-bg: #fecaca;
+  --fuaran-tone-critical-hover-fg: #991b1b;
+  --fuaran-tone-critical-active-fg: #7f1d1d;
+  --fuaran-tone-critical-focus-border: #93c5fd;
+  --fuaran-tone-critical-hover-solid-bg: #ad000d;
+  --fuaran-tone-critical-active-solid-bg: #9c000b;
+  --fuaran-tone-critical-disabled-bg: #f3f4f6;
+  --fuaran-tone-critical-disabled-fg: #6b7280;
+  --fuaran-tone-critical-disabled-border: #d1d5db;
+
+  --fuaran-tone-info-hover-bg: #dbeafe;
+  --fuaran-tone-info-active-bg: #bfdbfe;
+  --fuaran-tone-info-hover-fg: #1e3a8a;
+  --fuaran-tone-info-active-fg: #172554;
+  --fuaran-tone-info-focus-border: #93c5fd;
+  --fuaran-tone-info-hover-solid-bg: #1433a7;
+  --fuaran-tone-info-active-solid-bg: #0d259d;
+  --fuaran-tone-info-disabled-bg: #f3f4f6;
+  --fuaran-tone-info-disabled-fg: #6b7280;
+  --fuaran-tone-info-disabled-border: #d1d5db;
+
+  /* ── typography, spacing, radii & geometry (31 vars) ─────────── */
+  --fuaran-font-display: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --fuaran-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --fuaran-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fuaran-text-xs: 12px;
+  --fuaran-text-sm: 13px;
+  --fuaran-text-base: 14px;
+  --fuaran-text-lg: 16px;
+  --fuaran-text-xl: 20px;
+  --fuaran-text-2xl: 24px;
+  --fuaran-text-3xl: 28px;
+  --fuaran-font-weight-regular: 400;
+  --fuaran-font-weight-medium: 500;
+  --fuaran-font-weight-semibold: 600;
+  --fuaran-font-weight-bold: 700;
+  --fuaran-line-height-tight: 1.25;
+  --fuaran-line-height-normal: 1.5;
+  --fuaran-line-height-relaxed: 1.75;
+  --fuaran-space-xs: 4px;
+  --fuaran-space-sm: 8px;
+  --fuaran-space-md: 12px;
+  --fuaran-space-lg: 16px;
+  --fuaran-space-xl: 24px;
+  --fuaran-radius-sm: 4px;
+  --fuaran-radius-md: 6px;
+  --fuaran-radius-lg: 8px;
+  --fuaran-radius-full: 9999px;
+  --fuaran-border-width: 1px;
+  --fuaran-button-pad-y: var(--fuaran-space-sm, 8px);
+  --fuaran-button-pad-x: var(--fuaran-space-md, 12px);
+  --fuaran-focus-ring-width: 2px;
+  --fuaran-focus-ring-offset: 2px;
+
+  /* ── chart series & polarity palette (11 vars) ───────────────── */
+  --fuaran-chart-series-1: #1a86ac;
+  --fuaran-chart-series-2: #bf831c;
+  --fuaran-chart-series-3: #a51574;
+  --fuaran-chart-series-4: #21a766;
+  --fuaran-chart-series-5: #6454e5;
+  --fuaran-chart-series-6: #af153d;
+  --fuaran-chart-series-7: #21a2b2;
+  --fuaran-chart-series-8: #d3241b;
+  --fuaran-chart-positive: #21a766;
+  --fuaran-chart-negative: #d3241b;
+  --fuaran-chart-neutral: #999999;
+
+  /* ── accent, code syntax & Design Studio spatial (27 vars) ───── */
+  --fuaran-accent-subtle-bg: #f7f4ff;
+  --fuaran-accent-fg: #6c41a9;
+  --fuaran-accent-graphical: #835ac3;
+  --fuaran-accent-outline-border: #835ac3;
+  --fuaran-accent-solid-bg: #7d54bd;
+  --fuaran-accent-on-solid: #ffffff;
+
+  --fuaran-code-bg: #191d24;
+  --fuaran-code-fg: #dadee6;
+  --fuaran-code-keyword: #9dbdff;
+  --fuaran-code-string: #e7cc76;
+  --fuaran-code-number: #fc9d91;
+  --fuaran-code-comment: #999fa9;
+  --fuaran-code-type: #7ddeb6;
+  --fuaran-code-punctuation: #bca8e3;
+
+  --fuaran-control-height-sm: 1.8024rem;
+  --fuaran-control-height-md: 2.2939rem;
+  --fuaran-control-height-lg: 2.7654rem;
+  --fuaran-measure: 54rem;
+  --fuaran-gutter: clamp(1rem, 3vw, 2rem);
+  --fuaran-section-auto-bg: transparent;
+  --fuaran-section-auto-border-width: var(--fuaran-border-width);
+  --fuaran-section-auto-border-color: var(--fuaran-surface-control-border);
+  --fuaran-section-auto-rule-top: 0px solid transparent;
+  --fuaran-section-auto-shadow: none;
+  --fuaran-section-auto-radius: var(--fuaran-radius-sm);
+  --fuaran-section-auto-padding: var(--fuaran-space-lg);
+  --fuaran-aside-auto-rule-start: 1px solid var(--fuaran-surface-control-border);
+
+  /* NOTE — host extension hooks consumed via var(--X, fallback) below
+     (--fuaran-tab-*, --fuaran-segmented-*, --fuaran-breakpoint-*,
+     --fuaran-focus-ring-style, --fuaran-tone-*-hover-border / -active-border /
+     -focus-bg / -focus-fg, --fuaran-code-copy-*, --fuaran-avatar-size,
+     --fuaran-disclosure-summary-padding, --fuaran-modal-*, --fuaran-toast-*,
+     --fuaran-shadow-*, --fuaran-z-*) are NOT declared in :root so this block
+     remains bijective with the typed Theme record (191 variables), proven by
+     ThemeTests and CompilerAndGrammarTests in both directions. Consumers override
+     those extension points as documented in HOST-STYLING-CHECKLIST.md §1.4b. */
+}
+
+.fuaran-box-group.fuaran-surface-region,
+.fuaran-box-section.fuaran-surface-region,
+.fuaran-box-main.fuaran-surface-region,
+.fuaran-box-navigation.fuaran-surface-region,
+.fuaran-box-aside.fuaran-surface-region,
+.fuaran-box-header.fuaran-surface-region,
+.fuaran-box-footer.fuaran-surface-region {
+  padding: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-surface-canvas {
+  --fuaran-surface-bg: var(--fuaran-tone-default-bg, #ffffff);
+  --fuaran-surface-ink: var(--fuaran-tone-default-fg, #1f2937);
+  --fuaran-surface-control-border: var(--fuaran-tone-default-border, #e5e7eb);
+  background: var(--fuaran-surface-bg, #ffffff);
+  color: var(--fuaran-surface-ink, #1f2937);
+}
+
+.fuaran-surface-region {
+  --fuaran-surface-bg: var(--fuaran-tone-default-bg, #ffffff);
+  --fuaran-surface-ink: var(--fuaran-tone-default-fg, #1f2937);
+  --fuaran-surface-control-border: var(--fuaran-tone-default-border, #e5e7eb);
+  background: var(--fuaran-surface-bg, #ffffff);
+  color: var(--fuaran-surface-ink, #1f2937);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-surface-control-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+}
+
+.fuaran-surface-sunken {
+  --fuaran-surface-bg: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  --fuaran-surface-ink: var(--fuaran-tone-default-fg, #1f2937);
+  --fuaran-surface-control-border: var(--fuaran-tone-default-border, #e5e7eb);
+  background: var(--fuaran-surface-bg, #f3f4f6);
+  color: var(--fuaran-surface-ink, #1f2937);
+  border-radius: var(--fuaran-radius-md, 6px);
+}
+
+.fuaran-surface-chrome {
+  --fuaran-surface-bg: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  --fuaran-surface-ink: var(--fuaran-tone-default-fg, #1f2937);
+  --fuaran-surface-control-border: var(--fuaran-tone-subdued-border, #d1d5db);
+  background: var(--fuaran-surface-bg, #f3f4f6);
+  color: var(--fuaran-surface-ink, #1f2937);
+}
+
+.fuaran-surface-overlay {
+  --fuaran-surface-bg: var(--fuaran-tone-default-bg, #ffffff);
+  --fuaran-surface-ink: var(--fuaran-tone-default-fg, #1f2937);
+  --fuaran-surface-control-border: var(--fuaran-tone-default-border, #e5e7eb);
+  background: var(--fuaran-surface-bg, #ffffff);
+  color: var(--fuaran-surface-ink, #1f2937);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-surface-control-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+}
+}
+
+@layer fuaran.components {
+/* ── Container auto-separation policies (Section & Aside) ──────────────
+   Consumes the 8 live `--fuaran-section-auto-*` and `--fuaran-aside-auto-rule-start`
+   custom properties when a Section or Aside Box carries `Appearance.Auto`
+   (no explicit `fuaran-appearance-*` class). Switching separation strategies
+   restyles live without mutating DOM classes or tree nodes. */
+.fuaran-box-section:not([class*="fuaran-appearance-"]) {
+  position: relative;
+  background: var(--fuaran-section-auto-bg, transparent);
+  border: var(--fuaran-section-auto-border-width, var(--fuaran-border-width, 1px)) solid var(--fuaran-section-auto-border-color, var(--fuaran-surface-control-border, #d1d5db));
+  box-shadow: var(--fuaran-section-auto-shadow, none);
+  border-radius: var(--fuaran-section-auto-radius, var(--fuaran-radius-sm, 4px));
+  padding: var(--fuaran-section-auto-padding, var(--fuaran-space-lg, 16px));
+}
+
+.fuaran-box-section:not([class*="fuaran-appearance-"])::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  border-block-start: var(--fuaran-section-auto-rule-top, 0px solid transparent);
+  pointer-events: none;
+}
+
+.fuaran-box-aside:not([class*="fuaran-appearance-"]) {
+  border-inline-start: var(--fuaran-aside-auto-rule-start, 1px solid var(--fuaran-surface-control-border, #d1d5db));
+  padding-inline-start: var(--fuaran-space-lg, 16px);
+}
+
+body {
+  background: var(--fuaran-tone-default-bg, #f9fafb);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+  font-size: var(--fuaran-text-base, 14px);
+  line-height: var(--fuaran-line-height-normal, 1.5);
+}
+
+#fuaran-demo-root {
+  padding: var(--fuaran-space-xl, 24px) calc(var(--fuaran-space-xl, 24px) + var(--fuaran-space-sm, 8px));
+}
+
+.fuaran-icon--small {
+  font-size: 0.85em;
+}
+
+.fuaran-icon--medium {
+  font-size: inherit;
+}
+
+.fuaran-icon--large {
+  font-size: 1.35em;
+}
+
+.fuaran-card-heading {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+  font-size: var(--fuaran-text-lg, 16px);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-split-pane {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+  padding: var(--fuaran-space-md, 12px);
+}
+
+.fuaran-split-pane:has(> [role="navigation"]),
+.fuaran-split-pane:has(> [role="main"]),
+.fuaran-split-pane:has(> [role="complementary"]),
+.fuaran-split-pane:has(> [role="region"]),
+.fuaran-split-pane:has(> nav),
+.fuaran-split-pane:has(> main),
+.fuaran-split-pane:has(> aside),
+.fuaran-split-pane:has(> .fuaran-node > nav),
+.fuaran-split-pane:has(> .fuaran-node > main),
+.fuaran-split-pane:has(> .fuaran-node > aside) {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.fuaran-layout-tabs {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+}
+
+.fuaran-tabs-bar {
+  border-bottom: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  padding: 0 var(--fuaran-space-md, 12px);
+}
+
+.fuaran-tabs-vertical .fuaran-tabs-bar {
+  border-bottom: none;
+  border-inline-end: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  padding: var(--fuaran-space-md, 12px) 0;
+}
+
+.fuaran-tab {
+  background: transparent;
+  border: none;
+  padding: var(--fuaran-tab-padding-y, 8px) var(--fuaran-tab-padding-x, 24px);
+  color: var(--fuaran-tab-text-color, #6b7280);
+}
+
+.fuaran-tab::after {
+  height: var(--fuaran-tab-indicator-height, 2px);
+  background: transparent;
+}
+
+.fuaran-tab:hover {
+  color: var(--fuaran-tab-text-hover-color, #1e40af);
+}
+
+.fuaran-tab:hover::after {
+  background: var(--fuaran-tone-brand-hover-border, #60a5fa);
+}
+
+.fuaran-tab:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 0;
+}
+
+.fuaran-tab-active {
+  color: var(--fuaran-tab-text-active-color, #1d4ed8);
+}
+
+.fuaran-tab-active::after {
+  background: var(--fuaran-tab-indicator-color, #1d4ed8);
+}
+
+.fuaran-tab-disabled {
+  color: var(--fuaran-tone-default-disabled-fg, #6b7280);
+  cursor: not-allowed;
+}
+
+.fuaran-tab-disabled:hover {
+  color: var(--fuaran-tone-default-disabled-fg, #6b7280);
+}
+
+.fuaran-tab-disabled:hover::after {
+  background: transparent;
+}
+
+.fuaran-tabs-panels {
+  padding: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-tabs-panel:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 0;
+}
+
+.fuaran-layout-stepper {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+  padding: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-stepper-step {
+  border-radius: 50%;
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  font-weight: var(--fuaran-font-weight-medium, 500);
+}
+
+.fuaran-stepper-step:hover {
+  background: var(--fuaran-tone-subdued-hover-bg, #e5e7eb);
+  color: var(--fuaran-tone-subdued-hover-fg, #4b5563);
+}
+
+.fuaran-stepper-step-active {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-brand-border, #93c5fd);
+}
+
+.fuaran-layout-summary-list {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+}
+
+.fuaran-summary-list-heading {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+  font-size: var(--fuaran-text-lg, 16px);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+  padding: var(--fuaran-space-md, 12px) var(--fuaran-space-lg, 16px);
+  border-bottom: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-summary-list-body {
+  padding: 0 var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-summary-list-body > .fuaran-node:not(:last-child) {
+  border-bottom: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-layout-disclosure {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+}
+
+.fuaran-disclosure-summary {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+  font-size: var(--fuaran-text-lg, 16px);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+  padding: var(--fuaran-disclosure-summary-padding, var(--fuaran-space-md, 12px) var(--fuaran-space-lg, 16px));
+}
+
+.fuaran-disclosure-summary::after {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-layout-disclosure[open] > .fuaran-disclosure-summary {
+  border-bottom: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-disclosure-summary:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: calc(-1 * var(--fuaran-focus-ring-width, 2px));
+}
+
+.fuaran-disclosure-body {
+  padding: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-label-value-row {
+  padding: var(--fuaran-space-sm, 8px) 0;
+}
+
+.fuaran-label-value-row-label {
+  font-size: var(--fuaran-text-sm, 13px);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-label-value-row-help {
+  font-size: var(--fuaran-text-xs, 12px);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-label-value-row-value {
+  font-size: var(--fuaran-text-sm, 13px);
+  font-variant-numeric: tabular-nums;
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-label-value-row-emphasis {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-label-value-row-emphasis .fuaran-label-value-row-label,
+.fuaran-label-value-row-emphasis .fuaran-label-value-row-value {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-heading-eyebrow {
+  font-size: var(--fuaran-text-xs, 12px);
+  font-weight: var(--fuaran-font-weight-medium, 500);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-heading-caption {
+  font-size: var(--fuaran-text-xs, 12px);
+  font-style: italic;
+  font-weight: var(--fuaran-font-weight-regular, 400);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-heading-lead {
+  font-size: var(--fuaran-text-xl, 20px);
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-derivation {
+  font-size: var(--fuaran-text-sm, 13px);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-derivation-toggle,
+.fuaran-chart-table-toggle {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  padding: 0 var(--fuaran-space-xs, 4px);
+}
+
+.fuaran-derivation-toggle:focus-visible,
+.fuaran-chart-table-toggle:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-derivation-panel {
+  padding: var(--fuaran-space-md, 12px);
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-md, 6px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+
+.fuaran-derivation-steps {
+  padding-inline-start: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-derivation-verb {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-derivation-wire {
+  font-family: var(--fuaran-font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  font-size: var(--fuaran-text-xs, 12px);
+}
+
+.fuaran-derivation-schema,
+.fuaran-derivation-rows,
+.fuaran-derivation-pruned {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-derivation-step-pruned .fuaran-derivation-verb {
+  text-decoration: line-through;
+}
+
+.fuaran-derivation-refusal {
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-derivation-table {
+  font-size: var(--fuaran-text-xs, 12px);
+}
+
+.fuaran-derivation-table th,
+.fuaran-derivation-table td {
+  padding: 2px var(--fuaran-space-xs, 4px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-chart-table {
+  font-size: var(--fuaran-text-sm, 13px);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-chart-table-grid {
+  font-variant-numeric: tabular-nums;
+}
+
+.fuaran-chart-table-grid caption {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+  padding-bottom: var(--fuaran-space-xs, 4px);
+}
+
+.fuaran-chart-table-grid th,
+.fuaran-chart-table-grid td {
+  padding: 2px var(--fuaran-space-sm, 8px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-chart-table-grid thead th {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-chart-table-grid tbody th {
+  font-weight: normal;
+}
+
+.fuaran-chart-table-limit {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-grid-cell.fuaran-refresh-changed,
+.fuaran-refresh-moved .fuaran-metric-value {
+  outline: var(--fuaran-border-width, 1px) dashed var(--fuaran-tone-info-border, #93c5fd);
+  outline-offset: -1px;
+  animation: fuaran-refresh-fade 1.6s ease-out 1;
+}
+
+@keyframes fuaran-refresh-fade {
+  from {
+    background-color: var(--fuaran-tone-info-bg, #eff6ff);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+.fuaran-metric {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+  padding: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-metric-default {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border-color: var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-metric-subdued {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  border-color: var(--fuaran-tone-subdued-border, #d1d5db);
+}
+
+.fuaran-metric-brand {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  border-color: var(--fuaran-tone-brand-border, #93c5fd);
+}
+
+.fuaran-metric-brand .fuaran-metric-value {
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-metric-success {
+  background: var(--fuaran-tone-success-bg, #ecfdf5);
+  border-color: var(--fuaran-tone-success-border, #6ee7b7);
+}
+
+.fuaran-metric-success .fuaran-metric-value {
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-metric-warning {
+  background: var(--fuaran-tone-warning-bg, #fffbeb);
+  border-color: var(--fuaran-tone-warning-border, #fcd34d);
+}
+
+.fuaran-metric-warning .fuaran-metric-value {
+  color: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-metric-critical {
+  background: var(--fuaran-tone-critical-bg, #fef2f2);
+  border-color: var(--fuaran-tone-critical-border, #fca5a5);
+}
+
+.fuaran-metric-critical .fuaran-metric-value {
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-metric-info {
+  background: var(--fuaran-tone-info-bg, #eff6ff);
+  border-color: var(--fuaran-tone-info-border, #93c5fd);
+}
+
+.fuaran-metric-info .fuaran-metric-value {
+  color: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-metric-label {
+  font-size: var(--fuaran-text-sm, 13px);
+  font-weight: var(--fuaran-font-weight-medium, 500);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fuaran-metric-value {
+  font-size: var(--fuaran-text-3xl, 28px);
+  font-weight: var(--fuaran-font-weight-bold, 700);
+}
+
+.fuaran-metric-trend {
+  font-size: var(--fuaran-text-sm, 13px);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-metric-trend-improving {
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-metric-trend-regressing {
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-metric-trend-unchanged {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-metric-subtext {
+  font-size: var(--fuaran-text-xs, 12px);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-metric-icon {
+  font-size: var(--fuaran-text-sm, 13px);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-fact {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+  padding: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-fact-default {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border-color: var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-fact-subdued {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  border-color: var(--fuaran-tone-subdued-border, #d1d5db);
+}
+
+.fuaran-fact-brand {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  border-color: var(--fuaran-tone-brand-border, #93c5fd);
+}
+
+.fuaran-fact-brand .fuaran-fact-value {
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-fact-success {
+  background: var(--fuaran-tone-success-bg, #ecfdf5);
+  border-color: var(--fuaran-tone-success-border, #6ee7b7);
+}
+
+.fuaran-fact-success .fuaran-fact-value {
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-fact-warning {
+  background: var(--fuaran-tone-warning-bg, #fffbeb);
+  border-color: var(--fuaran-tone-warning-border, #fcd34d);
+}
+
+.fuaran-fact-warning .fuaran-fact-value {
+  color: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-fact-critical {
+  background: var(--fuaran-tone-critical-bg, #fef2f2);
+  border-color: var(--fuaran-tone-critical-border, #fca5a5);
+}
+
+.fuaran-fact-critical .fuaran-fact-value {
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-fact-info {
+  background: var(--fuaran-tone-info-bg, #eff6ff);
+  border-color: var(--fuaran-tone-info-border, #93c5fd);
+}
+
+.fuaran-fact-info .fuaran-fact-value {
+  color: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-fact-label {
+  font-size: var(--fuaran-text-sm, 13px);
+  font-weight: var(--fuaran-font-weight-medium, 500);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fuaran-fact-value {
+  font-size: var(--fuaran-text-xl, 20px);
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-fact-emphasis .fuaran-fact-value {
+  font-size: var(--fuaran-text-2xl, 24px);
+  font-weight: var(--fuaran-font-weight-bold, 700);
+}
+
+.fuaran-fact-icon {
+  font-size: var(--fuaran-text-sm, 13px);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-fact-help {
+  font-size: var(--fuaran-text-xs, 12px);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-markdown {
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-cited {
+  font-variant-numeric: tabular-nums;
+}
+
+.fuaran-cited-label {
+  border: 0;
+}
+
+.fuaran-heading {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-badge {
+  padding: 2px var(--fuaran-space-sm, 8px);
+  border-radius: var(--fuaran-radius-full, 9999px);
+  font-size: var(--fuaran-text-xs, 12px);
+  font-weight: var(--fuaran-font-weight-medium, 500);
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-badge-neutral {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-badge-brand {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-badge-success {
+  background: var(--fuaran-tone-success-bg, #ecfdf5);
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-badge-warning {
+  background: var(--fuaran-tone-warning-bg, #fffbeb);
+  color: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-badge-critical {
+  background: var(--fuaran-tone-critical-bg, #fef2f2);
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-badge-info {
+  background: var(--fuaran-tone-info-bg, #eff6ff);
+  color: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-callout {
+  border-inline-start: 4px solid var(--fuaran-tone-info-border, #93c5fd);
+  background: var(--fuaran-tone-info-bg, #eff6ff);
+  color: var(--fuaran-tone-info-fg, #1e40af);
+  padding: var(--fuaran-space-md, 12px) var(--fuaran-space-lg, 16px);
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-callout-icon {
+  font-size: var(--fuaran-text-sm, 13px);
+}
+
+.fuaran-callout-default {
+  border-left-color: var(--fuaran-tone-default-border, #e5e7eb);
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-callout-subdued {
+  border-left-color: var(--fuaran-tone-subdued-border, #d1d5db);
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-callout-brand {
+  border-left-color: var(--fuaran-tone-brand-border, #93c5fd);
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-callout-warning {
+  border-left-color: var(--fuaran-tone-warning-border, #fcd34d);
+  background: var(--fuaran-tone-warning-bg, #fffbeb);
+  color: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-callout-critical {
+  border-left-color: var(--fuaran-tone-critical-border, #fca5a5);
+  background: var(--fuaran-tone-critical-bg, #fef2f2);
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-callout-success {
+  border-left-color: var(--fuaran-tone-success-border, #6ee7b7);
+  background: var(--fuaran-tone-success-bg, #ecfdf5);
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-callout-info {
+  border-left-color: var(--fuaran-tone-info-border, #93c5fd);
+  background: var(--fuaran-tone-info-bg, #eff6ff);
+  color: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-callout-heading {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-callout-dismiss {
+  background: transparent;
+  border: none;
+  font-size: var(--fuaran-text-xl, 20px);
+  color: inherit;
+}
+
+.fuaran-callout-dismiss:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 0;
+}
+
+.fuaran-progress-bar {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-progress-fill {
+  background: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-progress-default .fuaran-progress-fill {
+  background: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-progress-subdued .fuaran-progress-fill {
+  background: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-progress-brand .fuaran-progress-fill {
+  background: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-progress-success .fuaran-progress-fill {
+  background: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-progress-warning .fuaran-progress-fill {
+  background: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-progress-critical .fuaran-progress-fill {
+  background: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-progress-info .fuaran-progress-fill {
+  background: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-progress-label {
+  font-size: var(--fuaran-text-sm, 13px);
+}
+
+.fuaran-progress-caveat {
+  font-size: 11px;
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  font-style: italic;
+}
+
+.fuaran-skeleton {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+  padding: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-skeleton-row {
+  background: linear-gradient(
+    90deg,
+    var(--fuaran-tone-subdued-bg, #f3f4f6),
+    var(--fuaran-tone-default-border, #e5e7eb),
+    var(--fuaran-tone-subdued-bg, #f3f4f6)
+  );
+  background-size: 200% 100%;
+  border-radius: var(--fuaran-radius-sm, 4px);
+  animation: fuaran-skeleton-shimmer 1.5s linear infinite;
+}
+
+@keyframes fuaran-skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.fuaran-sparkline {
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-drawing-surface {
+  outline: none;
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-drawing-surface:focus-visible {
+  outline: 2px solid var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 2px;
+}
+
+.fuaran-drawing-handle {
+  outline: none;
+}
+
+.fuaran-drawing-handle:focus-visible {
+  outline: 2px solid var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 2px;
+}
+
+.fuaran-drawing-handle-hit {
+  fill: transparent;
+  stroke: none;
+}
+
+.fuaran-drawing-handle-dot {
+  fill: var(--fuaran-tone-brand-fg, #1d4ed8);
+  stroke: var(--fuaran-surface-bg, #ffffff);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.fuaran-drawing-handle--dragging .fuaran-drawing-handle-dot {
+  fill: var(--fuaran-focus-ring-color, #93c5fd);
+}
+
+.fuaran-pill-default {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-pill-subdued {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-pill-brand {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-pill-success {
+  background: var(--fuaran-tone-success-bg, #ecfdf5);
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-pill-warning {
+  background: var(--fuaran-tone-warning-bg, #fffbeb);
+  color: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-pill-critical {
+  background: var(--fuaran-tone-critical-bg, #fef2f2);
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-pill-info {
+  background: var(--fuaran-tone-info-bg, #eff6ff);
+  color: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-button {
+  padding: var(--fuaran-button-pad-y, 8px) var(--fuaran-button-pad-x, 12px);
+  border-radius: var(--fuaran-radius-md, 6px);
+  border: var(--fuaran-border-width, 1px) solid transparent;
+  font-weight: var(--fuaran-font-weight-medium, 500);
+  font-size: var(--fuaran-text-base, 14px);
+}
+
+.fuaran-button-primary {
+  background: var(--fuaran-tone-brand-fg, #1d4ed8);
+  color: var(--fuaran-tone-brand-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-button-primary:hover {
+  background: var(--fuaran-tone-brand-hover-fg, #1e40af);
+  border-color: var(--fuaran-tone-brand-hover-fg, #1e40af);
+}
+
+.fuaran-button-primary:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-button-primary:active {
+  background: var(--fuaran-tone-brand-active-fg, #1e3a8a);
+  border-color: var(--fuaran-tone-brand-active-fg, #1e3a8a);
+}
+
+.fuaran-button-primary:disabled {
+  background: var(--fuaran-tone-brand-disabled-fg, #6b7280);
+  border-color: var(--fuaran-tone-brand-disabled-fg, #6b7280);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.fuaran-button-secondary {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+  border-color: var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-button-secondary:hover {
+  background: var(--fuaran-tone-default-hover-bg, #f9fafb);
+  border-color: var(--fuaran-tone-default-hover-border, #d1d5db);
+}
+
+.fuaran-button-secondary:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-button-secondary:active {
+  background: var(--fuaran-tone-default-active-bg, #f3f4f6);
+  border-color: var(--fuaran-tone-default-active-border, #9ca3af);
+}
+
+.fuaran-button-secondary:disabled {
+  background: var(--fuaran-tone-default-disabled-bg, #f3f4f6);
+  color: var(--fuaran-tone-default-disabled-fg, #6b7280);
+  border-color: var(--fuaran-tone-default-disabled-border, #d1d5db);
+  cursor: not-allowed;
+}
+
+.fuaran-button-tertiary {
+  background: transparent;
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-button-tertiary:hover {
+  background: var(--fuaran-tone-brand-hover-bg, #dbeafe);
+}
+
+.fuaran-button-tertiary:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-button-tertiary:active {
+  background: var(--fuaran-tone-brand-active-bg, #bfdbfe);
+}
+
+.fuaran-button-tertiary:disabled {
+  color: var(--fuaran-tone-brand-disabled-fg, #6b7280);
+  cursor: not-allowed;
+}
+
+.fuaran-button-destructive {
+  background: var(--fuaran-tone-critical-fg, #b91c1c);
+  color: var(--fuaran-tone-critical-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-button-destructive:hover {
+  background: var(--fuaran-tone-critical-hover-fg, #991b1b);
+  border-color: var(--fuaran-tone-critical-hover-fg, #991b1b);
+}
+
+.fuaran-button-destructive:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-button-destructive:active {
+  background: var(--fuaran-tone-critical-active-fg, #7f1d1d);
+  border-color: var(--fuaran-tone-critical-active-fg, #7f1d1d);
+}
+
+.fuaran-button-destructive:disabled {
+  background: var(--fuaran-tone-critical-disabled-fg, #6b7280);
+  border-color: var(--fuaran-tone-critical-disabled-fg, #6b7280);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.fuaran-button-unwired {
+  outline: var(--fuaran-border-width, 1px) dashed var(--fuaran-tone-warning-border, #fcd34d);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain > .fuaran-button {
+  background: transparent;
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+  border-color: transparent;
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-tone-default > .fuaran-button {
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-tone-subdued > .fuaran-button {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-tone-success > .fuaran-button {
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-tone-warning > .fuaran-button {
+  color: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-tone-critical > .fuaran-button {
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-tone-info > .fuaran-button {
+  color: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain > .fuaran-button:hover:not(:disabled) {
+  background: var(--fuaran-tone-brand-hover-bg, #dbeafe);
+  color: var(--fuaran-tone-brand-hover-fg, #1e40af);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-tone-default > .fuaran-button:hover:not(:disabled) {
+  background: var(--fuaran-tone-default-hover-bg, #f9fafb);
+  color: var(--fuaran-tone-default-hover-fg, #111827);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-tone-subdued > .fuaran-button:hover:not(:disabled) {
+  background: var(--fuaran-tone-subdued-hover-bg, #e5e7eb);
+  color: var(--fuaran-tone-subdued-hover-fg, #4b5563);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-tone-critical > .fuaran-button:hover:not(:disabled) {
+  background: var(--fuaran-tone-critical-hover-bg, #fee2e2);
+  color: var(--fuaran-tone-critical-hover-fg, #991b1b);
+}
+
+.fuaran-kind-button.fuaran-appearance-subtle > .fuaran-button {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+  border-color: transparent;
+}
+
+.fuaran-kind-button.fuaran-appearance-subtle.fuaran-tone-default > .fuaran-button {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-kind-button.fuaran-appearance-subtle.fuaran-tone-brand > .fuaran-button {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-kind-button.fuaran-appearance-subtle.fuaran-tone-success > .fuaran-button {
+  background: var(--fuaran-tone-success-bg, #ecfdf5);
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-kind-button.fuaran-appearance-subtle.fuaran-tone-warning > .fuaran-button {
+  background: var(--fuaran-tone-warning-bg, #fffbeb);
+  color: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-kind-button.fuaran-appearance-subtle.fuaran-tone-critical > .fuaran-button {
+  background: var(--fuaran-tone-critical-bg, #fef2f2);
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-kind-button.fuaran-appearance-subtle.fuaran-tone-info > .fuaran-button {
+  background: var(--fuaran-tone-info-bg, #eff6ff);
+  color: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-kind-button.fuaran-appearance-outline > .fuaran-button {
+  background: transparent;
+  color: var(--fuaran-tone-default-fg, #1f2937);
+  border-color: var(--fuaran-tone-default-outline-border, #e5e7eb);
+}
+
+.fuaran-kind-button.fuaran-appearance-outline.fuaran-tone-subdued > .fuaran-button {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  border-color: var(--fuaran-tone-subdued-outline-border, #d1d5db);
+}
+
+.fuaran-kind-button.fuaran-appearance-outline.fuaran-tone-brand > .fuaran-button {
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+  border-color: var(--fuaran-tone-brand-outline-border, #93c5fd);
+}
+
+.fuaran-kind-button.fuaran-appearance-outline.fuaran-tone-success > .fuaran-button {
+  color: var(--fuaran-tone-success-fg, #047857);
+  border-color: var(--fuaran-tone-success-outline-border, #6ee7b7);
+}
+
+.fuaran-kind-button.fuaran-appearance-outline.fuaran-tone-warning > .fuaran-button {
+  color: var(--fuaran-tone-warning-fg, #b45309);
+  border-color: var(--fuaran-tone-warning-outline-border, #fcd34d);
+}
+
+.fuaran-kind-button.fuaran-appearance-outline.fuaran-tone-critical > .fuaran-button {
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+  border-color: var(--fuaran-tone-critical-outline-border, #fca5a5);
+}
+
+.fuaran-kind-button.fuaran-appearance-outline.fuaran-tone-info > .fuaran-button {
+  color: var(--fuaran-tone-info-fg, #1e40af);
+  border-color: var(--fuaran-tone-info-outline-border, #93c5fd);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid > .fuaran-button {
+  background: var(--fuaran-tone-brand-solid-bg, #1d4ed8);
+  color: var(--fuaran-tone-brand-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-brand-solid-bg, #1d4ed8);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid > .fuaran-button:hover:not(:disabled) {
+  background: var(--fuaran-tone-brand-hover-solid-bg, #1140d0);
+  border-color: var(--fuaran-tone-brand-hover-solid-bg, #1140d0);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid > .fuaran-button:active:not(:disabled) {
+  background: var(--fuaran-tone-brand-active-solid-bg, #0731c7);
+  border-color: var(--fuaran-tone-brand-active-solid-bg, #0731c7);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid.fuaran-tone-default > .fuaran-button {
+  background: var(--fuaran-tone-default-solid-bg, #1f2937);
+  color: var(--fuaran-tone-default-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-default-solid-bg, #1f2937);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid.fuaran-tone-subdued > .fuaran-button {
+  background: var(--fuaran-tone-subdued-solid-bg, #6b7280);
+  color: var(--fuaran-tone-subdued-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-subdued-solid-bg, #6b7280);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid.fuaran-tone-success > .fuaran-button {
+  background: var(--fuaran-tone-success-solid-bg, #047857);
+  color: var(--fuaran-tone-success-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-success-solid-bg, #047857);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid.fuaran-tone-warning > .fuaran-button {
+  background: var(--fuaran-tone-warning-solid-bg, #b45309);
+  color: var(--fuaran-tone-warning-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-warning-solid-bg, #b45309);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid.fuaran-tone-critical > .fuaran-button {
+  background: var(--fuaran-tone-critical-solid-bg, #b91c1c);
+  color: var(--fuaran-tone-critical-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-critical-solid-bg, #b91c1c);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid.fuaran-tone-critical > .fuaran-button:hover:not(:disabled) {
+  background: var(--fuaran-tone-critical-hover-solid-bg, #ad000d);
+  border-color: var(--fuaran-tone-critical-hover-solid-bg, #ad000d);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid.fuaran-tone-critical > .fuaran-button:active:not(:disabled) {
+  background: var(--fuaran-tone-critical-active-solid-bg, #9c000b);
+  border-color: var(--fuaran-tone-critical-active-solid-bg, #9c000b);
+}
+
+.fuaran-kind-button.fuaran-appearance-solid.fuaran-tone-info > .fuaran-button {
+  background: var(--fuaran-tone-info-solid-bg, #1e40af);
+  color: var(--fuaran-tone-info-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-info-solid-bg, #1e40af);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-weight-compact > .fuaran-button {
+  border: 0;
+  border-radius: var(--fuaran-radius-sm, 4px);
+  background: transparent;
+  font: inherit;
+  line-height: inherit;
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-weight-compact.fuaran-tone-subdued > .fuaran-button {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-weight-compact.fuaran-tone-critical > .fuaran-button {
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-weight-compact > .fuaran-button:hover {
+  background: transparent;
+  color: var(--fuaran-tone-brand-hover-fg, #1e40af);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-weight-compact.fuaran-tone-critical > .fuaran-button:hover {
+  background: transparent;
+  color: var(--fuaran-tone-critical-hover-fg, #991b1b);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-weight-compact > .fuaran-button:active {
+  background: transparent;
+  color: var(--fuaran-tone-brand-active-fg, #1e3a8a);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-weight-compact > .fuaran-button:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-kind-button.fuaran-appearance-plain.fuaran-weight-compact > .fuaran-button:disabled {
+  background: transparent;
+  color: var(--fuaran-tone-default-disabled-fg, #6b7280);
+  text-decoration: none;
+  cursor: not-allowed;
+}
+
+.fuaran-select-control,
+.fuaran-form-input,
+.fuaran-form-select,
+.fuaran-form-textarea,
+.fuaran-form-field-control,
+.fuaran-field-range-min,
+.fuaran-field-range-max,
+.fuaran-filter-range-min,
+.fuaran-filter-range-max,
+.fuaran-filter-input,
+.fuaran-filter-select {
+  padding: 6px var(--fuaran-space-sm, 8px) 6px var(--fuaran-space-sm, 8px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  font: inherit;
+  color: inherit;
+}
+
+.fuaran-select-control:focus-visible,
+.fuaran-form-input:focus-visible,
+.fuaran-form-select:focus-visible,
+.fuaran-form-textarea:focus-visible,
+.fuaran-form-field-control:focus-visible,
+.fuaran-field-range-min:focus-visible,
+.fuaran-field-range-max:focus-visible,
+.fuaran-filter-range-min:focus-visible,
+.fuaran-filter-range-max:focus-visible,
+.fuaran-filter-input:focus-visible,
+.fuaran-filter-select:focus-visible,
+.fuaran-field-slider:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+  border-color: var(--fuaran-tone-default-focus-border, #93c5fd);
+}
+
+.fuaran-combobox-list {
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: inherit;
+}
+
+.fuaran-combobox-option {
+  padding: 6px var(--fuaran-space-sm, 8px);
+}
+
+.fuaran-combobox-option-active {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  color: var(--fuaran-tone-brand-fg, #1e3a8a);
+}
+
+.fuaran-rating {
+  line-height: 1;
+}
+
+.fuaran-rating:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-rating-star {
+  background: var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-rating-star::after {
+  background: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-color-input {
+  padding: 2px;
+}
+
+.fuaran-color-input::-webkit-color-swatch {
+  border: none;
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-color-input::-moz-color-swatch {
+  border: none;
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-tokens {
+  padding: 2px var(--fuaran-space-xs, 4px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  background: var(--fuaran-tone-default-bg, #ffffff);
+}
+
+.fuaran-tokens-chip {
+  padding: 1px var(--fuaran-space-xs, 4px);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  color: var(--fuaran-tone-brand-fg, #1e3a8a);
+  font-size: 0.875em;
+}
+
+.fuaran-tokens-chip-remove {
+  border: none;
+  background: none;
+  color: inherit;
+  padding: 0 2px;
+  line-height: 1;
+  font-size: 1em;
+}
+
+.fuaran-tokens-chip-remove:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) solid var(--fuaran-focus-ring-color, #2563eb);
+  outline-offset: 1px;
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-tokens-input {
+  border: none;
+  outline-offset: 2px;
+  background: transparent;
+  color: inherit;
+}
+
+.fuaran-tokens-suggestions {
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: inherit;
+}
+
+.fuaran-tokens-option {
+  padding: 6px var(--fuaran-space-sm, 8px);
+}
+
+.fuaran-tokens-option-active {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  color: var(--fuaran-tone-brand-fg, #1e3a8a);
+}
+
+.fuaran-tokens-status {
+  font-size: 0.75em;
+  color: var(--fuaran-tone-danger-fg, #991b1b);
+}
+
+.fuaran-curve-frame {
+  fill: var(--fuaran-tone-default-bg, #ffffff);
+  stroke: var(--fuaran-tone-default-border, #e5e7eb);
+  stroke-width: 1;
+}
+
+.fuaran-curve-line {
+  fill: none;
+  stroke: var(--fuaran-tone-brand-fg, #1e3a8a);
+  stroke-width: 2;
+}
+
+.fuaran-curve-knot {
+  fill: var(--fuaran-tone-default-bg, #ffffff);
+  stroke: var(--fuaran-tone-brand-fg, #1e3a8a);
+  stroke-width: 2;
+}
+
+.fuaran-curve-knot[role="slider"]:focus-visible {
+  outline: none;
+  stroke: var(--fuaran-focus-ring-color, #93c5fd);
+  stroke-width: 4;
+}
+
+.fuaran-curve-table {
+  font-size: var(--fuaran-text-sm, 0.875rem);
+}
+
+.fuaran-curve-table th {
+  padding: 0 var(--fuaran-space-xs, 4px);
+  font-weight: var(--fuaran-font-weight-medium, 500);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-form-fieldset {
+  border: none;
+}
+
+.fuaran-form-label,
+.fuaran-select-label,
+.fuaran-filter-label,
+.fuaran-file-upload-label {
+  font-size: var(--fuaran-text-sm, 13px);
+  font-weight: var(--fuaran-font-weight-medium, 500);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-form-help {
+  font-size: 11px;
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-form-submit {
+  padding: var(--fuaran-button-pad-y, 8px) var(--fuaran-button-pad-x, 12px);
+  border-radius: var(--fuaran-radius-md, 6px);
+  background: var(--fuaran-tone-brand-fg, #1d4ed8);
+  color: var(--fuaran-tone-brand-on-solid, #ffffff);
+  border: none;
+}
+
+.fuaran-form-submit:hover {
+  background: var(--fuaran-tone-brand-hover-fg, #1e40af);
+}
+
+.fuaran-form-submit:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-form-submit:active {
+  background: var(--fuaran-tone-brand-active-fg, #1e3a8a);
+}
+
+.fuaran-filters {
+  padding: var(--fuaran-space-md, 12px);
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  border-radius: var(--fuaran-radius-lg, 8px);
+}
+
+.fuaran-filter-range input {
+  padding: var(--fuaran-space-xs, 4px) var(--fuaran-space-sm, 8px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-field-range-sep,
+.fuaran-filter-range-sep {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-field-slider {
+  accent-color: var(--fuaran-tone-brand-border, #2563eb);
+}
+
+.fuaran-upload-drop {
+  padding: var(--fuaran-space-sm, 8px);
+  border: var(--fuaran-border-width, 1px) dashed var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-md, 6px);
+}
+
+.fuaran-upload-drop-active {
+  border-style: solid;
+  border-color: var(--fuaran-tone-info-border, #93c5fd);
+  background: var(--fuaran-tone-info-bg, #eff6ff);
+}
+
+.fuaran-upload-drop-refused {
+  border-color: var(--fuaran-tone-critical-border, #fca5a5);
+}
+
+.fuaran-upload-drop-hint {
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+  font-size: var(--fuaran-text-sm, 13px);
+}
+
+.fuaran-upload-stream-progress {
+  color: var(--fuaran-tone-info-fg, #1d4ed8);
+  font-size: var(--fuaran-text-sm, 13px);
+}
+
+.fuaran-upload-stream-done {
+  color: var(--fuaran-tone-success-fg, #15803d);
+  font-size: var(--fuaran-text-sm, 13px);
+}
+
+.fuaran-upload-stream-refused {
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+  font-size: var(--fuaran-text-sm, 13px);
+}
+
+.fuaran-grid,
+.fuaran-table {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-md, 6px);
+}
+
+.fuaran-grid-ssr-placeholder,
+.fuaran-chart-ssr-placeholder,
+.fuaran-map-ssr-placeholder {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  border: var(--fuaran-border-width, 1px) dashed var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-md, 6px);
+  padding: var(--fuaran-space-sm, 8px) var(--fuaran-space-md, 12px);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  font-size: var(--fuaran-text-sm, 13px);
+}
+
+.fuaran-grid-header,
+.fuaran-table-header {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  padding: var(--fuaran-space-sm, 8px) var(--fuaran-space-md, 12px);
+  font-weight: var(--fuaran-font-weight-medium, 500);
+  font-size: var(--fuaran-text-xs, 12px);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fuaran-grid-cell,
+.fuaran-table-cell {
+  padding: var(--fuaran-space-sm, 8px) var(--fuaran-space-md, 12px);
+  border-top: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-grid-row:hover,
+.fuaran-table-row:hover {
+  background: var(--fuaran-tone-subdued-hover-bg, #e5e7eb);
+}
+
+.fuaran-grid-row-selected,
+.fuaran-grid-row-selected:hover {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+}
+
+.fuaran-table-header[data-sortable]::after,
+.fuaran-grid-header[data-sortable]::after {
+  font-size: 0.8em;
+}
+
+.fuaran-grid-pager {
+  font-size: var(--fuaran-text-xs, 12px);
+}
+
+.fuaran-grid-pager-status {
+  color: var(--fuaran-tone-muted-fg, #6b7280);
+}
+
+.fuaran-grid-pager-step {
+  padding: 2px var(--fuaran-space-sm, 8px);
+  font-size: var(--fuaran-text-xs, 12px);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  background: var(--fuaran-tone-default-bg, #ffffff);
+}
+
+.fuaran-grid-pager-step:disabled {
+  /* At the first or last page the step is inert rather than absent: a control
+     that vanishes moves the ones beside it. */
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fuaran-grid-pager-step:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 1px;
+}
+
+.fuaran-grid-export {
+  padding: 2px var(--fuaran-space-sm, 8px);
+  font-size: var(--fuaran-text-xs, 12px);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: var(--fuaran-color-text, #111827);
+}
+
+.fuaran-grid-export:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 1px;
+}
+
+.fuaran-grid-reorder-handle {
+  padding: 0 var(--fuaran-space-xs, 4px);
+  font-size: var(--fuaran-text-sm, 13px);
+  line-height: 1;
+  border: none;
+  background: transparent;
+  color: var(--fuaran-color-text-muted, #6b7280);
+}
+
+.fuaran-grid-reorder-handle:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 1px;
+}
+
+.fuaran-drag-over {
+  outline: var(--fuaran-focus-ring-width, 2px) dashed
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: -2px;
+}
+
+.fuaran-drag-place {
+  padding: var(--fuaran-space-xs, 4px) var(--fuaran-space-sm, 8px);
+  font-size: var(--fuaran-text-sm, 13px);
+  line-height: 1.2;
+  border: 1px dashed var(--fuaran-color-border, #d1d5db);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  background: transparent;
+  color: var(--fuaran-color-text-muted, #6b7280);
+}
+
+.fuaran-drag-place:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 1px;
+}
+
+.fuaran-drag-status {
+  font-size: var(--fuaran-text-sm, 13px);
+  color: var(--fuaran-color-text-muted, #6b7280);
+}
+
+.fuaran-grid-cell-editable {
+  padding: 2px var(--fuaran-space-xs, 4px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: 3px;
+}
+
+.fuaran-grid-cell-editable:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 0;
+  border-color: var(--fuaran-tone-default-focus-border, #93c5fd);
+}
+
+.fuaran-grid-cell-button,
+.fuaran-grid-cell-button-group .fuaran-grid-cell-button {
+  padding: 2px var(--fuaran-space-sm, 8px);
+  font-size: var(--fuaran-text-xs, 12px);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  background: var(--fuaran-tone-default-bg, #ffffff);
+}
+
+.fuaran-grid-cell-button:hover {
+  background: var(--fuaran-tone-default-hover-bg, #f9fafb);
+  border-color: var(--fuaran-tone-default-hover-border, #d1d5db);
+}
+
+.fuaran-grid-cell-button:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 0;
+}
+
+.fuaran-grid-cell-pill {
+  padding: 1px 6px;
+  border-radius: var(--fuaran-radius-lg, 8px);
+  font-size: 11px;
+}
+
+.fuaran-grid-cell-progress {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-grid-cell-progress-fill {
+  background: var(--fuaran-tone-success-fg, #047857);
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-chart,
+.fuaran-map {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) dashed var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-lg, 8px);
+  padding: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-chart-title {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-chart-placeholder,
+
+.fuaran-map-marker-list {
+  padding-inline-start: 20px;
+  font-size: var(--fuaran-text-xs, 12px);
+}
+
+.fuaran-custom-placeholder,
+.fuaran-kind-custom-placeholder,
+.fuaran-unknown-placeholder,
+.fuaran-node-fallback,
+.fuaran-depth-exceeded,
+.fuaran-mount-placeholder,
+.fuaran-fragment-cycle-placeholder,
+.fuaran-fragment-unresolved-placeholder {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  border: var(--fuaran-border-width, 1px) dashed var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-md, 6px);
+  padding: var(--fuaran-space-sm, 8px) var(--fuaran-space-md, 12px);
+}
+
+.fuaran-custom-label {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+  font-size: var(--fuaran-text-xs, 12px);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-custom-props {
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-custom-summary {
+  font-size: var(--fuaran-text-sm, 13px);
+  color: var(--fuaran-tone-default-fg, #111827);
+}
+
+.fuaran-custom-defects {
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--fuaran-tone-warning-fg, #92400e);
+}
+
+.fuaran-switch-stage:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: 2px;
+}
+
+.fuaran-segmented-horizontal {
+  background: var(--fuaran-segmented-bg, #f3f4f6);
+  border-radius: var(--fuaran-radius-md, 6px);
+  padding: 2px;
+}
+
+.fuaran-segmented-horizontal .fuaran-segmented-option {
+  background: transparent;
+  border: none;
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  padding: var(--fuaran-space-sm, 8px) var(--fuaran-space-md, 12px);
+  font: inherit;
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-segmented-horizontal .fuaran-segmented-option + .fuaran-segmented-option::before {
+  background: var(--fuaran-segmented-divider-color, #e5e7eb);
+}
+
+.fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked="true"] {
+  background: var(--fuaran-segmented-active-bg, #ffffff);
+  color: var(--fuaran-segmented-active-fg, #1d4ed8);
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked="true"]::before,
+.fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked="true"] + .fuaran-segmented-option::before {
+  /* The active pill suppresses the dividers immediately adjacent to it so
+     the contrasting background isn't cut by hairlines. */
+  background: transparent;
+}
+
+.fuaran-segmented-horizontal .fuaran-segmented-option:hover:not([aria-checked="true"]) {
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-segmented-horizontal .fuaran-segmented-option:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-segmented-vertical .fuaran-segmented-row input[type="radio"]:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+[data-fuaran-optimistic-active] {
+  filter: brightness(0.96);
+}
+
+html[data-fuaran-disconnected]::before {
+  padding: var(--fuaran-space-sm, 8px) var(--fuaran-space-md, 12px);
+  font-weight: var(--fuaran-font-weight-medium, 500);
+  background: var(--fuaran-tone-warning-bg, #fffbeb);
+  color: var(--fuaran-tone-warning-fg, #b45309);
+  border-bottom: 1px solid var(--fuaran-tone-warning-border, #fcd34d);
+}
+
+.fuaran-image {
+  border-radius: var(--fuaran-radius-md, 6px);
+}
+
+.fuaran-image-avatar {
+  border-radius: var(--fuaran-radius-full, 9999px);
+}
+
+.fuaran-image-rounded {
+  border-radius: var(--fuaran-radius-lg, 8px);
+}
+
+.fuaran-image-figure-caption {
+  font-size: var(--fuaran-text-sm, 13px);
+  line-height: var(--fuaran-line-height-normal, 1.5);
+  color: var(--fuaran-tone-muted-fg, #6b7280);
+}
+
+.fuaran-image-expand {
+  line-height: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.fuaran-image-expand:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-image-lightbox {
+  padding: var(--fuaran-space-lg, 16px);
+  background: var(--fuaran-modal-backdrop, rgba(0, 0, 0, 0.5));
+}
+
+.fuaran-image-lightbox-image {
+  border-radius: var(--fuaran-radius-lg, 8px);
+  box-shadow: var(--fuaran-shadow-xl, 0 20px 25px -5px rgba(0, 0, 0, 0.1));
+}
+
+.fuaran-image-lightbox-caption {
+  font-size: var(--fuaran-text-sm, 13px);
+  line-height: var(--fuaran-line-height-normal, 1.5);
+  color: #f9fafb;
+}
+
+.fuaran-media-video {
+  border-radius: var(--fuaran-radius-md, 6px);
+}
+
+.fuaran-media-transcript {
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-md, 6px);
+}
+
+.fuaran-media-transcript-summary {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+  font-size: var(--fuaran-text-sm, 13px);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  padding: var(--fuaran-space-sm, 8px) var(--fuaran-space-md, 12px);
+}
+
+.fuaran-media-transcript-summary:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: calc(-1 * var(--fuaran-focus-ring-width, 2px));
+}
+
+.fuaran-media-transcript-body {
+  padding: var(--fuaran-space-md, 12px);
+  font-size: var(--fuaran-text-sm, 13px);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-embed {
+  border: 0;
+}
+
+.fuaran-tooltip {
+  padding: var(--fuaran-space-xs, 4px) var(--fuaran-space-md, 12px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  background: var(--fuaran-tone-subdued-bg, #f9fafb);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+  font-size: var(--fuaran-text-sm, 13px);
+  line-height: var(--fuaran-line-height-normal, 1.5);
+}
+
+.fuaran-has-tooltip[tabindex]:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-list {
+  padding-inline-start: var(--fuaran-space-xl, 24px);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-tree {
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-tree-group {
+  padding-inline-start: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-tree-item {
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-tree-item:focus-visible {
+  outline: 2px solid var(--fuaran-focus-ring, #2563eb);
+  outline-offset: 1px;
+}
+
+.fuaran-tree-label {
+  padding: var(--fuaran-space-xs, 4px) var(--fuaran-space-sm, 8px);
+}
+
+.fuaran-tree-item[aria-selected='true'] > .fuaran-tree-label {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+  font-weight: 600;
+}
+
+.fuaran-link {
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.fuaran-link:hover {
+  color: var(--fuaran-tone-brand-hover-fg, #1e40af);
+}
+
+.fuaran-link:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-divider-horizontal {
+  border: none;
+  border-top: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-divider-vertical {
+  background: var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-divider-labelled {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  font-size: var(--fuaran-text-sm, 13px);
+}
+
+.fuaran-divider-labelled::before,
+.fuaran-divider-labelled::after {
+  border-top: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-divider-label {
+  padding: 0 var(--fuaran-space-md, 12px);
+}
+
+.fuaran-toast {
+  padding: var(--fuaran-space-md, 12px) var(--fuaran-space-lg, 16px);
+  border-radius: var(--fuaran-radius-md, 6px);
+  box-shadow: var(--fuaran-shadow-lg, 0 10px 15px -3px rgba(0, 0, 0, 0.1));
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-border, #e5e7eb);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-toast-default {
+  border-color: var(--fuaran-tone-default-border, #e5e7eb);
+}
+
+.fuaran-toast-subdued {
+  border-color: var(--fuaran-tone-subdued-border, #d1d5db);
+}
+
+.fuaran-toast-brand {
+  border-color: var(--fuaran-tone-brand-border, #93c5fd);
+}
+
+.fuaran-toast-info {
+  border-color: var(--fuaran-tone-info-border, #93c5fd);
+}
+
+.fuaran-toast-success {
+  border-color: var(--fuaran-tone-success-border, #6ee7b7);
+}
+
+.fuaran-toast-warning {
+  border-color: var(--fuaran-tone-warning-border, #fcd34d);
+}
+
+.fuaran-toast-critical {
+  border-color: var(--fuaran-tone-critical-border, #fca5a5);
+}
+
+.fuaran-toast-dismiss,
+.fuaran-modal-dismiss {
+  border: none;
+  background: transparent;
+  font-size: var(--fuaran-text-lg, 16px);
+  line-height: 1;
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+  padding: var(--fuaran-space-xs, 4px);
+}
+
+.fuaran-modal-overlay {
+  padding: var(--fuaran-space-lg, 16px);
+  background: var(--fuaran-modal-backdrop, rgba(0, 0, 0, 0.5));
+}
+
+.fuaran-modal-dialog {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border-radius: var(--fuaran-radius-lg, 8px);
+  box-shadow: var(--fuaran-shadow-xl, 0 20px 25px -5px rgba(0, 0, 0, 0.1));
+  padding: var(--fuaran-space-xl, 24px);
+}
+
+.fuaran-modal-heading {
+  font-size: var(--fuaran-text-xl, 20px);
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-popover-surface {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  border: 1px solid var(--fuaran-border-subtle, #e5e7eb);
+  border-radius: var(--fuaran-radius-md, 6px);
+  box-shadow: var(--fuaran-shadow-lg, 0 10px 15px -3px rgba(0, 0, 0, 0.1));
+  padding: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-popover-heading {
+  font-size: var(--fuaran-text-md, 16px);
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-popover-body {
+  font-size: var(--fuaran-text-sm, 13px);
+}
+
+.fuaran-codeblock {
+  border-radius: var(--fuaran-radius-md, 6px);
+  background: var(--fuaran-code-bg, #191d24);
+  color: var(--fuaran-code-fg, #dadee6);
+}
+
+.fuaran-codeblock-pre {
+  padding: var(--fuaran-space-md, 12px) var(--fuaran-space-lg, 16px);
+  font-family: var(--fuaran-font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  font-size: var(--fuaran-text-sm, 13px);
+  line-height: 1.5;
+}
+
+.fuaran-codeblock-copy {
+  padding: var(--fuaran-space-xs, 4px) var(--fuaran-space-sm, 8px);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-code-copy-border, #45475a);
+  border-radius: var(--fuaran-radius-sm, 4px);
+  background: var(--fuaran-code-copy-bg, #313244);
+  color: inherit;
+  font-size: var(--fuaran-text-xs, 12px);
+}
+
+.fuaran-codeblock-code .tok-kw {
+  color: var(--fuaran-code-keyword, #9dbdff);
+}
+
+.fuaran-codeblock-code .tok-ty {
+  color: var(--fuaran-code-type, #7ddeb6);
+}
+
+.fuaran-codeblock-code .tok-str {
+  color: var(--fuaran-code-string, #e7cc76);
+}
+
+.fuaran-codeblock-code .tok-num {
+  color: var(--fuaran-code-number, #fc9d91);
+}
+
+.fuaran-codeblock-code .tok-op {
+  color: var(--fuaran-code-punctuation, #bca8e3);
+}
+
+.fuaran-codeblock-code .tok-com {
+  color: var(--fuaran-code-comment, #999fa9);
+  font-style: italic;
+}
+
+.fuaran-math-source {
+  font-family: var(--fuaran-font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+}
+
+@layer fuaran.utilities {
+/* ── semantic content roles + font voice ──────────────── */
+
+.fuaran-role-eyebrow {
+  font-size: var(--fuaran-text-xs, 12px);
+  font-weight: var(--fuaran-font-weight-medium, 500);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-role-data {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.fuaran-role-lede {
+  font-size: var(--fuaran-text-lg, 16px);
+  font-weight: var(--fuaran-font-weight-regular, 400);
+  line-height: var(--fuaran-line-height-relaxed, 1.75);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-role-caption {
+  font-size: var(--fuaran-text-xs, 12px);
+  font-style: italic;
+  font-weight: var(--fuaran-font-weight-regular, 400);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-voice-display {
+  font-weight: var(--fuaran-font-weight-bold, 700);
+  line-height: var(--fuaran-line-height-tight, 1.25);
+  letter-spacing: -0.01em;
+}
+
+.fuaran-voice-structural {
+  line-height: var(--fuaran-line-height-normal, 1.5);
+}
+
+/* ── orthogonal visual appearance & surface role ──────────────────────── */
+
+.fuaran-appearance-plain {
+  background: transparent;
+  border-color: transparent;
+}
+
+.fuaran-appearance-plain.fuaran-tone-default {
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-appearance-plain.fuaran-tone-subdued {
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-appearance-plain.fuaran-tone-brand {
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-appearance-plain.fuaran-tone-success {
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-appearance-plain.fuaran-tone-warning {
+  color: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-appearance-plain.fuaran-tone-critical {
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-appearance-plain.fuaran-tone-info {
+  color: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-appearance-subtle {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+  border-color: transparent;
+  border-radius: var(--fuaran-radius-md, 6px);
+}
+
+.fuaran-appearance-subtle.fuaran-tone-default {
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-appearance-subtle.fuaran-tone-subdued {
+  background: var(--fuaran-tone-subdued-bg, #f3f4f6);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-appearance-subtle.fuaran-tone-brand {
+  background: var(--fuaran-tone-brand-bg, #eff6ff);
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-appearance-subtle.fuaran-tone-success {
+  background: var(--fuaran-tone-success-bg, #ecfdf5);
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-appearance-subtle.fuaran-tone-warning {
+  background: var(--fuaran-tone-warning-bg, #fffbeb);
+  color: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-appearance-subtle.fuaran-tone-critical {
+  background: var(--fuaran-tone-critical-bg, #fef2f2);
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-appearance-subtle.fuaran-tone-info {
+  background: var(--fuaran-tone-info-bg, #eff6ff);
+  color: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-appearance-outline {
+  background: transparent;
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-default-outline-border, #e5e7eb);
+  border-radius: var(--fuaran-radius-md, 6px);
+}
+
+.fuaran-appearance-outline.fuaran-tone-default {
+  border-color: var(--fuaran-tone-default-outline-border, #e5e7eb);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+
+.fuaran-appearance-outline.fuaran-tone-subdued {
+  border-color: var(--fuaran-tone-subdued-outline-border, #d1d5db);
+  color: var(--fuaran-tone-subdued-fg, #6b7280);
+}
+
+.fuaran-appearance-outline.fuaran-tone-brand {
+  border-color: var(--fuaran-tone-brand-outline-border, #93c5fd);
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-appearance-outline.fuaran-tone-success {
+  border-color: var(--fuaran-tone-success-outline-border, #6ee7b7);
+  color: var(--fuaran-tone-success-fg, #047857);
+}
+
+.fuaran-appearance-outline.fuaran-tone-warning {
+  border-color: var(--fuaran-tone-warning-outline-border, #fcd34d);
+  color: var(--fuaran-tone-warning-fg, #b45309);
+}
+
+.fuaran-appearance-outline.fuaran-tone-critical {
+  border-color: var(--fuaran-tone-critical-outline-border, #fca5a5);
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+.fuaran-appearance-outline.fuaran-tone-info {
+  border-color: var(--fuaran-tone-info-outline-border, #93c5fd);
+  color: var(--fuaran-tone-info-fg, #1e40af);
+}
+
+.fuaran-appearance-solid {
+  background: var(--fuaran-tone-brand-solid-bg, #1d4ed8);
+  color: var(--fuaran-tone-brand-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-brand-solid-bg, #1d4ed8);
+  border-radius: var(--fuaran-radius-md, 6px);
+}
+
+.fuaran-appearance-solid.fuaran-tone-default {
+  background: var(--fuaran-tone-default-solid-bg, #1f2937);
+  color: var(--fuaran-tone-default-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-default-solid-bg, #1f2937);
+}
+
+.fuaran-appearance-solid.fuaran-tone-subdued {
+  background: var(--fuaran-tone-subdued-solid-bg, #6b7280);
+  color: var(--fuaran-tone-subdued-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-subdued-solid-bg, #6b7280);
+}
+
+.fuaran-appearance-solid.fuaran-tone-brand {
+  background: var(--fuaran-tone-brand-solid-bg, #1d4ed8);
+  color: var(--fuaran-tone-brand-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-brand-solid-bg, #1d4ed8);
+}
+
+.fuaran-appearance-solid.fuaran-tone-critical {
+  background: var(--fuaran-tone-critical-solid-bg, #b91c1c);
+  color: var(--fuaran-tone-critical-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-critical-solid-bg, #b91c1c);
+}
+
+.fuaran-appearance-solid.fuaran-tone-success {
+  background: var(--fuaran-tone-success-solid-bg, #047857);
+  color: var(--fuaran-tone-success-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-success-solid-bg, #047857);
+}
+
+.fuaran-appearance-solid.fuaran-tone-warning {
+  background: var(--fuaran-tone-warning-solid-bg, #b45309);
+  color: var(--fuaran-tone-warning-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-warning-solid-bg, #b45309);
+}
+
+.fuaran-appearance-solid.fuaran-tone-info {
+  background: var(--fuaran-tone-info-solid-bg, #1e40af);
+  color: var(--fuaran-tone-info-on-solid, #ffffff);
+  border-color: var(--fuaran-tone-info-solid-bg, #1e40af);
+}
+
+/* ── orthogonal density weight & visual emphasis ─────────────── */
+
+.fuaran-weight-compact {
+  --fuaran-button-pad-y: var(--fuaran-space-xs, 4px);
+  --fuaran-button-pad-x: var(--fuaran-space-sm, 8px);
+  font-size: var(--fuaran-text-sm, 13px);
+}
+
+.fuaran-weight-compact > .fuaran-card,
+.fuaran-weight-compact > .fuaran-callout,
+.fuaran-weight-compact > .fuaran-metric {
+  padding: var(--fuaran-space-sm, 8px);
+}
+
+.fuaran-weight-standard {
+  font-size: inherit;
+}
+
+.fuaran-weight-spacious {
+  --fuaran-button-pad-y: var(--fuaran-space-md, 12px);
+  --fuaran-button-pad-x: var(--fuaran-space-lg, 16px);
+}
+
+.fuaran-weight-spacious > .fuaran-card,
+.fuaran-weight-spacious > .fuaran-callout,
+.fuaran-weight-spacious > .fuaran-metric {
+  padding: var(--fuaran-space-xl, 24px);
+}
+
+.fuaran-emphasis-quiet {
+  font-weight: var(--fuaran-font-weight-regular, 400);
+}
+
+.fuaran-emphasis-quiet > .fuaran-text {
+  color: var(--fuaran-surface-secondary-ink, #6b7280);
+}
+
+.fuaran-emphasis-quiet > .fuaran-card,
+.fuaran-emphasis-quiet > .fuaran-callout,
+.fuaran-emphasis-quiet > .fuaran-metric {
+  border-color: transparent;
+}
+
+.fuaran-emphasis-normal {
+  font-weight: inherit;
+}
+
+.fuaran-emphasis-loud {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-emphasis-loud > .fuaran-card,
+.fuaran-emphasis-loud > .fuaran-callout,
+.fuaran-emphasis-loud > .fuaran-metric {
+  border-color: var(--fuaran-accent-outline-border, #835ac3);
+}
+
+/* ── 5-layer orthogonal runtime state cascade ─────────────────── */
+
+/* Layer 1: Selection */
+
+.fuaran-grid-row-selected,
+.fuaran-tree-item[aria-selected='true'] > .fuaran-tree-label,
+.fuaran-tree-item[aria-selected="true"] > .fuaran-tree-label {
+  background: var(--fuaran-selection-bg, #eff6ff);
+  color: var(--fuaran-selection-fg, #1d4ed8);
+  border-inline-start: 2px solid var(--fuaran-selection-indicator, #1d4ed8);
+}
+
+.fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked="true"],
+.fuaran-button[aria-pressed="true"] {
+  background: var(--fuaran-selection-bg, #eff6ff);
+  color: var(--fuaran-selection-fg, #1d4ed8);
+  border-color: var(--fuaran-selection-indicator, #1d4ed8);
+}
+
+.fuaran-tab-active {
+  color: var(--fuaran-tab-text-active-color, var(--fuaran-selection-fg, #1d4ed8));
+}
+
+.fuaran-tab-active::after {
+  background: var(--fuaran-tab-indicator-color, var(--fuaran-selection-indicator, #1d4ed8));
+}
+
+/* Layer 2: Validation */
+
+.fuaran-form-input[aria-invalid="true"],
+.fuaran-form-select[aria-invalid="true"],
+.fuaran-form-textarea[aria-invalid="true"],
+.fuaran-form-field-control[aria-invalid="true"],
+.fuaran-select-control[aria-invalid="true"],
+.fuaran-field-range-min[aria-invalid="true"],
+.fuaran-field-range-max[aria-invalid="true"],
+.fuaran-filter-input[aria-invalid="true"],
+.fuaran-filter-select[aria-invalid="true"],
+.fuaran-filter-range-min[aria-invalid="true"],
+.fuaran-filter-range-max[aria-invalid="true"] {
+  border-color: var(--fuaran-tone-critical-border, #fca5a5);
+  background: var(--fuaran-tone-critical-bg, #fef2f2);
+  color: var(--fuaran-tone-critical-fg, #b91c1c);
+}
+
+input[type="checkbox"][aria-invalid="true"] {
+  outline: var(--fuaran-border-width, 1px) solid var(--fuaran-tone-critical-border, #fca5a5);
+  outline-offset: 1px;
+}
+
+/* Layer 3: Pointer (guarded against disabled controls; preserves selection) */
+
+.fuaran-form-input:hover:not(:disabled):not([aria-disabled="true"]):not([aria-invalid="true"]),
+.fuaran-form-select:hover:not(:disabled):not([aria-disabled="true"]):not([aria-invalid="true"]),
+.fuaran-form-textarea:hover:not(:disabled):not([aria-disabled="true"]):not([aria-invalid="true"]),
+.fuaran-form-field-control:hover:not(:disabled):not([aria-disabled="true"]):not([aria-invalid="true"]),
+.fuaran-select-control:hover:not(:disabled):not([aria-disabled="true"]):not([aria-invalid="true"]) {
+  border-color: var(--fuaran-tone-default-hover-border, #d1d5db);
+}
+
+.fuaran-grid-row-selected:hover:not([aria-disabled="true"]),
+.fuaran-tree-item[aria-selected='true']:not([aria-disabled="true"]):hover > .fuaran-tree-label,
+.fuaran-tree-item[aria-selected="true"]:not([aria-disabled="true"]):hover > .fuaran-tree-label {
+  background: var(--fuaran-selection-bg, #eff6ff);
+  color: var(--fuaran-selection-fg, #1d4ed8);
+  border-inline-start: 2px solid var(--fuaran-selection-indicator, #1d4ed8);
+}
+
+.fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked="true"]:hover:not(:disabled):not([aria-disabled="true"]),
+.fuaran-button[aria-pressed="true"]:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--fuaran-selection-bg, #eff6ff);
+  color: var(--fuaran-selection-fg, #1d4ed8);
+  border-color: var(--fuaran-selection-indicator, #1d4ed8);
+}
+
+.fuaran-tab-active:hover:not(.fuaran-tab-disabled):not([aria-disabled="true"]) {
+  color: var(--fuaran-tab-text-active-color, var(--fuaran-selection-fg, #1d4ed8));
+}
+
+.fuaran-tab-active:hover:not(.fuaran-tab-disabled):not([aria-disabled="true"])::after {
+  background: var(--fuaran-tab-indicator-color, var(--fuaran-selection-indicator, #1d4ed8));
+}
+
+/* Layer 4: Focus (outline composes over selection & validation without masking) */
+
+.fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked="true"]:focus-visible,
+.fuaran-grid-row-selected:focus-visible,
+.fuaran-tree-item[aria-selected='true'] > .fuaran-tree-label:focus-visible,
+.fuaran-tab-active:focus-visible,
+.fuaran-button[aria-pressed="true"]:focus-visible,
+[aria-invalid="true"]:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+/* Layer 5: Availability (preserves Selected + Disabled fill and indicator) */
+
+.fuaran-button:not(.fuaran-button-primary):not(.fuaran-button-destructive):disabled,
+.fuaran-button:not(.fuaran-button-primary):not(.fuaran-button-destructive)[aria-disabled="true"],
+.fuaran-form-input:disabled,
+.fuaran-form-input[aria-disabled="true"],
+.fuaran-form-select:disabled,
+.fuaran-form-select[aria-disabled="true"],
+.fuaran-form-textarea:disabled,
+.fuaran-form-textarea[aria-disabled="true"],
+.fuaran-form-field-control:disabled,
+.fuaran-form-field-control[aria-disabled="true"],
+.fuaran-select-control:disabled,
+.fuaran-select-control[aria-disabled="true"],
+.fuaran-field-range-min:disabled,
+.fuaran-field-range-max:disabled,
+.fuaran-segmented-option:disabled,
+.fuaran-segmented-option[aria-disabled="true"] {
+  cursor: not-allowed;
+  background: var(--fuaran-tone-default-disabled-bg, #f3f4f6);
+  color: var(--fuaran-tone-default-disabled-fg, #6b7280);
+  border-color: var(--fuaran-tone-default-disabled-border, #d1d5db);
+}
+
+.fuaran-grid-row-selected[aria-disabled="true"],
+.fuaran-tree-item[aria-selected='true'][aria-disabled="true"] > .fuaran-tree-label,
+.fuaran-tree-item[aria-selected="true"][aria-disabled="true"] > .fuaran-tree-label {
+  background: var(--fuaran-selection-bg, #eff6ff);
+  color: var(--fuaran-selection-fg, #1d4ed8);
+  border-inline-start: 2px solid var(--fuaran-selection-indicator, #1d4ed8);
+  cursor: not-allowed;
+}
+
+.fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked="true"]:disabled,
+.fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked="true"][aria-disabled="true"],
+.fuaran-button[aria-pressed="true"]:disabled,
+.fuaran-button[aria-pressed="true"][aria-disabled="true"] {
+  background: var(--fuaran-selection-bg, #eff6ff);
+  color: var(--fuaran-selection-fg, #1d4ed8);
+  border-color: var(--fuaran-selection-indicator, #1d4ed8);
+  cursor: not-allowed;
+}
+
+.fuaran-tab-active.fuaran-tab-disabled,
+.fuaran-tab-active[aria-disabled="true"] {
+  color: var(--fuaran-selection-fg, #1d4ed8);
+  cursor: not-allowed;
+}
+
+.fuaran-tab-active.fuaran-tab-disabled::after,
+.fuaran-tab-active[aria-disabled="true"]::after {
+  background: var(--fuaran-selection-indicator, #1d4ed8);
+}
+}

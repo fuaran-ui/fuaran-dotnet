@@ -23,6 +23,14 @@
     <Content Include="fixtures\schema-form-parity.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="..\Fuaran.UI.Renderer\content\fuaran-mechanics.css">
+      <Link>fuaran-mechanics.css</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\Fuaran.UI.Renderer\content\fuaran-reference-skin.css">
+      <Link>fuaran-reference-skin.css</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="..\Fuaran.UI.Renderer\content\fuaran-reference.css">
       <Link>fuaran-reference.css</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

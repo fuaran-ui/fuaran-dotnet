@@ -71,6 +71,12 @@ open Fuaran.UI.Renderer
 
 /// The packaged reference stylesheet, copied into the test bin by the fsproj
 /// (the `ThemeTests.fs` precedent).
+let private mechanicsCssPath: string =
+    Path.Combine(AppContext.BaseDirectory, "fuaran-mechanics.css")
+
+let private skinCssPath: string =
+    Path.Combine(AppContext.BaseDirectory, "fuaran-reference-skin.css")
+
 let private referenceCssPath: string =
     Path.Combine(AppContext.BaseDirectory, "fuaran-reference.css")
 
@@ -81,11 +87,7 @@ let private referenceCssPath: string =
 let private rendererSourceDir: string =
     Path.Combine(AppContext.BaseDirectory, "renderer-sources")
 
-/// The TypeScript tier's byte-copy of the reference stylesheet. Present in a
-/// workspace checkout, absent in a bare single-repo one (the `Build.fs`
-/// wire-corpus precedent) — found by climbing rather than pinned, since its
-/// depth above this repo is a checkout layout, not a contract.
-let private tryFindTsCssCopy () : string option =
+let private tryFindTsSiblingCssCopy (fileName: string) : string option =
     // A worktree gate names its sibling: `FUARAN_TS_ROOT` beats the climb, which would find the
     // primary clone and judge a change-set's stylesheet against the tree before it.
     let declared =
@@ -93,7 +95,7 @@ let private tryFindTsCssCopy () : string option =
         | null
         | "" -> None
         | root ->
-            let candidate = Path.Combine(root, "packages", "renderer", "css", "fuaran.css")
+            let candidate = Path.Combine(root, "packages", "renderer", "css", fileName)
             if File.Exists candidate then Some candidate else None
 
     let rec climb (dir: DirectoryInfo) =
@@ -101,7 +103,7 @@ let private tryFindTsCssCopy () : string option =
             None
         else
             let candidate =
-                Path.Combine(dir.FullName, "fuaran-ts", "packages", "renderer", "css", "fuaran.css")
+                Path.Combine(dir.FullName, "fuaran-ts", "packages", "renderer", "css", fileName)
 
             if File.Exists candidate then
                 Some candidate
@@ -110,6 +112,15 @@ let private tryFindTsCssCopy () : string option =
 
     declared
     |> Option.orElseWith (fun () -> climb (DirectoryInfo(AppContext.BaseDirectory)))
+
+/// The TypeScript tier's byte-copy of the reference stylesheet. Present in a
+/// workspace checkout, absent in a bare single-repo one (the `Build.fs`
+/// wire-corpus precedent) — found by climbing rather than pinned, since its
+/// depth above this repo is a checkout layout, not a contract.
+let private tryFindTsCssCopy () : string option = tryFindTsSiblingCssCopy "fuaran.css"
+
+let private tryFindTsMechanicsCssCopy () : string option =
+    tryFindTsSiblingCssCopy "fuaran-mechanics.css"
 
 // ─── The stylesheet side ───────────────────────────────────────────────────
 
@@ -1222,4 +1233,103 @@ let tests =
                       "background"
                       "--fuaran-selection-indicator")
                   "selected+disabled tab indicator must preserve --fuaran-selection-indicator"
+          }
+
+          test
+              "fuaran-mechanics.css is free of aesthetic colour literals and :root declarations, and concatenates cleanly with fuaran-reference-skin.css" {
+              Expect.isTrue (File.Exists mechanicsCssPath) "fuaran-mechanics.css must be packaged into test output"
+              Expect.isTrue (File.Exists skinCssPath) "fuaran-reference-skin.css must be packaged into test output"
+
+              let mechanicsText = (File.ReadAllText mechanicsCssPath).Replace("\r\n", "\n")
+              let skinText = (File.ReadAllText skinCssPath).Replace("\r\n", "\n")
+              let referenceText = (File.ReadAllText referenceCssPath).Replace("\r\n", "\n")
+
+              let expectedConcat =
+                  mechanicsText.TrimEnd('\n')
+                  + "\n\n"
+                  + skinText.TrimStart('\n').TrimEnd('\n')
+                  + "\n"
+
+              Expect.equal
+                  referenceText
+                  expectedConcat
+                  "fuaran-reference.css must equal deterministic concatenation of fuaran-mechanics.css + fuaran-reference-skin.css"
+
+              let strippedMechanics = Regex.Replace(mechanicsText, @"/\*[\s\S]*?\*/", "")
+
+              Expect.stringContains
+                  strippedMechanics
+                  "@layer fuaran.mechanics"
+                  "fuaran-mechanics.css must declare @layer fuaran.mechanics"
+
+              let colorMatch =
+                  Regex.Match(strippedMechanics, @"#[0-9a-fA-F]{3,8}\b|oklch\(|rgba?\(|hsla?\(")
+
+              Expect.isFalse
+                  colorMatch.Success
+                  (sprintf
+                      "fuaran-mechanics.css must contain zero aesthetic colour literals (found %s)"
+                      colorMatch.Value)
+
+              Expect.isFalse
+                  (Regex.IsMatch(strippedMechanics, @":root\b"))
+                  "fuaran-mechanics.css must declare zero :root theme variable blocks"
+
+              let strippedSkin = Regex.Replace(skinText, @"/\*[\s\S]*?\*/", "")
+
+              for layer in [ "fuaran.surfaces"; "fuaran.components"; "fuaran.utilities" ] do
+                  Expect.stringContains
+                      strippedSkin
+                      layer
+                      (sprintf "fuaran-reference-skin.css must declare @layer %s" layer)
+
+              let skinRules =
+                  Regex.Matches(strippedSkin, @"([^{}]+)\{([^{}]*)\}")
+                  |> Seq.map (fun m ->
+                      let sels =
+                          m.Groups[1].Value.Split(',')
+                          |> Array.map (fun s -> Regex.Replace(s.Trim(), @"\s+", " "))
+                          |> Array.toList
+
+                      sels, m.Groups[2].Value)
+                  |> Seq.toList
+
+              let hasSkinToken (selector: string) (needle: string) =
+                  skinRules
+                  |> List.filter (fun (sels, _) -> List.contains selector sels)
+                  |> List.exists (fun (_, body) -> body.Contains(needle, StringComparison.Ordinal))
+
+              for tok in
+                  [ "--fuaran-section-auto-bg"
+                    "--fuaran-section-auto-border-width"
+                    "--fuaran-section-auto-border-color"
+                    "--fuaran-section-auto-shadow"
+                    "--fuaran-section-auto-radius"
+                    "--fuaran-section-auto-padding" ] do
+                  Expect.isTrue
+                      (hasSkinToken ".fuaran-box-section:not([class*=\"fuaran-appearance-\"])" tok)
+                      (sprintf ".fuaran-box-section:not([class*=\"fuaran-appearance-\"]) must consume %s" tok)
+
+              Expect.isTrue
+                  (hasSkinToken
+                      ".fuaran-box-section:not([class*=\"fuaran-appearance-\"])::before"
+                      "--fuaran-section-auto-rule-top")
+                  ".fuaran-box-section:not([class*=\"fuaran-appearance-\"])::before must consume --fuaran-section-auto-rule-top"
+
+              Expect.isTrue
+                  (hasSkinToken
+                      ".fuaran-box-aside:not([class*=\"fuaran-appearance-\"])"
+                      "--fuaran-aside-auto-rule-start")
+                  ".fuaran-box-aside:not([class*=\"fuaran-appearance-\"]) must consume --fuaran-aside-auto-rule-start"
+
+              match tryFindTsMechanicsCssCopy () with
+              | None -> ()
+              | Some tsMechPath ->
+                  let expected = File.ReadAllBytes mechanicsCssPath
+                  let actual = File.ReadAllBytes tsMechPath
+
+                  Expect.equal
+                      (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData actual))
+                      (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData expected))
+                      (sprintf "%s must stay byte-identical to fuaran-mechanics.css" tsMechPath)
           } ]

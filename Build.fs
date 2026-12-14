@@ -288,6 +288,12 @@ let private corpusRootPath =
     | "" -> Path.Combine(repoRoot, "..", "wire-format-fixtures")
     | raw -> raw.Trim()
 
+let private mechanicsCss =
+    Path.Combine(repoRoot, "src", "Fuaran.UI.Renderer", "content", "fuaran-mechanics.css")
+
+let private skinCss =
+    Path.Combine(repoRoot, "src", "Fuaran.UI.Renderer", "content", "fuaran-reference-skin.css")
+
 let private canonicalCss =
     Path.Combine(repoRoot, "src", "Fuaran.UI.Renderer", "content", "fuaran-reference.css")
 
@@ -358,6 +364,10 @@ let private tierCssCopies =
       "fuaran-py",
       Path.Combine(cssSiblingRoot "fuaran-py", "src", "fuaran_ui", "renderer", "content", "fuaran-reference.css") ]
 
+/// Standalone mechanics stylesheet copies synced alongside the concatenated reference sheet.
+let private tierMechanicsCopies =
+    [ "fuaran-ts", Path.Combine(cssSiblingRoot "fuaran-ts", "packages", "renderer", "css", "fuaran-mechanics.css") ]
+
 /// Phase 2665 — what this build's own generators write in a roster host's checkout, host-relative,
 /// for the change-set's hand-edit count: the reference-CSS tier copies (`-- Css`), the embedded
 /// renderer assets (`-- RendererWeb`, through `scripts/sync-renderer-web.ps1`) and the authoring
@@ -366,7 +376,10 @@ let private tierCssCopies =
 /// none, or minified), so they are declared here, beside the targets that write them.
 let private generatorOutputs =
     [ for tier, path in tierCssCopies -> tier, Path.GetRelativePath(cssSiblingRoot tier, path).Replace('\\', '/') ]
-    @ [ "fuaran", "src/Fuaran.UI.Renderer.Web/content/fuaran-renderer.js"
+    @ [ for tier, path in tierMechanicsCopies ->
+            tier, Path.GetRelativePath(cssSiblingRoot tier, path).Replace('\\', '/') ]
+    @ [ "fuaran", "src/Fuaran.UI.Renderer/content/fuaran-reference.css"
+        "fuaran", "src/Fuaran.UI.Renderer.Web/content/fuaran-renderer.js"
         "fuaran", "src/Fuaran.UI.Renderer.Web/content/fuaran-renderer.json"
         "fuaran", "docs/prompt-pack/schema.json"
         "fuaran", "docs/prompt-pack-lenient/schema.json" ]
@@ -407,31 +420,66 @@ let private pinnedFingerprint () =
 let private stampPattern =
     System.Text.RegularExpressions.Regex(System.Text.RegularExpressions.Regex.Escape fingerprintMarker + @"\s*(\S+)")
 
-/// The fingerprint the canonical sheet is currently stamped with, or `None` when
+let private utf8NoBom = System.Text.UTF8Encoding(false)
+
+let private expectedCanonicalText () =
+    let mechanics = (File.ReadAllText mechanicsCss).Replace("\r\n", "\n").TrimEnd('\n')
+
+    let skin =
+        (File.ReadAllText skinCss).Replace("\r\n", "\n").TrimStart('\n').TrimEnd('\n')
+
+    mechanics + "\n\n" + skin + "\n"
+
+/// Deterministic concatenation of `fuaran-mechanics.css` and `fuaran-reference-skin.css`
+/// into `fuaran-reference.css`. Returns true when the canonical file moved.
+let private regenerateCanonical () =
+    let expected = expectedCanonicalText ()
+    let expectedBytes = utf8NoBom.GetBytes expected
+
+    let currentBytes =
+        if File.Exists canonicalCss then
+            File.ReadAllBytes canonicalCss
+        else
+            [||]
+
+    if currentBytes = expectedBytes then
+        false
+    else
+        File.WriteAllBytes(canonicalCss, expectedBytes)
+        true
+
+/// The fingerprint the skin sheet is currently stamped with, or `None` when
 /// the stamp is absent entirely — reported as a finding, never as agreement.
 let private stampedFingerprint () =
-    let m = stampPattern.Match(File.ReadAllText canonicalCss)
+    let m = stampPattern.Match(File.ReadAllText skinCss)
     if m.Success then Some m.Groups[1].Value else None
 
-/// Rewrite the canonical sheet's stamp to the pinned constant. Returns whether
-/// anything moved, so the sync can say so. Writes with the file's own bytes
-/// otherwise untouched — a single-token substitution, not a re-render — because
-/// the tier copies are byte copies and every other byte is hand-authored.
+/// Rewrite the skin sheet's stamp to the pinned constant and regenerate
+/// `fuaran-reference.css` deterministically from `fuaran-mechanics.css` +
+/// `fuaran-reference-skin.css`. Returns whether the stamp moved.
 let private stampCanonical () =
     let pinned = pinnedFingerprint ()
 
-    match stampedFingerprint () with
-    | Some current when current = pinned -> false
-    | Some _ ->
-        let text = File.ReadAllText canonicalCss
-        let stamped = stampPattern.Replace(text, fingerprintMarker + " " + pinned, 1)
-        File.WriteAllText(canonicalCss, stamped)
-        true
-    | None ->
-        failwithf
-            "%s carries no `%s` stamp. A served stylesheet with no fingerprint is one no host can check — restore the stamp comment in the header (see docs/HOST-STYLING-CHECKLIST.md §1.5d); this target refuses to invent its position."
-            canonicalCss
-            fingerprintMarker
+    let stampMoved =
+        match stampedFingerprint () with
+        | Some current when current = pinned -> false
+        | Some _ ->
+            let text = File.ReadAllText skinCss
+            let stamped = stampPattern.Replace(text, fingerprintMarker + " " + pinned, 1)
+            File.WriteAllText(skinCss, stamped.Replace("\r\n", "\n"), utf8NoBom)
+            true
+        | None ->
+            failwithf
+                "%s carries no `%s` stamp. A served stylesheet with no fingerprint is one no host can check — restore the stamp comment in the header (see docs/HOST-STYLING-CHECKLIST.md §1.5d); this target refuses to invent its position."
+                skinCss
+                fingerprintMarker
+
+    let regenerated = regenerateCanonical ()
+
+    if regenerated then
+        Trace.tracefn "  %-10s GENERATED  %s (from mechanics + skin)" "canonical" canonicalCss
+
+    stampMoved
 
 /// The canonical sheet is copied verbatim into every application that adopts it, so a comment
 /// naming a roadmap phase or an issue number ships into code that has no roadmap to read it
@@ -439,28 +487,59 @@ let private stampCanonical () =
 let private citationPattern =
     System.Text.RegularExpressions.Regex(@"Phase [0-9]|(fuaran|forge)#[0-9]+")
 
-/// Every line of the canonical sheet that cites a phase or an issue, as `line: text`.
-let private citationFindings () =
-    File.ReadAllLines canonicalCss
-    |> Array.indexed
-    |> Array.filter (fun (_, line) -> citationPattern.IsMatch line)
-    |> Array.map (fun (i, line) -> sprintf "%d: %s" (i + 1) (line.Trim()))
-    |> Array.toList
+/// Every line of a stylesheet that cites a phase or an issue, as `path:line: text`.
+let private citationFindings (paths: string list) =
+    [ for path in paths do
+          if File.Exists path then
+              yield!
+                  File.ReadAllLines path
+                  |> Array.indexed
+                  |> Array.filter (fun (_, line) -> citationPattern.IsMatch line)
+                  |> Array.map (fun (i, line) -> sprintf "%s:%d: %s" path (i + 1) (line.Trim())) ]
 
-/// Fails when the canonical sheet carries a citation. Run by both targets, so the generator
-/// refuses to copy one into the tiers and the check refuses to pass over one.
+/// Fails when any CSS source or generated sheet carries a citation. Run by both targets,
+/// so the generator refuses to copy one into the tiers and the check refuses to pass over one.
 let private checkCitations () =
-    match citationFindings () with
+    match citationFindings [ mechanicsCss; skinCss; canonicalCss ] with
     | [] -> ()
     | found ->
         let sep = "\n  "
 
         failwithf
-            "Reference-CSS citations — %d line(s) of %s name a phase or an issue. The sheet is copied into every host tier, so say what the rule does and why, never the number:%s%s"
+            "Reference-CSS citations — %d line(s) name a phase or an issue. The sheet is copied into every host tier, so say what the rule does and why, never the number:%s%s"
             (List.length found)
-            canonicalCss
             sep
             (System.String.Join(sep, found))
+
+/// Verify `fuaran-mechanics.css` stays design-language invariant: declares
+/// `@layer fuaran.mechanics`, contains zero aesthetic colour literals, and
+/// declares zero `:root` blocks.
+let private checkMechanicsInvariants () =
+    let raw = File.ReadAllText mechanicsCss
+
+    let stripped =
+        System.Text.RegularExpressions.Regex.Replace(raw, @"/\*[\s\S]*?\*/", "")
+
+    if not (stripped.Contains("@layer fuaran.mechanics", System.StringComparison.Ordinal)) then
+        failwithf "%s must declare `@layer fuaran.mechanics`." mechanicsCss
+
+    let colorMatch =
+        System.Text.RegularExpressions.Regex.Match(stripped, @"#[0-9a-fA-F]{3,8}\b|oklch\(|rgba?\(|hsla?\(")
+
+    if colorMatch.Success then
+        failwithf "%s must contain zero aesthetic colour literals, found `%s`." mechanicsCss colorMatch.Value
+
+    if System.Text.RegularExpressions.Regex.IsMatch(stripped, @":root\b") then
+        failwithf "%s must contain zero `:root` theme variable declarations." mechanicsCss
+
+let private checkConcatenation () =
+    let expectedBytes = utf8NoBom.GetBytes(expectedCanonicalText ())
+    let actualBytes = File.ReadAllBytes canonicalCss
+
+    if actualBytes <> expectedBytes then
+        failwithf
+            "%s is out of sync with concatenated `fuaran-mechanics.css` + `fuaran-reference-skin.css`. Run `dotnet run --project Build.fsproj -- Css` to regenerate it."
+            canonicalCss
 
 /// What this checkout can say about one tier copy. `Absent` and `Missing` are
 /// deliberately distinct: a sibling that is not cloned is a narrower checkout
@@ -475,11 +554,11 @@ type private CssCopyState =
 let private sha256Of (path: string) =
     System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes path))
 
-let private inspectCssCopies () =
-    let canonical = sha256Of canonicalCss
+let private inspectCopiesAgainst (sourcePath: string) (targets: (string * string) list) =
+    let sourceHash = sha256Of sourcePath
 
     let copies =
-        tierCssCopies
+        targets
         |> List.map (fun (tier, path) ->
             // `GetDirectoryName` is genuinely nullable (a rootless path has no
             // parent); a null here is the same answer as a directory that is not
@@ -496,12 +575,12 @@ let private inspectCssCopies () =
                         Missing
                     else
                         let digest = sha256Of path
-                        if digest = canonical then Identical else Drifted digest
+                        if digest = sourceHash then Identical else Drifted digest
                 | _ -> Absent
 
             tier, path, state)
 
-    canonical, copies
+    sourceHash, copies
 
 /// The stamp link, checked before the byte-copy one. Ordered that way because a
 /// wrong stamp propagates: syncing first would write the stale fingerprint into
@@ -513,21 +592,16 @@ let private checkStamp () =
     | Some current when current = pinned -> Trace.tracefn "  %-10s stamped    %s" "vocabulary" pinned
     | Some current ->
         failwithf
-            "Reference-CSS vocabulary-fingerprint drift — the canonical sheet is stamped `%s` but `Theme.vocabularyFingerprint` is `%s`. A host asserting the renderer's constant would refuse the sheet this package ships. Run `dotnet run --project Build.fsproj -- Css` to restamp, and commit the tier copies with it."
+            "Reference-CSS vocabulary-fingerprint drift — the skin sheet is stamped `%s` but `Theme.vocabularyFingerprint` is `%s`. A host asserting the renderer's constant would refuse the sheet this package ships. Run `dotnet run --project Build.fsproj -- Css` to restamp, and commit the tier copies with it."
             current
             pinned
     | None ->
         failwithf
             "%s carries no `%s` stamp. A served stylesheet with no fingerprint is one no host can check — see docs/HOST-STYLING-CHECKLIST.md §1.5d."
-            canonicalCss
+            skinCss
             fingerprintMarker
 
-let private cssCheck () =
-    checkStamp ()
-    checkCitations ()
-    let canonical, copies = inspectCssCopies ()
-    Trace.tracefn "Reference CSS %s — sha256=%s" canonicalCss canonical
-
+let private reportCopyDrift (label: string) (sourceHash: string) (copies: (string * string * CssCopyState) list) =
     for tier, path, state in copies do
         match state with
         | Identical -> Trace.tracefn "  %-10s identical  %s" tier path
@@ -549,24 +623,28 @@ let private cssCheck () =
 
     if not (List.isEmpty broken) then
         failwithf
-            "Reference-CSS drift — %d tier copy/copies diverged from the canonical sheet (sha256=%s):\n  %s\n\nThe F# sheet is canonical and the tier copies are generated from it. Run `dotnet run --project Build.fsproj -- Css` to rewrite them, and commit the result in the same change-set as the canonical edit."
+            "%s drift — %d tier copy/copies diverged from the canonical sheet (sha256=%s):\n  %s\n\nThe F# sheet is canonical and the tier copies are generated from it. Run `dotnet run --project Build.fsproj -- Css` to rewrite them, and commit the result in the same change-set as the canonical edit."
+            label
             (List.length broken)
-            canonical
+            sourceHash
             (System.String.Join("\n  ", broken))
 
-let private cssSync () =
+let private cssCheck () =
+    checkStamp ()
     checkCitations ()
-
-    // Restamp BEFORE the copies are inspected: the stamp is part of the bytes
-    // being copied, so doing it the other way round leaves every tier one
-    // generation behind and says nothing about it.
-    if stampCanonical () then
-        Trace.tracefn "  %-10s RESTAMPED  %s" "vocabulary" (pinnedFingerprint ())
-    else
-        Trace.tracefn "  %-10s already stamped %s" "vocabulary" (pinnedFingerprint ())
-
-    let canonical, copies = inspectCssCopies ()
+    checkMechanicsInvariants ()
+    checkConcatenation ()
+    let canonical, copies = inspectCopiesAgainst canonicalCss tierCssCopies
     Trace.tracefn "Reference CSS %s — sha256=%s" canonicalCss canonical
+    reportCopyDrift "Reference-CSS" canonical copies
+
+    let mechHash, mechCopies = inspectCopiesAgainst mechanicsCss tierMechanicsCopies
+    Trace.tracefn "Mechanics CSS %s — sha256=%s" mechanicsCss mechHash
+    reportCopyDrift "Mechanics-CSS" mechHash mechCopies
+
+let private syncCopiesFrom (sourcePath: string) (sourceLabel: string) (targets: (string * string) list) =
+    let sourceHash, copies = inspectCopiesAgainst sourcePath targets
+    Trace.tracefn "%s %s — sha256=%s" sourceLabel sourcePath sourceHash
 
     for tier, _, state in copies do
         match state with
@@ -585,10 +663,30 @@ let private cssSync () =
             | Identical -> false)
 
     for tier, path, _ in stale do
-        File.Copy(canonicalCss, path, true)
+        match Path.GetDirectoryName path with
+        | null -> ()
+        | dir -> Directory.CreateDirectory dir |> ignore
+
+        File.Copy(sourcePath, path, true)
         Trace.tracefn "  %-10s WRITTEN  %s" tier path
 
-    Trace.tracefn "%d tier copy/copies rewritten." (List.length stale)
+    List.length stale
+
+let private cssSync () =
+    checkCitations ()
+    checkMechanicsInvariants ()
+
+    // Restamp and concatenate BEFORE the copies are inspected: the stamp and
+    // combined bytes are what get copied, so doing it the other way round
+    // leaves every tier one generation behind and says nothing about it.
+    if stampCanonical () then
+        Trace.tracefn "  %-10s RESTAMPED  %s" "vocabulary" (pinnedFingerprint ())
+    else
+        Trace.tracefn "  %-10s already stamped %s" "vocabulary" (pinnedFingerprint ())
+
+    let countRef = syncCopiesFrom canonicalCss "Reference CSS" tierCssCopies
+    let countMech = syncCopiesFrom mechanicsCss "Mechanics CSS" tierMechanicsCopies
+    Trace.tracefn "%d tier copy/copies rewritten." (countRef + countMech)
 
 /// The configuration EVERY target builds, tests, validates and packs in.
 ///
