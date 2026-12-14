@@ -1,11 +1,11 @@
 module FuaranStarter.Main
 
-// The 30-second F# on-ramp: author a typed Fuaran tree, render it through the
-// language-tier renderer, run it on the Fuaran.MVU runtime. Everything an AI
-// orchestrator can emit, you can render here.
+// The 30-second F# on-ramp: author a typed Fuaran tree and run it on the
+// Fuaran.MVU runtime, which draws it through the language-tier renderer.
+// Everything an AI orchestrator can emit, you can render here.
 //
 // The shape is MVU (Model-View-Update):
-//   Model --tree--> a typed Node tree --Render.render--> DOM
+//   Model --view--> a typed Node tree + its binding sources --mount--> DOM
 //        <--update-- a Msg <--dispatch-- user interaction
 
 open Fable.Core.JsInterop
@@ -14,6 +14,7 @@ open Fuaran.MVU.React
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.MVU
 
 importSideEffects "./index.css"
 
@@ -93,34 +94,37 @@ let private buildSources (model: Model) : BindingResolver.BindingSources =
     { BindingResolver.empty with
         State = Map.ofList [ "counter", box (float model.Counter) ] }
 
-// ─── View (Model -> dispatch -> ReactElement) ──────────────────────────────
+// ─── View (Model -> TreeView) ───────────────────────────────────────────────
 //
-// `Render.renderWithSources` is the minimal render entry point — it supplies a
-// default diagnostic runtime + the no-op visualisation adapter, so a starter
-// needs no host-runtime wiring. Reach for the full `Render.render ctx tree`
-// (with a `RenderContext`) once you wire a real `IFuaranRuntime`, a
-// visualisation adapter (e.g. for Grid/Chart nodes), or a telemetry sink.
+// The view is data: the tree, and the sources its bindings read. It holds no
+// React element and no `dispatch` — an action's message (`Action.dispatch
+// Increment`) reaches `update` through the mount.
 
-let view (model: Model) (dispatch: Msg -> unit) =
-    Render.renderWithSources (buildSources model) dispatch (tree model)
-    // The renderer returns the opaque RenderedElement, which is a React element at
-    // runtime; the MVU view takes Fable.React's, so the edge is an identity cast.
-    |> unbox<Fable.React.ReactElement>
+let view (model: Model) : TreeView<Msg> =
+    TreeView.create (buildSources model) (tree model)
 
 // ─── Mount the component ────────────────────────────────────────────────────
 //
-// The component is the four pure functions; `ElementView.ofView` runs a view
-// that returns a React element on the runtime. The interpreter performs the
-// component's effects and starts its resources: this one has neither. When the
-// app needs the browser (clipboard, navigation, storage, timers, file reads),
-// make `Fuaran.MVU.Browser.StandardEffect` a case of your effect type and use
-// `StandardInterpreter.embed`; `Live.host` is the browser host.
+// The component is the four pure functions. `Live.trees` (from Fuaran.UI.MVU)
+// mounts it at `#fuaran-app-root` and draws each `TreeView` through the
+// renderer's state-reactive entry, so a control's draft (a text field's typed
+// value, a disclosure's open flag) stays in the renderer's store across redraws
+// and need not be moved into `Model`. It draws under the renderer's default
+// context, whose diagnostic runtime makes a navigation, a call or a clipboard
+// write inert: reach for `Live.treesWith (fun ctx -> { ctx with Runtime = … })`
+// once you wire a real `IFuaranRuntime`, a policy or a telemetry sink.
+//
+// The interpreter performs the component's effects and starts its resources:
+// this one has neither. When the app needs the browser (clipboard, navigation,
+// storage, timers, file reads), make `Fuaran.MVU.Browser.StandardEffect` a case
+// of your effect type and use `StandardInterpreter.embed`; `Live.host` is the
+// browser host.
 
-let private app: Component<unit, Model, Msg, NoEffect, NoResource, ElementView<Msg>> =
-    Component.plain init update (fun _ -> Map.empty) (ElementView.ofView view)
+let private app: Component<unit, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+    Component.plain init update (fun _ -> Map.empty) view
 
 let private interpreter: Interpreter<Msg, NoEffect, NoResource> =
     Interpreter.create [] (fun NoEffect -> failwith "no effects") (fun _ NoResource -> failwith "no resources")
 
-Live.elements "fuaran-app-root" Fresh (Fuaran.MVU.Browser.Live.host ignore) app interpreter ()
+Live.trees "fuaran-app-root" Fresh (Fuaran.MVU.Browser.Live.host ignore) app interpreter ()
 |> ignore

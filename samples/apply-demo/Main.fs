@@ -29,6 +29,7 @@ open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 open Fuaran.UI.Ops
+open Fuaran.UI.MVU
 
 importSideEffects "./index.css"
 
@@ -71,13 +72,19 @@ let private baseTree: Node<obj> =
 
 type Model = { Tree: Node<obj> }
 
-type Msg = ReplaceTree of Node<obj>
+/// `Authored` carries what an action in the authored `Node<obj>` tree
+/// dispatches: the view's messages are the component's, so the tree's are lifted
+/// into this case (`TreeView.map`). This sample acts on none of them.
+type Msg =
+    | ReplaceTree of Node<obj>
+    | Authored of obj
 
 let init () : Model * Step<Msg, NoEffect> list = { Tree = baseTree }, []
 
 let update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
     match msg with
     | ReplaceTree tree -> { Tree = tree }, []
+    | Authored _ -> model, []
 
 // ─── Binding sources + runtime ───────────────────────────────────────────────
 //
@@ -126,19 +133,24 @@ let private runtime: Runtime.IFuaranRuntime =
 
 // ─── View ─────────────────────────────────────────────────────────────────────
 
-let view (model: Model) (dispatch: Msg -> unit) =
-    let ctx: Render.RenderContext<obj> =
-        let baseCtx = Render.RenderContext.create sources ignore model.Tree
+// The render context every redraw is drawn under: this sample's runtime, and the
+// permissive egress posture. A HAND-AUTHORED tree, where the author is the trust
+// boundary, so the permissive egress posture is correct and is reached BY NAME.
+// A host rendering a DECODED tree must not copy this line.
+let private configure (ctx: Render.RenderContext<Msg>) : Render.RenderContext<Msg> =
+    { ctx with
+        Runtime = runtime
+        Policy =
+            { ctx.Policy with
+                Egress = Sanitize.permissiveEgress } }
 
-        { baseCtx with
-            Runtime = runtime
-            // A HAND-AUTHORED tree, where the author is the trust boundary, so the
-            // permissive egress posture is correct and is reached BY NAME. A host
-            // rendering a DECODED tree must not copy this line.
-            Policy =
-                { baseCtx.Policy with
-                    Egress = Sanitize.permissiveEgress } }
+/// The mounted component's dispatch, for the apply handler: an op arrives from
+/// the console or the relay, outside every action the tree dispatches, so the
+/// handler hands its `ReplaceTree` to the mount (`Mounted.Dispatch`). Set once
+/// the component is mounted, below; no op can arrive before then.
+let mutable private dispatchToApp: Msg -> unit = ignore
 
+let view (model: Model) : TreeView<Msg> =
     // The host-supplied apply handler: decode the wire TreeOp, apply it to the
     // live Node<obj> tree, and dispatch ReplaceTree to re-render. Phase 90's
     // `applyEnvelope` consults `runtime.CanDispatch(ApplyTreeOp …)` BEFORE this
@@ -159,7 +171,7 @@ let view (model: Model) (dispatch: Msg -> unit) =
         | Ok op ->
             match Apply.apply op model.Tree with
             | Ok newTree ->
-                dispatch (ReplaceTree newTree)
+                dispatchToApp (ReplaceTree newTree)
                 // Hand the POST-APPLY tree back so the renderer commits it to the
                 // change hub itself. That is what makes `apply.ok`'s revision and
                 // the `changed` event's revision the same token, which the relay
@@ -189,10 +201,7 @@ let view (model: Model) (dispatch: Msg -> unit) =
         { DebugGlobal.DebugOptions.defaults with
             ApplyHandler = Some applyHandler }
 
-    Render.render ctx model.Tree
-    // The renderer returns the opaque RenderedElement, which is a React element at
-    // runtime; the MVU view takes Fable.React's, so the edge is an identity cast.
-    |> unbox<Fable.React.ReactElement>
+    TreeView.create sources model.Tree |> TreeView.map Authored
 
 // ─── Phase 192 — cross-pipeline apply-parity probe ─────────────────────────────
 //
@@ -218,11 +227,13 @@ Relay.install true "0.6.0" |> ignore
 
 // The component performs nothing and holds nothing, so its interpreter has no
 // kinds and neither of its functions is ever called.
-let private app: Component<unit, Model, Msg, NoEffect, NoResource, ElementView<Msg>> =
-    Component.plain init update (fun _ -> Map.empty) (ElementView.ofView view)
+let private app: Component<unit, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+    Component.plain init update (fun _ -> Map.empty) view
 
 let private interpreter: Interpreter<Msg, NoEffect, NoResource> =
     Interpreter.create [] (fun NoEffect -> failwith "no effects") (fun _ NoResource -> failwith "no resources")
 
-Live.elements "fuaran-apply-root" Attach.Fresh (Fuaran.MVU.Browser.Live.host ignore) app interpreter ()
-|> ignore
+let private mounted =
+    Live.treesWith configure "fuaran-apply-root" Attach.Fresh (Fuaran.MVU.Browser.Live.host ignore) app interpreter ()
+
+dispatchToApp <- fun msg -> mounted.Dispatch msg |> ignore

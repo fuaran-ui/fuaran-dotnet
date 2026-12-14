@@ -35,6 +35,8 @@
     <!-- Phase 192: the canonical encoder (CanonicalJson.encodeNode), now
          Fable-portable, is the apply-parity oracle's post-apply projection. -->
     <ProjectReference Include="..\..\src\Fuaran.UI.OpStream.Abstractions\Fuaran.UI.OpStream.Abstractions.fsproj" />
+    <!-- The tree mount: the view returns a TreeView, mounted with Live.treesWith. -->
+    <ProjectReference Include="..\..\src\Fuaran.UI.MVU\Fuaran.UI.MVU.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Fuaran.MVU" />

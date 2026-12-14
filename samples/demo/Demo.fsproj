@@ -34,6 +34,8 @@
     <ProjectReference Include="..\..\src\Fuaran.UI.Renderer\Fuaran.UI.Renderer.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.LayoutObserver.Abstractions\Fuaran.UI.LayoutObserver.Abstractions.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.LayoutObserver\Fuaran.UI.LayoutObserver.fsproj" />
+    <!-- The tree mount: the view returns a TreeView, mounted with Live.treesWith. -->
+    <ProjectReference Include="..\..\src\Fuaran.UI.MVU\Fuaran.UI.MVU.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Fuaran.MVU" />

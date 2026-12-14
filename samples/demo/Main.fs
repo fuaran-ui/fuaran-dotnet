@@ -5,14 +5,14 @@ module Fuaran.Demo.Main
 //
 //  Constructs the §4c canonical authoring example (revenue Metric + editable
 //  grid) via Fuaran's smart constructors, mounts it on the Fuaran.MVU runtime
-//  (Fuaran.MVU.React) through the session-3a/3b renderer. Adds a second pass exercising every
+//  through Fuaran.UI.MVU's tree mount (`Live.treesWith`). Adds a second pass exercising every
 //  new session-3b component (Select / Form / Filters / FileUpload / Chart /
 //  Table / Map / GridLayout / SplitPanel / Tabs / Stepper / Sparkline /
 //  Markdown) so the visible page covers the full kind dispatch.
 //
 //  Mount target is `#fuaran-demo-root` per index.html.  Fuaran.MVU drives the
-//  loop; the renderer's `Render.render` projects each `Node<'Msg>` to a React
-//  element each render.
+//  loop; the view returns a `TreeView` (the tree + its binding sources) and the
+//  mount draws it through the renderer's state-reactive entry each render.
 // ============================================================================
 
 open Fable.Core.JsInterop
@@ -22,6 +22,7 @@ open Fuaran.UI
 open Fuaran.UI.LayoutObserver
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.MVU
 
 importSideEffects "./index.css"
 // No visualisation adapter: the grid and the chart are the renderer's own —
@@ -568,21 +569,21 @@ type private PermittingRuntime(inner: Runtime.IFuaranRuntime) =
 let private fuaranRuntime: Runtime.IFuaranRuntime =
     PermittingRuntime(BrowserRuntime.createWithLayoutObserver layoutObserver) :> Runtime.IFuaranRuntime
 
-let view (model: Model) (dispatch: Msg -> unit) =
+// The render context every redraw is drawn under: the demo's runtime, and the
+// permissive egress posture. A HAND-AUTHORED tree, where the author is the trust
+// boundary, so the permissive egress posture is correct and is reached BY NAME.
+// A host rendering a DECODED tree must not copy this line. A value the module
+// holds, not one built per render (`TreeMount.drawWith`).
+let private configure (ctx: Render.RenderContext<Msg>) : Render.RenderContext<Msg> =
+    { ctx with
+        Runtime = fuaranRuntime
+        Policy =
+            { ctx.Policy with
+                Egress = Sanitize.permissiveEgress } }
+
+let view (model: Model) : TreeView<Msg> =
     let tree = root model
     let sources = buildSources model
-
-    let ctx: Render.RenderContext<Msg> =
-        let baseCtx = Render.RenderContext.create sources dispatch tree
-
-        { baseCtx with
-            Runtime = fuaranRuntime
-            // A HAND-AUTHORED tree, where the author is the trust boundary, so the
-            // permissive egress posture is correct and is reached BY NAME. A host
-            // rendering a DECODED tree must not copy this line.
-            Policy =
-                { baseCtx.Policy with
-                    Egress = Sanitize.permissiveEgress } }
 
     // Phase 90 — register the in-page introspection REPL over the live tree.
     // The host opt-in is read from THIS project's build (Phase 1532), not
@@ -599,10 +600,7 @@ let view (model: Model) (dispatch: Msg -> unit) =
     // a raw Node tree), so `__fuaran.apply(...)` returns the `unwired` envelope.
     DebugGlobal.register debugOptIn tree sources fuaranRuntime None
 
-    Render.render ctx tree
-    // The renderer returns the opaque RenderedElement, which is a React element at
-    // runtime; the MVU view takes Fable.React's, so the edge is an identity cast.
-    |> unbox<Fable.React.ReactElement>
+    TreeView.create sources tree
 
 // ─── Boot ─────────────────────────────────────────────────────────────────
 
@@ -629,8 +627,8 @@ let private interpreter: Interpreter<Msg, Effect, NoResource> =
                 fun _ -> Performance.Signal(fun () -> Browser.Dom.console.info ("[demo] files selected:", box files)) })
         (fun _ NoResource -> failwith "the demo holds no resources")
 
-let private app: Component<unit, Model, Msg, Effect, NoResource, ElementView<Msg>> =
-    Component.plain init update (fun _ -> Map.empty) (ElementView.ofView view)
+let private app: Component<unit, Model, Msg, Effect, NoResource, TreeView<Msg>> =
+    Component.plain init update (fun _ -> Map.empty) view
 
-Live.elements "fuaran-demo-root" Attach.Fresh (Fuaran.MVU.Browser.Live.host ignore) app interpreter ()
+Live.treesWith configure "fuaran-demo-root" Attach.Fresh (Fuaran.MVU.Browser.Live.host ignore) app interpreter ()
 |> ignore
