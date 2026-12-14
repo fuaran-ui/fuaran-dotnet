@@ -887,8 +887,15 @@
          "0.116.0".
          0.117.0 (UNTAGGED DRAFT — opened after 0.116.0, carrying Phase 3175)
          - a new package, Fuaran.UI.MVU; the surface guard reads it as additive.
-         See STABILITY.md "0.117.0". -->
-    <Version>0.117.0</Version>
+         See STABILITY.md "0.117.0".
+         0.118.0 (Phase 3176, 2026-12-14) - v0.117.0 is TAGGED, so nothing
+         rides it. Fuaran.UI.MVU gains ChildHost and Children (a child's tree
+         placed in its host's tree through a Mount, under its own scope) and
+         Fuaran.UI.Renderer the guest-sources hook; the surface guard reads
+         both as additive, which a pre-1.0 line takes as the next minor: this
+         number. An UNTAGGED DRAFT: changes of this class or lower ride it.
+         See STABILITY.md "0.118.0". -->
+    <Version>0.118.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org
