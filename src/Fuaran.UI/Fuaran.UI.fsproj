@@ -27,6 +27,10 @@
          bounded by. Literals only — depends on nothing, so it compiles first and
          is visible to Ops, Renderer.Server and ServerDriven alike. -->
     <Compile Include="WireLimits.fs" />
+    <!-- Phase 3195 (D83): the deterministic text metrics (Phase 879), moved here from
+         Fuaran.UI.Charts so the chart lowering and Fuaran.UI.Drawing3D measure a label
+         with one table. FSharp.Core only; depends on nothing. -->
+    <Compile Include="TextMetrics.fs" />
     <!-- Phase 1523: the emission grammar for string-typed slots (CSS value /
          track-list / colour, URL scheme, `rel` + `target` token sets). Beside
          WireLimits and for the same reason — a protocol rule, not a renderer
