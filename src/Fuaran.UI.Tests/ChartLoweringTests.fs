@@ -167,6 +167,25 @@ let private isoYears (year: int) (count: int) : string list =
 let private seriesOver (xs: string list) : (string * float list) list =
     xs |> List.mapi (fun i x -> x, [ float (1000 + 25 * i + 60 * ((i * 3) % 4)) ])
 
+/// Phase 3194 — six months of three series, grouped by default, under a title,
+/// a subtitle and both axis names, with labels on.
+let private mixRows: Case =
+    { plain with
+        Kind = ChartKind.Bar
+        XField = "month"
+        YFields = [ "wind"; "solar"; "hydro" ]
+        XTitle = Some(lit "Month")
+        YTitle = Some(lit "Generation (GWh)")
+        Subtitle = Some(lit "Output by source (GWh)")
+        DataLabels = Some "Ends"
+        Rows =
+            [ "Jan", [ 165.0; 32.0; 88.0 ]
+              "Feb", [ 142.0; 54.0; 79.0 ]
+              "Mar", [ 158.0; 96.0; 92.0 ]
+              "Apr", [ 118.0; 138.0; 84.0 ]
+              "May", [ 104.0; 174.0; 76.0 ]
+              "Jun", [ 126.0; 192.0; 71.0 ] ] }
+
 let private cases: Case list =
     [ { plain with
           Name = "bar-single"
@@ -812,6 +831,87 @@ let private cases: Case list =
                 "M5", [ 1320000.0 ]
                 "M6", [ 1550000.0 ]
                 "M7", [ 1400000.0 ] ] }
+      // ── Phase 3194 — the rooms the end labels are measured against ──
+      //
+      // Six months of three series whose peaks sit just under the axis
+      // maximum (the stacked Jun total 389 on a 0 to 400 axis, the solar end
+      // 192 on 0 to 200), under a title and a subtitle, so the top band holds
+      // the room rule 1 grants. Each case pins one rule on one side of its
+      // boundary.
+      { mixRows with
+          // RULE 1, ROOM IN THE BAND. The Jun total's cap is 7 px under the
+          // plot's top edge; measured to that edge it had no room, measured to
+          // the subtitle it has 42 px. Six totals.
+          Name = "bar-labels-stacked-peak"
+          Title = Some(lit "Stacked monthly mix")
+          Stacked = true
+          Annotations = Some [ ChartAnnotation.ReferenceLine(240.0, Some(lit "Target")) ] }
+      { mixRows with
+          // RULE 1, A TOP LEGEND. The band now ends at the legend row, 20 px
+          // above the plot: the Jun total still clears it, so six totals.
+          Name = "bar-labels-stacked-peak-legend-top"
+          Title = Some(lit "Stacked monthly mix")
+          Stacked = true
+          LegendPosition = Some "Top" }
+      { mixRows with
+          // RULE 1, THE BAND FULL. A total AT the axis maximum caps on the
+          // plot's top edge, and the 13 px between the legend row and its
+          // baseline is less than a label line: suppressed, as before.
+          Name = "bar-labels-top-band-full"
+          Title = Some(lit "Stacked monthly mix")
+          Stacked = true
+          LegendPosition = Some "Top"
+          Rows =
+              mixRows.Rows
+              |> List.mapi (fun i (x, vs) -> if i = 5 then x, [ 126.0; 192.0; 82.0 ] else x, vs) }
+      { mixRows with
+          // RULE 1, END LABELS. The solar end (192 on 0 to 200) left 3.6 px
+          // of room under the plot's top edge; three end labels, to the right.
+          Name = "line-labels-peak"
+          Kind = ChartKind.Line
+          Title = Some(lit "Monthly trajectory") }
+      { mixRows with
+          // RULE 2. On a date axis the last point IS the plot's right edge,
+          // so the three end labels are written to the left of it.
+          Name = "line-labels-temporal"
+          Kind = ChartKind.Line
+          XField = "date"
+          XTitle = None
+          XScale = Some "Temporal"
+          Title = Some(lit "Temporal trajectory")
+          Rows = mixRows.Rows |> List.mapi (fun i (_, vs) -> sprintf "2026-%02d-15" (i + 1), vs) }
+      { mixRows with
+          // RULES 1 AND 2. A stacked area on a date axis: its top boundary
+          // ends at 389 on 0 to 400, and its end labels go left.
+          Name = "area-labels-temporal"
+          Kind = ChartKind.Area
+          XField = "date"
+          XTitle = None
+          XScale = Some "Temporal"
+          Stacked = true
+          Title = Some(lit "Cumulative supply")
+          Rows = mixRows.Rows |> List.mapi (fun i (_, vs) -> sprintf "2026-%02d-15" (i + 1), vs) }
+      { mixRows with
+          // RULE 3, OVER. Eighteen bars in six groups: the widest label, a
+          // three-digit value, is wider than the slot pitch, so NO cap label
+          // is drawn, where the per-label test drew the nine two-digit ones.
+          Name = "bar-labels-grouped-width-over"
+          Title = Some(lit "Grouped monthly mix")
+          Annotations = Some [ ChartAnnotation.ReferenceLine(240.0, Some(lit "Target")) ] }
+      { mixRows with
+          // RULE 3, FITS. The same series over four months: the widest label
+          // fits the wider pitch, so all twelve caps are labelled.
+          Name = "bar-labels-grouped-width-fits"
+          Title = Some(lit "Grouped monthly mix")
+          Rows = mixRows.Rows |> List.take 4 }
+      { mixRows with
+          // THE ANNOTATION RULE. An event marker on the last month labels
+          // itself at the plot's top, beside its line; the solar end label,
+          // which rule 1 now admits there, would overlap it, so it yields.
+          Name = "line-labels-event-marker"
+          Kind = ChartKind.Line
+          Title = Some(lit "Monthly trajectory")
+          Annotations = Some [ ChartAnnotation.EventMarker(ChartAnnotationX.Category "Jun", Some(lit "Peak")) ] }
 
       // ── Phase 882 — the temporal x-axis ──
       //
@@ -1592,6 +1692,21 @@ let private dataLabelsOfDrawing (ds: DrawingSpec) : (float * float * string) lis
 let private dataLabelTextsOf (name: string) : string list =
     dataLabelsOfDrawing (loweredCase name) |> List.map (fun (_, _, t) -> t)
 
+/// Phase 3194 — whether a shape is a data label, by `dataLabelsOfDrawing`'s rule.
+let private isDataLabel (sh: Shape) : bool =
+    match sh with
+    | Shape.Label(_, _, TextSource.Literal _, s) -> s.FontSize = Some 12.0 && s.Emphasis = Some Emphasis.Normal
+    | _ -> false
+
+/// Phase 3194 — each data label's x, text and anchor, in emission order.
+let private dataLabelAnchorsOf (ds: DrawingSpec) : (float * string * TextAnchor) list =
+    ds.Shapes
+    |> List.choose (fun sh ->
+        match sh with
+        | Shape.Label(x, _, TextSource.Literal t, s) when isDataLabel sh ->
+            Some(x, t, s.TextAnchor |> Option.defaultValue TextAnchor.Start)
+        | _ -> None)
+
 let private legendSwatches (ds: DrawingSpec) : (float * float) list =
     ds.Shapes
     |> List.choose (fun sh ->
@@ -1632,6 +1747,15 @@ let private plotRight (ds: DrawingSpec) : float =
         | Shape.Line(_, y1, x2, y2, _) when y1 = y2 -> Some x2
         | _ -> None)
     |> List.max
+
+/// Phase 3194 — the plot's top edge: the highest horizontal rule.
+let private plotTop (ds: DrawingSpec) : float =
+    ds.Shapes
+    |> List.choose (fun sh ->
+        match sh with
+        | Shape.Line(_, y1, _, y2, _) when y1 = y2 -> Some y1
+        | _ -> None)
+    |> List.min
 
 let private plotBottom (ds: DrawingSpec) : float =
     ds.Shapes
@@ -3470,6 +3594,173 @@ let chartLoweringTests =
 
                   Expect.equal (plotRight labelled) (plotRight plainer) "same right edge"
                   Expect.equal (plotBottom labelled) (plotBottom plainer) "same bottom edge"
+              }
+
+              // ── Phase 3194 — the rooms the labels are measured against ──
+
+              test "rule 1: a peak's label uses the band above the plot, and a full band still suppresses it" {
+                  // The Jun total, 389 on a 0 to 400 axis, caps 7 px under the
+                  // plot's top edge. Measured to that edge it had no room;
+                  // measured to the subtitle it has 42 px, so all six totals
+                  // draw and the last one's line rises above the top gridline.
+                  let ds = loweredCase "bar-labels-stacked-peak"
+
+                  Expect.equal
+                      (dataLabelTextsOf "bar-labels-stacked-peak")
+                      [ "285"; "275"; "346"; "340"; "354"; "389" ]
+                      "every total, the peak's included"
+
+                  let _, peakY, _ = dataLabelsOfDrawing ds |> List.find (fun (_, _, t) -> t = "389")
+
+                  Expect.isTrue (peakY - 14.4 < plotTop ds) "the peak's label rises above the plot's top edge"
+
+                  // Under a top legend the band ends at the legend row, 20 px
+                  // above the plot, and the 389 cap still clears it…
+                  Expect.equal
+                      (List.length (dataLabelTextsOf "bar-labels-stacked-peak-legend-top"))
+                      6
+                      "a top legend leaves room for the peak"
+
+                  // …but a total AT the axis maximum caps on the plot's top edge,
+                  // and the 13 px between the legend row and its baseline is
+                  // less than a label line: suppressed, both sides of the boundary
+                  // pinned by moving only the legend.
+                  Expect.equal
+                      (dataLabelTextsOf "bar-labels-top-band-full")
+                      [ "285"; "275"; "346"; "340"; "354" ]
+                      "a full band suppresses the label at the maximum"
+
+                  let full = cases |> List.find (fun c -> c.Name = "bar-labels-top-band-full")
+
+                  let underRight =
+                      Charts.lower
+                          { specOf full with
+                              LegendPosition = None }
+                          (Seq.ofList (buildRows full))
+
+                  Expect.equal
+                      (dataLabelsOfDrawing underRight |> List.map (fun (_, _, t) -> t) |> List.last)
+                      "400"
+                      "with the legend at the side, the same total is labelled"
+              }
+
+              test "rule 1: a label above the plot never reaches the frame's text" {
+                  // The label's line runs from one line-height above its
+                  // baseline to the baseline; it must stay below the lowest
+                  // frame text over the plot plus the padding.
+                  for name, frameBottom in
+                      [ "bar-labels-stacked-peak", 38.0 // the subtitle's baseline
+                        "bar-labels-stacked-peak-legend-top", 59.6 ] do // the legend row: 44 + the subtitle line
+                      let ds = loweredCase name
+
+                      for _, y, t in dataLabelsOfDrawing ds do
+                          Expect.isTrue
+                              (y - 14.4 >= frameBottom + 2.0)
+                              (sprintf "%s: the label %s crosses the frame text above it" name t)
+              }
+
+              test "rule 2: on a date axis every end label is written to the LEFT of the point" {
+                  // The last date IS the plot's right edge, so there is no room
+                  // to its right: every end label moves left, end-anchored,
+                  // DataLabelEndOffsetX before the point — one side per chart.
+                  for name, texts in
+                      [ "line-labels-temporal", [ "126"; "192"; "71" ]
+                        "area-labels-temporal", [ "126"; "318"; "389" ] ] do
+                      let ds = loweredCase name
+                      let labels = dataLabelAnchorsOf ds
+                      Expect.equal (labels |> List.map (fun (_, t, _) -> t)) texts (sprintf "%s: every series end" name)
+
+                      Expect.isTrue
+                          (labels
+                           |> List.forall (fun (x, _, a) -> a = TextAnchor.End && x = plotRight ds - 6.0))
+                          (sprintf "%s: one column, end-anchored, 6 px left of the last point" name)
+
+                  // On a band axis the room to the right holds the widest
+                  // label, so the labels stay right, start-anchored.
+                  let peak = loweredCase "line-labels-peak"
+                  let labels = dataLabelAnchorsOf peak
+
+                  Expect.equal
+                      (labels |> List.map (fun (_, t, _) -> t))
+                      [ "126"; "192"; "71" ]
+                      "the solar end too (rule 1)"
+
+                  Expect.isTrue
+                      (labels |> List.forall (fun (_, _, a) -> a = TextAnchor.Start))
+                      "the right-hand side, as before"
+              }
+
+              test "rule 3: a grouped bar draws all its cap labels or none" {
+                  // Six months of three series: the three-digit labels do not fit
+                  // the slot pitch, so NO cap is labelled — the per-label test drew
+                  // the nine two-digit ones and hid every large value.
+                  Expect.isEmpty
+                      (dataLabelsOfDrawing (loweredCase "bar-labels-grouped-width-over"))
+                      "the widest label does not fit: no cap label"
+
+                  // Four months widen the pitch, the widest label fits, and every
+                  // cap is labelled.
+                  Expect.equal
+                      (List.length (dataLabelTextsOf "bar-labels-grouped-width-fits"))
+                      12
+                      "the widest label fits: every cap label"
+              }
+
+              test "a data label yields to an annotation label" {
+                  // The event marker on the last month labels itself at the
+                  // plot's top, beside its line. The solar end label, which rule
+                  // 1 admits there, would overlap it, so it is suppressed; the
+                  // same chart without the marker draws it.
+                  Expect.equal
+                      (dataLabelTextsOf "line-labels-event-marker")
+                      [ "126"; "71" ]
+                      "the label that would meet the marker's label yields"
+
+                  let case = cases |> List.find (fun c -> c.Name = "line-labels-event-marker")
+
+                  let bare =
+                      Charts.lower { specOf case with Annotations = None } (Seq.ofList (buildRows case))
+
+                  Expect.equal
+                      (dataLabelsOfDrawing bare |> List.map (fun (_, _, t) -> t))
+                      [ "126"; "192"; "71" ]
+                      "without the marker the solar end is labelled"
+              }
+
+              test "labels off is unchanged, and no label moves the plot, under every Phase 3194 case" {
+                  for name in
+                      [ "bar-labels-stacked-peak"
+                        "bar-labels-stacked-peak-legend-top"
+                        "bar-labels-top-band-full"
+                        "line-labels-peak"
+                        "line-labels-temporal"
+                        "area-labels-temporal"
+                        "bar-labels-grouped-width-over"
+                        "bar-labels-grouped-width-fits"
+                        "line-labels-event-marker" ] do
+                      let case = cases |> List.find (fun c -> c.Name = name)
+                      let labelled = loweredCase name
+
+                      let off =
+                          Charts.lowerWithStyle
+                              Charts.ChartLimits.defaults
+                              (styleOf case)
+                              { specOf case with DataLabels = None }
+                              (Seq.ofList (buildRows case))
+
+                      Expect.isEmpty (dataLabelsOfDrawing off) (sprintf "%s: Off draws no label" name)
+
+                      let enc (ds: DrawingSpec) : string =
+                          CanonicalJson.encodeNode (Fuaran.drawingSpec "c" ds: Node<obj>)
+
+                      let withoutLabels (ds: DrawingSpec) =
+                          { ds with
+                              Shapes = ds.Shapes |> List.filter (fun sh -> not (isDataLabel sh)) }
+
+                      Expect.equal
+                          (enc (withoutLabels labelled))
+                          (enc off)
+                          (sprintf "%s: Ends adds labels and changes nothing else" name)
               }
 
               // ── Phase 882 — the temporal x-axis ──
