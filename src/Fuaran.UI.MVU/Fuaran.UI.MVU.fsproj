@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.UI.MVU</PackageId>
+    <Description>Fuaran UI on the Fuaran.MVU runtime: a component whose view returns a Fuaran UI tree (TreeView, the tree and the binding sources it reads) is mounted directly, with no element bridge in the application. Live.trees mounts it as Fuaran.MVU.React's Live.elements mounts an element view; TreeMount.draw draws a tree view as a React element, for a host still on the element bridge. Control state stays in the renderer's store. The plain tier: nothing here claims governed mode. Apache-2.0 licensed.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>fuaran;mvu;elm;renderer;react;fable</PackageTags>
+    <!-- Nullness off, on Fuaran.UI.Renderer's own terms: under Fable the ENTRY
+         project's properties govern the whole transpiled graph, so entering here
+         compiles the renderer's sources under this project's settings, and the
+         renderer's browser arms need nullness off. -->
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <!-- Pack source for Fable consumers under fable/, like every client-tier
+       package; the Fable portability gate derives its set from this path. -->
+  <ItemGroup>
+    <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable\" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="TreeView.fs" />
+    <Compile Include="Mount.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
+    <ProjectReference Include="..\Fuaran.UI.Renderer\Fuaran.UI.Renderer.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <PackageReference Include="Fable.Core" />
+    <!-- The runtime and its React mount, on the one FuaranMVUVersion pin. -->
+    <PackageReference Include="Fuaran.MVU" />
+    <PackageReference Include="Fuaran.MVU.React" />
+  </ItemGroup>
+</Project>

@@ -626,7 +626,7 @@ let private interpreter: Interpreter<Msg, Effect, NoResource> =
                   Args = None
                   Destination = Destination.Local }
               Perform =
-                fun () -> Performance.Signal(fun () -> Browser.Dom.console.info ("[demo] files selected:", box files)) })
+                fun _ -> Performance.Signal(fun () -> Browser.Dom.console.info ("[demo] files selected:", box files)) })
         (fun _ NoResource -> failwith "the demo holds no resources")
 
 let private app: Component<unit, Model, Msg, Effect, NoResource, ElementView<Msg>> =

@@ -15,8 +15,15 @@
          the capability seam binds arguments by that qualified name (Phase 712), a rule family is opaque
          (Phase 709), and the IDL gains contracts and the Document space (Phase 644). Placement still rides
          the capability at 0.45.0. FuaranCoreComputeVersion and FuaranProgramVersion stay: both producers'
-         current releases floor Core below 0.45.0, which this pin lifts. -->
-    <FuaranCorePackagesVersion>0.46.0</FuaranCorePackagesVersion>
+         current releases floor Core below 0.45.0, which this pin lifts.
+         Raised 0.46.0 -> 0.47.1 for Phase 3054, every package together (0.47.0 was tagged and never
+         published; 0.47.1 publishes its content): AggFn gains the weighted aggregates and EffectiveN,
+         AggregateError gains their refusals, and the IDL declaration check refuses a tuple reaching a node
+         through a recursive reference's arguments. No source here changed. Fuaran.MVU 0.3.0 and later floor
+         Core at 0.47.1, which is why this raise comes with the runtime's. FuaranCoreComputeVersion (0.50.1)
+         and FuaranProgramVersion (0.20.0) stay: both floor Core at 0.46.0, which this pin lifts, and both
+         compile and run on 0.47.1. 0.48.0 is an untagged Core draft and is not pinned. -->
+    <FuaranCorePackagesVersion>0.47.1</FuaranCorePackagesVersion>
     <!-- The SECOND producer. From 0.33.0 the compute layer - Fuaran.Core.DataFrame,
          Fuaran.Core.Column.Ops and Fuaran.Core.DataFrame.Conformance - ships from its own
          repository, Fuaran-Core/fuaran-core-compute, under its ORIGINAL package ids and
@@ -64,10 +71,14 @@
     <FuaranProgramVersion>0.20.0</FuaranProgramVersion>
     <!-- The FOURTH producer: the model-update-view runtime (Fuaran.MVU, its React mount
          Fuaran.MVU.React and the browser host Fuaran.MVU.Browser), released packages only. Consumed
-         by the browser samples samples/demo and samples/apply-demo, which run on it (Phase 721);
-         no shipping Fuaran.UI.* package takes this dependency. 0.1.0 floors Fuaran.Core at 0.44.1,
-         which the Core pins here lift. -->
-    <FuaranMVUVersion>0.1.0</FuaranMVUVersion>
+         by the browser samples samples/demo and samples/apply-demo, which run on it (Phase 721),
+         and by one shipping package, Fuaran.UI.MVU (Phase 3175), which takes Fuaran.MVU and
+         Fuaran.MVU.React, so its nuspec names them at this version. 0.4.0 (Phase 3054; 0.2.0 and 0.3.0
+         crossed in one hop) floors Fuaran.Core at 0.47.1, which the Core pins here meet. 0.3.0 hands a
+         performer its Placement and enforces a kind's Replies; 0.4.0 adds erased child composition to
+         Fuaran.MVU and the browser's address to Fuaran.MVU.Browser (StandardResource.Location,
+         StandardAnswer.LocationChanged), which neither sample matches over. -->
+    <FuaranMVUVersion>0.4.0</FuaranMVUVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="FSharp.Core" Version="10.1.300" />
