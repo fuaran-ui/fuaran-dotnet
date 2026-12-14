@@ -1783,7 +1783,8 @@ let cellToBool (c: Fuaran.Core.Cell) : Result<bool, string> =
 /// interprets the result as one cell (see the section note above), and its
 /// result's one schema entry is the BOUND FIELD (Phase 2209, WIRE_FORMAT
 /// §3.6.27) — read from the same evaluation, so a slot that shows the field's
-/// unit evaluates the pipeline once. Every other binding case resolves exactly as
+/// unit evaluates the pipeline once. A `State` slot holding a `JVal` scalar reads
+/// through the same coercion; every other binding case resolves exactly as
 /// `resolve` does and has no bound field.
 let resolveScalarWithField<'T>
     (coerce: Fuaran.Core.Cell -> Result<'T, string>)
@@ -1853,6 +1854,25 @@ let resolveScalarWithField<'T>
                     )
 
             resolution, field
+    // A State slot holding a wire value — a form field's seed and an
+    // `Action.SetState` write are both `JVal` — reads in a scalar slot through
+    // the slot's own coercion, as a Transform's cell does. The generic unbox
+    // cannot: on .NET it throws and the slot renders empty, and under Fable it
+    // is erased, so the union object itself reached a text slot (and React).
+    // A composite is refused here for the same reason.
+    | Binding.State(key, _) ->
+        match Map.tryFind key sources.State with
+        | Some(:? JVal as stored) ->
+            let resolution =
+                match jvalToCell stored with
+                | Some cell ->
+                    match coerce cell with
+                    | Ok v -> Resolved v
+                    | Error m -> Errored(sprintf "State '%s': %s" key m)
+                | None -> Errored(sprintf "State '%s' holds a composite value, which a scalar slot cannot show" key)
+
+            resolution, None
+        | _ -> resolve<'T> sources binding, None
     | other -> resolve<'T> sources other, None
 
 /// Resolve a binding in a SCALAR slot: `Binding.Transform` evaluates through the

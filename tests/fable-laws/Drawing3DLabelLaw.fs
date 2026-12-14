@@ -1,7 +1,7 @@
 module FableLaws.Drawing3DLabelLaw
 
 // ============================================================================
-//  Law 22 (Phase 3195, D83): a 3D label that would cross the drawing's edge
+//  Law 23 (Phase 3195, D83): a 3D label that would cross the drawing's edge
 //  is placed the same way on both pipelines.
 //
 //  The edge rule measures a literal label with `Fuaran.UI.TextMetrics` and

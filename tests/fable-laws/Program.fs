@@ -268,7 +268,13 @@ let main _ =
     for line in colourDesigner.Lines do
         printfn "%s" line
 
-    // ---- law 22 (Phase 3195): the 3D label edge rule places a label the same way on both pipelines ----
+    // ---- law 22: a bound text slot over a JVal State value reads as its text ----
+    let stateText = StateTextLaw.stateTextLaw ()
+
+    for line in stateText.Lines do
+        printfn "%s" line
+
+    // ---- law 23 (Phase 3195): the 3D label edge rule places a label the same way on both pipelines ----
     let drawing3DLabel = Drawing3DLabelLaw.drawing3DLabelLaw ()
 
     for line in drawing3DLabel.Lines do
@@ -299,6 +305,7 @@ let main _ =
         + programDetail.Violations
         + themeNumber.Violations
         + colourDesigner.Violations
+        + stateText.Violations
         + drawing3DLabel.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----
