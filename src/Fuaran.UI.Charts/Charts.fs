@@ -4452,14 +4452,27 @@ let private seriesMarks<'Msg>
       GroupedBarX = groupedBarX
       SeriesShapes = seriesShapes }
 
+/// The box a drawn label occupies (Phase 3194): `X0..X1` along x, and from one
+/// line above its baseline (`Y0`) down to the baseline (`Y1`) — the extent every
+/// fit in this lowering already measures a label by.
+[<RequireQualifiedAccess>]
+type private LabelBox =
+    { X0: float
+      Y0: float
+      X1: float
+      Y1: float }
+
 /// The selective data labels: bar caps and line or area endpoints, each gated on the text fitting.
 let private dataLabels<'Msg>
     (style: ChartStyle)
     (spec: ChartSpec<'Msg>)
     (data: SeriesData)
     (valueAxis: ValueAxis)
+    (frame: Frame)
+    (legendLayout: LegendLayout)
     (plot: PlotArea)
     (marks: SeriesMarks)
+    (annotationLabelBoxes: LabelBox list)
     : Shape list =
     let n = data.N
     let series = data.Series
@@ -4535,6 +4548,62 @@ let private dataLabels<'Msg>
         // palette is not chosen for).
         textStyle style (Some style.LabelOpacity) anchor dataLabelSize Emphasis.Normal
 
+    // ── The rooms a label is measured against (Phase 3194, D82) ──────────────
+    //
+    // Phase 881's posture stands — fit the room the picture already has, or be
+    // suppressed — and three of the rooms it measured were wrong, each dropping
+    // exactly the label a reader looks for.
+    //
+    //   1. THE TOP BAND. Above a positive cap, and above an end label, the room
+    //      runs to the bottom of whatever the frame draws above the plot — the
+    //      title, the subtitle, a top legend row, the display-unit slot — and
+    //      not to the plot's top edge. The value axis rounds up to a neat
+    //      maximum, so the tallest mark always sits just under that edge, and
+    //      measuring to it dropped the peak's label on every chart whose peak
+    //      came near the maximum. A text's bottom edge is its baseline, the
+    //      convention every fit here measures a label by. Where the band is full
+    //      the ceiling is the plot's top edge, as before. The room BELOW a
+    //      negative cap is unchanged.
+    //   2. THE END LABEL'S SIDE. One decision per chart, below.
+    //   3. ONE WIDTH DECISION FOR GROUPED CAPS. Below.
+    //
+    // And a data label never overlaps an annotation label: the annotation
+    // labels are drawn last and are the authored words, so a data label whose
+    // box (grown by the padding) meets one is suppressed.
+    let topBandBottom =
+        [ if Option.isSome spec.Title then
+              style.TitleBaselineY
+          if Option.isSome spec.Subtitle then
+              style.SubtitleBaselineY
+          if legendLayout.LegendPos = ChartLegendPosition.Top then
+              max
+                  (style.LegendSwatchY + frame.SubtitleBand + style.LegendSwatchSize)
+                  (style.LegendLabelBaselineY + frame.SubtitleBand)
+          if valueAxis.YDisplayUnit.Label <> "" && Option.isNone spec.Subtitle then
+              plotY0 - style.AxisTitleTopOffset ]
+        |> List.fold max 0.0
+
+    let ceiling = r2 (min topBandBottom plotY0 + style.DataLabelPadding)
+
+    /// Whether a label's box, grown by the padding, meets an annotation label's.
+    let meetsAnnotation (anchor: TextAnchor) (x: float) (baseline: float) (text: string) : bool =
+        let w = TextMetrics.width dataLabelSize text
+
+        let x0 =
+            match anchor with
+            | TextAnchor.Middle -> x - w / 2.0
+            | TextAnchor.End -> x - w
+            | _ -> x
+
+        let pad = style.DataLabelPadding
+        let bx0 = x0 - pad
+        let bx1 = x0 + w + pad
+        let by0 = baseline - dataLabelLine - pad
+        let by1 = baseline + pad
+
+        annotationLabelBoxes
+        |> List.exists (fun b -> bx0 < b.X1 && b.X0 < bx1 && by0 < b.Y1 && b.Y0 < by1)
+
     /// The single fit gate: `TextMetrics.fitsBox` (Phase 879) against the room
     /// the placement actually has. No fit, no label — never a clip, never an
     /// overlap, and never a fallback placement inside the bar (a label inside a
@@ -4548,8 +4617,14 @@ let private dataLabels<'Msg>
         (maxHeight: float)
         (text: string)
         : Shape list =
-        if TextMetrics.fitsBox dataLabelSize style.TextLineHeightFactor maxWidth maxHeight text then
-            [ Shape.Label(r2 x, r2 baseline, TextSource.Literal text, dataLabelStyle anchor) ]
+        let lx = r2 x
+        let lb = r2 baseline
+
+        if
+            TextMetrics.fitsBox dataLabelSize style.TextLineHeightFactor maxWidth maxHeight text
+            && not (meetsAnnotation anchor lx lb text)
+        then
+            [ Shape.Label(lx, lb, TextSource.Literal text, dataLabelStyle anchor) ]
         else
             []
 
@@ -4562,10 +4637,11 @@ let private dataLabels<'Msg>
         let capY = yScale v
         let maxWidth = max 0.0 (pitch - 2.0 * style.DataLabelPadding)
 
-        // The room in the direction the label goes, less the cap clearance and
-        // the plot-edge padding. Above for a positive cap, below for a negative
-        // one; `DataLabelOffsetY` is one constant used twice, so the two
-        // placements are mirrors and neither can drift from the other.
+        // The room in the direction the label goes, less the cap clearance:
+        // below a negative cap, to the plot's bottom edge less the padding; above
+        // a positive one, to the ceiling (rule 1). `DataLabelOffsetY` is one
+        // constant used twice, so the two placements are mirrors and neither can
+        // drift from the other.
         if v < 0.0 then
             dataLabel
                 TextAnchor.Middle
@@ -4580,7 +4656,7 @@ let private dataLabels<'Msg>
                 cx
                 (capY - style.DataLabelOffsetY)
                 maxWidth
-                (capY - plotY0 - style.DataLabelOffsetY - style.DataLabelPadding)
+                (capY - style.DataLabelOffsetY - ceiling)
                 (yTickText v)
 
     /// The series-endpoint labels, in series order. Two gates, and the second
@@ -4594,41 +4670,73 @@ let private dataLabels<'Msg>
             []
         else
             let px = xCentre (n - 1)
-            let labelX = px + style.DataLabelEndOffsetX
-            // The width budget runs to the PLOT's right edge, not the canvas's:
-            // beyond it lies the legend column (or the right margin), and a
-            // label that ran into the legend would be exactly the collision the
-            // gate exists to refuse.
-            let maxWidth = max 0.0 (plotX1 - labelX - style.DataLabelPadding)
-
-            let mutable admitted: float list = []
-            let mutable shapes: Shape list = []
 
             // Phase 2809 — a series whose LAST value is missing or withheld has
             // no endpoint to label: the label sits at the last row's x, and a
             // number there would belong to no mark.
-            for v in List.init m valueAt |> List.choose id do
-                let baseline = yScale v - style.DataLabelEndNudgeY
+            let values = List.init m valueAt |> List.choose id
 
-                let separated =
-                    admitted
-                    |> List.forall (fun b -> abs (b - baseline) >= dataLabelLine + style.DataLabelPadding)
+            /// The separation gate over the values in series order: a value is
+            /// offered to `admit` (its baseline, its text) only when its line
+            /// clears every label already admitted, and `admit` says whether it
+            /// is drawn.
+            let admitInOrder (admit: float -> string -> 'T option) : 'T list =
+                let mutable admitted: float list = []
+                let mutable drawn: 'T list = []
 
-                if separated then
-                    let emitted =
-                        dataLabel
-                            TextAnchor.Start
-                            labelX
-                            baseline
-                            maxWidth
-                            (baseline - plotY0 - style.DataLabelPadding)
-                            (yTickText v)
+                for v in values do
+                    let baseline = yScale v - style.DataLabelEndNudgeY
 
-                    if not (List.isEmpty emitted) then
-                        admitted <- baseline :: admitted
-                        shapes <- shapes @ emitted
+                    let separated =
+                        admitted
+                        |> List.forall (fun b -> abs (b - baseline) >= dataLabelLine + style.DataLabelPadding)
 
-            shapes
+                    if separated then
+                        match admit baseline (yTickText v) with
+                        | Some d ->
+                            admitted <- baseline :: admitted
+                            drawn <- drawn @ [ d ]
+                        | None -> ()
+
+                drawn
+
+            let heightRoom (baseline: float) = baseline - ceiling
+
+            // Rule 2 — THE SIDE, one decision per chart. The labels the
+            // vertical gates admit (separation and the height to the ceiling)
+            // are measured, and the widest decides: where it fits to the right
+            // of the last point, every label goes right, as before; where it
+            // does not — on a date axis the last point IS the plot's right edge,
+            // so nothing fits there — every label goes LEFT, end-anchored
+            // `DataLabelEndOffsetX` before the point on the same baseline, the
+            // exact mirror of the right-hand placement. One side per chart keeps
+            // the labels in one column, so the separation rule above applies
+            // unchanged.
+            let widest =
+                admitInOrder (fun baseline text ->
+                    if dataLabelLine <= heightRoom baseline then
+                        Some(TextMetrics.width dataLabelSize text)
+                    else
+                        None)
+                |> List.fold max 0.0
+
+            // The width budget on the right runs to the PLOT's right edge, not
+            // the canvas's: beyond it lies the legend column (or the right
+            // margin), and a label that ran into the legend would be exactly the
+            // collision the gate exists to refuse. On the left it runs to the
+            // plot's left edge.
+            let rightX = px + style.DataLabelEndOffsetX
+            let rightRoom = max 0.0 (plotX1 - rightX - style.DataLabelPadding)
+
+            let anchor, labelX, maxWidth =
+                if widest <= rightRoom then
+                    TextAnchor.Start, rightX, rightRoom
+                else
+                    let leftX = px - style.DataLabelEndOffsetX
+                    TextAnchor.End, leftX, max 0.0 (leftX - frame.PlotX0 - style.DataLabelPadding)
+
+            admitInOrder (fun baseline text ->
+                List.tryHead (dataLabel anchor labelX baseline maxWidth (heightRoom baseline) text))
 
     let dataLabelShapes =
         if not dataLabelsOn then
@@ -4645,11 +4753,28 @@ let private dataLabels<'Msg>
                           let cums = cumsFor i
                           yield! capLabel (stackedBarX i + stackedBarW / 2.0) bandW cums.[m] ]
             | ChartKind.Bar ->
-                [ for j in 0 .. m - 1 do
-                      for i in 0 .. n - 1 do
-                          match series.[j].[i] with
-                          | Some v -> yield! capLabel (groupedBarX i j + groupedBarW / 2.0) groupedSubW v
-                          | None -> () ]
+                // Rule 3 — ONE WIDTH DECISION for the grouped caps, made on the
+                // widest label of the chart against the slot pitch. Tested one
+                // label at a time, the narrow numbers fitted and the wide ones
+                // did not, so the picture labelled the small values and hid the
+                // large ones. Now either every cap label passes the width test
+                // or none is drawn; the height test stays per label.
+                let widest =
+                    [ for j in 0 .. m - 1 do
+                          for i in 0 .. n - 1 do
+                              match series.[j].[i] with
+                              | Some v -> TextMetrics.width dataLabelSize (yTickText v)
+                              | None -> () ]
+                    |> List.fold max 0.0
+
+                if widest <= max 0.0 (groupedSubW - 2.0 * style.DataLabelPadding) then
+                    [ for j in 0 .. m - 1 do
+                          for i in 0 .. n - 1 do
+                              match series.[j].[i] with
+                              | Some v -> yield! capLabel (groupedBarX i j + groupedBarW / 2.0) groupedSubW v
+                              | None -> () ]
+                else
+                    []
             | ChartKind.Area when stacked ->
                 // The band's own UPPER boundary is the edge that was drawn, so
                 // it is the cumulative value there — not the series' own datum,
@@ -4664,10 +4789,15 @@ let private dataLabels<'Msg>
 /// The annotations: reference lines, range bands and event markers, and their collision-resolved labels.
 [<RequireQualifiedAccess>]
 type private AnnotationMarks =
-    { ReferenceLineShapes: Shape list
-      RangeBandShapes: Shape list
-      EventMarkerShapes: Shape list
-      AnnotationLabelShapes: Shape list }
+    {
+        ReferenceLineShapes: Shape list
+        RangeBandShapes: Shape list
+        EventMarkerShapes: Shape list
+        AnnotationLabelShapes: Shape list
+        /// Phase 3194 — the box each drawn annotation label occupies, in the
+        /// order of `AnnotationLabelShapes`; the data labels yield to these.
+        AnnotationLabelBoxes: LabelBox list
+    }
 
 /// Computes `AnnotationMarks`.
 let private annotationMarks
@@ -4731,15 +4861,37 @@ let private annotationMarks
     /// PRESENCE and may overrun, which is the same honest boundary `boundText`
     /// draws for truncation (text-contract clauses 3 and 4). A suppressed label
     /// never suppresses its annotation: the line still draws.
-    let annotationLabel (x: float) (baseline: float) (maxWidth: float) (maxHeight: float) (t: TextSource) : Shape list =
-        let fits =
+    ///
+    /// Each admitted label comes with the BOX it occupies (Phase 3194), so the
+    /// data labels can yield to it: the drawn `x` and baseline, the text's
+    /// measured width (a non-`Literal` arm, whose text is not known here, is
+    /// given the whole width budget it was admitted against), and one line
+    /// above the baseline.
+    let annotationLabel
+        (x: float)
+        (baseline: float)
+        (maxWidth: float)
+        (maxHeight: float)
+        (t: TextSource)
+        : (Shape * LabelBox) list =
+        let fits, w =
             match t with
             | TextSource.Literal s ->
-                TextMetrics.fitsBox style.AnnotationLabelFontSize style.TextLineHeightFactor maxWidth maxHeight s
-            | _ -> true
+                TextMetrics.fitsBox style.AnnotationLabelFontSize style.TextLineHeightFactor maxWidth maxHeight s,
+                TextMetrics.width style.AnnotationLabelFontSize s
+            | _ -> true, maxWidth
 
         if fits then
-            [ Shape.Label(r2 x, r2 baseline, t, annotationLabelStyle) ]
+            let lx = r2 x
+            let lb = r2 baseline
+
+            [ Shape.Label(lx, lb, t, annotationLabelStyle),
+              { LabelBox.X0 = lx
+                Y0 =
+                  lb
+                  - TextMetrics.lineHeight style.AnnotationLabelFontSize style.TextLineHeightFactor
+                X1 = lx + w
+                Y1 = lb } ]
         else
             []
 
@@ -4893,7 +5045,7 @@ let private annotationMarks
     let eventLabelRight: float[] =
         labelRightOf (Array.init eventMarkers.Length eventMarkerX)
 
-    let annotationLabelShapes: Shape list =
+    let annotationLabels: (Shape * LabelBox) list =
         [ for v, label in referenceLines do
               match label with
               | None -> ()
@@ -4997,7 +5149,8 @@ let private annotationMarks
     { ReferenceLineShapes = referenceLineShapes
       RangeBandShapes = rangeBandShapes
       EventMarkerShapes = eventMarkerShapes
-      AnnotationLabelShapes = annotationLabelShapes }
+      AnnotationLabelShapes = annotationLabels |> List.map fst
+      AnnotationLabelBoxes = annotationLabels |> List.map snd }
 
 /// The legend's shapes at the position `legendLayout` chose, and the title and subtitle.
 [<RequireQualifiedAccess>]
@@ -6180,8 +6333,11 @@ let private lowerRows<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (rows: R
         axisChrome style spec data valueAxis categoryAxis frame legendLayout plot
 
     let marks = seriesMarks style spec data valueAxis categoryAxis frame plot
-    let dataLabelShapes = dataLabels style spec data valueAxis plot marks
     let annotations = annotationMarks style data categoryAxis frame plot
+
+    let dataLabelShapes =
+        dataLabels style spec data valueAxis frame legendLayout plot marks annotations.AnnotationLabelBoxes
+
     let titles = legendAndTitles style spec frame legendLayout plot axisChrome
     let pieShapes = pieMarks style data valueAxis frame plot
 

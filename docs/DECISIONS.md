@@ -10,6 +10,56 @@ consequence.
 
 ---
 
+## 2026-12-14 — D82: a data label's rooms — the band above the plot, one side for the end labels, one width for the grouped caps
+
+**Ruled (2026-12-14, Phase 3194).** Phase 881's posture stands: under `dataLabels: "Ends"` a label fits the room the
+picture already has or it is suppressed, and no label moves a margin. Three of the rooms it measured were wrong, and
+each dropped exactly the label a reader looks for. Measured on the six-month, three-series rows of the published
+chart atlas through the reference lowering before the change: a stacked bar drew 5 of 6 totals (the 389 total caps 7
+px under the top of a 0 to 400 axis, with 0.27 px of room against the 14.4 a line needs); a line drew 2 of 3 ends
+(192 on 0 to 200 had 3.6 px); a line and a stacked area on a temporal axis drew 0 of 3 (the last date IS the plot's
+right edge, so the width budget was zero); a grouped bar drew 9 of 18 caps, every two-digit value and no three-digit
+one. Three rules, every host, the same bytes:
+
+1. **The top band.** The height above a positive bar cap and above a series-end label runs to the CEILING: the
+   lowest bottom edge of what the frame draws above the plot — the title's baseline, the subtitle's, the top legend
+   row's bottom (`max(swatch bottom, label baseline)`), the display-unit slot's baseline — capped at the plot's top
+   edge, plus `DataLabelPadding`. A text's bottom edge is its baseline, the convention every fit in the lowering
+   already measures a label by. With nothing drawn above the plot the ceiling is the canvas top plus the padding;
+   where the band is full it is the plot's top edge, and the result is today's. The room below a negative cap is
+   unchanged.
+2. **The end label's side.** The end labels the vertical gates admit (separation, then the height to the ceiling)
+   are measured, and the widest decides once per chart: where it fits right of the last point, every end label goes
+   right, as before; where it does not, every end label is written to the LEFT, end-anchored `DataLabelEndOffsetX`
+   before the point on the same baseline, its width budget running to the plot's left edge. One side per chart
+   keeps the labels in one column, so the separation rule applies unchanged.
+3. **One width decision for grouped caps.** A grouped bar's cap labels pass the width test together, on the widest
+   label text of the chart against the slot pitch, or none is drawn. The height test stays per label. A stacked
+   bar's totals keep their own pitch, the band.
+
+**And a data label never overlaps an annotation label.** Every admitted annotation label carries its box (its drawn
+x and baseline, its measured width — the whole width budget for a non-`Literal` arm, whose text is not known — and
+one line above the baseline), and a data label whose box, grown by `DataLabelPadding`, meets one is suppressed. The
+annotation labels are the authored words and are drawn last; the data label is the one that yields. Rule 1 is what
+makes this reachable: an event marker's label sits just inside the plot's top, where a label admitted by the band
+can now reach.
+
+*Rejected for rule 1:* extending the value axis (a domain with headroom for the label). It rescales every labelled
+chart — every bar, gridline and tick moves when labels are switched on — which breaks the posture that `Off` and
+`Ends` share one geometry, and it buys room the picture already has above the plot. *Rejected for rule 2:* a side
+per label, which splits the end labels into two columns that the separation rule cannot compare. *Rejected for rule
+3:* the per-label test, which is what drew the small values and hid the large ones.
+
+**Consequence.** `Fuaran.UI.Charts` changes behaviour with no signature change, in the open 0.119.0 slot. No
+existing `chart-lowering` golden moves (none of the 24 `"Ends"` inputs has a peak near its maximum, a temporal axis,
+a grouped label over its pitch, or an annotation); nine new vectors pin each rule on both sides of its boundary and
+the annotation rule, and `fuaran-ts`, `fuaran-py` and `fuaran-rs` reproduce them. A top legend does not fill the band
+(it ends 20 px above the plot), so under one a cap label is admitted unless its cap is within about 1.4 px of the
+plot's top: `bar-labels-top-band-full` pins that side. `CHART-LOWERING-TEXT-CONTRACT.md` and `WIRE_FORMAT.md` §3.6.42
+state the rules.
+
+---
+
 ## 2026-12-14 — D81: Form and container interaction extensions — `TextFormat.Password`, bounded `Box.keyBindings`, `ScrollArea.followEnd`, and `FormFieldKind.Slider`
 
 **Ruled (2026-12-14, Phase 3180).** Real interactive forms and workspace containers hit four capability bounds that previously pushed authors out of pure `Node` trees into raw DOM listeners or `Custom` controls: password secrets lacking redaction/masking hooks, keyboard shortcuts on focusable containers, streaming/log auto-scroll regions, and continuous bounded numeric sliders with units:

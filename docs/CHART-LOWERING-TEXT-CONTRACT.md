@@ -59,6 +59,18 @@ reaches the accessible summary. That is what keeps suppression a LAYOUT decision
 silent loss of authored content, and it is the reason clause 2 survives a gate that can refuse to
 draw something: nothing was dropped, one rendering of it was declined.
 
+**The data labels' rooms (Phase 3194, `DECISIONS.md` D82).** A data label is always a `Literal` —
+the lowering formats it from a value — so it is always measured, on Phase 881's rule, against the
+room its placement has. Three rooms are stated so every host measures the same one: above a positive
+cap or a series end the room runs to the bottom of what the frame draws above the plot (title,
+subtitle, a top legend row, the display-unit slot; a text's bottom edge is its baseline), capped at
+the plot's top edge, plus `DataLabelPadding`; the series-end labels take ONE side per chart, right of
+the last point when the widest admitted one fits there and otherwise left of it; and a grouped bar's
+cap labels take ONE width decision, on the widest of them. A data label also yields to an annotation
+label: it is suppressed when its box, grown by the padding, meets an admitted annotation label's box,
+and a non-`Literal` annotation label, whose text is not known here, is taken to fill the whole width
+budget it was admitted against.
+
 **5. The axis-title fallback is a `Literal` the lowering mints, and it applies to ABSENCE only.**
 An axis with no declared title falls back to its capitalised field name, so an axis is never
 nameless. A *declared* title — of any arm — always wins; the fallback is never reached because a
