@@ -2057,9 +2057,30 @@ module InputPlan =
         |> Option.bind (BindingResolver.tryResolve sources)
         |> Option.defaultValue false
 
+    // A control's value, read through its field's own payload codec, so a State
+    // key holding a wire value (a seed, an `Action.SetState` write) reads as the
+    // payload a raw client edit stores (`BindingResolver.resolveFieldValue`).
+    let private fieldText sources (b: Binding<string>) =
+        BindingResolver.tryResolveFieldValue FieldValue.decodeText sources b
+
+    let private fieldNumber sources (b: Binding<float>) =
+        BindingResolver.tryResolveFieldValue FieldValue.decodeNumber sources b
+
+    let private fieldBool sources (b: Binding<bool>) =
+        BindingResolver.tryResolveFieldValue FieldValue.decodeBool sources b
+
+    let private fieldRange sources (b: Binding<RangePair>) =
+        BindingResolver.tryResolveFieldValue FieldValue.decodeRange sources b
+
+    let private fieldDateRange sources (b: Binding<DateTimeRangePair>) =
+        BindingResolver.tryResolveFieldValue FieldValue.decodeDateRange sources b
+
+    let private fieldTokens sources (b: Binding<string list>) =
+        BindingResolver.tryResolveFieldValue FieldValue.decodeTokens sources b
+
     /// A string slot's choice: null / empty is no selection.
     let private chosen (sources: BindingResolver.BindingSources) (binding: Binding<string>) : string option =
-        BindingResolver.tryResolve sources binding
+        fieldText sources binding
         // `IsNullOrEmpty` rather than `isNull`: the resolved string is
         // non-nullable to the type checker (FS3261 under nullness), and a
         // default-less State still resolves null at run time.
@@ -2532,7 +2553,7 @@ module InputPlan =
                 (Css.formControl t)
                 t
                 (required
-                 @ [ Prop.Value(BindingResolver.tryResolve sources v |> Option.defaultValue "") ]
+                 @ [ Prop.Value(fieldText sources v |> Option.defaultValue "") ]
                  @ passwordAttrs
                  @ ruleAttrs true field.Rule
                  @ [ change "" ])
@@ -2543,7 +2564,7 @@ module InputPlan =
                 "fuaran-form-input"
                 "number"
                 (required
-                 @ [ Prop.Value(BindingResolver.tryResolve sources v |> Option.defaultValue 0.0 |> string) ]
+                 @ [ Prop.Value(fieldNumber sources v |> Option.defaultValue 0.0 |> string) ]
                  @ ruleAttrs true field.Rule
                  @ [ change "" ])
         | FormFieldKind.RangedNumber(FieldView.Number v, _, mn, mx, st) ->
@@ -2553,7 +2574,7 @@ module InputPlan =
                 "fuaran-form-input"
                 "number"
                 (required
-                 @ [ Prop.Value(BindingResolver.tryResolve sources v |> Option.defaultValue 0.0 |> string) ]
+                 @ [ Prop.Value(fieldNumber sources v |> Option.defaultValue 0.0 |> string) ]
                  @ bounds (mn |> Option.map string) (mx |> Option.map string) st
                  @ ruleAttrs true field.Rule
                  @ [ change "" ])
@@ -2561,7 +2582,7 @@ module InputPlan =
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.number)
 
             let rawVal =
-                BindingResolver.tryResolve sources v
+                fieldNumber sources v
                 |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.number
 
             input
@@ -2573,7 +2594,7 @@ module InputPlan =
                  @ [ change "" ])
         | FormFieldKind.Checkbox(FieldView.Bool v, _) ->
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.checkbox)
-            let current = BindingResolver.tryResolve sources v |> Option.defaultValue false
+            let current = fieldBool sources v |> Option.defaultValue false
 
             input
                 "fuaran-form-checkbox"
@@ -2583,7 +2604,7 @@ module InputPlan =
         // and a RESOLVED `aria-checked`, so first paint announces it rightly.
         | FormFieldKind.Toggle(FieldView.Bool v, _) ->
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.checkbox)
-            let current = BindingResolver.tryResolve sources v |> Option.defaultValue false
+            let current = fieldBool sources v |> Option.defaultValue false
 
             input
                 (Css.formControl "toggle")
@@ -2626,8 +2647,7 @@ module InputPlan =
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.range)
 
             let current: RangePair =
-                BindingResolver.tryResolve sources v
-                |> Option.defaultValue { Min = 0.0; Max = 0.0 }
+                fieldRange sources v |> Option.defaultValue { Min = 0.0; Max = 0.0 }
 
             Plan.classChildren
                 "span"
@@ -2655,7 +2675,7 @@ module InputPlan =
                  @ ident
                  @ required
                  @ [ Prop.Attr("rows", string rows)
-                     Prop.Value(BindingResolver.tryResolve sources v |> Option.defaultValue "") ]
+                     Prop.Value(fieldText sources v |> Option.defaultValue "") ]
                  @ ruleAttrs false field.Rule
                  @ [ change "" ])
                 Content.Empty
@@ -2685,7 +2705,7 @@ module InputPlan =
                        // Phase 1648 — the null collapse: a default-less State
                        // resolves `null`.
                        @ [ Prop.Value(
-                               BindingResolver.tryResolve sources v
+                               fieldText sources v
                                |> Option.filter (fun s -> not (System.String.IsNullOrEmpty s))
                                |> Option.defaultValue ""
                            ) ])
@@ -2694,7 +2714,7 @@ module InputPlan =
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.rating)
 
             let shown =
-                BindingResolver.tryResolve sources v
+                fieldNumber sources v
                 |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.rating
                 |> RatingModel.clamp max
 
@@ -2717,7 +2737,7 @@ module InputPlan =
                 "color"
                 (required
                  @ [ Prop.Value(
-                         BindingResolver.tryResolve sources v
+                         fieldText sources v
                          |> Option.filter Fuaran.UI.HostPrelude.HexColor.isValid
                          |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.color
                      ) ]
@@ -2745,7 +2765,7 @@ module InputPlan =
                          Prop.Attr("data-fuaran-tokens-constrained", (if allowFreeText then "false" else "true")) ]
                        @ required
                        @ [ Prop.Value(
-                               BindingResolver.tryResolve sources v
+                               fieldTokens sources v
                                |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
                                |> TokensModel.toCommaSeparated
                            ) ])
@@ -2785,7 +2805,7 @@ module InputPlan =
                 (Css.formControl t)
                 t
                 (required
-                 @ [ Prop.Value(BindingResolver.tryResolve sources v |> Option.defaultValue "") ]
+                 @ [ Prop.Value(fieldText sources v |> Option.defaultValue "") ]
                  @ bounds mn mx st
                  @ ruleAttrs true field.Rule
                  @ [ change "" ])
@@ -2796,8 +2816,7 @@ module InputPlan =
             let t = dateInputType variant
 
             let current: DateTimeRangePair =
-                BindingResolver.tryResolve sources v
-                |> Option.defaultValue { From = ""; To = "" }
+                fieldDateRange sources v |> Option.defaultValue { From = ""; To = "" }
 
             Plan.classChildren
                 "span"
@@ -2861,7 +2880,7 @@ module InputPlan =
                 [ Prop.Attr("class", Css.Class.FilterInput)
                   Prop.Attr("type", "text")
                   Prop.Attr("placeholder", labelText)
-                  Prop.Value(BindingResolver.tryResolve sources (auto v) |> Option.defaultValue "")
+                  Prop.Value(fieldText sources (auto v) |> Option.defaultValue "")
                   marker
                   change "" ]
         | FormFieldKind.TextArea(FieldView.Text v, _, rows) ->
@@ -2869,7 +2888,7 @@ module InputPlan =
                 "textarea"
                 [ Prop.Attr("class", Css.Class.FilterInput)
                   Prop.Attr("rows", string rows)
-                  Prop.Value(BindingResolver.tryResolve sources (auto v) |> Option.defaultValue "")
+                  Prop.Value(fieldText sources (auto v) |> Option.defaultValue "")
                   marker
                   change "" ]
                 Content.Empty
@@ -2878,12 +2897,12 @@ module InputPlan =
             input
                 [ Prop.Attr("class", Css.Class.FilterInput)
                   Prop.Attr("type", "number")
-                  Prop.Value(BindingResolver.tryResolve sources (auto v) |> Option.defaultValue 0.0 |> string)
+                  Prop.Value(fieldNumber sources (auto v) |> Option.defaultValue 0.0 |> string)
                   marker
                   change "" ]
         | FormFieldKind.Slider(mx, mn, _, st, un, FieldView.Number v) ->
             let rawVal =
-                BindingResolver.tryResolve sources (auto v)
+                fieldNumber sources (auto v)
                 |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.number
 
             input (
@@ -2897,12 +2916,11 @@ module InputPlan =
                 [ Prop.Attr("class", Css.Class.FilterCheckbox)
                   Prop.Attr("type", "checkbox")
                   marker
-                  Prop.Checked(BindingResolver.tryResolve sources (auto v) |> Option.defaultValue false, "checked")
+                  Prop.Checked(fieldBool sources (auto v) |> Option.defaultValue false, "checked")
                   change "" ]
         // Phase 766 — the switch semantics must be in the served HTML too.
         | FormFieldKind.Toggle(FieldView.Bool v, _) ->
-            let current =
-                BindingResolver.tryResolve sources (auto v) |> Option.defaultValue false
+            let current = fieldBool sources (auto v) |> Option.defaultValue false
 
             input
                 [ Prop.Attr("class", Css.Class.FilterToggle)
@@ -2916,7 +2934,7 @@ module InputPlan =
             input
                 [ Prop.Attr("class", Css.Class.FilterInput)
                   Prop.Attr("type", "date")
-                  Prop.Value(BindingResolver.tryResolve sources (auto v) |> Option.defaultValue "")
+                  Prop.Value(fieldText sources (auto v) |> Option.defaultValue "")
                   marker
                   change "" ]
         | FormFieldKind.Choice(options, FieldView.Text v, _) ->
@@ -2938,8 +2956,7 @@ module InputPlan =
                 ))
         | FormFieldKind.Range(FieldView.Range v, _, _, _, _) ->
             let current: RangePair =
-                BindingResolver.tryResolve sources (auto v)
-                |> Option.defaultValue { Min = 0.0; Max = 0.0 }
+                fieldRange sources (auto v) |> Option.defaultValue { Min = 0.0; Max = 0.0 }
 
             Plan.element
                 "span"
@@ -2960,8 +2977,7 @@ module InputPlan =
             let t = dateInputType variant
 
             let current: DateTimeRangePair =
-                BindingResolver.tryResolve sources (auto v)
-                |> Option.defaultValue { From = ""; To = "" }
+                fieldDateRange sources (auto v) |> Option.defaultValue { From = ""; To = "" }
 
             Plan.element
                 "span"
@@ -2998,12 +3014,12 @@ module InputPlan =
                         Prop.Attr("autocomplete", "off")
                         Prop.Attr("data-fuaran-combobox-constrained", (if allowFreeText then "false" else "true"))
                         Prop.Attr("placeholder", labelText)
-                        Prop.Value(BindingResolver.tryResolve sources (auto v) |> Option.defaultValue "")
+                        Prop.Value(fieldText sources (auto v) |> Option.defaultValue "")
                         marker ]
                   datalist sources listId (BindingResolver.resolveOptions sources options) ]
         | FormFieldKind.Rating(allowHalf, max, _, FieldView.Number v) ->
             let shown =
-                BindingResolver.tryResolve sources (auto v)
+                fieldNumber sources (auto v)
                 |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.rating
                 |> RatingModel.clamp max
 
@@ -3013,7 +3029,7 @@ module InputPlan =
                 [ Prop.Attr("class", Css.Class.FilterInputColorInput)
                   Prop.Attr("type", "color")
                   Prop.Value(
-                      BindingResolver.tryResolve sources (auto v)
+                      fieldText sources (auto v)
                       |> Option.filter Fuaran.UI.HostPrelude.HexColor.isValid
                       |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.color
                   )
@@ -3035,7 +3051,7 @@ module InputPlan =
                         Prop.Attr("autocomplete", "off")
                         Prop.Attr("data-fuaran-tokens-constrained", (if allowFreeText then "false" else "true"))
                         Prop.Value(
-                            BindingResolver.tryResolve sources (auto v)
+                            fieldTokens sources (auto v)
                             |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
                             |> TokensModel.toCommaSeparated
                         )

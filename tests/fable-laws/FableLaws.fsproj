@@ -87,6 +87,8 @@
     <Compile Include="ColourDesignerLaw.fs" />
     <!-- Law 22: a bound text slot over a State key holding a wire value reads as its text on both pipelines. -->
     <Compile Include="StateTextLaw.fs" />
+    <!-- Law 23: a form control's value over a State key holding a wire value is the field's payload on both pipelines. -->
+    <Compile Include="FieldValueLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

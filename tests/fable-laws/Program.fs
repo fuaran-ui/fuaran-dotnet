@@ -274,6 +274,12 @@ let main _ =
     for line in stateText.Lines do
         printfn "%s" line
 
+    // ---- law 23: a form control's value over a JVal State value is the field's payload ----
+    let fieldValue = FieldValueLaw.fieldValueLaw ()
+
+    for line in fieldValue.Lines do
+        printfn "%s" line
+
     let violations =
         Laws.mergeViolations mergeVerdict
         + laneFailures
@@ -300,6 +306,7 @@ let main _ =
         + themeNumber.Violations
         + colourDesigner.Violations
         + stateText.Violations
+        + fieldValue.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----
     // Phase 2570. Asynchronous, as WebCrypto is: the TOTAL line is printed once
