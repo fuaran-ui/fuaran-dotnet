@@ -545,6 +545,8 @@
     <!-- Phase 2967 finding F8 - getNodeState's props block agrees with the UpdateProp hint,
          over the corpus (here, not in the pure AiTools suite, because it reads files). -->
     <Compile Include="PropsHintAgreementTests.fs" />
+    <!-- Phase 3195 (D83): the label edge rule's scenes, linked by the Fable law harness. -->
+    <Compile Include="Drawing3DLabelCases.fs" />
     <Compile Include="Drawing3DTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

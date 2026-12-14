@@ -274,6 +274,12 @@ let main _ =
     for line in stateText.Lines do
         printfn "%s" line
 
+    // ---- law 23 (Phase 3195): the 3D label edge rule places a label the same way on both pipelines ----
+    let drawing3DLabel = Drawing3DLabelLaw.drawing3DLabelLaw ()
+
+    for line in drawing3DLabel.Lines do
+        printfn "%s" line
+
     let violations =
         Laws.mergeViolations mergeVerdict
         + laneFailures
@@ -300,6 +306,7 @@ let main _ =
         + themeNumber.Violations
         + colourDesigner.Violations
         + stateText.Violations
+        + drawing3DLabel.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----
     // Phase 2570. Asynchronous, as WebCrypto is: the TOTAL line is printed once
