@@ -103,6 +103,9 @@ let private buildSources (model: Model) : BindingResolver.BindingSources =
 
 let view (model: Model) (dispatch: Msg -> unit) =
     Render.renderWithSources (buildSources model) dispatch (tree model)
+    // The renderer returns the opaque RenderedElement, which is a React element at
+    // runtime; the MVU view takes Fable.React's, so the edge is an identity cast.
+    |> unbox<Fable.React.ReactElement>
 
 // ─── Mount the component ────────────────────────────────────────────────────
 //

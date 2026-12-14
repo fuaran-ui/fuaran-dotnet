@@ -39,7 +39,8 @@ The program is a component (`Component.plain init update resources view`): four
 pure functions. `update` returns the next model and a list of steps, each an
 effect to perform (`Do`) or a follow-up message (`Then`); this starter asks for
 none, so its effect type is `NoEffect` and its steps are `[]`. The view returns
-a React element, which `ElementView.ofView` runs on the runtime, and
+a React element (the renderer's opaque `RenderedElement`, cast to Fable.React's
+`ReactElement` at the edge), which `ElementView.ofView` runs on the runtime, and
 `Live.elements` from `Fuaran.MVU.React` mounts the component at
 `#fuaran-app-root` with the browser host from `Fuaran.MVU.Browser`.
 
@@ -49,12 +50,20 @@ file reads, print, confirm, storage, timers), make
 interpreter with `StandardInterpreter.embed`: each of those is a standard effect
 with its classes registered, so a gate can decide it.
 
-The template takes `Fuaran.MVU` **0.1.0** (with `Fuaran.MVU.React` and
-`Fuaran.MVU.Browser` 0.1.0) on `Fuaran.UI` **0.106.0**, the first `Fuaran.UI`
-release built on the `Fuaran.Core` line that `Fuaran.MVU` needs; it is the
-runtime's first public user. The runtime's earlier caveat, that the public
-starter stay on Elmish until the runtime had a release history, was revised:
-the starter moves now (Phase 721).
+An effect of your own gets a performer you write, handed to `Interpreter.create`
+beside its kinds. A performer is a `Handled<'msg>`: the effect's `Invocation`
+and `Perform: Placement -> Performance<'msg>`. It is handed its placement (the
+emitting step's sequence number and the effect's position in it; `fun _ -> …`
+where it needs none), and it hands each message over with its kind,
+`Reply(fun deliver -> deliver "Kind" msg)`. The runtime refuses a message whose
+kind the effect kind's `Replies` does not declare, so declare there every kind
+the performer delivers.
+
+The template takes `Fuaran.MVU` **0.4.0** (with `Fuaran.MVU.React` and
+`Fuaran.MVU.Browser` 0.4.0) on `Fuaran.UI` **0.116.0**. The two go together
+because both are built on `Fuaran.Core` 0.47.1, so the restore graph holds one
+`Fuaran.Core` version (`Fuaran.MVU` names Core's types in its surface). Raise
+the pair together, onto releases that name the same Core.
 
 ## Project facts (Fable)
 
