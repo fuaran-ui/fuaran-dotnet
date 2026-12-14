@@ -837,7 +837,8 @@ module Columnar =
                 [ "dept" ],
                 [ { Name = "heads"
                     Fn = Sum
-                    Of = "headcount" } ]
+                    Of = "headcount"
+                    Weight = None } ]
             ) ]
           "derive+project",
           [ Derive("total", Binary(Add, Col "headcount", Lit(Int 1)))
@@ -1032,7 +1033,13 @@ module Columnar =
                           let viaGroup =
                               match
                                   DataFrame.evalPipeline
-                                      [ GroupBy([], [ { Name = "a"; Fn = fn; Of = "score" } ]) ]
+                                      [ GroupBy(
+                                            [],
+                                            [ { Name = "a"
+                                                Fn = fn
+                                                Of = "score"
+                                                Weight = None } ]
+                                        ) ]
                                       table
                               with
                               | Ok t ->

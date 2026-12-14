@@ -261,7 +261,8 @@ let private census: CensusRow list =
                                     [ "team" ],
                                     [ { Name = "n"
                                         Fn = Fuaran.Core.AggFn.Count
-                                        Of = "team" } ]
+                                        Of = "team"
+                                        Weight = None } ]
                                 ) ],
                               None
                           )

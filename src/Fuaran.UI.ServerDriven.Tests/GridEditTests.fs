@@ -925,7 +925,13 @@ let private kitTests =
               let pipelines =
                   [ pipeline
                     [ Filter(Binary(Gt, Col "qty", Lit(Int 4))) ]
-                    [ GroupBy([ "note" ], [ { Name = "n"; Fn = Count; Of = "qty" } ]) ] ]
+                    [ GroupBy(
+                          [ "note" ],
+                          [ { Name = "n"
+                              Fn = Count
+                              Of = "qty"
+                              Weight = None } ]
+                      ) ] ]
 
               for seed in [ 1; 7; 1891 ] do
                   ComputeConf.incrementalLawsWith pipelines (gridEditGen ()) seed 60

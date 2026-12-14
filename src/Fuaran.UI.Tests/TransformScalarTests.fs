@@ -77,7 +77,8 @@ let private countBinding<'T> (severity: string) : Binding<'T> =
               [],
               [ { Name = "n"
                   Fn = Fuaran.Core.AggFn.Count
-                  Of = "id" } ]
+                  Of = "id"
+                  Weight = None } ]
           ) ],
         None
     )

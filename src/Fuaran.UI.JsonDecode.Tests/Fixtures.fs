@@ -5453,7 +5453,8 @@ let gridTransform: Node<obj> =
               [ "dept" ],
               [ ({ Name = "total"
                    Fn = Fuaran.Core.Sum
-                   Of = "amount" }
+                   Of = "amount"
+                   Weight = None }
                 : Fuaran.Compute.Agg) ]
           )
           Fuaran.Compute.Sort [ Fuaran.Compute.Slot.Lit "total", Fuaran.Compute.Desc ] ]
@@ -6729,7 +6730,8 @@ let scalarTransformComposition: Node<obj> =
                                                       [],
                                                       [ { Name = "n"
                                                           Fn = Fuaran.Core.AggFn.Count
-                                                          Of = "id" } ]
+                                                          Of = "id"
+                                                          Weight = None } ]
                                                   ) ],
                                                 None
                                             )
@@ -7718,7 +7720,8 @@ let switchOnTransformScalar: Node<obj> =
                               [],
                               [ { Name = "n"
                                   Fn = Fuaran.Core.AggFn.Count
-                                  Of = "id" } ]
+                                  Of = "id"
+                                  Weight = None } ]
                           )
                           Fuaran.Compute.Derive(
                               "label",
@@ -8683,7 +8686,8 @@ let badgeTransformLive: Node<obj> =
               [],
               [ { Name = "n"
                   Fn = Fuaran.Core.AggFn.Count
-                  Of = "medication" } ]
+                  Of = "medication"
+                  Weight = None } ]
           ) ]
 
     { node
@@ -8763,7 +8767,8 @@ let sharedSourceSeededPair: Node<obj> =
                                         [],
                                         [ { Name = "n"
                                             Fn = Fuaran.Core.AggFn.Count
-                                            Of = "team" } ]
+                                            Of = "team"
+                                            Weight = None } ]
                                     ) ],
                                   None
                               )
@@ -9471,7 +9476,8 @@ let a11yWrapperTransformLabel: Node<obj> =
                                   [],
                                   [ { Name = "n"
                                       Fn = Fuaran.Core.AggFn.Count
-                                      Of = "severity" } ]
+                                      Of = "severity"
+                                      Weight = None } ]
                               )
                               Fuaran.Compute.Derive(
                                   "label",
@@ -9760,7 +9766,8 @@ let private bindingCheckPipeline: Fuaran.Compute.Transform list =
           [ "dept" ],
           [ ({ Name = "total"
                Fn = Fuaran.Core.Sum
-               Of = "amount" }
+               Of = "amount"
+               Weight = None }
             : Fuaran.Compute.Agg) ]
       ) ]
 

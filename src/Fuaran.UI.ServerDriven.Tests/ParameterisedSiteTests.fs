@@ -168,7 +168,14 @@ let private siteOf (table: Table) (reads: string list) (tail: Transform list) : 
 let private tailOf (r: Rng) : Transform list =
     match intBelow 3 r with
     | 0 -> []
-    | 1 -> [ GroupBy([ "region" ], [ { Name = "count"; Fn = Count; Of = "n" } ]) ]
+    | 1 ->
+        [ GroupBy(
+              [ "region" ],
+              [ { Name = "count"
+                  Fn = Count
+                  Of = "n"
+                  Weight = None } ]
+          ) ]
     | _ -> [ Transform.sortBy [ "n", Desc ]; Transform.limit 5 0 ]
 
 let private sitesOf (count: int) (table: Table) (r: Rng) : GenSite list =

@@ -136,7 +136,14 @@ let private siteChart (table: Table) (i: int) : Node<unit> =
     // sorted top-N. Its third shape, no tail, feeds a chart every filtered row.
     let tail, yField =
         if i % 2 = 0 then
-            [ GroupBy([ "region" ], [ { Name = "count"; Fn = Count; Of = "n" } ]) ], "count"
+            [ GroupBy(
+                  [ "region" ],
+                  [ { Name = "count"
+                      Fn = Count
+                      Of = "n"
+                      Weight = None } ]
+              ) ],
+            "count"
         else
             [ Transform.sortBy [ "n", Desc ]; Transform.limit 5 0 ], "n"
 

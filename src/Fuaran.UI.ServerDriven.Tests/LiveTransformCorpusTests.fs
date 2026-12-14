@@ -150,7 +150,8 @@ let private aggOf (j: JVal) : Agg =
 
     { Name = asStr (field "name" j)
       Fn = fn
-      Of = asStr (field "of" j) }
+      Of = asStr (field "of" j)
+      Weight = None }
 
 let private stepOf (j: JVal) : Transform =
     match asStr (field "verb" j) with

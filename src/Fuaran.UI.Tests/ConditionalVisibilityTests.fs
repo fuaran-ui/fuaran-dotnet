@@ -88,7 +88,8 @@ let private countLabelTransform (threshold: int) : Binding<'T> =
               [],
               [ { Name = "n"
                   Fn = Fuaran.Core.AggFn.Count
-                  Of = "id" } ]
+                  Of = "id"
+                  Weight = None } ]
           )
           Fuaran.Compute.Derive(
               "label",
@@ -145,7 +146,8 @@ let private countExceedsTransform (threshold: int) : Binding<bool> =
               [],
               [ { Name = "n"
                   Fn = Fuaran.Core.AggFn.Count
-                  Of = "id" } ]
+                  Of = "id"
+                  Weight = None } ]
           )
           Fuaran.Compute.Derive(
               "over",

@@ -139,7 +139,8 @@ let private groupCount: Fuaran.Compute.Transform list =
           [ "team" ],
           [ { Name = "n"
               Fn = Fuaran.Core.AggFn.Count
-              Of = "team" } ]
+              Of = "team"
+              Weight = None } ]
       ) ]
 
 /// Two rows, row-major — the shape `HostPrelude.TransformLive` transposes.
