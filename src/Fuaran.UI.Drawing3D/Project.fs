@@ -602,6 +602,105 @@ module Project =
                 let head = Shape.Polygon([ tip; leftWing; rightWing ], headStyle)
                 Some(Shape.Group([ shaft; head ], Defaults.drawStyle))
 
+    /// The default label font size in drawing units, as `Label3D` and `Axes3D` lower it.
+    [<Literal>]
+    let private defaultLabelFontSize = 4.0
+
+    /// One text line's height as a multiple of the font size: the chart lowering's
+    /// default `TextLineHeightFactor`, the line a label's box is measured by (D83).
+    [<Literal>]
+    let private labelLineHeightFactor = 1.2
+
+    /// The edge rule (D83), one function for `Label3D` and the `Axes3D` captions.
+    /// `labelled` is the projected point the label names (a `Label3D`'s position, an
+    /// axis's tip) and `at` the authored position of its text (that point plus the
+    /// author's offset, or the caption point past the tip). A `TextSource.Literal`
+    /// whose labelled point lies inside `vb` is measured with `TextMetrics` (its box:
+    /// the width placed by the anchor, one line above the baseline). A box crossing the
+    /// left or right edge flips its anchor to the other side of the labelled point,
+    /// mirroring its horizontal offset; one that still crosses, or a middle-anchored
+    /// one, is pulled inside by the least distance (a box wider than the drawing aligns
+    /// to the edge nearer the labelled point). A box crossing the top or bottom is
+    /// pulled inside that edge. Returns the unrounded `(x, y)` and the anchor; a label
+    /// clear of every edge, a labelled point outside `vb` or a non-literal text returns
+    /// `at` and `anchor` unchanged, so it lowers to the bytes it lowered to before.
+    let private placeLabel
+        (vb: ViewBox)
+        (labelled: DrawPoint)
+        (at: DrawPoint)
+        (anchor: TextAnchor option)
+        (fontSize: float)
+        (text: TextSource)
+        : float * float * TextAnchor option =
+        let minX, maxX = vb.MinX, vb.MinX + vb.Width
+        let minY, maxY = vb.MinY, vb.MinY + vb.Height
+
+        let labelledInside =
+            labelled.X >= minX
+            && labelled.X <= maxX
+            && labelled.Y >= minY
+            && labelled.Y <= maxY
+
+        match text with
+        | TextSource.Literal s when labelledInside && not (String.IsNullOrEmpty s) ->
+            let w = TextMetrics.width fontSize s
+            let lh = TextMetrics.lineHeight fontSize labelLineHeightFactor
+
+            let leftOf (a: TextAnchor option) (x: float) =
+                match a with
+                | Some TextAnchor.Middle -> x - w * 0.5
+                | Some TextAnchor.End -> x - w
+                | _ -> x
+
+            let fitsX (a: TextAnchor option) (x: float) =
+                let l = leftOf a x
+                l >= minX && l + w <= maxX
+
+            let x, a =
+                if fitsX anchor at.X then
+                    at.X, anchor
+                else
+                    let mirrored = 2.0 * labelled.X - at.X
+
+                    let flipped =
+                        match anchor with
+                        | Some TextAnchor.Middle -> None
+                        | Some TextAnchor.End -> Some(Some TextAnchor.Start)
+                        | _ -> Some(Some TextAnchor.End)
+
+                    match flipped with
+                    | Some fa when fitsX fa mirrored -> mirrored, fa
+                    | _ ->
+                        let l = leftOf anchor at.X
+
+                        let shift =
+                            if w > vb.Width then
+                                if labelled.X - minX <= maxX - labelled.X then
+                                    minX - l
+                                else
+                                    maxX - (l + w)
+                            elif l < minX then
+                                minX - l
+                            else
+                                maxX - (l + w)
+
+                        at.X + shift, anchor
+
+            let y =
+                if at.Y - lh < minY then minY + lh
+                elif at.Y > maxY then maxY
+                else at.Y
+
+            x, y, a
+        | _ -> at.X, at.Y, anchor
+
+    /// A label's font size as the lowering measures it: the style's when it is a
+    /// usable size, else the default.
+    let private labelFontSize (style: Style3D) : float =
+        style.FontSize
+        |> Option.filter (fun s -> Limits.isFinite s && s > 0.0)
+        |> Option.defaultValue defaultLabelFontSize
+
     /// Lower a `Scene3D` through `cam` into a canonical, finite-coordinate
     /// `Fuaran.UI.Types.DrawingSpec` sorted deterministically by painter's algorithm.
     let project (cam: Camera3D) (scene: Scene3D) : DrawingSpec =
@@ -1001,17 +1100,33 @@ module Project =
                                 |> Option.bind (projectCamPoint cam.Projection vb zoom nearPlane)
                             with
                             | Some lp ->
-                                let pt = roundPoint lp.Screen
+                                let text = TextSource.Literal caption
+
+                                // The caption names its axis: the point it labels is the tip.
+                                let labelled =
+                                    toCamPoint cam dist target tip
+                                    |> Option.bind (projectCamPoint cam.Projection vb zoom nearPlane)
+                                    |> Option.map _.Screen
+                                    |> Option.defaultValue lp.Screen
+
+                                let x, y, anchor =
+                                    placeLabel
+                                        vb
+                                        labelled
+                                        lp.Screen
+                                        (style.TextAnchor |> Option.orElse (Some TextAnchor.Middle))
+                                        (labelFontSize style)
+                                        text
 
                                 let lStyle =
                                     { style with
                                         Fill = Some color
                                         Stroke = None
-                                        FontSize = style.FontSize |> Option.orElse (Some 4.0)
-                                        TextAnchor = style.TextAnchor |> Option.orElse (Some TextAnchor.Middle) }
+                                        FontSize = style.FontSize |> Option.orElse (Some defaultLabelFontSize)
+                                        TextAnchor = anchor }
 
                                 let ds = toDrawStyle None None (opacityScaleFor lStyle lp.Depth) lStyle
-                                push lp.Depth (Shape.Label(pt.X, pt.Y, TextSource.Literal caption, ds))
+                                push lp.Depth (Shape.Label(roundCoord x, roundCoord y, text, ds))
                             | None -> ()
                         | _ -> ()
 
@@ -1023,8 +1138,16 @@ module Project =
                 | Some p ->
                     let sdx = if Limits.isFinite dx then dx else 0.0
                     let sdy = if Limits.isFinite dy then dy else 0.0
-                    let x = roundCoord (p.Screen.X + sdx)
-                    let y = roundCoord (p.Screen.Y + sdy)
+
+                    let x, y, anchor =
+                        placeLabel
+                            vb
+                            p.Screen
+                            { X = p.Screen.X + sdx
+                              Y = p.Screen.Y + sdy }
+                            style.TextAnchor
+                            (labelFontSize style)
+                            text
 
                     let fill =
                         style.Fill |> Option.orElse style.Stroke |> Option.orElse (Some "#0f172a")
@@ -1033,10 +1156,11 @@ module Project =
                         { style with
                             Fill = fill
                             Stroke = None
-                            FontSize = style.FontSize |> Option.orElse (Some 4.0) }
+                            FontSize = style.FontSize |> Option.orElse (Some defaultLabelFontSize)
+                            TextAnchor = anchor }
 
                     let ds = toDrawStyle None None (opacityScaleFor lStyle p.Depth) lStyle
-                    push p.Depth (Shape.Label(x, y, text, ds))
+                    push p.Depth (Shape.Label(roundCoord x, roundCoord y, text, ds))
                 | None -> ()
 
         scene.Primitives

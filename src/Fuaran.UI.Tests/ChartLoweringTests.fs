@@ -2624,7 +2624,7 @@ let chartLoweringTests =
                   // The em sum accumulates left-to-right in floats, so compare
                   // at the table's own precision rather than bit-for-bit.
                   let em (s: string) =
-                      System.Math.Round(Charts.TextMetrics.advanceEmOf s, 6)
+                      System.Math.Round(TextMetrics.advanceEmOf s, 6)
 
                   let cls (count: float) (factor: float) = System.Math.Round(count * factor, 6)
 
@@ -2640,12 +2640,12 @@ let chartLoweringTests =
                   Expect.equal (em "£€漢…") (cls 4.0 0.55) "an unlisted character takes the default"
 
                   // Width is the em sum times the size, rounded once.
-                  Expect.equal (Charts.TextMetrics.width 13.0 "0000") (r2 (13.0 * 2.2)) "width = size × em sum"
-                  Expect.equal (Charts.TextMetrics.width 13.0 "") 0.0 "an empty string is zero-wide"
+                  Expect.equal (TextMetrics.width 13.0 "0000") (r2 (13.0 * 2.2)) "width = size × em sum"
+                  Expect.equal (TextMetrics.width 13.0 "") 0.0 "an empty string is zero-wide"
               }
 
               test "truncation is deterministic and never yields an empty label" {
-                  let t = Charts.TextMetrics.truncateToWidth 13.0
+                  let t = TextMetrics.truncateToWidth 13.0
 
                   Expect.equal (t 1000.0 "already fits") "already fits" "a string within budget is untouched"
 
@@ -2660,7 +2660,7 @@ let chartLoweringTests =
               }
 
               test "the fit predicate answers both axes (the Phase 881 gate)" {
-                  let fits = Charts.TextMetrics.fitsBox 13.0 1.2
+                  let fits = TextMetrics.fitsBox 13.0 1.2
                   Expect.isTrue (fits 100.0 20.0 "short") "fits both ways"
                   Expect.isFalse (fits 10.0 20.0 "short") "too wide"
                   Expect.isFalse (fits 100.0 10.0 "short") "too short a box"
@@ -3059,12 +3059,10 @@ let chartLoweringTests =
 
                       List.max ys - List.min ys
 
-                  Expect.isTrue
-                      (Charts.TextMetrics.width 13.0 title <= plotH)
-                      "the truncated title fits the plot height"
+                  Expect.isTrue (TextMetrics.width 13.0 title <= plotH) "the truncated title fits the plot height"
 
                   Expect.isTrue
-                      (Charts.TextMetrics.width 13.0 (title.Substring(0, title.Length - 1) + "x…") > plotH)
+                      (TextMetrics.width 13.0 (title.Substring(0, title.Length - 1) + "x…") > plotH)
                       "…and is the LONGEST prefix that does — one character more overruns"
               }
 

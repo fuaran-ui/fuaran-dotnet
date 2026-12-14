@@ -10,6 +10,61 @@ consequence.
 
 ---
 
+## 2026-12-14 — D83: the deterministic text metrics move into `Fuaran.UI`, and a 3D label stays inside its drawing
+
+**Ruled (2026-12-14, Phase 3195).** `Fuaran.UI.Drawing3D` lowers a `Label3D` and an `Axes3D` caption to a
+`Shape.Label` at its projected point plus the author's offset, and the drawing clips at its own edge, so a label near
+the edge was cut and nobody was told. Measured through the .NET lowering at the opening views of three published
+exhibits (viewBox `0 0 100 68`): `Ridge 4.10 m` start-anchored at x 92.216, 15.95 units wide at its 2.65 font, ending
+at x 108.17; an `e₃` caption with its baseline at y -0.222, above the top edge; an `e₃` caption with its baseline at
+y 2.332 under a 2.8 font, its line box reaching y -1.028. Keeping a label inside needs its width, and the projection
+had no way to measure text.
+
+1. **The measure is the chart lowering's table, moved, not copied.** The deterministic text metrics (Phase 879:
+   five width classes in em, a left-to-right sum, `r2` once, a line height of `fontSize · factor`, deterministic
+   truncation) move from `Fuaran.UI.Charts.TextMetrics` to `Fuaran.UI.TextMetrics` in the root package, unchanged
+   in every rule and every value. `Fuaran.UI.Charts` and `Fuaran.UI.Drawing3D` both already reference `Fuaran.UI`,
+   so each measures with the one table and neither package gains a reference. `Fuaran.UI.Drawing3D`'s closure stays
+   `Fuaran.UI` and `FSharp.Core`; `Fuaran.UI`'s gains nothing (the module depends on `FSharp.Core` alone).
+2. **The edge rule, one function for both primitives.** A label is measured only when the point it LABELS lies
+   inside the view box and its text is `TextSource.Literal`. For a `Label3D` that is its projected position, before the offset; for an `Axes3D`
+   caption it is the axis's projected tip, the caption at `1.12 · length` being where its text is authored to
+   sit. Its font size is the style's, defaulting to 4.0 drawing units as the lowering already does. Its box is
+   the measured width placed by its anchor (start, middle, end; no anchor is start, as in SVG) and one line of `fontSize · 1.2` above the
+   baseline, the baseline being the bottom edge (the convention D82's fits measure by). Then, horizontally: a box
+   crossing the left or right edge flips its anchor to the other side of the point (start and end exchange) and
+   mirrors the horizontal offset; if the flipped box still crosses, or the anchor is middle, the label keeps its
+   anchor and is pulled inside by the least distance, and a box wider than the drawing is aligned to the edge
+   nearer its point. Vertically: a box crossing the top is pulled down so its top is the top edge, else one
+   crossing the bottom is pulled up so its baseline is the bottom edge. A label clear of every edge, a label whose
+   point is outside the drawing (it labels a point the view does not show) and a non-literal text (bound or
+   translated, whose text the projection cannot know) lower to exactly the bytes they lowered to before.
+
+*Rejected for 1:* a `Fuaran.UI.Charts` reference from `Fuaran.UI.Drawing3D`. It is a smaller diff, but it adds
+`Fuaran.UI.Charts`, `Fuaran.UI.Renderer.Core` and `Fable.Core` to a package whose description and whose closure
+test say it depends on `Fuaran.UI` and `FSharp.Core` alone, and it makes a 3D projection depend on the chart lowering
+for one table. *Rejected for 1:* a measure the host supplies (a function on the scene or an argument to `project`).
+It keeps the closure, but the rule would be off unless every host remembered to pass the chart's table, which is
+the fault this phase exists to remove, and a function-valued scene field ends the scene's structural equality.
+*Rejected for 1:* a second table, or a cruder bound inside the projection (every glyph at the widest class): a
+second copy is what the shard forbids, and a bound wide enough to be safe flips a label that fits. *Rejected for 2:*
+the caption's own point as the point it labels. The first `e₃` caption above is past the top edge while its axis
+is drawn inside, so the view would show an axis and cut its name. *Rejected for 2:* an opt-out on the label's
+style. No caller is known to want a label cut by the edge, and a label that must sit exactly where its author put
+it can be placed clear of the edge; `Style3D` is unchanged.
+
+**Consequence.** `Fuaran.UI` gains the public module `Fuaran.UI.TextMetrics`; `Fuaran.UI.Charts` loses
+`Fuaran.UI.Charts.TextMetrics` (a caller writes `TextMetrics.width` with `Fuaran.UI` open, or
+`Fuaran.UI.TextMetrics.width`), which is breaking for a direct caller and rides the open 0.119.0 slot, already
+breaking-class. The chart lowering's bytes do not move: the code that measures is the same code. In
+`Fuaran.UI.Drawing3D` the lowered position, and for a flipped label the `TextAnchor`, of a literal label at the
+drawing's edge changes; no signature changes, no wire vocabulary is added, and no other host lowers a `Label3D`.
+The rule is stateless, so at a fixed camera a label is always placed the same way; a camera that moves a label
+across the edge moves it across the flip once. The Fable stage's law 23 lowers the edge, corner, outside and exhibit
+scenes the .NET suite pins and holds both pipelines to the same placements.
+
+---
+
 ## 2026-12-14 — D82: a data label's rooms — the band above the plot, one side for the end labels, one width for the grouped caps
 
 **Ruled (2026-12-14, Phase 3194).** Phase 881's posture stands: under `dataLabels: "Ends"` a label fits the room the

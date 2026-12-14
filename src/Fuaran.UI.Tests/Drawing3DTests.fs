@@ -12,6 +12,7 @@ open Fuaran.UI.Drawing3D
 open Fuaran.UI.Ops
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.Renderer
+open Fuaran.UI.Tests.Drawing3DLabelCases
 
 let private isFinite (v: float) : bool =
     not (Double.IsNaN v) && not (Double.IsInfinity v)
@@ -243,6 +244,35 @@ let private richScene (manip: DrawingManipulation option) : Scene3D =
     match manip with
     | Some m -> scene |> Scene3D.withManipulation m
     | None -> scene
+
+// ─── Phase 3195 (D83): the label edge rule ───────────────────────────────────
+// The scenes are in `Drawing3DLabelCases.fs`, which the Fable law harness links.
+
+let private labelBox (x: float, y: float, t: TextSource, ds: DrawStyle) : float * float * float * float =
+    let text =
+        match t with
+        | TextSource.Literal s -> s
+        | _ -> failwith "labelBox measures a literal label only"
+
+    let fs = ds.FontSize |> Option.defaultValue 4.0
+    let w = TextMetrics.width fs text
+
+    let left =
+        match ds.TextAnchor with
+        | Some TextAnchor.Middle -> x - w * 0.5
+        | Some TextAnchor.End -> x - w
+        | _ -> x
+
+    left, y - TextMetrics.lineHeight fs 1.2, left + w, y
+
+/// The box lies inside the view box. The tolerance is the lowering's 3-dp rounding.
+let private assertInside (context: string) (label: float * float * TextSource * DrawStyle) =
+    let l, t, r, b = labelBox label
+    let eps = 1e-3
+    Expect.isGreaterThanOrEqual (l + eps) labelViewBox.MinX $"{context}: left edge {l} inside"
+    Expect.isLessThanOrEqual (r - eps) (labelViewBox.MinX + labelViewBox.Width) $"{context}: right edge {r} inside"
+    Expect.isGreaterThanOrEqual (t + eps) labelViewBox.MinY $"{context}: top edge {t} inside"
+    Expect.isLessThanOrEqual (b - eps) (labelViewBox.MinY + labelViewBox.Height) $"{context}: bottom edge {b} inside"
 
 [<Tests>]
 let drawing3DTests =
@@ -933,4 +963,207 @@ let drawing3DTests =
                       e.Name.LocalName = "Content" && pkgPath = Some "fable" && incAttr = Some true)
 
               Expect.isTrue shipsFable "Fuaran.UI.Drawing3D.fsproj packs *.fs sources under PackagePath=\"fable\\\""
+          }
+
+          // ─── Phase 3195 (D83): a label that would cross the drawing's edge stays readable ───
+
+          test "a label within its own width of each edge, and in a corner, lowers inside the drawing" {
+              let text = "Edge label"
+              let w = TextMetrics.width 4.0 text
+              let lh = TextMetrics.lineHeight 4.0 1.2
+              let style = Style3D.defaults |> Style3D.withFontSize 4.0
+
+              let cases =
+                  [ "right edge, start anchor", atScreen (100.0 - w * 0.5) 30.0, style, Some(Some TextAnchor.End)
+                    "left edge, end anchor",
+                    atScreen (w * 0.5) 30.0,
+                    style |> Style3D.withTextAnchor TextAnchor.End,
+                    Some(Some TextAnchor.Start)
+                    "left edge, middle anchor",
+                    atScreen (w * 0.25) 30.0,
+                    style |> Style3D.withTextAnchor TextAnchor.Middle,
+                    Some(Some TextAnchor.Middle)
+                    "top edge", atScreen 40.0 (lh * 0.5), style, Some None
+                    "bottom edge", atScreen 40.0 67.0, style, Some None
+                    "top-right corner", atScreen (100.0 - w * 0.25) 1.0, style, Some(Some TextAnchor.End) ]
+
+              for name, point, st, expectedAnchor in cases do
+                  let labels =
+                      lowerOneLabel flatCamera (Primitive3D.label point (TextSource.Literal text) (0.0, 2.0) st)
+
+                  Expect.hasLength labels 1 $"{name}: one label"
+                  let _, _, _, ds as label = labels.Head
+                  assertInside name label
+
+                  match expectedAnchor with
+                  | Some a -> Expect.equal ds.TextAnchor a $"{name}: anchor"
+                  | None -> ()
+          }
+
+          test "a flipped label mirrors its horizontal offset about its point" {
+              let text = "Flip me"
+              let w = TextMetrics.width 4.0 text
+              let point = atScreen (100.0 - w * 0.5) 30.0
+
+              let labels =
+                  lowerOneLabel
+                      flatCamera
+                      (Primitive3D.label point (TextSource.Literal text) (3.0, 0.0) Style3D.defaults)
+
+              let x, y, _, ds = labels.Head
+              Expect.equal ds.TextAnchor (Some TextAnchor.End) "the start anchor flips to end"
+              Expect.equal x (round3 (100.0 - w * 0.5 - 3.0)) "the offset is mirrored: 3 left of the point"
+              Expect.equal y 30.0 "the baseline does not move"
+          }
+
+          test "a label wider than the drawing is aligned to the edge nearer its point" {
+              let text = String.replicate 40 "W"
+
+              let labels =
+                  lowerOneLabel flatCamera (Primitive3D.labelText (atScreen 90.0 30.0) text Style3D.defaults)
+
+              let x, _, _, ds = labels.Head
+              let w = TextMetrics.width 4.0 text
+              Expect.equal ds.TextAnchor None "no flip can make it fit, so the anchor is kept"
+              Expect.equal x (round3 (100.0 - w)) "its right edge is the right edge, the edge nearer x 90"
+          }
+
+          test "a label whose anchor point is outside the drawing is placed as authored" {
+              for sx, sy in [ 104.0, 30.0; -2.0, 30.0; 50.0, -1.5; 50.0, 70.0 ] do
+                  let point = atScreen sx sy
+
+                  let labels =
+                      lowerOneLabel flatCamera (Primitive3D.labelText point "Outside" Style3D.defaults)
+
+                  let x, y, _, ds = labels.Head
+                  Expect.equal (x, y) (round3 sx, round3 sy) $"({sx}, {sy}): point plus offset, unmoved"
+                  Expect.equal ds.TextAnchor None $"({sx}, {sy}): anchor unchanged"
+          }
+
+          test "a non-literal label is placed as authored" {
+              let bound = TextSource.Bound(Binding.Static(Some "Bound text near the edge"))
+
+              let labels =
+                  lowerOneLabel flatCamera (Primitive3D.label (atScreen 99.0 0.5) bound (0.0, 0.0) Style3D.defaults)
+
+              let x, y, t, ds = labels.Head
+              Expect.equal (x, y) (99.0, 0.5) "a text the projection cannot know is not measured"
+
+              Expect.isTrue
+                  (match t with
+                   | TextSource.Bound _ -> true
+                   | _ -> false)
+                  "the bound text is carried through"
+
+              Expect.equal ds.TextAnchor None "anchor unchanged"
+          }
+
+          test "a scene whose labels are clear of every edge lowers as it did before the rule" {
+              // Every label of the rich scene (three axis captions and P1) is clear of the edges.
+              // The placements are the ones the lowering produced on the tree before the rule
+              // (captured at 90060c15): a clear label still lowers to exactly them.
+              let cam = Camera3D.defaults
+              let scene = richScene None
+              let spec = Project.project cam scene
+              let lowered = labelsOf spec |> List.map (fun (x, y, _, ds) -> (x, y), ds.TextAnchor)
+
+              Expect.equal
+                  lowered
+                  [ (90.419, 45.0), Some TextAnchor.Middle
+                    (60.0, 13.39), Some TextAnchor.Middle
+                    (75.372, 28.142), None
+                    (60.0, 59.153), Some TextAnchor.Middle ]
+                  "the rich scene's labels are unmoved"
+
+              let p1 = (Project.projectPoint cam scene.ViewBox (Vec3.create 1.0 1.35 0.5)).Value
+
+              Expect.equal
+                  (round3 p1.Screen.X, round3 p1.Screen.Y)
+                  (75.372, 28.142)
+                  "P1 is its projected point, rounded"
+
+              let axes =
+                  Scene3D.create
+                      labelViewBox
+                      [ Primitive3D.Axes3D(Vec3.zero, 1.0, Some("x", "y", "z"), Style3D.defaults) ]
+                  |> Project.project flatCamera
+                  |> labelsOf
+                  |> List.map (fun (x, y, _, ds) -> x, y, ds.TextAnchor)
+
+              Expect.equal
+                  axes
+                  [ 51.12, 34.0, Some TextAnchor.Middle
+                    50.0, 32.88, Some TextAnchor.Middle
+                    50.0, 34.0, Some TextAnchor.Middle ]
+                  "axis captions clear of the edges sit at 1.12 x length, middle-anchored"
+          }
+
+          test "exhibit viewport-3d: the ridge dimension label stays inside at the opening view" {
+              let cam = viewportCamera -0.62
+
+              // The fault, reproduced through the projection: start-anchored at x 92.216, it ran
+              // past the right edge.
+              let p = (Project.projectPoint cam labelViewBox ridgePoint).Value
+              Expect.floatClose Accuracy.medium (round3 (p.Screen.X + 6.4)) 92.216 "reproduces the exhibit's x"
+              Expect.floatClose Accuracy.medium (round3 p.Screen.Y) 30.45 "reproduces the exhibit's baseline"
+
+              Expect.isGreaterThan
+                  (p.Screen.X + 6.4 + TextMetrics.width 2.65 "Ridge 4.10 m")
+                  100.0
+                  "it crossed the edge"
+
+              let labels = lowerOneLabel cam ridgeLabel
+              let _, _, _, ds as label = labels.Head
+              assertInside "Ridge 4.10 m" label
+              Expect.equal ds.TextAnchor (Some TextAnchor.End) "flipped to the left of its point"
+          }
+
+          test "exhibits method-of-images and wavefront-trilateration: the e3 caption stays inside at the opening view" {
+              for name, extent, faultY in [ "method-of-images", 3.0, -0.222; "wavefront-trilateration", 2.8, 2.332 ] do
+                  // The fault, reproduced: the caption's baseline above the top edge, or its line
+                  // box cut by it.
+                  let tip = Vec3.scale (extent * 1.12) Vec3.unitZ
+                  let p = (Project.projectPoint conformalCamera labelViewBox tip).Value
+                  Expect.floatClose Accuracy.medium (round3 p.Screen.X) 50.0 $"{name}: reproduces the caption's x"
+
+                  Expect.floatClose
+                      Accuracy.medium
+                      (round3 p.Screen.Y)
+                      faultY
+                      $"{name}: reproduces the caption's baseline"
+
+                  Expect.isLessThan (p.Screen.Y - TextMetrics.lineHeight 2.8 1.2) 0.0 $"{name}: it crossed the top edge"
+
+                  let labels = lowerOneLabel conformalCamera (conformalAxes extent)
+                  Expect.hasLength labels 3 $"{name}: three captions"
+
+                  for label in labels do
+                      let _, _, t, _ = label
+                      assertInside $"{name} {t}" label
+          }
+
+          test "the edge rule is stable: a fixed camera places a label one way, and a small orbit does not flicker it" {
+              let once = lowerOneLabel (viewportCamera -0.62) ridgeLabel
+              let again = lowerOneLabel (viewportCamera -0.62) ridgeLabel
+
+              let placement (labels: (float * float * TextSource * DrawStyle) list) =
+                  labels |> List.map (fun (x, y, _, ds) -> x, y, ds.TextAnchor)
+
+              Expect.equal (placement once) (placement again) "the same camera lowers the same label"
+
+              let anchors =
+                  [ for i in -5 .. 5 -> -0.62 + float i * 0.004 ]
+                  |> List.map (fun yaw ->
+                      let label = (lowerOneLabel (viewportCamera yaw) ridgeLabel).Head
+                      assertInside $"yaw {yaw}" label
+                      let _, _, _, ds = label
+                      ds.TextAnchor)
+                  |> List.distinct
+
+              Expect.equal anchors [ Some TextAnchor.End ] "one side across a small orbit about the opening view"
+          }
+
+          test "the placements the Fable law pins are the .NET lowering's" {
+              let actual = placementLines ()
+              Expect.equal actual expected ("the Fable law's expected lines:\n" + String.Join("\n", actual))
           } ]

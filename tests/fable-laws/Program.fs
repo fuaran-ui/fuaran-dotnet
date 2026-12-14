@@ -274,7 +274,13 @@ let main _ =
     for line in stateText.Lines do
         printfn "%s" line
 
-    // ---- law 23: a form control's value over a JVal State value is the field's payload ----
+    // ---- law 23 (Phase 3195): the 3D label edge rule places a label the same way on both pipelines ----
+    let drawing3DLabel = Drawing3DLabelLaw.drawing3DLabelLaw ()
+
+    for line in drawing3DLabel.Lines do
+        printfn "%s" line
+
+    // ---- law 24: a form control's value over a JVal State value is the field's payload ----
     let fieldValue = FieldValueLaw.fieldValueLaw ()
 
     for line in fieldValue.Lines do
@@ -306,6 +312,7 @@ let main _ =
         + themeNumber.Violations
         + colourDesigner.Violations
         + stateText.Violations
+        + drawing3DLabel.Violations
         + fieldValue.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----

@@ -87,13 +87,18 @@
     <Compile Include="ColourDesignerLaw.fs" />
     <!-- Law 22: a bound text slot over a State key holding a wire value reads as its text on both pipelines. -->
     <Compile Include="StateTextLaw.fs" />
-    <!-- Law 23: a form control's value over a State key holding a wire value is the field's payload on both pipelines. -->
+    <!-- Law 23 (Phase 3195, D83): the 3D label edge rule places a label the same way on both
+         pipelines, over the scenes the .NET suite pins, linked from the suite that runs them there. -->
+    <Compile Include="..\..\src\Fuaran.UI.Tests\Drawing3DLabelCases.fs" Link="Drawing3DLabelCases.fs" />
+    <Compile Include="Drawing3DLabelLaw.fs" />
+    <!-- Law 24: a form control's value over a State key holding a wire value is the field's payload on both pipelines. -->
     <Compile Include="FieldValueLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fuaran.UI.ColourDesigner\Fuaran.UI.ColourDesigner.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI\Fuaran.UI.fsproj" />
+    <ProjectReference Include="..\..\src\Fuaran.UI.Drawing3D\Fuaran.UI.Drawing3D.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Ops\Fuaran.UI.Ops.fsproj" />
     <!-- Law 5 formats a date on both pipelines, so the shared formatter is an
          input to the harness. It is Fable-clean already: the client renderer

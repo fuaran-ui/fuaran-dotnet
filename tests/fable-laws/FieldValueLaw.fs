@@ -1,7 +1,7 @@
 module FableLaws.FieldValueLaw
 
 // ============================================================================
-//  Law 23: a form control's value over a State key holding a wire value is the
+//  Law 24: a form control's value over a State key holding a wire value is the
 //  field's PAYLOAD on both pipelines.
 //
 //  A declarative field's seed and an `Action.SetState` write store a `JVal`
