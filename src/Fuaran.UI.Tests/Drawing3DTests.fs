@@ -12,6 +12,7 @@ open Fuaran.UI.Drawing3D
 open Fuaran.UI.Ops
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.Renderer
+open Fuaran.UI.Tests.Drawing3DLabelCases
 
 let private isFinite (v: float) : bool =
     not (Double.IsNaN v) && not (Double.IsInfinity v)
@@ -245,31 +246,8 @@ let private richScene (manip: DrawingManipulation option) : Scene3D =
     | None -> scene
 
 // ─── Phase 3195 (D83): the label edge rule ───────────────────────────────────
+// The scenes are in `Drawing3DLabelCases.fs`, which the Fable law harness links.
 
-/// The view box every exhibit in this section is drawn in (the gallery's `0 0 100 68`).
-let private labelViewBox: ViewBox =
-    { MinX = 0.0
-      MinY = 0.0
-      Width = 100.0
-      Height = 68.0 }
-
-/// A flat camera: world `(x, y)` lands at screen `(50 + x, 34 - y)`, so a test places a
-/// label's point on the screen directly.
-let private flatCamera: Camera3D =
-    Camera3D.defaults
-    |> Camera3D.withOrient id
-    |> Camera3D.withProjection (ProjectionMode.Orthographic 34.0)
-
-let private atScreen (sx: float) (sy: float) : Vec3 = Vec3.create (sx - 50.0) (34.0 - sy) 0.0
-
-let private labelsOf (spec: DrawingSpec) : (float * float * TextSource * DrawStyle) list =
-    spec.Shapes
-    |> List.choose (function
-        | Shape.Label(x, y, t, ds) -> Some(x, y, t, ds)
-        | _ -> None)
-
-/// A lowered literal label's box as D83 measures it: the `TextMetrics` width placed by
-/// the anchor, one 1.2-line above the baseline.
 let private labelBox (x: float, y: float, t: TextSource, ds: DrawStyle) : float * float * float * float =
     let text =
         match t with
@@ -295,66 +273,6 @@ let private assertInside (context: string) (label: float * float * TextSource * 
     Expect.isLessThanOrEqual (r - eps) (labelViewBox.MinX + labelViewBox.Width) $"{context}: right edge {r} inside"
     Expect.isGreaterThanOrEqual (t + eps) labelViewBox.MinY $"{context}: top edge {t} inside"
     Expect.isLessThanOrEqual (b - eps) (labelViewBox.MinY + labelViewBox.Height) $"{context}: bottom edge {b} inside"
-
-let private lowerOneLabel (cam: Camera3D) (prim: Primitive3D) =
-    Scene3D.create labelViewBox [ prim ] |> Project.project cam |> labelsOf
-
-let private round3 (v: float) =
-    let r = floor (v * 1000.0 + 0.5) / 1000.0
-    if r = 0.0 then 0.0 else r
-
-/// `viewport-3d` at its opening view: `Camera3D.orientYawPitch`, the portal frame's
-/// `Ridge 4.10 m` dimension label, start-anchored 6.4 right of its point at font 2.65.
-let private viewportCamera (yaw: float) : Camera3D =
-    Camera3D.defaults
-    |> Camera3D.withTarget (Vec3.create 0.0 1.8 0.0)
-    |> Camera3D.withDistance 15.0
-    |> Camera3D.withProjection (ProjectionMode.Perspective 36.0)
-    |> Camera3D.withOrient (Camera3D.orientYawPitch yaw 0.42)
-    |> Camera3D.applyPanZoom 0.0 0.0 1.0
-
-let private ridgePoint = Vec3.create 4.32 (4.1 * 0.55) 2.8
-
-let private ridgeLabel =
-    Primitive3D.label
-        ridgePoint
-        (TextSource.Literal "Ridge 4.10 m")
-        (6.4, 0.0)
-        (Style3D.defaults
-         |> Style3D.withFill "#0f172a"
-         |> Style3D.withoutStroke
-         |> Style3D.withFontSize 2.65
-         |> Style3D.withTextAnchor TextAnchor.Start)
-
-/// The two conformal exhibits' camera: yaw about world z, then pitch about the camera's
-/// horizontal axis by `pitch - pi/2` (the composed rotor of their shared figure frame),
-/// written here as the two plain rotations it composes.
-let private conformalCamera: Camera3D =
-    let yaw, pitch = -0.58, 0.42
-    let a = pitch - Math.PI / 2.0
-
-    let orient (v: Vec3) =
-        let x1 = v.X * cos yaw - v.Y * sin yaw
-        let y1 = v.X * sin yaw + v.Y * cos yaw
-        Vec3.create x1 (y1 * cos a - v.Z * sin a) (y1 * sin a + v.Z * cos a)
-
-    Camera3D.defaults
-    |> Camera3D.withOrient orient
-    |> Camera3D.withDistance 12.0
-    |> Camera3D.withProjection (ProjectionMode.Perspective 32.0)
-    |> Camera3D.applyPanZoom 0.0 0.0 1.0
-
-let private conformalAxes (extent: float) =
-    Primitive3D.Axes3D(
-        Vec3.zero,
-        extent,
-        Some("e₁", "e₂", "e₃"),
-        Style3D.defaults
-        |> Style3D.withoutStroke
-        |> Style3D.withStrokeWidth 0.32
-        |> Style3D.withOpacity 0.55
-        |> Style3D.withFontSize 2.8
-    )
 
 [<Tests>]
 let drawing3DTests =
@@ -1243,4 +1161,9 @@ let drawing3DTests =
                   |> List.distinct
 
               Expect.equal anchors [ Some TextAnchor.End ] "one side across a small orbit about the opening view"
+          }
+
+          test "the placements the Fable law pins are the .NET lowering's" {
+              let actual = placementLines ()
+              Expect.equal actual expected ("the Fable law's expected lines:\n" + String.Join("\n", actual))
           } ]

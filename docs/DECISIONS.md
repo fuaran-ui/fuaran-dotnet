@@ -60,7 +60,8 @@ breaking-class. The chart lowering's bytes do not move: the code that measures i
 `Fuaran.UI.Drawing3D` the lowered position, and for a flipped label the `TextAnchor`, of a literal label at the
 drawing's edge changes; no signature changes, no wire vocabulary is added, and no other host lowers a `Label3D`.
 The rule is stateless, so at a fixed camera a label is always placed the same way; a camera that moves a label
-across the edge moves it across the flip once.
+across the edge moves it across the flip once. The Fable stage's law 22 lowers the edge, corner, outside and exhibit
+scenes the .NET suite pins and holds both pipelines to the same placements.
 
 ---
 
