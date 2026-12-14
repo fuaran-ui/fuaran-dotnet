@@ -1504,3 +1504,61 @@ let phase3179ApplyTests =
                   | other -> failtestf "expected Embed, got %A" other
               | other -> failtestf "expected Box, got %A" other
           } ]
+
+[<Tests>]
+let phase3180ApplyTests =
+    testList
+        "Phase 3180 — Box.KeyBindings and ScrollArea.FollowEnd apply semantics (D81)"
+        [ test "UpdateProp writes valid KeyBindings, refuses duplicate keys, and clears back to empty" {
+              let tree: Node<Msg> = Fuaran.section "b1" [ Fuaran.markdown "m1" "hi" ]
+
+              let setOp =
+                  wireUpdateProp
+                      """{"$type":"UpdateProp","target":"b1","path":"KeyBindings","value":[{"action":{"$type":"Notify","channel":"go","payload":true},"key":"ArrowUp"},{"action":{"$type":"Print"},"key":"Escape"}]}"""
+
+              let updated =
+                  match Apply.apply setOp tree with
+                  | Ok t -> t
+                  | Error e -> failtestf "UpdateProp KeyBindings failed: %A" e
+
+              match updated.Kind with
+              | NodeKind.Box spec ->
+                  Expect.equal (spec.KeyBindings |> List.map _.Key) [ BoxKey.ArrowUp; BoxKey.Escape ] "KeyBindings set"
+              | other -> failtestf "expected Box, got %A" other
+
+              let dupOp =
+                  wireUpdateProp
+                      """{"$type":"UpdateProp","target":"b1","path":"KeyBindings","value":[{"action":{"$type":"Print"},"key":"Enter"},{"action":{"$type":"Print"},"key":"Enter"}]}"""
+
+              match Apply.apply dupOp tree with
+              | Error _ -> ()
+              | Ok _ -> failtest "duplicate key in UpdateProp KeyBindings must fail"
+
+              let clearOp =
+                  wireUpdateProp """{"$type":"UpdateProp","target":"b1","path":"KeyBindings","value":[]}"""
+
+              match Apply.apply clearOp updated with
+              | Ok t ->
+                  match t.Kind with
+                  | NodeKind.Box spec -> Expect.isEmpty spec.KeyBindings "cleared KeyBindings back to empty"
+                  | other -> failtestf "expected Box, got %A" other
+              | Error e -> failtestf "clearing KeyBindings failed: %A" e
+          }
+
+          test "UpdateProp toggles ScrollArea.FollowEnd cleanly" {
+              let sa: Node<Msg> =
+                  Fuaran.scrollArea
+                      "sa1"
+                      { Defaults.scrollArea with
+                          Children = [ Fuaran.markdown "m1" "line" ] }
+
+              let setOp =
+                  wireUpdateProp """{"$type":"UpdateProp","target":"sa1","path":"FollowEnd","value":true}"""
+
+              match Apply.apply setOp sa with
+              | Ok t ->
+                  match t.Kind with
+                  | NodeKind.ScrollArea spec -> Expect.isTrue spec.FollowEnd "FollowEnd toggled on"
+                  | other -> failtestf "expected ScrollArea, got %A" other
+              | Error e -> failtestf "UpdateProp FollowEnd failed: %A" e
+          } ]

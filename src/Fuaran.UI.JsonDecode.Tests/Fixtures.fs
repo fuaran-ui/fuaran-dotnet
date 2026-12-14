@@ -2073,6 +2073,26 @@ let boxHeadedThemeScope: Node<obj> =
         ))
         None
 
+/// Phase 3180 (D81) — focusable `Box` carrying bounded `KeyBindings`.
+[<NodeFixture "Layout/Box (Phase 3180 bounded keyBindings)">]
+let boxKeyBindings: Node<obj> =
+    node
+        "box-key-bindings-1"
+        (NodeKind.Box(
+            { Defaults.box with
+                Role = BoxRole.Section
+                Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+                Children = [ markdown ]
+                KeyBindings =
+                    [ { Key = BoxKey.ArrowUp
+                        Action = Action.SetState("focus-idx", Some(JInt 0), None) }
+                      { Key = BoxKey.Enter
+                        Action = Action.Chain [] }
+                      { Key = BoxKey.Escape
+                        Action = Action.Notify("box-dismissed", JBool true) } ] }
+        ))
+        None
+
 [<NodeFixture "Layout/Stack">]
 let stack: Node<obj> =
     node
@@ -2455,6 +2475,19 @@ let scrollArea: Node<obj> =
         ))
         None
 
+/// Phase 3180 (D81) — `ScrollArea` declaratively following end of content.
+[<NodeFixture "Layout/ScrollArea (Phase 3180 followEnd)">]
+let scrollAreaFollowEnd: Node<obj> =
+    node
+        "scroll-follow-end-1"
+        (NodeKind.ScrollArea(
+            { Defaults.scrollArea with
+                Children = [ markdown ]
+                MaxHeight = Some 240
+                FollowEnd = true }
+        ))
+        None
+
 // ─── Input fixtures ──────────────────────────────────────────────────────
 
 let private placeholderChain: Action<obj> = Action.Chain []
@@ -2592,6 +2625,49 @@ let formRangedNumber: Node<obj> =
                 SubmitLabel = TextSource.Literal "Save" }
         ))
         None
+
+/// Phase 3180 (D81) — single-thumb `FormFieldKind.Slider` (stepped + unit, and minimal).
+[<NodeFixture "Input/Form (Phase 3180 Slider — full and minimal)">]
+let formSlider: Node<obj> =
+    let steppedWithUnit: FormField<obj> =
+        { Defaults.formField with
+            Id = "gain"
+            Label = TextSource.Literal "Gain"
+            Kind =
+                FormFieldKind.Slider(
+                    100.0,
+                    0.0,
+                    Some(FieldChange.ofNumber (fun _ -> placeholderChain)),
+                    Some 5.0,
+                    Some "dB",
+                    Some(FieldValue.ofNumber (Binding.Static(Some 25.0)))
+                ) }
+
+    let minimalSlider: FormField<obj> =
+        { Defaults.formField with
+            Id = "opacity"
+            Label = TextSource.Literal "Opacity"
+            Kind = FormFieldKind.Slider(1.0, 0.0, Option.None, Option.None, Option.None, Option.None) }
+
+    node
+        "form-slider"
+        (NodeKind.Form(
+            { Defaults.form with
+                Fields = [ steppedWithUnit; minimalSlider ]
+                OnSubmit = placeholderChain
+                SubmitLabel = TextSource.Literal "Apply" }
+        ))
+        None
+
+/// Phase 3180 (D81) — `Filters` bar with declarative `Slider` chip.
+[<NodeFixture "Input/Filters (Phase 3180 Slider chip)">]
+let filtersSlider: Node<obj> =
+    let sliderChip: FilterSpec<obj> =
+        { Name = "cutoff"
+          Label = TextSource.Literal "Cutoff"
+          Kind = FormFieldKind.Slider(200.0, 20.0, Option.None, Some 10.0, Some "Hz", Option.None) }
+
+    node "filters-slider" (NodeKind.Filters { Items = [ sliderChip ] }) None
 
 [<NodeFixture "Input/Filters (text + choice)">]
 let filtersBoth: Node<obj> =
@@ -4453,6 +4529,11 @@ let formRuleTokens: Node<obj> =
                           "Mobile"
                           { noRule with
                               Format = Some TextFormat.Tel }
+                      withRule
+                          "secret"
+                          "Secret"
+                          { noRule with
+                              Format = Some TextFormat.Password }
                       plain "code" "Access code"
                       withRule "confirm-code" "Confirm code" (compare "code" CompareOp.Neq)
                       plain "max-spend" "Ceiling"

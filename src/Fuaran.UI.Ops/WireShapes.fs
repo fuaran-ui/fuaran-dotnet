@@ -29,7 +29,7 @@ let kinds: Map<string, (string * Shape) list> =
     Map.ofList
         [
             "Badge", [ "$type", Shape.Leaf; "label", Shape.Union "TextSource" ]
-            "Box", [ "$type", Shape.Leaf; "breakBefore", Shape.Leaf; "children", Shape.List(Shape.Node); "heading", Shape.Union "TextSource"; "keepTogether", Shape.Leaf; "layout", Shape.Union "BoxLayout"; "role", Shape.Leaf; "themeScope", Shape.Map(Shape.Leaf) ]
+            "Box", [ "$type", Shape.Leaf; "breakBefore", Shape.Leaf; "children", Shape.List(Shape.Node); "heading", Shape.Union "TextSource"; "keepTogether", Shape.Leaf; "keyBindings", Shape.List(Shape.Record "KeyBinding"); "layout", Shape.Union "BoxLayout"; "role", Shape.Leaf; "themeScope", Shape.Map(Shape.Leaf) ]
             "Button", [ "$type", Shape.Leaf; "affordance", Shape.Record "Affordance"; "disabled", Shape.Union "Binding"; "icon", Shape.Leaf; "label", Shape.Union "TextSource"; "onClick", Shape.Union "Action"; "tooltip", Shape.Leaf ]
             "Callout", [ "$type", Shape.Leaf; "body", Shape.Union "TextSource"; "dismissable", Shape.Leaf; "heading", Shape.Union "TextSource"; "icon", Shape.Leaf ]
             "Chart", [ "$type", Shape.Leaf; "annotations", Shape.List(Shape.Union "ChartAnnotation"); "dataLabels", Shape.Leaf; "interval", Shape.Record "ChartInterval"; "kind", Shape.Leaf; "legendPosition", Shape.Leaf; "onPointClick", Shape.Leaf; "pathField", Shape.Leaf; "scale", Shape.Union "ChartScale"; "sizeField", Shape.Leaf; "sortBy", Shape.Record "ChartSort"; "source", Shape.Union "Binding"; "stacked", Shape.Leaf; "subtitle", Shape.Union "TextSource"; "title", Shape.Union "TextSource"; "valueFormat", Shape.Union "Format"; "withheldField", Shape.Leaf; "xField", Shape.Leaf; "xScale", Shape.Leaf; "xTitle", Shape.Union "TextSource"; "yFields", Shape.List(Shape.Leaf); "yTitle", Shape.Union "TextSource" ]
@@ -61,7 +61,7 @@ let kinds: Map<string, (string * Shape) list> =
             "Modal", [ "$type", Shape.Leaf; "anchor", Shape.Leaf; "children", Shape.List(Shape.Node); "dismissable", Shape.Leaf; "heading", Shape.Union "TextSource"; "modality", Shape.Leaf; "onDismiss", Shape.Union "Action"; "open", Shape.Union "Binding" ]
             "Mount", [ "$type", Shape.Leaf; "capabilities", Shape.List(Shape.Leaf); "channel", Shape.Record "GuestChannel"; "inputs", Shape.Map(Shape.Union "FragmentArg"); "onBubble", Shape.Leaf; "scopeId", Shape.Leaf ]
             "Progress", [ "$type", Shape.Leaf; "caveat", Shape.Union "TextSource"; "fraction", Shape.Union "Binding"; "indeterminate", Shape.Leaf; "label", Shape.Union "TextSource" ]
-            "ScrollArea", [ "$type", Shape.Leaf; "children", Shape.List(Shape.Node); "maxHeight", Shape.Leaf; "maxWidth", Shape.Leaf; "orientation", Shape.Leaf ]
+            "ScrollArea", [ "$type", Shape.Leaf; "children", Shape.List(Shape.Node); "followEnd", Shape.Leaf; "maxHeight", Shape.Leaf; "maxWidth", Shape.Leaf; "orientation", Shape.Leaf ]
             "Select", [ "$type", Shape.Leaf; "affordance", Shape.Record "Affordance"; "disabled", Shape.Union "Binding"; "groups", Shape.List(Shape.Record "SelectOptionGroup"); "label", Shape.Union "TextSource"; "multiple", Shape.Leaf; "onChange", Shape.Leaf; "onChangeMulti", Shape.Leaf; "placeholder", Shape.Union "TextSource"; "source", Shape.Union "Binding[List(Record SelectOption)]"; "value", Shape.Union "Binding"; "values", Shape.Union "Binding" ]
             "Skeleton", [ "$type", Shape.Leaf; "rows", Shape.Leaf ]
             "Sparkline", [ "$type", Shape.Leaf; "source", Shape.Union "Binding" ]
@@ -101,6 +101,7 @@ let records: Map<string, (string * Shape) list> =
             "FormField", [ "affordance", Shape.Record "Affordance"; "help", Shape.Union "TextSource"; "id", Shape.Leaf; "kind", Shape.Union "FormFieldKind"; "label", Shape.Union "TextSource"; "required", Shape.Leaf; "rule", Shape.Record "FieldRule" ]
             "GuestChannel", [ "direction", Shape.Leaf; "messageShape", Shape.Leaf ]
             "InvokeArg", [ "addr", Shape.Leaf; "value", Shape.Leaf ]
+            "KeyBinding", [ "action", Shape.Union "Action"; "key", Shape.Leaf ]
             "MapMarker", [ "label", Shape.Union "TextSource"; "latitude", Shape.Leaf; "longitude", Shape.Leaf ]
             "MarkdownCitation", [ "label", Shape.Union "TextSource"; "name", Shape.Leaf; "reference", Shape.Leaf ]
             "MetricComparison", [ "format", Shape.Union "CellFormat"; "label", Shape.Union "TextSource"; "polarity", Shape.Leaf; "value", Shape.Union "Binding" ]
@@ -317,6 +318,7 @@ let unions: Map<string, Map<string, (string * Shape) list>> =
                     "RangedNumber", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "onChange", Shape.Leaf; "step", Shape.Leaf; "value", Shape.Union "Binding" ]
                     "Rating", [ "$type", Shape.Leaf; "allowHalf", Shape.Leaf; "max", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]
                     "SegmentedChoice", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "options", Shape.Union "Binding[List(Record SelectOption)]"; "orientation", Shape.Leaf; "value", Shape.Union "Binding" ]
+                    "Slider", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "onChange", Shape.Leaf; "step", Shape.Leaf; "unit", Shape.Leaf; "value", Shape.Union "Binding" ]
                     "Text", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]
                     "TextArea", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "rows", Shape.Leaf; "value", Shape.Union "Binding" ]
                     "Toggle", [ "$type", Shape.Leaf; "onChange", Shape.Leaf; "value", Shape.Union "Binding" ]

@@ -269,6 +269,8 @@ let private queryBoundRefsOfNode (n: Node<'Msg>) : QueryBoundRef list =
             // Phase 2755 — a knot list is a list of PAIRS, and no class in
             // this scalar taxonomy names it, for the reason `Tokens` records.
             | FormFieldKind.Curve _ -> ()
+            // Phase 3180 (D81) — a slider carries a scalar number.
+            | FormFieldKind.Slider(_, _, _, _, _, value) -> addOpt BindingSinkClass.Numeric value
     | _ -> ()
 
     List.ofSeq acc

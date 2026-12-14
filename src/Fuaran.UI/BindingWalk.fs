@@ -2171,6 +2171,9 @@ let private walkTree<'Msg>
         | NodeKind.Box s ->
             walkAll inUses s.Children
             recordTextOpt inUses readerId s.Heading
+
+            for kb in s.KeyBindings do
+                recordCalls inUses readerId kb.Action
         | NodeKind.SplitPanel s -> walkAll inUses s.Children
         | NodeKind.SummaryList s ->
             walkAll inUses s.Children

@@ -103,8 +103,12 @@ public static partial class Fuaran
             ? Fs.Some(Fs.Map(ts))
             : Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>();
 
+        var keyBindings = options.KeyBindings is { } kbs
+            ? Fs.List(System.Linq.Enumerable.Select(kbs, static k => k.Inner))
+            : Fs.Empty<FsGen.KeyBinding<object>>();
+
         // Generated BoxSpec ctor is Generated.fs declaration order (Children,
-        // Heading, Layout, Role, KeepTogether, BreakBefore, ThemeScope).
+        // Heading, Layout, Role, KeepTogether, BreakBefore, ThemeScope, KeyBindings).
         return new(FsFactory.box<object>(
             options.Id,
             new FsGen.BoxSpec<object>(
@@ -114,7 +118,8 @@ public static partial class Fuaran
                 role,
                 options.KeepTogether,
                 options.BreakBefore,
-                themeScope)));
+                themeScope,
+                keyBindings)));
     }
 
     // The F# convenience records these four lower through are obsolete (Phase 2055)

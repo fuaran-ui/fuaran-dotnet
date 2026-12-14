@@ -329,6 +329,7 @@ let private written: (string * string * Rule option) list =
                   Refuse = Some("x.IsNone && spec.Src.IsNone", "an Embed carries either 'src' or 'srcDoc'") } ]
           plain "Link" [ "protection" ]
           plain "Mount" [ "capabilities"; "scopeId" ]
+          plain "ScrollArea" [ "followEnd" ]
           [ "Select",
             "multiple",
             Some
@@ -357,6 +358,7 @@ let private written: (string * string * Rule option) list =
           plain "Tabs" [ "tabHeaders" ]
           plain "Tree" [ "items" ]
           // Group 4 (Phase 2968): the members typed by the host's message type.
+          plain "Box" [ "keyBindings" ]
           plain "Button" [ "onClick" ]
           plain "DataGrid" [ "columns" ]
           plain "Filters" [ "items" ]

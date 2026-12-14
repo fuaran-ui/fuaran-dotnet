@@ -54,7 +54,7 @@ internal static partial class Vocabulary
         Add("Fact", "help", "icon", "id", "label", "reference", "value");
         Add("Field", "allowFreeText", "allowHalf", "help", "id", "initial", "kind", "label", "max", "required", "rows", "rule-compare-field", "rule-compare-op", "rule-format", "rule-max-length", "rule-message", "rule-min-length", "rule-pattern", "selected");
         Add("FileUpload", "accept", "accept-paste", "capture", "destination", "drop-target", "id", "label", "max-bytes", "max-files", "multiple");
-        Add("Filter", "allowFreeText", "allowHalf", "kind", "label", "max", "name");
+        Add("Filter", "allowFreeText", "allowHalf", "kind", "label", "max", "min", "name", "step", "unit");
         Add("Filters", "id");
         Add("Form", "id", "submit-label");
         Add("FragmentDecl", "id", "name");
@@ -81,7 +81,7 @@ internal static partial class Vocabulary
         Add("RangeBand", "fromCategory", "fromDate", "fromValue", "label", "toCategory", "toDate", "toValue");
         Add("ReferenceLine", "label", "value");
         Add("ReferenceLineX", "label", "value");
-        Add("ScrollArea", "id", "max-height", "max-width", "orientation");
+        Add("ScrollArea", "follow-end", "id", "max-height", "max-width", "orientation");
         Add("Select", "id", "label", "placeholder", "value");
         Add("Skeleton", "id", "rows");
         Add("Sparkline", "id", "source");

@@ -4408,6 +4408,123 @@ let tests =
               Expect.isEmpty (themeScopeDefects goodTree) "conforming --fuaran-* themeScope passes FUARAN203"
           }
 
+          // ── Phase 3180 — FUARAN204..206, Box.KeyBindings & Slider ──
+
+          test "FUARAN204: duplicate BoxKey entries on Box.KeyBindings report FUARAN204" {
+              let dupBox =
+                  Fuaran.section "b-dup" [ markdown "m" "body" ]
+                  |> Fuaran.withKeyBindings
+                      [ { Key = BoxKey.Enter
+                          Action = Action.Notify("a", Fuaran.Core.JBool true) }
+                        { Key = BoxKey.Escape
+                          Action = Action.Notify("b", Fuaran.Core.JBool false) }
+                        { Key = BoxKey.Enter
+                          Action = Action.Notify("c", Fuaran.Core.JBool true) } ]
+
+              let defects =
+                  match PreEmitValidate.validate (dashboard "root" [ dupBox ]) with
+                  | Ok() -> []
+                  | Error ds -> ds
+
+              let codes =
+                  defects
+                  |> List.map (fun d ->
+                      let c, _, _ = PreEmitValidate.describe d
+                      c)
+
+              Expect.contains codes "FUARAN204" "duplicate BoxKey must trigger FUARAN204"
+
+              let uniqueBox =
+                  Fuaran.section "b-ok" [ markdown "m" "body" ]
+                  |> Fuaran.withKeyBindings
+                      [ { Key = BoxKey.ArrowUp
+                          Action = Action.Notify("up", Fuaran.Core.JBool true) }
+                        { Key = BoxKey.ArrowDown
+                          Action = Action.Notify("dn", Fuaran.Core.JBool false) } ]
+
+              Expect.equal
+                  (PreEmitValidate.validate (dashboard "root" [ uniqueBox ]))
+                  (Ok())
+                  "distinct BoxKey bindings pass"
+          }
+
+          test "FUARAN205: Slider invalid bounds or non-positive step report FUARAN205" {
+              let mkForm kind =
+                  dashboard
+                      "root"
+                      [ Fuaran.form
+                            "f-sl"
+                            { Defaults.form with
+                                Fields =
+                                    [ { Defaults.formField with
+                                          Id = "sl"
+                                          Label = TextSource.Literal "S"
+                                          Kind = kind } ] } ]
+
+              let inverted =
+                  mkForm (FormFieldKind.sliderDeclarative (Binding.Static(Some 5.0)) 10.0 10.0 None None)
+
+              let nonFinite =
+                  mkForm (
+                      FormFieldKind.sliderDeclarative
+                          (Binding.Static(Some 5.0))
+                          0.0
+                          System.Double.PositiveInfinity
+                          None
+                          None
+                  )
+
+              let zeroStep =
+                  mkForm (FormFieldKind.sliderDeclarative (Binding.Static(Some 5.0)) 0.0 10.0 (Some 0.0) None)
+
+              for t in [ inverted; nonFinite; zeroStep ] do
+                  let defects =
+                      match PreEmitValidate.validate t with
+                      | Ok() -> []
+                      | Error ds -> ds
+
+                  let codes =
+                      defects
+                      |> List.map (fun d ->
+                          let c, _, _ = PreEmitValidate.describe d
+                          c)
+
+                  Expect.contains codes "FUARAN205" "invalid Slider bounds or step trigger FUARAN205"
+          }
+
+          test "FUARAN206: Slider static value outside [min, max] warns FUARAN206" {
+              let outOfRange =
+                  dashboard
+                      "root"
+                      [ Fuaran.form
+                            "f-sl-oor"
+                            { Defaults.form with
+                                Fields =
+                                    [ { Defaults.formField with
+                                          Id = "sl"
+                                          Label = TextSource.Literal "S"
+                                          Kind =
+                                              FormFieldKind.sliderDeclarative
+                                                  (Binding.Static(Some 120.0))
+                                                  0.0
+                                                  100.0
+                                                  (Some 5.0)
+                                                  (Some "%") } ] } ]
+
+              let defects =
+                  match PreEmitValidate.validate outOfRange with
+                  | Ok() -> []
+                  | Error ds -> ds
+
+              let codes =
+                  defects
+                  |> List.map (fun d ->
+                      let c, _, _ = PreEmitValidate.describe d
+                      c)
+
+              Expect.contains codes "FUARAN206" "out-of-range Slider static value warns FUARAN206"
+          }
+
           // ── Phase 1472 — FUARAN124, a direction nothing can read ─────────
 
           test "FUARAN124: a declared direction on a glyph is reported" {

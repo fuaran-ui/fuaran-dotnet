@@ -98,6 +98,9 @@ let private harvestField (sources: BindingResolver.BindingSources) (field: FormF
     | FormFieldKind.RangedNumber(FieldView.Number v, _, _, _, _) ->
         resolveWith (Some Fuaran.UI.Defaults.ControlValueDefaults.number) v
         |> Option.map (fun n -> field.Id, JFloat n)
+    | FormFieldKind.Slider(_, _, _, _, _, FieldView.Number v) ->
+        resolveWith (Some Fuaran.UI.Defaults.ControlValueDefaults.number) v
+        |> Option.map (fun n -> field.Id, JFloat n)
     | FormFieldKind.Checkbox(FieldView.Bool v, _) ->
         resolveWith (Some Fuaran.UI.Defaults.ControlValueDefaults.checkbox) v
         |> Option.map (fun b -> field.Id, JBool b)

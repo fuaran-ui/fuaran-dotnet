@@ -187,7 +187,7 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // `fuaran-drawing-handle-hit`, `fuaran-drawing-handle-dot`).
 // Phase 3158 — Appearance (`fuaran-appearance-{plain|subtle|outline|solid}`)
 // and SurfaceRole (`fuaran-surface-{canvas|region|sunken|chrome|overlay}`).
-let vocabularyFingerprint = "fv1:f16bfc790fd42bd9"
+let vocabularyFingerprint = "fv1:a1bf6735327dd490"
 
 /// A float as JavaScript's `String(x)` spells it (ECMA-262 Number::toString), on both pipelines:
 /// the shortest round-trip digits, positional from 1e-6 up to (not including) 1e21 and exponential
@@ -676,6 +676,8 @@ let filterKindClass (kind: FormFieldKind<'Msg>) : string =
     // Phase 2755 — a curve chip carries a drawing and a table; it takes its own
     // class.
     | FormFieldKind.Curve _ -> "curve"
+    // Phase 3180 (D81) — slider takes its own class.
+    | FormFieldKind.Slider _ -> "slider"
 
 /// Compose the full className for a node: kind class + semantic style.
 let nodeClassName (kind: NodeKind<'Msg>) (style: SemanticStyle) : string =

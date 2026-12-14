@@ -145,10 +145,10 @@ refused only over its host limits (above).
 
 | Field kind | Card input | Declared? |
 |---|---|---|
-| Text | `Input.Text` | |
+| Text | `Input.Text` | substituted (value omitted) when `format: "password"`, because 1.4 has no password style |
 | TextArea | `Input.Text` (`isMultiline`) | |
 | Number, RangedNumber | `Input.Number` (`min`, `max`) | |
-| Range | `Input.Number` (`min`, `max`) | substituted: a slider becomes a number box |
+| Range, Slider | `Input.Number` (`min`, `max`) | substituted: a slider becomes a number box |
 | Checkbox, Toggle | `Input.Toggle` (`valueOn` `true`, `valueOff` `false`) | |
 | Choice | `Input.ChoiceSet` (compact) | |
 | SegmentedChoice | `Input.ChoiceSet` (expanded) | |

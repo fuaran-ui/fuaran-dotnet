@@ -562,7 +562,64 @@ let structure =
               Expect.equal (rulesFor "tabs" d) [ DegradationRule.OpenLive ] "the tab set is open-live"
 
               for id in [ "t1"; "t2" ] do
-                  Expect.equal (rulesFor id d) [ DegradationRule.InsideOpenLive ] (id + " is inside it")) ]
+                  Expect.equal (rulesFor id d) [ DegradationRule.InsideOpenLive ] (id + " is inside it"))
+
+          testCase
+              "Phase 3180 Password omits plaintext value with style=password, and Slider maps to Input.Number with min/max"
+              (fun () ->
+                  let tree =
+                      Fuaran.form
+                          "f-3180"
+                          { Defaults.form with
+                              Fields =
+                                  [ { Defaults.formField with
+                                        Id = "secret"
+                                        Label = TextSource.Literal "Secret"
+                                        Kind =
+                                            FormFieldKind.Text(
+                                                Some(FieldValue.ofText (Binding.Static(Some "top-secret"))),
+                                                None
+                                            )
+                                        Rule =
+                                            Some
+                                                { MinLength = None
+                                                  MaxLength = None
+                                                  Pattern = None
+                                                  Format = Some TextFormat.Password
+                                                  Compare = None
+                                                  Message = None } }
+                                    { Defaults.formField with
+                                        Id = "gain"
+                                        Label = TextSource.Literal "Gain"
+                                        Kind =
+                                            FormFieldKind.sliderDeclarative
+                                                (Binding.Static(Some 40.0))
+                                                0.0
+                                                100.0
+                                                (Some 5.0)
+                                                (Some "dB") } ] }
+
+                  let card, degradations =
+                      projectOk defaults (Render.mkContext BindingResolver.empty tree) tree
+
+                  let json = toJson card
+
+                  Expect.isFalse
+                      (json.Contains "top-secret")
+                      "Password plaintext value must never enter Adaptive Card JSON"
+
+                  Expect.isTrue
+                      (degradations
+                       |> List.exists (fun d ->
+                           d.Rule = DegradationRule.InputSubstituted(
+                               "secret",
+                               "Input.Text (password value omitted; 1.4 has no password style)"
+                           )))
+                      "Password reports declared substitution because Adaptive Cards 1.4 has no password style"
+
+                  Expect.stringContains json "\"min\":0" "Slider emits min on Input.Number"
+                  Expect.stringContains json "\"max\":100" "Slider emits max on Input.Number"
+                  Expect.isEmpty (schemaErrors json) ("projected card validates against schema:\n" + json)) ]
 
 // ─── The ruling, held three ways ────────────────────────────────────────────
 

@@ -1400,6 +1400,30 @@ embed '{nodeId}' has unsafe inline 'srcDoc' HTML ({reason}) — script elements,
 box '{nodeId}' declares an unsafe themeScope entry '{property}' ({reason}) (Phase 3179)
 ```
 
+#### `FUARAN204` — Error
+
+`DuplicateBoxKeyBinding` (Phase 3180)
+
+```text
+box '{nodeId}' declares duplicate keyBindings entries for key '{key}' (Phase 3180)
+```
+
+#### `FUARAN205` — Error
+
+`SliderInvalidBounds` (Phase 3180)
+
+```text
+slider field '{fieldId}' on node '{nodeId}' has invalid bounds ({reason}) (Phase 3180)
+```
+
+#### `FUARAN206` — Warning
+
+`SliderValueOutOfRange` (Phase 3180)
+
+```text
+slider field '{fieldId}' on node '{nodeId}' has static value {value} outside [{min}, {max}] (Phase 3180)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

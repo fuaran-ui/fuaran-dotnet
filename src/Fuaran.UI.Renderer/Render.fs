@@ -2938,6 +2938,46 @@ let private renderGridWindowViewport (props: GridWindowViewportProps) : Rendered
           prop.onScroll (fun _ -> measureRef.current ())
           prop.children [ props.renderTable (spacer props.offset) (spacer trailing) ] ]
 
+#if FABLE_COMPILER
+[<Fable.Core.Emit("(function(el){ return !el || (el.scrollHeight - el.scrollTop - el.clientHeight) <= 24; })($0)")>]
+let private isNearScrollBottom (_el: obj) : bool = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("(function(el){ if (el) { el.scrollTop = el.scrollHeight; } })($0)")>]
+let private scrollElementToEnd (_el: obj) : unit = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("""(function(t){
+  if (!t || typeof t.tagName !== 'string') return false;
+  var tag = t.tagName.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return !!t.isContentEditable;
+})($0)""")>]
+let private isInteractiveKeyTarget (_target: obj) : bool = Fable.Core.Util.jsNative
+
+type private FollowEndScrollAreaProps = {| render: Emit.Attach -> RenderedElement |}
+
+let private renderFollowEndScrollArea (props: FollowEndScrollAreaProps) : RenderedElement =
+    let scrollRef = React.useElementRef ()
+    let pinnedRef = React.useRef true
+
+    let onScroll () =
+        match scrollRef.current with
+        | None -> ()
+        | Some el -> pinnedRef.current <- isNearScrollBottom (box el)
+
+    React.useEffect (fun () ->
+        if pinnedRef.current then
+            match scrollRef.current with
+            | None -> ()
+            | Some el -> scrollElementToEnd (box el))
+
+    props.render (fun point _ ->
+        match point with
+        | ElementPlan.Attach.ScrollFollowEnd -> [ prop.ref scrollRef; prop.onScroll (fun _ -> onScroll ()) ]
+        | _ -> [])
+#else
+let private isInteractiveKeyTarget (_target: obj) : bool = false
+#endif
+
 /// The per-kind dispatch. Phase 2108 / 2278 — a planned kind is ONE behaviour
 /// emitted twice: its arm is a call to the shared `ElementPlan` planner (the
 /// display, layout and media kinds) plus, on the client, the resolver closure
@@ -2972,7 +3012,25 @@ let rec private renderKind
     match kind with
     // Phase 2278 — the layout kinds are `ElementPlan.LayoutPlan` values; the
     // handler-bearing ones bind their named attachment points here.
-    | NodeKind.Box spec -> Emit.plan (ElementPlan.LayoutPlan.box (planContext ctx parentNodeId) spec)
+    | NodeKind.Box spec ->
+        let attach (point: string) (_: string) : IReactProperty list =
+            match point with
+            | ElementPlan.Attach.BoxKeyDown ->
+                [ prop.onKeyDown (fun (e: Browser.Types.KeyboardEvent) ->
+                      match
+                          spec.KeyBindings
+                          |> List.tryFind (fun kb -> ElementPlan.boxKeyToken kb.Key = e.key)
+                      with
+                      | None -> ()
+                      | Some kb ->
+                          let inEditable = isInteractiveKeyTarget (box e.target) && kb.Key <> BoxKey.Escape
+
+                          if not inEditable then
+                              e.preventDefault ()
+                              runAction ctx kb.Action) ]
+            | _ -> []
+
+        Emit.planWith attach (ElementPlan.LayoutPlan.box (planContext ctx parentNodeId) spec)
     | NodeKind.SplitPanel spec -> Emit.plan (ElementPlan.LayoutPlan.splitPanel (planContext ctx parentNodeId) spec)
     | NodeKind.Tabs spec ->
         let model = ElementPlan.TabsModel.ofSpec ctx.Sources spec
@@ -3080,7 +3138,19 @@ let rec private renderKind
                    children = [ Emit.planWith attach (ElementPlan.LayoutPlan.popoverDialog pc spec) ] |}
         else
             Emit.planWith attach (ElementPlan.LayoutPlan.modal pc spec)
-    | NodeKind.ScrollArea spec -> Emit.plan (ElementPlan.LayoutPlan.scrollArea (planContext ctx parentNodeId) spec)
+    | NodeKind.ScrollArea spec ->
+        let plan = ElementPlan.LayoutPlan.scrollArea (planContext ctx parentNodeId) spec
+
+        if spec.FollowEnd then
+#if FABLE_COMPILER
+            ReactInterop.createComponent
+                (box renderFollowEndScrollArea)
+                (box {| render = fun attach -> Emit.planWith attach plan |})
+#else
+            Emit.plan plan
+#endif
+        else
+            Emit.plan plan
     | NodeKind.Heading spec -> Emit.plan (ElementPlan.DisplayPlan.heading ctx.Sources style spec)
     | NodeKind.Markdown spec -> Emit.plan (ElementPlan.DisplayPlan.markdown ctx.Policy.Egress ctx.Sources spec)
     | NodeKind.Text spec -> Emit.plan (ElementPlan.DisplayPlan.text ctx.Sources spec)
@@ -4250,7 +4320,8 @@ and private fieldAttach (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) : Em
 
         onChange (prop.onChange (fun (v: string) -> fieldChange ctx handler value (Some(box v)) v))
     | FormFieldKind.Number(FieldView.Number value, FieldView.OnNumber handler)
-    | FormFieldKind.RangedNumber(FieldView.Number value, FieldView.OnNumber handler, _, _, _) ->
+    | FormFieldKind.RangedNumber(FieldView.Number value, FieldView.OnNumber handler, _, _, _)
+    | FormFieldKind.Slider(_, _, FieldView.OnNumber handler, _, _, FieldView.Number value) ->
         let value =
             value
             |> Option.defaultValue (auto Fuaran.UI.Defaults.ControlValueDefaults.number)
@@ -4352,6 +4423,7 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                 {| nodeId = fieldNodeId
                    fieldId = field.Id
                    className = "fuaran-form-input"
+                   inputType = Fuaran.UI.Renderer.FieldRules.textInputType field.Rule
                    required = field.Required
                    externalValue = BindingResolver.tryResolve ctx.Sources initialFrom |> Option.defaultValue ""
                    flushOn = flushOn
@@ -4524,7 +4596,8 @@ and private filterAttach (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>) : E
     | FormFieldKind.Color(FieldView.OnText handler, _) ->
         onChange (prop.onChange (fun (v: string) -> fieldChange ctx handler dest (Some(box v)) v))
     | FormFieldKind.Number(_, FieldView.OnNumber handler)
-    | FormFieldKind.RangedNumber(_, FieldView.OnNumber handler, _, _, _) ->
+    | FormFieldKind.RangedNumber(_, FieldView.OnNumber handler, _, _, _)
+    | FormFieldKind.Slider(_, _, FieldView.OnNumber handler, _, _, _) ->
         onChange (prop.onChange (fun (v: float) -> fieldChange ctx handler dest (Some(box v)) v))
     | FormFieldKind.Checkbox(_, FieldView.OnBool handler)
     | FormFieldKind.Toggle(_, FieldView.OnBool handler) ->

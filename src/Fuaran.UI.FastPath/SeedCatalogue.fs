@@ -74,7 +74,8 @@ module SeedCatalogue =
               // Phase 1473 — a seed pattern declares no print break.
               KeepTogether = false
               BreakBefore = false
-              ThemeScope = None }
+              ThemeScope = None
+              KeyBindings = [] }
 
     let private hbox (id: string) (children: Node<unit> list) : Node<unit> =
         Fuaran.box
@@ -85,7 +86,8 @@ module SeedCatalogue =
               Children = children
               KeepTogether = false
               BreakBefore = false
-              ThemeScope = None }
+              ThemeScope = None
+              KeyBindings = [] }
 
     let private headingNode (id: string) (level: int) (text: string) : Node<unit> =
         Fuaran.heading

@@ -763,6 +763,19 @@ let private genFormFields: Gen<FormField<obj> list> =
                       constraints.Step
                   ))
               mk
+                  "f-slider"
+                  (FormFieldKind.Slider(
+                      100.0,
+                      0.0,
+                      Some(FieldChange.ofNumber (fun _ -> Action.Chain [])),
+                      Some 5.0,
+                      Some "%",
+                      (Some sNum |> Option.map FieldValue.ofNumber)
+                  ))
+              mk
+                  "f-slider-decl"
+                  (FormFieldKind.Slider(50.0, 10.0, None, None, None, (Some sNum |> Option.map FieldValue.ofNumber)))
+              mk
                   "f-segmented-decl"
                   (FormFieldKind.SegmentedChoice(sOpts, (sVal |> Option.map FieldValue.ofText), None, orientation)) ]
     }
@@ -844,7 +857,17 @@ let private genFilters: Gen<FilterSpec<obj> list> =
                   ))
               mk
                   "ft-seg-decl"
-                  (FormFieldKind.SegmentedChoice(sOpts, (sVal |> Option.map FieldValue.ofText), None, orientation)) ]
+                  (FormFieldKind.SegmentedChoice(sOpts, (sVal |> Option.map FieldValue.ofText), None, orientation))
+              mk
+                  "ft-slider"
+                  (FormFieldKind.Slider(
+                      100.0,
+                      0.0,
+                      None,
+                      Some 1.0,
+                      Some "pts",
+                      Some(FieldValue.ofNumber (Binding.Filter("ft-slider", None)))
+                  )) ]
     }
 
 let private genButtonSpec: Gen<ButtonSpec<obj>> =
@@ -1389,6 +1412,16 @@ let rec private genLayoutKind (size: int) : Gen<NodeKind<obj>> =
               let! breakBefore = genBool
               let! themeScope = genThemeScope
 
+              let! keyBindings =
+                  Gen.subListOf
+                      [ BoxKey.ArrowUp
+                        BoxKey.ArrowDown
+                        BoxKey.Enter
+                        BoxKey.Escape
+                        BoxKey.Home
+                        BoxKey.End ]
+                  |> Gen.map (List.map (fun k -> ({ Key = k; Action = Action.Chain [] }: KeyBinding<obj>)))
+
               return
                   NodeKind.Box
                       { Defaults.box with
@@ -1398,7 +1431,8 @@ let rec private genLayoutKind (size: int) : Gen<NodeKind<obj>> =
                           Children = children
                           KeepTogether = keepTogether
                           BreakBefore = breakBefore
-                          ThemeScope = themeScope }
+                          ThemeScope = themeScope
+                          KeyBindings = keyBindings }
           }
           gen {
               let! weight = genFiniteFloat

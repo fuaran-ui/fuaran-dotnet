@@ -79,6 +79,21 @@ let private orientation = Declare.enumOf "Orientation" [ "Vertical"; "Horizontal
 let private boxRole =
     Declare.enumOf "BoxRole" [ "Group"; "Section"; "Main"; "Navigation"; "Aside"; "Header"; "Footer" ]
 
+/// `Box.keyBindings` — closed keyboard allowlist for focusable `Box` containers
+/// (D81, Phase 3180): bounded to navigation and command keys routed through
+/// default-deny `CanDispatch`.
+let private boxKey =
+    Declare.enumOf
+        "BoxKey"
+        [ "ArrowUp"
+          "ArrowDown"
+          "ArrowLeft"
+          "ArrowRight"
+          "Enter"
+          "Escape"
+          "Home"
+          "End" ]
+
 let private mathDisplay = Declare.enumOf "MathDisplay" [ "Inline"; "Block" ]
 
 let private imageVariant =
@@ -298,16 +313,16 @@ let private captureSource =
 let private dateTimeVariant =
     Declare.enumOf "DateTimeVariant" [ "Date"; "Time"; "DateTime" ]
 
-/// Fuaran-UI Phase 864 — the named input format a `FieldRule` accepts. Lower-case
-/// on the wire (the `LinkProtection` posture), so the enum declares an explicit
-/// case-to-wire mapping. The set is deliberately three: `password` / `search` /
-/// `number` / `color` are HTML input types with no demand evidence behind them,
-/// and `number` would collide with `RangedNumber` and re-open the reuse rule.
+/// Fuaran-UI Phase 864 + D81 (Phase 3180) — the named input format a `FieldRule`
+/// accepts. Lower-case on the wire (the `LinkProtection` posture), so the enum
+/// declares an explicit case-to-wire mapping. `Password` renders a masked
+/// password input (`autocomplete="off"`, `spellcheck="false"`) with redaction on
+/// card/diagnostic projections where applicable.
 ///
 /// Not to be confused with the `Format` union, which is a `Binding` case about
-/// OUTPUT presentation. This enum is about which values are ACCEPTED on input.
+/// OUTPUT presentation. This enum is about which values are ACCEPTED / masked on input.
 let private textFormat =
-    Declare.enumWith "TextFormat" [ "Email", "email"; "Url", "url"; "Tel", "tel" ]
+    Declare.enumWith "TextFormat" [ "Email", "email"; "Url", "url"; "Tel", "tel"; "Password", "password" ]
 
 /// Fuaran-UI Phase 2755 — the interpolation a `Curve` form field draws its knots
 /// with. The three wire tokens are the compute layer's own `Interpolate` `kind`
@@ -1675,6 +1690,20 @@ let private formFieldKind =
                 req "x" (TRecord("RangePair", []))
                 req "y" (TRecord("RangePair", [])) ]
             Annotations = Annotations.Empty
+            Hosted = None }
+          // Fuaran-UI Phase 3180 (D81) — single-thumb slider over required finite
+          // bounds (`min < max`), optional positive `step`, and optional display
+          // `unit`, projecting to `<input type="range">` with `aria-valuemin` /
+          // `aria-valuemax` / `aria-valuenow` and `.fuaran-field-slider`.
+          { Tag = "Slider"
+            Fields =
+              [ req "max" TFloat
+                req "min" TFloat
+                opt "onChange" (fieldChange "number")
+                opt "step" TFloat
+                opt "unit" TStr
+                opt "value" (fieldValue TFloat "dFloat" "encFloat") ]
+            Annotations = Annotations.Empty
             Hosted = None } ]
       Annotations = Annotations.Empty
       TagRule = UnionTagRule.CaseName
@@ -2006,6 +2035,15 @@ let private fragmentArg =
 let private invokeArgRecord =
     { Name = "InvokeArg"
       Fields = [ req "addr" TStr; req "value" TStr ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
+
+/// A single bounded key binding on a focusable `Box` (Phase 3180, D81).
+/// Field order is Ordinal (`action` < `key`).
+let private keyBindingRecord =
+    { Name = "KeyBinding"
+      Fields = [ req "action" (TUnion("Action", [])); req "key" (TEnum "BoxKey") ]
       Annotations = Annotations.Empty
       Inline = false
       Params = [] }
@@ -2999,7 +3037,8 @@ let layoutKinds: IdlKind list =
             omit "role" (TEnum "BoxRole") (VEnum "Group")
             omit "keepTogether" TBool (VBool false)
             omit "breakBefore" TBool (VBool false)
-            opt "themeScope" (TMap TStr) ] }
+            opt "themeScope" (TMap TStr)
+            omit "keyBindings" (TList(TRecord("KeyBinding", []))) (VList []) ] }
       { Tag = "SplitPanel"
         Category = "Layout"
         Annotations = Annotations.Empty
@@ -3052,7 +3091,8 @@ let layoutKinds: IdlKind list =
           [ req "children" (TList TNode)
             req "orientation" (TEnum "ScrollOrientation")
             opt "maxHeight" TInt
-            opt "maxWidth" TInt ] }
+            opt "maxWidth" TInt
+            omit "followEnd" TBool (VBool false) ] }
       { Tag = "Tabs"
         Category = "Layout"
         Annotations = Annotations.Empty
@@ -4185,6 +4225,7 @@ let private declared: Idl =
         [ linkProtection
           orientation
           boxRole
+          boxKey
           mathDisplay
           imageVariant
           imageFit
@@ -4243,6 +4284,7 @@ let private declared: Idl =
           drawingHandleRecord
           drawingManipulationRecord
           invokeArgRecord
+          keyBindingRecord
           affordanceAliasRecord
           affordanceRecord
           selectOptionRecord
@@ -4432,6 +4474,8 @@ let private docs: (string * string) list =
       "When the rendering is paged, start this box at the top of a fresh page; a continuous medium ignores it. Omitted on the wire at `false`."
       "kind-field:Box.themeScope",
       "Optional container-scoped `--fuaran-*` CSS custom-property overrides emitted on this container element without leaking to siblings or ancestors. Omitted when `None`."
+      "kind-field:Box.keyBindings",
+      "Optional bounded keyboard bindings mapping closed `BoxKey` names to typed `Action`s routed through default-deny `CanDispatch` on a focusable container (`tabindex=\"0\"` when non-empty). Omitted when empty."
       "kind:Button", "Input kind (§4b): a clickable control that dispatches an `Action`."
       "kind-field:Button.label", "The visible button text."
       "kind-field:Button.onClick", "The `Action` dispatched when the button is activated."
@@ -4761,6 +4805,8 @@ let private docs: (string * string) list =
       "kind-field:ScrollArea.orientation", "The scroll axis: vertical, horizontal or both."
       "kind-field:ScrollArea.maxHeight", "The viewport's maximum height in pixels. Omitted means no height ceiling."
       "kind-field:ScrollArea.maxWidth", "The viewport's maximum width in pixels. Omitted means no width ceiling."
+      "kind-field:ScrollArea.followEnd",
+      "When true, declaratively pins scrolling to the end as new content appends unless the user scrolls away; emits `data-fuaran-follow-end=\"true\"`. Omitted at `false`."
       "kind:Select", "Input kind (§4b): a dropdown choosing one option, or several when `multiple` is true."
       "kind-field:Select.label", "The control's visible label."
       "kind-field:Select.onChange",
@@ -5522,6 +5568,20 @@ let private docs: (string * string) list =
       "The domain the knots' `x` coordinates are drawn and held in, as `{max, min}` with `min` below `max`."
       "case-field:FormFieldKind.Curve.y",
       "The range the knots' `y` coordinates are drawn and held in, as `{max, min}` with `min` below `max`."
+      "case:FormFieldKind.Slider",
+      "A single-thumb continuous or stepped slider over required finite bounds (`min < max`), emitting `<input type=\"range\">` with ARIA value attributes."
+      "case-field:FormFieldKind.Slider.max",
+      "The required finite upper bound of the slider; must be strictly greater than `min`."
+      "case-field:FormFieldKind.Slider.min",
+      "The required finite lower bound of the slider; must be strictly less than `max`."
+      "case-field:FormFieldKind.Slider.onChange",
+      "Called with the new numeric value. Omitted means the change is written back to the `value` binding when it is writable."
+      "case-field:FormFieldKind.Slider.step",
+      "An optional finite positive increment step (`> 0`). Omitted uses the host range default step."
+      "case-field:FormFieldKind.Slider.unit",
+      "An optional display unit label announced via `aria-valuetext` and `data-fuaran-slider-unit`. Omitted means no unit suffix."
+      "case-field:FormFieldKind.Slider.value",
+      "The current numeric value, as a `Binding` to a float. Omitted means the field auto-binds its own state or filter slot."
       "union:Format",
       "A locale-aware rendering of a number, used by `Binding.Format` and, for `Number` only, as a `Binding.Local` codec."
       "case:Format.Number", "A plain number."
@@ -5689,6 +5749,16 @@ let private docs: (string * string) list =
       "enum-case:BoxRole.Aside", "A complementary or marginalia landmark (`<aside>`)."
       "enum-case:BoxRole.Header", "An introductory header landmark (`<header>`)."
       "enum-case:BoxRole.Footer", "A trailing footer landmark (`<footer>`)."
+      "enum:BoxKey",
+      "The closed allowlist of keyboard navigation and command keys a focusable `Box` may bind to typed `Action`s (Phase 3180, D81)."
+      "enum-case:BoxKey.ArrowUp", "Up arrow key (`ArrowUp`)."
+      "enum-case:BoxKey.ArrowDown", "Down arrow key (`ArrowDown`)."
+      "enum-case:BoxKey.ArrowLeft", "Left arrow key (`ArrowLeft`)."
+      "enum-case:BoxKey.ArrowRight", "Right arrow key (`ArrowRight`)."
+      "enum-case:BoxKey.Enter", "Enter activation key (`Enter`)."
+      "enum-case:BoxKey.Escape", "Escape dismiss/cancel key (`Escape`)."
+      "enum-case:BoxKey.Home", "Home key (`Home`)."
+      "enum-case:BoxKey.End", "End key (`End`)."
       "enum:CaptureSource",
       "Which of the reader's recording devices a `FileUpload` asks the platform to open instead of the file picker; a request the user agent may ignore."
       "enum-case:CaptureSource.Camera", "Ask for the environment-facing camera."
@@ -5976,6 +6046,8 @@ let private docs: (string * string) list =
       "enum-case:TextFormat.Email", "An email address."
       "enum-case:TextFormat.Url", "A URL."
       "enum-case:TextFormat.Tel", "A telephone number."
+      "enum-case:TextFormat.Password",
+      "A masked password or secret value (redacted from card/diagnostic projections where applicable)."
       "enum:TimeGrain", "The resolution `Binding.Now` truncates the host-furnished instant to."
       "enum-case:TimeGrain.Second", "Truncated to the second."
       "enum-case:TimeGrain.Minute", "Truncated to the minute."
@@ -6190,6 +6262,10 @@ let private docs: (string * string) list =
       "One scalar argument of an `Invoke`, validated by the host against the capability's signature before dispatch."
       "record-field:InvokeArg.addr", "The argument's address in the capability's signature."
       "record-field:InvokeArg.value", "The argument's value, as a string."
+      "record:KeyBinding",
+      "One bounded keyboard binding on a focusable `Box`, pairing a closed `BoxKey` with a typed `Action`."
+      "record-field:KeyBinding.action", "The typed `Action` dispatched (through `CanDispatch`) when the key activates."
+      "record-field:KeyBinding.key", "The closed `BoxKey` that triggers this binding."
       "record:MapMarker", "A labelled marker on a `Map`, at a latitude and longitude."
       "record-field:MapMarker.label", "The marker's label."
       "record-field:MapMarker.latitude", "The marker's latitude, in degrees."

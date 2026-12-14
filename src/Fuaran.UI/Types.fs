@@ -788,6 +788,14 @@ and LayoutMode = Generated.BoxLayout
 /// on wire and renders `<div>`; landmark cases emit their matching semantic tags).
 and BoxRole = Generated.BoxRole
 
+/// Closed key allowlist a focusable `Box` may bind to typed `Action`s
+/// via `BoxSpec.KeyBindings` (D81, Phase 3180).
+and BoxKey = Generated.BoxKey
+
+/// A bounded keyboard binding pairing a closed `BoxKey` with a typed `Action`
+/// on a focusable `Box` (D81, Phase 3180).
+and KeyBinding<'Msg> = Generated.KeyBinding<'Msg>
+
 /// A horizontal or vertical divider rule (`<hr>` or `role="separator"`) with an
 /// optional centred text label (Phase 3159 — promoted out of `BoxRole.Separator`).
 and DividerSpec = Generated.DividerSpec
@@ -967,10 +975,11 @@ and DisclosureSpec<'Msg> = Generated.DisclosureSpec<'Msg>
 /// both decode and render, and neither is a wire defect.
 and ModalSpec<'Msg> = Generated.ModalSpec<'Msg>
 
-/// See `NodeKind.ScrollArea` (Phase 289). `Orientation` selects the scroll
-/// axis; `MaxHeight` / `MaxWidth` (pixels, optional) bound the scroll viewport
-/// — the renderer emits the matching `max-height` / `max-width` inline style
-/// when set.
+/// See `NodeKind.ScrollArea` (Phase 289, Phase 3180). `Orientation` selects the
+/// scroll axis; `MaxHeight` / `MaxWidth` (pixels, optional) bound the scroll
+/// viewport — the renderer emits the matching `max-height` / `max-width` inline
+/// style when set. `FollowEnd` (default `false`, omitted on wire when false)
+/// declaratively pins scroll position to the end unless the user scrolls up.
 and ScrollAreaSpec<'Msg> = Generated.ScrollAreaSpec<'Msg>
 
 // ─── Display — pure presentation, no Msg ────────────────────────────
@@ -1550,13 +1559,11 @@ and FieldRule = Generated.FieldRule
 /// UNMET rather than an error — a half-filled form is a normal state.
 and CompareRule = Generated.CompareRule
 
-/// Phase 864 — the named input format a `FieldRule` accepts, lower-case on the
-/// wire. Three cases and no more: the others HTML offers (`password`, `search`,
-/// `number`, `color`) carry no demand evidence, and `number` would collide with
-/// `RangedNumber` and re-open the reuse rule.
+/// Phase 864 + D81 (Phase 3180) — the named input format a `FieldRule` accepts,
+/// lower-case on the wire (`email`, `url`, `tel`, `password`).
 ///
 /// Distinct from `Format`, which is a `Binding` case about OUTPUT presentation.
-/// This is about which values are ACCEPTED on input.
+/// This is about which values are ACCEPTED / masked on input.
 and TextFormat = Generated.TextFormat
 
 /// Phase 864 — the comparison a cross-field `CompareRule` makes.

@@ -130,7 +130,8 @@ let fieldFlushAction (field: FormField<'Msg>) (value: LiveValue) : Action<'Msg> 
     | FormFieldKind.TextArea(FieldView.Text(Some(Binding.Local(_, _, _, oc, p, _, ct))), _, _) ->
         asStr value |> Option.bind (commitOf p oc ct)
     | FormFieldKind.Number(FieldView.Number(Some(Binding.Local(_, _, _, oc, p, _, ct))), _)
-    | FormFieldKind.RangedNumber(FieldView.Number(Some(Binding.Local(_, _, _, oc, p, _, ct))), _, _, _, _) ->
+    | FormFieldKind.RangedNumber(FieldView.Number(Some(Binding.Local(_, _, _, oc, p, _, ct))), _, _, _, _)
+    | FormFieldKind.Slider(_, _, _, _, _, FieldView.Number(Some(Binding.Local(_, _, _, oc, p, _, ct)))) ->
         asStr value |> Option.bind (commitOf p oc ct)
     // Non-`Local` fields are not buffered by this protocol; other field shapes
     // (Checkbox / Choice / Segmented) carry no `Local` value binding.

@@ -550,6 +550,15 @@ let private withoutAutoValue (field: FormField<'Msg>) : FormField<'Msg> =
                 suggestions,
                 collapse (FieldValue.encodeTokens Fuaran.UI.Defaults.ControlValueDefaults.tokens) value
             )
+        | FormFieldKind.Slider(mx, mn, oc, st, un, value) ->
+            FormFieldKind.Slider(
+                mx,
+                mn,
+                oc,
+                st,
+                un,
+                collapse (FieldValue.encodeNumber Fuaran.UI.Defaults.ControlValueDefaults.number) value
+            )
         | kind -> kind
 
     { field with Kind = kind }

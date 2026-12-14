@@ -182,6 +182,9 @@ let legitimateEvents (node: Node<'Msg>) : Set<string> =
     | NodeKind.Tabs _ -> set [ "click"; "change" ]
     | NodeKind.Stepper _ -> set [ "click"; "change" ]
     | NodeKind.Disclosure _ -> set [ "click"; "change"; "toggle" ]
+    // Phase 3180 (D81) — a Box with bounded keyBindings is focusable (`tabindex="0"`)
+    // and receives `keydown`; a Box without keyBindings remains inert (`Set.empty`).
+    | NodeKind.Box spec when not (List.isEmpty spec.KeyBindings) -> set [ "keydown" ]
     // Phase 1473 — the print-break declarations on `Box` and `DataGrid` take no
     // row here, and the reason is the strongest of the three above: they admit
     // no event at all, in either direction. Nothing dispatches, nothing is
@@ -375,6 +378,26 @@ let private boundsCheck (node: Node<'Msg>) (ev: LiveEvent) : Result<unit, Reject
     // fail-closed-on-absence rule here would make the declaration a breaking
     // change rather than an additive one. Absence is the pre-1548 behaviour
     // exactly; a figure that IS reported is measured.
+    | NodeKind.Box(spec) when ev.Event = "keydown" ->
+        match tryStr "key" ev.Payload with
+        | Some k when
+            spec.KeyBindings
+            |> List.exists (fun kb ->
+                let tok =
+                    match kb.Key with
+                    | BoxKey.ArrowUp -> "ArrowUp"
+                    | BoxKey.ArrowDown -> "ArrowDown"
+                    | BoxKey.ArrowLeft -> "ArrowLeft"
+                    | BoxKey.ArrowRight -> "ArrowRight"
+                    | BoxKey.Enter -> "Enter"
+                    | BoxKey.Escape -> "Escape"
+                    | BoxKey.Home -> "Home"
+                    | BoxKey.End -> "End"
+
+                tok = k)
+            ->
+            Ok()
+        | _ -> Error(RejectReason.PayloadOutOfBounds(ev.NodeId, "key is not among box keyBindings"))
     | NodeKind.FileUpload(spec) when ev.Event = "file-read" ->
         match spec.Destination with
         | Some destination -> Error(RejectReason.BodyReadRefused(ev.NodeId, destination))
@@ -429,6 +452,25 @@ let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
     match node.Kind with
     // The one event policy, ahead of every kind's arm; no arm guards its own.
     | _ when not ((actionEvents node).Contains ev.Event) -> None
+    | NodeKind.Box(spec) ->
+        match tryStr "key" ev.Payload with
+        | Some k ->
+            spec.KeyBindings
+            |> List.tryFind (fun kb ->
+                let tok =
+                    match kb.Key with
+                    | BoxKey.ArrowUp -> "ArrowUp"
+                    | BoxKey.ArrowDown -> "ArrowDown"
+                    | BoxKey.ArrowLeft -> "ArrowLeft"
+                    | BoxKey.ArrowRight -> "ArrowRight"
+                    | BoxKey.Enter -> "Enter"
+                    | BoxKey.Escape -> "Escape"
+                    | BoxKey.Home -> "Home"
+                    | BoxKey.End -> "End"
+
+                tok = k)
+            |> Option.map _.Action
+        | None -> None
     | NodeKind.Button(spec) -> Some spec.OnClick
     // `OnChange` is optional (Phase 426) — a `None` (declarative / write-back)
     // select has no server-side action to dispatch; the driver no-ops it.
@@ -495,7 +537,8 @@ let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
                 | FormFieldKind.Tokens _
                 // Phase 2755 — a curve chip's handler takes a knot list, which
                 // one chosen string cannot carry, for the reason `Tokens` records.
-                | FormFieldKind.Curve _ -> None)
+                | FormFieldKind.Curve _ -> None
+                | FormFieldKind.Slider _ -> None)
     | NodeKind.Disclosure(spec) ->
         // An explicit `open` (the shim sends the state the reader is switching
         // to) wins; with none, the event TOGGLES the tree's own open state

@@ -40,7 +40,8 @@ let main _ =
                   FableRender.ReaderBoundaryRenderTests.hostContextTests
                   FableRender.GridTransferMountTests.tests
                   FableRender.SecurityHardeningTests.tests
-                  FableRender.Phase3179Tests.tests ]
+                  FableRender.Phase3179Tests.tests
+                  FableRender.Phase3180Tests.tests ]
         )
 
     publish verdict

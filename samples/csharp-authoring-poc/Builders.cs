@@ -224,7 +224,8 @@ internal sealed class CardBuilder : NodeBuilder
                 // Phase 1473 - the print-break declarations; a builder declares neither.
                 false,
                 false,
-                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>()));
+                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>(),
+                ListModule.Empty<KeyBinding<object>>()));
 }
 
 internal sealed class StackBuilder : NodeBuilder
@@ -249,7 +250,8 @@ internal sealed class StackBuilder : NodeBuilder
                 // Phase 1473 - the print-break declarations; a builder declares neither.
                 false,
                 false,
-                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>()));
+                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>(),
+                ListModule.Empty<KeyBinding<object>>()));
 }
 
 internal sealed class GridBuilder : NodeBuilder
@@ -272,7 +274,8 @@ internal sealed class GridBuilder : NodeBuilder
                 // Phase 1473 - the print-break declarations; a builder declares neither.
                 false,
                 false,
-                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>()));
+                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>(),
+                ListModule.Empty<KeyBinding<object>>()));
 }
 
 internal sealed class DashboardBuilder : NodeBuilder
@@ -293,7 +296,8 @@ internal sealed class DashboardBuilder : NodeBuilder
                 // Phase 1473 - the print-break declarations; a builder declares neither.
                 false,
                 false,
-                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>()));
+                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>(),
+                ListModule.Empty<KeyBinding<object>>()));
 }
 
 // ─── Display builders ───────────────────────────────────────────────────────

@@ -26,6 +26,7 @@ boundary-1	ok 3683c0b78ae69c22 279	steps=17 units=279 nesting=4 parses=1	ok 3683
 box-break-before-1	ok ad40044dfa905b53 212	steps=14 units=212 nesting=5 parses=1	ok ad40044dfa905b53 212	recovered=	refused=	ok ad40044dfa905b53 212
 box-headed-theme-scope-1	ok 6efcbb69cf075d68 313	steps=17 units=313 nesting=5 parses=1	ok 6efcbb69cf075d68 313	recovered=	refused=	ok 6efcbb69cf075d68 313
 box-keep-together-1	ok aca1ae6feb5d7d17 420	steps=26 units=420 nesting=5 parses=1	ok aca1ae6feb5d7d17 420	recovered=	refused=	ok aca1ae6feb5d7d17 420
+box-key-bindings-1	ok 15332b6cd1d9e3d6 440	steps=33 units=440 nesting=5 parses=1	ok 15332b6cd1d9e3d6 440	recovered=	refused=	ok 15332b6cd1d9e3d6 440
 box-landmarks-1	ok 35b4776075c8e919 1132	steps=80 units=1132 nesting=8 parses=1	ok 35b4776075c8e919 1132	recovered=	refused=	ok 35b4776075c8e919 1132
 box-theme-scope-1	ok d22206834daea1af 294	steps=17 units=294 nesting=5 parses=1	ok d22206834daea1af 294	recovered=	refused=	ok d22206834daea1af 294
 btn-1	ok 3653341f5da501f7 224	steps=16 units=224 nesting=3 parses=1	ok 3653341f5da501f7 224	recovered=	refused=	ok 3653341f5da501f7 224
@@ -98,6 +99,7 @@ filters-param-source-declared	ok ed02e0afaa8cf81a 1484	steps=127 units=1484 nest
 filters-param-source-undeclared	ok f2a1d9d3559c1efc 1315	steps=113 units=1315 nesting=11 parses=1	ok f2a1d9d3559c1efc 1315	recovered=	refused=	ok f2a1d9d3559c1efc 1315
 filters-rating-colour	ok 48f58f1cb4557cc2 197	steps=16 units=197 nesting=5 parses=1	ok 48f58f1cb4557cc2 197	recovered=	refused=	ok 48f58f1cb4557cc2 197
 filters-segmented	ok 16e5adfe074be23a 302	steps=23 units=302 nesting=8 parses=1	ok 16e5adfe074be23a 302	recovered=	refused=	ok 16e5adfe074be23a 302
+filters-slider	ok 830d19b1b30551e3 162	steps=14 units=162 nesting=5 parses=1	ok 830d19b1b30551e3 162	recovered=	refused=	ok 830d19b1b30551e3 162
 filters-tokens	ok f922ce1b484d0d4c 260	steps=20 units=260 nesting=8 parses=1	ok f922ce1b484d0d4c 260	recovered=	refused=	ok f922ce1b484d0d4c 260
 form-1	ok c87baddefd969755 938	steps=71 units=938 nesting=8 parses=1	ok c87baddefd969755 938	recovered=	refused=	ok c87baddefd969755 938
 form-color	ok c80e9362da3d4577 244	steps=18 units=244 nesting=6 parses=1	ok c80e9362da3d4577 244	recovered=	refused=	ok c80e9362da3d4577 244
@@ -118,8 +120,9 @@ form-local-declared	ok 4405e2468f35064e 427	steps=28 units=427 nesting=7 parses=
 form-ranged	ok b0e02da9b51c3912 556	steps=41 units=556 nesting=6 parses=1	ok b0e02da9b51c3912 556	recovered=	refused=	ok b0e02da9b51c3912 556
 form-rating	ok 375e557d62b62555 261	steps=20 units=261 nesting=6 parses=1	ok 375e557d62b62555 261	recovered=	refused=	ok 375e557d62b62555 261
 form-rating-halves	ok 5738c09710b5afd7 325	steps=25 units=325 nesting=6 parses=1	ok 5738c09710b5afd7 325	recovered=	refused=	ok 5738c09710b5afd7 325
-form-rule-tokens	ok 1241a1c7d8fc0499 937	steps=73 units=937 nesting=7 parses=1	ok 1241a1c7d8fc0499 937	recovered=	refused=	ok 1241a1c7d8fc0499 937
+form-rule-tokens	ok fa80b98892175595 1039	steps=81 units=1039 nesting=7 parses=1	ok fa80b98892175595 1039	recovered=	refused=	ok fa80b98892175595 1039
 form-segmented	ok 629f3c4c79a3a5ba 673	steps=49 units=673 nesting=8 parses=1	ok 629f3c4c79a3a5ba 673	recovered=	refused=	ok 629f3c4c79a3a5ba 673
+form-slider	ok fc1959161906a32d 347	steps=29 units=347 nesting=6 parses=1	ok fc1959161906a32d 347	recovered=	refused=	ok fc1959161906a32d 347
 form-toggle	ok ef3dddcff9aaba32 284	steps=20 units=284 nesting=5 parses=1	ok ef3dddcff9aaba32 284	recovered=	refused=	ok ef3dddcff9aaba32 284
 form-tokens-freetext	ok 4257c7372e93af6b 182	steps=14 units=182 nesting=5 parses=1	ok 4257c7372e93af6b 182	recovered=	refused=	ok 4257c7372e93af6b 182
 form-tokens-query	ok 511d5e25eeadda82 248	steps=19 units=248 nesting=7 parses=1	ok 511d5e25eeadda82 248	recovered=	refused=	ok 511d5e25eeadda82 248
@@ -258,6 +261,7 @@ proto-safe-keys	ok 2b5e057cc31a3aec 349	steps=22 units=349 nesting=6 parses=1	ok
 query-dependson	ok b0ef9c34fd18ff16 257	steps=18 units=257 nesting=4 parses=1	ok b0ef9c34fd18ff16 257	recovered=	refused=	ok b0ef9c34fd18ff16 257
 scalar-transform-composition	ok c66f25d02db868b6 2633	steps=217 units=2633 nesting=12 parses=1	ok c66f25d02db868b6 2633	recovered=	refused=	ok c66f25d02db868b6 2633
 scroll-1	ok bc677bdcb05d74cc 174	steps=12 units=174 nesting=5 parses=1	ok bc677bdcb05d74cc 174	recovered=	refused=	ok bc677bdcb05d74cc 174
+scroll-follow-end-1	ok 8cd556a388481276 202	steps=13 units=202 nesting=5 parses=1	ok 8cd556a388481276 202	recovered=	refused=	ok 8cd556a388481276 202
 select-1	ok 24b1a96a79b398c7 285	steps=20 units=285 nesting=5 parses=1	ok 24b1a96a79b398c7 285	recovered=	refused=	ok 24b1a96a79b398c7 285
 select-option-groups	ok 17f14b6c90121d66 489	steps=34 units=489 nesting=5 parses=1	ok 17f14b6c90121d66 489	recovered=	refused=	ok 17f14b6c90121d66 489
 select-option-groups-remainder	ok d44b285dfa22d178 457	steps=33 units=457 nesting=5 parses=1	ok d44b285dfa22d178 457	recovered=	refused=	ok d44b285dfa22d178 457

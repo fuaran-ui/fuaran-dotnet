@@ -277,7 +277,7 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
             | Some h -> [ textEntry "Heading" h ]
             | None -> [ entry "Heading" None (Some "TextSource option") ]
 
-        layoutEntries @ headingEntries
+        layoutEntries @ headingEntries @ [ valueEntry "KeyBindings" spec.KeyBindings ]
     | NodeKind.SplitPanel(spec) -> [ valueEntry "Weight" spec.Weight ]
     | NodeKind.Tabs(spec) -> [ valueEntry "Orientation" spec.Orientation ]
     | NodeKind.Stepper(_) ->
@@ -309,7 +309,8 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
            | None -> entry "MaxHeight" None (Some "int option"))
           (match spec.MaxWidth with
            | Some w -> valueEntry "MaxWidth" w
-           | None -> entry "MaxWidth" None (Some "int option")) ]
+           | None -> entry "MaxWidth" None (Some "int option"))
+          valueEntry "FollowEnd" spec.FollowEnd ]
     | NodeKind.Heading(spec) -> [ valueEntry "Level" spec.Level; textEntry "Text" spec.Text ]
     | NodeKind.Markdown(spec) -> [ textEntry "Text" spec.Text ]
     | NodeKind.Text(spec) -> [ textEntry "Text" spec.Text ]

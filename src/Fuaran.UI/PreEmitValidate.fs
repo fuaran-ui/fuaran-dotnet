@@ -1937,6 +1937,16 @@ type PreEmitDefect =
     /// name (must match `^--fuaran-[a-z0-9-]+$`) or an empty/unsafe CSS token
     /// value (Phase 3179, D80).
     | UnsafeBoxThemeScope of nodeId: string * property: string * reason: string
+    /// **FUARAN204 (Error)**. A `Box.KeyBindings` list declares two or more
+    /// entries for the same `BoxKey` (Phase 3180, D81).
+    | DuplicateBoxKeyBinding of nodeId: string * key: string
+    /// **FUARAN205 (Error)**. A `FormFieldKind.Slider` declares non-finite
+    /// `min` or `max`, `min >= max`, or a present `step` that is non-finite or
+    /// `<= 0` (Phase 3180, D81).
+    | SliderInvalidBounds of nodeId: string * fieldId: string * reason: string
+    /// **FUARAN206 (Warning)**. A `FormFieldKind.Slider` carries a `Static`
+    /// literal value outside `[min, max]` (Phase 3180, D81).
+    | SliderValueOutOfRange of nodeId: string * fieldId: string * value: float * min: float * max: float
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3434,6 +3444,27 @@ module DefectCodes =
               Severity.Error,
               "box '{nodeId}' declares an unsafe themeScope entry '{property}' ({reason}) (Phase 3179)",
               "Phase 3179"
+          )
+          row (
+              "DuplicateBoxKeyBinding",
+              "FUARAN204",
+              Severity.Error,
+              "box '{nodeId}' declares duplicate keyBindings entries for key '{key}' (Phase 3180)",
+              "Phase 3180"
+          )
+          row (
+              "SliderInvalidBounds",
+              "FUARAN205",
+              Severity.Error,
+              "slider field '{fieldId}' on node '{nodeId}' has invalid bounds ({reason}) (Phase 3180)",
+              "Phase 3180"
+          )
+          row (
+              "SliderValueOutOfRange",
+              "FUARAN206",
+              Severity.Warning,
+              "slider field '{fieldId}' on node '{nodeId}' has static value {value} outside [{min}, {max}] (Phase 3180)",
+              "Phase 3180"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4179,6 +4210,16 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
     | PreEmitDefect.EmbedUnsafeSrcDoc(nodeId, reason) -> "EmbedUnsafeSrcDoc", [ "nodeId", nodeId; "reason", reason ]
     | PreEmitDefect.UnsafeBoxThemeScope(nodeId, property, reason) ->
         "UnsafeBoxThemeScope", [ "nodeId", nodeId; "property", property; "reason", reason ]
+    | PreEmitDefect.DuplicateBoxKeyBinding(nodeId, key) -> "DuplicateBoxKeyBinding", [ "nodeId", nodeId; "key", key ]
+    | PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, reason) ->
+        "SliderInvalidBounds", [ "nodeId", nodeId; "fieldId", fieldId; "reason", reason ]
+    | PreEmitDefect.SliderValueOutOfRange(nodeId, fieldId, value, mn, mx) ->
+        "SliderValueOutOfRange",
+        [ "nodeId", nodeId
+          "fieldId", fieldId
+          "value", sprintf "%g" value
+          "min", sprintf "%g" mn
+          "max", sprintf "%g" mx ]
 
 /// Render a defect as its stable (code, severity, message) triple — the ONE
 /// projection every consumer shares (the .NET validator oracle, certification
@@ -5040,6 +5081,24 @@ module private LayoutRules =
         if spec.KeepTogether && List.isEmpty spec.Children then
             defects.Add(PreEmitDefect.DeadPrintBreak(n.Id, PrintBreakDefect.NoSubtreeToKeepTogether))
 
+        // FUARAN204 (Phase 3180) — duplicate BoxKey entries leave dispatch ambiguous.
+        let boxKeyWire (k: BoxKey) =
+            match k with
+            | BoxKey.ArrowUp -> "ArrowUp"
+            | BoxKey.ArrowDown -> "ArrowDown"
+            | BoxKey.ArrowLeft -> "ArrowLeft"
+            | BoxKey.ArrowRight -> "ArrowRight"
+            | BoxKey.Enter -> "Enter"
+            | BoxKey.Escape -> "Escape"
+            | BoxKey.Home -> "Home"
+            | BoxKey.End -> "End"
+
+        let seenKeys = System.Collections.Generic.HashSet<BoxKey>()
+
+        for kb in spec.KeyBindings do
+            if not (seenKeys.Add kb.Key) then
+                defects.Add(PreEmitDefect.DuplicateBoxKeyBinding(n.Id, boxKeyWire kb.Key))
+
         spec.Children |> List.iter walk
 
     let tabs (ctx: WalkContext) (walk: Node<'Msg> -> unit) (n: Node<'Msg>) (spec: TabsSpec<'Msg>) : unit =
@@ -5512,6 +5571,34 @@ module private FormRules =
             | _ -> ()
         | _ -> ()
 
+    /// FUARAN205 / FUARAN206 — `Slider` bounds (`min < max`, finite, `step > 0`)
+    /// and optional static value range check (Phase 3180, D81).
+    let sliderValue (ctx: WalkContext) (nodeId: string) (fieldId: string) (kind: FormFieldKind<'Msg>) =
+        let defects = ctx.Defects
+
+        let isFinite x =
+            not (System.Double.IsNaN x) && not (System.Double.IsInfinity x)
+
+        match kind with
+        | FormFieldKind.Slider(mx, mn, _, step, _, value) ->
+            let boundsFinite = isFinite mn && isFinite mx
+
+            if not boundsFinite then
+                defects.Add(PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, "min and max must be finite numbers"))
+            elif mn >= mx then
+                defects.Add(PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, "min must be strictly less than max"))
+
+            match step with
+            | Some st when not (isFinite st) || st <= 0.0 ->
+                defects.Add(PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, "step must be a finite positive number"))
+            | _ -> ()
+
+            match value |> Option.map FieldValue.number with
+            | Some(Binding.Static(Some v)) when boundsFinite && mn < mx && (not (isFinite v) || v < mn || v > mx) ->
+                defects.Add(PreEmitDefect.SliderValueOutOfRange(nodeId, fieldId, v, mn, mx))
+            | _ -> ()
+        | _ -> ()
+
     // FUARAN069: an interactive input whose handler is
     // omitted needs a writable value binding for the write-back
     // default to target; anything else is an inert control. Filter
@@ -5613,6 +5700,9 @@ module private FormRules =
                     // declared scales) is held by the decoder, FUARAN-curve
                     // codes below and the submission floor.
                     | FormFieldKind.Curve _ -> "Curve", false, false
+                    // Phase 3180 — single-thumb slider carries numeric bounds on
+                    // the kind itself (`min`/`max`/`step`).
+                    | FormFieldKind.Slider _ -> "Slider", false, false
 
                 let unhonourable (slot: RuleSlot) =
                     defects.Add(PreEmitDefect.RuleSlotUnhonourable(nodeIdStr, field.Id, slot, control))
@@ -5651,6 +5741,7 @@ module private FormRules =
                                 (if mn.IsSome then Some "min" else None), (if mx.IsSome then Some "max" else None)
                             | FormFieldKind.DateTimeRange(_, _, _, mn, mx, _) ->
                                 (if mn.IsSome then Some "min" else None), (if mx.IsSome then Some "max" else None)
+                            | FormFieldKind.Slider _ -> Some "min", Some "max"
                             | _ -> None, None
 
                         let duplicated =
@@ -5721,6 +5812,7 @@ module private FormRules =
             ratingAndColourValue ctx nodeIdStr field.Id field.Kind
             tokensValue ctx nodeIdStr field.Id field.Kind
             curveValue ctx nodeIdStr field.Id field.Kind
+            sliderValue ctx nodeIdStr field.Id field.Kind
 
             if inert then
                 defects.Add(PreEmitDefect.InertControl(nodeIdStr, sprintf "FormField(%s)" field.Id))
@@ -5762,7 +5854,8 @@ module private FormRules =
             // chip route unjudged.
             ratingAndColourValue ctx n.Id item.Name item.Kind
             tokensValue ctx n.Id item.Name item.Kind
-            curveValue ctx n.Id item.Name item.Kind)
+            curveValue ctx n.Id item.Name item.Kind
+            sliderValue ctx n.Id item.Name item.Kind)
 
     let fileUpload (ctx: WalkContext) (n: Node<'Msg>) (spec: FileUploadSpec<'Msg>) : unit =
         let defects = ctx.Defects

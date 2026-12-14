@@ -60,6 +60,7 @@ Friend Module LayoutMapping
                 .Orientation = AsEnum(Of Csharp.ScrollOrientation)(el, "orientation", Csharp.ScrollOrientation.Vertical),
                 .MaxHeight = OptIntAttr(el, "max-height"),
                 .MaxWidth = OptIntAttr(el, "max-width"),
+                .FollowEnd = AttrBool(el, "follow-end"),
                 .Children = Kids(el)})
     End Sub
 

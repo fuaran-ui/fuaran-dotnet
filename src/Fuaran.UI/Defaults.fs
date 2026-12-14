@@ -100,7 +100,8 @@ let box<'Msg> : BoxSpec<'Msg> =
       Children = []
       KeepTogether = false
       BreakBefore = false
-      ThemeScope = Option.None }
+      ThemeScope = Option.None
+      KeyBindings = [] }
 
 /// Phase 3159 — default `DividerSpec`: unlabelled horizontal rule.
 let divider: DividerSpec =
@@ -201,7 +202,8 @@ let scrollArea<'Msg> : ScrollAreaSpec<'Msg> =
     { Orientation = ScrollOrientation.Vertical
       Children = []
       MaxHeight = Option.None
-      MaxWidth = Option.None }
+      MaxWidth = Option.None
+      FollowEnd = false }
 
 // ─── Display defaults ───────────────────────────────────────────────────────
 

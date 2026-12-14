@@ -392,7 +392,15 @@ let private schemaInexpressibleRejects: Set<string> =
           "reject-3179-box-themescope-empty-value"
           "reject-3179-box-themescope-unsafe-angle"
           "reject-3179-box-themescope-unsafe-semicolon"
-          "reject-3179-box-themescope-unsafe-url" ]
+          "reject-3179-box-themescope-unsafe-url"
+          // ─── Phase 3180 — relational array-item key uniqueness & min < max ─
+          //
+          // JSON Schema Draft 2020-12 cannot enforce unique `.key` property values
+          // across objects in an array (`keyBindings`) or cross-property numeric
+          // ordering (`min < max` on `Slider`). Both remain checked in `JsonDecode`
+          // and `PreEmitValidate` (`FUARAN204`, `FUARAN205`).
+          "reject-3180-box-keybinding-dup-key"
+          "reject-3180-slider-min-ge-max" ]
 
 // Phase 1068 — `schemaTypeErasedBindingRejects` is GONE, and its deletion is the
 // point rather than a tidy-up. Phase 1064 found four reject fixtures the emitted

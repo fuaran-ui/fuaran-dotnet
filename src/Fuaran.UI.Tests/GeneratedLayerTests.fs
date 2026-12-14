@@ -907,6 +907,14 @@ let generatedLayerTests =
                     "reject-3179-box-themescope-uppercase-key.json"
                     "reject-3179-embed-both-src-and-srcdoc.json"
                     "reject-3179-embed-missing-source.json"
+                    // Fuaran-UI Phase 3180 (D81) — unique BoxKey keys across Box.keyBindings
+                    // and finite min < max / positive step bounds on Slider are policy rules
+                    // enforced in JsonDecode and PreEmitValidate (FUARAN204/FUARAN205);
+                    // the pure structural IDL decoder checks wire shapes only.
+                    "reject-3180-box-keybinding-dup-key.json"
+                    "reject-3180-slider-min-ge-max.json"
+                    "reject-3180-slider-nonfinite-max.json"
+                    "reject-3180-slider-step-nonpositive.json"
                     "reject-action-print-with-payload.json"
                     "reject-box-masonry-nonpositive-cols.json"
                     "reject-chart-annotation-date-unparseable.json"

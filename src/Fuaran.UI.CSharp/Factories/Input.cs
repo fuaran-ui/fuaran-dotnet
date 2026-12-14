@@ -306,6 +306,31 @@ public sealed class FormField
             help,
             rule);
 
+    /// <summary>A single-thumb continuous or stepped slider over required finite bounds (<c>min &lt; max</c>; Phase 3180, D81).</summary>
+    public static FormField Slider(
+        string id,
+        Text label,
+        double min,
+        double max,
+        double initial = 0.0,
+        double? step = null,
+        string? unit = null,
+        bool required = false,
+        Text? help = null,
+        FieldRule? rule = null) =>
+        Make(
+            id,
+            label,
+            FsGen.FormFieldKind<object>.NewSlider(
+                max,
+                min,
+                Fs.Some(Fuaran.NoFieldHandler()),
+                Fs.OfNullable(step),
+                Fs.OptStr(unit),
+                Fuaran.FieldValue(FsTypes.FieldValue.encodeNumber(initial))),
+            required,
+            help,
+            rule);
 }
 
 /// <summary>A filter chip — build with the static factories.</summary>
@@ -386,6 +411,19 @@ public sealed class Filter
                 // The Choice value slot is `Binding<string> option` now (double-option flattened).
                 Fuaran.OwnFilter(name),
                 null),
+            label.Inner,
+            name));
+
+    /// <summary>A single-thumb continuous or stepped slider filter chip bound to its own filter key (Phase 3180, D81).</summary>
+    public static Filter Slider(string name, Text label, double min, double max, double? step = null, string? unit = null) =>
+        new(new FsGen.FilterSpec<object>(
+            FsGen.FormFieldKind<object>.NewSlider(
+                max,
+                min,
+                null,
+                Fs.OfNullable(step),
+                Fs.OptStr(unit),
+                Fuaran.OwnFilter(name)),
             label.Inner,
             name));
 }

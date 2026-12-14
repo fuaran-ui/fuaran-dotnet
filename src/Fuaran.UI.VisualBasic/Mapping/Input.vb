@@ -129,6 +129,8 @@ Friend Module InputMapping
                 ' ARIA only where a source was declared.
                 Dim opts = ReadOptions(f)
                 Return Csharp.FormField.Tokens(id, label, tokens, If(opts.Any(), opts, Nothing), AttrBool(f, "allowFreeText", True), required, help, rule)
+            Case "slider"
+                Return Csharp.FormField.Slider(id, label, AttrDouble(f, "min", 0.0), AttrDouble(f, "max", 100.0), AttrDouble(f, "initial", 0.0), OptDoubleAttr(f, "step"), OptStr(f, "unit"), required, help, rule)
             Case Else
                 Return Csharp.FormField.Text(id, label, If(HasAttr(f, "initial"), Attr(f, "initial"), ""), required, help, rule)
         End Select
@@ -153,6 +155,8 @@ Friend Module InputMapping
             Case "tokens"
                 Dim opts = ReadOptions(f)
                 Return Csharp.Filter.Tokens(name, label, If(opts.Any(), opts, Nothing), AttrBool(f, "allowFreeText", True))
+            Case "slider"
+                Return Csharp.Filter.Slider(name, label, AttrDouble(f, "min", 0.0), AttrDouble(f, "max", 100.0), OptDoubleAttr(f, "step"), OptStr(f, "unit"))
             Case Else
                 Return Csharp.Filter.Text(name, label)
         End Select

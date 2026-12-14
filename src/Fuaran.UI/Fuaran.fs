@@ -873,6 +873,26 @@ module FormFieldKindControls =
                 step
             )
 
+        /// `Slider` (Phase 3180, D81) — single-thumb slider over required finite
+        /// bounds (`min < max`), optional positive `step`, and optional `unit`.
+        static member sliderControl
+            (
+                value: Binding<float>,
+                min: float,
+                max: float,
+                ?onChange: float -> Action<'Msg>,
+                ?step: float,
+                ?unit: string
+            ) : FormFieldKind<'Msg> =
+            FormFieldKind.Slider(
+                max,
+                min,
+                Option.map FieldChange.ofNumber onChange,
+                step,
+                unit,
+                Some(FieldValue.ofNumber value)
+            )
+
         /// `SegmentedChoice` — `choiceControl`'s triple as a segmented row; pass
         /// `orientation = Orientation.Vertical` for the radio-list shape.
         static member segmentedChoiceControl
@@ -1202,6 +1222,29 @@ module FormFieldKind =
         : FormFieldKind<'Msg> =
         FormFieldKind.rangedNumberControl (value, ?min = min, ?max = max, ?step = step)
 
+    /// `Slider` (Phase 3180, D81) — single-thumb slider over finite bounds
+    /// (`min < max`) with optional `step` and display `unit`.
+    let slider
+        (value: Binding<float>)
+        (onChange: float -> Action<'Msg>)
+        (min: float)
+        (max: float)
+        (step: float option)
+        (unit: string option)
+        : FormFieldKind<'Msg> =
+        FormFieldKind.sliderControl (value, min, max, onChange, ?step = step, ?unit = unit)
+
+    /// Handler-free `Slider` (Phase 3180, D81) — writes the typed float back to
+    /// the value slot.
+    let sliderDeclarative
+        (value: Binding<float>)
+        (min: float)
+        (max: float)
+        (step: float option)
+        (unit: string option)
+        : FormFieldKind<'Msg> =
+        FormFieldKind.sliderControl (value, min, max, ?step = step, ?unit = unit)
+
     /// Handler-free `SegmentedChoice` — writes the chosen option back to the value slot.
     let segmentedChoiceDeclarative
         (options: Binding<SelectOption list>)
@@ -1321,6 +1364,16 @@ module FilterField =
     /// `(from, to)` pair — the reason the case exists.
     let dateTimeRange (name: string) (variant: DateTimeVariant) : FormFieldKind<'Msg> =
         FormFieldKind.DateTimeRange(Some(Binding.Filter(name, None)), None, variant, None, None, None)
+
+    /// Single-thumb slider chip bound to its own filter key (Phase 3180, D81).
+    let slider
+        (name: string)
+        (min: float)
+        (max: float)
+        (step: float option)
+        (unit: string option)
+        : FormFieldKind<'Msg> =
+        FormFieldKind.Slider(max, min, None, step, unit, Some(Binding.Filter(name, None)))
 
 // ─── Column helpers (§4c lines 523–529) ───────────────────────────────────
 
@@ -2003,6 +2056,15 @@ module Fuaran =
 
             { node with
                 Kind = NodeKind.Box { spec with ThemeScope = scope } }
+        | _ -> node
+
+    /// Phase 3180 (D81) — attach bounded keyboard bindings (`KeyBinding list`)
+    /// onto a focusable `Box` container; leaves non-`Box` nodes unchanged.
+    let withKeyBindings (bindings: KeyBinding<'Msg> list) (node: Node<'Msg>) : Node<'Msg> =
+        match node.Kind with
+        | NodeKind.Box spec ->
+            { node with
+                Kind = NodeKind.Box { spec with KeyBindings = bindings } }
         | _ -> node
 
     /// Structured item list (Phase 287). Positional

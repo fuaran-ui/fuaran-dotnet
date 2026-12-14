@@ -3640,7 +3640,62 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.themeScope.--fuaran-color-primary"
         IsOp = false
         Description =
-          "Phase 3179 — Box themeScope CSS value with '</style>' angle brackets is refused with WRONG_TYPE at $.kind.themeScope.--fuaran-color-primary" } ]
+          "Phase 3179 — Box themeScope CSS value with '</style>' angle brackets is refused with WRONG_TYPE at $.kind.themeScope.--fuaran-color-primary" }
+      { Id = "reject-3180-box-keybinding-dup-key"
+        Json =
+          """{"id":"r-3180-k0","kind":{"$type":"Box","children":[],"keyBindings":[{"action":{"$type":"Chain","ops":[]},"key":"ArrowUp"},{"action":{"$type":"Print"},"key":"ArrowUp"}],"layout":{"$type":"Auto"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.keyBindings[1].key"
+        IsOp = false
+        Description =
+          "Phase 3180 — Box with duplicate BoxKey entries in 'keyBindings' is refused with WRONG_TYPE at the duplicate entry's key" }
+      { Id = "reject-3180-box-keybinding-bad-key"
+        Json =
+          """{"id":"r-3180-k1","kind":{"$type":"Box","children":[],"keyBindings":[{"action":{"$type":"Print"},"key":"Space"}],"layout":{"$type":"Auto"}}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.keyBindings[0].key"
+        IsOp = false
+        Description =
+          "Phase 3180 — Box keyBinding naming undeclared key 'Space' is refused with UNKNOWN_DU_CASE at $.kind.keyBindings[0].key" }
+      { Id = "reject-3180-scrollarea-followend-nonbool"
+        Json =
+          """{"id":"r-3180-s0","kind":{"$type":"ScrollArea","children":[],"followEnd":"yes","orientation":"Vertical"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.followEnd"
+        IsOp = false
+        Description =
+          "Phase 3180 — ScrollArea with non-boolean 'followEnd' is refused with WRONG_TYPE at $.kind.followEnd" }
+      { Id = "reject-3180-slider-min-ge-max"
+        Json =
+          """{"id":"r-3180-sl0","kind":{"$type":"Form","fields":[{"id":"f0","kind":{"$type":"Slider","max":10,"min":20},"label":{"$type":"Literal","text":"F"}}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":{"$type":"Literal","text":"Save"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.fields[0].kind"
+        IsOp = false
+        Description = "Phase 3180 — Slider declaring min >= max is refused with WRONG_TYPE at $.kind.fields[0].kind" }
+      { Id = "reject-3180-slider-step-nonpositive"
+        Json =
+          """{"id":"r-3180-sl1","kind":{"$type":"Form","fields":[{"id":"f0","kind":{"$type":"Slider","max":10,"min":0,"step":0},"label":{"$type":"Literal","text":"F"}}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":{"$type":"Literal","text":"Save"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.fields[0].kind.step"
+        IsOp = false
+        Description =
+          "Phase 3180 — Slider declaring non-positive step is refused with WRONG_TYPE at $.kind.fields[0].kind.step" }
+      { Id = "reject-3180-slider-nonfinite-max"
+        Json =
+          """{"id":"r-3180-sl2","kind":{"$type":"Form","fields":[{"id":"f0","kind":{"$type":"Slider","max":"Infinity","min":0},"label":{"$type":"Literal","text":"F"}}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":{"$type":"Literal","text":"Save"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.fields[0].kind.max"
+        IsOp = false
+        Description =
+          "Phase 3180 — Slider declaring non-finite max is refused with WRONG_TYPE at $.kind.fields[0].kind.max" }
+      { Id = "reject-3180-textformat-unknown"
+        Json =
+          """{"id":"r-3180-tf0","kind":{"$type":"Form","fields":[{"id":"f0","kind":{"$type":"Text"},"label":{"$type":"Literal","text":"F"},"rule":{"format":"pin"}}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":{"$type":"Literal","text":"Save"}}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.fields[0].rule.format"
+        IsOp = false
+        Description =
+          "Phase 3180 — FieldRule with undeclared TextFormat 'pin' is refused with UNKNOWN_DU_CASE at $.kind.fields[0].rule.format" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

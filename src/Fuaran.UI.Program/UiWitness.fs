@@ -883,10 +883,24 @@ let queryReaders (node: Node<obj>) : QueryReader list =
 /// decoder replaces with an inert placeholder, so it can demand nothing on a
 /// decoded tree.
 let handlers (node: Node<obj>) : (string * Action<obj>) list =
+    let boxKeyName (k: BoxKey) =
+        match k with
+        | BoxKey.ArrowUp -> "ArrowUp"
+        | BoxKey.ArrowDown -> "ArrowDown"
+        | BoxKey.ArrowLeft -> "ArrowLeft"
+        | BoxKey.ArrowRight -> "ArrowRight"
+        | BoxKey.Enter -> "Enter"
+        | BoxKey.Escape -> "Escape"
+        | BoxKey.Home -> "Home"
+        | BoxKey.End -> "End"
+
     match node.Kind with
     | NodeKind.Button spec -> [ "click", spec.OnClick ]
     | NodeKind.Form spec -> [ "submit", spec.OnSubmit ]
     | NodeKind.Modal spec -> spec.OnDismiss |> Option.map (fun a -> "dismiss", a) |> Option.toList
+    | NodeKind.Box spec ->
+        spec.KeyBindings
+        |> List.map (fun kb -> "keydown:" + boxKeyName kb.Key, kb.Action)
     | _ -> []
 
 /// `WalkWitness.Nodes` — Core's node witness over the STRUCTURAL surface, the

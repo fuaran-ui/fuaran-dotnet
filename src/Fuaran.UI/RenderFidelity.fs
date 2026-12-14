@@ -639,8 +639,8 @@ let all: FidelityRow list =
       // degradation to describe — which is why this stays a `plain` row.
       plain
           "Box"
-          "the child list + layout spec, and the two Phase 1473 print-break declarations"
-          "the full structural container, classes identical on both sides; the layout mode's declared fill direction realised per WIRE_FORMAT §3.6.7 (row-fill for `Grid`, column-fill for `Masonry`); a declared `keepTogether` / `breakBefore` carried as the `fuaran-break-inside-avoid` / `fuaran-break-before-page` class, whose paged rules live in the reference stylesheet's `@media print` block - no script on either tier, and a screen rendering unchanged"
+          "the child list + layout spec, container themeScope / print-break declarations, and optional bounded keyBindings"
+          "the full structural container, classes identical on both sides; the layout mode's declared fill direction realised per WIRE_FORMAT §3.6.7 (row-fill for `Grid`, column-fill for `Masonry`); a declared `keepTogether` / `breakBefore` carried as the `fuaran-break-inside-avoid` / `fuaran-break-before-page` class, whose paged rules live in the reference stylesheet's `@media print` block; non-empty `keyBindings` emit `tabindex=\"0\"` and `data-fuaran-key-bindings` identically on both sides with client key dispatch through `CanDispatch`"
 
       row
           "Button"
@@ -1086,11 +1086,11 @@ let all: FidelityRow list =
       row
           "ScrollArea"
           true
-          "the child tree, the scroll orientation, and the optional pixel bounds"
-          "a `fuaran-scrollarea-{vertical,horizontal,both}` overflow container whose clip and scrollbar are entirely CSS-owned, with a structural `role=\"region\"` and a LOWERCASE `tabindex=\"0\"` scroll target (lowercase deliberately: the camelCase form diverges from what React normalises the client's `tabIndex` to). Pixel bounds render as an identical inline `max-height`/`max-width` on both sides"
+          "the child tree, the scroll orientation, optional pixel bounds, and optional `followEnd` pin"
+          "a `fuaran-scrollarea-{vertical,horizontal,both}` overflow container whose clip and scrollbar are entirely CSS-owned, with a structural `role=\"region\"`, a LOWERCASE `tabindex=\"0\"` scroll target (lowercase deliberately: the camelCase form diverges from what React normalises the client's `tabIndex` to), and `data-fuaran-follow-end=\"true\"` when `followEnd` is enabled. Pixel bounds render as an identical inline `max-height`/`max-width` on both sides; hydration imperatively maintains `followEnd` scroll-to-bottom on append without altering the DOM"
           RichTier.None
-          [ "scroll-1" ]
-          "Phase 289; WIRE_FORMAT.md 3.2; docs/SSR.md (overlay + overflow render-fidelity contract)"
+          [ "scroll-1"; "scroll-follow-end-1" ]
+          "Phase 289; Phase 3180; WIRE_FORMAT.md 3.2; docs/SSR.md (overlay + overflow render-fidelity contract)"
 
       row
           "Select"

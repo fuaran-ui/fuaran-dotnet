@@ -425,6 +425,32 @@ public enum TextFormat
     Url,
     /// <summary>The <c>Tel</c> value of <see cref="TextFormat"/>.</summary>
     Tel,
+    /// <summary>A masked password or secret value (Phase 3180).</summary>
+    Password,
+}
+
+/// <summary>
+/// Bounded keyboard navigation and command keys a focusable <c>Box</c>
+/// may bind to typed actions (Phase 3180, D81) — maps to the F# <c>BoxKey</c>.
+/// </summary>
+public enum BoxKey
+{
+    /// <summary>The <c>ArrowUp</c> value of <see cref="BoxKey"/>.</summary>
+    ArrowUp,
+    /// <summary>The <c>ArrowDown</c> value of <see cref="BoxKey"/>.</summary>
+    ArrowDown,
+    /// <summary>The <c>ArrowLeft</c> value of <see cref="BoxKey"/>.</summary>
+    ArrowLeft,
+    /// <summary>The <c>ArrowRight</c> value of <see cref="BoxKey"/>.</summary>
+    ArrowRight,
+    /// <summary>The <c>Enter</c> value of <see cref="BoxKey"/>.</summary>
+    Enter,
+    /// <summary>The <c>Escape</c> value of <see cref="BoxKey"/>.</summary>
+    Escape,
+    /// <summary>The <c>Home</c> value of <see cref="BoxKey"/>.</summary>
+    Home,
+    /// <summary>The <c>End</c> value of <see cref="BoxKey"/>.</summary>
+    End,
 }
 
 /// <summary>

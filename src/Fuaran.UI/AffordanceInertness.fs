@@ -372,6 +372,9 @@ let private nodeFindings (found: ResizeArray<InertAffordance>) (n: Node<'Msg>) :
     | NodeKind.Button b -> actionFindings found id b.OnClick
     | NodeKind.Form f -> actionFindings found id f.OnSubmit
     | NodeKind.Modal m -> m.OnDismiss |> Option.iter (actionFindings found id)
+    | NodeKind.Box b ->
+        for kb in b.KeyBindings do
+            actionFindings found id kb.Action
     | _ -> ()
 
 /// The binding arm, taken from the shared binding walk's reader-tagged usages

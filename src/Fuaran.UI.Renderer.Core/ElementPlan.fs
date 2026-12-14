@@ -1221,6 +1221,14 @@ module Attach =
     [<Literal>]
     let MarkerClick = "marker-click"
 
+    /// A bounded key went down on a focusable `Box`; key = "" (Phase 3180).
+    [<Literal>]
+    let BoxKeyDown = "box-keydown"
+
+    /// A scroll container that declaratively pins scrolling to the end as new content appends; key = "" (Phase 3180).
+    [<Literal>]
+    let ScrollFollowEnd = "scroll-follow-end"
+
     /// Every attachment point a plan declares, in document order, with its
     /// key — what the attachment-point pins compare.
     let rec points (p: Plan<'E>) : (string * string) list =
@@ -1234,6 +1242,18 @@ module Attach =
                | Content.Children cs -> cs |> List.collect points
                | _ -> [])
         | _ -> []
+
+/// Wire token spelling for a closed `BoxKey` (Phase 3180, D81).
+let boxKeyToken (key: BoxKey) : string =
+    match key with
+    | BoxKey.ArrowUp -> "ArrowUp"
+    | BoxKey.ArrowDown -> "ArrowDown"
+    | BoxKey.ArrowLeft -> "ArrowLeft"
+    | BoxKey.ArrowRight -> "ArrowRight"
+    | BoxKey.Enter -> "Enter"
+    | BoxKey.Escape -> "Escape"
+    | BoxKey.Home -> "Home"
+    | BoxKey.End -> "End"
 
 /// One tab of a `Tabs` set, resolved.
 type ResolvedTab =
@@ -1388,6 +1408,17 @@ module LayoutPlan =
         let themeSiteClass, themeStyleProps =
             styleSite pc.Csp pc.Collector pc.NodeId "theme" (Csp.Declarations.themeScope themeDecls)
 
+        let keyBindingsProps =
+            if List.isEmpty spec.KeyBindings then
+                []
+            else
+                let keyNames =
+                    spec.KeyBindings |> List.map (fun kb -> boxKeyToken kb.Key) |> String.concat ","
+
+                [ Prop.Attr("tabindex", "0")
+                  Prop.Attr("data-fuaran-key-bindings", keyNames)
+                  Prop.Behaviour(Attach.BoxKeyDown, "") ]
+
         let layoutSiteClass, layoutStyleProps, layoutClass, extra =
             match spec.Layout with
             | BoxLayout.Auto -> "", [], Css.Class.LayoutDashboard, []
@@ -1429,14 +1460,16 @@ module LayoutPlan =
                 ([ Prop.Attr("class", roleClass + " " + layoutClass + themeSiteClass + layoutSiteClass + brk) ]
                  @ mergedStyleProps
                  @ extra
-                 @ themeRefusalProps)
+                 @ themeRefusalProps
+                 @ keyBindingsProps)
                 (children pc spec.Children)
         | Some heading ->
             Plan.element
                 roleTag
                 ([ Prop.Attr("class", roleClass + themeSiteClass + brk) ]
                  @ themeStyleProps
-                 @ themeRefusalProps)
+                 @ themeRefusalProps
+                 @ keyBindingsProps)
                 (Content.Children
                     [ Plan.classText
                           "header"
@@ -1667,10 +1700,18 @@ module LayoutPlan =
         let siteClass, styleProps =
             styleSite pc.Csp pc.Collector pc.NodeId "scroll" (Csp.Declarations.scrollArea spec.MaxHeight spec.MaxWidth)
 
+        let followProps =
+            if spec.FollowEnd then
+                [ Prop.Attr("data-fuaran-follow-end", "true")
+                  Prop.Behaviour(Attach.ScrollFollowEnd, "") ]
+            else
+                []
+
         Plan.element
             "div"
             ([ Prop.Attr("class", Css.scrollArea spec.Orientation + siteClass)
                Prop.Attr("tabindex", "0") ]
+             @ followProps
              @ styleProps)
             (children pc spec.Children)
 
@@ -2041,6 +2082,36 @@ module InputPlan =
           match st with
           | Some s -> Prop.Attr("step", string s)
           | None -> () ]
+
+    /// Attributes for a single-thumb `Slider` control (`<input type="range">`, clamped value, ARIA & optional unit).
+    let private sliderProps (mn: float) (mx: float) (st: float option) (un: string option) (rawVal: float) : Prop list =
+        let clamped =
+            if System.Double.IsNaN rawVal || System.Double.IsInfinity rawVal then
+                mn
+            elif rawVal < mn then
+                mn
+            elif rawVal > mx then
+                mx
+            else
+                rawVal
+
+        let vText = string clamped
+        let minText = string mn
+        let maxText = string mx
+
+        let unitAttrs =
+            match un with
+            | Some u when not (System.String.IsNullOrWhiteSpace u) ->
+                [ Prop.Attr("aria-valuetext", vText + " " + u)
+                  Prop.Attr("data-fuaran-slider-unit", u) ]
+            | _ -> []
+
+        [ Prop.Value vText ]
+        @ bounds (Some minText) (Some maxText) st
+        @ [ Prop.Attr("aria-valuemin", minText)
+            Prop.Attr("aria-valuemax", maxText)
+            Prop.Attr("aria-valuenow", vText) ]
+        @ unitAttrs
 
     /// Phase 864 — a declared rule projected onto the platform's own
     /// constraint attributes, so the browser enforces it. `pattern` only where
@@ -2451,11 +2522,18 @@ module InputPlan =
             let t = FieldRules.textInputType field.Rule
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.text)
 
+            let passwordAttrs =
+                if t = "password" then
+                    [ Prop.Attr("autocomplete", "off"); Prop.Attr("spellcheck", "false") ]
+                else
+                    []
+
             input
                 (Css.formControl t)
                 t
                 (required
                  @ [ Prop.Value(BindingResolver.tryResolve sources v |> Option.defaultValue "") ]
+                 @ passwordAttrs
                  @ ruleAttrs true field.Rule
                  @ [ change "" ])
         | FormFieldKind.Number(FieldView.Number v, _) ->
@@ -2477,6 +2555,20 @@ module InputPlan =
                 (required
                  @ [ Prop.Value(BindingResolver.tryResolve sources v |> Option.defaultValue 0.0 |> string) ]
                  @ bounds (mn |> Option.map string) (mx |> Option.map string) st
+                 @ ruleAttrs true field.Rule
+                 @ [ change "" ])
+        | FormFieldKind.Slider(mx, mn, _, st, un, FieldView.Number v) ->
+            let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.number)
+
+            let rawVal =
+                BindingResolver.tryResolve sources v
+                |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.number
+
+            input
+                Css.Class.FieldSlider
+                "range"
+                (required
+                 @ sliderProps mn mx st un rawVal
                  @ ruleAttrs true field.Rule
                  @ [ change "" ])
         | FormFieldKind.Checkbox(FieldView.Bool v, _) ->
@@ -2789,6 +2881,17 @@ module InputPlan =
                   Prop.Value(BindingResolver.tryResolve sources (auto v) |> Option.defaultValue 0.0 |> string)
                   marker
                   change "" ]
+        | FormFieldKind.Slider(mx, mn, _, st, un, FieldView.Number v) ->
+            let rawVal =
+                BindingResolver.tryResolve sources (auto v)
+                |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.number
+
+            input (
+                [ Prop.Attr("class", Css.Class.FilterInputFieldSlider)
+                  Prop.Attr("type", "range") ]
+                @ sliderProps mn mx st un rawVal
+                @ [ marker; change "" ]
+            )
         | FormFieldKind.Checkbox(FieldView.Bool v, _) ->
             input
                 [ Prop.Attr("class", Css.Class.FilterCheckbox)
