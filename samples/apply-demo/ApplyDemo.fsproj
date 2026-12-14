@@ -3,15 +3,20 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
-    <!-- Fable client convention: gate every Fable-only path via FABLE_COMPILER
-         + DEBUG so Fable transpiles them but `dotnet build` doesn't try to
-         compile Browser.Types-flavoured code on the .NET side.
-         FUARAN_DEBUG_GLOBAL is a SEPARATE, explicit opt-in (Phase 1532) — it is
-         what makes this host pass `debug:true` at `register`. The renderer
-         needs the same symbol in ITS OWN compilation, which for a Fable build
-         means passing that symbol on the fable command line on the command line: symbols do
-         not cross project boundaries. A Release build defines neither, so
-         nothing is registered and no relay listener is installed. -->
+    <!-- Fable reads these DefineConstants for the configuration it compiles
+         in, and applies them to the whole transpiled graph, the referenced
+         renderer included. `dotnet fable` compiles in Release unless given
+         `-c Debug`, so a plain `dotnet fable ApplyDemo.fsproj` (the parity
+         leg's) defines only FABLE_COMPILER, which Fable defines itself anyway.
+         FUARAN_DEBUG_GLOBAL is a SEPARATE, explicit opt-in (Phase 1532): it is
+         what makes this host pass `debug:true` at `register`, and the renderer
+         registers window.__fuaran under the same symbol (or on
+         `DebugGlobal.enableDebugGlobal ()`). Get it with
+         `-c Debug`, or by defining the symbol on the fable command line
+         (README.md). A Release
+         compile defines neither DEBUG nor it, so nothing is registered and no
+         relay listener is installed. A .NET build of this project reads the
+         same lines, so outside Release it defines FABLE_COMPILER too. -->
     <DefineConstants Condition="'$(Configuration)' != 'Release'">FABLE_COMPILER;DEBUG;FUARAN_DEBUG_GLOBAL</DefineConstants>
     <DefineConstants Condition="'$(Configuration)' == 'Release'">FABLE_COMPILER</DefineConstants>
     <Nullable>disable</Nullable>

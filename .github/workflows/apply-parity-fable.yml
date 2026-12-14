@@ -233,10 +233,52 @@ jobs:
           dotnet build samples/resume/gen/Gen.fsproj --nologo
           dotnet build samples/giraffe-ssr/GiraffeSsr.Sample.fsproj --nologo
 
+      # samples/mvu-children (Phase 3178) compiles into its own output/ folder,
+      # the layout its README and index.html use, because the bundle step below
+      # builds from it. Its log is kept and searched: under Fable a type test on
+      # a type parameter evaluates to false, and Fable says so only as the
+      # warning "Cannot type test", so a child's messages could be dropped
+      # silently while the compile exits 0. Not piped (a pipe reports the last
+      # command's status).
       - name: Fable-compile the out-of-solution sample clients
         run: |
           dotnet fable samples/hydration/client/Client.fsproj -o "$RUNNER_TEMP/fable-samples/hydration" --noCache
           dotnet fable samples/resume/client/Client.fsproj -o "$RUNNER_TEMP/fable-samples/resume" --noCache
+          log="$RUNNER_TEMP/fable-mvu-children.log"
+          status=0
+          dotnet fable samples/mvu-children/MvuChildren.fsproj -o samples/mvu-children/output -c Release --noCache > "$log" 2>&1 || status=$?
+          cat "$log"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::the Fable compile of samples/mvu-children failed (exit $status)"
+            exit "$status"
+          fi
+          if grep -F 'Cannot type test' "$log"; then
+            echo "::error::the Fable compile of samples/mvu-children warned 'Cannot type test': a type test that is always false there drops a child's messages"
+            exit 1
+          fi
+
+      # The sample's claim is one chunk per child: each child's body sits behind
+      # a dynamic import and is fetched on its first visit (its README, check 1).
+      # Bundle the Fable output above with the committed lock file and require
+      # exactly the entry chunk plus one chunk each for Counter, Clock and Sketch.
+      - name: Bundle samples/mvu-children and assert one chunk per child
+        working-directory: samples/mvu-children
+        run: |
+          npm ci --no-audit --no-fund
+          npx vite build
+          ls dist/assets
+          for chunk in index Counter Clock Sketch; do
+            n=$(find dist/assets -maxdepth 1 -name "${chunk}-*.js" | wc -l)
+            if [ "$n" -ne 1 ]; then
+              echo "::error::expected one ${chunk}-*.js chunk in samples/mvu-children/dist/assets, found $n"
+              exit 1
+            fi
+          done
+          total=$(find dist/assets -maxdepth 1 -name '*.js' | wc -l)
+          if [ "$total" -ne 4 ]; then
+            echo "::error::expected 4 JavaScript chunks (the entry and one per child), found $total"
+            exit 1
+          fi
 
       # The starter template pins published Fuaran.UI.* packages and restores
       # from nuget.org only, so it builds with nothing from this checkout. Copy it

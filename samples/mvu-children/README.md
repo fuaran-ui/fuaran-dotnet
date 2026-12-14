@@ -22,8 +22,9 @@ dotnet tool restore                                         # at the repository 
 cd samples/mvu-children
 npm install
 
-# Development: DEBUG must be passed to Fable on the command line (Fable does not read the project's
-# DefineConstants); it is what makes the clock print its live-timer count.
+# Development: DEBUG is what makes the clock print its live-timer count. `dotnet fable` compiles in the
+# Release configuration unless told otherwise, so the project's non-Release DefineConstants do not apply;
+# pass the symbol (as here) or `-c Debug`.
 dotnet fable MvuChildren.fsproj -o output --define DEBUG
 npm run dev                                                 # http://localhost:24150/
 
@@ -71,7 +72,9 @@ nothing wrapped around it, so the children it draws are granted the shell's runt
 
 ## The checks
 
-Each was run on 2026-12-14, with the output below.
+Each was run on 2026-12-14, with the output below. CI repeats the Fable compile (failing on a `Cannot type test`
+warning) and the chunk count of check 1 on every push, in the `out-of-solution-projects` job of
+`.github/workflows/apply-parity-fable.yml`; checks 2 and 3 need a browser and are run by hand.
 
 ### 1. One chunk per child, and none of their code in the entry chunk
 

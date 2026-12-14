@@ -3,9 +3,13 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
-    <!-- Fable client convention: gate every Fable-only file via FABLE_COMPILER
-         + DEBUG so Fable transpiles them but a .NET build does not try to
-         compile Browser.Types-flavoured code. -->
+    <!-- Both Fable and a .NET build read these DefineConstants for the
+         configuration they compile in; Fable applies them to the whole
+         transpiled graph. They gate nothing here: Main.fs has no conditional
+         arm, and this project is in Fuaran.sln, so the .NET build compiles it
+         whole (with FABLE_COMPILER defined outside Release). `dotnet fable`
+         compiles in Release unless given `-c Debug`, and defines
+         FABLE_COMPILER itself whatever the configuration. -->
     <DefineConstants Condition="'$(Configuration)' != 'Release'">FABLE_COMPILER;DEBUG</DefineConstants>
     <DefineConstants Condition="'$(Configuration)' == 'Release'">FABLE_COMPILER</DefineConstants>
     <!-- The Fable bindings pre-date the F# 10 nullness checker, and under
