@@ -14,7 +14,7 @@
     <Nullable>disable</Nullable>
     <!-- One property pins every Fuaran.UI.* package; raise it to move the
          starter onto a newer nuget.org release. -->
-    <FuaranUIVersion>0.117.0</FuaranUIVersion>
+    <FuaranUIVersion>0.118.0</FuaranUIVersion>
     <!-- One property pins every Fuaran.MVU.* package: the runtime the starter
          runs on (Fuaran.MVU), its React mount (Fuaran.MVU.React, beneath
          Fuaran.UI.MVU's Live.trees) and the browser host (Fuaran.MVU.Browser). -->

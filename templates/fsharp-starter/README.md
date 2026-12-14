@@ -67,8 +67,8 @@ kind the effect kind's `Replies` does not declare, so declare there every kind
 the performer delivers.
 
 The template takes `Fuaran.MVU` **0.4.0** (with `Fuaran.MVU.React` and
-`Fuaran.MVU.Browser` 0.4.0) on `Fuaran.UI` **0.117.0**, the first release that
-carries `Fuaran.UI.MVU`. The two go together
+`Fuaran.MVU.Browser` 0.4.0) on `Fuaran.UI` **0.118.0** (`Fuaran.UI.MVU`
+first shipped in 0.117.0). The two go together
 because both are built on `Fuaran.Core` 0.47.1, so the restore graph holds one
 `Fuaran.Core` version (`Fuaran.MVU` names Core's types in its surface). Raise
 the pair together, onto releases that name the same Core.
