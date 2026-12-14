@@ -62,10 +62,22 @@ let private clientRendererDir = Path.Combine(repoRoot, "src", "Fuaran.UI.Rendere
 
 // ─── The seam scan ───────────────────────────────────────────────────────────
 
-/// The two ways a string reaches a raw-HTML DOM sink from this renderer: React's
-/// prop, and a direct `innerHTML` assignment. Both are Trusted Types sinks, and
-/// both must therefore carry a value the policy minted.
-let private sinkTokens = [ "prop.dangerouslySetInnerHTML"; "innerHTML <-" ]
+/// The ways a string reaches a raw-HTML DOM sink from this renderer: React's
+/// prop, a direct `innerHTML` assignment, and an inline-document frame's
+/// `srcdoc` property, assigned from a ref. All are Trusted Types sinks, and all
+/// must therefore carry a value the policy minted.
+let private sinkTokens =
+    [ "prop.dangerouslySetInnerHTML"; "innerHTML <-"; "assignSrcDoc frame" ]
+
+/// React stringifies an attribute value before `setAttribute`, so a `srcdoc`
+/// handed to React as a prop reaches the sink as a plain string whatever was
+/// minted, and a host enforcing Trusted Types refuses it in React's commit,
+/// unmounting the whole tree. These spellings must not appear as emitted props.
+let private plainSrcDocProps =
+    [ "prop.custom (\"srcDoc\""
+      "prop.custom (\"srcdoc\""
+      "prop.custom(\"srcDoc\""
+      "prop.custom(\"srcdoc\"" ]
 
 /// The call every sink's argument must open with.
 [<Literal>]
@@ -220,6 +232,32 @@ let tests =
                         (sprintf
                             "every raw-HTML sink in the client renderer must take its value from `%s`, so a host requiring Trusted Types is served a value its policy minted. Add the sink's payload to SANITIZATION.md's seam table in the same change."
                             mintCall)
+                }
+
+                test "an inline-document frame's srcdoc is assigned as a property, never emitted as a React prop" {
+                    let plain =
+                        Directory.EnumerateFiles(clientRendererDir, "*.fs", SearchOption.AllDirectories)
+                        |> Seq.sort
+                        |> Seq.collect (fun path ->
+                            let text = File.ReadAllText path
+
+                            plainSrcDocProps
+                            |> Seq.choose (fun token ->
+                                match text.IndexOf(token, StringComparison.Ordinal) with
+                                | -1 -> None
+                                | i when inComment text i -> None
+                                | _ -> Some(sprintf "%s: %s" (Path.GetFileName path) token)))
+                        |> List.ofSeq
+
+                    Expect.equal
+                        plain
+                        []
+                        "a srcdoc passed to React as a prop is stringified before setAttribute and refused under Trusted Types; assign the minted value to the frame's srcdoc property instead"
+
+                    Expect.exists
+                        clientSinks
+                        (fun s -> s.Token = "assignSrcDoc frame")
+                        "the srcdoc property assignment is in the sink inventory, so the mint-call check governs it"
                 }
 
                 test "the contract names the policy and the directive a host pins it in" {
