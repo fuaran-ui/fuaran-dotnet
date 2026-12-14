@@ -32,6 +32,7 @@
     <Compile Include="ReaderBoundaryRenderTests.fs" />
     <Compile Include="GridTransferMountTests.fs" />
     <Compile Include="SecurityHardeningTests.fs" />
+    <Compile Include="TreeViewMountTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
@@ -45,6 +46,8 @@
     <!-- Phase 2514: the React-form Custom-renderer case registers a Feliz element
          through the adapter, the route a Feliz host takes. -->
     <ProjectReference Include="..\..\src\Fuaran.UI.Renderer.Feliz\Fuaran.UI.Renderer.Feliz.fsproj" />
+    <!-- Phase 3175: a component whose view is a tree, mounted on the Fuaran.MVU runtime. -->
+    <ProjectReference Include="..\..\src\Fuaran.UI.MVU\Fuaran.UI.MVU.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />

@@ -884,8 +884,11 @@
          Phase 3158) - SemanticStyle and StyleDelta widen with Appearance and
          SurfaceRole (breaking record widening on full record literals), while
          omitting Auto on the wire preserves pre-3158 bytes. See STABILITY.md
-         "0.116.0". -->
-    <Version>0.116.0</Version>
+         "0.116.0".
+         0.117.0 (UNTAGGED DRAFT — opened after 0.116.0, carrying Phase 3175)
+         - a new package, Fuaran.UI.MVU; the surface guard reads it as additive.
+         See STABILITY.md "0.117.0". -->
+    <Version>0.117.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

@@ -25,6 +25,7 @@ This document declares which Fuaran *language-tier* surfaces are stable, what co
 | `Fuaran.UI.Memo` | Apache-2.0 | pre-1.0 |
 | `Fuaran.UI.Program` | Apache-2.0 | pre-1.0 — arrived in 0.91.0 (fuaran#2012, renamed fuaran#2022), see that slot |
 | `Fuaran.UI.Program.Server` | Apache-2.0 | pre-1.0 — arrived in 0.91.0 (fuaran#2012, renamed fuaran#2022), see that slot |
+| `Fuaran.UI.MVU` | Apache-2.0 | pre-1.0 — arrives in 0.117.0 (fuaran#3175), see that slot |
 
 The language tier is licensed **Apache-2.0**. See [`LICENSE`](LICENSE).
 
@@ -7812,6 +7813,12 @@ against what the draft already imposes and the number does not move.
 admission gates are not engaged. **No escape hatch is created or widened**: both members NARROW what
 a control accepts, and neither introduces a seam, a registry or a default that fails open — a
 document that declares no ceiling is exactly the control it was.
+
+---
+
+## 0.117.0 (DRAFT — untagged) — the slot opened after 0.116.0, by Phase 3175 (a new package, `Fuaran.UI.MVU`)
+
+- **New package `Fuaran.UI.MVU` — a `Fuaran.MVU` component whose view is a Fuaran UI tree, mounted with no element bridge (`fuaran#3175`, additive).** A component's `View` returns a `TreeView<'msg>` (the `Node<'msg>` tree and the `BindingSources` its bindings read: `TreeView.create`, `TreeView.ofTree`, `TreeView.map`), and `Live.trees` / `Live.treesWith` mount it as `Fuaran.MVU.React`'s `Live.elements` mounts a component whose view is an element. `TreeMount.draw` / `TreeMount.drawWith` return the React element that draws a view, for a host that still builds `ElementView`s, and `TreeMount.options` gives the mount options for a host that calls `Mount.mount` itself. The view is drawn through the existing `Render.renderStateReactiveWith`, so a control's own state (a text field's draft) stays in the renderer's store and survives a redraw from a model that never held it. `TreeView.map` keeps two laws, identity and composition, and leaves the sources untouched (`src/Fuaran.UI.MVU.Tests`); the mount's four claims run in the client render suite (`tests/fable-render/TreeViewMountTests.fs`). **Tier:** the plain tier only. `TreeView` carries no governed mark, and nothing in the package claims the renderer runs governed. **Dependencies:** `Fuaran.UI` and `Fuaran.UI.Renderer` at this version, and `Fuaran.MVU` / `Fuaran.MVU.React` at `FuaranMVUVersion` (0.4.0); it is the first shipping `Fuaran.UI.*` package to take the runtime, which the browser samples alone took before. **Class — additive.** No existing package's surface changes; the surface guard, run over the new package's rendered surface against an empty baseline, reports "contract grew at an unchanged version (non-breaking)" with 15 added members. Against a released 0.116.0, a pre-1.0 line takes an addition as the next minor: this number. **What a consumer does:** nothing, unless it adopts the package; an application that does replaces `ElementView.ofView` and its own unbox of the renderer's element with `Live.trees`.
 
 ---
 

@@ -211,6 +211,11 @@
     {
       "project": "src/Fuaran.UI.ColourDesigner.Tests/Fuaran.UI.ColourDesigner.Tests.fsproj",
       "note": "fuaran#3154 — Fuaran.UI.ColourDesigner colour-math, binary-search chroma-reduction sRGB gamut mapping, lightness/chroma envelope contrast solver, Machado (2009) CVD and Brand/Critical separation diagnostics, exhaustive 8! categorical series-order permutation optimiser, and sequential/diverging OKLab ramps."
+    },
+    {
+      "project": "src/Fuaran.UI.MVU.Tests/Fuaran.UI.MVU.Tests.fsproj",
+      "lane": "pure",
+      "note": "Phase 3175 — the laws of Fuaran.UI.MVU's view value (TreeView.map: identity, composition, the mapped message at every action, the sources untouched). No corpus, no filesystem. The mount and the draw function build React elements, so their tests are in the client render suite (tests/fable-render/TreeViewMountTests.fs)."
     }
   ]
 }

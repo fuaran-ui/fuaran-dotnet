@@ -127,6 +127,10 @@ let private packableProjects =
       // Phase 2514 — Feliz interop for the client renderer, which itself carries no
       // Feliz. Project-references the renderer; packs beside it.
       "Fuaran.UI.Renderer.Feliz"
+      // Phase 3175 — a Fuaran.MVU component whose view is a tree, mounted with no element
+      // bridge. Project-references the renderer and takes the runtime by package
+      // (FuaranMVUVersion); packs after the renderer it references.
+      "Fuaran.UI.MVU"
       "Fuaran.UI.Renderer.Server"
       // Phase 577 — the embedded browser renderer for .NET hosts. Ships the
       // built @fuaran-ui/renderer bundle and the canonical stylesheet as

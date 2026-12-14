@@ -71,8 +71,9 @@
     <FuaranProgramVersion>0.20.0</FuaranProgramVersion>
     <!-- The FOURTH producer: the model-update-view runtime (Fuaran.MVU, its React mount
          Fuaran.MVU.React and the browser host Fuaran.MVU.Browser), released packages only. Consumed
-         by the browser samples samples/demo and samples/apply-demo, which run on it (Phase 721);
-         no shipping Fuaran.UI.* package takes this dependency. 0.4.0 (Phase 3054; 0.2.0 and 0.3.0
+         by the browser samples samples/demo and samples/apply-demo, which run on it (Phase 721),
+         and by one shipping package, Fuaran.UI.MVU (Phase 3175), which takes Fuaran.MVU and
+         Fuaran.MVU.React, so its nuspec names them at this version. 0.4.0 (Phase 3054; 0.2.0 and 0.3.0
          crossed in one hop) floors Fuaran.Core at 0.47.1, which the Core pins here meet. 0.3.0 hands a
          performer its Placement and enforces a kind's Replies; 0.4.0 adds erased child composition to
          Fuaran.MVU and the browser's address to Fuaran.MVU.Browser (StandardResource.Location,
