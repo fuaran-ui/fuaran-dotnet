@@ -2751,17 +2751,21 @@ let currentGuestSeam () : GuestSeam option = guestSeam
 // the `Mount` arm, and `None` by default, so a host that installs nothing draws
 // every mount exactly as before.
 
-/// The installed guest-sources hook: given a mount's scope id, the binding
-/// sources its guest's bindings read, or `None` for the host's own. `None`
-/// (the default) leaves every guest on the host's sources.
-let mutable private guestSources: (string -> BindingResolver.BindingSources option) option =
+/// The installed guest-sources hook: given a mount's scope id and the tree the
+/// `Mount` arm is about to draw for it (the one `TryLoadGuest` answered), the
+/// binding sources that tree's bindings read, or `None` for the host's own.
+/// The tree is handed over so a hook can answer for the tree it knows by
+/// reference rather than for whatever is drawn under a scope id, which is a name
+/// any mount may write. `None` (the default) leaves every guest on the host's
+/// sources.
+let mutable private guestSources: (string -> Node<obj> -> BindingResolver.BindingSources option) option =
     None
 
 /// Install the guest-sources hook: the `Mount` arm asks it for each guest it
 /// draws, before it falls back to the host's sources. Replaces any hook already
 /// installed (one per process, as the guest seam is); a hook that composes with
 /// one installed before it reads `currentGuestSources` first.
-let installGuestSources (sourcesOf: string -> BindingResolver.BindingSources option) : unit =
+let installGuestSources (sourcesOf: string -> Node<obj> -> BindingResolver.BindingSources option) : unit =
     guestSources <- Some sourcesOf
 
 /// Remove any installed guest-sources hook, so every guest reads its host's
@@ -2769,16 +2773,18 @@ let installGuestSources (sourcesOf: string -> BindingResolver.BindingSources opt
 let clearGuestSources () : unit = guestSources <- None
 
 /// The currently-installed guest-sources hook, if any.
-let currentGuestSources () : (string -> BindingResolver.BindingSources option) option = guestSources
+let currentGuestSources () : (string -> Node<obj> -> BindingResolver.BindingSources option) option = guestSources
 
-/// The sources the guest under `scopeId` reads: the hook's answer, else `hostSources`.
+/// The sources `guestTree`, drawn under `scopeId`, reads: the hook's answer,
+/// else `hostSources`.
 let private sourcesForGuest
     (scopeId: string)
+    (guestTree: Node<obj>)
     (hostSources: BindingResolver.BindingSources)
     : BindingResolver.BindingSources =
     match guestSources with
     | Some sourcesOf ->
-        match sourcesOf scopeId with
+        match sourcesOf scopeId guestTree with
         | Some own -> own
         | None -> hostSources
     | None -> hostSources
@@ -4119,6 +4125,13 @@ let rec private renderKind
                 // host's own runtime unwrapped, which meant a host that had
                 // installed nothing granted a mounted guest everything the host
                 // could do. Unregistered must mean unprivileged.
+                //
+                // Phase 3176 — `WrapRuntime` is asked BEFORE `GateBubble`, and both
+                // receive this one `seamCtx` value, so a seam may carry its
+                // runtime decision for this mount to its bubble decision by the
+                // context's identity (`Children.install` does; it fails closed
+                // when the two calls do not pair). Pinned in
+                // `StateStoreScopingTests.fs`.
                 let guestRuntime, guestDispatch =
                     match seamOpt with
                     | Some seam -> seam.WrapRuntime seamCtx ctx.Runtime, seam.GateBubble seamCtx rawBubble
@@ -4126,9 +4139,9 @@ let rec private renderKind
                         Runtime.UnprivilegedGuestRuntime(ctx.Runtime, spec.ScopeId) :> Runtime.IFuaranRuntime, rawBubble
 
                 // Phase 3176 — the guest reads its OWN sources when the
-                // guest-sources hook answers for its scope, and the host's
-                // otherwise (the hook unset: every mount as before).
-                let guestSources = sourcesForGuest spec.ScopeId ctx.Sources
+                // guest-sources hook answers for its scope and this tree, and the
+                // host's otherwise (the hook unset: every mount as before).
+                let guestSources = sourcesForGuest spec.ScopeId guestTree ctx.Sources
                 let guestPrepared = RenderContext.prepare guestTree
 
                 let guestCtx: RenderContext<obj> =

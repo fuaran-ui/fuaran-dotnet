@@ -82,10 +82,13 @@ The children are registered with their views mapped to `TreeView<obj>`
 controls write to its own scope's store. The incarnation is part of the scope, so a child dropped and initialised again
 starts from its seed; the old scope's store is disposed when the child is next placed.
 
-**What a child is granted.** A child that is live, drawn under the loader, is granted its host's runtime (its
-navigation and calls run as its host's would), its messages reach the host unfiltered, and its channel stays out-only.
-A guest under any other scope is decided by the seam the host installed before the adapter, or is unprivileged with
-none. A child that is not live draws the mount's empty state. See SANITIZATION.md, "The `Mount` boundary".
+**What a child is granted.** A child that is live AND drawn under the loader itself is granted its host's runtime
+(its navigation and calls run as its host's would), and its messages pass the host's own bubble gate unfiltered. Its
+own binding sources are read only by the tree its placement recorded, by reference. Its channel stays out-only. Any
+other guest, including another tree drawn under a live child's scope by a runtime that is not the loader, is decided
+by the seam the host installed before the adapter, or is unprivileged with none. Draw under the loader itself, not a
+runtime wrapping it: a wrapped loader is not the loader, and its children are unprivileged. A child that is not live
+draws the mount's empty state. See SANITIZATION.md, "The `Mount` boundary".
 
 ## A host still on the element bridge
 

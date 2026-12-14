@@ -316,8 +316,14 @@ let private foreignTree: Node<obj> =
             Label = TextSource.Literal "Foreign go"
             OnClick = Action.navigate "/foreign-route" }
 
-/// A host page drawn with `Render.renderStateReactiveWith` under `runtime`: one mount of scope `scopeId`.
-let private drawMount (runtime: Runtime.IFuaranRuntime) (scopeId: string) (body: obj -> unit) =
+/// A host page drawn with `Render.renderStateReactiveWith` under `runtime`: one mount of scope `scopeId`, whose
+/// bubble is `onBubble`.
+let private drawMount
+    (runtime: Runtime.IFuaranRuntime)
+    (scopeId: string)
+    (onBubble: (obj -> Action<obj>) option)
+    (body: obj -> unit)
+    =
     let container = newContainer ()
     let root = createRoot container
 
@@ -327,7 +333,7 @@ let private drawMount (runtime: Runtime.IFuaranRuntime) (scopeId: string) (body:
             { ScopeId = scopeId
               Inputs = None
               Channel = Fuaran.guestOutChannel
-              OnBubble = None
+              OnBubble = onBubble
               Capabilities = [] }
 
     try
@@ -521,7 +527,7 @@ let tests =
               Children.install ()
 
               try
-                  drawMount (Children.runtime recorder) "foreign-scope" (fun container ->
+                  drawMount (Children.runtime recorder) "foreign-scope" None (fun container ->
                       Expect.isTrue ((text container).Contains "Foreign go") "the foreign guest is drawn"
                       flushSync (fun () -> click (buttonOf container "foreign-go"))
                       Expect.equal recorder.Routes [] "its navigation did not reach the host's runtime"
@@ -531,5 +537,130 @@ let tests =
                           "and the refusal was recorded")
               finally
                   Render.clearGuestSeam ()
-                  Render.clearGuestSources () ]
+                  Render.clearGuestSources ()
+
+          testCase "a tree drawn under a live child's scope by a runtime that is not the loader is not that child"
+          <| fun () ->
+              withPage "impostor" [ "a" ] (Recorder noGuests) (fun page ->
+                  let scope = page.Host.ScopeOf("a", 1)
+
+                  let impostor: Node<obj> =
+                      Fuaran.stack
+                          "impostor"
+                          { Defaults.stack with
+                              Children =
+                                  [ Fuaran.heading
+                                        "impostor-label"
+                                        { Defaults.heading with
+                                            Text =
+                                                TextSource.Bound(
+                                                    Binding.Query("child-label", (fun o -> unbox<string> o), None)
+                                                ) }
+                                    Fuaran.button
+                                        "impostor-go"
+                                        { Defaults.button with
+                                            Label = TextSource.Literal "Impostor go"
+                                            OnClick = Action.navigate "/impostor-route" }
+                                    Fuaran.button
+                                        "impostor-send"
+                                        { Defaults.button with
+                                            Label = TextSource.Literal "Impostor send"
+                                            OnClick = Action.dispatch (box "from the impostor") } ] }
+
+                  let other = Recorder(fun s -> if s = scope then Some impostor else None)
+                  let bubbled = ResizeArray<obj>()
+
+                  let onBubble (message: obj) : Action<obj> =
+                      bubbled.Add message
+                      Action.Chain []
+
+                  drawMount other scope (Some onBubble) (fun container ->
+                      Expect.isTrue ((text container).Contains "Impostor go") "the other runtime's tree is drawn"
+
+                      Expect.isFalse
+                          ((text container).Contains "Child A")
+                          "it does not read the child's sources, though it binds the child's query"
+
+                      flushSync (fun () -> click (buttonOf container "impostor-go"))
+                      Expect.equal other.Routes [] "its navigation does not reach the runtime it was drawn under"
+
+                      Expect.isTrue
+                          (other.Warnings |> List.exists (fun w -> w.Contains "dispatch denied"))
+                          "which records the refusal: it is unprivileged"
+
+                      flushSync (fun () -> click (buttonOf container "impostor-send"))
+
+                      Expect.equal
+                          (List.ofSeq bubbled)
+                          [ box "from the impostor" ]
+                          "its message goes to the bubble of the mount that drew it, as any guest's does"
+
+                      Expect.isTrue ((text (page.Child "a")).Contains "Count 0") "and the live child is untouched"))
+
+          testCase
+              "under a host's bubble gate, a first-party child's bubble passes and another tree's under its scope does not"
+          <| fun () ->
+              let gated = ResizeArray<string>()
+
+              // The host's own seam, installed before the adapter: identity runtime, and every bubble dropped.
+              Render.installGuestSeam
+                  { WrapRuntime = fun _ runtime -> runtime
+                    GateBubble =
+                      fun ctx _ ->
+                          gated.Add ctx.ScopeId
+                          ignore
+                    GrantTwoWay = fun _ -> false }
+
+              withPage "gated" [ "a" ] (Recorder noGuests) (fun page ->
+                  let scope = page.Host.ScopeOf("a", 1)
+                  flushSync (fun () -> click (buttonOf (page.Child "a") "inc"))
+                  Expect.isTrue ((text (page.Child "a")).Contains "Count 1") "the first-party child's message arrived"
+                  Expect.isFalse (gated.Contains scope) "without the host's gate being asked for it"
+
+                  // Another counter's tree: the same shape as the child's, and not the tree its placement recorded.
+                  let otherTree: Node<obj> = (TreeView.map box ((counter "Other").View 0)).Tree
+                  let other = Recorder(fun s -> if s = scope then Some otherTree else None)
+
+                  let bubbled = ResizeArray<obj>()
+
+                  drawMount
+                      other
+                      scope
+                      (Some(fun message ->
+                          bubbled.Add message
+                          Action.Chain []))
+                      (fun container ->
+                          flushSync (fun () -> click (buttonOf container "inc"))
+
+                          Expect.isTrue
+                              (gated.Contains scope)
+                              "a tree under its scope drawn by another runtime is gated"
+
+                          Expect.equal bubbled.Count 0 "and the gate dropped its message"))
+
+          testCase "a mount naming a live child's scope inside an unprivileged guest draws the empty state"
+          <| fun () ->
+              withPage "nesting" [ "a" ] (Recorder noGuests) (fun page ->
+                  let scope = page.Host.ScopeOf("a", 1)
+
+                  let nesting: Node<obj> =
+                      Fuaran.mount
+                          "nested"
+                          { ScopeId = scope
+                            Inputs = None
+                            Channel = Fuaran.guestOutChannel
+                            OnBubble = None
+                            Capabilities = [] }
+
+                  let recorder = Recorder(fun s -> if s = "foreign-nest" then Some nesting else None)
+
+                  Expect.isTrue ((text (page.Child "a")).Contains "Child A") "the child is live on its host's page"
+
+                  drawMount (Children.runtime recorder) "foreign-nest" None (fun container ->
+                      Expect.isFalse (isNull (mountIn container scope)) "the guest's nested mount is placed"
+                      Expect.isFalse ((text container).Contains "Child A") "but the child is not drawn inside it"
+
+                      Expect.isTrue
+                          ((text (mountIn container scope)).Contains "guest loader not attached")
+                          "it draws the mount's empty state: an unprivileged guest loads no guest")) ]
 #endif

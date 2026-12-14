@@ -200,7 +200,7 @@ let tests =
                   Children.placeView host cases "a" 2 None |> ignore
                   Expect.isNone (runtime.TryLoadGuest(host.ScopeOf("a", 2))) "and a dropped child is no longer live")
 
-          testCase "the adapter answers a live child's sources, and leaves every other scope to the hook before it"
+          testCase "the adapter answers a child's sources for the tree its placement recorded, and for no other"
           <| fun () ->
               cleared (fun () ->
                   let host = ChildHost("sources")
@@ -209,22 +209,30 @@ let tests =
                       { BindingResolver.empty with
                           Filters = Map.ofList [ "f", "x" ] }
 
-                  Render.installGuestSources (fun scope -> if scope = "host-own" then Some hostOwn else None)
+                  Render.installGuestSources (fun scope _ -> if scope = "host-own" then Some hostOwn else None)
                   Children.install ()
-                  Children.placeView host cases "a" 1 (Some(view "A")) |> ignore
+                  let recorded = view "A"
+                  Children.placeView host cases "a" 1 (Some recorded) |> ignore
                   let sourcesOf = (Render.currentGuestSources ()).Value
+                  let scope = host.ScopeOf("a", 1)
 
                   Expect.equal
-                      (sourcesOf (host.ScopeOf("a", 1)) |> Option.map _.QueryResults)
+                      (sourcesOf scope recorded.Tree |> Option.map _.QueryResults)
                       (Some(Map.ofList [ "label", nn "A" ]))
-                      "a live child's own sources"
+                      "the recorded tree reads the child's own sources"
+
+                  // The same tree built again: the same node, the same text, and not the recorded value.
+                  let lookalike = childTree "A"
+                  Expect.equal lookalike.Id recorded.Tree.Id "the look-alike has the recorded tree's id"
+                  Expect.isFalse (obj.ReferenceEquals(lookalike, recorded.Tree)) "and is another value"
+                  Expect.isNone (sourcesOf scope lookalike) "but another tree under the child's scope reads none"
 
                   Expect.equal
-                      (sourcesOf "host-own" |> Option.map _.Filters)
+                      (sourcesOf "host-own" lookalike |> Option.map _.Filters)
                       (Some hostOwn.Filters)
-                      "the earlier hook's"
+                      "the earlier hook answers for its own scope"
 
-                  Expect.isNone (sourcesOf "unknown") "and nothing for a scope neither knows")
+                  Expect.isNone (sourcesOf "unknown" lookalike) "and nothing answers for a scope neither knows")
 
           testCase "the adapter grants a first-party child its host's runtime, and no other guest"
           <| fun () ->
@@ -241,12 +249,21 @@ let tests =
                       (obj.ReferenceEquals(seam.WrapRuntime child loader, loader))
                       "the child is granted the host's runtime"
 
+                  let notLoader = seam.WrapRuntime child inner
+
                   Expect.isFalse
-                      (obj.ReferenceEquals(seam.WrapRuntime child inner, inner))
-                      "but not when it is drawn under a runtime that is not the loader"
+                      (obj.ReferenceEquals(notLoader, inner))
+                      "but not when it is drawn under another runtime"
+
+                  Expect.isFalse
+                      (notLoader.CanDispatch(Runtime.ActionDescriptor.Navigate "/x"))
+                      "where it is unprivileged, as with no seam"
 
                   let stranger = seam.WrapRuntime (seamContext "unknown") loader
-                  Expect.isFalse (obj.ReferenceEquals(stranger, loader)) "a guest of an unknown scope is not"
+
+                  Expect.isFalse
+                      (obj.ReferenceEquals(stranger, loader))
+                      "a guest of an unknown scope is not granted it"
 
                   Expect.isFalse
                       (stranger.CanDispatch(Runtime.ActionDescriptor.Navigate "/x"))
@@ -254,7 +271,7 @@ let tests =
 
                   Expect.isFalse (seam.GrantTwoWay child) "and no child is granted a two-way channel")
 
-          testCase "the adapter consults the seam the host installed first for every scope that is not a child's"
+          testCase "the adapter consults the seam the host installed first for every guest that is not first-party"
           <| fun () ->
               cleared (fun () ->
                   let host = ChildHost("composed")
@@ -272,13 +289,90 @@ let tests =
                   Children.install ()
                   Children.placeView host cases "a" 1 (Some(view "A")) |> ignore
                   let seam = (Render.currentGuestSeam ()).Value
-                  let loader = Children.runtime (Inner())
+                  let inner = Inner()
+                  let loader = Children.runtime inner
+                  let childScope = host.ScopeOf("a", 1)
 
                   seam.WrapRuntime (seamContext "host-own") loader |> ignore
-                  seam.WrapRuntime (seamContext (host.ScopeOf("a", 1))) loader |> ignore
+                  seam.WrapRuntime (seamContext childScope) loader |> ignore
+                  seam.WrapRuntime (seamContext childScope) inner |> ignore
 
-                  Expect.equal (List.ofSeq asked) [ "host-own" ] "the host's seam decides its own scope, and only it"
-                  Expect.isTrue (seam.GrantTwoWay(seamContext "host-own")) "including the grants it makes")
+                  Expect.equal
+                      (List.ofSeq asked)
+                      [ "host-own"; childScope ]
+                      "the host's seam decides its own scope, and a child's scope drawn by a runtime not the loader"
+
+                  Expect.isTrue (seam.GrantTwoWay(seamContext "host-own")) "including the grants it makes"
+
+                  Expect.isFalse
+                      (seam.GrantTwoWay(seamContext childScope))
+                      "but a mount naming a live child's scope is never two-way")
+
+          testCase "a child's bubble passes the earlier gate only when the same mount's runtime was first-party"
+          <| fun () ->
+              cleared (fun () ->
+                  let host = ChildHost("bubble-gate")
+                  let gated = ResizeArray<string>()
+
+                  let hostSeam: Render.GuestSeam =
+                      { WrapRuntime = fun _ runtime -> runtime
+                        GateBubble =
+                          fun ctx _ ->
+                              gated.Add ctx.ScopeId
+                              ignore
+                        GrantTwoWay = fun _ -> false }
+
+                  Render.installGuestSeam hostSeam
+                  Children.install ()
+                  Children.placeView host cases "a" 1 (Some(view "A")) |> ignore
+                  let seam = (Render.currentGuestSeam ()).Value
+                  let inner = Inner()
+                  let loader = Children.runtime inner
+                  let raw: obj -> unit = ignore
+                  let childScope = host.ScopeOf("a", 1)
+
+                  // First-party: the runtime and the bubble of one mount, one context value, in the renderer's order.
+                  let mount = seamContext childScope
+                  seam.WrapRuntime mount loader |> ignore
+                  Expect.isTrue (obj.ReferenceEquals(seam.GateBubble mount raw, raw)) "a first-party bubble is ungated"
+                  Expect.isEmpty gated "and the earlier gate is not asked"
+
+                  // The verdict is used once.
+                  seam.GateBubble mount raw |> ignore
+                  Expect.equal (List.ofSeq gated) [ childScope ] "a second bubble with no runtime before it is gated"
+
+                  // Drawn by a runtime that is not the loader.
+                  gated.Clear()
+                  let other = seamContext childScope
+                  seam.WrapRuntime other inner |> ignore
+                  seam.GateBubble other raw |> ignore
+                  Expect.equal (List.ofSeq gated) [ childScope ] "a non-loader guest's bubble goes to the earlier gate"
+
+                  // A context that is equal but not the one the runtime was decided for does not pair.
+                  gated.Clear()
+                  seam.WrapRuntime (seamContext childScope) loader |> ignore
+                  seam.GateBubble (seamContext childScope) raw |> ignore
+
+                  Expect.equal
+                      (List.ofSeq gated)
+                      [ childScope ]
+                      "an unpaired bubble is not first-party, so a changed call pattern fails closed")
+
+          testCase "an unprivileged guest cannot load a live child through a nested mount"
+          <| fun () ->
+              cleared (fun () ->
+                  let host = ChildHost("nested")
+                  let loader = Children.runtime (Inner())
+                  Children.placeView host cases "a" 1 (Some(view "A")) |> ignore
+
+                  let unprivileged =
+                      Runtime.UnprivilegedGuestRuntime(loader, "foreign") :> Runtime.IFuaranRuntime
+
+                  Expect.isSome (loader.TryLoadGuest(host.ScopeOf("a", 1))) "the loader answers the child's scope"
+
+                  Expect.isNone
+                      (unprivileged.TryLoadGuest(host.ScopeOf("a", 1)))
+                      "an unprivileged guest's runtime loads no guest, so its nested mount draws the empty state")
 
           testCase "installing the adapter twice does not stack it"
           <| fun () ->

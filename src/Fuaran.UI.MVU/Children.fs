@@ -17,9 +17,11 @@ namespace Fuaran.UI.MVU
 //     and member as the runtime it wraps;
 //   - the ADAPTER (`Children.install`), which installs the renderer's guest seam
 //     and guest-sources hook, each composed over the one already installed: a
-//     live child reads its own binding sources and is granted its host's
-//     runtime; every other scope is decided by the seam the host installed
-//     before it, or is unprivileged as it was with none.
+//     live child drawn under the loader is granted its host's runtime and an
+//     ungated bubble, and the tree its placement recorded reads that child's
+//     own binding sources; every other guest, under any scope, is decided by
+//     the seam the host installed before it, or is unprivileged as it was with
+//     none.
 //
 //  A child's scope id names its host, its id and its INCARNATION, so a child
 //  dropped and initialised again draws from a fresh store and starts from its
@@ -136,13 +138,16 @@ module Children =
     /// The runtime a host draws under when its view places children: `inner` in every member, except that
     /// `TryLoadGuest` answers a live child's scope with the child's current tree, and every other scope as `inner`
     /// does. Make it once, from the runtime the host would otherwise draw under, and supply it through the mount's
-    /// `configure` (`fun ctx -> { ctx with Runtime = runtime }`).
+    /// `configure` (`fun ctx -> { ctx with Runtime = runtime }`). Draw under this runtime itself: a runtime that
+    /// wraps it is not the loader, and the adapter grants the children it draws nothing.
     let runtime (inner: Runtime.IFuaranRuntime) : Runtime.IFuaranRuntime = ChildRuntime(inner)
 
-    /// The guest seam that composes over `previous`. A guest is FIRST-PARTY when its scope is a live child's and the
-    /// runtime it is drawn under is the loader (`runtime`), so the tree drawn is the one the placement recorded:
-    /// it is granted its host's runtime, its dispatches reach the host unfiltered, and its channel stays out-only.
-    /// Every other guest is decided by `previous`, and with none it is unprivileged, as the renderer leaves it.
+    /// The guest seam that composes over `previous`. A guest is FIRST-PARTY when its scope is a live child's AND
+    /// the runtime it is drawn under is the loader itself (`runtime`): the renderer loaded its tree from that runtime
+    /// for that scope, so the tree drawn is the one the placement recorded. A first-party child is granted its
+    /// host's runtime, and its bubble is not passed to `previous`'s gate. Every other guest, including one drawn
+    /// under a live child's scope by any other runtime, is decided by `previous`, and with none it is unprivileged,
+    /// as the renderer leaves it. No mount naming a live child's scope is granted a two-way channel.
     let private seamOver (previous: Render.GuestSeam option) : Render.GuestSeam =
         let firstParty (ctx: Render.GuestSeamContext) (host: Runtime.IFuaranRuntime) =
             LiveChildren.isLive ctx.ScopeId
@@ -150,25 +155,40 @@ module Children =
                 | :? ChildRuntime -> true
                 | _ -> false)
 
+        // `GateBubble` sees no runtime, so it takes `WrapRuntime`'s verdict for the same mount: the renderer asks
+        // `WrapRuntime` first and hands both calls one context value, and the verdict is keyed by that value's
+        // identity and used once. A `GateBubble` call that does not pair with the `WrapRuntime` just before it
+        // finds no verdict and is not first-party, so a change in the renderer's calls fails closed.
+        let verdict: (Render.GuestSeamContext * bool) option ref = ref None
+
         { WrapRuntime =
             fun ctx host ->
-                if firstParty ctx host then
+                let granted = firstParty ctx host
+                verdict.Value <- Some(ctx, granted)
+
+                if granted then
                     host
                 else
                     match previous with
                     | Some seam -> seam.WrapRuntime ctx host
                     | None -> Runtime.UnprivilegedGuestRuntime(host, ctx.ScopeId) :> Runtime.IFuaranRuntime
-          // The renderer asks `GateBubble` beside `WrapRuntime` for the same mount; a live child's bubble is the one
-          // its placement wrote, so it passes unfiltered, and every other scope's is `previous`'s to gate.
           GateBubble =
             fun ctx rawBubble ->
-                if LiveChildren.isLive ctx.ScopeId then
+                let granted =
+                    match verdict.Value with
+                    | Some(decided, granted) when obj.ReferenceEquals(decided, ctx) -> granted
+                    | _ -> false
+
+                verdict.Value <- None
+
+                if granted then
                     rawBubble
                 else
                     match previous with
                     | Some seam -> seam.GateBubble ctx rawBubble
                     | None -> rawBubble
-          // A child of the loop is redrawn from its model, so it never needs the host to push into it.
+          // A child of the loop is redrawn from its model, so it never needs the host to push into it; and a mount
+          // naming a live child's scope is refused two-way whatever runtime draws it.
           GrantTwoWay =
             fun ctx ->
                 if LiveChildren.isLive ctx.ScopeId then
@@ -178,18 +198,19 @@ module Children =
                     | Some seam -> seam.GrantTwoWay ctx
                     | None -> false }
 
-    /// The guest-sources hook that composes over `previous`: a live child's own sources, else `previous`'s answer.
+    /// The guest-sources hook that composes over `previous`: a live child's own sources when the tree drawn under
+    /// its scope IS the tree its placement recorded (by reference), else `previous`'s answer.
     let private sourcesOver
-        (previous: (string -> BindingResolver.BindingSources option) option)
-        : string -> BindingResolver.BindingSources option =
-        fun scopeId ->
+        (previous: (string -> Node<obj> -> BindingResolver.BindingSources option) option)
+        : string -> Node<obj> -> BindingResolver.BindingSources option =
+        fun scopeId tree ->
             match LiveChildren.tryView scopeId with
-            | Some view -> Some view.Sources
-            | None -> previous |> Option.bind (fun sourcesOf -> sourcesOf scopeId)
+            | Some view when obj.ReferenceEquals(view.Tree, tree) -> Some view.Sources
+            | _ -> previous |> Option.bind (fun sourcesOf -> sourcesOf scopeId tree)
 
     let mutable private installedSeam: Render.GuestSeam option = None
 
-    let mutable private installedSources: (string -> BindingResolver.BindingSources option) option =
+    let mutable private installedSources: (string -> Node<obj> -> BindingResolver.BindingSources option) option =
         None
 
     let private isInstalled (current: 'a option) (mine: 'a option) : bool =

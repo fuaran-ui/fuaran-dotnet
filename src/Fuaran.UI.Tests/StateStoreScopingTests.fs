@@ -353,16 +353,16 @@ let mountScopeTests =
               Expect.equal (List.ofSeq loaded) [ "guest-266b" ] "the seam was consulted with the guest scope id"
           }
 
-          // Phase 3176 — the guest-sources hook is asked for the mount's scope, and an unset hook is never a
-          // question: the guest reads its host's sources, as every mount did before it.
+          // Phase 3176 — the guest-sources hook is asked for the mount's scope and the tree it loaded, and an
+          // unset hook is never a question: the guest reads its host's sources, as every mount did before it.
           test "the Mount arm asks the guest-sources hook for the guest's scope id" {
               let loaded = ResizeArray<string>()
               let asked = ResizeArray<string>()
               let guest = mkNode "guest-3176" (NodeKind.Box Fuaran.UI.Defaults.box)
               let rt = recordingRuntime loaded (Some guest)
 
-              Render.installGuestSources (fun scopeId ->
-                  asked.Add scopeId
+              Render.installGuestSources (fun scopeId tree ->
+                  asked.Add(scopeId + " " + tree.Id)
                   None)
 
               try
@@ -378,11 +378,56 @@ let mountScopeTests =
                       with _ ->
                           ()
 
-                  Expect.equal (List.ofSeq asked) [ "guest-3176" ] "the hook was asked once, for the guest's scope"
+                  Expect.equal
+                      (List.ofSeq asked)
+                      [ "guest-3176 guest-3176" ]
+                      "the hook was asked once, for the guest's scope and tree"
               finally
                   Render.clearGuestSources ()
 
               Expect.isNone (Render.currentGuestSources ()) "and cleared, no hook is installed"
+          }
+
+          // Phase 3176 — a seam may carry its runtime decision for a mount to its bubble decision by the identity
+          // of the context the renderer hands both (`Children.install` does), so the order and the shared value
+          // are pinned here.
+          test "the Mount arm asks WrapRuntime before GateBubble, with one context value" {
+              let loaded = ResizeArray<string>()
+              let calls = ResizeArray<string * obj>()
+              let guest = mkNode "guest-3176b" (NodeKind.Box Fuaran.UI.Defaults.box)
+              let rt = recordingRuntime loaded (Some guest)
+
+              Render.installGuestSeam
+                  { WrapRuntime =
+                      fun ctx runtime ->
+                          calls.Add("wrap", nn ctx)
+                          runtime
+                    GateBubble =
+                      fun ctx raw ->
+                          calls.Add("gate", nn ctx)
+                          raw
+                    GrantTwoWay = fun _ -> false }
+
+              try
+                  let _ =
+                      try
+                          Render.renderWithSourcesInScope
+                              "host-3176b"
+                              BindingResolver.empty
+                              rt
+                              ignore
+                              (mountNode "m3176b" "guest-3176b")
+                          |> ignore
+                      with _ ->
+                          ()
+
+                  Expect.equal (calls |> Seq.map fst |> List.ofSeq) [ "wrap"; "gate" ] "WrapRuntime, then GateBubble"
+
+                  Expect.isTrue
+                      (System.Object.ReferenceEquals(snd calls[0], snd calls[1]))
+                      "and both receive the same context value"
+              finally
+                  Render.clearGuestSeam ()
           }
 
           test "the diagnostic runtime's TryLoadGuest is None (seam default)" {
