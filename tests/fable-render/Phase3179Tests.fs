@@ -25,6 +25,17 @@ let private getAttribute (el: obj) (name: string) : string = jsNative
 [<Emit("($0 != null && $0.style != null ? $0.style.getPropertyValue($1) : '')")>]
 let private styleProp (el: obj) (name: string) : string = jsNative
 
+/// The emulated enforcement (`drive.mjs`) refuses a plain string at `srcdoc`:
+/// the control that shows the mounted case below is measured under it.
+[<Emit("""(() => { try { document.createElement('iframe').setAttribute('srcdoc', '<p>x</p>'); return false; } catch (e) { return true; } })()""")>]
+let private plainSrcDocRefused () : bool = jsNative
+
+[<Emit("(() => { const o = new MutationObserver(() => {}); o.observe($0, { attributes: true, attributeFilter: ['srcdoc'] }); return o; })()")>]
+let private watchSrcDoc (el: obj) : obj = jsNative
+
+[<Emit("$0.takeRecords().length")>]
+let private srcDocWrites (observer: obj) : int = jsNative
+
 let private renderFresh (node: Node<obj>) : RenderedElement =
     Render.render (Render.RenderContext.create BindingResolver.empty ignore node) node
 
@@ -68,6 +79,38 @@ let tests: Test =
                   let srcdoc = getAttribute iframe "srcdoc"
                   Expect.isTrue (srcdoc.Contains("<p>Hi</p>")) "safe HTML body survives"
                   Expect.isFalse (srcdoc.Contains("<script")) "defence-in-depth scrubs scripts")
+
+          testCase "an inline-document Embed mounts under Trusted Types enforcement at the srcdoc sink"
+          <| fun () ->
+              Expect.isTrue (plainSrcDocRefused ()) "control: the enforcement refuses a plain string at srcdoc"
+
+              let doc html =
+                  Fuaran.box
+                      "root"
+                      { Defaults.box with
+                          Children = [ Fuaran.embedHtml "e1" html "Doc" ] }
+
+              let container = newContainer ()
+              let root = createRoot container
+
+              try
+                  flushSync (fun () -> rootRender root (renderFresh (doc "<p>One</p>")))
+                  let iframe = querySelector container "iframe.fuaran-embed"
+                  Expect.isTrue (not (isNull iframe)) "the tree stays mounted with its iframe"
+                  Expect.equal (getAttribute iframe "srcdoc") "<p>One</p>" "the minted document reaches srcdoc"
+                  Expect.equal (getAttribute iframe "sandbox") "" "the frame stays sandbox=\"\""
+
+                  let writes = watchSrcDoc iframe
+                  flushSync (fun () -> rootRender root (renderFresh (doc "<p>One</p>")))
+                  Expect.equal (srcDocWrites writes) 0 "an unchanged document is not assigned again (no reload)"
+
+                  flushSync (fun () -> rootRender root (renderFresh (doc "<p>Two</p>")))
+                  Expect.isTrue (srcDocWrites writes > 0) "control: the observer sees a changed document's write"
+                  let after = querySelector container "iframe.fuaran-embed"
+                  Expect.equal (getAttribute after "srcdoc") "<p>Two</p>" "a changed document replaces the old one"
+              finally
+                  flushSync (fun () -> rootUnmount root)
+                  removeContainer container
 
           testCase "Fuaran.withThemeScope scopes custom properties onto outer Box container without leaking"
           <| fun () ->

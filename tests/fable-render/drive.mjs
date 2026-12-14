@@ -112,6 +112,48 @@ globalThis.document = window.document;
 // suite commits synchronously through flushSync instead.
 globalThis.IS_REACT_ACT_ENVIRONMENT = false;
 
+// ── Trusted Types, emulated at the srcdoc sink ───────────────────────────
+// jsdom has no Trusted Types. A host serving `require-trusted-types-for
+// 'script'; trusted-types fuaran-renderer` makes a browser refuse a plain
+// string at an iframe's `srcdoc`, through `setAttribute` and the property
+// alike, and React stringifies every attribute value before `setAttribute`, so
+// a minted value passed as a prop is refused too (measured in Chromium on React
+// 19.2.6). This installs a `trustedTypes` whose policy mints `TrustedHTML`
+// values and refuses anything else at that sink, before the suite's first
+// import, so the renderer's policy (created once, on first use) is this one and
+// every mounted case runs under the enforcement. `TrustedHTML` extends `String`
+// only so the suite's string probes of minted markup still read it; the sink
+// accepts nothing that is not one. The other raw-HTML sinks are not enforced
+// here: test code assigns plain markup to `innerHTML` itself.
+class TrustedHTML extends String {}
+const refuse = () => {
+  throw new window.TypeError(
+    "Failed to set 'srcdoc': This document requires 'TrustedHTML' assignment.",
+  );
+};
+window.trustedTypes = {
+  createPolicy(name, rules) {
+    return {
+      name,
+      createHTML: (input, ...args) => new TrustedHTML(rules.createHTML(input, ...args)),
+    };
+  },
+  isHTML: (value) => value instanceof TrustedHTML,
+};
+const setAttribute = window.Element.prototype.setAttribute;
+window.Element.prototype.setAttribute = function (name, value) {
+  if (String(name).toLowerCase() === "srcdoc" && !(value instanceof TrustedHTML)) refuse();
+  return setAttribute.call(this, name, value);
+};
+const srcdoc = Object.getOwnPropertyDescriptor(window.HTMLIFrameElement.prototype, "srcdoc");
+Object.defineProperty(window.HTMLIFrameElement.prototype, "srcdoc", {
+  ...srcdoc,
+  set(value) {
+    if (!(value instanceof TrustedHTML)) refuse();
+    srcdoc.set.call(this, String(value));
+  },
+});
+
 await import(pathToFileURL(entry).href);
 
 const verdict = globalThis.__fuaranRenderVerdict;
