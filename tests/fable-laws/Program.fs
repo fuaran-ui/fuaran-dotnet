@@ -268,6 +268,12 @@ let main _ =
     for line in colourDesigner.Lines do
         printfn "%s" line
 
+    // ---- law 22: a bound text slot over a JVal State value reads as its text ----
+    let stateText = StateTextLaw.stateTextLaw ()
+
+    for line in stateText.Lines do
+        printfn "%s" line
+
     let violations =
         Laws.mergeViolations mergeVerdict
         + laneFailures
@@ -293,6 +299,7 @@ let main _ =
         + programDetail.Violations
         + themeNumber.Violations
         + colourDesigner.Violations
+        + stateText.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----
     // Phase 2570. Asynchronous, as WebCrypto is: the TOTAL line is printed once

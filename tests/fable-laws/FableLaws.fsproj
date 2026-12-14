@@ -85,6 +85,8 @@
     <Compile Include="ThemeNumberLaw.fs" />
     <!-- Law 21 (Phase 3182): ScientificModernism + DesignRecipe v1 codecs, presets, and refusals on both pipelines. -->
     <Compile Include="ColourDesignerLaw.fs" />
+    <!-- Law 22: a bound text slot over a State key holding a wire value reads as its text on both pipelines. -->
+    <Compile Include="StateTextLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

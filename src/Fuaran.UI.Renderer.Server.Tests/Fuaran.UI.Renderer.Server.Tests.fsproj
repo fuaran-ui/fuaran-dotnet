@@ -77,6 +77,7 @@
     <Compile Include="CustomContractServerTests.fs" />
     <Compile Include="ResumeTests.fs" />
     <Compile Include="SharedSourceSeedingTests.fs" />
+    <Compile Include="BoundTextOverFieldStateTests.fs" />
     <!-- IntrinsicAriaSsrTests is Phase 1605's proof, in emitted bytes, that the
          server floor announces Form's Toggle and horizontal SegmentedChoice.
          The Phase 1591 lock is a token-level source census and cannot see it:
