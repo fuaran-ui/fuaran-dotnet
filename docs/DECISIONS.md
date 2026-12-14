@@ -10,6 +10,56 @@ consequence.
 
 ---
 
+## 2026-12-14 — D84: structured gate legs, public announcement decline, and the citable selected lane
+
+**Ruled (2026-12-14, Phase 3191).** At the start of Phase 3191, `fuaran-build dispatch metrics` recorded `205` measured gate runs in `fuaran-dotnet` costing `5,394.6` machine minutes (`89.9` machine-hours), `94` re-gates, and `48` red runs — `47` attributed to `(unnamed)` (and `1` to `count`). Meanwhile `fuaran-build check` warned on `RM-LAND-ANNOUNCE-PUBLIC` because `fuaran-dotnet/gate-reads.json` did not opt out of public-origin landing announcements while `Fuaran-UI/roadmap` already routes announcements privately via `landing.announceChannel: "../../.."`, and `run.ps1` lacked `-Lane selected -Manifest <path>` backed by a citable selector.
+
+1. **Decline public origin landing announcements in `gate-reads.json`.** Added `"landingAnnouncements": false` at the top level of `fuaran-dotnet/gate-reads.json` (and `"tools/select-tests.ps1"` under `"reads"`), with `GateReadsCensusTests.fs` asserting both `landingAnnouncements = false` and `tools/select-tests.ps1` coverage (extending the `run.ps1` invoked-script allowlist with `select-tests.ps1`). Public origin carries no session-named `refs/fuaran-landing/*` state; announcements flow only through `Fuaran-UI`'s private `landing.announceChannel`.
+2. **Structured per-leg summaries and failure steps without double-counting (`run.ps1`).** Added `GATE-LEG <leg> passed=<N> failed=<M>` only for legs that do not already emit an `EXPECTO!` or `[tag] N passed, M failed.` tally (`format`, `build`, `Fuaran.UI.CSharp.Poc`, `Fuaran.UI.Program.Bench`, `fable-check`, `validate`, `validator-coverage`, `codes-check`, `content-js`, `DriftChecks`), while preserving `EXPECTO!` and `[tag]` lines unmodified for the `36` Expecto suites and `4` C#/VB console suites so `GateRecord.parseTailWith` sums zero double-counted tests. Added `== verify FAILED at: <leg>` on every red step (`tool-restore`, `format`, `build`, suite project path, or stage name) and `FUARAN_GATE_ARM=$Lane` before exit `0` so `dispatch metrics` names every failing leg and `Gates.Arm.ofOutput` confirms the lane executed. (Because `run.ps1` sits on the fold hard-deny floor, this update is delivered out-of-band via the `roadmap-engine#1403` operator-approved gate-script route; `LaneTests.fs` admits `[ValidateSet('pure', 'fast', 'full', ...)]` both before and after landing.)
+3. **Suite- and stage-level `tools/select-tests.ps1` (`Gating.Selection.ofJson`, `declaredOnly: true`).** Omitted `[CmdletBinding()]` and parsed `$args` manually so `--out` never collides with PowerShell's `-OutVariable` common parameter. Supports `--base <sha> --head <sha>` and `--paths <file>` (`"base": ""`, `"head": "paths"`), `--declared <file>`, and `--out <manifest>`. Maps changed paths across the live repository using `test-suites.json` (`42` suites), `.fsproj`/`.csproj`/`.vbproj` `<ProjectReference>` reverse transitive closures, cross-project `<Compile|Content|EmbeddedResource|None Include>` links (e.g. `FableLaws.fsproj` linked `*Cases.fs`, shared CSS/JS content, test fixtures), Fable roots (`gate-reads.json` `builds`, `PackagePath="fable\"`, `FABLE_COMPILER`, `Scaffold.fs`), and documented doc/asset readers; keeps `validator-coverage`, `codes-check`, `content-js`, and `DriftChecks` always-on (`"always"`); and forces full on infrastructure/props/targets/solution/gate-file/IDL/`Types.fs`/`Generated.fs`/`Fuaran.fs` edits and structural edits to built project files (ignoring comments and `Compile`/`ProjectReference`/`InternalsVisibleTo` additions). In `-Lane selected`, `run.ps1` forwards `FUARAN_TEST_LANE=fast` to `fable-check.ps1` after assigning `$env:FUARAN_TEST_LANE = $Lane` so Phase 1619's content-addressed Fable compile cache remains active (`LaneTests` assertions preserved).
+4. **Handoff policy (`gates.verify.repos[fuaran-dotnet]`).** Requires explicit `"fullLane"` (`-Lane full`, clearing `RM-GATE-FULL-LANE-IMPLIED`), `"selection"` with `declaredOnly: true`, `fullRequiredFor: ["version-release"]`, and `fullLaneOwed: "tier-close"`. Single-target `retry` is intentionally omitted until the engine supports per-project retry routing across `fuaran-dotnet`'s `42` test executables rather than a single assembly.
+
+*Rejected for 3:* (a) Expecto test-list granularity inside each `.fsproj`: `4` C#/VB conformance/analyzer suites and `Fuaran.UI.CSharp.Poc`/`Program.Bench` do not take Expecto `--filter-test-list`, and per-suite process invocation already isolates modules (`1`–`40` of `42`); (b) keeping `Fuaran.UI.Tests` marked `"always"`: measured alone at `74.1s` (Release `--no-build`, `2,871` tests), which would dominate leaf commits in isolated packages (`ColourDesigner`, `Renderer.Server.Tests`); (c) `<ProjectReference>`-only traversal without cross-project `<Compile|Content>` links and doc rules: would miss `FableLaws.fsproj` (`*Cases.fs`), CSS changes affecting `ServerDriven.Tests`, and `decoder-parity`/`SANITIZATION.md`/`ERROR_CODES.md` readers.
+
+**Historical replay across `30` first-parent commits (`44fd3074..aee5c34e`, verified against `Gating.Selection.ofJson` with zero missed red legs; overall mean suite reduction `45.9%`, unforced mean `81.0%`):**
+
+| Commit | Mode | Suites | Reduction | Subject |
+|---|---|---:|---:|---|
+| `aee5c34e` | selected | 20/42 | 52.4% | Merge remote-tracking branch 'origin/main' into phase-3195 |
+| `d31f881d` | selected | 1/42 | 97.6% | test(drawing3d): Phase 3195 - the label edge rule gives the same placements under Fable |
+| `c3ecfdf8` | selected | 40/42 | 4.8% | feat(drawing3d): Phase 3195 - a 3D label that would cross the drawing's edge stays readable |
+| `90060c15` | FORCED (`*.props`) | 42/42 | 0% | Merge remote-tracking branch 'origin/main' into phase-3194 |
+| `5be7cad0` | selected | 10/42 | 76.2% | feat(charts): Phase 3194 - a chart with end labels writes the labels a reader looks for |
+| `fe29c5c4` | selected | 1/42 | 97.6% | docs(samples): Fable does carry the entry project's symbols into referenced projects |
+| `7f86c148` | FORCED (`gate-reads.json`) | 42/42 | 0% | ci(samples): build samples/mvu-children in CI; correct the record |
+| `7bd48411` | selected | 0/42 | 100% | docs(stability): the 0.119.0 draft carries more than the sample |
+| `2841480a` | selected | 0/42 | 100% | docs(stability): Phase 3177 - move the samples line into the 0.119.0 draft, starter on Fuaran.UI 0.118.0 |
+| `7051554c` | FORCED (`*.props`) | 42/42 | 0% | Merge remote-tracking branch 'origin/main' into phase-3177 |
+| `44066d98` | selected | 0/42 | 100% | docs(stability): Phase 3177 - record the starter and the two browser samples on the tree mount |
+| `185a88c8` | FORCED (`*.props`) | 42/42 | 0% | Merge remote-tracking branch 'origin/main' into phase-3177 |
+| `0c01f56e` | selected | 1/42 | 97.6% | feat(samples): Phase 3177 - the starter template and the two browser samples mount through Fuaran.UI.MVU |
+| `4ef20f30` | selected | 1/42 | 97.6% | test(renderer-server): suppress negative FUARAN058 cycle fixtures and disambiguate fragment names in EmailProjectionTests |
+| `db0ca904` | FORCED (`Build.fs`) | 42/42 | 0% | Merge phase-3162 into land-3179-3162-dotnet-r3 (dispatch land --batch, phase 3162) |
+| `aecbe266` | FORCED (`proofs/**`) | 42/42 | 0% | Merge phase-3161 into land-3179-3162-dotnet-r3 (dispatch land --batch, phase 3161) |
+| `b0b0ae08` | selected | 0/42 | 100% | feat(starter): Phase 3055 - the starter template moves to Fuaran.MVU 0.4.0 on Fuaran.UI 0.116.0 |
+| `94b630f2` | FORCED (`*.props`) | 42/42 | 0% | feat(mvu): Phase 3175 - Fuaran.UI.MVU: a component's view is a tree |
+| `d6dc0a66` | FORCED (`*.props`) | 42/42 | 0% | feat(deps): Phase 3054 - Fuaran.Core 0.47.1 and the browser samples on Fuaran.MVU 0.4.0 |
+| `95cb68f5` | FORCED (`proofs/**`) | 42/42 | 0% | Merge phase-3160 into land-3158-3160 (dispatch land --batch, phase 3160) |
+| `76b3e311` | FORCED (`proofs/**`) | 42/42 | 0% | Merge phase-3159 into land-3158-3160 (dispatch land --batch, phase 3159) |
+| `490cff24` | FORCED (`*.props`) | 42/42 | 0% | Merge phase-3158 into land-3158-3160 (dispatch land --batch, phase 3158) |
+| `5cae0ed1` | selected | 2/42 | 95.2% | Merge phase-3182 into land-3034-3182 (dispatch land --batch, phase 3182) |
+| `dd36ac65` | FORCED (`*.fsproj (structural edit)`) | 42/42 | 0% | Merge phase-3034 into land-3034-3182 (dispatch land --batch, phase 3034) |
+| `35e6f724` | FORCED (`docs/tools/**`) | 42/42 | 0% | Merge phase-3035 into land-3033-3035-r3 (dispatch land --batch, phase 3035) |
+| `f61074b9` | selected | 40/42 | 4.8% | Merge phase-3033 into land-3033-3035-r3 (dispatch land --batch, phase 3033) |
+| `3f5197d8` | selected | 2/42 | 95.2% | feat(colour-designer): Phase 3181 - add FontDesigner, SpatialDesigner, Accent, CodeSyntax, and 191-stem theme |
+| `1c64d0f5` | selected | 1/42 | 97.6% | docs(stability): Phase 2385 - stage CssCoverageTests update and record removed CSS classes in STABILITY |
+| `faa63bc2` | selected | 8/42 | 81% | feat(ui): Phase 2385 - reference stylesheet drops rules for uncommitted classes |
+| `c0c16f6d` | selected | 9/42 | 78.6% | fuaran#2875: lay rows out legibly in reference stylesheet (baseline, table wrap, unified labels) |
+
+*Consequence:* Selected-lane gating cuts suite execution across `17/30` unforced commits by `81.0%` (`45.9%` overall including forced full builds), while `fullLaneOwed: "tier-close"` guarantees a full-lane sweep at every tier boundary and `dispatch metrics` eliminates `(unnamed)` red legs across all stages and suites.
+
+---
+
 ## 2026-12-14 — D83: the deterministic text metrics move into `Fuaran.UI`, and a 3D label stays inside its drawing
 
 **Ruled (2026-12-14, Phase 3195).** `Fuaran.UI.Drawing3D` lowers a `Label3D` and an `Axes3D` caption to a

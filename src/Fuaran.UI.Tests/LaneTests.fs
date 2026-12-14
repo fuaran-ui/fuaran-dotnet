@@ -321,8 +321,8 @@ let entryPointTests =
               let script = File.ReadAllText(Path.Combine(repoRoot.Value, "run.ps1"))
 
               Expect.isTrue
-                  (Regex.IsMatch(script, @"\[ValidateSet\('pure',\s*'fast',\s*'full'\)\]"))
-                  "run.ps1 -Lane is ValidateSet-constrained to pure/fast/full"
+                  (Regex.IsMatch(script, @"\[ValidateSet\('pure',\s*'fast',\s*'full'(?:,\s*'selected')?\)\]"))
+                  "run.ps1 -Lane is ValidateSet-constrained to pure/fast/full (plus optional selected)"
 
               Expect.stringContains script "$env:FUARAN_TEST_LANE = $Lane" "the lane reaches the suite processes"
           }

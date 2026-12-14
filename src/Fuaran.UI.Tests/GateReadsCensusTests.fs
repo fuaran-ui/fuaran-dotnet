@@ -102,6 +102,7 @@ let private implied =
 
 type private Record =
     { Kind: string
+      LandingAnnouncements: bool option
       Reads: string list
       NotRead: (string * string) list }
 
@@ -119,7 +120,14 @@ let private parseRecord (text: string) : Record =
         | true, a when a.ValueKind = JsonValueKind.Array -> [ for e in a.EnumerateArray() -> e ]
         | _ -> []
 
+    let landingAnnouncements =
+        match root.TryGetProperty "landingAnnouncements" with
+        | true, v when v.ValueKind = JsonValueKind.True -> Some true
+        | true, v when v.ValueKind = JsonValueKind.False -> Some false
+        | _ -> None
+
     { Kind = str root "kind"
+      LandingAnnouncements = landingAnnouncements
       Reads =
         arr "reads"
         |> List.filter (fun e -> e.ValueKind = JsonValueKind.String)
@@ -274,6 +282,11 @@ let tests =
               let r = record.Value
               Expect.equal r.Kind "gateReads" "the record names its kind"
 
+              Expect.equal
+                  r.LandingAnnouncements
+                  (Some false)
+                  "gate-reads.json declines public origin landing announcements"
+
               for (p, why) in r.NotRead do
                   Expect.isTrue (p <> "" && why <> "") (sprintf "a waiver needs a path and a reason: %A" (p, why))
           }
@@ -282,10 +295,12 @@ let tests =
               let gate = File.ReadAllText(Path.Combine(repoRoot.Value, "run.ps1"))
 
               // `launch-demo.ps1` runs only under `-Demo`, which is not the gate; `check-coverage.mjs`
-              // lives in the wire-format corpus, outside this repository.
+              // lives in the wire-format corpus, outside this repository; `select-tests.ps1` is named
+              // by `-Manifest` documentation and recorded in `reads`.
               let known =
                   [ "run.ps1"
                     "launch-demo.ps1"
+                    "select-tests.ps1"
                     "fable-check.ps1"
                     "fuaran-codes.ps1"
                     "sync-renderer-web.ps1"
@@ -309,6 +324,7 @@ let tests =
 
               for p in
                   [ "test-suites.json"
+                    "tools/select-tests.ps1"
                     "validator-coverage.json"
                     "scripts/fuaran-codes.ps1"
                     "scripts/sync-renderer-web.ps1"
