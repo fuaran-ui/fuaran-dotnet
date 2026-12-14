@@ -1231,7 +1231,10 @@ let knownFormFieldKinds =
       // `RangedNumber` per knot beside a `Chart`: VALID documents that decode,
       // validate and render, so no sighting channel reports the emitter that
       // reached for them.
-      "Curve" ]
+      "Curve"
+      // Phase 3180 (D81) — single-thumb continuous or stepped slider with
+      // required finite bounds (`min < max`).
+      "Slider" ]
 
 /// The `ExpectedShape` hint carried by every `UNKNOWN_DU_CASE` a control
 /// discriminator raises, projected from the vocabulary above rather than
@@ -2401,6 +2404,22 @@ let private decodeBoxRole (path: string) (j: Json) : Result<BoxRole, DecodeError
         | "Footer" -> Ok BoxRole.Footer
         | other -> unknownEnumCase path other "Group | Section | Main | Navigation | Aside | Header | Footer")
 
+/// Bounded keyboard navigation / command key for a focusable `Box` (Phase 3180, D81).
+let private decodeBoxKey (path: string) (j: Json) : Result<BoxKey, DecodeError> =
+    requireString path j
+    |> Result.bind (fun s ->
+        match s with
+        | "ArrowUp" -> Ok BoxKey.ArrowUp
+        | "ArrowDown" -> Ok BoxKey.ArrowDown
+        | "ArrowLeft" -> Ok BoxKey.ArrowLeft
+        | "ArrowRight" -> Ok BoxKey.ArrowRight
+        | "Enter" -> Ok BoxKey.Enter
+        | "Escape" -> Ok BoxKey.Escape
+        | "Home" -> Ok BoxKey.Home
+        | "End" -> Ok BoxKey.End
+        | other ->
+            unknownEnumCase path other "ArrowUp | ArrowDown | ArrowLeft | ArrowRight | Enter | Escape | Home | End")
+
 /// A `Link`'s `protection`, whose one wire token is `email` (Phase 2965: one rule, read by the
 /// Link decoder and its `UpdateProp` twin).
 let private decodeLinkProtection (path: string) (j: Json) : Result<LinkProtection, DecodeError> =
@@ -2820,6 +2839,33 @@ let private decodeJValMap (path: string) (j: Json) : Result<Map<string, JVal>, D
         |> Map.toList
         |> List.map (fun (k, v) -> decodeJVal (path + "." + k) v |> Result.map (fun jv -> k, jv))
         |> sequenceAll
+        |> Result.map Map.ofList
+
+/// Phase 3179 (D80) — decode a `Box.themeScope` map. Keys must match the
+/// closed custom-property prefix `^--fuaran-[a-z0-9-]+$` and values must be
+/// non-empty stylesheet-safe CSS strings (`isSafeThemeScopeValue`). Invalid
+/// entries fail at decode with `WRONG_TYPE` rather than silently leaking or
+/// dropping tokens on decode.
+let private decodeThemeScopeMap (path: string) (j: Json) : Result<Map<string, string>, DecodeError> =
+    match requireMap path j with
+    | Error e -> Error e
+    | Ok fields ->
+        fields
+        |> Map.toList
+        |> traverse (fun (k, v) ->
+            let ep = path + "." + k
+
+            if not (Fuaran.UI.EmissionGrammar.isFuaranCustomPropertyName k) then
+                wrongType ep "custom property name matching '^--fuaran-[a-z0-9-]+$'"
+            else
+                requireString ep v
+                |> Result.bind (fun value ->
+                    if Fuaran.UI.EmissionGrammar.isSafeThemeScopeValue value then
+                        Ok(k, value)
+                    else
+                        wrongType
+                            ep
+                            "non-empty safe CSS custom property value (no ';', '{', '}', '\\', '<', '>', control chars, '/*', 'url(', or 'expression(')"))
         |> Result.map Map.ofList
 
 // ─── IconSource ─────────────────────────────────────────────────────────
@@ -4712,6 +4758,55 @@ let rec private decodeActionAs<'Msg>
 let private decodeAction (path: string) (j: Json) : Result<Action<obj>, DecodeError> =
     decodeActionAs (fun _ -> Ok(box closureSentinel)) path j
 
+let private decodeKeyBindingAs<'Msg>
+    (message: string -> Result<'Msg, DecodeError>)
+    (path: string)
+    (j: Json)
+    : Result<KeyBinding<'Msg>, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let keyR =
+            requireField path fields "key" "BoxKey"
+            |> Result.bind (decodeBoxKey (path + ".key"))
+
+        let actionR =
+            requireField path fields "action" "Action"
+            |> Result.bind (decodeActionAs message (path + ".action"))
+
+        match keyR, actionR with
+        | Ok key, Ok action -> Ok { Action = action; Key = key }
+        | Error e, _
+        | _, Error e -> Error e
+
+let private decodeKeyBindingsAs<'Msg>
+    (message: string -> Result<'Msg, DecodeError>)
+    (path: string)
+    (j: Json)
+    : Result<KeyBinding<'Msg> list, DecodeError> =
+    requireArray path j
+    |> Result.bind (fun items ->
+        let seen = System.Collections.Generic.HashSet<BoxKey>()
+
+        let rec loop i acc =
+            function
+            | [] -> Ok(List.rev acc)
+            | item :: rest ->
+                let itemPath = sprintf "%s[%d]" path i
+
+                match decodeKeyBindingAs message itemPath item with
+                | Error e -> Error e
+                | Ok kb ->
+                    if not (seen.Add kb.Key) then
+                        wrongType (itemPath + ".key") "unique BoxKey (duplicate key binding on Box)"
+                    else
+                        loop (i + 1) (kb :: acc) rest
+
+        loop 0 [] items)
+
+let private decodeKeyBindings (path: string) (j: Json) : Result<KeyBinding<obj> list, DecodeError> =
+    decodeKeyBindingsAs (fun _ -> Ok(box closureSentinel)) path j
+
 #warnon "44"
 
 // ─── Spec decoders ───────────────────────────────────────────────────────
@@ -5481,25 +5576,38 @@ let private decodeEmbedSpec (path: string) (j: Json) : Result<EmbedSpec, DecodeE
                     items
                     |> traverseIndexed (fun i el -> decodeEmbedPermission (sprintf "%s.permissions[%d]" path i) el)
 
-        let srcR =
-            requireField path fields "src" "embed Binding<string> Src"
-            |> Result.bind (decodeBindingString (path + ".src"))
+        let srcR, srcDocR =
+            match tryField fields "src", tryField fields "srcDoc" with
+            | Some _, Some _ ->
+                err
+                    DecodeErrorCode.WRONG_TYPE
+                    (path + ".srcDoc")
+                    "Embed carries both 'src' and 'srcDoc' — exactly one is allowed"
+                    (Some
+                        "remove either 'src' or 'srcDoc'; external embeds use 'src', sandboxed inline-document embeds use 'srcDoc'"),
+                Ok None
+            | None, None ->
+                missingField path "src" "either 'src' (embed Binding<string>) or 'srcDoc' (inline HTML string)", Ok None
+            | Some sJ, None -> (decodeBindingString (path + ".src") sJ |> Result.map Some), Ok None
+            | None, Some sdJ -> Ok None, (requireString (path + ".srcDoc") sdJ |> Result.map Some)
 
         let titleR =
             requireField path fields "title" "embed accessible title TextSource"
             |> Result.bind (decodeTextSource (path + ".title"))
 
-        match aspectR, permissionsR, srcR, titleR with
-        | Ok aspectRatio, Ok permissions, Ok src, Ok title ->
+        match aspectR, permissionsR, srcR, srcDocR, titleR with
+        | Ok aspectRatio, Ok permissions, Ok src, Ok srcDoc, Ok title ->
             Ok
                 { AspectRatio = aspectRatio
                   Permissions = permissions
                   Src = src
+                  SrcDoc = srcDoc
                   Title = title }
-        | Error e, _, _, _
-        | _, Error e, _, _
-        | _, _, Error e, _
-        | _, _, _, Error e -> Error e
+        | Error e, _, _, _, _
+        | _, Error e, _, _, _
+        | _, _, Error e, _, _
+        | _, _, _, Error e, _
+        | _, _, _, _, Error e -> Error e
 
 let private decodeToastSpec (path: string) (j: Json) : Result<ToastSpec, DecodeError> =
     match requireObject path j with
@@ -7418,6 +7526,69 @@ let private decodeFormFieldKind
             | _, Error e, _, _
             | _, _, Error e, _
             | _, _, _, Error e -> Error e
+        | Ok "Slider" ->
+            // Phase 3180 (D81) — single-thumb slider with required finite min < max,
+            // optional positive finite step, optional unit, optional Binding<float> value.
+            let isFiniteFloat x =
+                not (System.Double.IsNaN x) && not (System.Double.IsInfinity x)
+
+            let maxR =
+                requireField path fields "max" "max float"
+                |> Result.bind (requireFloat (path + ".max"))
+                |> Result.bind (fun mx ->
+                    if isFiniteFloat mx then
+                        Ok mx
+                    else
+                        wrongType (path + ".max") "a finite JSON number (NaN and Infinity are not valid slider bounds)")
+
+            let minR =
+                requireField path fields "min" "min float"
+                |> Result.bind (requireFloat (path + ".min"))
+                |> Result.bind (fun mn ->
+                    if isFiniteFloat mn then
+                        Ok mn
+                    else
+                        wrongType (path + ".min") "a finite JSON number (NaN and Infinity are not valid slider bounds)")
+
+            let stepR =
+                match tryField fields "step" with
+                | None -> Ok None
+                | Some j ->
+                    requireFloat (path + ".step") j
+                    |> Result.bind (fun st ->
+                        if isFiniteFloat st && st > 0.0 then
+                            Ok(Some st)
+                        else
+                            wrongType (path + ".step") "a finite strictly-positive step (> 0)")
+
+            let unitR =
+                match tryField fields "unit" with
+                | None -> Ok None
+                | Some j -> requireString (path + ".unit") j |> Result.map Some
+
+            let valueR =
+                valueOr decodeBindingFloat (Some Fuaran.UI.Defaults.ControlValueDefaults.number) "Binding<float> value"
+
+            match maxR, minR, stepR, unitR, valueR with
+            | Ok mx, Ok mn, Ok step, Ok unit, Ok value ->
+                if mn < mx then
+                    Ok(
+                        FormFieldKind.Slider(
+                            mx,
+                            mn,
+                            handlerOpt "onChange",
+                            step,
+                            unit,
+                            (value |> Option.map FieldValue.ofNumber)
+                        )
+                    )
+                else
+                    wrongType path "a Slider with finite min below max"
+            | Error e, _, _, _, _
+            | _, Error e, _, _, _
+            | _, _, Error e, _, _
+            | _, _, _, Error e, _
+            | _, _, _, _, Error e -> Error e
         | Ok "TextArea" ->
             let valueR =
                 valueOr decodeBindingString (Some Fuaran.UI.Defaults.ControlValueDefaults.text) "Binding<string> value"
@@ -7579,7 +7750,8 @@ let private decodeTextFormat (path: string) (j: Json) : Result<TextFormat, Decod
     | JString "email" -> Ok TextFormat.Email
     | JString "url" -> Ok TextFormat.Url
     | JString "tel" -> Ok TextFormat.Tel
-    | JString s -> unknownEnumCase path s "email | url | tel"
+    | JString "password" -> Ok TextFormat.Password
+    | JString s -> unknownEnumCase path s "email | url | tel | password"
     | _ -> wrongType path "JSON string (TextFormat)"
 
 let private decodeCompareOp (path: string) (j: Json) : Result<CompareOp, DecodeError> =
@@ -10073,6 +10245,16 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                     | None -> Ok false
                     | Some v -> requireBool (specPath + ".breakBefore") v
 
+                let themeScopeR =
+                    match tryField specFields "themeScope" with
+                    | None -> Ok None
+                    | Some v -> decodeThemeScopeMap (specPath + ".themeScope") v |> Result.map Some
+
+                let keyBindingsR =
+                    match tryField specFields "keyBindings" with
+                    | None -> Ok []
+                    | Some v -> decodeKeyBindings (specPath + ".keyBindings") v
+
                 let rawRoleOpt = tryField specFields "role"
 
                 match rawRoleOpt with
@@ -10102,18 +10284,22 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                                 | BoxLayout.Flex(Orientation.Vertical, _, _) -> Orientation.Vertical
                                 | _ -> Orientation.Horizontal)
 
-                    match childrenEmptyR, orientationR, headingR, keepTogetherR, breakBeforeR with
-                    | Ok(), Ok orientation, Ok heading, Ok _, Ok _ ->
+                    match
+                        childrenEmptyR, orientationR, headingR, keepTogetherR, breakBeforeR, themeScopeR, keyBindingsR
+                    with
+                    | Ok(), Ok orientation, Ok heading, Ok _, Ok _, Ok _, Ok _ ->
                         Ok(
                             NodeKind.Divider
                                 { Label = heading
                                   Orientation = orientation }
                         )
-                    | Error e, _, _, _, _
-                    | _, Error e, _, _, _
-                    | _, _, Error e, _, _
-                    | _, _, _, Error e, _
-                    | _, _, _, _, Error e -> Error e
+                    | Error e, _, _, _, _, _, _
+                    | _, Error e, _, _, _, _, _
+                    | _, _, Error e, _, _, _, _
+                    | _, _, _, Error e, _, _, _
+                    | _, _, _, _, Error e, _, _
+                    | _, _, _, _, _, Error e, _
+                    | _, _, _, _, _, _, Error e -> Error e
                 | Some(JString "Dashboard") ->
                     // WIRE_FORMAT §16 lenient lowering (Phase 3159): legacy `"Dashboard"`
                     // lowers to `BoxRole.Section` + `BoxLayout.Auto` (never `Main`).
@@ -10126,8 +10312,8 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                             decodeBoxLayout (specPath + ".layout") lv
                             |> Result.map (fun _ -> BoxLayout.Auto)
 
-                    match childrenR, headingR, layoutR, keepTogetherR, breakBeforeR with
-                    | Ok children, Ok heading, Ok layout, Ok keepTogether, Ok breakBefore ->
+                    match childrenR, headingR, layoutR, keepTogetherR, breakBeforeR, themeScopeR, keyBindingsR with
+                    | Ok children, Ok heading, Ok layout, Ok keepTogether, Ok breakBefore, Ok themeScope, Ok keyBindings ->
                         Ok(
                             NodeKind.Box
                                 { Layout = layout
@@ -10135,13 +10321,17 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                                   Heading = heading
                                   Children = children
                                   KeepTogether = keepTogether
-                                  BreakBefore = breakBefore }
+                                  BreakBefore = breakBefore
+                                  ThemeScope = themeScope
+                                  KeyBindings = keyBindings }
                         )
-                    | Error e, _, _, _, _
-                    | _, Error e, _, _, _
-                    | _, _, Error e, _, _
-                    | _, _, _, Error e, _
-                    | _, _, _, _, Error e -> Error e
+                    | Error e, _, _, _, _, _, _
+                    | _, Error e, _, _, _, _, _
+                    | _, _, Error e, _, _, _, _
+                    | _, _, _, Error e, _, _, _
+                    | _, _, _, _, Error e, _, _
+                    | _, _, _, _, _, Error e, _
+                    | _, _, _, _, _, _, Error e -> Error e
                 | _ ->
                     let childrenR = decodeChildren w specPath specFields
 
@@ -10155,8 +10345,17 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                         requireField specPath specFields "layout" "layout object"
                         |> Result.bind (decodeBoxLayout (specPath + ".layout"))
 
-                    match childrenR, headingR, roleR, layoutR, keepTogetherR, breakBeforeR with
-                    | Ok children, Ok heading, Ok role, Ok layout, Ok keepTogether, Ok breakBefore ->
+                    match
+                        childrenR, headingR, roleR, layoutR, keepTogetherR, breakBeforeR, themeScopeR, keyBindingsR
+                    with
+                    | Ok children,
+                      Ok heading,
+                      Ok role,
+                      Ok layout,
+                      Ok keepTogether,
+                      Ok breakBefore,
+                      Ok themeScope,
+                      Ok keyBindings ->
                         Ok(
                             NodeKind.Box
                                 { Layout = layout
@@ -10164,14 +10363,18 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                                   Heading = heading
                                   Children = children
                                   KeepTogether = keepTogether
-                                  BreakBefore = breakBefore }
+                                  BreakBefore = breakBefore
+                                  ThemeScope = themeScope
+                                  KeyBindings = keyBindings }
                         )
-                    | Error e, _, _, _, _, _
-                    | _, Error e, _, _, _, _
-                    | _, _, Error e, _, _, _
-                    | _, _, _, Error e, _, _
-                    | _, _, _, _, Error e, _
-                    | _, _, _, _, _, Error e -> Error e
+                    | Error e, _, _, _, _, _, _, _
+                    | _, Error e, _, _, _, _, _, _
+                    | _, _, Error e, _, _, _, _, _
+                    | _, _, _, Error e, _, _, _, _
+                    | _, _, _, _, Error e, _, _, _
+                    | _, _, _, _, _, Error e, _, _
+                    | _, _, _, _, _, _, Error e, _
+                    | _, _, _, _, _, _, _, Error e -> Error e
             | "SplitPanel" ->
                 let childrenR = decodeChildren w specPath specFields
 
@@ -10430,19 +10633,26 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                     | None -> Ok Option.None
                     | Some v -> requireInt (specPath + ".maxWidth") v |> Result.map Some
 
-                match childrenR, orientationR, maxHeightR, maxWidthR with
-                | Ok children, Ok orientation, Ok maxHeight, Ok maxWidth ->
+                let followEndR =
+                    match tryField specFields "followEnd" with
+                    | None -> Ok false
+                    | Some v -> requireBool (specPath + ".followEnd") v
+
+                match childrenR, orientationR, maxHeightR, maxWidthR, followEndR with
+                | Ok children, Ok orientation, Ok maxHeight, Ok maxWidth, Ok followEnd ->
                     Ok(
                         NodeKind.ScrollArea
                             { Orientation = orientation
                               Children = children
                               MaxHeight = maxHeight
-                              MaxWidth = maxWidth }
+                              MaxWidth = maxWidth
+                              FollowEnd = followEnd }
                     )
-                | Error e, _, _, _
-                | _, Error e, _, _
-                | _, _, Error e, _
-                | _, _, _, Error e -> Error e
+                | Error e, _, _, _, _
+                | _, Error e, _, _, _
+                | _, _, Error e, _, _
+                | _, _, _, Error e, _
+                | _, _, _, _, Error e -> Error e
             | s -> unknownDuCase path s (String.concat " | " layoutNodeKinds)
 
 and private decodeNodeKind (w: Walk) (path: string) (j: Json) : Result<NodeKind<obj>, DecodeError> =
@@ -11919,6 +12129,10 @@ module Coerce =
         | null -> Ok None
         | _ -> tryStringList v |> Result.map Some
 
+    /// Phase 3179 — `Box.ThemeScope : Map<string, string> option`.
+    let internal tryStringMapOption (v: obj) : Result<Map<string, string> option, DecodeError> =
+        viaJsonOpt decodeThemeScopeMap v
+
     /// The member rules a member's type does not carry: a page of 1 or more rows, a positive
     /// interval, and `Custom.exposedNodeIds`, whose empty list is its absence.
     let internal tryPageSizeOption (v: obj) : Result<int option, DecodeError> = viaJsonOpt decodePageSize v
@@ -12054,6 +12268,9 @@ module Coerce =
 
     let internal tryFilterSpecList<'Msg> (v: obj) : Result<FilterSpec<'Msg> list, DecodeError> =
         viaJson (listOf decodeFilterSpec) v
+
+    let internal tryKeyBindingList<'Msg> (v: obj) : Result<KeyBinding<'Msg> list, DecodeError> =
+        viaJson (decodeKeyBindingsAs messageOnTree) v
 
 // ─── Public surface ─────────────────────────────────────────────────────
 

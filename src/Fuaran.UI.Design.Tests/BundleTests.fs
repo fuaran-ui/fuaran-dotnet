@@ -350,8 +350,60 @@ let shown =
               let bundle = Bundle.build Defaults.theme None (defaults ())
               let chart = (card bundle "Chart").Html
 
-              Expect.equal (figureCount chart) 1 "nothing Chart renders moves with tone, weight or emphasis"
-              Expect.stringContains chart "Not shown: Tone, Weight, Emphasis." "the card says which axes it leaves out"
+              Expect.equal
+                  (figureCount chart)
+                  9
+                  "Chart shows Weight, Emphasis, and Appearance variants while leaving bare wrapper Tone unshown"
+
+              Expect.stringContains chart "Not shown: Tone." "the card says which axes it leaves out"
+
+              for expected in
+                  [ "Compact"
+                    "Spacious"
+                    "Quiet"
+                    "Loud"
+                    "Plain"
+                    "Subtle"
+                    "Outline"
+                    "Solid" ] do
+                  Expect.stringContains chart expected $"Chart renders the {expected} variant"
+          }
+
+          test "every component card shows all four explicit Appearance variants" {
+              let bundle = Bundle.build Defaults.theme None (defaults ())
+
+              for kind in [ "Badge"; "Callout"; "Icon"; "Metric"; "Progress"; "Chart" ] do
+                  let html = (card bundle kind).Html
+
+                  for app in [ "Plain"; "Subtle"; "Outline"; "Solid" ] do
+                      let caption =
+                          $"<figcaption>Default &#183; Standard &#183; Normal &#183; {app}</figcaption>"
+
+                      Expect.stringContains html caption $"{kind} shows the {app} variant"
+          }
+
+          test "go-red: Bundle.check fails when selected+disabled preservation rule is stripped" {
+              let bundle = Bundle.build Defaults.theme None (defaults ())
+
+              let stripped =
+                  { bundle with
+                      Files =
+                          bundle.Files
+                          |> List.map (fun f ->
+                              if f.Path = "fuaran-reference.css" then
+                                  { f with
+                                      Content =
+                                          f.Content.Replace(
+                                              ".fuaran-grid-row-selected[aria-disabled=\"true\"]",
+                                              ".fuaran-removed-rule"
+                                          ) }
+                              else
+                                  f) }
+
+              Expect.contains
+                  (Bundle.check stripped)
+                  "fuaran-reference.css is missing state preservation selector .fuaran-grid-row-selected[aria-disabled=\"true\"]"
+                  "stripping selected+disabled grid preservation is caught by Bundle.check"
           }
 
           test "a brand that paints the wrapper tone hook brings node-style tone variants back" {

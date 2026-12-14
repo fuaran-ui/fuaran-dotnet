@@ -294,7 +294,7 @@ let private written: (string * string * Rule option) list =
                 Refuse = None } ]
 
     List.concat
-        [ plain "Box" [ "role" ]
+        [ plain "Box" [ "role"; "themeScope" ]
           plain
               "Chart"
               [ "xTitle"
@@ -321,8 +321,15 @@ let private written: (string * string * Rule option) list =
           rule "DataGrid" "pageSize" "PageSizeOption" None
           plain "Drawing" [ "description"; "title" ]
           plain "Embed" [ "aspectRatio"; "permissions" ]
+          [ "Embed",
+            "srcDoc",
+            Some
+                { Reader = "StringOption"
+                  Assign = Some "SrcDoc = x; Src = (if Option.isSome x then None else spec.Src)"
+                  Refuse = Some("x.IsNone && spec.Src.IsNone", "an Embed carries either 'src' or 'srcDoc'") } ]
           plain "Link" [ "protection" ]
           plain "Mount" [ "capabilities"; "scopeId" ]
+          plain "ScrollArea" [ "followEnd" ]
           [ "Select",
             "multiple",
             Some
@@ -351,6 +358,7 @@ let private written: (string * string * Rule option) list =
           plain "Tabs" [ "tabHeaders" ]
           plain "Tree" [ "items" ]
           // Group 4 (Phase 2968): the members typed by the host's message type.
+          plain "Box" [ "keyBindings" ]
           plain "Button" [ "onClick" ]
           plain "DataGrid" [ "columns" ]
           plain "Filters" [ "items" ]

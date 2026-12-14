@@ -172,6 +172,12 @@ let private parseInvariant (j: JVal) : Invariant option =
         let num name =
             field name fields |> Option.bind JVal.asFloat
 
+        let boolVal name =
+            field name fields
+            |> Option.bind (function
+                | JBool b -> Some b
+                | _ -> None)
+
         match str "kind" with
         | Some "ContrastFloor" ->
             let role = str "role" |> Option.defaultValue ""
@@ -201,6 +207,51 @@ let private parseInvariant (j: JVal) : Invariant option =
         | Some "ChartSeriesDistinct" ->
             Some
                 { Kind = InvariantKind.ChartSeriesDistinct
+                  Weight = weight }
+        | Some "NonTextContrastFloor" ->
+            let role = str "role" |> Option.defaultValue ""
+            let againstRole = str "againstRole" |> Option.defaultValue ""
+            let minRatio = num "minRatio" |> Option.defaultValue 0.0
+
+            Some
+                { Kind = InvariantKind.NonTextContrastFloor(role, againstRole, minRatio)
+                  Weight = weight }
+        | Some "LightnessEnvelope" ->
+            let token = str "token" |> Option.defaultValue ""
+            let minL = num "min" |> Option.defaultValue 0.0
+            let maxL = num "max" |> Option.defaultValue 0.0
+
+            Some
+                { Kind = InvariantKind.LightnessEnvelope(token, minL, maxL)
+                  Weight = weight }
+        | Some "ChromaEnvelope" ->
+            let token = str "token" |> Option.defaultValue ""
+            let minC = num "min" |> Option.defaultValue 0.0
+            let maxC = num "max" |> Option.defaultValue 0.0
+
+            Some
+                { Kind = InvariantKind.ChromaEnvelope(token, minC, maxC)
+                  Weight = weight }
+        | Some "PerceptualSeparation" ->
+            let roleA = str "roleA" |> Option.defaultValue ""
+            let roleB = str "roleB" |> Option.defaultValue ""
+            let minDeltaE = num "minDeltaE" |> Option.defaultValue 0.0
+            let includeCvd = boolVal "includeCvd" |> Option.defaultValue false
+
+            Some
+                { Kind = InvariantKind.PerceptualSeparation(roleA, roleB, minDeltaE, includeCvd)
+                  Weight = weight }
+        | Some "RampValid" ->
+            let rampToken = str "rampToken" |> Option.defaultValue ""
+            let labelToken = str "labelToken" |> Option.defaultValue ""
+
+            let rampKind =
+                match str "rampKind" with
+                | Some raw when raw.Trim().ToLowerInvariant() = "diverging" -> RampKind.Diverging
+                | _ -> RampKind.Sequential
+
+            Some
+                { Kind = InvariantKind.RampValid(rampToken, rampKind, labelToken)
                   Weight = weight }
         | Some other when other <> "" ->
             // Phase 2133 — a kind this host does not know is KEPT with its

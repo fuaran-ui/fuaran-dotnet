@@ -237,6 +237,20 @@ let private checkField (values: Map<string, LiveValue>) (field: FormField<'Msg>)
                 // Non-numeric / absent value on a non-required field: `Required`
                 // already handled the empty case; nothing further to range-check.
                 | None -> None
+            | FormFieldKind.Slider(mx, mn, _, _, _, _) ->
+                match asNumber value with
+                | Some n ->
+                    if n < mn then
+                        Some
+                            { FieldId = field.Id
+                              Message = sprintf "Must be at least %g." mn }
+                    elif n > mx then
+                        Some
+                            { FieldId = field.Id
+                              Message = sprintf "Must be at most %g." mx }
+                    else
+                        None
+                | None -> None
             // Phase 1113 — a `Combobox` that declared itself BOUNDED
             // (`allowFreeText = false`) over a STATIC option source refuses a
             // submitted value that is not one of those options, server-side.

@@ -466,6 +466,9 @@ module Class =
     let FieldRangeSep = "fuaran-field-range-sep"
 
     [<Literal>]
+    let FieldSlider = "fuaran-field-slider"
+
+    [<Literal>]
     let FileUpload = "fuaran-file-upload"
 
     [<Literal>]
@@ -485,6 +488,9 @@ module Class =
 
     [<Literal>]
     let FilterInputComboboxInput = "fuaran-filter-input fuaran-combobox-input"
+
+    [<Literal>]
+    let FilterInputFieldSlider = "fuaran-filter-input fuaran-field-slider"
 
     [<Literal>]
     let FilterInputFilterRangeMax = "fuaran-filter-input fuaran-filter-range-max"

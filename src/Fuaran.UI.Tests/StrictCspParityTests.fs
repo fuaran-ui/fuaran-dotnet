@@ -137,7 +137,8 @@ let tests =
                     "progress-fill"
                     "scroll"
                     "split-left"
-                    "split-right" ]
+                    "split-right"
+                    "theme" ]
 
               Expect.equal
                   (cspSlots (sourceText "server" "Render.fs")

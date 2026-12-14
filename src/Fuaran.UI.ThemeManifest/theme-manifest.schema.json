@@ -108,7 +108,17 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["ContrastFloor", "UsageBudget", "MotionVoice", "ChartSeriesDistinct"],
+          "enum": [
+            "ContrastFloor",
+            "UsageBudget",
+            "MotionVoice",
+            "ChartSeriesDistinct",
+            "NonTextContrastFloor",
+            "LightnessEnvelope",
+            "ChromaEnvelope",
+            "PerceptualSeparation",
+            "RampValid"
+          ],
           "description": "Closed here for AUTHORING. A decoder does not close it: an invariant whose kind it does not know is kept with its members, round-trips, and is reported as unenforced (`INVARIANT_KIND_UNKNOWN`), never silently dropped."
         },
         "weight": {
@@ -140,7 +150,59 @@
           "default": 0,
           "description": "MotionVoice: 0 is legitimate and strict — no motion."
         },
-        "easing": { "type": "string" }
+        "easing": { "type": "string" },
+        "againstRole": {
+          "type": "string",
+          "default": "",
+          "description": "NonTextContrastFloor: target background or surface role."
+        },
+        "min": {
+          "type": "number",
+          "default": 0,
+          "description": "LightnessEnvelope / ChromaEnvelope: inclusive lower bound."
+        },
+        "max": {
+          "type": "number",
+          "default": 0,
+          "description": "LightnessEnvelope / ChromaEnvelope: inclusive upper bound."
+        },
+        "roleA": {
+          "type": "string",
+          "default": "",
+          "description": "PerceptualSeparation: first semantic role."
+        },
+        "roleB": {
+          "type": "string",
+          "default": "",
+          "description": "PerceptualSeparation: second semantic role."
+        },
+        "minDeltaE": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "PerceptualSeparation: minimum OKLab delta-E distance."
+        },
+        "includeCvd": {
+          "type": "boolean",
+          "default": false,
+          "description": "PerceptualSeparation: also check simulated deuteranopia/protanopia/tritanopia separation."
+        },
+        "rampToken": {
+          "type": "string",
+          "default": "",
+          "description": "RampValid: ramp token or identifier ('sequential' or 'diverging')."
+        },
+        "rampKind": {
+          "type": "string",
+          "enum": ["Sequential", "Diverging"],
+          "default": "Sequential",
+          "description": "RampValid: analytical ramp topology."
+        },
+        "labelToken": {
+          "type": "string",
+          "default": "",
+          "description": "RampValid: label ink token paired against the ramp."
+        }
       },
       "additionalProperties": false
     }

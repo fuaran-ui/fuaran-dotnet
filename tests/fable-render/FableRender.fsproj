@@ -32,6 +32,8 @@
     <Compile Include="ReaderBoundaryRenderTests.fs" />
     <Compile Include="GridTransferMountTests.fs" />
     <Compile Include="SecurityHardeningTests.fs" />
+    <Compile Include="Phase3179Tests.fs" />
+    <Compile Include="Phase3180Tests.fs" />
     <Compile Include="TreeViewMountTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

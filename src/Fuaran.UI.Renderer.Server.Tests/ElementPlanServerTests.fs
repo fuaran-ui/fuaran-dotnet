@@ -188,4 +188,105 @@ let tests =
                             html
                             ("VALUE-ERROR " + Ids.deterministicCorrelationId "k")
                             (sprintf "%s renders its OnError slot" (RenderParity.nodeKindName node.Kind))
+                } ]
+
+          testList
+              "Phase 3180 — SSR emissions for G4 Password, G6 KeyBindings, G7 FollowEnd, G8 Slider"
+              [ test "Password emits type=password with autocomplete=off and spellcheck=false" {
+                    let html =
+                        Render.renderStatic (
+                            Fuaran.form
+                                "f-pw"
+                                { Defaults.form with
+                                    Fields =
+                                        [ { Defaults.formField with
+                                              Id = "pw"
+                                              Label = TextSource.Literal "Secret"
+                                              Kind =
+                                                  FormFieldKind.Text(
+                                                      Some(FieldValue.ofText (Binding.Static(Some "abc"))),
+                                                      None
+                                                  )
+                                              Rule =
+                                                  Some
+                                                      { MinLength = None
+                                                        MaxLength = None
+                                                        Pattern = None
+                                                        Format = Some TextFormat.Password
+                                                        Compare = None
+                                                        Message = None } } ] }
+                        )
+
+                    Expect.stringContains html "type=\"password\"" "emits password type"
+                    Expect.stringContains html "autocomplete=\"off\"" "disables autocomplete"
+                    Expect.stringContains html "spellcheck=\"false\"" "disables spellcheck"
+                }
+
+                test "Box with KeyBindings emits tabindex and data attribute while empty omits both" {
+                    let withKeys =
+                        Render.renderStatic (
+                            Fuaran.section "b-keys" [ md "m" "x" ]
+                            |> Fuaran.withKeyBindings
+                                [ { Key = BoxKey.ArrowUp
+                                    Action = Action.Notify("up", Fuaran.Core.JBool true) }
+                                  { Key = BoxKey.Escape
+                                    Action = Action.Chain [] } ]
+                        )
+
+                    let noKeys = Render.renderStatic (Fuaran.section "b-plain" [ md "m" "x" ])
+                    Expect.stringContains withKeys "tabindex=\"0\"" "emits tabindex=0"
+                    Expect.stringContains withKeys "data-fuaran-key-bindings=\"ArrowUp,Escape\"" "emits key names"
+                    Expect.isFalse (contains "tabindex=" noKeys) "empty keyBindings omits tabindex"
+                    Expect.isFalse (contains "data-fuaran-key-bindings" noKeys) "empty keyBindings omits marker"
+                }
+
+                test "ScrollArea FollowEnd=true emits data attribute and false omits it" {
+                    let on =
+                        Render.renderStatic (
+                            Fuaran.scrollArea
+                                "sa-on"
+                                { Defaults.scrollArea with
+                                    Children = [ md "m" "line" ]
+                                    FollowEnd = true }
+                        )
+
+                    let off =
+                        Render.renderStatic (
+                            Fuaran.scrollArea
+                                "sa-off"
+                                { Defaults.scrollArea with
+                                    Children = [ md "m" "line" ] }
+                        )
+
+                    Expect.stringContains on "data-fuaran-follow-end=\"true\"" "emits follow-end attr"
+                    Expect.isFalse (contains "data-fuaran-follow-end" off) "FollowEnd=false omits attr"
+                }
+
+                test "Slider emits range input, clamped value, aria-*, and unit attributes" {
+                    let html =
+                        Render.renderStatic (
+                            Fuaran.form
+                                "f-sl"
+                                { Defaults.form with
+                                    Fields =
+                                        [ { Defaults.formField with
+                                              Id = "vol"
+                                              Label = TextSource.Literal "Volume"
+                                              Kind =
+                                                  FormFieldKind.sliderDeclarative
+                                                      (Binding.Static(Some 140.0))
+                                                      0.0
+                                                      100.0
+                                                      (Some 5.0)
+                                                      (Some "%") } ] }
+                        )
+
+                    Expect.stringContains html "class=\"fuaran-field-slider\"" "slider class emitted"
+                    Expect.stringContains html "type=\"range\"" "range input type emitted"
+                    Expect.stringContains html "value=\"100\"" "clamped value emitted"
+                    Expect.stringContains html "aria-valuemin=\"0\"" "aria-valuemin emitted"
+                    Expect.stringContains html "aria-valuemax=\"100\"" "aria-valuemax emitted"
+                    Expect.stringContains html "aria-valuenow=\"100\"" "aria-valuenow emitted"
+                    Expect.stringContains html "aria-valuetext=\"100 %\"" "aria-valuetext with unit emitted"
+                    Expect.stringContains html "data-fuaran-slider-unit=\"%\"" "data-fuaran-slider-unit emitted"
                 } ] ]

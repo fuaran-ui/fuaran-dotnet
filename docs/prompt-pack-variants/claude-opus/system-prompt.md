@@ -312,14 +312,14 @@ NodeKind =
 | FragmentRef { name:str; args?:{ [key]:FragmentArg } }
 | Mount { capabilities:str[]; channel:GuestChannel; scopeId:str; inputs?:{ [key]:FragmentArg } }
 LayoutKind =
-| Box { children:Node[]; layout:BoxLayout; breakBefore?:bool; heading?:TextSource; keepTogether?:bool; role?:"Group"|"Section"|"Main"|"Navigation"|"Aside"|"Header"|"Footer" }
+| Box { children:Node[]; layout:BoxLayout; breakBefore?:bool; heading?:TextSource; keepTogether?:bool; keyBindings?:KeyBinding[]; role?:"Group"|"Section"|"Main"|"Navigation"|"Aside"|"Header"|"Footer"; themeScope?:{ [key]:str } }
 | SplitPanel { children:Node[]; weight:num }
 | Tabs { children:Node[]; activeIndex?:Binding_int; activeTag?:Binding_str; orientation?:Orientation; tabHeaders?:TabHeader[]; tabTags?:str[] }
 | Stepper { children:Node[]; activeStep?:Binding_int }
 | SummaryList { children:Node[]; heading?:TextSource }
 | Disclosure { children:Node[]; defaultOpen:bool; heading:TextSource; open:Binding_bool }
 | Modal { children:Node[]; open:Binding_bool; anchor?:str; dismissable?:bool; heading?:TextSource; modality?:"Modal"|"Popover"; onDismiss?:Action }
-| ScrollArea { children:Node[]; orientation:"Vertical"|"Horizontal"|"Both"; maxHeight?:int; maxWidth?:int }
+| ScrollArea { children:Node[]; orientation:"Vertical"|"Horizontal"|"Both"; followEnd?:bool; maxHeight?:int; maxWidth?:int }
 DisplayKind =
 | Heading { level:int; text:TextSource }
 | Markdown { text:TextSource; citations?:MarkdownCitation[] }
@@ -336,7 +336,7 @@ DisplayKind =
 | Link { href:Binding_str; label:TextSource; download?:bool; protection?:"email"; rel?:str; target?:str }
 | Image { alt:TextSource; src:Binding_str; aspectRatio?:ImageAspect; caption?:TextSource; expandable?:bool; fit?:"Natural"|"Cover"|"Contain"; loading?:"Eager"|"Lazy"; srcSet?:SrcSetEntry[]; variant?:"Default"|"Avatar"|"Rounded" }
 | Media { kind:MediaKind; label:TextSource; src:Binding_str; controls?:bool; loop?:bool; tracks?:TrackEntry[]; transcript?:TextSource }
-| Embed { src:Binding_str; title:TextSource; aspectRatio?:ImageAspect; permissions?:("AllowScripts"|"AllowSameOrigin"|"AllowForms"|"AllowFullscreen")[] }
+| Embed { title:TextSource; aspectRatio?:ImageAspect; permissions?:("AllowScripts"|"AllowSameOrigin"|"AllowForms"|"AllowFullscreen")[]; src?:Binding_str; srcDoc?:str }
 | Tree { items:TreeItem[]; expandedStateKey?:str; selectionStateKey?:str }
 | List { items:TextSource[]; ordered?:bool }
 | Toast { message:TextSource; open:Binding_bool; dismissable?:bool }
@@ -654,6 +654,7 @@ FormFieldKind =
 | Color { value?:Binding_str }
 | Tokens { allowFreeText?:bool; suggestions?:Binding_list_SelectOption; value?:Binding_list_str }
 | Curve { x:{ max:num; min:num }; y:{ max:num; min:num }; method?:"linear"|"step"|"monotoneCubic"; value?:Binding_list_list_float }
+| Slider { max:num; min:num; step?:num; unit?:str; value?:Binding_float }
 Format =
 | Number { decimals?:int }
 | Currency { isoCode:str; decimals?:int }
@@ -742,10 +743,11 @@ DrawingAxisBinding { stateKey:str; initial?:num; max?:num; min?:num; sensitivity
 DrawingHandle { id:str; label:TextSource; hitRadius?:num; step?:num; x?:num; xBounds?:RangePair; xStateKey?:str; y?:num; yBounds?:RangePair; yStateKey?:str }
 DrawingManipulation { panX?:DrawingAxisBinding; panY?:DrawingAxisBinding; reset?:bool; x?:DrawingAxisBinding; y?:DrawingAxisBinding; zoom?:DrawingAxisBinding }
 EffectClass { determinism:"Deterministic"|"Clock"|"Random"|"Network"; hostEffect:"Pure"|"ReadsHost"|"WritesHost" }
-FieldRule { compare?:CompareRule; format?:"email"|"url"|"tel"; maxLength?:int; message?:TextSource; minLength?:int; pattern?:str }
+FieldRule { compare?:CompareRule; format?:"email"|"url"|"tel"|"password"; maxLength?:int; message?:TextSource; minLength?:int; pattern?:str }
 FilterSpec { kind:FormFieldKind; label:TextSource; name:str }
 FormField { id:str; kind:FormFieldKind; label:TextSource; affordance?:Affordance; help?:TextSource; required?:bool; rule?:FieldRule }
 GuestChannel { direction:"OutOnly"|"TwoWay"; messageShape?:str }
+KeyBinding { action:Action; key:"ArrowUp"|"ArrowDown"|"ArrowLeft"|"ArrowRight"|"Enter"|"Escape"|"Home"|"End" }
 MapMarker { label:TextSource; latitude:num; longitude:num }
 MarkdownCitation { name:str; reference:str; label?:TextSource }
 MetricComparison { label:TextSource; value:Binding_float; format?:CellFormat; polarity?:TrendPolarity }

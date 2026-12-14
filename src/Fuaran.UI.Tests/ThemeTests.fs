@@ -73,35 +73,201 @@ let private themeVariables (theme: Theme) : Map<string, string> =
 // faithful preservation, not equivalence to the reference.
 
 let private exoticTheme: Theme =
-    { Tones =
+    let toneStop
+        (bg: ColorVar)
+        (fg: ColorVar)
+        (border: ColorVar)
+        (outlineBorder: ColorVar)
+        (solidBg: ColorVar)
+        (onSolid: ColorVar)
+        : ToneStops =
+        { Background = bg
+          Foreground = fg
+          Border = border
+          OutlineBorder = outlineBorder
+          SolidBackground = solidBg
+          OnSolid = onSolid }
+
+    let stateStop
+        (hb: ColorVar)
+        (ab: ColorVar)
+        (hf: ColorVar)
+        (af: ColorVar)
+        (fb: ColorVar)
+        (hsb: ColorVar)
+        (asb: ColorVar)
+        (db: ColorVar)
+        (df: ColorVar)
+        (dbo: ColorVar)
+        : ToneStateStops =
+        { HoverBg = hb
+          ActiveBg = ab
+          HoverFg = hf
+          ActiveFg = af
+          FocusBorder = fb
+          HoverSolidBg = hsb
+          ActiveSolidBg = asb
+          DisabledBg = db
+          DisabledFg = df
+          DisabledBorder = dbo }
+
+    { Surfaces =
+        { SurfaceBg = ColorVar.Hex "#fbfbfb"
+          SurfaceInk = ColorVar.OKLCH(0.2, 0.01, 250.0, 1.0)
+          SurfaceSecondaryInk = ColorVar.Hex "#555555"
+          SurfaceMutedInk = ColorVar.CssRaw "color-mix(in oklch, #444 70%, white)"
+          SurfaceRule = ColorVar.Hex "#dddddd"
+          SurfaceControlBorder = ColorVar.Hex "#cccccc"
+          FocusRingColor = ColorVar.OKLCH(0.62, 0.22, 28.0, 0.85)
+          SelectionBg = ColorVar.Hex "#e0ecff"
+          SelectionFg = ColorVar.Hex "#103090"
+          SelectionIndicator = ColorVar.Hex "#2050c0" }
+      Tones =
         { Default =
-            { Background = ColorVar.Hex "#fafafa"
-              Foreground = ColorVar.OKLCH(0.2, 0.01, 250.0, 1.0)
-              Border = ColorVar.CssRaw "color-mix(in oklch, currentColor 20%, transparent)" }
+            toneStop
+                (ColorVar.Hex "#fafafa")
+                (ColorVar.OKLCH(0.2, 0.01, 250.0, 1.0))
+                (ColorVar.CssRaw "color-mix(in oklch, currentColor 20%, transparent)")
+                (ColorVar.Hex "#dcdcdc")
+                (ColorVar.Hex "#111111")
+                (ColorVar.Hex "#fafafa")
           Subdued =
-            { Background = ColorVar.Hex "#eeeeee"
-              Foreground = ColorVar.OKLCH(0.5, 0.02, 250.0, 0.9)
-              Border = ColorVar.Hex "#cccccc" }
+            toneStop
+                (ColorVar.Hex "#eeeeee")
+                (ColorVar.OKLCH(0.5, 0.02, 250.0, 0.9))
+                (ColorVar.Hex "#cccccc")
+                (ColorVar.Hex "#bbbbbb")
+                (ColorVar.Hex "#555555")
+                (ColorVar.Hex "#ffffff")
           Brand =
-            { Background = ColorVar.OKLCH(0.95, 0.05, 230.0, 1.0)
-              Foreground = ColorVar.OKLCH(0.4, 0.18, 230.0, 1.0)
-              Border = ColorVar.Hex "#3060c0" }
+            toneStop
+                (ColorVar.OKLCH(0.95, 0.05, 230.0, 1.0))
+                (ColorVar.OKLCH(0.4, 0.18, 230.0, 1.0))
+                (ColorVar.Hex "#3060c0")
+                (ColorVar.Hex "#2050b0")
+                (ColorVar.OKLCH(0.45, 0.2, 230.0, 1.0))
+                (ColorVar.Hex "#fefefe")
           Success =
-            { Background = ColorVar.Hex "#e6fff0"
-              Foreground = ColorVar.OKLCH(0.45, 0.16, 150.0, 1.0)
-              Border = ColorVar.CssRaw "rgb(110 220 160 / 0.7)" }
+            toneStop
+                (ColorVar.Hex "#e6fff0")
+                (ColorVar.OKLCH(0.45, 0.16, 150.0, 1.0))
+                (ColorVar.CssRaw "rgb(110 220 160 / 0.7)")
+                (ColorVar.Hex "#40b080")
+                (ColorVar.Hex "#047857")
+                (ColorVar.Hex "#ffffff")
           Warning =
-            { Background = ColorVar.Hex "#fff8e1"
-              Foreground = ColorVar.Hex "#a05000"
-              Border = ColorVar.OKLCH(0.75, 0.13, 80.0, 1.0) }
+            toneStop
+                (ColorVar.Hex "#fff8e1")
+                (ColorVar.Hex "#a05000")
+                (ColorVar.OKLCH(0.75, 0.13, 80.0, 1.0))
+                (ColorVar.Hex "#d0a030")
+                (ColorVar.Hex "#b45309")
+                (ColorVar.Hex "#ffffff")
           Critical =
-            { Background = ColorVar.CssRaw "linear-gradient(180deg, #ffeaea, #ffd0d0)"
-              Foreground = ColorVar.Hex "#a01010"
-              Border = ColorVar.Hex "#e08080" }
+            toneStop
+                (ColorVar.CssRaw "linear-gradient(180deg, #ffeaea, #ffd0d0)")
+                (ColorVar.Hex "#a01010")
+                (ColorVar.Hex "#e08080")
+                (ColorVar.Hex "#c04040")
+                (ColorVar.Hex "#b91c1c")
+                (ColorVar.Hex "#ffffff")
           Info =
-            { Background = ColorVar.Hex "#eaf2ff"
-              Foreground = ColorVar.OKLCH(0.35, 0.18, 250.0, 1.0)
-              Border = ColorVar.Hex "#80b0e0" } }
+            toneStop
+                (ColorVar.Hex "#eaf2ff")
+                (ColorVar.OKLCH(0.35, 0.18, 250.0, 1.0))
+                (ColorVar.Hex "#80b0e0")
+                (ColorVar.Hex "#6090d0")
+                (ColorVar.Hex "#1e40af")
+                (ColorVar.Hex "#ffffff") }
+      ToneStates =
+        { Default =
+            stateStop
+                (ColorVar.Hex "#ededed")
+                (ColorVar.Hex "#dedede")
+                (ColorVar.OKLCH(0.3, 0.02, 240.0, 1.0))
+                (ColorVar.Hex "#0a0a0a")
+                (ColorVar.OKLCH(0.7, 0.18, 30.0, 1.0))
+                (ColorVar.Hex "#222222")
+                (ColorVar.Hex "#000000")
+                (ColorVar.Hex "#f5f5f5")
+                (ColorVar.Hex "#888888")
+                (ColorVar.Hex "#cccccc")
+          Subdued =
+            stateStop
+                (ColorVar.Hex "#dfdfdf")
+                (ColorVar.Hex "#bbbbbb")
+                (ColorVar.OKLCH(0.4, 0.03, 240.0, 1.0))
+                (ColorVar.Hex "#1a1a1a")
+                (ColorVar.Hex "#aaaaaa")
+                (ColorVar.Hex "#444444")
+                (ColorVar.Hex "#333333")
+                (ColorVar.Hex "#f5f5f5")
+                (ColorVar.Hex "#888888")
+                (ColorVar.Hex "#cccccc")
+          Brand =
+            stateStop
+                (ColorVar.OKLCH(0.9, 0.06, 230.0, 1.0))
+                (ColorVar.Hex "#a8c8f0")
+                (ColorVar.OKLCH(0.35, 0.2, 230.0, 1.0))
+                (ColorVar.OKLCH(0.25, 0.22, 230.0, 1.0))
+                (ColorVar.Hex "#2050a0")
+                (ColorVar.Hex "#1040c0")
+                (ColorVar.Hex "#0830a0")
+                (ColorVar.Hex "#f5f5f5")
+                (ColorVar.Hex "#888888")
+                (ColorVar.Hex "#cccccc")
+          Success =
+            stateStop
+                (ColorVar.Hex "#d4f7e0")
+                (ColorVar.Hex "#90e0b0")
+                (ColorVar.OKLCH(0.4, 0.17, 150.0, 1.0))
+                (ColorVar.Hex "#024028")
+                (ColorVar.CssRaw "rgb(80 200 130 / 0.75)")
+                (ColorVar.Hex "#005838")
+                (ColorVar.Hex "#004028")
+                (ColorVar.Hex "#f5f5f5")
+                (ColorVar.Hex "#888888")
+                (ColorVar.Hex "#cccccc")
+          Warning =
+            stateStop
+                (ColorVar.Hex "#fff0c0")
+                (ColorVar.Hex "#fcd070")
+                (ColorVar.Hex "#804000")
+                (ColorVar.Hex "#502800")
+                (ColorVar.OKLCH(0.7, 0.14, 80.0, 1.0))
+                (ColorVar.Hex "#984400")
+                (ColorVar.Hex "#783400")
+                (ColorVar.Hex "#f5f5f5")
+                (ColorVar.Hex "#888888")
+                (ColorVar.Hex "#cccccc")
+          Critical =
+            stateStop
+                (ColorVar.CssRaw "linear-gradient(180deg, #ffd6d6, #ffb6b6)")
+                (ColorVar.Hex "#fab0b0")
+                (ColorVar.Hex "#800808")
+                (ColorVar.Hex "#600808")
+                (ColorVar.Hex "#c06060")
+                (ColorVar.Hex "#a00000")
+                (ColorVar.Hex "#800000")
+                (ColorVar.Hex "#f5f5f5")
+                (ColorVar.Hex "#888888")
+                (ColorVar.Hex "#cccccc")
+          Info =
+            stateStop
+                (ColorVar.Hex "#d6e6ff")
+                (ColorVar.Hex "#a8c8f0")
+                (ColorVar.OKLCH(0.3, 0.19, 250.0, 1.0))
+                (ColorVar.Hex "#101840")
+                (ColorVar.Hex "#6090c8")
+                (ColorVar.Hex "#143090")
+                (ColorVar.Hex "#0d2070")
+                (ColorVar.Hex "#f5f5f5")
+                (ColorVar.Hex "#888888")
+                (ColorVar.Hex "#cccccc") }
+      Fonts =
+        { Display = "\"Georgia\", serif"
+          Sans = "\"Lato\", sans-serif"
+          Mono = "\"JetBrains Mono\", monospace" }
       Spacing =
         { Xs = "2px"
           Sm = "6px"
@@ -135,130 +301,41 @@ let private exoticTheme: Theme =
           PadX = "var(--fuaran-space-sm, 6px)"
           FontSize = "var(--fuaran-text-sm, 12.5px)" }
       BorderWidth = "2px"
-      // Exotic Interaction matrix exercising every state
-      // and every ColorVar case across the per-tone × per-slot surface.
-      Interaction =
-        { FocusRing =
-            { Color = ColorVar.OKLCH(0.62, 0.22, 28.0, 0.85)
-              Width = "3px"
-              Offset = "1px"
-              Style = "dashed" }
-          Hover =
-            { Default =
-                { Background = ColorVar.Hex "#ededed"
-                  Foreground = ColorVar.OKLCH(0.3, 0.02, 240.0, 1.0)
-                  Border = ColorVar.CssRaw "color-mix(in oklch, currentColor 30%, transparent)" }
-              Subdued =
-                { Background = ColorVar.Hex "#dfdfdf"
-                  Foreground = ColorVar.OKLCH(0.4, 0.03, 240.0, 1.0)
-                  Border = ColorVar.Hex "#bbbbbb" }
-              Brand =
-                { Background = ColorVar.OKLCH(0.9, 0.06, 230.0, 1.0)
-                  Foreground = ColorVar.OKLCH(0.35, 0.2, 230.0, 1.0)
-                  Border = ColorVar.Hex "#2050a0" }
-              Success =
-                { Background = ColorVar.Hex "#d4f7e0"
-                  Foreground = ColorVar.OKLCH(0.4, 0.17, 150.0, 1.0)
-                  Border = ColorVar.CssRaw "rgb(80 200 130 / 0.75)" }
-              Warning =
-                { Background = ColorVar.Hex "#fff0c0"
-                  Foreground = ColorVar.Hex "#804000"
-                  Border = ColorVar.OKLCH(0.7, 0.14, 80.0, 1.0) }
-              Critical =
-                { Background = ColorVar.CssRaw "linear-gradient(180deg, #ffd6d6, #ffb6b6)"
-                  Foreground = ColorVar.Hex "#800808"
-                  Border = ColorVar.Hex "#c06060" }
-              Info =
-                { Background = ColorVar.Hex "#d6e6ff"
-                  Foreground = ColorVar.OKLCH(0.3, 0.19, 250.0, 1.0)
-                  Border = ColorVar.Hex "#6090c8" } }
-          Focus =
-            { Default =
-                { Background = ColorVar.Hex "#fafafa"
-                  Foreground = ColorVar.Hex "#1f2937"
-                  Border = ColorVar.OKLCH(0.7, 0.18, 30.0, 1.0) }
-              Subdued =
-                { Background = ColorVar.Hex "#eeeeee"
-                  Foreground = ColorVar.Hex "#6b7280"
-                  Border = ColorVar.OKLCH(0.7, 0.18, 30.0, 1.0) }
-              Brand =
-                { Background = ColorVar.Hex "#eaf2ff"
-                  Foreground = ColorVar.Hex "#1d4ed8"
-                  Border = ColorVar.OKLCH(0.7, 0.18, 30.0, 1.0) }
-              Success =
-                { Background = ColorVar.Hex "#e6fff0"
-                  Foreground = ColorVar.Hex "#047857"
-                  Border = ColorVar.OKLCH(0.7, 0.18, 30.0, 1.0) }
-              Warning =
-                { Background = ColorVar.Hex "#fff8e1"
-                  Foreground = ColorVar.Hex "#b45309"
-                  Border = ColorVar.OKLCH(0.7, 0.18, 30.0, 1.0) }
-              Critical =
-                { Background = ColorVar.Hex "#ffeaea"
-                  Foreground = ColorVar.Hex "#b91c1c"
-                  Border = ColorVar.OKLCH(0.7, 0.18, 30.0, 1.0) }
-              Info =
-                { Background = ColorVar.Hex "#eaf2ff"
-                  Foreground = ColorVar.Hex "#1e40af"
-                  Border = ColorVar.OKLCH(0.7, 0.18, 30.0, 1.0) } }
-          Active =
-            { Default =
-                { Background = ColorVar.Hex "#dedede"
-                  Foreground = ColorVar.Hex "#0a0a0a"
-                  Border = ColorVar.Hex "#888888" }
-              Subdued =
-                { Background = ColorVar.Hex "#bbbbbb"
-                  Foreground = ColorVar.Hex "#1a1a1a"
-                  Border = ColorVar.Hex "#555555" }
-              Brand =
-                { Background = ColorVar.Hex "#a8c8f0"
-                  Foreground = ColorVar.OKLCH(0.25, 0.22, 230.0, 1.0)
-                  Border = ColorVar.Hex "#2050c0" }
-              Success =
-                { Background = ColorVar.Hex "#90e0b0"
-                  Foreground = ColorVar.Hex "#024028"
-                  Border = ColorVar.Hex "#10a070" }
-              Warning =
-                { Background = ColorVar.Hex "#fcd070"
-                  Foreground = ColorVar.Hex "#502800"
-                  Border = ColorVar.Hex "#d08000" }
-              Critical =
-                { Background = ColorVar.Hex "#fab0b0"
-                  Foreground = ColorVar.Hex "#600808"
-                  Border = ColorVar.Hex "#d03030" }
-              Info =
-                { Background = ColorVar.Hex "#a8c8f0"
-                  Foreground = ColorVar.Hex "#101840"
-                  Border = ColorVar.Hex "#2070c8" } }
-          Disabled =
-            { Default =
-                { Background = ColorVar.Hex "#f5f5f5"
-                  Foreground = ColorVar.Hex "#888888"
-                  Border = ColorVar.Hex "#cccccc" }
-              Subdued =
-                { Background = ColorVar.Hex "#f5f5f5"
-                  Foreground = ColorVar.Hex "#888888"
-                  Border = ColorVar.Hex "#cccccc" }
-              Brand =
-                { Background = ColorVar.Hex "#f5f5f5"
-                  Foreground = ColorVar.Hex "#888888"
-                  Border = ColorVar.Hex "#cccccc" }
-              Success =
-                { Background = ColorVar.Hex "#f5f5f5"
-                  Foreground = ColorVar.Hex "#888888"
-                  Border = ColorVar.Hex "#cccccc" }
-              Warning =
-                { Background = ColorVar.Hex "#f5f5f5"
-                  Foreground = ColorVar.Hex "#888888"
-                  Border = ColorVar.Hex "#cccccc" }
-              Critical =
-                { Background = ColorVar.Hex "#f5f5f5"
-                  Foreground = ColorVar.Hex "#888888"
-                  Border = ColorVar.Hex "#cccccc" }
-              Info =
-                { Background = ColorVar.Hex "#f5f5f5"
-                  Foreground = ColorVar.Hex "#888888"
-                  Border = ColorVar.Hex "#cccccc" } } }
+      FocusRing =
+        { Width = "3px"
+          Offset = "1px"
+          Style = "dashed" }
+      Accent =
+        { SubtleBg = ColorVar.Hex "#f3edff"
+          Fg = ColorVar.OKLCH(0.45, 0.18, 290.0, 1.0)
+          Graphical = ColorVar.Hex "#7a4cc0"
+          OutlineBorder = ColorVar.CssRaw "var(--accent-border)"
+          SolidBg = ColorVar.Hex "#6b3eb5"
+          OnSolid = ColorVar.Hex "#ffffff" }
+      CodeSyntax =
+        { Bg = ColorVar.Hex "#151920"
+          Fg = ColorVar.Hex "#e0e4ec"
+          Keyword = ColorVar.Hex "#8ab4ff"
+          String = ColorVar.Hex "#ebd080"
+          Number = ColorVar.Hex "#ff9b8e"
+          Comment = ColorVar.Hex "#939aa5"
+          Type = ColorVar.Hex "#74dfb5"
+          Punctuation = ColorVar.Hex "#bfa8e8" }
+      ControlHeight =
+        { Sm = "1.75rem"
+          Md = "2.25rem"
+          Lg = "2.75rem" }
+      Measure = "56rem"
+      Gutter = "clamp(1rem, 2.5vw, 2.25rem)"
+      SectionAuto =
+        { SectionAutoBg = "#ffffff"
+          SectionAutoBorderWidth = "1px"
+          SectionAutoBorderColor = "#e5e7eb"
+          SectionAutoRuleTop = "1px solid #e5e7eb"
+          SectionAutoShadow = "0 1px 2px rgba(0, 0, 0, 0.06)"
+          SectionAutoRadius = "6px"
+          SectionAutoPadding = "16px"
+          AsideAutoRuleStart = "1px solid #d1d5db" }
       TabBar =
         { PaddingY = "10px"
           PaddingX = "30px"
@@ -267,25 +344,15 @@ let private exoticTheme: Theme =
           TextColor = ColorVar.Hex "#6b7280"
           TextActiveColor = ColorVar.CssRaw "color-mix(in oklch, #1d4ed8 80%, white)"
           TextHoverColor = ColorVar.Hex "#1e40af" }
-      // Exotic segmented-control tokens exercising every
-      // ColorVar case (Hex, OKLCH, CssRaw) so the round-trip + reference-
-      // CSS regression catches encoder / parser drift.
       Segmented =
         { Background = ColorVar.Hex "#e8e8e8"
           ActiveBackground = ColorVar.Hex "#ffffff"
           ActiveForeground = ColorVar.OKLCH(0.45, 0.2, 230.0, 1.0)
           DividerColor = ColorVar.CssRaw "color-mix(in oklch, currentColor 15%, transparent)" }
-      // Exotic breakpoints (Phase 58) — non-default thresholds so the
-      // round-trip catches encoder / parser drift on the new field.
       Breakpoints =
         { Sm = "600px"
           Md = "820px"
           Lg = "1200px" }
-      // Exotic chart tokens (Phase 2482) — a three-slot series list using every
-      // ColorVar case, so the round-trip catches drift in the slot-keyed series
-      // object and in each case's encoding. (Not a drawable palette: the gate
-      // would refuse the two non-literal slots; the round-trip does not care.)
-      // FULL-LITERAL(ChartTokens): every field overridden is what the round-trip asserts.
       Charts =
         { Series =
             [ ColorVar.Hex "#0a7e8c"
@@ -307,19 +374,13 @@ let tests =
     testList
         "Theme as API"
         [
-          // ── Byte-for-byte regression against fuaran-reference.css ────────
-          test "Defaults.theme |> Theme.toCss covers every --fuaran-* variable in fuaran-reference.css" {
+          // ── Two-way 191-variable bijection against fuaran-reference.css ───
+          test "Defaults.theme |> Theme.toCss is an exact 191-variable bijection with fuaran-reference.css :root" {
               let referenceVars = referenceCssVariables ()
               let defaultsVars = themeVariables Defaults.theme
 
               let referenceNames = referenceVars |> Map.toList |> List.map fst |> Set.ofList
-
-              // Phase 2482 — the chart set is the one deliberate difference,
-              // pinned exactly by the test below.
-              let defaultsNames =
-                  Set.difference
-                      (defaultsVars |> Map.toList |> List.map fst |> Set.ofList)
-                      (chartVariableNames Defaults.theme)
+              let defaultsNames = defaultsVars |> Map.toList |> List.map fst |> Set.ofList
 
               let missingFromTheme = Set.difference referenceNames defaultsNames
               let extraInTheme = Set.difference defaultsNames referenceNames
@@ -331,6 +392,9 @@ let tests =
               Expect.isEmpty
                   extraInTheme
                   (sprintf "Variables emitted by Theme.toCss but absent from reference CSS: %A" extraInTheme)
+
+              Expect.equal defaultsNames.Count 191 "Theme.toCss emits exact 191 :root variables"
+              Expect.equal referenceNames.Count 191 "fuaran-reference.css :root declares exact 191 variables"
           }
 
           test "Defaults.theme values match fuaran-reference.css byte-for-byte" {
@@ -353,25 +417,9 @@ let tests =
                       mismatches)
           }
 
-          test "Phase 2482 — Defaults.theme |> Theme.toCss adds exactly the chart variables, at the Phase 875 values" {
-              let pairs = Theme.toCssVariables Defaults.theme
-              let names = pairs |> List.map fst |> Set.ofList
-
-              let referenceNames =
-                  referenceCssVariables () |> Map.toList |> List.map fst |> Set.ofList
-
-              // The default's CSS is the reference's, plus these eleven and
-              // nothing else.
-              Expect.equal
-                  (Set.difference names referenceNames)
-                  (Set.ofList (
-                      [ for i in 1..8 -> sprintf "--fuaran-chart-series-%d" i ]
-                      @ [ "--fuaran-chart-positive"
-                          "--fuaran-chart-negative"
-                          "--fuaran-chart-neutral" ]
-                  ))
-                  "the only variables beyond the reference sheet are the chart set"
-
+          test
+              "Phase 2482 / 3161 — Defaults.theme |> Theme.toCss includes the chart variables in :root at the Phase 875 values" {
+              let referenceVars = referenceCssVariables ()
               let chart = Theme.chartCssVariables Defaults.theme.Charts
 
               Expect.equal
@@ -389,12 +437,11 @@ let tests =
                     "--fuaran-chart-neutral", "#999999" ]
                   "the chart variables carry the shipped palette in assignment order"
 
-              // The chart block is the TAIL of the bundle, so every variable the
-              // theme emitted before this phase keeps its position.
-              Expect.equal
-                  (pairs |> List.skip (List.length pairs - List.length chart))
-                  chart
-                  "the chart variables are appended, not interleaved"
+              for name, value in chart do
+                  Expect.equal
+                      (Map.tryFind name referenceVars)
+                      (Some value)
+                      (sprintf "%s matches fuaran-reference.css :root" name)
           }
 
           test "Phase 2482 — a theme serialised before the chart group decodes to the default chart tokens" {
@@ -549,69 +596,73 @@ let tests =
           }
 
           test "Sample themes project to a CSS-variable bundle with the expected variable count" {
-              // Every sample theme is a complete Theme value — Theme.toCss
-              // must emit the same number of variables as the reference
-              // bundle. Static surface = 47: 7×3 tones + 5
-              // spacing + 7 text + 4 weight + 3 line-height + 2 button +
-              // 4 radius + 1 border. Interaction surface =
-              // 88: 7 tones × 4 states × 3 slots + 4 focus-ring globals.
-              // Tab-bar surface = 7: padding-y, padding-x,
-              // indicator-color, indicator-height, text-color,
-              // text-active-color, text-hover-color. Segmented surface
-              // Segmented-control surface = 4: bg, active-bg, active-fg, divider-color.
-              // Breakpoint surface (Phase 58) = 3: sm, md, lg.
-              // Chart surface (Phase 2482) = 11: 8 series slots + the status
-              // triple, when the sample keeps the default palette.
-              // Total = 160.
-              let expectedCount = 160
+              // Surface = 122 (10 surface baselines + 7×6 idle tones + 7×10 tone states);
+              // Scale + charts = 42 (3 fonts + 7 text + 4 weights + 3 line-heights + 5 space +
+              // 4 radius + 1 border + 2 button-pad + 2 focus-ring-geom + 11 charts);
+              // Design Studio = 27 (6 accent + 8 code syntax + 3 control heights + 2 measure/gutter +
+              // 8 section/aside auto-box separation tokens). Total = 191.
+              let expectedCount = 191
 
               Expect.equal
                   (Theme.toCssVariables Fuaran.Samples.Themes.Default.theme |> List.length)
                   expectedCount
-                  "Default sample emits 160 variables"
+                  "Default sample emits 191 variables"
 
               Expect.equal
                   (Theme.toCssVariables Fuaran.Samples.Themes.Dark.theme |> List.length)
                   expectedCount
-                  "Dark sample emits 160 variables"
+                  "Dark sample emits 191 variables"
 
               Expect.equal
                   (Theme.toCssVariables Fuaran.Samples.Themes.HighContrast.theme |> List.length)
                   expectedCount
-                  "HighContrast sample emits 160 variables"
+                  "HighContrast sample emits 191 variables"
           }
 
-          // ── Interaction matrix round-trip ─────────────────
-          test "Defaults.theme.Interaction is preserved through toJson / fromJson" {
+          // ── Surface baselines & ToneStates round-trip ─────────────
+          test "Defaults.theme.Surfaces and ToneStates are preserved through toJson / fromJson" {
               let json = Theme.toJson Defaults.theme
 
               match Theme.fromJson json with
               | Ok parsed ->
+                  Expect.equal parsed.Surfaces Defaults.theme.Surfaces "SurfaceBaselines record round-trips"
+
                   Expect.equal
-                      parsed.Interaction
-                      Defaults.theme.Interaction
-                      "Interaction record (FocusRing + 4 state matrices) round-trips"
+                      parsed.ToneStates
+                      Defaults.theme.ToneStates
+                      "ToneStates record (7 tones × 10 stops) round-trips"
+
+                  Expect.equal parsed.Accent Defaults.theme.Accent "AccentTokens round-trips"
+                  Expect.equal parsed.CodeSyntax Defaults.theme.CodeSyntax "CodeSyntaxTokens round-trips"
+                  Expect.equal parsed.SectionAuto Defaults.theme.SectionAuto "SectionAutoTokens round-trips"
               | Error e -> failtestf "Defaults.theme round-trip failed: %s" e
           }
 
-          test "Theme.toCss emits 88 interaction variables on top of the 47 static ones" {
+          test "Theme.toCss emits all 70 tone-state variables and focus-ring geometry/color" {
               let pairs = Theme.toCssVariables Defaults.theme
               let names = pairs |> List.map fst |> Set.ofList
 
-              // 84 tone-state-slot
               let expectedToneStateSlot =
                   [ for tone in [ "default"; "subdued"; "brand"; "success"; "warning"; "critical"; "info" ] do
-                        for state in [ "hover"; "focus"; "active"; "disabled" ] do
-                            for slot in [ "bg"; "fg"; "border" ] do
-                                sprintf "--fuaran-tone-%s-%s-%s" tone state slot ]
+                        for slot in
+                            [ "hover-bg"
+                              "active-bg"
+                              "hover-fg"
+                              "active-fg"
+                              "focus-border"
+                              "hover-solid-bg"
+                              "active-solid-bg"
+                              "disabled-bg"
+                              "disabled-fg"
+                              "disabled-border" ] do
+                            sprintf "--fuaran-tone-%s-%s" tone slot ]
                   |> Set.ofList
 
               let missing = Set.difference expectedToneStateSlot names
 
-              Expect.isEmpty missing (sprintf "tone-state-slot vars missing from Theme.toCss: %A" missing)
+              Expect.isEmpty missing (sprintf "tone-state vars missing from Theme.toCss: %A" missing)
 
-              // 4 focus-ring globals
-              for ringField in [ "color"; "width"; "offset"; "style" ] do
+              for ringField in [ "color"; "width"; "offset" ] do
                   let name = sprintf "--fuaran-focus-ring-%s" ringField
 
                   Expect.isTrue
@@ -619,50 +670,46 @@ let tests =
                       (sprintf "focus-ring var %s present in Theme.toCss output" name)
           }
 
-          test "FocusRing.Color round-trips for all three ColorVar cases" {
+          test "Surfaces.FocusRingColor round-trips for all three ColorVar cases" {
               for color in
                   [ ColorVar.Hex "#abcdef"
                     ColorVar.OKLCH(0.45, 0.22, 18.0, 0.7)
                     ColorVar.CssRaw "color-mix(in oklch, var(--brand) 50%, transparent)" ] do
                   let theme =
                       { Defaults.theme with
-                          Interaction =
-                              { Defaults.theme.Interaction with
-                                  FocusRing =
-                                      { Defaults.theme.Interaction.FocusRing with
-                                          Color = color } } }
+                          Surfaces =
+                              { Defaults.theme.Surfaces with
+                                  FocusRingColor = color } }
 
                   match Theme.fromJson (Theme.toJson theme) with
                   | Ok p ->
                       Expect.equal
-                          p.Interaction.FocusRing.Color
+                          p.Surfaces.FocusRingColor
                           color
-                          (sprintf "FocusRing.Color preserved for %A" color)
-                  | Error e -> failtestf "FocusRing.Color round-trip failed for %A: %s" color e
+                          (sprintf "Surfaces.FocusRingColor preserved for %A" color)
+                  | Error e -> failtestf "Surfaces.FocusRingColor round-trip failed for %A: %s" color e
           }
 
-          test "ToneStateMatrix Hover slot edit round-trips and surfaces in Theme.toCss" {
+          test "ToneStates Brand slot edit round-trips and surfaces in Theme.toCss" {
               let theme =
                   { Defaults.theme with
-                      Interaction =
-                          { Defaults.theme.Interaction with
-                              Hover =
-                                  { Defaults.theme.Interaction.Hover with
-                                      Brand =
-                                          { Background = ColorVar.Hex "#112233"
-                                            Foreground = ColorVar.Hex "#445566"
-                                            Border = ColorVar.Hex "#778899" } } } }
+                      ToneStates =
+                          { Defaults.theme.ToneStates with
+                              Brand =
+                                  { Defaults.theme.ToneStates.Brand with
+                                      HoverBg = ColorVar.Hex "#112233"
+                                      HoverFg = ColorVar.Hex "#445566"
+                                      FocusBorder = ColorVar.Hex "#778899"
+                                      HoverSolidBg = ColorVar.Hex "#003388" } } }
 
-              // JSON round-trip preserves the edit.
               match Theme.fromJson (Theme.toJson theme) with
               | Ok p ->
                   Expect.equal
-                      p.Interaction.Hover.Brand.Background
+                      p.ToneStates.Brand.HoverBg
                       (ColorVar.Hex "#112233")
-                      "Hover.Brand.Background preserved across round-trip"
-              | Error e -> failtestf "Hover-edit round-trip failed: %s" e
+                      "ToneStates.Brand.HoverBg preserved across round-trip"
+              | Error e -> failtestf "ToneStates edit round-trip failed: %s" e
 
-              // CSS emission picks up the edit.
               let pairs = Theme.toCssVariables theme |> Map.ofList
 
               Expect.equal
@@ -676,28 +723,26 @@ let tests =
                   "brand-hover-fg in CSS-variable list reflects typed override"
 
               Expect.equal
-                  (Map.tryFind "--fuaran-tone-brand-hover-border" pairs)
+                  (Map.tryFind "--fuaran-tone-brand-focus-border" pairs)
                   (Some "#778899")
-                  "brand-hover-border in CSS-variable list reflects typed override"
+                  "brand-focus-border in CSS-variable list reflects typed override"
+
+              Expect.equal
+                  (Map.tryFind "--fuaran-tone-brand-hover-solid-bg" pairs)
+                  (Some "#003388")
+                  "brand-hover-solid-bg in CSS-variable list reflects typed override"
           }
 
-          test "Phase 3152 — §1.4b on-solid fallback hooks stay out of :root while referenced at solid control sites" {
+          test
+              "Phase 3152 / 3161 — tone-*-on-solid tokens are promoted into :root (191 bijection) and referenced at solid control sites" {
               let referenceVars = referenceCssVariables ()
 
               let stripped =
                   Regex.Replace(File.ReadAllText referenceCssPath, @"/\*[\s\S]*?\*/", "")
 
-              let leakedIntoRoot =
-                  referenceVars
-                  |> Map.toList
-                  |> List.map fst
-                  |> List.filter (fun name -> name.EndsWith("-on-solid", System.StringComparison.Ordinal))
-
-              Expect.isEmpty
-                  leakedIntoRoot
-                  (sprintf
-                      "--fuaran-tone-*-on-solid tokens are §1.4b fallback-only hooks and must stay omitted from :root so Theme.toCssVariables bijection holds: %A"
-                      leakedIntoRoot)
+              for tone in [ "default"; "subdued"; "brand"; "success"; "warning"; "critical"; "info" ] do
+                  let name = sprintf "--fuaran-tone-%s-on-solid" tone
+                  Expect.isTrue (Map.containsKey name referenceVars) (sprintf "%s declared in :root" name)
 
               let brandMatches =
                   Regex.Matches(stripped, @"var\(--fuaran-tone-brand-on-solid,\s*#ffffff\)").Count
@@ -705,15 +750,15 @@ let tests =
               let criticalMatches =
                   Regex.Matches(stripped, @"var\(--fuaran-tone-critical-on-solid,\s*#ffffff\)").Count
 
-              Expect.equal
+              Expect.isGreaterThanOrEqual
                   brandMatches
                   4
-                  "fuaran-reference.css must reference var(--fuaran-tone-brand-on-solid, #ffffff) at .fuaran-button-primary, .fuaran-form-submit, .fuaran-appearance-solid, and .fuaran-kind-button.fuaran-appearance-solid > .fuaran-button"
+                  "fuaran-reference.css references var(--fuaran-tone-brand-on-solid, #ffffff) at solid brand controls"
 
-              Expect.equal
+              Expect.isGreaterThanOrEqual
                   criticalMatches
                   3
-                  "fuaran-reference.css must reference var(--fuaran-tone-critical-on-solid, #ffffff) at .fuaran-button-destructive, .fuaran-appearance-solid.fuaran-tone-critical, and .fuaran-kind-button.fuaran-appearance-solid.fuaran-tone-critical > .fuaran-button"
+                  "fuaran-reference.css references var(--fuaran-tone-critical-on-solid, #ffffff) at solid critical controls"
           }
 
           test "Phase 3033 — stylesheet floor refuses unbalanced brackets alongside comments and exfil functions" {

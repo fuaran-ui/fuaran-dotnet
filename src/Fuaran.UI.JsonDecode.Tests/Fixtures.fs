@@ -940,7 +940,7 @@ let embedMinimal: Node<obj> =
         "embed-1"
         (NodeKind.Embed(
             { Defaults.embed with
-                Src = Binding.Static(Some "https://player.example/embed/harbour")
+                Src = Some(Binding.Static(Some "https://player.example/embed/harbour"))
                 Title = TextSource.Literal "Harbour restoration, part two" }
         ))
         None
@@ -957,7 +957,7 @@ let embedAspect: Node<obj> =
         (NodeKind.Embed(
             { Defaults.embed with
                 AspectRatio = ImageAspect.SixteenNine
-                Src = Binding.Static(Some "https://player.example/embed/harbour")
+                Src = Some(Binding.Static(Some "https://player.example/embed/harbour"))
                 Title = TextSource.Literal "Harbour restoration, part two" }
         ))
         None
@@ -975,8 +975,36 @@ let embedPermissions: Node<obj> =
         (NodeKind.Embed(
             { Defaults.embed with
                 Permissions = [ EmbedPermission.AllowFullscreen ]
-                Src = Binding.Static(Some "https://player.example/embed/harbour")
+                Src = Some(Binding.Static(Some "https://player.example/embed/harbour"))
                 Title = TextSource.Literal "Harbour restoration, part two" }
+        ))
+        None
+
+/// Phase 3179 (D80) — inline-document `Embed` carrying literal `srcDoc` and
+/// no `src`; strictly locked to `sandbox=""`.
+[<NodeFixture "Display/Embed (Phase 3179 — inline srcDoc without external src)">]
+let embedInline: Node<obj> =
+    node
+        "embed-inline-1"
+        (NodeKind.Embed(
+            { Defaults.embed with
+                Src = None
+                SrcDoc = Some "<p>Inline briefing</p>"
+                Title = TextSource.Literal "Quarterly briefing" }
+        ))
+        None
+
+/// Phase 3179 (D80) — inline-document `Embed` with an aspect ratio class.
+[<NodeFixture "Display/Embed (Phase 3179 — inline srcDoc with SixteenNine aspect ratio)">]
+let embedInlineAspect: Node<obj> =
+    node
+        "embed-inline-aspect-1"
+        (NodeKind.Embed(
+            { Defaults.embed with
+                AspectRatio = ImageAspect.SixteenNine
+                Src = None
+                SrcDoc = Some "<h1>Report</h1><p>Ready.</p>"
+                Title = TextSource.Literal "Embedded summary report" }
         ))
         None
 
@@ -2002,6 +2030,69 @@ let boxBreakBefore: Node<obj> =
         ))
         None
 
+/// Phase 3179 (D80) — container-scoped `--fuaran-*` theme overrides on an
+/// unheaded flex `Box`.
+[<NodeFixture "Layout/Box (Phase 3179 container-scoped themeScope)">]
+let boxThemeScope: Node<obj> =
+    node
+        "box-theme-scope-1"
+        (NodeKind.Box(
+            { Defaults.box with
+                Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+                Children =
+                    [ node
+                          "box-theme-scope-child-1"
+                          (NodeKind.Markdown(
+                              { Defaults.markdown with
+                                  Text = TextSource.Literal "Scoped container body" }
+                          ))
+                          None ]
+                ThemeScope = Some(Map.ofList [ "--fuaran-color-primary", "#0f766e"; "--fuaran-surface-bg", "#f8fafc" ]) }
+        ))
+        None
+
+/// Phase 3179 (D80) — headed `Box` carrying `ThemeScope` on the outer role
+/// element so header and body share the scope.
+[<NodeFixture "Layout/Box (Phase 3179 headed Box with themeScope)">]
+let boxHeadedThemeScope: Node<obj> =
+    node
+        "box-headed-theme-scope-1"
+        (NodeKind.Box(
+            { Defaults.box with
+                Role = BoxRole.Section
+                Heading = Some(TextSource.Literal "Partner Brand Panel")
+                Children =
+                    [ node
+                          "box-headed-theme-scope-child-1"
+                          (NodeKind.Markdown(
+                              { Defaults.markdown with
+                                  Text = TextSource.Literal "Scoped headed body" }
+                          ))
+                          None ]
+                ThemeScope = Some(Map.ofList [ "--fuaran-color-primary", "#7c3aed" ]) }
+        ))
+        None
+
+/// Phase 3180 (D81) — focusable `Box` carrying bounded `KeyBindings`.
+[<NodeFixture "Layout/Box (Phase 3180 bounded keyBindings)">]
+let boxKeyBindings: Node<obj> =
+    node
+        "box-key-bindings-1"
+        (NodeKind.Box(
+            { Defaults.box with
+                Role = BoxRole.Section
+                Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+                Children = [ markdown ]
+                KeyBindings =
+                    [ { Key = BoxKey.ArrowUp
+                        Action = Action.SetState("focus-idx", Some(JInt 0), None) }
+                      { Key = BoxKey.Enter
+                        Action = Action.Chain [] }
+                      { Key = BoxKey.Escape
+                        Action = Action.Notify("box-dismissed", JBool true) } ] }
+        ))
+        None
+
 [<NodeFixture "Layout/Stack">]
 let stack: Node<obj> =
     node
@@ -2384,6 +2475,19 @@ let scrollArea: Node<obj> =
         ))
         None
 
+/// Phase 3180 (D81) — `ScrollArea` declaratively following end of content.
+[<NodeFixture "Layout/ScrollArea (Phase 3180 followEnd)">]
+let scrollAreaFollowEnd: Node<obj> =
+    node
+        "scroll-follow-end-1"
+        (NodeKind.ScrollArea(
+            { Defaults.scrollArea with
+                Children = [ markdown ]
+                MaxHeight = Some 240
+                FollowEnd = true }
+        ))
+        None
+
 // ─── Input fixtures ──────────────────────────────────────────────────────
 
 let private placeholderChain: Action<obj> = Action.Chain []
@@ -2521,6 +2625,49 @@ let formRangedNumber: Node<obj> =
                 SubmitLabel = TextSource.Literal "Save" }
         ))
         None
+
+/// Phase 3180 (D81) — single-thumb `FormFieldKind.Slider` (stepped + unit, and minimal).
+[<NodeFixture "Input/Form (Phase 3180 Slider — full and minimal)">]
+let formSlider: Node<obj> =
+    let steppedWithUnit: FormField<obj> =
+        { Defaults.formField with
+            Id = "gain"
+            Label = TextSource.Literal "Gain"
+            Kind =
+                FormFieldKind.Slider(
+                    100.0,
+                    0.0,
+                    Some(FieldChange.ofNumber (fun _ -> placeholderChain)),
+                    Some 5.0,
+                    Some "dB",
+                    Some(FieldValue.ofNumber (Binding.Static(Some 25.0)))
+                ) }
+
+    let minimalSlider: FormField<obj> =
+        { Defaults.formField with
+            Id = "opacity"
+            Label = TextSource.Literal "Opacity"
+            Kind = FormFieldKind.Slider(1.0, 0.0, Option.None, Option.None, Option.None, Option.None) }
+
+    node
+        "form-slider"
+        (NodeKind.Form(
+            { Defaults.form with
+                Fields = [ steppedWithUnit; minimalSlider ]
+                OnSubmit = placeholderChain
+                SubmitLabel = TextSource.Literal "Apply" }
+        ))
+        None
+
+/// Phase 3180 (D81) — `Filters` bar with declarative `Slider` chip.
+[<NodeFixture "Input/Filters (Phase 3180 Slider chip)">]
+let filtersSlider: Node<obj> =
+    let sliderChip: FilterSpec<obj> =
+        { Name = "cutoff"
+          Label = TextSource.Literal "Cutoff"
+          Kind = FormFieldKind.Slider(200.0, 20.0, Option.None, Some 10.0, Some "Hz", Option.None) }
+
+    node "filters-slider" (NodeKind.Filters { Items = [ sliderChip ] }) None
 
 [<NodeFixture "Input/Filters (text + choice)">]
 let filtersBoth: Node<obj> =
@@ -4382,6 +4529,11 @@ let formRuleTokens: Node<obj> =
                           "Mobile"
                           { noRule with
                               Format = Some TextFormat.Tel }
+                      withRule
+                          "secret"
+                          "Secret"
+                          { noRule with
+                              Format = Some TextFormat.Password }
                       plain "code" "Access code"
                       withRule "confirm-code" "Confirm code" (compare "code" CompareOp.Neq)
                       plain "max-spend" "Ceiling"

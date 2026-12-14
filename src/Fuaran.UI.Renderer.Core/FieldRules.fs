@@ -79,6 +79,9 @@ let matchesFormat (fmt: TextFormat) (s: string) : bool =
     // projected attribute disagree, which is the one outcome the
     // shared-attribute design exists to prevent.
     | TextFormat.Tel -> true
+    // `<input type=password>` accepts any string; its job is visual masking
+    // and suppression of credential/plaintext echoes across projections.
+    | TextFormat.Password -> true
 
 /// The generated sentence for an unmet `format`.
 let formatMessage (fmt: TextFormat) : string =
@@ -86,6 +89,7 @@ let formatMessage (fmt: TextFormat) : string =
     | TextFormat.Email -> "Enter an email address."
     | TextFormat.Url -> "Enter a URL."
     | TextFormat.Tel -> "Enter a telephone number."
+    | TextFormat.Password -> "Enter a secret value."
 
 /// The control `type` a `format` rule selects for a text input. An absent rule
 /// or an absent `format` leaves the pre-864 `text`, byte-identically. Both
@@ -96,6 +100,7 @@ let textInputType (rule: FieldRule option) : string =
     | Some TextFormat.Email -> "email"
     | Some TextFormat.Url -> "url"
     | Some TextFormat.Tel -> "tel"
+    | Some TextFormat.Password -> "password"
     | None -> "text"
 
 /// The value of the `data-fuaran-field-compare` DECLARATION both renderers emit

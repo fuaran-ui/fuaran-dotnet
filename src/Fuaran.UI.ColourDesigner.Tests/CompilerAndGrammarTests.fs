@@ -80,7 +80,12 @@ let fuaranReferenceParityAndDeterminismTests =
               Expect.equal
                   (Fuaran.UI.Renderer.Theme.toCssVariables legacyTheme)
                   (Fuaran.UI.Renderer.Theme.toCssVariables Defaults.theme)
-                  "All 160 Theme.toCssVariables pairs match Defaults.theme byte-for-byte"
+                  "All 191 Theme.toCssVariables pairs match Defaults.theme byte-for-byte"
+
+              Expect.equal
+                  (Fuaran.UI.Renderer.Theme.toCssVariables Defaults.theme)
+                  rootVars
+                  "Theme.toCssVariables Defaults.theme is a 191-for-191 bijection with Compiler.rootCssVariables"
 
               let errors = diags1 |> List.filter (fun d -> d.Severity = DiagnosticSeverity.Error)
 
@@ -285,7 +290,7 @@ let aliasAndInvariantTests =
           }
 
           test
-              "all five DesignerInvariant cases round-trip losslessly via InvariantKind.Unknown in v1 ThemeManifest JSON and bridge 162 stems" {
+              "all five DesignerInvariant cases round-trip losslessly as promoted InvariantKind cases in ThemeManifest JSON and bridge 162 stems" {
               let designerInvariants: WeightedDesignerInvariant list =
                   [ DesignerInvariant.createWeighted
                         1.0
@@ -311,14 +316,22 @@ let aliasAndInvariantTests =
                   { baseResolved with
                       DesignerInvariants = designerInvariants }
 
-              // 1. Default projection (160 contract stems + 3 typography voice tokens)
+              // 1. Default projection (contract stems + typography voice tokens + promoted InvariantKind cases)
               let manifest160 = Compiler.toThemeManifest resolvedWithInvs
               let manifestJson = Encode.encode manifest160
 
               let decodedManifest =
                   Decode.decode manifestJson |> unwrapOk "ThemeManifest.Decode.decode"
 
-              Expect.equal (Encode.encode decodedManifest) manifestJson "v1 ThemeManifest JSON is canonical fixpoint"
+              Expect.equal (Encode.encode decodedManifest) manifestJson "ThemeManifest JSON is canonical fixpoint"
+
+              Expect.isFalse
+                  (decodedManifest.Invariants
+                   |> List.exists (fun i ->
+                       match i.Kind with
+                       | InvariantKind.Unknown _ -> true
+                       | _ -> false))
+                  "All five promoted perceptual invariants decode directly as typed InvariantKind cases"
 
               let recoveredDesigner =
                   decodedManifest.Invariants
@@ -330,20 +343,13 @@ let aliasAndInvariantTests =
               Expect.equal
                   recoveredDesigner
                   designerInvariants
-                  "All 5 weighted DesignerInvariants round-trip losslessly through InvariantKind.Unknown"
+                  "All 5 weighted DesignerInvariants round-trip losslessly through promoted InvariantKind"
 
-              // Validation reports ONLY INVARIANT_KIND_UNKNOWN for the 5 Unknown carriers, zero malformed/unbound defects
               let defects = ThemeManifest.validate decodedManifest
 
-              Expect.isTrue
-                  (defects
-                   |> List.forall (fun d -> d.Code = ManifestDefectCode.InvariantKindUnknown))
-                  "v1 ThemeManifest.validate produces zero binding or range defects"
-
-              Expect.equal
-                  defects.Length
-                  5
-                  "Each DesignerInvariant is surfaced cleanly as InvariantKindUnknown to v1 hosts"
+              Expect.isEmpty
+                  defects
+                  "ThemeManifest.validate accepts all 5 promoted InvariantKind cases with zero defects"
 
               // 2. Bridge projection with §1.4b on-solid hooks maps all 162 ThemeBridge catalogue stems
               let manifestForBridge =

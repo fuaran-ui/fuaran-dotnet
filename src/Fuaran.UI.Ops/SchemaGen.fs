@@ -608,8 +608,19 @@ let private defs: (string * J) list =
       "DateTimeVariant", enumDef [ "Date"; "Time"; "DateTime" ]
       // Phase 2755 — the curve's method, spelled as `Interpolate`'s own `kind`.
       "CurveMethod", enumDef [ "linear"; "step"; "monotoneCubic" ]
-      // Phase 864 — both lower-case on the wire, the `LinkProtection` posture.
-      "TextFormat", enumDef [ "email"; "url"; "tel" ]
+      "BoxKey",
+      enumDef
+          [ "ArrowUp"
+            "ArrowDown"
+            "ArrowLeft"
+            "ArrowRight"
+            "Enter"
+            "Escape"
+            "Home"
+            "End" ]
+      "KeyBinding", record [ "action"; "key" ] [ "action", ref "Action"; "key", ref "BoxKey" ]
+      // Phase 864 — lower-case on the wire, the `LinkProtection` posture (Phase 3180 added `password`).
+      "TextFormat", enumDef [ "email"; "url"; "tel"; "password" ]
       "CompareOp", enumDef [ "eq"; "neq"; "lt"; "lte"; "gt"; "gte" ]
       "MathDisplay", enumDef [ "Inline"; "Block" ]
       "ToneVariant", enumDef [ "Default"; "Subdued"; "Brand"; "Success"; "Warning"; "Critical"; "Info" ]
@@ -1259,7 +1270,17 @@ let private defs: (string * J) list =
                   "onChange", closure
                   "value", binding "list_list_float"
                   "x", record [ "max"; "min" ] [ "max", number; "min", number ]
-                  "y", record [ "max"; "min" ] [ "max", number; "min", number ] ] ]
+                  "y", record [ "max"; "min" ] [ "max", number; "min", number ] ]
+            // Phase 3180 (D81) — single-thumb continuous slider.
+            duCase
+                "Slider"
+                [ "max"; "min" ]
+                [ "max", finiteNumber
+                  "min", finiteNumber
+                  "onChange", closure
+                  "step", JObj [ "type", JStr "number"; "exclusiveMinimum", JInt 0 ]
+                  "unit", str
+                  "value", binding "float" ] ]
 
       // `onChange` is optional (Phase 423) — present as the `"<closure>"` const when an F#-authored
       // closure is set, omitted for a declarative (AI-authored) chip — so it stays in `props` but
@@ -1443,12 +1464,23 @@ let private defs: (string * J) list =
       // a render obligation, and a schema that refused the bytes would make this
       // artefact stricter than the decoder it describes.
       "EmbedSpec",
-      record
-          [ "src"; "title" ]
-          [ "aspectRatio", ref "ImageAspect"
-            "permissions", arrayOf (ref "EmbedPermission")
-            "src", binding "str"
-            "title", ref "TextSource" ]
+      (match
+          record
+              [ "title" ]
+              [ "aspectRatio", ref "ImageAspect"
+                "permissions", arrayOf (ref "EmbedPermission")
+                "src", binding "str"
+                "srcDoc", str
+                "title", ref "TextSource" ]
+       with
+       | JObj fields ->
+           JObj(
+               fields
+               @ [ "if", JObj [ "required", JArr [ JStr "src" ] ]
+                   "then", JObj [ "not", JObj [ "required", JArr [ JStr "srcDoc" ] ] ]
+                   "else", JObj [ "required", JArr [ JStr "srcDoc" ] ] ]
+           )
+       | other -> other)
 
       // Phase 1120 — the first SELF-REFERENTIAL def in this artefact:
       // `TreeItem.children` is an array of `TreeItem`. JSON Schema references
@@ -2178,7 +2210,15 @@ let private defs: (string * J) list =
             // matching the decoder's omit-at-`false`: an absent flag is a
             // container that declares nothing about pagination.
             "keepTogether", boolean
-            "breakBefore", boolean ]
+            "breakBefore", boolean
+            // Phase 3179 (D80) — optional container-scoped `--fuaran-*` CSS
+            // custom-property overrides.
+            "themeScope",
+            JObj
+                [ "type", JStr "object"
+                  "propertyNames", JObj [ "pattern", JStr "^--fuaran-[a-z0-9-]+$" ]
+                  "additionalProperties", str ]
+            "keyBindings", arrayOf (ref "KeyBinding") ]
 
       "FlexLayout", record [ "direction" ] [ "direction", ref "Orientation"; "gap", integer; "wrap", boolean ]
 
@@ -2270,7 +2310,8 @@ let private defs: (string * J) list =
           [ "children", arrayOf (ref "Node")
             "orientation", ref "ScrollOrientation"
             "maxHeight", integer
-            "maxWidth", integer ]
+            "maxWidth", integer
+            "followEnd", boolean ]
 
       "LayoutKind",
       union

@@ -188,6 +188,9 @@ module Declarations =
         | Some n -> [ "gap", string n + "px" ]
         | None -> []
 
+    /// Container-scoped `--fuaran-*` CSS custom-property overrides (`Box.ThemeScope`, Phase 3179 D80).
+    let themeScope (pairs: (string * string) list) : (string * string) list = pairs
+
     /// One pane of a `SplitPanel`, given that pane's share of the row.
     let splitPane (weight: float) : (string * string) list = [ "flex", sprintf "%f 1 0" weight ]
 

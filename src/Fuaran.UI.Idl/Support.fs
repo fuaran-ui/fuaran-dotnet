@@ -801,6 +801,60 @@ let private canonicaliseDrawingFields (fields: (string * IdlValue) list) : (stri
         else
             n, fv)
 
+/// Narrow a sampled `Box` field set into the canonical valid space (Phase 3180):
+/// key bindings declare distinct `BoxKey` values.
+let private canonicaliseBoxFields (fields: (string * IdlValue) list) : (string * IdlValue) list =
+    fields
+    |> List.map (fun (n, fv) ->
+        if n = "keyBindings" && fv <> VAbsent then
+            match fv with
+            | VList items ->
+                let seen = System.Collections.Generic.HashSet<string>()
+
+                let deduped =
+                    items
+                    |> List.filter (fun item ->
+                        match item with
+                        | VRecord fs ->
+                            match fs |> List.tryFind (fun (fn, _) -> fn = "key") with
+                            | Some(_, VEnum k) -> seen.Add k
+                            | _ -> true
+                        | _ -> true)
+
+                n, VList deduped
+            | _ -> n, fv
+        else
+            n, fv)
+
+/// Narrow a sampled `FormFieldKind.Slider` field set into the canonical valid space
+/// (Phase 3180): finite `min < max` and positive finite `step`.
+let private canonicaliseSliderFields (fields: (string * IdlValue) list) : (string * IdlValue) list =
+    let getFinite name =
+        fields
+        |> List.tryFind (fun (n, v) -> n = name && v <> VAbsent)
+        |> Option.bind (fun (_, v) ->
+            match v with
+            | VFloat x when System.Double.IsFinite x -> Some x
+            | _ -> None)
+
+    let lo = getFinite "min" |> Option.defaultValue 0.0
+    let hiRaw = getFinite "max" |> Option.defaultValue 100.0
+    let hi = if hiRaw > lo then hiRaw else lo + 100.0
+
+    fields
+    |> List.map (fun (n, v) ->
+        match n with
+        | "min" -> n, VFloat lo
+        | "max" -> n, VFloat hi
+        | "step" ->
+            if v = VAbsent then
+                n, VAbsent
+            else
+                match v with
+                | VFloat s when System.Double.IsFinite s && s > 0.0 -> n, VFloat s
+                | _ -> n, VFloat 1.0
+        | _ -> n, v)
+
 /// Narrow a sampled vector into the canonical space — see the note above.
 let rec canonicaliseVector (v: IdlValue) : IdlValue =
     let inFields fields =
@@ -813,7 +867,9 @@ let rec canonicaliseVector (v: IdlValue) : IdlValue =
         VNode(
             id,
             kindTag,
-            (if kindTag = "Switch" then
+            (if kindTag = "Box" then
+                 canonicaliseBoxFields fields
+             elif kindTag = "Switch" then
                  canonicaliseSwitchFields fields
              elif kindTag = "Drawing" then
                  canonicaliseDrawingFields fields
@@ -827,7 +883,9 @@ let rec canonicaliseVector (v: IdlValue) : IdlValue =
             id,
             inFields (canonicaliseEnvelopeFields kindTag envelope),
             kindTag,
-            (if kindTag = "Switch" then
+            (if kindTag = "Box" then
+                 canonicaliseBoxFields fields
+             elif kindTag = "Switch" then
                  canonicaliseSwitchFields fields
              elif kindTag = "Drawing" then
                  canonicaliseDrawingFields fields
@@ -839,10 +897,9 @@ let rec canonicaliseVector (v: IdlValue) : IdlValue =
 
         VUnion(
             tag,
-            (if tag = "SetState" then
-                 canonicaliseSetStateFields fields
-             else
-                 fields)
+            (if tag = "SetState" then canonicaliseSetStateFields fields
+             elif tag = "Slider" then canonicaliseSliderFields fields
+             else fields)
         )
     | VRecord fields -> VRecord(inFields fields)
     | VList xs -> VList(xs |> List.map canonicaliseVector)

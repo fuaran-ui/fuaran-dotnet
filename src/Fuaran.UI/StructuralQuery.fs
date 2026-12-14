@@ -351,6 +351,7 @@ let private actionsOf (label: 'Msg -> string option) (node: Node<'Msg>) : Carrie
         match s.OnDismiss with
         | Some action -> carriedOf label action
         | None -> []
+    | NodeKind.Box s -> s.KeyBindings |> List.collect (fun kb -> carriedOf label kb.Action)
     | _ -> []
 
 let private actMatches (query: Act) (carried: Carried) : bool =

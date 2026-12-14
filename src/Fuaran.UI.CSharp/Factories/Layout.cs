@@ -115,13 +115,13 @@ public static partial class Fuaran
         new(FsFactory.scrollArea<object>(
             options.Id,
             // Generated ScrollAreaSpec ctor is Generated.fs declaration order
-            // (Children, Orientation, MaxHeight, MaxWidth), not the old
-            // Orientation-first hand order.
+            // (Children, Orientation, MaxHeight, MaxWidth, FollowEnd).
             new FsGen.ScrollAreaSpec<object>(
                 Kids(options.Children),
                 options.Orientation.ToFs(),
                 Fs.OfNullable(options.MaxHeight),
-                Fs.OfNullable(options.MaxWidth))));
+                Fs.OfNullable(options.MaxWidth),
+                options.FollowEnd)));
 }
 
 /// <summary>Options for <see cref="Fuaran.SplitPanel"/>.</summary>
@@ -262,6 +262,9 @@ public sealed record ScrollAreaOptions
 
     /// <summary>Optional max width in pixels.</summary>
     public int? MaxWidth { get; init; }
+
+    /// <summary>When true, declaratively pins scrolling to the end as new content appends (Phase 3180, D81).</summary>
+    public bool FollowEnd { get; init; }
 
     /// <summary>The scrollable content.</summary>
     public IEnumerable<FuaranNode>? Children { get; init; }

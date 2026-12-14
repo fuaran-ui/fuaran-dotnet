@@ -143,6 +143,20 @@ public sealed record BoxOptions
     /// after this box is a break before the next one.
     /// </summary>
     public bool BreakBefore { get; init; }
+
+    /// <summary>
+    /// Optional container-scoped <c>--fuaran-*</c> CSS custom-property overrides
+    /// (Phase 3179, D80). Applied directly on the box's container element so its
+    /// subtree inherits the overrides without leaking to ancestors or siblings.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ThemeScope { get; init; }
+
+    /// <summary>
+    /// Optional bounded keyboard bindings mapping closed <see cref="BoxKey"/>
+    /// values to typed actions routed through default-deny <c>CanDispatch</c>
+    /// on a focusable container (Phase 3180, D81).
+    /// </summary>
+    public IEnumerable<KeyBinding>? KeyBindings { get; init; }
 }
 
 // ─── Display ────────────────────────────────────────────────────────────────

@@ -106,6 +106,20 @@ internal static class EnumMap
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared Orientation case"),
         };
 
+    internal static FsGen.BoxKey ToFs(this BoxKey v) =>
+        v switch
+        {
+            BoxKey.ArrowUp => FsGen.BoxKey.ArrowUp,
+            BoxKey.ArrowDown => FsGen.BoxKey.ArrowDown,
+            BoxKey.ArrowLeft => FsGen.BoxKey.ArrowLeft,
+            BoxKey.ArrowRight => FsGen.BoxKey.ArrowRight,
+            BoxKey.Enter => FsGen.BoxKey.Enter,
+            BoxKey.Escape => FsGen.BoxKey.Escape,
+            BoxKey.Home => FsGen.BoxKey.Home,
+            BoxKey.End => FsGen.BoxKey.End,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared BoxKey case"),
+        };
+
     internal static FsGen.ImageVariant ToFs(this ImageVariant v) =>
         v switch
         {
@@ -238,6 +252,7 @@ internal static class EnumMap
             TextFormat.Email => FsGen.TextFormat.Email,
             TextFormat.Url => FsGen.TextFormat.Url,
             TextFormat.Tel => FsGen.TextFormat.Tel,
+            TextFormat.Password => FsGen.TextFormat.Password,
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared TextFormat case"),
         };
 

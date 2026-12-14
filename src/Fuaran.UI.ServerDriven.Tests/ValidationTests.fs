@@ -464,4 +464,29 @@ let tests =
                   (legitimateEvents declared)
                   (legitimateEvents plain)
                   "declaring an ingress gesture changes nothing about which events the boundary admits"
+          }
+
+          test
+              "Box with KeyBindings admits keydown, enforces declared keys, and resolves actions through CanDispatch; empty Box stays inert" {
+              let inertBox = Fuaran.section "bx-inert" [ Fuaran.markdown "bxm" "hi" ]
+
+              let boundBox =
+                  Fuaran.section "bx-keys" [ Fuaran.markdown "bxm2" "hi" ]
+                  |> Fuaran.withKeyBindings
+                      [ { Key = BoxKey.Enter
+                          Action = Action.Dispatch Submitted } ]
+
+              Expect.isEmpty (legitimateEvents inertBox) "Box without keyBindings rejects all events"
+
+              match validate allow boundBox (ev "bx-keys" "keydown" [ "key", LiveValue.Str "Enter" ]) with
+              | Ok { Action = Some(Action.Dispatch Submitted) } -> ()
+              | other -> failtestf "expected Enter keydown to resolve Submitted, got %A" other
+
+              match validate deny boundBox (ev "bx-keys" "keydown" [ "key", LiveValue.Str "Enter" ]) with
+              | Error(RejectReason.DispatchDenied("bx-keys", _)) -> ()
+              | other -> failtestf "expected DispatchDenied when policy rejects, got %A" other
+
+              match validate allow boundBox (ev "bx-keys" "keydown" [ "key", LiveValue.Str "ArrowUp" ]) with
+              | Error(RejectReason.PayloadOutOfBounds("bx-keys", _)) -> ()
+              | other -> failtestf "expected unbound key to fail boundsCheck, got %A" other
           } ]

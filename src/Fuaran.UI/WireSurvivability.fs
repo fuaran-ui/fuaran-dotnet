@@ -165,6 +165,8 @@ let all: Classification list =
       // 0.2.0 filters-unification: chips carry FormFieldKind controls — the
       // FormFieldKind rows above cover them; Range is the absorbed range chip.
       pt "FormFieldKind.Range" writeBack
+      // Phase 3180 (D81) — bounds, step, unit and numeric value survive; onChange erases.
+      pt "FormFieldKind.Slider" writeBack
 
       // ── Visualisation kinds ──────────────────────────────────────────────
       pt

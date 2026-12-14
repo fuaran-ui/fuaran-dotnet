@@ -18,16 +18,17 @@ module Fuaran.Samples.Catalog.InteractionStates
 //     bridge `:root` block wins the cascade. Every overridden variable
 //     resolves to the bridge value.
 //
-//  Coverage. The reference CSS actively consumes ~16 tone-state
-//  variables across .fuaran-button-{primary|secondary|tertiary|destructive}
-//  hover/focus/active/disabled plus the four `--fuaran-focus-ring-*`
-//  globals. The remaining ~68 tone-state-slot variables form the
-//  authoring surface for consumer-side scoped rules (e.g. a consumer
-//  who writes `.fuaran-tone-success .fuaran-button-tertiary:hover`) — they
-//  are declared by Theme.toCss + the reference CSS :root block. The
-//  spec's "declares-every-variable" assertion checks the full 88-var
-//  surface; the per-button override-propagation assertions exercise the
-//  subset the reference CSS reads.
+//  Coverage. The reference CSS actively consumes tone-state variables
+//  across .fuaran-button-{primary|secondary|tertiary|destructive}, the
+//  5-layer orthogonal runtime state cascade, and explicit Appearance rules.
+//  The 70 tone-state variables (7 tones × 10 slots: hover-bg/fg, active-bg/fg,
+//  focus-border, hover/active-solid-bg, disabled-bg/fg/border), 3 `:root`
+//  focus-ring globals (`color`, `width`, `offset`), and 3 selection tokens
+//  (`--fuaran-selection-{bg,fg,indicator}`) form part of the 191-variable
+//  `:root` ↔ `Theme` bijection; `--fuaran-focus-ring-style`, `-hover-border`,
+//  `-active-border`, `-focus-bg`, and `-focus-fg` remain §1.4b extension
+//  hooks. The spec's `:root` completeness assertion checks all 76 `:root`
+//  interaction/selection variables.
 // ============================================================================
 
 open Feliz

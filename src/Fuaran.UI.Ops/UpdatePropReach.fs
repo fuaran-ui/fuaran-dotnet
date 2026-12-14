@@ -24,7 +24,7 @@ let members: Map<string, Map<string, Reach>> =
     Map.ofList
         [
             "Badge", Map.ofList [ "Label", Reach.Reached ]
-            "Box", Map.ofList [ "BreakBefore", Reach.Reached; "Children", Reach.Excluded; "Heading", Reach.Reached; "KeepTogether", Reach.Reached; "Layout", Reach.Reached; "Role", Reach.Reached ]
+            "Box", Map.ofList [ "BreakBefore", Reach.Reached; "Children", Reach.Excluded; "Heading", Reach.Reached; "KeepTogether", Reach.Reached; "KeyBindings", Reach.Reached; "Layout", Reach.Reached; "Role", Reach.Reached; "ThemeScope", Reach.Reached ]
             "Button", Map.ofList [ "Affordance", Reach.Reached; "Disabled", Reach.Binding; "Icon", Reach.Reached; "Label", Reach.Reached; "OnClick", Reach.Reached; "Tooltip", Reach.Excluded ]
             "Callout", Map.ofList [ "Body", Reach.Reached; "Dismissable", Reach.Reached; "Heading", Reach.Reached; "Icon", Reach.Reached ]
             "Chart", Map.ofList [ "Annotations", Reach.Reached; "DataLabels", Reach.Reached; "Interval", Reach.Reached; "Kind", Reach.Reached; "LegendPosition", Reach.Reached; "OnPointClick", Reach.Excluded; "PathField", Reach.Reached; "Scale", Reach.Reached; "SizeField", Reach.Reached; "SortBy", Reach.Reached; "Source", Reach.Binding; "Stacked", Reach.Reached; "Subtitle", Reach.Reached; "Title", Reach.Reached; "ValueFormat", Reach.Reached; "WithheldField", Reach.Reached; "XField", Reach.Reached; "XScale", Reach.Reached; "XTitle", Reach.Reached; "YFields", Reach.Reached; "YTitle", Reach.Reached ]
@@ -34,7 +34,7 @@ let members: Map<string, Map<string, Reach>> =
             "Disclosure", Map.ofList [ "Children", Reach.Excluded; "DefaultOpen", Reach.Reached; "Heading", Reach.Reached; "OnToggle", Reach.Excluded; "Open", Reach.Binding ]
             "Divider", Map.ofList [ "Label", Reach.Reached; "Orientation", Reach.Reached ]
             "Drawing", Map.ofList [ "Description", Reach.Reached; "Handles", Reach.Reached; "Manipulation", Reach.Reached; "Shapes", Reach.Reached; "Style", Reach.Reached; "Title", Reach.Reached; "ViewBox", Reach.Reached ]
-            "Embed", Map.ofList [ "AspectRatio", Reach.Reached; "Permissions", Reach.Reached; "Src", Reach.Binding; "Title", Reach.Reached ]
+            "Embed", Map.ofList [ "AspectRatio", Reach.Reached; "Permissions", Reach.Reached; "Src", Reach.Binding; "SrcDoc", Reach.Reached; "Title", Reach.Reached ]
             "ErrorBoundary", Map.ofList [ "Child", Reach.Excluded; "Fallback", Reach.Excluded ]
             "Fact", Map.ofList [ "Help", Reach.Reached; "Icon", Reach.Reached; "Label", Reach.Reached; "Reference", Reach.Reached; "Value", Reach.Reached ]
             "FileUpload", Map.ofList [ "Accept", Reach.Reached; "AcceptPaste", Reach.Reached; "Capture", Reach.Reached; "Destination", Reach.Reached; "Disabled", Reach.Binding; "DropTarget", Reach.Reached; "Label", Reach.Reached; "MaxBytes", Reach.Reached; "MaxFiles", Reach.Reached; "Multiple", Reach.Reached; "OnSelect", Reach.Excluded ]
@@ -56,7 +56,7 @@ let members: Map<string, Map<string, Reach>> =
             "Modal", Map.ofList [ "Anchor", Reach.Reached; "Children", Reach.Excluded; "Dismissable", Reach.Reached; "Heading", Reach.Reached; "Modality", Reach.Reached; "OnDismiss", Reach.Reached; "Open", Reach.Binding ]
             "Mount", Map.ofList [ "Capabilities", Reach.Reached; "Channel", Reach.Reached; "Inputs", Reach.Excluded; "OnBubble", Reach.Excluded; "ScopeId", Reach.Reached ]
             "Progress", Map.ofList [ "Caveat", Reach.Reached; "Fraction", Reach.Binding; "Indeterminate", Reach.Reached; "Label", Reach.Reached ]
-            "ScrollArea", Map.ofList [ "Children", Reach.Excluded; "MaxHeight", Reach.Reached; "MaxWidth", Reach.Reached; "Orientation", Reach.Reached ]
+            "ScrollArea", Map.ofList [ "Children", Reach.Excluded; "FollowEnd", Reach.Reached; "MaxHeight", Reach.Reached; "MaxWidth", Reach.Reached; "Orientation", Reach.Reached ]
             "Select", Map.ofList [ "Affordance", Reach.Reached; "Disabled", Reach.Binding; "Groups", Reach.Reached; "Label", Reach.Reached; "Multiple", Reach.Reached; "OnChange", Reach.Excluded; "OnChangeMulti", Reach.Excluded; "Placeholder", Reach.Reached; "Source", Reach.Binding; "Value", Reach.Binding; "Values", Reach.Binding ]
             "Skeleton", Map.ofList [ "Rows", Reach.Reached ]
             "Sparkline", Map.ofList [ "Source", Reach.Binding ]
@@ -79,6 +79,11 @@ type IRead =
 /// member `field` of the kind, and otherwise the written kind, or why the value does not read.
 let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result<NodeKind<'Msg>, string> option =
     match kind, field with
+    | NodeKind.Box spec, "KeyBindings" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryKeyBindingList, v)
+            |> Result.map (fun x -> NodeKind.Box { spec with KeyBindings = x })
+        )
     | NodeKind.Box spec, "Layout" ->
         Some(
             read.Read(JsonDecode.Coerce.tryBoxLayout, v)
@@ -88,6 +93,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
         Some(
             read.Read(JsonDecode.Coerce.tryBoxRole, v)
             |> Result.map (fun x -> NodeKind.Box { spec with Role = x })
+        )
+    | NodeKind.Box spec, "ThemeScope" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringMapOption, v)
+            |> Result.map (fun x -> NodeKind.Box { spec with ThemeScope = x })
         )
     | NodeKind.Button spec, "Affordance" ->
         Some(
@@ -304,6 +314,12 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryEmbedPermissionList, v)
             |> Result.map (fun x -> NodeKind.Embed { spec with Permissions = x })
         )
+    | NodeKind.Embed spec, "SrcDoc" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryStringOption, v)
+            |> Result.bind (fun x -> if x.IsNone && spec.Src.IsNone then Error "an Embed carries either \u0027src\u0027 or \u0027srcDoc\u0027" else Ok x)
+            |> Result.map (fun x -> NodeKind.Embed { spec with SrcDoc = x; Src = (if Option.isSome x then None else spec.Src) })
+        )
     | NodeKind.Filters spec, "Items" ->
         Some(
             read.Read(JsonDecode.Coerce.tryFilterSpecList, v)
@@ -378,6 +394,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
         Some(
             read.Read(JsonDecode.Coerce.tryString, v)
             |> Result.map (fun x -> NodeKind.Mount { spec with ScopeId = x })
+        )
+    | NodeKind.ScrollArea spec, "FollowEnd" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryBool, v)
+            |> Result.map (fun x -> NodeKind.ScrollArea { spec with FollowEnd = x })
         )
     | NodeKind.Select spec, "Affordance" ->
         Some(

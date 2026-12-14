@@ -156,3 +156,12 @@ public sealed record FieldRule
             MinLength is { } min ? Fs.Some(min) : Fs.None<int>(),
             Fs.OptStr(Pattern));
 }
+
+/// <summary>
+/// A bounded keyboard binding pairing a closed <see cref="BoxKey"/> with a
+/// typed <see cref="FuaranAction"/> on a focusable <c>Box</c> (Phase 3180, D81).
+/// </summary>
+public sealed record KeyBinding(BoxKey Key, FuaranAction Action)
+{
+    internal FsGen.KeyBinding<object> Inner => new(Action.Inner, Key.ToFs());
+}

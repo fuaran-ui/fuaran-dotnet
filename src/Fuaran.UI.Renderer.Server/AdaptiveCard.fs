@@ -833,12 +833,27 @@ let projectWith
 
             let inputs =
                 match field.Kind with
-                | FormFieldKind.Text(value, _) -> [ input "Input.Text" (initial value) ]
+                | FormFieldKind.Text(value, _) ->
+                    let isPassword =
+                        field.Rule
+                        |> Option.bind (fun r -> r.Format)
+                        |> Option.exists ((=) TextFormat.Password)
+
+                    if isPassword then
+                        // Never emit plaintext password values into Adaptive Card JSON payloads;
+                        // Adaptive Cards 1.4 TextInputStyle has no "password" enum value.
+                        substituted "Input.Text (password value omitted; 1.4 has no password style)"
+                        [ input "Input.Text" [] ]
+                    else
+                        [ input "Input.Text" (initial value) ]
                 | FormFieldKind.TextArea(value, _, _) ->
                     [ input "Input.Text" ([ "isMultiline", jbool true ] @ initial value) ]
                 | FormFieldKind.Number(value, _) -> [ input "Input.Number" (initialNumber value) ]
                 | FormFieldKind.RangedNumber(value, _, lo, hi, _) ->
                     [ input "Input.Number" (bounds lo hi @ initialNumber value) ]
+                | FormFieldKind.Slider(mx, mn, _, _, _, value) ->
+                    substituted "Input.Number"
+                    [ input "Input.Number" (bounds (Some mn) (Some mx) @ initialNumber value) ]
                 | FormFieldKind.Range(value, _, lo, hi, _) ->
                     substituted "Input.Number"
                     [ input "Input.Number" (bounds lo hi @ initialNumber value) ]

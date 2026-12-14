@@ -1922,6 +1922,31 @@ type PreEmitDefect =
     /// statically non-hidden `BoxRole.Main` landmark or nests a non-hidden
     /// `BoxRole.Main` inside another non-hidden `BoxRole.Main` (Phase 3159, D78).
     | MainLandmarkDuplicateOrNested of nodeId: string * reason: string
+    /// **FUARAN200 (Error)**. An `Embed` carries neither `Src` nor `SrcDoc`, or
+    /// carries both simultaneously (Phase 3179, D80).
+    | EmbedSourceShape of nodeId: string * reason: string
+    /// **FUARAN201 (Error)**. An inline-document `Embed` (`SrcDoc`) declares
+    /// non-empty sandbox `Permissions`; inline HTML frames are strictly locked
+    /// to `sandbox=""` (Phase 3179, D80).
+    | EmbedInlinePermissionsDisallowed of nodeId: string
+    /// **FUARAN202 (Error)**. An inline-document `Embed` (`SrcDoc`) contains
+    /// unsafe active markup (`<script>`, inline `on*` handler attributes, or
+    /// tag-interior `javascript:` / `vbscript:` URIs) (Phase 3179, D80).
+    | EmbedUnsafeSrcDoc of nodeId: string * reason: string
+    /// **FUARAN203 (Error)**. A `Box.ThemeScope` entry has an invalid property
+    /// name (must match `^--fuaran-[a-z0-9-]+$`) or an empty/unsafe CSS token
+    /// value (Phase 3179, D80).
+    | UnsafeBoxThemeScope of nodeId: string * property: string * reason: string
+    /// **FUARAN204 (Error)**. A `Box.KeyBindings` list declares two or more
+    /// entries for the same `BoxKey` (Phase 3180, D81).
+    | DuplicateBoxKeyBinding of nodeId: string * key: string
+    /// **FUARAN205 (Error)**. A `FormFieldKind.Slider` declares non-finite
+    /// `min` or `max`, `min >= max`, or a present `step` that is non-finite or
+    /// `<= 0` (Phase 3180, D81).
+    | SliderInvalidBounds of nodeId: string * fieldId: string * reason: string
+    /// **FUARAN206 (Warning)**. A `FormFieldKind.Slider` carries a `Static`
+    /// literal value outside `[min, max]` (Phase 3180, D81).
+    | SliderValueOutOfRange of nodeId: string * fieldId: string * value: float * min: float * max: float
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -2308,7 +2333,7 @@ let private emissionGrammarDefects (n: Node<'Msg>) : PreEmitDefect list =
         | _ -> ()
     | NodeKind.Image spec -> checkUrl "src" spec.Src
     | NodeKind.Media spec -> checkUrl "src" spec.Src
-    | NodeKind.Embed spec -> checkUrl "src" spec.Src
+    | NodeKind.Embed spec -> spec.Src |> Option.iter (checkUrl "src")
     | NodeKind.Box spec ->
         match spec.Layout with
         | BoxLayout.Grid(_, Some template, _) ->
@@ -2317,6 +2342,27 @@ let private emissionGrammarDefects (n: Node<'Msg>) : PreEmitDefect list =
             elif not (EmissionGrammar.isTrackList template) then
                 defects.Add(PreEmitDefect.MalformedTrackList(n.Id, template))
         | _ -> ()
+
+        match spec.ThemeScope with
+        | Some scope ->
+            for property, value in scope |> Map.toList |> List.sortBy fst do
+                if not (EmissionGrammar.isFuaranCustomPropertyName property) then
+                    defects.Add(
+                        PreEmitDefect.UnsafeBoxThemeScope(
+                            n.Id,
+                            property,
+                            "property key must match '^--fuaran-[a-z0-9-]+$'"
+                        )
+                    )
+                elif not (EmissionGrammar.isSafeThemeScopeValue value) then
+                    defects.Add(
+                        PreEmitDefect.UnsafeBoxThemeScope(
+                            n.Id,
+                            property,
+                            "value must be non-empty and must not contain ';', '{', '}', '\\', '<', '>', control chars, '/*', 'url(', or 'expression('"
+                        )
+                    )
+        | None -> ()
     | NodeKind.Drawing spec ->
         // Every style in the drawing, the spec's own default included, and
         // through `Group` children — a `Group`'s style applies to the subtree,
@@ -3370,6 +3416,55 @@ module DefectCodes =
               Severity.Error,
               "node '{nodeId}' declares BoxRole.Main which {reason} — a document/mount scope may contain at most one statically non-hidden main landmark and it must not nest inside another main landmark (Phase 3159)",
               "Phase 3159"
+          )
+          row (
+              "EmbedSourceShape",
+              "FUARAN200",
+              Severity.Error,
+              "embed '{nodeId}' has an invalid source shape ({reason}) — an Embed must declare either 'src' or 'srcDoc', never neither and never both (Phase 3179)",
+              "Phase 3179"
+          )
+          row (
+              "EmbedInlinePermissionsDisallowed",
+              "FUARAN201",
+              Severity.Error,
+              "embed '{nodeId}' declares both inline 'srcDoc' and non-empty sandbox permissions — inline-document embeds are strictly locked to sandbox=\"\" and cannot relax permissions (Phase 3179)",
+              "Phase 3179"
+          )
+          row (
+              "EmbedUnsafeSrcDoc",
+              "FUARAN202",
+              Severity.Error,
+              "embed '{nodeId}' has unsafe inline 'srcDoc' HTML ({reason}) — script elements, inline event handlers, and scriptable URI schemes are disallowed (Phase 3179)",
+              "Phase 3179"
+          )
+          row (
+              "UnsafeBoxThemeScope",
+              "FUARAN203",
+              Severity.Error,
+              "box '{nodeId}' declares an unsafe themeScope entry '{property}' ({reason}) (Phase 3179)",
+              "Phase 3179"
+          )
+          row (
+              "DuplicateBoxKeyBinding",
+              "FUARAN204",
+              Severity.Error,
+              "box '{nodeId}' declares duplicate keyBindings entries for key '{key}' (Phase 3180)",
+              "Phase 3180"
+          )
+          row (
+              "SliderInvalidBounds",
+              "FUARAN205",
+              Severity.Error,
+              "slider field '{fieldId}' on node '{nodeId}' has invalid bounds ({reason}) (Phase 3180)",
+              "Phase 3180"
+          )
+          row (
+              "SliderValueOutOfRange",
+              "FUARAN206",
+              Severity.Warning,
+              "slider field '{fieldId}' on node '{nodeId}' has static value {value} outside [{min}, {max}] (Phase 3180)",
+              "Phase 3180"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4110,6 +4205,21 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
         [ "nodeId", nodeId; "width", sprintf "%g" width; "height", sprintf "%g" height ]
     | PreEmitDefect.MainLandmarkDuplicateOrNested(nodeId, reason) ->
         "MainLandmarkDuplicateOrNested", [ "nodeId", nodeId; "reason", reason ]
+    | PreEmitDefect.EmbedSourceShape(nodeId, reason) -> "EmbedSourceShape", [ "nodeId", nodeId; "reason", reason ]
+    | PreEmitDefect.EmbedInlinePermissionsDisallowed nodeId -> "EmbedInlinePermissionsDisallowed", [ "nodeId", nodeId ]
+    | PreEmitDefect.EmbedUnsafeSrcDoc(nodeId, reason) -> "EmbedUnsafeSrcDoc", [ "nodeId", nodeId; "reason", reason ]
+    | PreEmitDefect.UnsafeBoxThemeScope(nodeId, property, reason) ->
+        "UnsafeBoxThemeScope", [ "nodeId", nodeId; "property", property; "reason", reason ]
+    | PreEmitDefect.DuplicateBoxKeyBinding(nodeId, key) -> "DuplicateBoxKeyBinding", [ "nodeId", nodeId; "key", key ]
+    | PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, reason) ->
+        "SliderInvalidBounds", [ "nodeId", nodeId; "fieldId", fieldId; "reason", reason ]
+    | PreEmitDefect.SliderValueOutOfRange(nodeId, fieldId, value, mn, mx) ->
+        "SliderValueOutOfRange",
+        [ "nodeId", nodeId
+          "fieldId", fieldId
+          "value", sprintf "%g" value
+          "min", sprintf "%g" mn
+          "max", sprintf "%g" mx ]
 
 /// Render a defect as its stable (code, severity, message) triple — the ONE
 /// projection every consumer shares (the .NET validator oracle, certification
@@ -4971,6 +5081,24 @@ module private LayoutRules =
         if spec.KeepTogether && List.isEmpty spec.Children then
             defects.Add(PreEmitDefect.DeadPrintBreak(n.Id, PrintBreakDefect.NoSubtreeToKeepTogether))
 
+        // FUARAN204 (Phase 3180) — duplicate BoxKey entries leave dispatch ambiguous.
+        let boxKeyWire (k: BoxKey) =
+            match k with
+            | BoxKey.ArrowUp -> "ArrowUp"
+            | BoxKey.ArrowDown -> "ArrowDown"
+            | BoxKey.ArrowLeft -> "ArrowLeft"
+            | BoxKey.ArrowRight -> "ArrowRight"
+            | BoxKey.Enter -> "Enter"
+            | BoxKey.Escape -> "Escape"
+            | BoxKey.Home -> "Home"
+            | BoxKey.End -> "End"
+
+        let seenKeys = System.Collections.Generic.HashSet<BoxKey>()
+
+        for kb in spec.KeyBindings do
+            if not (seenKeys.Add kb.Key) then
+                defects.Add(PreEmitDefect.DuplicateBoxKeyBinding(n.Id, boxKeyWire kb.Key))
+
         spec.Children |> List.iter walk
 
     let tabs (ctx: WalkContext) (walk: Node<'Msg> -> unit) (n: Node<'Msg>) (spec: TabsSpec<'Msg>) : unit =
@@ -5443,6 +5571,34 @@ module private FormRules =
             | _ -> ()
         | _ -> ()
 
+    /// FUARAN205 / FUARAN206 — `Slider` bounds (`min < max`, finite, `step > 0`)
+    /// and optional static value range check (Phase 3180, D81).
+    let sliderValue (ctx: WalkContext) (nodeId: string) (fieldId: string) (kind: FormFieldKind<'Msg>) =
+        let defects = ctx.Defects
+
+        let isFinite x =
+            not (System.Double.IsNaN x) && not (System.Double.IsInfinity x)
+
+        match kind with
+        | FormFieldKind.Slider(mx, mn, _, step, _, value) ->
+            let boundsFinite = isFinite mn && isFinite mx
+
+            if not boundsFinite then
+                defects.Add(PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, "min and max must be finite numbers"))
+            elif mn >= mx then
+                defects.Add(PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, "min must be strictly less than max"))
+
+            match step with
+            | Some st when not (isFinite st) || st <= 0.0 ->
+                defects.Add(PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, "step must be a finite positive number"))
+            | _ -> ()
+
+            match value |> Option.map FieldValue.number with
+            | Some(Binding.Static(Some v)) when boundsFinite && mn < mx && (not (isFinite v) || v < mn || v > mx) ->
+                defects.Add(PreEmitDefect.SliderValueOutOfRange(nodeId, fieldId, v, mn, mx))
+            | _ -> ()
+        | _ -> ()
+
     // FUARAN069: an interactive input whose handler is
     // omitted needs a writable value binding for the write-back
     // default to target; anything else is an inert control. Filter
@@ -5544,6 +5700,9 @@ module private FormRules =
                     // declared scales) is held by the decoder, FUARAN-curve
                     // codes below and the submission floor.
                     | FormFieldKind.Curve _ -> "Curve", false, false
+                    // Phase 3180 — single-thumb slider carries numeric bounds on
+                    // the kind itself (`min`/`max`/`step`).
+                    | FormFieldKind.Slider _ -> "Slider", false, false
 
                 let unhonourable (slot: RuleSlot) =
                     defects.Add(PreEmitDefect.RuleSlotUnhonourable(nodeIdStr, field.Id, slot, control))
@@ -5582,6 +5741,7 @@ module private FormRules =
                                 (if mn.IsSome then Some "min" else None), (if mx.IsSome then Some "max" else None)
                             | FormFieldKind.DateTimeRange(_, _, _, mn, mx, _) ->
                                 (if mn.IsSome then Some "min" else None), (if mx.IsSome then Some "max" else None)
+                            | FormFieldKind.Slider _ -> Some "min", Some "max"
                             | _ -> None, None
 
                         let duplicated =
@@ -5652,6 +5812,7 @@ module private FormRules =
             ratingAndColourValue ctx nodeIdStr field.Id field.Kind
             tokensValue ctx nodeIdStr field.Id field.Kind
             curveValue ctx nodeIdStr field.Id field.Kind
+            sliderValue ctx nodeIdStr field.Id field.Kind
 
             if inert then
                 defects.Add(PreEmitDefect.InertControl(nodeIdStr, sprintf "FormField(%s)" field.Id))
@@ -5693,7 +5854,8 @@ module private FormRules =
             // chip route unjudged.
             ratingAndColourValue ctx n.Id item.Name item.Kind
             tokensValue ctx n.Id item.Name item.Kind
-            curveValue ctx n.Id item.Name item.Kind)
+            curveValue ctx n.Id item.Name item.Kind
+            sliderValue ctx n.Id item.Name item.Kind)
 
     let fileUpload (ctx: WalkContext) (n: Node<'Msg>) (spec: FileUploadSpec<'Msg>) : unit =
         let defects = ctx.Defects
@@ -6279,11 +6441,25 @@ module private ContentRules =
         | TextSource.Literal s when s.Trim() = "" -> defects.Add(PreEmitDefect.EmbedWithoutTitle n.Id)
         | _ -> ()
 
-        if
-            List.contains EmbedPermission.AllowScripts spec.Permissions
-            && List.contains EmbedPermission.AllowSameOrigin spec.Permissions
-        then
-            defects.Add(PreEmitDefect.EmbedSandboxWeakened n.Id)
+        match spec.Src, spec.SrcDoc with
+        | None, None -> defects.Add(PreEmitDefect.EmbedSourceShape(n.Id, "neither 'src' nor 'srcDoc' is set"))
+        | Some _, Some _ -> defects.Add(PreEmitDefect.EmbedSourceShape(n.Id, "both 'src' and 'srcDoc' are set"))
+        | _ -> ()
+
+        match spec.SrcDoc with
+        | Some rawHtml ->
+            if not (List.isEmpty spec.Permissions) then
+                defects.Add(PreEmitDefect.EmbedInlinePermissionsDisallowed n.Id)
+
+            match EmissionGrammar.findSrcDocUnsafeReason rawHtml with
+            | Some reason -> defects.Add(PreEmitDefect.EmbedUnsafeSrcDoc(n.Id, reason))
+            | None -> ()
+        | None ->
+            if
+                List.contains EmbedPermission.AllowScripts spec.Permissions
+                && List.contains EmbedPermission.AllowSameOrigin spec.Permissions
+            then
+                defects.Add(PreEmitDefect.EmbedSandboxWeakened n.Id)
 
     // FUARAN126 / FUARAN127: the tree's two rules, reported
     // independently of each other for FUARAN113's reason — a tree can carry

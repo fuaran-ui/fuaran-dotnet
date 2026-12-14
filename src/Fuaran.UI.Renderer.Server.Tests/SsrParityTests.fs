@@ -1999,3 +1999,115 @@ let customRefusalReasonParityTests =
                   (face "f3" (Some(strictHash "SHA256" "declared")) [])
               |> startsInside "f3" sanitisedRefusalGolden
           } ]
+
+[<Tests>]
+let themeScopeAndEmbedHtmlSsrTests =
+    testList
+        "SSR — Box ThemeScope scoping, Strict CSP, and Theme.scopeBox (Phase 3179, D80)"
+        [ test "unheaded Box with ThemeScope emits deterministic custom properties on the container element only" {
+              let scoped =
+                  Fuaran.section "scoped-box" [ Fuaran.markdown "inner-md" "Body" ]
+                  |> Fuaran.withThemeScope [ "--fuaran-surface-bg", "#f1f5f9"; "--fuaran-color-primary", "#0f766e" ]
+
+              let sibling = Fuaran.section "sibling-box" [ Fuaran.markdown "sib-md" "Other" ]
+              let root = Fuaran.section "root-box" [ scoped; sibling ]
+
+              let html = Render.renderWith Registry.empty BindingResolver.empty root
+
+              Expect.stringContains
+                  html
+                  "--fuaran-color-primary:#0f766e;--fuaran-surface-bg:#f1f5f9"
+                  "valid custom properties emitted in sorted order on container"
+
+              // Must not leak onto sibling or parent
+              let sibStart = html.IndexOf("data-fuaran-node-id=\"sibling-box\"")
+              let sibSlice = html.Substring(sibStart, 120)
+              Expect.isFalse (sibSlice.Contains("--fuaran-")) "sibling container has no leaked themeScope vars"
+          }
+
+          test "unheaded Flex Box with gap combines themeScope and layout declarations into one style attribute" {
+              let box =
+                  Fuaran.box
+                      "flex-themed"
+                      { Defaults.box with
+                          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+                          ThemeScope = Some(Map.ofList [ "--fuaran-color-primary", "#1d4ed8" ])
+                          Children = [ Fuaran.markdown "c" "Hello" ] }
+
+              let html = Render.renderWith Registry.empty BindingResolver.empty box
+
+              Expect.stringContains
+                  html
+                  "style=\"--fuaran-color-primary:#1d4ed8;gap:12px\""
+                  "Permissive emits single combined style attribute"
+          }
+
+          test "headed Box places ThemeScope on outer role element so header and card-body both inherit" {
+              let card =
+                  Fuaran.box
+                      "card-themed"
+                      { Defaults.box with
+                          Role = BoxRole.Section
+                          Heading = Some(TextSource.Literal "Header")
+                          ThemeScope = Some(Map.ofList [ "--fuaran-color-primary", "#7c3aed" ])
+                          Children = [ Fuaran.markdown "c" "Body" ] }
+
+              let html = Render.renderWith Registry.empty BindingResolver.empty card
+              let headerIdx = html.IndexOf("<header")
+
+              Expect.isGreaterThan headerIdx 0 "headed box emits header"
+
+              let outerPrefix = html.Substring(0, headerIdx)
+
+              Expect.isTrue
+                  (outerPrefix.Contains("style=\"--fuaran-color-primary:#7c3aed\""))
+                  "outer section tag holds themeScope before <header>"
+          }
+
+          test "Strict CSP routes ThemeScope through slot 'theme' with zero inline style attributes" {
+              let box =
+                  Fuaran.section "strict-theme-box" [ Fuaran.markdown "m" "Strict" ]
+                  |> Fuaran.withThemeScope [ "--fuaran-color-primary", "#0f766e" ]
+
+              let html =
+                  Render.renderWithCsp (Csp.Strict "n0nce") Registry.empty BindingResolver.empty box
+
+              let expectedClass =
+                  Csp.generatedClass "strict-theme-box" "theme" [ "--fuaran-color-primary", "#0f766e" ]
+
+              Expect.isFalse (html.Contains(" style=\"")) "Strict CSP emits no inline style attribute"
+              Expect.stringContains html expectedClass "Strict CSP references derived fuaran-csp class"
+
+              Expect.stringContains
+                  html
+                  ("." + expectedClass + "{--fuaran-color-primary:#0f766e}")
+                  "collector emits CSS rule"
+          }
+
+          test "defence-in-depth refuses unvalidated invalid themeScope keys/values with refusal attr" {
+              let bad =
+                  Fuaran.section "bad-theme-box" [ Fuaran.markdown "m" "Bad" ]
+                  |> Fuaran.withThemeScope
+                      [ "color", "red"
+                        "--fuaran-color-primary", "url(https://evil.example/x)"
+                        "--fuaran-space-4", "1rem" ]
+
+              let html = Render.renderWith Registry.empty BindingResolver.empty bad
+
+              Expect.stringContains html "--fuaran-space-4:1rem" "valid entry still survives"
+              Expect.stringContains html "data-fuaran-css-refused=\"themeScope\"" "refusal attribute emitted"
+              Expect.isFalse (html.Contains("evil.example")) "unsafe url() stripped"
+          }
+
+          test "Theme.scopeBox attaches full theme custom properties cleanly to a Box" {
+              let customTheme =
+                  { Defaults.theme with
+                      BorderWidth = "2px" }
+
+              let box =
+                  Fuaran.section "themed-box" [ Fuaran.markdown "m" "Body" ]
+                  |> Theme.scopeBox customTheme
+
+              let html = Render.renderWith Registry.empty BindingResolver.empty box
+              Expect.stringContains html "--fuaran-border-width:2px" "Theme.scopeBox propagates overridden Theme token"
+          } ]

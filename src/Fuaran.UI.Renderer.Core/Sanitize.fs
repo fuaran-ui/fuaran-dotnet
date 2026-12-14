@@ -188,6 +188,35 @@ let sanitizeCssValueForSlot (slot: string) (value: string) : string * (string * 
     else
         Fuaran.UI.EmissionGrammar.cssRefusalValue, [ cssRefusalAttribute, slot ]
 
+/// Defence-in-depth render-time sanitizer for `Box.ThemeScope` (Phase 3179, D80).
+/// Keeps only sorted entries whose key matches `^--fuaran-[a-z0-9-]+$` and whose
+/// value is non-empty and passes `isSafeStyleContentValue`; any rejected entry
+/// emits one `[ cssRefusalAttribute, "themeScope" ]` refusal attribute.
+let sanitizeThemeScope (scope: Map<string, string> option) : (string * string) list * (string * string) list =
+    match scope with
+    | None -> [], []
+    | Some m when Map.isEmpty m -> [], []
+    | Some m ->
+        let mutable refused = false
+        let kept = ResizeArray<string * string>()
+
+        for k, v in m |> Map.toList |> List.sortBy fst do
+            if
+                Fuaran.UI.EmissionGrammar.isFuaranCustomPropertyName k
+                && Fuaran.UI.EmissionGrammar.isSafeThemeScopeValue v
+            then
+                kept.Add(k, v)
+            else
+                refused <- true
+
+        let attrs =
+            if refused then
+                [ cssRefusalAttribute, "themeScope" ]
+            else
+                []
+
+        Seq.toList kept, attrs
+
 /// Is this value safe to write into raw `<style>` element CONTENT? The shared
 /// CSS grammar (`isSafeCssValue`) plus a refused `<` and `>`, and a refused
 /// null: a `<style>` element's content is not escaped, and the HTML parser ends
@@ -1240,3 +1269,8 @@ let sanitizeMarkdownHtml (html: string) : string =
             next <- scrubPass current
 
         current
+
+/// Defence-in-depth sanitizer for `Embed.SrcDoc` inline HTML (Phase 3179, D80).
+/// Runs the fixed-point HTML scrub pass (`sanitizeMarkdownHtml`) before binding
+/// `srcdoc` inside a strictly `sandbox=""` iframe.
+let sanitizeEmbedSrcDoc (html: string) : string = sanitizeMarkdownHtml html

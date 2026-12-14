@@ -367,6 +367,7 @@ module Operability =
         | FormFieldKind.Number _ -> Some(Slot.Number(None, None, false))
         | FormFieldKind.RangedNumber(_, _, min, max, step)
         | FormFieldKind.Range(_, _, min, max, step) -> Some(Slot.Number(min, max, integralStep step))
+        | FormFieldKind.Slider(max, min, _, step, _, _) -> Some(Slot.Number(Some min, Some max, integralStep step))
         | FormFieldKind.Rating(allowHalf, max, _, _) -> Some(Slot.Number(Some 0.0, Some(float max), not allowHalf))
         | FormFieldKind.Checkbox _
         | FormFieldKind.Toggle _ -> Some Slot.Boolean

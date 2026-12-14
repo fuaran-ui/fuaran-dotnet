@@ -455,7 +455,7 @@ module SeparationStrategy =
             | _ -> None
 
 /// Richer perceptual and structural theme constraints evaluated by `Fuaran.UI.ColourDesigner`
-/// and serialized losslessly inside v1 `ThemeManifest` JSON via `InvariantKind.Unknown`.
+/// and promoted into first-class `Fuaran.UI.ThemeManifest.InvariantKind` cases.
 [<RequireQualifiedAccess>]
 type DesignerInvariant =
     /// Non-text UI control or indicator contrast floor (e.g. `3.0` for borders, focus rings, selection bars).
@@ -474,7 +474,7 @@ type WeightedDesignerInvariant =
     { Invariant: DesignerInvariant
       Weight: float }
 
-/// Conversion and wire helpers for `DesignerInvariant`.
+/// Conversion and wire helpers for `DesignerInvariant`, delegating directly to `Fuaran.UI.ThemeManifest.InvariantKind`.
 module DesignerInvariant =
 
     let private tryField (name: string) (fields: (string * JVal) list) : JVal option =
@@ -490,14 +490,25 @@ module DesignerInvariant =
         | JBool b -> Some b
         | _ -> None
 
-    /// Canonical wire discriminator for a `DesignerInvariant`.
+    /// Project a `DesignerInvariant` directly into its promoted `Fuaran.UI.ThemeManifest.InvariantKind` carrier.
+    let toManifestInvariant (weight: float) (inv: DesignerInvariant) : Invariant =
+        let kindVal =
+            match inv with
+            | DesignerInvariant.NonTextContrastFloor(role, againstRole, minRatio) ->
+                InvariantKind.NonTextContrastFloor(role, againstRole, minRatio)
+            | DesignerInvariant.LightnessEnvelope(token, env) ->
+                InvariantKind.LightnessEnvelope(token, env.Min, env.Max)
+            | DesignerInvariant.ChromaEnvelope(token, env) -> InvariantKind.ChromaEnvelope(token, env.Min, env.Max)
+            | DesignerInvariant.PerceptualSeparation(roleA, roleB, minDeltaE, includeCvd) ->
+                InvariantKind.PerceptualSeparation(roleA, roleB, minDeltaE, includeCvd)
+            | DesignerInvariant.RampValid(rampToken, rk, labelToken) ->
+                InvariantKind.RampValid(rampToken, rk, labelToken)
+
+        Invariant.createWeighted weight kindVal
+
+    /// Canonical wire discriminator for a `DesignerInvariant`, delegated to `ThemeManifest.Invariant.kind`.
     let kind (inv: DesignerInvariant) : string =
-        match inv with
-        | DesignerInvariant.NonTextContrastFloor _ -> "NonTextContrastFloor"
-        | DesignerInvariant.LightnessEnvelope _ -> "LightnessEnvelope"
-        | DesignerInvariant.ChromaEnvelope _ -> "ChromaEnvelope"
-        | DesignerInvariant.PerceptualSeparation _ -> "PerceptualSeparation"
-        | DesignerInvariant.RampValid _ -> "RampValid"
+        toManifestInvariant Invariant.DefaultWeight inv |> Invariant.kind
 
     /// Create a `WeightedDesignerInvariant` with default weight `1.0`.
     let create (inv: DesignerInvariant) : WeightedDesignerInvariant =
@@ -508,50 +519,61 @@ module DesignerInvariant =
     let createWeighted (weight: float) (inv: DesignerInvariant) : WeightedDesignerInvariant =
         { Invariant = inv; Weight = weight }
 
-    /// Project a `DesignerInvariant` into a v1 `Fuaran.UI.ThemeManifest.Invariant` via `InvariantKind.Unknown`
-    /// so it round-trips losslessly through `Fuaran.UI.ThemeManifest.Encode` and `Decode` without altering `InvariantKind`.
-    let toManifestInvariant (weight: float) (inv: DesignerInvariant) : Invariant =
-        let members =
-            match inv with
-            | DesignerInvariant.NonTextContrastFloor(role, againstRole, minRatio) ->
-                [ "againstRole", JStr againstRole
-                  "minRatio", JFloat minRatio
-                  "role", JStr role ]
-            | DesignerInvariant.LightnessEnvelope(token, env) ->
-                [ "max", JFloat env.Max; "min", JFloat env.Min; "token", JStr token ]
-            | DesignerInvariant.ChromaEnvelope(token, env) ->
-                [ "max", JFloat env.Max; "min", JFloat env.Min; "token", JStr token ]
-            | DesignerInvariant.PerceptualSeparation(roleA, roleB, minDeltaE, includeCvd) ->
-                [ "includeCvd", JBool includeCvd
-                  "minDeltaE", JFloat minDeltaE
-                  "roleA", JStr roleA
-                  "roleB", JStr roleB ]
-            | DesignerInvariant.RampValid(rampToken, rk, labelToken) ->
-                let rkStr =
-                    match rk with
-                    | RampKind.Sequential -> "Sequential"
-                    | RampKind.Diverging -> "Diverging"
-
-                [ "labelToken", JStr labelToken
-                  "rampKind", JStr rkStr
-                  "rampToken", JStr rampToken ]
-
-        Invariant.createWeighted weight (InvariantKind.Unknown(kind inv, members))
-
-    /// Project a `WeightedDesignerInvariant` into a v1 `Fuaran.UI.ThemeManifest.Invariant`.
+    /// Project a `WeightedDesignerInvariant` into a `Fuaran.UI.ThemeManifest.Invariant`.
     let weightedToManifestInvariant (w: WeightedDesignerInvariant) : Invariant =
         toManifestInvariant w.Weight w.Invariant
 
-    /// Attempt to recover a `WeightedDesignerInvariant` from a v1 `Fuaran.UI.ThemeManifest.Invariant`.
-    /// Returns `Ok None` for standard v1 `InvariantKind` cases or unrecognised third-party `Unknown` kinds,
-    /// `Ok (Some ...)` when one of the five `DesignerInvariant` kinds decodes cleanly, and `Error` when a
-    /// `DesignerInvariant` discriminator carries malformed member payloads.
+    /// Attempt to recover a `WeightedDesignerInvariant` from a `Fuaran.UI.ThemeManifest.Invariant`.
+    /// Returns `Ok None` for non-perceptual manifest `InvariantKind` cases or unrecognised `Unknown` kinds,
+    /// `Ok (Some ...)` when one of the five promoted kinds validates within designer bounds, and `Error` when
+    /// one of the five kinds carries out-of-range or empty member payloads.
     let tryFromManifestInvariant (inv: Invariant) : Result<WeightedDesignerInvariant option, string> =
+        let wrap (d: DesignerInvariant) =
+            Ok(Some { Invariant = d; Weight = inv.Weight })
+
+        let validateNonText (role: string) (against: string) (ratio: float) =
+            if role <> "" && against <> "" && ratio >= 1.0 && ratio <= 21.0 then
+                wrap (DesignerInvariant.NonTextContrastFloor(role, against, ratio))
+            else
+                Error
+                    "NonTextContrastFloor requires non-empty 'role', non-empty 'againstRole', and 'minRatio' in [1.0, 21.0]."
+
+        let validateLightness (tok: string) (lo: float) (hi: float) =
+            if tok <> "" && lo >= 0.0 && hi <= 1.0 && lo <= hi then
+                wrap (DesignerInvariant.LightnessEnvelope(tok, { Min = lo; Max = hi }))
+            else
+                Error "LightnessEnvelope requires non-empty 'token' and 0.0 <= 'min' <= 'max' <= 1.0."
+
+        let validateChroma (tok: string) (lo: float) (hi: float) =
+            if tok <> "" && lo >= 0.0 && lo <= hi then
+                wrap (DesignerInvariant.ChromaEnvelope(tok, { Min = lo; Max = hi }))
+            else
+                Error "ChromaEnvelope requires non-empty 'token' and 0.0 <= 'min' <= 'max'."
+
+        let validateSeparation (a: string) (b: string) (minDe: float) (cvd: bool) =
+            if a <> "" && b <> "" && minDe >= 0.0 then
+                wrap (DesignerInvariant.PerceptualSeparation(a, b, minDe, cvd))
+            else
+                Error
+                    "PerceptualSeparation requires non-empty 'roleA', non-empty 'roleB', 'minDeltaE' >= 0.0, and boolean 'includeCvd'."
+
+        let validateRamp (rt: string) (rk: RampKind) (lt: string) =
+            if rt <> "" && lt <> "" then
+                wrap (DesignerInvariant.RampValid(rt, rk, lt))
+            else
+                Error
+                    "RampValid requires non-empty 'rampToken', 'rampKind' ('Sequential' or 'Diverging'), and non-empty 'labelToken'."
+
         match inv.Kind with
         | InvariantKind.ContrastFloor _
         | InvariantKind.UsageBudget _
         | InvariantKind.MotionVoice _
         | InvariantKind.ChartSeriesDistinct -> Ok None
+        | InvariantKind.NonTextContrastFloor(role, against, ratio) -> validateNonText role against ratio
+        | InvariantKind.LightnessEnvelope(tok, lo, hi) -> validateLightness tok lo hi
+        | InvariantKind.ChromaEnvelope(tok, lo, hi) -> validateChroma tok lo hi
+        | InvariantKind.PerceptualSeparation(a, b, minDe, cvd) -> validateSeparation a b minDe cvd
+        | InvariantKind.RampValid(rt, rk, lt) -> validateRamp rt rk lt
         | InvariantKind.Unknown(k, members) ->
             match k with
             | "NonTextContrastFloor" ->
@@ -560,12 +582,7 @@ module DesignerInvariant =
                     tryField "againstRole" members |> Option.bind asString,
                     tryField "minRatio" members |> Option.bind JVal.asFloat
                 with
-                | Some role, Some against, Some ratio when role <> "" && against <> "" && ratio >= 1.0 && ratio <= 21.0 ->
-                    Ok(
-                        Some
-                            { Invariant = DesignerInvariant.NonTextContrastFloor(role, against, ratio)
-                              Weight = inv.Weight }
-                    )
+                | Some role, Some against, Some ratio -> validateNonText role against ratio
                 | _ ->
                     Error
                         "NonTextContrastFloor requires non-empty 'role', non-empty 'againstRole', and 'minRatio' in [1.0, 21.0]."
@@ -575,12 +592,7 @@ module DesignerInvariant =
                     tryField "min" members |> Option.bind JVal.asFloat,
                     tryField "max" members |> Option.bind JVal.asFloat
                 with
-                | Some tok, Some lo, Some hi when tok <> "" && lo >= 0.0 && hi <= 1.0 && lo <= hi ->
-                    Ok(
-                        Some
-                            { Invariant = DesignerInvariant.LightnessEnvelope(tok, { Min = lo; Max = hi })
-                              Weight = inv.Weight }
-                    )
+                | Some tok, Some lo, Some hi -> validateLightness tok lo hi
                 | _ -> Error "LightnessEnvelope requires non-empty 'token' and 0.0 <= 'min' <= 'max' <= 1.0."
             | "ChromaEnvelope" ->
                 match
@@ -588,12 +600,7 @@ module DesignerInvariant =
                     tryField "min" members |> Option.bind JVal.asFloat,
                     tryField "max" members |> Option.bind JVal.asFloat
                 with
-                | Some tok, Some lo, Some hi when tok <> "" && lo >= 0.0 && lo <= hi ->
-                    Ok(
-                        Some
-                            { Invariant = DesignerInvariant.ChromaEnvelope(tok, { Min = lo; Max = hi })
-                              Weight = inv.Weight }
-                    )
+                | Some tok, Some lo, Some hi -> validateChroma tok lo hi
                 | _ -> Error "ChromaEnvelope requires non-empty 'token' and 0.0 <= 'min' <= 'max'."
             | "PerceptualSeparation" ->
                 match
@@ -602,12 +609,7 @@ module DesignerInvariant =
                     tryField "minDeltaE" members |> Option.bind JVal.asFloat,
                     tryField "includeCvd" members |> Option.bind asBool
                 with
-                | Some a, Some b, Some minDe, Some cvd when a <> "" && b <> "" && minDe >= 0.0 ->
-                    Ok(
-                        Some
-                            { Invariant = DesignerInvariant.PerceptualSeparation(a, b, minDe, cvd)
-                              Weight = inv.Weight }
-                    )
+                | Some a, Some b, Some minDe, Some cvd -> validateSeparation a b minDe cvd
                 | _ ->
                     Error
                         "PerceptualSeparation requires non-empty 'roleA', non-empty 'roleB', 'minDeltaE' >= 0.0, and boolean 'includeCvd'."
@@ -623,12 +625,7 @@ module DesignerInvariant =
                     tryField "rampKind" members |> Option.bind asString |> Option.bind parseRampKind,
                     tryField "labelToken" members |> Option.bind asString
                 with
-                | Some rt, Some rk, Some lt when rt <> "" && lt <> "" ->
-                    Ok(
-                        Some
-                            { Invariant = DesignerInvariant.RampValid(rt, rk, lt)
-                              Weight = inv.Weight }
-                    )
+                | Some rt, Some rk, Some lt -> validateRamp rt rk lt
                 | _ ->
                     Error
                         "RampValid requires non-empty 'rampToken', 'rampKind' ('Sequential' or 'Diverging'), and non-empty 'labelToken'."

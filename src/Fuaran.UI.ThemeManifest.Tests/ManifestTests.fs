@@ -560,6 +560,67 @@ let schemaByteLawTests =
               Expect.isFalse
                   (valid """{"invariants":[{"kind":"FocusRing"}],"tokens":{}}""")
                   "an unknown kind is outside the authoring enum, though decoders keep it"
+          }
+
+          test
+              "all five promoted perceptual InvariantKind cases round-trip canonically, satisfy schema, and validate clean" {
+              let promoted =
+                  [ Invariant.createWeighted 1.5 (InvariantKind.NonTextContrastFloor("focus-ring", "surface-bg", 3.0))
+                    Invariant.createWeighted 0.8 (InvariantKind.LightnessEnvelope("surface-bg", 0.94, 1.0))
+                    Invariant.create (InvariantKind.ChromaEnvelope("surface-bg", 0.0, 0.03))
+                    Invariant.createWeighted
+                        2.0
+                        (InvariantKind.PerceptualSeparation("tone.brand", "tone.critical", 18.0, true))
+                    Invariant.create (
+                        InvariantKind.RampValid("sequential", RampKind.Sequential, "chart.ramp.label-ink")
+                    )
+                    Invariant.createWeighted
+                        1.2
+                        (InvariantKind.RampValid("diverging", RampKind.Diverging, "chart.ramp.label-ink")) ]
+
+              let m =
+                  { decodeOk exampleText with
+                      Invariants = promoted }
+
+              let json = Encode.encode m
+              let back = decodeOk json
+
+              Expect.equal back.Invariants m.Invariants "all 5 promoted InvariantKind cases round-trip structurally"
+              Expect.equal (Encode.encode back) json "re-encode is byte-identical"
+              Expect.isEmpty (ThemeManifest.validate back) "no INVARIANT_KIND_UNKNOWN defects on promoted kinds"
+
+              let kinds = back.Invariants |> List.map Invariant.kind
+
+              Expect.equal
+                  kinds
+                  [ "NonTextContrastFloor"
+                    "LightnessEnvelope"
+                    "ChromaEnvelope"
+                    "PerceptualSeparation"
+                    "RampValid"
+                    "RampValid" ]
+                  "stable discriminator strings"
+
+              let minimalJson =
+                  """{"invariants":[{"kind":"RampValid","labelToken":"lbl","rampToken":"seq"},{"kind":"PerceptualSeparation","minDeltaE":12,"roleA":"a","roleB":"b"}],"tokens":{}}"""
+
+              let decodedMinimal = decodeOk minimalJson
+
+              Expect.equal
+                  (Encode.encode decodedMinimal)
+                  minimalJson
+                  "omitted-default RampValid and PerceptualSeparation canonical form"
+
+              let schema = manifestSchema.Value
+              use doc = JsonDocument.Parse(json)
+              Expect.isTrue (schema.Evaluate(doc.RootElement).IsValid) "schema admits promoted kinds"
+
+              let verified = ThemeBridge.verify back
+
+              Expect.equal
+                  verified.Deferred.Length
+                  6
+                  "promoted kinds surface cleanly as deferred perceptual checks in ThemeBridge"
           } ]
 
 [<Tests>]

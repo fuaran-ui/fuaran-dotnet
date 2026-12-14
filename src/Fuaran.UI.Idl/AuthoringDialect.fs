@@ -115,7 +115,15 @@ let structuralChildren: DialectElement list =
           "Filter"
           "Filters.items"
           "one FilterSpec; the element is named for the domain, the field for the shape"
-          [ "kind"; "name"; "label"; "allowFreeText"; "max"; "allowHalf" ]
+          [ "kind"
+            "name"
+            "label"
+            "allowFreeText"
+            "max"
+            "allowHalf"
+            "min"
+            "step"
+            "unit" ]
       // Phase 750 — `tone-field` / `default-tone` accompany <Tone> children.
       // Phases 861 / 863 / 873 — `sortable` / `editable` on a column narrow the
       // grid's behaviour and never widen it; absent means inherit.
@@ -302,6 +310,8 @@ let attributeOnly: (string * string) list =
 /// attribute side is in `attributeOnly`); a GAP is not authorable at all.
 let notChildAuthorable: (string * string) list =
     [ "Box.layout", "flattening — the convenience elements' `orientation` / `wrap` / `cols` attributes"
+      "Box.themeScope", "GAP — no VB attribute/element spelling; authored via F# / C# / TS / wire `themeScope`"
+      "Box.keyBindings", "GAP — the VB tier spells no Action vocabulary, in either shape"
       "Chart.source", "narrowed — the `source` attribute carries a query name, widened to a Binding on translation"
       "Chart.yFields", "narrowed — `y-fields`, a comma-separated string"
       "Chart.valueFormat", "sugar — the `value-format-*` attribute family"
@@ -403,6 +413,7 @@ let csharpEnums: CSharpEnumMirror list =
       mirror "SurfaceRole" "SurfaceRole"
       mirror "TextDirection" "TextDirection"
       mirror "Orientation" "Orientation"
+      mirror "BoxKey" "BoxKey"
       mirror "ImageVariant" "ImageVariant"
       mirror "ImageFit" "ImageFit"
       mirror "ImageAspect" "ImageAspect"

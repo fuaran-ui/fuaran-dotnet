@@ -1853,7 +1853,12 @@ let private dispatchReplaceBinding
             | _ -> None)
     | NodeKind.Embed(spec) ->
         into [ "Src" ] (function
-            | "Src" -> take SlotType.ofString (fun v -> NodeKind.Embed { spec with Src = v })
+            | "Src" ->
+                take SlotType.ofString (fun v ->
+                    NodeKind.Embed
+                        { spec with
+                            Src = Some v
+                            SrcDoc = None })
             | _ -> None)
     | NodeKind.Image(spec) ->
         into [ "Src" ] (function

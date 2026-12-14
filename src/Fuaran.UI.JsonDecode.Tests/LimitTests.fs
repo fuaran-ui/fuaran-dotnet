@@ -192,6 +192,24 @@ let tests =
               expectLimit "oversize astral string" (JsonDecode.decodeNodeObj doc)
           }
 
+          test "Embed.srcDoc at MaxStringLength decodes and past MaxStringLength is refused with LIMIT_EXCEEDED" {
+              let okDoc =
+                  "{\"id\":\"e-lim\",\"kind\":{\"$type\":\"Embed\",\"srcDoc\":\""
+                  + String.replicate WireLimits.MaxStringLength "a"
+                  + "\",\"title\":\"Max doc\"}}"
+
+              match JsonDecode.decodeNodeObj okDoc with
+              | Ok _ -> ()
+              | Error e -> failtestf "Embed.srcDoc at MaxStringLength refused (%s): %s" e.Code e.Message
+
+              let badDoc =
+                  "{\"id\":\"e-lim-bad\",\"kind\":{\"$type\":\"Embed\",\"srcDoc\":\""
+                  + String.replicate (WireLimits.MaxStringLength + 1) "a"
+                  + "\",\"title\":\"Too long\"}}"
+
+              expectLimit "Embed.srcDoc past MaxStringLength" (JsonDecode.decodeNodeObj badDoc)
+          }
+
           // ─── §21.7 — the total-payload ceiling ──────────────────────
           //
           // The five structural limits compose multiplicatively, so a document

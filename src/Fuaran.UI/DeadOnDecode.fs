@@ -128,7 +128,9 @@ let lint<'Msg> (root: Node<'Msg>) : LintFinding list =
         // reads the tier's one enumeration (`NodeChildren`) rather than a copy of it.
         match n.Kind with
         // -- Layout --
-        | NodeKind.Box _ -> ()
+        | NodeKind.Box b ->
+            for kb in b.KeyBindings do
+                findings.AddRange(callFindings nodeId kb.Action)
         | NodeKind.SplitPanel _ -> ()
         | NodeKind.Stepper _ -> ()
         | NodeKind.SummaryList _ -> ()

@@ -406,8 +406,8 @@ let private isSingleClosedCall (t: string) (openIdx: int) : bool =
 
         ok && depth = 0
 
-let private isFuaranPaintPropertyName (name: string) : bool =
-    if not (name.StartsWith("--fuaran-", StringComparison.Ordinal)) then
+let isFuaranCustomPropertyName (name: string) : bool =
+    if isNull name || not (name.StartsWith("--fuaran-", StringComparison.Ordinal)) then
         false
     else
         let ident = name.Substring 9
@@ -415,6 +415,11 @@ let private isFuaranPaintPropertyName (name: string) : bool =
         ident.Length > 0
         && ident
            |> Seq.forall (fun c -> (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '-')
+
+let private isFuaranPaintPropertyName (name: string) : bool = isFuaranCustomPropertyName name
+
+let isSafeThemeScopeValue (value: string) : bool =
+    not (isNull value) && value.Trim() <> "" && isSafeStyleContentValue value
 
 let private isLiteralColourTrimmed (t: string) : bool =
     if t = "" then
@@ -808,3 +813,173 @@ let sanitizeLinkRelAttribute (rel: string option) (sanitizedTarget: string optio
     match sanitizeLinkRel rel sanitizedTarget with
     | [] -> None
     | tokens -> Some(System.String.Join(" ", tokens))
+
+/// Scans inline HTML intended for `Embed.SrcDoc` for active-script constructs
+/// disallowed pre-emit (Phase 3179, D80): `<script>` elements, inline `on*`
+/// event-handler attributes inside HTML tags, and tag-interior `javascript:`
+/// or `vbscript:` URI schemes.
+///
+/// Mirrors the Fable-portable character-scan rules in `Sanitize` with zero regex
+/// dependencies so .NET and JS pipelines enforce identical rejection boundaries.
+let findSrcDocUnsafeReason (html: string) : string option =
+    if isNull html || html = "" then
+        None
+    else
+        let n = html.Length
+
+        let lowerChar (c: char) =
+            if c >= 'A' && c <= 'Z' then char (int c + 32) else c
+
+        let isLetter (c: char) =
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+
+        let isHtmlSpace (c: char) =
+            c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\u000C'
+
+        let isTagBoundary (idx: int) =
+            idx >= n
+            || (let c = html[idx]
+                c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '/' || c = '>')
+
+        let startsAtFolded (idx: int) (pat: string) =
+            if idx + pat.Length > n then
+                false
+            else
+                let mutable eq = true
+                let mutable k = 0
+
+                while eq && k < pat.Length do
+                    if lowerChar html[idx + k] <> pat[k] then
+                        eq <- false
+
+                    k <- k + 1
+
+                eq
+
+        let mutable reason: string option = None
+        let mutable i = 0
+
+        while i < n && reason.IsNone do
+            let lt = html.IndexOf('<', i)
+
+            if lt < 0 then
+                i <- n
+            elif startsAtFolded lt "<script" && isTagBoundary (lt + 7) then
+                reason <- Some "contains a '<script>' element"
+            else
+                let nameAt = if lt + 1 < n && html[lt + 1] = '/' then lt + 2 else lt + 1
+
+                if nameAt >= n || not (isLetter html[nameAt]) then
+                    i <- lt + 1
+                else
+                    // Walk inside tag until closing `>` or a nested `<` opening another tag.
+                    let mutable k = nameAt
+
+                    while k < n
+                          && not (isHtmlSpace html[k])
+                          && html[k] <> '/'
+                          && html[k] <> '>'
+                          && html[k] <> '<' do
+                        k <- k + 1
+
+                    let mutable inTag = k < n && html[k] <> '>' && html[k] <> '<'
+
+                    while inTag && reason.IsNone do
+                        while k < n && (isHtmlSpace html[k] || html[k] = '/') do
+                            k <- k + 1
+
+                        if k >= n || html[k] = '>' || html[k] = '<' then
+                            inTag <- false
+                        else
+                            let attrStart = k
+
+                            while k < n
+                                  && not (isHtmlSpace html[k])
+                                  && html[k] <> '/'
+                                  && html[k] <> '>'
+                                  && html[k] <> '<'
+                                  && html[k] <> '=' do
+                                k <- k + 1
+
+                            let attrLen = k - attrStart
+
+                            if
+                                attrLen > 2
+                                && lowerChar html[attrStart] = 'o'
+                                && lowerChar html[attrStart + 1] = 'n'
+                            then
+                                reason <-
+                                    Some(
+                                        sprintf
+                                            "contains an inline event-handler attribute '%s'"
+                                            (html.Substring(attrStart, attrLen))
+                                    )
+                            else
+                                while k < n && isHtmlSpace html[k] do
+                                    k <- k + 1
+
+                                if k < n && html[k] = '=' then
+                                    k <- k + 1
+
+                                    while k < n && isHtmlSpace html[k] do
+                                        k <- k + 1
+
+                                    if k < n && (html[k] = '"' || html[k] = '\'') then
+                                        let quote = html[k]
+                                        k <- k + 1
+
+                                        while k < n && html[k] <> quote && html[k] <> '<' && reason.IsNone do
+                                            if startsAtFolded k "javascript:" || startsAtFolded k "vbscript:" then
+                                                reason <-
+                                                    Some
+                                                        "contains a 'javascript:' or 'vbscript:' URI inside a tag attribute"
+                                            else
+                                                k <- k + 1
+
+                                        if k < n && html[k] = quote then
+                                            k <- k + 1
+                                        elif k < n && html[k] = '<' then
+                                            inTag <- false
+                                    else
+                                        while k < n
+                                              && not (isHtmlSpace html[k])
+                                              && html[k] <> '>'
+                                              && html[k] <> '<'
+                                              && reason.IsNone do
+                                            if startsAtFolded k "javascript:" || startsAtFolded k "vbscript:" then
+                                                reason <-
+                                                    Some
+                                                        "contains a 'javascript:' or 'vbscript:' URI inside a tag attribute"
+                                            else
+                                                k <- k + 1
+
+                    i <- if k < n && html[k] = '>' then k + 1 else k
+
+        // Fallback interior scan matching Sanitize.scrubPass for bare scheme tokens inside any `<...>` span.
+        if reason.IsNone then
+            for proto in [ "javascript:"; "vbscript:" ] do
+                let mutable pos = 0
+
+                while pos <= n - proto.Length && reason.IsNone do
+                    if startsAtFolded pos proto then
+                        let mutable b = pos - 1
+                        let mutable settled = false
+                        let mutable inside = false
+
+                        while b >= 0 && not settled do
+                            if html[b] = '<' then
+                                inside <- true
+                                settled <- true
+                            elif html[b] = '>' then
+                                settled <- true
+                            else
+                                b <- b - 1
+
+                        if inside then
+                            reason <- Some(sprintf "contains a '%s' URI inside an HTML tag" proto)
+                        else
+                            pos <- pos + proto.Length
+                    else
+                        pos <- pos + 1
+
+        reason

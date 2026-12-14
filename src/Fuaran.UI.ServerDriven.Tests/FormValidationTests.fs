@@ -878,4 +878,36 @@ let curveFloorTests =
           yield
               test "nothing sent is Required's question, not this floor's" {
                   Expect.isEmpty (submitTo [ "curve", LiveValue.Str "" ]) "empty passes the floor"
+              }
+
+          yield
+              test "Slider enforces declared [min, max] bounds on server submission" {
+                  let sliderForm =
+                      { Defaults.form<Msg> with
+                          OnSubmit = Action.Dispatch Submit
+                          Fields =
+                              [ { Defaults.formField<Msg> with
+                                    Id = "gain"
+                                    Label = TextSource.Literal "Gain"
+                                    Kind =
+                                        FormFieldKind.sliderDeclarative
+                                            (Binding.Static(Some 50.0))
+                                            0.0
+                                            100.0
+                                            (Some 5.0)
+                                            (Some "dB") } ] }
+
+                  let run vals =
+                      enforceDeclared
+                          { FormNodeId = "f-sl"
+                            Form = sliderForm
+                            Values = Map.ofList vals }
+
+                  Expect.isEmpty (run [ "gain", LiveValue.Num 50.0 ]) "in-bounds slider passes"
+                  Expect.equal (run [ "gain", LiveValue.Num -1.0 ] |> List.map _.FieldId) [ "gain" ] "below min refused"
+
+                  Expect.equal
+                      (run [ "gain", LiveValue.Num 105.0 ] |> List.map _.FieldId)
+                      [ "gain" ]
+                      "above max refused"
               } ]

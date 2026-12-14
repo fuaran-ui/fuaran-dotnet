@@ -122,6 +122,7 @@ type LocalTextProps =
     {| nodeId: string
        fieldId: string
        className: string
+       inputType: string
        required: bool
        externalValue: string
        flushOn: LocalFlushTrigger
@@ -234,10 +235,13 @@ let private renderLocalText (props: LocalTextProps) : RenderedElement =
     let inputElement =
         Html.input (
             [ prop.className props.className
-              prop.type' "text"
+              prop.type' props.inputType
               prop.id props.fieldId
               prop.required props.required
               prop.value buffer
+              if props.inputType = "password" then
+                  prop.custom ("autocomplete", "off")
+                  prop.custom ("spellcheck", "false")
               prop.onChange (fun (v: string) ->
                   dirty.current <- true
                   setBuffer v

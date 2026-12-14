@@ -810,6 +810,15 @@ let private canonicalFormField (field: FormField<'Msg>) : FormField<'Msg> =
                 x,
                 y
             )
+        | FormFieldKind.Slider(mx, mn, oc, st, unit, value) ->
+            FormFieldKind.Slider(
+                mx,
+                mn,
+                oc,
+                st,
+                unit,
+                collapse (Some(FieldValue.encodeNumber Fuaran.UI.Defaults.ControlValueDefaults.number)) value
+            )
 
     { field with Kind = kind }
 
@@ -844,6 +853,7 @@ let private canonicalFilterItem (item: FilterSpec<'Msg>) : FilterSpec<'Msg> =
         | FormFieldKind.Tokens(allowFreeText, oc, suggestions, value) ->
             FormFieldKind.Tokens(allowFreeText, oc, suggestions, collapse value)
         | FormFieldKind.Curve(method, oc, value, x, y) -> FormFieldKind.Curve(method, oc, collapse value, x, y)
+        | FormFieldKind.Slider(mx, mn, oc, st, un, value) -> FormFieldKind.Slider(mx, mn, oc, st, un, collapse value)
 
     { item with Kind = kind }
 

@@ -207,6 +207,12 @@ Friend Module Attributes
         Return Integer.Parse(Attr(el, name), CultureInfo.InvariantCulture)
     End Function
 
+    ''' <summary>An optional double attribute (Nothing when absent).</summary>
+    Friend Function OptDoubleAttr(el As XElement, name As String) As Double?
+        If Not HasAttr(el, name) Then Return Nothing
+        Return Double.Parse(Attr(el, name), CultureInfo.InvariantCulture)
+    End Function
+
     ''' <summary>An optional string attribute (Nothing when absent).</summary>
     Friend Function OptStr(el As XElement, name As String) As String
         If Not HasAttr(el, name) Then Return Nothing
