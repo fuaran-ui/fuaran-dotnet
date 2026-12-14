@@ -24,11 +24,13 @@
   Switches stack: -SkipFormat / -SkipBuild / -SkipTests / -SkipFable for fast
   iteration loops inside the verify mode.
 
-  -Lane pure|fast|full (Phase 1553) SELECTS TESTS rather than dropping a stage,
+  -Lane pure|fast|full|selected (Phase 1553 / 3191) SELECTS TESTS rather than dropping a stage,
   so a change can be gated in seconds before a merge and the full gate spent
   once, on the merged tree. It is a NAMED lane and is therefore visible in
   whatever gate command a result quotes; a -Skip* switch is not. Default `full`
-  is byte-identical to the pre-1553 gate.
+  is byte-identical to the pre-1553 gate. `-Lane selected -Manifest <path>` reads
+  a JSON manifest emitted by `tools/select-tests.ps1` and runs only the selected
+  suites and stage guards (failing closed if forced or empty).
 
   "Every Expecto suite" means the roster declared in `test-suites.json`, which
   `Build.fs`'s `Test` target reads too — so this script and the FAKE pipeline
@@ -103,10 +105,11 @@ param(
     # result resolves this script by its filename and pins its hash, so a SECOND gate script would
     # read as permanent drift; one parameter on the existing file moves that hash exactly once.
     #
-    #   pure - the roster's `"lane": "pure"` suites only: no filesystem, no corpus. Seconds.
-    #   fast - every suite but the roster's `"lane": "slow"` ones, with `Lanes.slow`-marked
-    #          subtrees dropped inside the suites that do run. The pre-merge lane.
-    #   full - the whole suite (default). The RELEASE lane, and the only lane a release may cite.
+    #   pure     - the roster's `"lane": "pure"` suites only: no filesystem, no corpus. Seconds.
+    #   fast     - every suite but the roster's `"lane": "slow"` ones, with `Lanes.slow`-marked
+    #              subtrees dropped inside the suites that do run. The pre-merge lane.
+    #   full     - the whole suite (default). The RELEASE lane, and the only lane a release may cite.
+    #   selected - suites and stage legs named in -Manifest <path> (`tools/select-tests.ps1`).
     #
     # The lane rides the recorded gate COMMAND STRING, so a result says which lane produced it
     # rather than leaving a reader to assume the full one - which is what makes a lane honest where
@@ -138,8 +141,9 @@ param(
     # for a half-dropping lane to buy. Selecting a half is what the stage script's own
     # `-SkipPortability` / `-SkipLaws` are for: they stay switches, named in whatever command a
     # result quotes, for exactly the reason `-SkipFable` is not a lane.
-    [ValidateSet('pure', 'fast', 'full')]
-    [string] $Lane = 'full'
+    [ValidateSet('pure', 'fast', 'full', 'selected')]
+    [string] $Lane = 'full',
+    [string] $Manifest = ''
 )
 
 $ErrorActionPreference = "Stop"
@@ -149,6 +153,36 @@ function Write-Step {
     param([string] $message)
     Write-Host ""
     Write-Host "── $message ──────────────────────────────────────────────" -ForegroundColor Cyan
+}
+
+function Write-GateLeg {
+    param(
+        [string] $Name,
+        [int] $Passed = 0,
+        [int] $Failed = 0,
+        [int] $Skipped = 0
+    )
+    if ($Skipped -gt 0) {
+        Write-Host "GATE-LEG $Name passed=$Passed failed=$Failed skipped=$Skipped"
+    }
+    else {
+        Write-Host "GATE-LEG $Name passed=$Passed failed=$Failed"
+    }
+}
+
+function Fail-GateLeg {
+    param(
+        [string] $Name,
+        [int] $ExitCode,
+        [string] $Message,
+        [switch] $EmitLegCount
+    )
+    if ($EmitLegCount) {
+        Write-GateLeg -Name $Name -Passed 0 -Failed 1
+    }
+    Write-Host "== verify FAILED at: $Name" -ForegroundColor Red
+    Write-Error $Message
+    exit $ExitCode
 }
 
 # ─── -Demo: delegate to the launcher ─────────────────────────────────
@@ -236,7 +270,75 @@ function Test-SuiteInLane {
     }
 }
 
-if ($Lane -ne "full") {
+if ($Lane -eq "selected") {
+    if ([string]::IsNullOrWhiteSpace($Manifest)) {
+        Write-Error "-Lane selected requires -Manifest <path> (or --manifest <path>)."
+        exit 1
+    }
+    if (-not (Test-Path $Manifest)) {
+        Write-Error "Selection manifest not found at: $Manifest"
+        exit 1
+    }
+    $selManifest = [System.IO.File]::ReadAllText((Resolve-Path $Manifest).Path) | ConvertFrom-Json
+    if ($null -ne $selManifest.forced) {
+        Write-Error ("Selection manifest is FORCED ({0}: {1}) — run '-Lane full' instead." -f $selManifest.forced.rule, $selManifest.forced.path)
+        exit 1
+    }
+    $selectedUnits = @($selManifest.units | ForEach-Object { ([string]$_.unit).Trim() } | Where-Object { $_ -ne '' })
+    if ($selectedUnits.Count -eq 0) {
+        Write-Error "Selection manifest ($Manifest) specifies 0 units — refusing to run an empty gate."
+        exit 1
+    }
+
+    $suiteByProj = @{}
+    $suiteByStem = @{}
+    foreach ($s in $testSuites) {
+        $normP = ([string]$s.project).Trim().Replace('\', '/')
+        $suiteByProj[$normP] = $true
+        $stem = [IO.Path]::GetFileNameWithoutExtension($normP)
+        if (-not $suiteByStem.ContainsKey($stem)) { $suiteByStem[$stem] = $normP }
+    }
+
+    $selSuites = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $selFable = $false
+    $selValCov = $false
+    $selCodes = $false
+    $selContentJs = $false
+    $selDrift = $false
+    foreach ($u in $selectedUnits) {
+        $normU = $u.Replace('\', '/')
+        switch -Exact ($normU) {
+            'fable-check' { $selFable = $true; break }
+            'validator-coverage' { $selValCov = $true; break }
+            'codes-check' { $selCodes = $true; break }
+            'content-js' { $selContentJs = $true; break }
+            'DriftChecks' { $selDrift = $true; break }
+            default {
+                if ($suiteByProj.ContainsKey($normU)) {
+                    [void]$selSuites.Add($normU)
+                }
+                elseif ($suiteByStem.ContainsKey($normU)) {
+                    [void]$selSuites.Add($suiteByStem[$normU])
+                }
+                else {
+                    Write-Error "Selection manifest ($Manifest) names unrecognised unit '$u'."
+                    exit 1
+                }
+            }
+        }
+    }
+
+    if (-not $selFable) { $SkipFable = $true }
+    if (-not $selValCov) { $SkipValidatorCoverage = $true }
+    if (-not $selCodes) { $SkipCodesCheck = $true }
+    if (-not $selContentJs) { $SkipContentJs = $true }
+    if (-not $selDrift) { $SkipDriftChecks = $true }
+
+    $testSuites = @($testSuites | Where-Object { $selSuites.Contains(([string]$_.project).Trim().Replace('\', '/')) })
+    Write-Host ""
+    Write-Host "Lane 'selected': $($testSuites.Count) suite(s), fable=$(-not $SkipFable), validator-coverage=$(-not $SkipValidatorCoverage), codes-check=$(-not $SkipCodesCheck), content-js=$(-not $SkipContentJs), DriftChecks=$(-not $SkipDriftChecks) (manifest: $Manifest)." -ForegroundColor Yellow
+}
+elseif ($Lane -ne "full") {
     $admitted = @($testSuites | Where-Object { Test-SuiteInLane $_ $Lane })
     if ($admitted.Count -eq 0) {
         # A lane that runs nothing and exits 0 is the one answer a gate must never give.
@@ -250,21 +352,22 @@ if ($Lane -ne "full") {
 
 Write-Step "dotnet tool restore"
 dotnet tool restore
-if ($LASTEXITCODE -ne 0) { Write-Error "dotnet tool restore failed (exit $LASTEXITCODE)"; exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) { Fail-GateLeg -Name 'tool-restore' -ExitCode $LASTEXITCODE -Message "dotnet tool restore failed (exit $LASTEXITCODE)" }
 
 if (-not $SkipFormat) {
     Write-Step "fantomas --check"
     dotnet fantomas --check .
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "Fantomas check failed — run 'dotnet fantomas .' to format in place."
-        exit $LASTEXITCODE
+        Fail-GateLeg -Name 'format' -ExitCode $LASTEXITCODE -EmitLegCount -Message "Fantomas check failed — run 'dotnet fantomas .' to format in place."
     }
+    Write-GateLeg -Name 'format' -Passed 1 -Failed 0
 }
 
 if (-not $SkipBuild) {
     Write-Step "dotnet build $sln -c $config"
     dotnet build $sln -c $config
-    if ($LASTEXITCODE -ne 0) { Write-Error "Build failed (exit $LASTEXITCODE)"; exit $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) { Fail-GateLeg -Name 'build' -ExitCode $LASTEXITCODE -EmitLegCount -Message "Build failed (exit $LASTEXITCODE)" }
+    Write-GateLeg -Name 'build' -Passed 1 -Failed 0
 }
 
 if (-not $SkipTests) {
@@ -287,13 +390,39 @@ if (-not $SkipTests) {
             # (`dotnet test` silently no-ops on Expecto consoles).
             # `--no-build` MUST precede `--project` or `dotnet run` forwards
             # it to Expecto.
-            if ($SkipBuild) {
-                dotnet run --project $project -c $config
+            $projNorm = ([string]$project).Trim().Replace('\', '/')
+            $needsExplicitLeg = ($projNorm -eq 'samples/csharp-authoring-poc/Fuaran.UI.CSharp.Poc.csproj') -or ($projNorm -eq 'src/Fuaran.UI.Program.Bench/Fuaran.UI.Program.Bench.fsproj')
+            if ($needsExplicitLeg) {
+                $captured = @()
+                if ($SkipBuild) {
+                    $captured = @(dotnet run --project $project -c $config 2>&1)
+                }
+                else {
+                    $captured = @(dotnet run --no-build --project $project -c $config 2>&1)
+                }
+                $suiteExit = $LASTEXITCODE
+                foreach ($cl in $captured) { Write-Host $cl }
+                $joined = ($captured | ForEach-Object { [string]$_ }) -join "`n"
+                if ($joined -match '(\d+)\s+passed,\s*(\d+)\s+failed') {
+                    Write-GateLeg -Name $projNorm -Passed ([int]$matches[1]) -Failed ([int]$matches[2])
+                }
+                elseif ($suiteExit -eq 0) {
+                    Write-GateLeg -Name $projNorm -Passed 1 -Failed 0
+                }
+                else {
+                    Write-GateLeg -Name $projNorm -Passed 0 -Failed 1
+                }
+                if ($suiteExit -ne 0) { Fail-GateLeg -Name $projNorm -ExitCode $suiteExit -Message "$project failed (exit $suiteExit)" }
             }
             else {
-                dotnet run --no-build --project $project -c $config
+                if ($SkipBuild) {
+                    dotnet run --project $project -c $config
+                }
+                else {
+                    dotnet run --no-build --project $project -c $config
+                }
+                if ($LASTEXITCODE -ne 0) { Fail-GateLeg -Name $project -ExitCode $LASTEXITCODE -Message "$project failed (exit $LASTEXITCODE)" }
             }
-            if ($LASTEXITCODE -ne 0) { Write-Error "$project failed (exit $LASTEXITCODE)"; exit $LASTEXITCODE }
         }
     }
     finally {
@@ -314,8 +443,7 @@ if (-not $SkipFable) {
 
     $fableCheck = Join-Path $PSScriptRoot "tests/fable-laws/fable-check.ps1"
     if (-not (Test-Path $fableCheck)) {
-        Write-Error "Fable stage script not found at $fableCheck"
-        exit 1
+        Fail-GateLeg -Name 'fable-check' -ExitCode 1 -EmitLegCount -Message "Fable stage script not found at $fableCheck"
     }
     # The lane reaches the stage through the SAME variable the test stage sets (Phase 1619), so the
     # Fable stage cannot run under a lane the rest of this gate did not. In a narrow lane it may
@@ -323,13 +451,15 @@ if (-not $SkipFable) {
     # `full` it writes the address and never reads one, so the skip is structurally unreachable on
     # the only lane a release may cite. See `tests/fable-laws/fable-check.ps1`.
     $env:FUARAN_TEST_LANE = $Lane
+    if ($Lane -eq 'selected') { $env:FUARAN_TEST_LANE = 'fast' }
     try {
         & $fableCheck
     }
     finally {
         Remove-Item Env:FUARAN_TEST_LANE -ErrorAction SilentlyContinue
     }
-    if ($LASTEXITCODE -ne 0) { Write-Error "Fable stage failed (exit $LASTEXITCODE)"; exit $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) { Fail-GateLeg -Name 'fable-check' -ExitCode $LASTEXITCODE -EmitLegCount -Message "Fable stage failed (exit $LASTEXITCODE)" }
+    Write-GateLeg -Name 'fable-check' -Passed 1 -Failed 0
 }
 
 if ($Validate) {
@@ -343,8 +473,9 @@ if ($Validate) {
     foreach ($project in $candidates) {
         Write-Host "Fuaran.UI.Validator: $($project.FullName)" -ForegroundColor DarkGray
         dotnet run --no-build --project $validatorProject -c $config -- $project.FullName
-        if ($LASTEXITCODE -ne 0) { Write-Error "Validator failed on $($project.FullName) (exit $LASTEXITCODE)"; exit $LASTEXITCODE }
+        if ($LASTEXITCODE -ne 0) { Fail-GateLeg -Name 'validate' -ExitCode $LASTEXITCODE -EmitLegCount -Message "Validator failed on $($project.FullName) (exit $LASTEXITCODE)" }
     }
+    Write-GateLeg -Name 'validate' -Passed $candidates.Count -Failed 0
 }
 
 # ─── Validator coverage: does this host's declaration match the vocabulary? ──
@@ -365,13 +496,14 @@ if (-not $SkipValidatorCoverage) {
     $coverageScript = Join-Path $corpusRoot "validator/check-coverage.mjs"
     if (-not (Test-Path $coverageScript)) {
         Write-Host "validator coverage  NOT CHECKED - the wire-format-fixtures corpus is absent from this checkout." -ForegroundColor Yellow
+        Write-GateLeg -Name 'validator-coverage' -Passed 0 -Failed 0 -Skipped 1
     }
     else {
         node $coverageScript $PSScriptRoot
         if ($LASTEXITCODE -ne 0) {
-            Write-Error "validator-coverage.json disagrees with the corpus vocabulary (exit $LASTEXITCODE). Regenerate it with: dotnet run --project src/Fuaran.UI.JsonDecode.Tests -- --emit-vocabulary"
-            exit $LASTEXITCODE
+            Fail-GateLeg -Name 'validator-coverage' -ExitCode $LASTEXITCODE -EmitLegCount -Message "validator-coverage.json disagrees with the corpus vocabulary (exit $LASTEXITCODE). Regenerate it with: dotnet run --project src/Fuaran.UI.JsonDecode.Tests -- --emit-vocabulary"
         }
+        Write-GateLeg -Name 'validator-coverage' -Passed 1 -Failed 0
     }
 }
 
@@ -390,9 +522,9 @@ if (-not $SkipCodesCheck) {
     Write-Step "FUARAN defect codes (no code names two rules)"
     & (Join-Path $PSScriptRoot "scripts/fuaran-codes.ps1") -Check
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "FUARAN defect-code check failed (exit $LASTEXITCODE)."
-        exit $LASTEXITCODE
+        Fail-GateLeg -Name 'codes-check' -ExitCode $LASTEXITCODE -EmitLegCount -Message "FUARAN defect-code check failed (exit $LASTEXITCODE)."
     }
+    Write-GateLeg -Name 'codes-check' -Passed 1 -Failed 0
 }
 
 # ─── The shipped browser scripts (Phase 1648) ────────────────────────────────
@@ -412,24 +544,22 @@ if (-not $SkipContentJs) {
 
     $contentJs = Join-Path $PSScriptRoot "tests/content-js/run.mjs"
     if (-not (Test-Path $contentJs)) {
-        Write-Error "content-js harness not found at $contentJs"
-        exit 1
+        Fail-GateLeg -Name 'content-js' -ExitCode 1 -EmitLegCount -Message "content-js harness not found at $contentJs"
     }
 
     node $contentJs
-    if ($LASTEXITCODE -ne 0) { Write-Error "content-js harness failed (exit $LASTEXITCODE)."; exit $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) { Fail-GateLeg -Name 'content-js' -ExitCode $LASTEXITCODE -EmitLegCount -Message "content-js harness failed (exit $LASTEXITCODE)." }
 
     node $contentJs --self-test
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "content-js harness go-red self-test failed (exit $LASTEXITCODE) - a case stayed green against a subject with its behaviour removed, so that case proves nothing."
-        exit $LASTEXITCODE
+        Fail-GateLeg -Name 'content-js' -ExitCode $LASTEXITCODE -EmitLegCount -Message "content-js harness go-red self-test failed (exit $LASTEXITCODE) - a case stayed green against a subject with its behaviour removed, so that case proves nothing."
     }
 
     & (Join-Path $PSScriptRoot "scripts/sync-renderer-web.ps1") -SelfTest
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "sync-renderer-web writer self-test failed (exit $LASTEXITCODE)."
-        exit $LASTEXITCODE
+        Fail-GateLeg -Name 'content-js' -ExitCode $LASTEXITCODE -EmitLegCount -Message "sync-renderer-web writer self-test failed (exit $LASTEXITCODE)."
     }
+    Write-GateLeg -Name 'content-js' -Passed 3 -Failed 0
 }
 
 # ─── The generated artefacts: is every committed one still its generator's output? ──
@@ -455,9 +585,9 @@ if (-not $SkipDriftChecks) {
 
     dotnet run --project (Join-Path $PSScriptRoot "Build.fsproj") -- DriftChecks
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "Generated-artefact drift check failed (exit $LASTEXITCODE). The failing target names its own remedy - typically 'dotnet fsi docs/tools/authoring-pack.fsx --write' (plus --dialect lenient / --family all), 'dotnet run --project Build.fsproj -- Css', or 'pwsh scripts/sync-renderer-web.ps1 -Sync'."
-        exit $LASTEXITCODE
+        Fail-GateLeg -Name 'DriftChecks' -ExitCode $LASTEXITCODE -EmitLegCount -Message "Generated-artefact drift check failed (exit $LASTEXITCODE). The failing target names its own remedy - typically 'dotnet fsi docs/tools/authoring-pack.fsx --write' (plus --dialect lenient / --family all), 'dotnet run --project Build.fsproj -- Css', or 'pwsh scripts/sync-renderer-web.ps1 -Sync'."
     }
+    Write-GateLeg -Name 'DriftChecks' -Passed 1 -Failed 0
 }
 
 # ─── The standing draft: what sits between <Version> and the newest tag ──────
@@ -538,5 +668,6 @@ if (-not $SkipPublishCheck) {
 }
 
 Write-Host ""
+Write-Host "FUARAN_GATE_ARM=$Lane"
 Write-Host "✓ Verify passed." -ForegroundColor Green
 exit 0
