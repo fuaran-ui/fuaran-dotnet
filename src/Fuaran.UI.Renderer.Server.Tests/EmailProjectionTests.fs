@@ -792,58 +792,61 @@ let securityHardeningTests =
 
           test "FragmentRef breaks direct and mutual cycles immediately without overflowing to MaxDepth" {
               let directDecl =
+                  // fuaran-validator: disable-next-line FUARAN058 — negative fixture: the cycle is the defect under test
                   Fuaran.fragmentDecl
                       "decl-loop"
                       { Defaults.fragmentDecl<obj> with
-                          Name = "loop"
-                          Body = Fuaran.fragmentRef "ref-loop" "loop" }
+                          Name = "email-loop"
+                          Body = Fuaran.fragmentRef "ref-loop" "email-loop" }
 
               let directTree =
                   Fuaran.stack
                       "direct-root"
                       { Defaults.stack with
-                          Children = [ directDecl; Fuaran.fragmentRef "entry-loop" "loop" ] }
+                          Children = [ directDecl; Fuaran.fragmentRef "entry-loop" "email-loop" ] }
 
               let directHtml = Email.renderStatic directTree
 
               Expect.stringContains
                   directHtml
-                  (Markup.escape (RenderParity.fragmentCycleText "loop"))
+                  (Markup.escape (RenderParity.fragmentCycleText "email-loop"))
                   "direct fragment cycle must emit canonical cycle placeholder"
 
               Expect.stringContains
                   directHtml
-                  "data-fuaran-fragment-cycle=\"loop\""
+                  "data-fuaran-fragment-cycle=\"email-loop\""
                   "direct cycle marker attributes identify the fragment"
 
               Expect.isFalse (directHtml.Contains "MaxDepth") "fragment cycle must break before hitting depth limit"
 
               let mutualA =
+                  // fuaran-validator: disable-next-line FUARAN058 — negative fixture: the cycle is the defect under test
                   Fuaran.fragmentDecl
                       "decl-a"
                       { Defaults.fragmentDecl<obj> with
-                          Name = "a"
-                          Body = Fuaran.fragmentRef "ref-b" "b" }
+                          Name = "email-a"
+                          Body = Fuaran.fragmentRef "ref-b" "email-b" }
 
               let mutualB =
+                  // fuaran-validator: disable-next-line FUARAN058 — negative fixture: the cycle is the defect under test
                   Fuaran.fragmentDecl
                       "decl-b"
                       { Defaults.fragmentDecl<obj> with
-                          Name = "b"
-                          Body = Fuaran.fragmentRef "ref-a" "a" }
+                          Name = "email-b"
+                          Body = Fuaran.fragmentRef "ref-a" "email-a" }
 
               let mutualTree =
                   Fuaran.stack
                       "mutual-root"
                       { Defaults.stack with
-                          Children = [ mutualA; mutualB; Fuaran.fragmentRef "entry-a" "a" ] }
+                          Children = [ mutualA; mutualB; Fuaran.fragmentRef "entry-a" "email-a" ] }
 
               let mutualHtml = Email.renderStatic mutualTree
 
               Expect.stringContains
                   mutualHtml
-                  (Markup.escape (RenderParity.fragmentCycleText "a"))
-                  "mutual fragment cycle must report re-entered fragment 'a'"
+                  (Markup.escape (RenderParity.fragmentCycleText "email-a"))
+                  "mutual fragment cycle must report re-entered fragment 'email-a'"
 
               Expect.isFalse (mutualHtml.Contains "MaxDepth") "mutual cycle must break before hitting MaxDepth"
 
