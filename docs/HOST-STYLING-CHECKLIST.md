@@ -111,14 +111,23 @@ The class contract in Sections 2–4 is executable. `src/Fuaran.UI.Tests/CssCove
 
 ### 1.5c The tier copies are generated (Phase 432)
 
-`content/fuaran-reference.css` is the **canonical** stylesheet; every other host tier ships a byte-copy of it. Those copies are **generated, not hand-copied**:
+`content/fuaran-reference.css` is the **canonical** concatenated stylesheet (`content/fuaran-mechanics.css` + `content/fuaran-reference-skin.css`); every other host tier ships a byte-copy of it, and `@fuaran-ui/renderer` also ships standalone `fuaran-mechanics.css` (mirrored from `Fuaran.UI.Renderer/content/fuaran-mechanics.css`). Those outputs are **generated, not hand-copied**:
 
 ```powershell
-dotnet run --project Build.fsproj -- Css          # rewrite every tier copy present in this checkout
-dotnet run --project Build.fsproj -- CssCheck     # fail, naming every copy that is not byte-identical
+dotnet run --project Build.fsproj -- Css          # concatenate mechanics + skin and rewrite every tier copy present in this checkout
+dotnet run --project Build.fsproj -- CssCheck     # verify mechanics invariants, concatenation, and every tier byte-copy
 ```
 
-`CssCheck` is wired into the `Check` gate, so an edit to the canonical sheet that has not been propagated fails for the author who made it. That is the point of running it from this side: each consuming tier already locks its own copy, but only that tier's suite sees the drift, in a repo the author was not in — which is how a preceding change left two copies serving a stylesheet two rule families behind. A tier whose repo is not in the checkout is reported as *not checked* rather than passing quietly.
+`CssCheck` is wired into the `Check` gate, so an edit to `fuaran-mechanics.css` or `fuaran-reference-skin.css` that has not been concatenated and propagated fails for the author who made it. That is the point of running it from this side: each consuming tier already locks its own copy, but only that tier's suite sees the drift, in a repo the author was not in — which is how a preceding change left two copies serving a stylesheet two rule families behind. A tier whose repo is not in the checkout is reported as *not checked* rather than passing quietly.
+
+### 1.5c2 Two-layer stylesheet split: standalone `fuaran-mechanics.css` + skin (Phase 3162)
+
+`fuaran-reference.css` is built deterministically by concatenating two source layers declaring `@layer fuaran.mechanics, fuaran.surfaces, fuaran.components, fuaran.utilities;`:
+
+1. **`content/fuaran-mechanics.css` (`@layer fuaran.mechanics` plus unlayered `@media` rules):** design-language-invariant renderer layout and accessibility mechanics — logical-property RTL rules, `flex` / `grid` / `column-count` masonry (`break-inside: avoid`), the direct-child zero-margin contract (`DECISIONS.md` D35), `[hidden]` enforcement, visually-hidden `<legend>` and live-region helpers, overlay / combobox / tooltip / popover / modal positioning and z-index stacking, rating SVG mask geometry, `@media (prefers-reduced-motion: reduce)`, responsive collapse breakpoints, and `@media print` defaults + break-control rules. It contains **zero** `#rrggbb` / `oklch(...)` / `rgb(...)` aesthetic colour literals and **zero** `:root` theme variable declarations, and is packaged standalone in `Fuaran.UI.Renderer` (`content/fuaran-mechanics.css`) and `@fuaran-ui/renderer` (`@fuaran-ui/renderer/css/mechanics` / `./css/fuaran-mechanics.css`) so external design-language authors can layer their own skin over it without forking renderer mechanics.
+2. **`content/fuaran-reference-skin.css` (`@layer fuaran.surfaces, fuaran.components, fuaran.utilities`):** the Fuaran Reference aesthetic — `:root` (exact 191-variable bijection), `.fuaran-surface-{canvas|region|sunken|chrome|overlay}` token re-bindings, heading variants, content roles, font voices, density weights, emphasis, `Appearance × Tone × State`, the 5-layer orthogonal runtime state cascade, and the container auto-separation rules (`.fuaran-box-section:not([class*="fuaran-appearance-"])`, its `::before` top-rule hook, and `.fuaran-box-aside:not([class*="fuaran-appearance-"])`) consuming the 8 `--fuaran-section-auto-*` and `--fuaran-aside-auto-rule-start` custom properties.
+
+**External design-language authoring contract:** load `fuaran-mechanics.css` first, then declare your skin rules inside `@layer fuaran.surfaces`, `@layer fuaran.components`, and `@layer fuaran.utilities` (declaring `@layer fuaran.mechanics, fuaran.surfaces, fuaran.components, fuaran.utilities;` at the top of your stylesheet). Because unlayered `@media` rules in `fuaran-mechanics.css` (reduced motion, mobile collapse, print) sit above `@layer` in CSS cascade precedence, your skin gains print, RTL, overlay stacking, and D35 spacing behaviour automatically while overriding base mechanics without `!important`. If your skin supports live separation-policy switching, bind `.fuaran-box-section:not([class*="fuaran-appearance-"])` (and `::before` for `--fuaran-section-auto-rule-top`) plus `.fuaran-box-aside:not([class*="fuaran-appearance-"])` to the 8 `--fuaran-section-auto-*` / `--fuaran-aside-auto-rule-start` tokens.
 
 ### 1.5e Writing direction: the sheet is LOGICAL; the shell is not (Phase 1114)
 
