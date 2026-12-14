@@ -212,8 +212,8 @@ internal sealed class CardBuilder : NodeBuilder
     public CardBuilder Children(params NodeBuilder[] kids) { _children.AddRange(kids); return this; }
 
     // Generated BoxSpec ctor is Generated.fs declaration order (Children,
-    // Heading, Layout, Role, KeepTogether, BreakBefore); BoxLayout cases are
-    // positional since the swap.
+    // Heading, Layout, Role, KeepTogether, BreakBefore, ThemeScope); BoxLayout
+    // cases are positional since the swap.
     protected override NodeKind<object> BuildKind() =>
         NodeKind<object>.NewBox(
             new BoxSpec<object>(
@@ -223,7 +223,8 @@ internal sealed class CardBuilder : NodeBuilder
                 BoxRole.Section,
                 // Phase 1473 - the print-break declarations; a builder declares neither.
                 false,
-                false));
+                false,
+                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>()));
 }
 
 internal sealed class StackBuilder : NodeBuilder
@@ -247,7 +248,8 @@ internal sealed class StackBuilder : NodeBuilder
                 BoxRole.Group,
                 // Phase 1473 - the print-break declarations; a builder declares neither.
                 false,
-                false));
+                false,
+                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>()));
 }
 
 internal sealed class GridBuilder : NodeBuilder
@@ -269,7 +271,8 @@ internal sealed class GridBuilder : NodeBuilder
                 BoxRole.Group,
                 // Phase 1473 - the print-break declarations; a builder declares neither.
                 false,
-                false));
+                false,
+                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>()));
 }
 
 internal sealed class DashboardBuilder : NodeBuilder
@@ -289,7 +292,8 @@ internal sealed class DashboardBuilder : NodeBuilder
                 BoxRole.Section,
                 // Phase 1473 - the print-break declarations; a builder declares neither.
                 false,
-                false));
+                false,
+                Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>()));
 }
 
 // ─── Display builders ───────────────────────────────────────────────────────

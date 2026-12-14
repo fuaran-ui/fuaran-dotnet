@@ -501,7 +501,7 @@ let private embedNode (id: string) (title: TextSource) (permissions: EmbedPermis
     Fuaran.embedSpec
         id
         { Defaults.embed with
-            Src = Binding.Static(Some "https://player.example/embed/harbour")
+            Src = Some(Binding.Static(Some "https://player.example/embed/harbour"))
             Title = title
             Permissions = permissions }
 
@@ -870,8 +870,26 @@ let private embedDefects (tree: Node<Msg>) : PreEmitDefect list =
         ds
         |> List.filter (function
             | PreEmitDefect.EmbedWithoutTitle _
-            | PreEmitDefect.EmbedSandboxWeakened _ -> true
+            | PreEmitDefect.EmbedSandboxWeakened _
+            | PreEmitDefect.EmbedSourceShape _
+            | PreEmitDefect.EmbedInlinePermissionsDisallowed _
+            | PreEmitDefect.EmbedUnsafeSrcDoc _ -> true
             | _ -> false)
+
+let private themeScopeDefects (tree: Node<Msg>) : PreEmitDefect list =
+    match PreEmitValidate.validate tree with
+    | Ok() -> []
+    | Error ds ->
+        ds
+        |> List.filter (function
+            | PreEmitDefect.UnsafeBoxThemeScope _ -> true
+            | _ -> false)
+
+let private themeScopeCodes (tree: Node<Msg>) : string list =
+    themeScopeDefects tree
+    |> List.map (fun d ->
+        let code, _, _ = PreEmitValidate.describe d
+        code)
 
 let private embedCodes (tree: Node<Msg>) : string list =
     embedDefects tree
@@ -4283,6 +4301,111 @@ let tests =
                             [ EmbedPermission.AllowScripts; EmbedPermission.AllowSameOrigin ] ]
 
               Expect.containsAll (embedCodes tree) [ "FUARAN115"; "FUARAN116" ] "both defects of one node are reported"
+          }
+
+          // ── Phase 3179 — FUARAN200..203, inline srcDoc & box themeScope ──
+
+          test "FUARAN200: Embed requires exactly one of Src or SrcDoc" {
+              let neither =
+                  Fuaran.embedSpec
+                      "e-neither"
+                      { Defaults.embed with
+                          Title = TextSource.Literal "Missing source" }
+
+              Expect.equal
+                  (embedCodes (dashboard "root" [ neither ]))
+                  [ "FUARAN200" ]
+                  "neither src nor srcDoc -> FUARAN200"
+
+              let both =
+                  Fuaran.embedSpec
+                      "e-both"
+                      { Defaults.embed with
+                          Src = Some(Binding.Static(Some "https://player.example/v"))
+                          SrcDoc = Some "<p>inline</p>"
+                          Title = TextSource.Literal "Both sources" }
+
+              Expect.equal (embedCodes (dashboard "root" [ both ])) [ "FUARAN200" ] "both src and srcDoc -> FUARAN200"
+
+              let validInline = Fuaran.embedHtml "e-inline" "<p>Safe briefing</p>" "Briefing"
+              Expect.isEmpty (embedDefects (dashboard "root" [ validInline ])) "embedHtml passes FUARAN200"
+          }
+
+          test "FUARAN201: inline SrcDoc disallows any non-empty sandbox permissions (and supersedes FUARAN116)" {
+              let inlinePerm =
+                  Fuaran.embedSpec
+                      "e-perm"
+                      { Defaults.embed with
+                          SrcDoc = Some "<p>Safe</p>"
+                          Title = TextSource.Literal "Inline"
+                          Permissions = [ EmbedPermission.AllowScripts; EmbedPermission.AllowSameOrigin ] }
+
+              Expect.equal
+                  (embedCodes (dashboard "root" [ inlinePerm ]))
+                  [ "FUARAN201" ]
+                  "inline srcDoc with permissions triggers FUARAN201 rather than FUARAN116"
+          }
+
+          test "FUARAN202: inline SrcDoc rejects script tags, on* handlers, and javascript:/vbscript: URIs" {
+              let unsafeSamples =
+                  [ "<script>alert(1)</script>"
+                    "<SCRIPT SRC=\"https://evil.example/a.js\"></SCRIPT>"
+                    "<img src=\"x\" onerror=\"alert(1)\">"
+                    "<svg ONLOAD=alert(1)></svg>"
+                    "<a href=\"javascript:alert(1)\">click</a>"
+                    "<a href='vbscript:msgbox(1)'>click</a>" ]
+
+              for idx, payload in List.indexed unsafeSamples do
+                  let tree =
+                      dashboard "root" [ Fuaran.embedHtml (sprintf "e-bad-%d" idx) payload "Unsafe inline" ]
+
+                  Expect.equal (embedCodes tree) [ "FUARAN202" ] (sprintf "unsafe srcDoc #%d flagged as FUARAN202" idx)
+
+              let safeWithJsProseAndStyle =
+                  Fuaran.embedHtml
+                      "e-safe"
+                      "<h1>Briefing</h1><p>Never put javascript: inside an href.</p><style>p { color: #222; }</style>"
+                      "Safe report"
+
+              Expect.isEmpty
+                  (embedDefects (dashboard "root" [ safeWithJsProseAndStyle ]))
+                  "prose mentioning javascript: and scoped <style> pass FUARAN202"
+          }
+
+          test "FUARAN203: Box.ThemeScope validates custom property names and stylesheet-safe values" {
+              let badCases =
+                  [ "color", "#111"
+                    "--fuaran-Primary", "#111"
+                    "--fuaran-", "#111"
+                    "--fuaran-color-primary", ""
+                    "--fuaran-color-primary", "   "
+                    "--fuaran-color-primary", "red;position:fixed"
+                    "--fuaran-color-primary", "url(https://evil.example/x)"
+                    "--fuaran-color-primary", "red</style><script>"
+                    "--fuaran-color-primary", "/*comment*/red" ]
+
+              for idx, (k, v) in List.indexed badCases do
+                  let tree =
+                      dashboard
+                          "root"
+                          [ Fuaran.section (sprintf "s-%d" idx) [ markdown "m" "body" ]
+                            |> Fuaran.withThemeScope [ k, v ] ]
+
+                  Expect.equal
+                      (themeScopeCodes tree)
+                      [ "FUARAN203" ]
+                      (sprintf "unsafe themeScope (%s = %s) flagged as FUARAN203" k v)
+
+              let goodTree =
+                  dashboard
+                      "root"
+                      [ Fuaran.section "s-ok" [ markdown "m-ok" "body" ]
+                        |> Fuaran.withThemeScope
+                            [ "--fuaran-color-primary", "#0f766e"
+                              "--fuaran-space-4", "1rem"
+                              "--fuaran-radius-md", "8px" ] ]
+
+              Expect.isEmpty (themeScopeDefects goodTree) "conforming --fuaran-* themeScope passes FUARAN203"
           }
 
           // ── Phase 1472 — FUARAN124, a direction nothing can read ─────────

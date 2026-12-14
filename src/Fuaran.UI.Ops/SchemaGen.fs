@@ -1443,12 +1443,23 @@ let private defs: (string * J) list =
       // a render obligation, and a schema that refused the bytes would make this
       // artefact stricter than the decoder it describes.
       "EmbedSpec",
-      record
-          [ "src"; "title" ]
-          [ "aspectRatio", ref "ImageAspect"
-            "permissions", arrayOf (ref "EmbedPermission")
-            "src", binding "str"
-            "title", ref "TextSource" ]
+      (match
+          record
+              [ "title" ]
+              [ "aspectRatio", ref "ImageAspect"
+                "permissions", arrayOf (ref "EmbedPermission")
+                "src", binding "str"
+                "srcDoc", str
+                "title", ref "TextSource" ]
+       with
+       | JObj fields ->
+           JObj(
+               fields
+               @ [ "if", JObj [ "required", JArr [ JStr "src" ] ]
+                   "then", JObj [ "not", JObj [ "required", JArr [ JStr "srcDoc" ] ] ]
+                   "else", JObj [ "required", JArr [ JStr "srcDoc" ] ] ]
+           )
+       | other -> other)
 
       // Phase 1120 — the first SELF-REFERENTIAL def in this artefact:
       // `TreeItem.children` is an array of `TreeItem`. JSON Schema references
@@ -2178,7 +2189,14 @@ let private defs: (string * J) list =
             // matching the decoder's omit-at-`false`: an absent flag is a
             // container that declares nothing about pagination.
             "keepTogether", boolean
-            "breakBefore", boolean ]
+            "breakBefore", boolean
+            // Phase 3179 (D80) — optional container-scoped `--fuaran-*` CSS
+            // custom-property overrides.
+            "themeScope",
+            JObj
+                [ "type", JStr "object"
+                  "propertyNames", JObj [ "pattern", JStr "^--fuaran-[a-z0-9-]+$" ]
+                  "additionalProperties", str ] ]
 
       "FlexLayout", record [ "direction" ] [ "direction", ref "Orientation"; "gap", integer; "wrap", boolean ]
 

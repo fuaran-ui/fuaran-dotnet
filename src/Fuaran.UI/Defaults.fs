@@ -99,7 +99,8 @@ let box<'Msg> : BoxSpec<'Msg> =
       Heading = Option.None
       Children = []
       KeepTogether = false
-      BreakBefore = false }
+      BreakBefore = false
+      ThemeScope = Option.None }
 
 /// Phase 3159 — default `DividerSpec`: unlabelled horizontal rule.
 let divider: DividerSpec =
@@ -312,7 +313,8 @@ let media: MediaSpec =
 let embed: EmbedSpec =
     { AspectRatio = ImageAspect.Natural
       Permissions = []
-      Src = noBinding<string>
+      Src = Option.None
+      SrcDoc = Option.None
       Title = emptyLiteral }
 
 let list: ListSpec = { Items = []; Ordered = false }

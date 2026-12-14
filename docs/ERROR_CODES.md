@@ -1368,6 +1368,38 @@ drawing '{nodeId}' declares handles over a degenerate viewBox (width={width}, he
 node '{nodeId}' declares BoxRole.Main which {reason} — a document/mount scope may contain at most one statically non-hidden main landmark and it must not nest inside another main landmark (Phase 3159)
 ```
 
+#### `FUARAN200` — Error
+
+`EmbedSourceShape` (Phase 3179)
+
+```text
+embed '{nodeId}' has an invalid source shape ({reason}) — an Embed must declare either 'src' or 'srcDoc', never neither and never both (Phase 3179)
+```
+
+#### `FUARAN201` — Error
+
+`EmbedInlinePermissionsDisallowed` (Phase 3179)
+
+```text
+embed '{nodeId}' declares both inline 'srcDoc' and non-empty sandbox permissions — inline-document embeds are strictly locked to sandbox="" and cannot relax permissions (Phase 3179)
+```
+
+#### `FUARAN202` — Error
+
+`EmbedUnsafeSrcDoc` (Phase 3179)
+
+```text
+embed '{nodeId}' has unsafe inline 'srcDoc' HTML ({reason}) — script elements, inline event handlers, and scriptable URI schemes are disallowed (Phase 3179)
+```
+
+#### `FUARAN203` — Error
+
+`UnsafeBoxThemeScope` (Phase 3179)
+
+```text
+box '{nodeId}' declares an unsafe themeScope entry '{property}' ({reason}) (Phase 3179)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

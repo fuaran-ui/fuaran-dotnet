@@ -455,6 +455,8 @@ module private Emit =
         | "tabindex"
         | "tabIndex" -> prop.tabIndex (int value)
         | "srcset" -> prop.custom ("srcSet", value)
+        | "referrerpolicy" -> prop.custom ("referrerPolicy", value)
+        | "srcdoc" -> prop.custom ("srcDoc", value)
         // Phase 2290 — the form-control attributes, in React's spelling.
         | "for" -> prop.htmlFor value
         | "minlength" -> prop.minLength (int value)

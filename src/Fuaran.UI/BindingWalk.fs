@@ -2302,7 +2302,7 @@ let private walkTree<'Msg>
         // URL and the frame's accessible name. `Permissions` and
         // `AspectRatio` are closed enums, never bindings.
         | NodeKind.Embed e ->
-            recordBinding inUses readerId e.Src
+            e.Src |> Option.iter (recordBinding inUses readerId)
             recordText inUses readerId e.Title
         | NodeKind.List l ->
             for item in l.Items do

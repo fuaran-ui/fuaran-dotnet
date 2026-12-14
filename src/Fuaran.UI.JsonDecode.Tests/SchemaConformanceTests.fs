@@ -383,7 +383,16 @@ let private schemaInexpressibleRejects: Set<string> =
           // sibling array. Pinned INVERSELY like every entry here.
           "reject-transform-int-above-int32"
           "reject-transform-int-below-int32"
-          "reject-transform-int-fractional" ]
+          "reject-transform-int-fractional"
+          // ─── Phase 3179 — Box.themeScope CSS value grammar ─────────────────
+          //
+          // `SchemaGen` validates custom-property keys (`^--fuaran-[a-z0-9-]+$`),
+          // while CSS declaration value sanitization is intentionally left to
+          // `EmissionGrammar` / `JsonDecode` rather than a partial schema regex.
+          "reject-3179-box-themescope-empty-value"
+          "reject-3179-box-themescope-unsafe-angle"
+          "reject-3179-box-themescope-unsafe-semicolon"
+          "reject-3179-box-themescope-unsafe-url" ]
 
 // Phase 1068 — `schemaTypeErasedBindingRejects` is GONE, and its deletion is the
 // point rather than a tidy-up. Phase 1064 found four reject fixtures the emitted

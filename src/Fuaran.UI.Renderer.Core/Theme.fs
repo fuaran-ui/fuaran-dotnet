@@ -1790,3 +1790,15 @@ let fromJson (json: string) : Result<Theme, string> =
             | _ -> Error "root: expected object"
     with ex ->
         Error(sprintf "JSON parse failed: %s" ex.Message)
+
+/// Phase 3179 (D80) — derive the filtered `--fuaran-*` CSS custom-property
+/// overrides for a full `Theme` record and attach them as `ThemeScope` onto a
+/// `Box` container (or leave non-`Box` nodes unchanged).
+let scopeBox (theme: Theme) (node: Fuaran.UI.Types.Node<'Msg>) : Fuaran.UI.Types.Node<'Msg> =
+    let validPairs =
+        toCssVariables theme
+        |> List.filter (fun (k, v) ->
+            Fuaran.UI.EmissionGrammar.isFuaranCustomPropertyName k
+            && Fuaran.UI.EmissionGrammar.isSafeThemeScopeValue v)
+
+    Fuaran.UI.Fuaran.withThemeScope validPairs node

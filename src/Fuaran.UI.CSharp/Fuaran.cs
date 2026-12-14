@@ -99,9 +99,12 @@ public static partial class Fuaran
 
         var heading = options.Heading is { } h ? Fs.Some(h.Inner) : Fs.None<FsGen.TextSource>();
 
+        var themeScope = options.ThemeScope is { Count: > 0 } ts
+            ? Fs.Some(Fs.Map(ts))
+            : Fs.None<Microsoft.FSharp.Collections.FSharpMap<string, string>>();
+
         // Generated BoxSpec ctor is Generated.fs declaration order (Children,
-        // Heading, Layout, Role, KeepTogether, BreakBefore — the last two
-        // appended by Phase 1473, which is why no earlier position moved).
+        // Heading, Layout, Role, KeepTogether, BreakBefore, ThemeScope).
         return new(FsFactory.box<object>(
             options.Id,
             new FsGen.BoxSpec<object>(
@@ -110,7 +113,8 @@ public static partial class Fuaran
                 layout,
                 role,
                 options.KeepTogether,
-                options.BreakBefore)));
+                options.BreakBefore,
+                themeScope)));
     }
 
     // The F# convenience records these four lower through are obsolete (Phase 2055)

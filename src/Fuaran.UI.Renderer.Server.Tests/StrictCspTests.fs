@@ -65,7 +65,7 @@ let private strict = Csp.Strict nonce
 // ─── The style-bearing corpus ──────────────────────────────────────────────
 //
 //  One tree per site that can emit a `style` attribute on this tier. It is
-//  written out rather than derived, because the point is to name the seven
+//  written out rather than derived, because the point is to name the eight
 //  sites: a site added later without an `ElementPlan.styleSite` call is invisible to a
 //  derived corpus and visible to a reader of this list.
 
@@ -108,7 +108,15 @@ let private styleBearingCorpus: (string * Node<obj>) list =
       Fuaran.progress
           "p1"
           { Defaults.progress with
-              Fraction = Binding.Static(Some 0.42) } ]
+              Fraction = Binding.Static(Some 0.42) }
+
+      "Box (themeScope)",
+      Fuaran.box
+          "ts1"
+          { Defaults.box with
+              Layout = BoxLayout.Auto
+              Children = [ leaf "h" ]
+              ThemeScope = Some(Map.ofList [ "--fuaran-color-primary", "#114488" ]) } ]
 
 /// The whole corpus as one document, which is also the case that exercises the
 /// collector's deduplication and its walk order.

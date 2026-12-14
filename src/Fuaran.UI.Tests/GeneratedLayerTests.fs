@@ -896,6 +896,17 @@ let generatedLayerTests =
                     "reject-3160-callout-unknown-tone.json"
                     "reject-3160-fact-invalid-emphasis.json"
                     "reject-3160-heading-unknown-variant.json"
+                    // Fuaran-UI Phase 3179 (D80) — Box.themeScope key/value grammar rules
+                    // and Embed src XOR srcDoc exclusion are policy rules enforced in
+                    // JsonDecode; the pure structural IDL decoder checks wire shapes only.
+                    "reject-3179-box-themescope-empty-value.json"
+                    "reject-3179-box-themescope-invalid-key.json"
+                    "reject-3179-box-themescope-unsafe-angle.json"
+                    "reject-3179-box-themescope-unsafe-semicolon.json"
+                    "reject-3179-box-themescope-unsafe-url.json"
+                    "reject-3179-box-themescope-uppercase-key.json"
+                    "reject-3179-embed-both-src-and-srcdoc.json"
+                    "reject-3179-embed-missing-source.json"
                     "reject-action-print-with-payload.json"
                     "reject-box-masonry-nonpositive-cols.json"
                     "reject-chart-annotation-date-unparseable.json"

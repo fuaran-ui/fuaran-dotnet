@@ -24,8 +24,10 @@ binding-check-grid-ungrounded	ok f237c3748c95c6ee 673	steps=63 units=673 nesting
 binding-check-unchecked	ok 125567c33db13826 719	steps=55 units=719 nesting=11 parses=1	ok 125567c33db13826 719	recovered=	refused=	ok 125567c33db13826 719
 boundary-1	ok 3683c0b78ae69c22 279	steps=17 units=279 nesting=4 parses=1	ok 3683c0b78ae69c22 279	recovered=	refused=	ok 3683c0b78ae69c22 279
 box-break-before-1	ok ad40044dfa905b53 212	steps=14 units=212 nesting=5 parses=1	ok ad40044dfa905b53 212	recovered=	refused=	ok ad40044dfa905b53 212
+box-headed-theme-scope-1	ok 6efcbb69cf075d68 313	steps=17 units=313 nesting=5 parses=1	ok 6efcbb69cf075d68 313	recovered=	refused=	ok 6efcbb69cf075d68 313
 box-keep-together-1	ok aca1ae6feb5d7d17 420	steps=26 units=420 nesting=5 parses=1	ok aca1ae6feb5d7d17 420	recovered=	refused=	ok aca1ae6feb5d7d17 420
 box-landmarks-1	ok 35b4776075c8e919 1132	steps=80 units=1132 nesting=8 parses=1	ok 35b4776075c8e919 1132	recovered=	refused=	ok 35b4776075c8e919 1132
+box-theme-scope-1	ok d22206834daea1af 294	steps=17 units=294 nesting=5 parses=1	ok d22206834daea1af 294	recovered=	refused=	ok d22206834daea1af 294
 btn-1	ok 3653341f5da501f7 224	steps=16 units=224 nesting=3 parses=1	ok 3653341f5da501f7 224	recovered=	refused=	ok 3653341f5da501f7 224
 btn-copy-bound	ok 8345dd975a0b2347 196	steps=12 units=196 nesting=5 parses=1	ok 8345dd975a0b2347 196	recovered=	refused=	ok 8345dd975a0b2347 196
 btn-copy-link	ok 303f0a7fb9b5dff3 202	steps=13 units=202 nesting=5 parses=1	ok 303f0a7fb9b5dff3 202	recovered=	refused=	ok 303f0a7fb9b5dff3 202
@@ -73,6 +75,8 @@ drawing-rotated-labels	ok f5de7c13ab48d2ed 1624	steps=109 units=1624 nesting=6 p
 drawing-tipped-shapes	ok ba790af898a47c8c 1350	steps=111 units=1350 nesting=7 parses=1	ok ba790af898a47c8c 1350	recovered=	refused=	ok ba790af898a47c8c 1350
 embed-1	ok c27ead60dda06b53 153	steps=8 units=153 nesting=3 parses=1	ok c27ead60dda06b53 153	recovered=	refused=	ok c27ead60dda06b53 153
 embed-aspect-1	ok 90fb9ebe953916f4 188	steps=9 units=188 nesting=3 parses=1	ok 90fb9ebe953916f4 188	recovered=	refused=	ok 90fb9ebe953916f4 188
+embed-inline-1	ok 6107dca5159f2c39 111	steps=6 units=111 nesting=2 parses=1	ok 6107dca5159f2c39 111	recovered=	refused=	ok 6107dca5159f2c39 111
+embed-inline-aspect-1	ok e10279f6654f6c89 157	steps=7 units=157 nesting=2 parses=1	ok e10279f6654f6c89 157	recovered=	refused=	ok e10279f6654f6c89 157
 embed-permissions-1	ok d66f3a422d107983 199	steps=10 units=199 nesting=3 parses=1	ok d66f3a422d107983 199	recovered=	refused=	ok d66f3a422d107983 199
 emitter-panel	ok 4a5fd0b2e80b0066 840	steps=62 units=840 nesting=9 parses=1	ok 4a5fd0b2e80b0066 840	recovered=	refused=	ok 4a5fd0b2e80b0066 840
 empty-state-card	ok 9bc338045dc191b0 470	steps=27 units=470 nesting=6 parses=1	ok 9bc338045dc191b0 470	recovered=	refused=	ok 9bc338045dc191b0 470

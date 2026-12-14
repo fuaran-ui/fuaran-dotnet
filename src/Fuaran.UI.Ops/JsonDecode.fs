@@ -2822,6 +2822,33 @@ let private decodeJValMap (path: string) (j: Json) : Result<Map<string, JVal>, D
         |> sequenceAll
         |> Result.map Map.ofList
 
+/// Phase 3179 (D80) — decode a `Box.themeScope` map. Keys must match the
+/// closed custom-property prefix `^--fuaran-[a-z0-9-]+$` and values must be
+/// non-empty stylesheet-safe CSS strings (`isSafeThemeScopeValue`). Invalid
+/// entries fail at decode with `WRONG_TYPE` rather than silently leaking or
+/// dropping tokens on decode.
+let private decodeThemeScopeMap (path: string) (j: Json) : Result<Map<string, string>, DecodeError> =
+    match requireMap path j with
+    | Error e -> Error e
+    | Ok fields ->
+        fields
+        |> Map.toList
+        |> traverse (fun (k, v) ->
+            let ep = path + "." + k
+
+            if not (Fuaran.UI.EmissionGrammar.isFuaranCustomPropertyName k) then
+                wrongType ep "custom property name matching '^--fuaran-[a-z0-9-]+$'"
+            else
+                requireString ep v
+                |> Result.bind (fun value ->
+                    if Fuaran.UI.EmissionGrammar.isSafeThemeScopeValue value then
+                        Ok(k, value)
+                    else
+                        wrongType
+                            ep
+                            "non-empty safe CSS custom property value (no ';', '{', '}', '\\', '<', '>', control chars, '/*', 'url(', or 'expression(')"))
+        |> Result.map Map.ofList
+
 // ─── IconSource ─────────────────────────────────────────────────────────
 
 let private decodeIconSource (path: string) (j: Json) : Result<IconSource, DecodeError> =
@@ -5481,25 +5508,38 @@ let private decodeEmbedSpec (path: string) (j: Json) : Result<EmbedSpec, DecodeE
                     items
                     |> traverseIndexed (fun i el -> decodeEmbedPermission (sprintf "%s.permissions[%d]" path i) el)
 
-        let srcR =
-            requireField path fields "src" "embed Binding<string> Src"
-            |> Result.bind (decodeBindingString (path + ".src"))
+        let srcR, srcDocR =
+            match tryField fields "src", tryField fields "srcDoc" with
+            | Some _, Some _ ->
+                err
+                    DecodeErrorCode.WRONG_TYPE
+                    (path + ".srcDoc")
+                    "Embed carries both 'src' and 'srcDoc' — exactly one is allowed"
+                    (Some
+                        "remove either 'src' or 'srcDoc'; external embeds use 'src', sandboxed inline-document embeds use 'srcDoc'"),
+                Ok None
+            | None, None ->
+                missingField path "src" "either 'src' (embed Binding<string>) or 'srcDoc' (inline HTML string)", Ok None
+            | Some sJ, None -> (decodeBindingString (path + ".src") sJ |> Result.map Some), Ok None
+            | None, Some sdJ -> Ok None, (requireString (path + ".srcDoc") sdJ |> Result.map Some)
 
         let titleR =
             requireField path fields "title" "embed accessible title TextSource"
             |> Result.bind (decodeTextSource (path + ".title"))
 
-        match aspectR, permissionsR, srcR, titleR with
-        | Ok aspectRatio, Ok permissions, Ok src, Ok title ->
+        match aspectR, permissionsR, srcR, srcDocR, titleR with
+        | Ok aspectRatio, Ok permissions, Ok src, Ok srcDoc, Ok title ->
             Ok
                 { AspectRatio = aspectRatio
                   Permissions = permissions
                   Src = src
+                  SrcDoc = srcDoc
                   Title = title }
-        | Error e, _, _, _
-        | _, Error e, _, _
-        | _, _, Error e, _
-        | _, _, _, Error e -> Error e
+        | Error e, _, _, _, _
+        | _, Error e, _, _, _
+        | _, _, Error e, _, _
+        | _, _, _, Error e, _
+        | _, _, _, _, Error e -> Error e
 
 let private decodeToastSpec (path: string) (j: Json) : Result<ToastSpec, DecodeError> =
     match requireObject path j with
@@ -10073,6 +10113,11 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                     | None -> Ok false
                     | Some v -> requireBool (specPath + ".breakBefore") v
 
+                let themeScopeR =
+                    match tryField specFields "themeScope" with
+                    | None -> Ok None
+                    | Some v -> decodeThemeScopeMap (specPath + ".themeScope") v |> Result.map Some
+
                 let rawRoleOpt = tryField specFields "role"
 
                 match rawRoleOpt with
@@ -10102,18 +10147,19 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                                 | BoxLayout.Flex(Orientation.Vertical, _, _) -> Orientation.Vertical
                                 | _ -> Orientation.Horizontal)
 
-                    match childrenEmptyR, orientationR, headingR, keepTogetherR, breakBeforeR with
-                    | Ok(), Ok orientation, Ok heading, Ok _, Ok _ ->
+                    match childrenEmptyR, orientationR, headingR, keepTogetherR, breakBeforeR, themeScopeR with
+                    | Ok(), Ok orientation, Ok heading, Ok _, Ok _, Ok _ ->
                         Ok(
                             NodeKind.Divider
                                 { Label = heading
                                   Orientation = orientation }
                         )
-                    | Error e, _, _, _, _
-                    | _, Error e, _, _, _
-                    | _, _, Error e, _, _
-                    | _, _, _, Error e, _
-                    | _, _, _, _, Error e -> Error e
+                    | Error e, _, _, _, _, _
+                    | _, Error e, _, _, _, _
+                    | _, _, Error e, _, _, _
+                    | _, _, _, Error e, _, _
+                    | _, _, _, _, Error e, _
+                    | _, _, _, _, _, Error e -> Error e
                 | Some(JString "Dashboard") ->
                     // WIRE_FORMAT §16 lenient lowering (Phase 3159): legacy `"Dashboard"`
                     // lowers to `BoxRole.Section` + `BoxLayout.Auto` (never `Main`).
@@ -10126,8 +10172,8 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                             decodeBoxLayout (specPath + ".layout") lv
                             |> Result.map (fun _ -> BoxLayout.Auto)
 
-                    match childrenR, headingR, layoutR, keepTogetherR, breakBeforeR with
-                    | Ok children, Ok heading, Ok layout, Ok keepTogether, Ok breakBefore ->
+                    match childrenR, headingR, layoutR, keepTogetherR, breakBeforeR, themeScopeR with
+                    | Ok children, Ok heading, Ok layout, Ok keepTogether, Ok breakBefore, Ok themeScope ->
                         Ok(
                             NodeKind.Box
                                 { Layout = layout
@@ -10135,13 +10181,15 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                                   Heading = heading
                                   Children = children
                                   KeepTogether = keepTogether
-                                  BreakBefore = breakBefore }
+                                  BreakBefore = breakBefore
+                                  ThemeScope = themeScope }
                         )
-                    | Error e, _, _, _, _
-                    | _, Error e, _, _, _
-                    | _, _, Error e, _, _
-                    | _, _, _, Error e, _
-                    | _, _, _, _, Error e -> Error e
+                    | Error e, _, _, _, _, _
+                    | _, Error e, _, _, _, _
+                    | _, _, Error e, _, _, _
+                    | _, _, _, Error e, _, _
+                    | _, _, _, _, Error e, _
+                    | _, _, _, _, _, Error e -> Error e
                 | _ ->
                     let childrenR = decodeChildren w specPath specFields
 
@@ -10155,8 +10203,8 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                         requireField specPath specFields "layout" "layout object"
                         |> Result.bind (decodeBoxLayout (specPath + ".layout"))
 
-                    match childrenR, headingR, roleR, layoutR, keepTogetherR, breakBeforeR with
-                    | Ok children, Ok heading, Ok role, Ok layout, Ok keepTogether, Ok breakBefore ->
+                    match childrenR, headingR, roleR, layoutR, keepTogetherR, breakBeforeR, themeScopeR with
+                    | Ok children, Ok heading, Ok role, Ok layout, Ok keepTogether, Ok breakBefore, Ok themeScope ->
                         Ok(
                             NodeKind.Box
                                 { Layout = layout
@@ -10164,14 +10212,16 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                                   Heading = heading
                                   Children = children
                                   KeepTogether = keepTogether
-                                  BreakBefore = breakBefore }
+                                  BreakBefore = breakBefore
+                                  ThemeScope = themeScope }
                         )
-                    | Error e, _, _, _, _, _
-                    | _, Error e, _, _, _, _
-                    | _, _, Error e, _, _, _
-                    | _, _, _, Error e, _, _
-                    | _, _, _, _, Error e, _
-                    | _, _, _, _, _, Error e -> Error e
+                    | Error e, _, _, _, _, _, _
+                    | _, Error e, _, _, _, _, _
+                    | _, _, Error e, _, _, _, _
+                    | _, _, _, Error e, _, _, _
+                    | _, _, _, _, Error e, _, _
+                    | _, _, _, _, _, Error e, _
+                    | _, _, _, _, _, _, Error e -> Error e
             | "SplitPanel" ->
                 let childrenR = decodeChildren w specPath specFields
 
@@ -11918,6 +11968,10 @@ module Coerce =
         match v with
         | null -> Ok None
         | _ -> tryStringList v |> Result.map Some
+
+    /// Phase 3179 — `Box.ThemeScope : Map<string, string> option`.
+    let internal tryStringMapOption (v: obj) : Result<Map<string, string> option, DecodeError> =
+        viaJsonOpt decodeThemeScopeMap v
 
     /// The member rules a member's type does not carry: a page of 1 or more rows, a positive
     /// interval, and `Custom.exposedNodeIds`, whose empty list is its absence.

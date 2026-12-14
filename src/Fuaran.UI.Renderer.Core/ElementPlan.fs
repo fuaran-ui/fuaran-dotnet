@@ -1382,10 +1382,15 @@ module LayoutPlan =
     let box (pc: PlanContext<'Msg, 'E>) (spec: BoxSpec<'Msg>) : Plan<'E> =
         let brk = Theme.printBreakClasses spec.KeepTogether spec.BreakBefore
         let roleTag, roleClass = Css.boxRoleTagAndClass spec.Role
+        let themeDecls, themeRefusalAttrs = Sanitize.sanitizeThemeScope spec.ThemeScope
+        let themeRefusalProps = Plan.attrs themeRefusalAttrs
 
-        let layoutClass, siteClass, styleProps, extra =
+        let themeSiteClass, themeStyleProps =
+            styleSite pc.Csp pc.Collector pc.NodeId "theme" (Csp.Declarations.themeScope themeDecls)
+
+        let layoutSiteClass, layoutStyleProps, layoutClass, extra =
             match spec.Layout with
-            | BoxLayout.Auto -> Css.Class.LayoutDashboard, "", [], []
+            | BoxLayout.Auto -> "", [], Css.Class.LayoutDashboard, []
             | BoxLayout.Grid(cols, gridTemplateColumns, gridGap) ->
                 let declared =
                     match gridTemplateColumns with
@@ -1398,30 +1403,40 @@ module LayoutPlan =
                 let sc, sp =
                     styleSite pc.Csp pc.Collector pc.NodeId "grid" (Csp.Declarations.grid templateColumns gridGap)
 
-                Css.Class.LayoutGrid, sc, sp, Plan.attrs refusalAttrs
+                sc, sp, Css.Class.LayoutGrid, Plan.attrs refusalAttrs
             | BoxLayout.Masonry(cols, masonryGap) ->
                 let sc, sp =
                     styleSite pc.Csp pc.Collector pc.NodeId "masonry" (Csp.Declarations.masonry cols masonryGap)
 
-                Css.Class.LayoutMasonry, sc, sp, []
+                sc, sp, Css.Class.LayoutMasonry, []
             | BoxLayout.Flex(direction, flexWrap, flexGap) ->
                 let sc, sp =
                     styleSite pc.Csp pc.Collector pc.NodeId "flex" (Csp.Declarations.flex flexGap)
 
-                Css.layoutStack (Css.stackDirection direction) (Css.stackWrap flexWrap), sc, sp, []
+                sc, sp, Css.layoutStack (Css.stackDirection direction) (Css.stackWrap flexWrap), []
 
         match spec.Heading with
         | None ->
+            let mergedStyleProps =
+                match themeStyleProps, layoutStyleProps with
+                | [ Prop.Style a ], [ Prop.Style b ] -> [ Prop.Style(a @ b) ]
+                | a, [] -> a
+                | [], b -> b
+                | a, b -> a @ b
+
             Plan.element
                 roleTag
-                ([ Prop.Attr("class", roleClass + " " + layoutClass + siteClass + brk) ]
-                 @ styleProps
-                 @ extra)
+                ([ Prop.Attr("class", roleClass + " " + layoutClass + themeSiteClass + layoutSiteClass + brk) ]
+                 @ mergedStyleProps
+                 @ extra
+                 @ themeRefusalProps)
                 (children pc spec.Children)
         | Some heading ->
             Plan.element
                 roleTag
-                [ Prop.Attr("class", roleClass + brk) ]
+                ([ Prop.Attr("class", roleClass + themeSiteClass + brk) ]
+                 @ themeStyleProps
+                 @ themeRefusalProps)
                 (Content.Children
                     [ Plan.classText
                           "header"
@@ -1429,8 +1444,8 @@ module LayoutPlan =
                           (BindingResolver.resolveTextSource pc.Sources heading)
                       Plan.element
                           "div"
-                          ([ Prop.Attr("class", Css.Class.CardBody + " " + layoutClass + siteClass) ]
-                           @ styleProps
+                          ([ Prop.Attr("class", Css.Class.CardBody + " " + layoutClass + layoutSiteClass) ]
+                           @ layoutStyleProps
                            @ extra)
                           (children pc spec.Children) ])
 
@@ -1900,39 +1915,57 @@ module MediaPlan =
                                 Css.Class.MediaTranscriptBody
                                 (BindingResolver.resolveTextSource pc.Sources transcript) ]) ]
 
-    /// A sandboxed, lazy, strict-referrer iframe; the sandbox grants exactly
-    /// the declared permissions, fullscreen rides `allow`, and a refused source
-    /// omits `src` and carries the refusal marker.
+    /// A sandboxed, lazy, strict-referrer iframe; external `Src` frames
+    /// carry the declared relaxations and egress-filtered `src`, while inline
+    /// `SrcDoc` frames (Phase 3179, D80) are always locked to `sandbox=""`,
+    /// omit `src` and `allow`, and sanitize `srcdoc` through `sanitizeEmbedSrcDoc`.
     let embed (pc: PlanContext<'Msg, 'E>) (spec: EmbedSpec) (semanticAttrs: (string * string) list) : Plan<'E> =
-        let resolvedSrc =
-            BindingResolver.tryResolve pc.Sources spec.Src |> Option.defaultValue ""
+        let baseProps =
+            [ Prop.Attr("class", Css.Class.Embed + Css.embedAspect spec.AspectRatio)
+              Prop.Attr("title", BindingResolver.resolveTextSource pc.Sources spec.Title) ]
 
-        let safeSrc, egressAttrs = Sanitize.sanitizeEmbedSrcForEgress pc.Egress resolvedSrc
-        let has p = List.contains p spec.Permissions
+        match spec.SrcDoc with
+        | Some rawHtml ->
+            Plan.element
+                "iframe"
+                (baseProps
+                 @ [ Prop.Attr("sandbox", "")
+                     Prop.Attr("loading", "lazy")
+                     Prop.Attr("referrerpolicy", "strict-origin-when-cross-origin")
+                     Prop.Attr("srcdoc", Sanitize.sanitizeEmbedSrcDoc rawHtml) ]
+                 @ Plan.attrs semanticAttrs)
+                Content.Empty
+        | None ->
+            let resolvedSrc =
+                spec.Src
+                |> Option.bind (BindingResolver.tryResolve pc.Sources)
+                |> Option.defaultValue ""
 
-        let sandboxTokens =
-            [ if has EmbedPermission.AllowScripts then
-                  "allow-scripts"
-              if has EmbedPermission.AllowSameOrigin then
-                  "allow-same-origin"
-              if has EmbedPermission.AllowForms then
-                  "allow-forms" ]
+            let safeSrc, egressAttrs = Sanitize.sanitizeEmbedSrcForEgress pc.Egress resolvedSrc
+            let has p = List.contains p spec.Permissions
 
-        Plan.element
-            "iframe"
-            ([ Prop.Attr("class", Css.Class.Embed + Css.embedAspect spec.AspectRatio)
-               Prop.Attr("title", BindingResolver.resolveTextSource pc.Sources spec.Title)
-               Prop.Attr("sandbox", String.concat " " sandboxTokens)
-               Prop.Attr("loading", "lazy")
-               Prop.Attr("referrerpolicy", "strict-origin-when-cross-origin")
-               match safeSrc with
-               | Some s -> Prop.Attr("src", s)
-               | None -> ()
-               if has EmbedPermission.AllowFullscreen then
-                   Prop.Attr("allow", "fullscreen") ]
-             @ Plan.attrs semanticAttrs
-             @ Plan.attrs egressAttrs)
-            Content.Empty
+            let sandboxTokens =
+                [ if has EmbedPermission.AllowScripts then
+                      "allow-scripts"
+                  if has EmbedPermission.AllowSameOrigin then
+                      "allow-same-origin"
+                  if has EmbedPermission.AllowForms then
+                      "allow-forms" ]
+
+            Plan.element
+                "iframe"
+                (baseProps
+                 @ [ Prop.Attr("sandbox", String.concat " " sandboxTokens)
+                     Prop.Attr("loading", "lazy")
+                     Prop.Attr("referrerpolicy", "strict-origin-when-cross-origin")
+                     match safeSrc with
+                     | Some s -> Prop.Attr("src", s)
+                     | None -> ()
+                     if has EmbedPermission.AllowFullscreen then
+                         Prop.Attr("allow", "fullscreen") ]
+                 @ Plan.attrs semanticAttrs
+                 @ Plan.attrs egressAttrs)
+                Content.Empty
 
 // ─── Structural kinds' leaf markup (Phase 2278) ────────────────────────────
 

@@ -143,6 +143,13 @@ public sealed record BoxOptions
     /// after this box is a break before the next one.
     /// </summary>
     public bool BreakBefore { get; init; }
+
+    /// <summary>
+    /// Optional container-scoped <c>--fuaran-*</c> CSS custom-property overrides
+    /// (Phase 3179, D80). Applied directly on the box's container element so its
+    /// subtree inherits the overrides without leaking to ancestors or siblings.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ThemeScope { get; init; }
 }
 
 // ─── Display ────────────────────────────────────────────────────────────────

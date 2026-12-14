@@ -3565,7 +3565,82 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.emphasis"
         IsOp = false
         Description =
-          "Phase 3160 — non-bool/string legacy Fact.emphasis value 42 is refused with WRONG_TYPE at $.kind.emphasis" } ]
+          "Phase 3160 — non-bool/string legacy Fact.emphasis value 42 is refused with WRONG_TYPE at $.kind.emphasis" }
+      { Id = "reject-3179-embed-missing-source"
+        Json = """{"id":"r-3179-e0","kind":{"$type":"Embed","title":"No source"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.src"
+        IsOp = false
+        Description =
+          "Phase 3179 — Embed carrying neither 'src' nor 'srcDoc' is refused with MISSING_FIELD at $.kind.src" }
+      { Id = "reject-3179-embed-both-src-and-srcdoc"
+        Json =
+          """{"id":"r-3179-e1","kind":{"$type":"Embed","src":{"$type":"Static","value":"https://player.example/v/1"},"srcDoc":"<p>hi</p>","title":"Both sources"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.srcDoc"
+        IsOp = false
+        Description = "Phase 3179 — Embed carrying both 'src' and 'srcDoc' is refused with WRONG_TYPE at $.kind.srcDoc" }
+      { Id = "reject-3179-embed-srcdoc-nonstring"
+        Json = """{"id":"r-3179-e2","kind":{"$type":"Embed","srcDoc":42,"title":"Bad srcDoc"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.srcDoc"
+        IsOp = false
+        Description = "Phase 3179 — Embed with non-string 'srcDoc' (42) is refused with WRONG_TYPE at $.kind.srcDoc" }
+      { Id = "reject-3179-box-themescope-nonobject"
+        Json =
+          """{"id":"r-3179-b0","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"},"themeScope":"invalid"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.themeScope"
+        IsOp = false
+        Description = "Phase 3179 — Box with non-object 'themeScope' is refused with WRONG_TYPE at $.kind.themeScope" }
+      { Id = "reject-3179-box-themescope-invalid-key"
+        Json =
+          """{"id":"r-3179-b1","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"},"themeScope":{"color":"#111"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.themeScope.color"
+        IsOp = false
+        Description =
+          "Phase 3179 — Box themeScope key outside '--fuaran-[a-z0-9-]+' is refused with WRONG_TYPE at the offending entry" }
+      { Id = "reject-3179-box-themescope-uppercase-key"
+        Json =
+          """{"id":"r-3179-b2","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"},"themeScope":{"--fuaran-Primary":"#111"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.themeScope.--fuaran-Primary"
+        IsOp = false
+        Description =
+          "Phase 3179 — Box themeScope key containing uppercase letters is refused with WRONG_TYPE at $.kind.themeScope.--fuaran-Primary" }
+      { Id = "reject-3179-box-themescope-empty-value"
+        Json =
+          """{"id":"r-3179-b3","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"},"themeScope":{"--fuaran-color-primary":"   "}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.themeScope.--fuaran-color-primary"
+        IsOp = false
+        Description =
+          "Phase 3179 — Box themeScope whitespace-only value is refused with WRONG_TYPE at $.kind.themeScope.--fuaran-color-primary" }
+      { Id = "reject-3179-box-themescope-unsafe-semicolon"
+        Json =
+          """{"id":"r-3179-b4","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"},"themeScope":{"--fuaran-color-primary":"red;position:fixed"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.themeScope.--fuaran-color-primary"
+        IsOp = false
+        Description =
+          "Phase 3179 — Box themeScope CSS value with ';' is refused with WRONG_TYPE at $.kind.themeScope.--fuaran-color-primary" }
+      { Id = "reject-3179-box-themescope-unsafe-url"
+        Json =
+          """{"id":"r-3179-b5","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"},"themeScope":{"--fuaran-color-primary":"url(https://collector.example/x)"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.themeScope.--fuaran-color-primary"
+        IsOp = false
+        Description =
+          "Phase 3179 — Box themeScope CSS value with 'url(' is refused with WRONG_TYPE at $.kind.themeScope.--fuaran-color-primary" }
+      { Id = "reject-3179-box-themescope-unsafe-angle"
+        Json =
+          """{"id":"r-3179-b6","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"},"themeScope":{"--fuaran-color-primary":"red</style><script>"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.themeScope.--fuaran-color-primary"
+        IsOp = false
+        Description =
+          "Phase 3179 — Box themeScope CSS value with '</style>' angle brackets is refused with WRONG_TYPE at $.kind.themeScope.--fuaran-color-primary" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

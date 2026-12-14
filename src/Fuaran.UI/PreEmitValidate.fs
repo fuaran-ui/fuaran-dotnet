@@ -1922,6 +1922,21 @@ type PreEmitDefect =
     /// statically non-hidden `BoxRole.Main` landmark or nests a non-hidden
     /// `BoxRole.Main` inside another non-hidden `BoxRole.Main` (Phase 3159, D78).
     | MainLandmarkDuplicateOrNested of nodeId: string * reason: string
+    /// **FUARAN200 (Error)**. An `Embed` carries neither `Src` nor `SrcDoc`, or
+    /// carries both simultaneously (Phase 3179, D80).
+    | EmbedSourceShape of nodeId: string * reason: string
+    /// **FUARAN201 (Error)**. An inline-document `Embed` (`SrcDoc`) declares
+    /// non-empty sandbox `Permissions`; inline HTML frames are strictly locked
+    /// to `sandbox=""` (Phase 3179, D80).
+    | EmbedInlinePermissionsDisallowed of nodeId: string
+    /// **FUARAN202 (Error)**. An inline-document `Embed` (`SrcDoc`) contains
+    /// unsafe active markup (`<script>`, inline `on*` handler attributes, or
+    /// tag-interior `javascript:` / `vbscript:` URIs) (Phase 3179, D80).
+    | EmbedUnsafeSrcDoc of nodeId: string * reason: string
+    /// **FUARAN203 (Error)**. A `Box.ThemeScope` entry has an invalid property
+    /// name (must match `^--fuaran-[a-z0-9-]+$`) or an empty/unsafe CSS token
+    /// value (Phase 3179, D80).
+    | UnsafeBoxThemeScope of nodeId: string * property: string * reason: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -2308,7 +2323,7 @@ let private emissionGrammarDefects (n: Node<'Msg>) : PreEmitDefect list =
         | _ -> ()
     | NodeKind.Image spec -> checkUrl "src" spec.Src
     | NodeKind.Media spec -> checkUrl "src" spec.Src
-    | NodeKind.Embed spec -> checkUrl "src" spec.Src
+    | NodeKind.Embed spec -> spec.Src |> Option.iter (checkUrl "src")
     | NodeKind.Box spec ->
         match spec.Layout with
         | BoxLayout.Grid(_, Some template, _) ->
@@ -2317,6 +2332,27 @@ let private emissionGrammarDefects (n: Node<'Msg>) : PreEmitDefect list =
             elif not (EmissionGrammar.isTrackList template) then
                 defects.Add(PreEmitDefect.MalformedTrackList(n.Id, template))
         | _ -> ()
+
+        match spec.ThemeScope with
+        | Some scope ->
+            for property, value in scope |> Map.toList |> List.sortBy fst do
+                if not (EmissionGrammar.isFuaranCustomPropertyName property) then
+                    defects.Add(
+                        PreEmitDefect.UnsafeBoxThemeScope(
+                            n.Id,
+                            property,
+                            "property key must match '^--fuaran-[a-z0-9-]+$'"
+                        )
+                    )
+                elif not (EmissionGrammar.isSafeThemeScopeValue value) then
+                    defects.Add(
+                        PreEmitDefect.UnsafeBoxThemeScope(
+                            n.Id,
+                            property,
+                            "value must be non-empty and must not contain ';', '{', '}', '\\', '<', '>', control chars, '/*', 'url(', or 'expression('"
+                        )
+                    )
+        | None -> ()
     | NodeKind.Drawing spec ->
         // Every style in the drawing, the spec's own default included, and
         // through `Group` children — a `Group`'s style applies to the subtree,
@@ -3370,6 +3406,34 @@ module DefectCodes =
               Severity.Error,
               "node '{nodeId}' declares BoxRole.Main which {reason} — a document/mount scope may contain at most one statically non-hidden main landmark and it must not nest inside another main landmark (Phase 3159)",
               "Phase 3159"
+          )
+          row (
+              "EmbedSourceShape",
+              "FUARAN200",
+              Severity.Error,
+              "embed '{nodeId}' has an invalid source shape ({reason}) — an Embed must declare either 'src' or 'srcDoc', never neither and never both (Phase 3179)",
+              "Phase 3179"
+          )
+          row (
+              "EmbedInlinePermissionsDisallowed",
+              "FUARAN201",
+              Severity.Error,
+              "embed '{nodeId}' declares both inline 'srcDoc' and non-empty sandbox permissions — inline-document embeds are strictly locked to sandbox=\"\" and cannot relax permissions (Phase 3179)",
+              "Phase 3179"
+          )
+          row (
+              "EmbedUnsafeSrcDoc",
+              "FUARAN202",
+              Severity.Error,
+              "embed '{nodeId}' has unsafe inline 'srcDoc' HTML ({reason}) — script elements, inline event handlers, and scriptable URI schemes are disallowed (Phase 3179)",
+              "Phase 3179"
+          )
+          row (
+              "UnsafeBoxThemeScope",
+              "FUARAN203",
+              Severity.Error,
+              "box '{nodeId}' declares an unsafe themeScope entry '{property}' ({reason}) (Phase 3179)",
+              "Phase 3179"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4110,6 +4174,11 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
         [ "nodeId", nodeId; "width", sprintf "%g" width; "height", sprintf "%g" height ]
     | PreEmitDefect.MainLandmarkDuplicateOrNested(nodeId, reason) ->
         "MainLandmarkDuplicateOrNested", [ "nodeId", nodeId; "reason", reason ]
+    | PreEmitDefect.EmbedSourceShape(nodeId, reason) -> "EmbedSourceShape", [ "nodeId", nodeId; "reason", reason ]
+    | PreEmitDefect.EmbedInlinePermissionsDisallowed nodeId -> "EmbedInlinePermissionsDisallowed", [ "nodeId", nodeId ]
+    | PreEmitDefect.EmbedUnsafeSrcDoc(nodeId, reason) -> "EmbedUnsafeSrcDoc", [ "nodeId", nodeId; "reason", reason ]
+    | PreEmitDefect.UnsafeBoxThemeScope(nodeId, property, reason) ->
+        "UnsafeBoxThemeScope", [ "nodeId", nodeId; "property", property; "reason", reason ]
 
 /// Render a defect as its stable (code, severity, message) triple — the ONE
 /// projection every consumer shares (the .NET validator oracle, certification
@@ -6279,11 +6348,25 @@ module private ContentRules =
         | TextSource.Literal s when s.Trim() = "" -> defects.Add(PreEmitDefect.EmbedWithoutTitle n.Id)
         | _ -> ()
 
-        if
-            List.contains EmbedPermission.AllowScripts spec.Permissions
-            && List.contains EmbedPermission.AllowSameOrigin spec.Permissions
-        then
-            defects.Add(PreEmitDefect.EmbedSandboxWeakened n.Id)
+        match spec.Src, spec.SrcDoc with
+        | None, None -> defects.Add(PreEmitDefect.EmbedSourceShape(n.Id, "neither 'src' nor 'srcDoc' is set"))
+        | Some _, Some _ -> defects.Add(PreEmitDefect.EmbedSourceShape(n.Id, "both 'src' and 'srcDoc' are set"))
+        | _ -> ()
+
+        match spec.SrcDoc with
+        | Some rawHtml ->
+            if not (List.isEmpty spec.Permissions) then
+                defects.Add(PreEmitDefect.EmbedInlinePermissionsDisallowed n.Id)
+
+            match EmissionGrammar.findSrcDocUnsafeReason rawHtml with
+            | Some reason -> defects.Add(PreEmitDefect.EmbedUnsafeSrcDoc(n.Id, reason))
+            | None -> ()
+        | None ->
+            if
+                List.contains EmbedPermission.AllowScripts spec.Permissions
+                && List.contains EmbedPermission.AllowSameOrigin spec.Permissions
+            then
+                defects.Add(PreEmitDefect.EmbedSandboxWeakened n.Id)
 
     // FUARAN126 / FUARAN127: the tree's two rules, reported
     // independently of each other for FUARAN113's reason — a tree can carry

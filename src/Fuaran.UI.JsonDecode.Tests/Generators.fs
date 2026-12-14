@@ -556,6 +556,45 @@ let private genLabelValueRowSpec: Gen<LabelValueRowSpec> =
                 Help = help }
     }
 
+let private genEmbedSpec: Gen<EmbedSpec> =
+    gen {
+        let! aspectRatio =
+            Gen.elements
+                [ ImageAspect.Natural
+                  ImageAspect.SixteenNine
+                  ImageAspect.FourThree
+                  ImageAspect.Square ]
+
+        let! permissions =
+            genSmallList (
+                Gen.elements
+                    [ EmbedPermission.AllowScripts
+                      EmbedPermission.AllowSameOrigin
+                      EmbedPermission.AllowForms
+                      EmbedPermission.AllowFullscreen ]
+            )
+
+        let! title = genTextSource
+        let! isInline = genBool
+        let! src = genBindingString
+        let! srcDoc = genNonEmptyString
+
+        return
+            { Defaults.embed with
+                AspectRatio = aspectRatio
+                Permissions = permissions
+                Src = if isInline then None else Some src
+                SrcDoc = if isInline then Some srcDoc else None
+                Title = title }
+    }
+
+let private genThemeScope: Gen<Map<string, string> option> =
+    genOption (
+        Gen.elements
+            [ Map.ofList [ "--fuaran-color-primary", "#0f766e" ]
+              Map.ofList [ "--fuaran-color-primary", "#1d4ed8"; "--fuaran-space-4", "1rem" ] ]
+    )
+
 let private genDisplayKind: Gen<NodeKind<obj>> =
     Gen.oneof
         [ Gen.map NodeKind.Heading genHeadingSpec
@@ -584,7 +623,8 @@ let private genDisplayKind: Gen<NodeKind<obj>> =
                           Size = size
                           Label = label }
           }
-          Gen.map NodeKind.LabelValueRow genLabelValueRowSpec ]
+          Gen.map NodeKind.LabelValueRow genLabelValueRowSpec
+          Gen.map NodeKind.Embed genEmbedSpec ]
 
 // ─── Action ─────────────────────────────────────────────────────────────────
 
@@ -1347,6 +1387,7 @@ let rec private genLayoutKind (size: int) : Gen<NodeKind<obj>> =
               // Phase 1473 — randomised, for the reason `genGridSpec` states.
               let! keepTogether = genBool
               let! breakBefore = genBool
+              let! themeScope = genThemeScope
 
               return
                   NodeKind.Box
@@ -1356,7 +1397,8 @@ let rec private genLayoutKind (size: int) : Gen<NodeKind<obj>> =
                           Heading = heading
                           Children = children
                           KeepTogether = keepTogether
-                          BreakBefore = breakBefore }
+                          BreakBefore = breakBefore
+                          ThemeScope = themeScope }
           }
           gen {
               let! weight = genFiniteFloat

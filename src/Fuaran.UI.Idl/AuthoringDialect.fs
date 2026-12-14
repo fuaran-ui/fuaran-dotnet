@@ -302,6 +302,7 @@ let attributeOnly: (string * string) list =
 /// attribute side is in `attributeOnly`); a GAP is not authorable at all.
 let notChildAuthorable: (string * string) list =
     [ "Box.layout", "flattening — the convenience elements' `orientation` / `wrap` / `cols` attributes"
+      "Box.themeScope", "GAP — no VB attribute/element spelling; authored via F# / C# / TS / wire `themeScope`"
       "Chart.source", "narrowed — the `source` attribute carries a query name, widened to a Binding on translation"
       "Chart.yFields", "narrowed — `y-fields`, a comma-separated string"
       "Chart.valueFormat", "sugar — the `value-format-*` attribute family"

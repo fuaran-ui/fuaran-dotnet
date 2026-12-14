@@ -1967,13 +1967,43 @@ module Fuaran =
             id
             (NodeKind.Embed(
                 { Defaults.embed with
-                    Src = Binding.Static(Some src)
+                    Src = Option.Some(Binding.Static(Some src))
+                    SrcDoc = Option.None
+                    Title = TextSource.Literal title }
+            ))
+            Defaults.Accessibility.none
+
+    /// Phase 3179 (D80) — an inline-HTML sandboxed embed (`<iframe sandbox="" srcdoc="...">`).
+    /// Always fully sandboxed (`Permissions = []`); inline documents carry no external fetch URL.
+    let embedHtml (id: string) (srcDoc: string) (title: string) : Node<'Msg> =
+        buildNode
+            id
+            (NodeKind.Embed(
+                { Defaults.embed with
+                    Src = Option.None
+                    SrcDoc = Option.Some srcDoc
                     Title = TextSource.Literal title }
             ))
             Defaults.Accessibility.none
 
     let embedSpec (id: string) (spec: EmbedSpec) : Node<'Msg> =
         buildNode id (NodeKind.Embed(spec)) Defaults.Accessibility.none
+
+    /// Phase 3179 (D80) — attach container-scoped `--fuaran-*` CSS custom-property
+    /// overrides onto a `Box` container; leaves non-`Box` nodes unchanged.
+    /// An empty list clears any existing `ThemeScope`.
+    let withThemeScope (overrides: (string * string) list) (node: Node<'Msg>) : Node<'Msg> =
+        match node.Kind with
+        | NodeKind.Box spec ->
+            let scope =
+                if List.isEmpty overrides then
+                    None
+                else
+                    Some(Map.ofList overrides)
+
+            { node with
+                Kind = NodeKind.Box { spec with ThemeScope = scope } }
+        | _ -> node
 
     /// Structured item list (Phase 287). Positional
     /// `Fuaran.list "id" [ "First"; "Second" ]` builds an unordered list of

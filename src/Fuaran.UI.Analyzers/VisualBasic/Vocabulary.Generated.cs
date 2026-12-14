@@ -48,7 +48,7 @@ internal static partial class Vocabulary
         Add("Disclosure", "default-open", "heading", "id", "open");
         Add("Divider", "id", "label", "orientation");
         Add("Drawing", "description", "height", "id", "min-x", "min-y", "title", "width");
-        Add("Embed", "aspect-ratio", "id", "permissions", "src", "title");
+        Add("Embed", "aspect-ratio", "id", "permissions", "src", "src-doc", "title");
         Add("ErrorBoundary", "id");
         Add("EventMarker", "category", "date", "label");
         Add("Fact", "help", "icon", "id", "label", "reference", "value");

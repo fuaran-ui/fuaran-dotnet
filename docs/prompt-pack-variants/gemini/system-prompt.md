@@ -284,7 +284,7 @@ NodeKind =
 | FragmentRef { name:str; args?:{ [key]:FragmentArg } }
 | Mount { capabilities:str[]; channel:GuestChannel; scopeId:str; inputs?:{ [key]:FragmentArg } }
 LayoutKind =
-| Box { children:Node[]; layout:BoxLayout; breakBefore?:bool; heading?:TextSource; keepTogether?:bool; role?:"Group"|"Section"|"Main"|"Navigation"|"Aside"|"Header"|"Footer" }
+| Box { children:Node[]; layout:BoxLayout; breakBefore?:bool; heading?:TextSource; keepTogether?:bool; role?:"Group"|"Section"|"Main"|"Navigation"|"Aside"|"Header"|"Footer"; themeScope?:{ [key]:str } }
 | SplitPanel { children:Node[]; weight:num }
 | Tabs { children:Node[]; activeIndex?:Binding_int; activeTag?:Binding_str; orientation?:Orientation; tabHeaders?:TabHeader[]; tabTags?:str[] }
 | Stepper { children:Node[]; activeStep?:Binding_int }
@@ -308,7 +308,7 @@ DisplayKind =
 | Link { href:Binding_str; label:TextSource; download?:bool; protection?:"email"; rel?:str; target?:str }
 | Image { alt:TextSource; src:Binding_str; aspectRatio?:ImageAspect; caption?:TextSource; expandable?:bool; fit?:"Natural"|"Cover"|"Contain"; loading?:"Eager"|"Lazy"; srcSet?:SrcSetEntry[]; variant?:"Default"|"Avatar"|"Rounded" }
 | Media { kind:MediaKind; label:TextSource; src:Binding_str; controls?:bool; loop?:bool; tracks?:TrackEntry[]; transcript?:TextSource }
-| Embed { src:Binding_str; title:TextSource; aspectRatio?:ImageAspect; permissions?:("AllowScripts"|"AllowSameOrigin"|"AllowForms"|"AllowFullscreen")[] }
+| Embed { title:TextSource; aspectRatio?:ImageAspect; permissions?:("AllowScripts"|"AllowSameOrigin"|"AllowForms"|"AllowFullscreen")[]; src?:Binding_str; srcDoc?:str }
 | Tree { items:TreeItem[]; expandedStateKey?:str; selectionStateKey?:str }
 | List { items:TextSource[]; ordered?:bool }
 | Toast { message:TextSource; open:Binding_bool; dismissable?:bool }

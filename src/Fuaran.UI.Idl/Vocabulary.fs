@@ -2836,7 +2836,8 @@ let displayKinds: IdlKind list =
         Fields =
           [ omit "aspectRatio" (TEnum "ImageAspect") (VEnum "Natural")
             omit "permissions" (TList(TEnum "EmbedPermission")) (VList [])
-            req "src" (bindingOf TStr)
+            opt "src" (bindingOf TStr)
+            opt "srcDoc" TStr
             req "title" TS ] }
       { Tag = "Link"
         Category = "Display"
@@ -2997,7 +2998,8 @@ let layoutKinds: IdlKind list =
             req "layout" (TUnion("BoxLayout", []))
             omit "role" (TEnum "BoxRole") (VEnum "Group")
             omit "keepTogether" TBool (VBool false)
-            omit "breakBefore" TBool (VBool false) ] }
+            omit "breakBefore" TBool (VBool false)
+            opt "themeScope" (TMap TStr) ] }
       { Tag = "SplitPanel"
         Category = "Layout"
         Annotations = Annotations.Empty
@@ -4428,6 +4430,8 @@ let private docs: (string * string) list =
       "When the rendering is paged, keep this box and everything under it on one page; a continuous medium ignores it. Omitted on the wire at `false`."
       "kind-field:Box.breakBefore",
       "When the rendering is paged, start this box at the top of a fresh page; a continuous medium ignores it. Omitted on the wire at `false`."
+      "kind-field:Box.themeScope",
+      "Optional container-scoped `--fuaran-*` CSS custom-property overrides emitted on this container element without leaking to siblings or ancestors. Omitted when `None`."
       "kind:Button", "Input kind (§4b): a clickable control that dispatches an `Action`."
       "kind-field:Button.label", "The visible button text."
       "kind-field:Button.onClick", "The `Action` dispatched when the button is activated."
@@ -4575,7 +4579,10 @@ let private docs: (string * string) list =
       "kind-field:Embed.aspectRatio", "The box ratio the frame reserves before it loads. Omitted means `Natural`."
       "kind-field:Embed.permissions",
       "The sandbox relaxations granted to the framed document. Omitted (the empty list) means total denial."
-      "kind-field:Embed.src", "The URL of the document to frame; only `https` is admitted, with no relative references."
+      "kind-field:Embed.src",
+      "The URL of the document to frame; only `https` is admitted, with no relative references. Mutually exclusive with `srcDoc`."
+      "kind-field:Embed.srcDoc",
+      "Static inline HTML document rendered via `srcdoc` with `sandbox=\"\"` (no `allow-scripts` or `allow-same-origin`). Mutually exclusive with `src`."
       "kind-field:Embed.title", "The frame's accessible name; required, and an empty literal is refused (FUARAN111)."
       "kind:ErrorBoundary",
       "Meta kind (§4b): renders `child`, and renders `fallback` in its place if the child fails to render."

@@ -127,7 +127,8 @@ Friend Module DisplayMapping
         d("Embed") = Function(el) Csharp.Fuaran.Embed(
             New Csharp.EmbedOptions With {
                 .Id = Attr(el, "id"),
-                .Src = AsStringBinding(Attr(el, "src")),
+                .Src = If(HasAttr(el, "src"), AsStringBinding(Attr(el, "src")), Nothing),
+                .SrcDoc = If(HasAttr(el, "src-doc"), Attr(el, "src-doc"), Nothing),
                 .Title = AsText(Attr(el, "title")),
                 .AspectRatio = AsEnum(Of Csharp.ImageAspect)(el, "aspect-ratio", Csharp.ImageAspect.Natural),
                 .Permissions = EmbedPermissions(el)})

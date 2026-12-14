@@ -662,7 +662,7 @@ let private embed id src title permissions =
     Fuaran.embedSpec
         id
         { Defaults.embed with
-            Src = Binding.Static(Some src)
+            Src = Some(Binding.Static(Some src))
             Title = TextSource.Literal title
             Permissions = permissions }
 
@@ -716,6 +716,43 @@ let private checkEmbedSandboxAlwaysExactlyDeclared () =
         "the declared tokens are emitted in the vocabulary's declaration order, de-duplicated"
 
     Expect.isFalse (contains "allow-forms" granted) "a permission the document did not declare is never emitted"
+
+    // Also inline-document embeds (Phase 3179, D80): strictly locked to
+    // sandbox="", no allow, no src, and defence-in-depth scrubbed srcdoc even if
+    // unvalidated permissions were present on the spec.
+    let inlineClean =
+        render (Fuaran.embedHtml "e-inline-clean" "<p>Safe briefing</p>" "Inline briefing")
+
+    Expect.isTrue (contains "sandbox=\"\"" inlineClean) "inline srcDoc emits sandbox=\"\""
+
+    Expect.isTrue
+        (contains "srcdoc=\"&lt;p&gt;Safe briefing&lt;/p&gt;\"" inlineClean)
+        "inline srcDoc emits HTML-escaped srcdoc attribute"
+
+    Expect.isFalse (contains "src=\"" inlineClean) "inline srcDoc never emits src"
+    Expect.isFalse (contains "allow=" inlineClean) "inline srcDoc never emits allow"
+
+    let unvalidatedInline =
+        render (
+            Fuaran.embedSpec
+                "e-inline-unval"
+                { Defaults.embed with
+                    SrcDoc = Some "<p>Ok</p><script>alert(1)</script><img src=x onerror=\"alert(1)\">"
+                    Title = TextSource.Literal "Forced lock"
+                    Permissions =
+                        [ EmbedPermission.AllowScripts
+                          EmbedPermission.AllowSameOrigin
+                          EmbedPermission.AllowFullscreen ] }
+        )
+
+    Expect.isTrue
+        (contains "sandbox=\"\"" unvalidatedInline)
+        "inline srcDoc overrides Permissions and stays sandbox=\"\""
+
+    Expect.isFalse (contains "allow-scripts" unvalidatedInline) "inline srcDoc never leaks allow-scripts"
+    Expect.isFalse (contains "allow=\"fullscreen\"" unvalidatedInline) "inline srcDoc never emits allow"
+    Expect.isFalse (contains "<script" unvalidatedInline) "defence-in-depth scrubs <script> in srcDoc"
+    Expect.isFalse (contains "onerror=" unvalidatedInline) "defence-in-depth scrubs inline handlers in srcDoc"
 
     Expect.isTrue
         (contains "allow=\"fullscreen\"" granted)

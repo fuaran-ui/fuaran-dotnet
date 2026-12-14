@@ -940,7 +940,7 @@ let embedMinimal: Node<obj> =
         "embed-1"
         (NodeKind.Embed(
             { Defaults.embed with
-                Src = Binding.Static(Some "https://player.example/embed/harbour")
+                Src = Some(Binding.Static(Some "https://player.example/embed/harbour"))
                 Title = TextSource.Literal "Harbour restoration, part two" }
         ))
         None
@@ -957,7 +957,7 @@ let embedAspect: Node<obj> =
         (NodeKind.Embed(
             { Defaults.embed with
                 AspectRatio = ImageAspect.SixteenNine
-                Src = Binding.Static(Some "https://player.example/embed/harbour")
+                Src = Some(Binding.Static(Some "https://player.example/embed/harbour"))
                 Title = TextSource.Literal "Harbour restoration, part two" }
         ))
         None
@@ -975,8 +975,36 @@ let embedPermissions: Node<obj> =
         (NodeKind.Embed(
             { Defaults.embed with
                 Permissions = [ EmbedPermission.AllowFullscreen ]
-                Src = Binding.Static(Some "https://player.example/embed/harbour")
+                Src = Some(Binding.Static(Some "https://player.example/embed/harbour"))
                 Title = TextSource.Literal "Harbour restoration, part two" }
+        ))
+        None
+
+/// Phase 3179 (D80) — inline-document `Embed` carrying literal `srcDoc` and
+/// no `src`; strictly locked to `sandbox=""`.
+[<NodeFixture "Display/Embed (Phase 3179 — inline srcDoc without external src)">]
+let embedInline: Node<obj> =
+    node
+        "embed-inline-1"
+        (NodeKind.Embed(
+            { Defaults.embed with
+                Src = None
+                SrcDoc = Some "<p>Inline briefing</p>"
+                Title = TextSource.Literal "Quarterly briefing" }
+        ))
+        None
+
+/// Phase 3179 (D80) — inline-document `Embed` with an aspect ratio class.
+[<NodeFixture "Display/Embed (Phase 3179 — inline srcDoc with SixteenNine aspect ratio)">]
+let embedInlineAspect: Node<obj> =
+    node
+        "embed-inline-aspect-1"
+        (NodeKind.Embed(
+            { Defaults.embed with
+                AspectRatio = ImageAspect.SixteenNine
+                Src = None
+                SrcDoc = Some "<h1>Report</h1><p>Ready.</p>"
+                Title = TextSource.Literal "Embedded summary report" }
         ))
         None
 
@@ -1999,6 +2027,49 @@ let boxBreakBefore: Node<obj> =
                           ))
                           None ]
                 BreakBefore = true }
+        ))
+        None
+
+/// Phase 3179 (D80) — container-scoped `--fuaran-*` theme overrides on an
+/// unheaded flex `Box`.
+[<NodeFixture "Layout/Box (Phase 3179 container-scoped themeScope)">]
+let boxThemeScope: Node<obj> =
+    node
+        "box-theme-scope-1"
+        (NodeKind.Box(
+            { Defaults.box with
+                Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+                Children =
+                    [ node
+                          "box-theme-scope-child-1"
+                          (NodeKind.Markdown(
+                              { Defaults.markdown with
+                                  Text = TextSource.Literal "Scoped container body" }
+                          ))
+                          None ]
+                ThemeScope = Some(Map.ofList [ "--fuaran-color-primary", "#0f766e"; "--fuaran-surface-bg", "#f8fafc" ]) }
+        ))
+        None
+
+/// Phase 3179 (D80) — headed `Box` carrying `ThemeScope` on the outer role
+/// element so header and body share the scope.
+[<NodeFixture "Layout/Box (Phase 3179 headed Box with themeScope)">]
+let boxHeadedThemeScope: Node<obj> =
+    node
+        "box-headed-theme-scope-1"
+        (NodeKind.Box(
+            { Defaults.box with
+                Role = BoxRole.Section
+                Heading = Some(TextSource.Literal "Partner Brand Panel")
+                Children =
+                    [ node
+                          "box-headed-theme-scope-child-1"
+                          (NodeKind.Markdown(
+                              { Defaults.markdown with
+                                  Text = TextSource.Literal "Scoped headed body" }
+                          ))
+                          None ]
+                ThemeScope = Some(Map.ofList [ "--fuaran-color-primary", "#7c3aed" ]) }
         ))
         None
 

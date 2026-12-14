@@ -1405,3 +1405,102 @@ let pageApplyTests =
                       expected
                       "regenerate with FUARAN_REGEN_ERROR_CODES=1"
           } ]
+
+[<Tests>]
+let phase3179ApplyTests =
+    testList
+        "Phase 3179 — Box.ThemeScope and Embed.SrcDoc apply semantics (D80)"
+        [ test "UpdateProp writes valid ThemeScope, refuses bad key/CSS value, and null clears to None" {
+              let tree: Node<Msg> = Fuaran.section "b1" [ Fuaran.markdown "m1" "hi" ]
+
+              let setOp =
+                  wireUpdateProp
+                      """{"$type":"UpdateProp","target":"b1","path":"ThemeScope","value":{"--fuaran-color-primary":"#0f766e"}}"""
+
+              let updated =
+                  match Apply.apply setOp tree with
+                  | Ok t -> t
+                  | Error e -> failtestf "UpdateProp ThemeScope failed: %A" e
+
+              match updated.Kind with
+              | NodeKind.Box spec ->
+                  Expect.equal
+                      spec.ThemeScope
+                      (Some(Map.ofList [ "--fuaran-color-primary", "#0f766e" ]))
+                      "ThemeScope set"
+              | other -> failtestf "expected Box, got %A" other
+
+              let badKeyOp =
+                  wireUpdateProp """{"$type":"UpdateProp","target":"b1","path":"ThemeScope","value":{"color":"#111"}}"""
+
+              match Apply.apply badKeyOp tree with
+              | Error _ -> ()
+              | Ok _ -> failtest "invalid key in UpdateProp ThemeScope must fail"
+
+              let badCssOp =
+                  wireUpdateProp
+                      """{"$type":"UpdateProp","target":"b1","path":"ThemeScope","value":{"--fuaran-color-primary":"url(https://x)"}}"""
+
+              match Apply.apply badCssOp tree with
+              | Error _ -> ()
+              | Ok _ -> failtest "unsafe CSS value in UpdateProp ThemeScope must fail"
+
+              let clearOp =
+                  TreeOp.UpdateProp(NodeId "b1", "ThemeScope", PropValue.Native(nn (Option<Map<string, string>>.None)))
+
+              let cleared =
+                  match Apply.apply clearOp updated with
+                  | Ok t -> t
+                  | Error e -> failtestf "clearing ThemeScope failed: %A" e
+
+              match cleared.Kind with
+              | NodeKind.Box spec -> Expect.equal spec.ThemeScope None "None clears ThemeScope back to None"
+              | other -> failtestf "expected Box, got %A" other
+          }
+
+          test
+              "UpdateProp SrcDoc clears Src, refuses clearing SrcDoc when Src is None, and ReplaceBinding Src clears SrcDoc" {
+              let urlEmbed: Node<Msg> =
+                  Fuaran.section "root" [ Fuaran.embed "e1" "https://player.example/v/1" "Player" ]
+
+              let toInline =
+                  wireUpdateProp """{"$type":"UpdateProp","target":"e1","path":"SrcDoc","value":"<p>inline</p>"}"""
+
+              let inlined =
+                  match Apply.apply toInline urlEmbed with
+                  | Ok t -> t
+                  | Error e -> failtestf "switching Embed to SrcDoc failed: %A" e
+
+              match inlined.Kind with
+              | NodeKind.Box boxSpec ->
+                  match boxSpec.Children[0].Kind with
+                  | NodeKind.Embed spec ->
+                      Expect.isTrue spec.Src.IsNone "UpdateProp SrcDoc clears Src"
+                      Expect.equal spec.SrcDoc (Some "<p>inline</p>") "UpdateProp SrcDoc sets SrcDoc"
+                  | other -> failtestf "expected Embed, got %A" other
+              | other -> failtestf "expected Box, got %A" other
+
+              let clearSrcDocOp =
+                  TreeOp.UpdateProp(NodeId "e1", "SrcDoc", PropValue.Native(nn (Option<string>.None)))
+
+              match Apply.apply clearSrcDocOp inlined with
+              | Error _ -> ()
+              | Ok _ -> failtest "clearing SrcDoc while Src is None must fail XOR check"
+
+              let replaceSrcOp: TreeOp<Msg> =
+                  TreeOp.ReplaceBinding(NodeId "e1", "Src", Binding.Static(Some(nn "https://player.example/v/2")))
+
+              let backToUrl =
+                  match Apply.apply replaceSrcOp inlined with
+                  | Ok t -> t
+                  | Error e -> failtestf "ReplaceBinding Src failed: %A" e
+
+              match backToUrl.Kind with
+              | NodeKind.Box boxSpec ->
+                  match boxSpec.Children[0].Kind with
+                  | NodeKind.Embed spec ->
+                      Expect.isTrue spec.Src.IsSome "ReplaceBinding sets Src"
+                      Expect.equal spec.SrcDoc None "ReplaceBinding Src clears SrcDoc"
+                  | other -> failtestf "expected Embed, got %A" other
+              | other -> failtestf "expected Box, got %A" other
+          } ]

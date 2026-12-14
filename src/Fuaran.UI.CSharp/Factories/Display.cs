@@ -188,17 +188,15 @@ public static partial class Fuaran
         Fs.List((tracks ?? Enumerable.Empty<TrackEntry>())
             .Select(t => new FsGen.TrackEntry(t.Default, t.Kind.ToFs(), t.Label.Inner, t.Src.Inner, t.SrcLang)));
 
-    /// <summary>A sandboxed third-party embed. The frame is fully sandboxed unless the
-    /// options declare a relaxation by name, the title is mandatory (a frame with no
-    /// accessible name is announced as "frame" and nothing else), and the source must be
-    /// <c>https</c> — the embed egress class admits no other scheme and no relative
-    /// reference, and a refused source omits the attribute rather than pointing the frame
-    /// somewhere else.</summary>
+    /// <summary>A sandboxed external URL or inline-HTML embed (Phase 1111, extended Phase 3179 D80).
+    /// External URL embeds pass <see cref="EmbedOptions.Src"/> through the <c>embed</c>
+    /// egress class (<c>https</c> only); inline-document embeds pass <see cref="EmbedOptions.SrcDoc"/>
+    /// and are strictly locked to <c>sandbox=""</c>.</summary>
     public static FuaranNode Embed(EmbedOptions options) =>
         new(FsFactory.embedSpec<object>(
             options.Id,
             // Generated EmbedSpec ctor is Generated.fs declaration order
-            // (AspectRatio, Permissions, Src, Title).
+            // (AspectRatio, Permissions, Src, SrcDoc, Title).
             new FsGen.EmbedSpec(
                 options.AspectRatio.ToFs(),
                 // Phase 2346 — EmbedPermission.None (the zero value) maps to no case
@@ -207,7 +205,12 @@ public static partial class Fuaran
                     (options.Permissions ?? Enumerable.Empty<EmbedPermission>())
                         .Select(p => p.ToFs())
                         .OfType<FsGen.EmbedPermission>()),
-                options.Src.Inner,
+                options.Src is { } src
+                    ? Fs.Some(src.Inner)
+                    : Fs.None<FsGen.Binding<string>>(),
+                options.SrcDoc is { } srcDoc
+                    ? Fs.Some(srcDoc)
+                    : Fs.None<string>(),
                 options.Title.Inner)));
 
     /// <summary>Phase 1120 — lower one authored row and its whole subtree onto the
@@ -652,13 +655,15 @@ public sealed record EmbedOptions
     /// <summary>The node id.</summary>
     public required string Id { get; init; }
 
-    /// <summary>The document to embed (bound or literal). It passes the <c>embed</c>
-    /// egress class, which admits <c>https</c> and nothing else — not <c>http</c>, and
-    /// not a relative reference, because a same-origin frame is exactly where
-    /// <see cref="EmbedPermission.AllowSameOrigin"/> plus
-    /// <see cref="EmbedPermission.AllowScripts"/> lets the framed document remove its own
-    /// sandbox. A refused source omits the attribute entirely.</summary>
-    public required Binding<string> Src { get; init; }
+    /// <summary>The external document to embed (bound or literal), mutually exclusive with
+    /// <see cref="SrcDoc"/>. Passes the <c>embed</c> egress class, which admits <c>https</c>
+    /// and nothing else. A refused source omits the attribute entirely.</summary>
+    public Binding<string>? Src { get; init; }
+
+    /// <summary>An inline HTML document rendered via <c>srcdoc</c> with a strictly locked
+    /// <c>sandbox=""</c> posture (Phase 3179, D80). Mutually exclusive with <see cref="Src"/>
+    /// and incompatible with non-empty <see cref="Permissions"/>.</summary>
+    public string? SrcDoc { get; init; }
 
     /// <summary>The frame's accessible name, emitted as <c>title</c>. Mandatory, and for
     /// the same reason a media label is: a frame is a focus container a reader tabs into,

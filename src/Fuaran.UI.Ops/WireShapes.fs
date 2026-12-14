@@ -29,7 +29,7 @@ let kinds: Map<string, (string * Shape) list> =
     Map.ofList
         [
             "Badge", [ "$type", Shape.Leaf; "label", Shape.Union "TextSource" ]
-            "Box", [ "$type", Shape.Leaf; "breakBefore", Shape.Leaf; "children", Shape.List(Shape.Node); "heading", Shape.Union "TextSource"; "keepTogether", Shape.Leaf; "layout", Shape.Union "BoxLayout"; "role", Shape.Leaf ]
+            "Box", [ "$type", Shape.Leaf; "breakBefore", Shape.Leaf; "children", Shape.List(Shape.Node); "heading", Shape.Union "TextSource"; "keepTogether", Shape.Leaf; "layout", Shape.Union "BoxLayout"; "role", Shape.Leaf; "themeScope", Shape.Map(Shape.Leaf) ]
             "Button", [ "$type", Shape.Leaf; "affordance", Shape.Record "Affordance"; "disabled", Shape.Union "Binding"; "icon", Shape.Leaf; "label", Shape.Union "TextSource"; "onClick", Shape.Union "Action"; "tooltip", Shape.Leaf ]
             "Callout", [ "$type", Shape.Leaf; "body", Shape.Union "TextSource"; "dismissable", Shape.Leaf; "heading", Shape.Union "TextSource"; "icon", Shape.Leaf ]
             "Chart", [ "$type", Shape.Leaf; "annotations", Shape.List(Shape.Union "ChartAnnotation"); "dataLabels", Shape.Leaf; "interval", Shape.Record "ChartInterval"; "kind", Shape.Leaf; "legendPosition", Shape.Leaf; "onPointClick", Shape.Leaf; "pathField", Shape.Leaf; "scale", Shape.Union "ChartScale"; "sizeField", Shape.Leaf; "sortBy", Shape.Record "ChartSort"; "source", Shape.Union "Binding"; "stacked", Shape.Leaf; "subtitle", Shape.Union "TextSource"; "title", Shape.Union "TextSource"; "valueFormat", Shape.Union "Format"; "withheldField", Shape.Leaf; "xField", Shape.Leaf; "xScale", Shape.Leaf; "xTitle", Shape.Union "TextSource"; "yFields", Shape.List(Shape.Leaf); "yTitle", Shape.Union "TextSource" ]
@@ -39,7 +39,7 @@ let kinds: Map<string, (string * Shape) list> =
             "Disclosure", [ "$type", Shape.Leaf; "children", Shape.List(Shape.Node); "defaultOpen", Shape.Leaf; "heading", Shape.Union "TextSource"; "onToggle", Shape.Leaf; "open", Shape.Union "Binding" ]
             "Divider", [ "$type", Shape.Leaf; "label", Shape.Union "TextSource"; "orientation", Shape.Leaf ]
             "Drawing", [ "$type", Shape.Leaf; "description", Shape.Union "TextSource"; "handles", Shape.List(Shape.Record "DrawingHandle"); "manipulation", Shape.Record "DrawingManipulation"; "shapes", Shape.List(Shape.Union "Shape"); "style", Shape.Record "DrawStyle"; "title", Shape.Union "TextSource"; "viewBox", Shape.Record "ViewBox" ]
-            "Embed", [ "$type", Shape.Leaf; "aspectRatio", Shape.Leaf; "permissions", Shape.List(Shape.Leaf); "src", Shape.Union "Binding"; "title", Shape.Union "TextSource" ]
+            "Embed", [ "$type", Shape.Leaf; "aspectRatio", Shape.Leaf; "permissions", Shape.List(Shape.Leaf); "src", Shape.Union "Binding"; "srcDoc", Shape.Leaf; "title", Shape.Union "TextSource" ]
             "ErrorBoundary", [ "$type", Shape.Leaf; "child", Shape.Node; "fallback", Shape.Node ]
             "Fact", [ "$type", Shape.Leaf; "help", Shape.Union "TextSource"; "icon", Shape.Leaf; "label", Shape.Union "TextSource"; "reference", Shape.Leaf; "value", Shape.Union "TextSource" ]
             "FileUpload", [ "$type", Shape.Leaf; "accept", Shape.List(Shape.Leaf); "acceptPaste", Shape.Leaf; "capture", Shape.Leaf; "destination", Shape.Leaf; "disabled", Shape.Union "Binding"; "dropTarget", Shape.Leaf; "label", Shape.Union "TextSource"; "maxBytes", Shape.Leaf; "maxFiles", Shape.Leaf; "multiple", Shape.Leaf; "onSelect", Shape.Leaf ]
