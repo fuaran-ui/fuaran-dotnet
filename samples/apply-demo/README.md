@@ -18,9 +18,10 @@ decoder yields `TreeOp<obj>`, so a `Node<'Msg>` model would type-clash), and the
 # 1. Transpile to JS. NOTE the --define FUARAN_DEBUG_GLOBAL: window.__fuaran
 #    only registers when the renderer's DebugGlobal was compiled with that
 #    EXPLICIT symbol (it is deliberately not DEBUG, which every ordinary
-#    development build sets — see the gating note in DebugGlobal.fs). Fable does
-#    NOT inherit the entry project's symbols into referenced projects, so pass
-#    it on the command line.
+#    development build sets — see the gating note in DebugGlobal.fs). `dotnet fable`
+#    compiles in Release unless given `-c Debug`, and this project defines the
+#    symbol only outside Release, so pass it on the command line (or compile
+#    with `-c Debug`); either way it reaches the referenced renderer too.
 #
 #    A PRODUCTION bundle passes neither this symbol nor -c Release's opposite:
 #    it simply omits --define FUARAN_DEBUG_GLOBAL, and window.__fuaran is

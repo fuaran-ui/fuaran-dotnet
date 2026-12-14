@@ -39,8 +39,11 @@ importSideEffects "./index.css"
 // this project's own build rather than hardcoded: `FUARAN_DEBUG_GLOBAL` is
 // defined by the `.fsproj` outside a Release configuration. The renderer gates
 // on the SAME symbol (or `DebugGlobal.enableDebugGlobal ()`) in ITS OWN
-// compilation — symbols do not cross project boundaries, so a Fable build that
-// wants the surface passes `--define FUARAN_DEBUG_GLOBAL` as well.
+// compilation. Under Fable the entry project's symbols reach the renderer's
+// sources too, but `dotnet fable` compiles in Release by default, where this
+// project does not define the symbol, so a Fable build that wants the surface
+// passes `--define FUARAN_DEBUG_GLOBAL` or compiles with `-c Debug`; a .NET
+// build compiles each project with its own symbols.
 let private debugOptIn =
 #if FUARAN_DEBUG_GLOBAL
     true

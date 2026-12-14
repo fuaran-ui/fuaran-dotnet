@@ -4,6 +4,7 @@
     Phase 3178: a browser sample on the Fuaran.MVU loop with three children, each loaded on its first visit
     and placed in the shell's tree by Fuaran.UI.MVU's Children functions. Fable-only: built with
     `dotnet fable` and bundled by Vite (README.md), outside Fuaran.sln and the gate (gate-reads.json).
+    CI compiles and bundles it in the apply-parity-fable workflow's out-of-solution-projects job.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
