@@ -53,6 +53,10 @@
       "reason": "outside Fuaran.sln and the local gate (run.ps1); CI builds it in the apply-parity-fable workflow's out-of-solution-projects job"
     },
     {
+      "path": "samples/mvu-children/MvuChildren.fsproj",
+      "reason": "the Phase 3178 browser sample (three children, each loaded on first visit): Fable-only, outside Fuaran.sln, the local gate (run.ps1) and CI. Its proof is a production bundle and a real browser, neither of which the gate has: built by hand with dotnet fable and vite build, and its chunk and browser checks recorded with their output in samples/mvu-children/README.md"
+    },
+    {
       "path": "samples/resume/gen/Gen.fsproj",
       "reason": "outside Fuaran.sln and the local gate (run.ps1); CI builds it in the apply-parity-fable workflow's out-of-solution-projects job"
     },

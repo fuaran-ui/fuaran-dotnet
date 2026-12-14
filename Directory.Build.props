@@ -894,8 +894,13 @@
          Fuaran.UI.Renderer the guest-sources hook; the surface guard reads
          both as additive, which a pre-1.0 line takes as the next minor: this
          number. An UNTAGGED DRAFT: changes of this class or lower ride it.
-         See STABILITY.md "0.118.0". -->
-    <Version>0.118.0</Version>
+         See STABILITY.md "0.118.0".
+         0.119.0 (Phase 3178, 2026-12-14) - v0.118.0 is RELEASED (tagged at
+         a9c869d0, 2026-12-14), so nothing rides it. This slot is opened after
+         it and so far carries no change to any packed surface: the
+         samples/mvu-children browser sample only. An UNTAGGED DRAFT: changes
+         of this class or lower ride it. See STABILITY.md "0.119.0". -->
+    <Version>0.119.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

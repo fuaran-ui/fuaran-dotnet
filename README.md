@@ -101,6 +101,23 @@ Without it the corpus-parity suites fail by design ("`wire-format-fixtures/manif
 than passing over an absent oracle. The `local` NuGet source in `nuget.config` is an optional developer
 shadow feed; it is not needed to build or test from a clean clone.
 
+## Samples
+
+Under [`samples/`](samples/):
+
+| Sample | What it shows |
+|---|---|
+| `demo`, `catalog` | Browser apps over the renderer: a demo page, and the visual component catalog |
+| `apply-demo` | The in-page apply loop: a wire op decoded, gated and applied in the browser |
+| `client-program` | A client program on the bounded program core |
+| `mvu-children` | A shell on the `Fuaran.MVU` loop with three children, each in its own chunk, loaded on its first visit and placed in the shell's tree by `Fuaran.UI.MVU`'s `Children` functions (Phase 3178) |
+| `hydration`, `resume` | Server-rendered markup hydrated, and resumed, in the browser |
+| `server-driven`, `giraffe-ssr` | Server-driven interactivity, and server-rendered pages, on ASP.NET |
+| `sdk-integration` | A browser client generating through an ASP.NET route that holds the key |
+| `getting-started` | A console walk through authoring, editing by ops, replay, safety and AI authoring |
+| `csharp-authoring-poc`, `embedded-renderer-csharp`, `embedded-renderer-vb` | Authoring and embedding from C# and Visual Basic |
+| `themes` | The default, dark and high-contrast sample themes |
+
 ## The proof tier
 
 This repository carries an F\* proof leg over its own wire vocabulary, in [`proofs/`](proofs/).

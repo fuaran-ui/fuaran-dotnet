@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Phase 3178: a browser sample on the Fuaran.MVU loop with three children, each loaded on its first visit
+    and placed in the shell's tree by Fuaran.UI.MVU's Children functions. Fable-only: built with
+    `dotnet fable` and bundled by Vite (README.md), outside Fuaran.sln and the gate (gate-reads.json).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <!-- Fable client convention: FABLE_COMPILER always, DEBUG outside Release. DEBUG is what makes the clock
+         print its live-timer count. -->
+    <DefineConstants Condition="'$(Configuration)' != 'Release'">FABLE_COMPILER;DEBUG</DefineConstants>
+    <DefineConstants Condition="'$(Configuration)' == 'Release'">FABLE_COMPILER</DefineConstants>
+    <!-- Under Fable the ENTRY project's properties govern the whole transpiled graph, and the renderer's browser
+         arms need nullness off. -->
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="index.html" />
+    <None Include="vite.config.mts" />
+    <None Include="package.json" />
+    <None Include="ports.json" />
+    <None Include="README.md" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The children before the shell: the shell reaches each child's body through a dynamic import only. -->
+    <Compile Include="Counter.fs" />
+    <Compile Include="Clock.fs" />
+    <Compile Include="Sketch.fs" />
+    <Compile Include="Shell.fs" />
+    <Compile Include="Main.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- By project: the child placement is in the unreleased draft of Fuaran.UI.MVU. -->
+    <ProjectReference Include="..\..\src\Fuaran.UI.MVU\Fuaran.UI.MVU.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Fable.Core" />
+    <PackageReference Include="Fuaran.MVU" />
+    <PackageReference Include="Fuaran.MVU.React" />
+    <PackageReference Include="Fuaran.MVU.Browser" />
+  </ItemGroup>
+</Project>
