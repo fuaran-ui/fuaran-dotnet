@@ -915,8 +915,19 @@ let rec private serverPreview (node: Node<unit>) : Node<unit> * string list =
 
 // ─── Variant comparison ──────────────────────────────────────────────────────
 
-/// The three wrapper hook families every rendered node carries as classes.
-let private hookFamilies = [ "tone"; "weight"; "emphasis" ]
+/// The four orthogonal wrapper hook families every rendered node can carry.
+let private hookFamilies = [ "tone"; "weight"; "emphasis"; "appearance" ]
+
+let private appearanceSweep: Appearance list =
+    [ Appearance.Plain; Appearance.Subtle; Appearance.Outline; Appearance.Solid ]
+
+let private appearanceLabel (appearance: Appearance) : string =
+    match appearance with
+    | Appearance.Auto -> "Auto"
+    | Appearance.Plain -> "Plain"
+    | Appearance.Subtle -> "Subtle"
+    | Appearance.Outline -> "Outline"
+    | Appearance.Solid -> "Solid"
 
 let private cssComment =
     RegularExpressions.Regex(@"/\*.*?\*/", RegularExpressions.RegexOptions.Singleline)
@@ -925,7 +936,8 @@ let private cssComment =
 /// `.fuaran-<family>-*` simple selector outside a comment (e.g. `.fuaran-tone-brand { ... }`).
 /// Compound selectors like `.fuaran-appearance-subtle.fuaran-tone-brand` are gated on an
 /// explicit `Appearance` and do not paint nodes whose `Appearance` is `Auto` (so `Chart`
-/// still leaves node-style tone/weight/emphasis axes unshown under the reference sheet).
+/// still leaves node-style `Tone` unshown under the reference sheet while `Weight`,
+/// `Emphasis`, and `Appearance` variants each render distinct hooks).
 let private paintedHooks (css: string) : Set<string> =
     let live = cssComment.Replace(css, "")
 
@@ -1019,11 +1031,6 @@ let private componentCard
               let (_, baselineHtml, captions) = baseline
               let baselineSignature = variantSignature styles.Painted baselineHtml
 
-              let shown =
-                  List.tail sweep
-                  |> List.map variant
-                  |> List.filter (fun (_, html, _) -> variantSignature styles.Painted html <> baselineSignature)
-
               let (t0, w0, _) = baselineAxes
 
               let axisOf (t, w, _) =
@@ -1031,10 +1038,31 @@ let private componentCard
                   elif w <> w0 then "Weight"
                   else "Emphasis"
 
-              let shownAxes = shown |> List.map (fun (axes, _, _) -> axisOf axes) |> Set.ofList
+              let shownBase =
+                  List.tail sweep
+                  |> List.map variant
+                  |> List.choose (fun (axes, html, _) ->
+                      if variantSignature styles.Painted html <> baselineSignature then
+                          Some(axisOf axes, axesLabel axes, html)
+                      else
+                          None)
+
+              let shownAppearances =
+                  appearanceSweep
+                  |> List.choose (fun app ->
+                      let tree, _ = serverPreview (s.Build baselineAxes |> Node.withAppearance app)
+                      let html = render tree
+
+                      if variantSignature styles.Painted html <> baselineSignature then
+                          Some("Appearance", $"{axesLabel baselineAxes} · {appearanceLabel app}", html)
+                      else
+                          None)
+
+              let shownVariants = shownBase @ shownAppearances
+              let shownAxes = shownVariants |> List.map (fun (axis, _, _) -> axis) |> Set.ofList
 
               let unshown =
-                  [ "Tone"; "Weight"; "Emphasis" ]
+                  [ "Tone"; "Weight"; "Emphasis"; "Appearance" ]
                   |> List.filter (fun a -> not (Set.contains a shownAxes))
 
               yield $"<h2>{enc s.Label}</h2>"
@@ -1050,9 +1078,9 @@ let private componentCard
 
               yield "<div class=\"ds-grid\">"
 
-              for (axes, html, _) in baseline :: shown do
+              for (_, label, html) in (("", axesLabel baselineAxes, baselineHtml) :: shownVariants) do
                   yield
-                      $"<figure class=\"ds-variant\" data-ds-specimen=\"{enc s.Label}\"><figcaption>{enc (axesLabel axes)}</figcaption><!--ds-render-->{html}<!--/ds-render--></figure>"
+                      $"<figure class=\"ds-variant\" data-ds-specimen=\"{enc s.Label}\"><figcaption>{enc label}</figcaption><!--ds-render-->{html}<!--/ds-render--></figure>"
 
               yield "</div>" ]
 
@@ -1664,6 +1692,51 @@ let private commonShapeFindings (bundle: Bundle) : string list =
               if not (Set.contains f fragments) then
                   yield $"Common shape \"{s.Name}\" names fragment {f}, which the stdlib does not declare" ]
 
+let private requiredStatePreservationRules =
+    [ ".fuaran-grid-row-selected:hover:not([aria-disabled=\"true\"])", "--fuaran-selection-bg"
+      ".fuaran-grid-row-selected:hover:not([aria-disabled=\"true\"])", "--fuaran-selection-indicator"
+      ".fuaran-grid-row-selected[aria-disabled=\"true\"]", "--fuaran-selection-bg"
+      ".fuaran-grid-row-selected[aria-disabled=\"true\"]", "--fuaran-selection-indicator"
+      ".fuaran-tree-item[aria-selected='true']:not([aria-disabled=\"true\"]):hover > .fuaran-tree-label",
+      "--fuaran-selection-bg"
+      ".fuaran-tree-item[aria-selected='true'][aria-disabled=\"true\"] > .fuaran-tree-label", "--fuaran-selection-bg"
+      ".fuaran-tab-active:hover:not(.fuaran-tab-disabled):not([aria-disabled=\"true\"])::after",
+      "--fuaran-selection-indicator"
+      ".fuaran-tab-active.fuaran-tab-disabled::after", "--fuaran-selection-indicator"
+      ".fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked=\"true\"]:hover:not(:disabled):not([aria-disabled=\"true\"])",
+      "--fuaran-selection-bg"
+      ".fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked=\"true\"]:disabled", "--fuaran-selection-bg"
+      ".fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked=\"true\"]:disabled",
+      "--fuaran-selection-indicator" ]
+
+let private statePreservationFindings (bundle: Bundle) : string list =
+    match bundle.Files |> List.tryFind (fun f -> f.Path = "fuaran-reference.css") with
+    | None -> [ "fuaran-reference.css is missing from bundle files" ]
+    | Some refFile ->
+        let live = cssComment.Replace(refFile.Content, "")
+
+        let blocks =
+            [ for m in RegularExpressions.Regex.Matches(live, @"([^{}]+)\{([^{}]*)\}") do
+                  let sels =
+                      m.Groups[1].Value.Split(',')
+                      |> Array.map (fun s -> RegularExpressions.Regex.Replace(s.Trim(), @"\s+", " "))
+
+                  sels, m.Groups[2].Value ]
+
+        [ for (sel, requiredToken) in requiredStatePreservationRules do
+              let matchingBodies =
+                  blocks |> List.filter (fun (sels, _) -> Array.contains sel sels) |> List.map snd
+
+              if List.isEmpty matchingBodies then
+                  yield $"fuaran-reference.css is missing state preservation selector {sel}"
+              elif
+                  not (
+                      matchingBodies
+                      |> List.exists (fun b -> b.Contains(requiredToken, StringComparison.Ordinal))
+                  )
+              then
+                  yield $"fuaran-reference.css selector {sel} must preserve {requiredToken}" ]
+
 let check (bundle: Bundle) : string list =
     let cardsIn group =
         bundle.Cards |> List.filter (fun c -> c.Group = group)
@@ -1706,7 +1779,8 @@ let check (bundle: Bundle) : string list =
                       $"card {c.Path}: marker group {CardGroup.label g} disagrees with its group {CardGroup.label c.Group}"
               | None -> yield $"card {c.Path}: marker group \"{m.Groups[1].Value}\" is not one of the five"
       yield! commonShapeFindings bundle
-      yield! shownFindings bundle ]
+      yield! shownFindings bundle
+      yield! statePreservationFindings bundle ]
 
 // ─── Write ────────────────────────────────────────────────────────────────────
 

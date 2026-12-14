@@ -1029,46 +1029,82 @@ module Motion =
 
 // ─── Theme defaults ──────────────────────────────────────────────────────────
 //
-// `Defaults.theme` is the baseline Theme that mirrors the
-// `fuaran-reference.css` `:root` block byte-for-byte. Apps that don't
-// supply a Theme to the renderer see no visual change. A regression test
-// in `Fuaran.UI.Tests/ThemeTests.fs` pins every variable value against
-// the reference CSS so a stray edit to either side surfaces immediately.
-//
-// Every hex value, every pixel string, and every unitless number below
-// mirrors the matching `--fuaran-*` declaration in `fuaran-reference.css`.
-// When the reference CSS shifts (e.g. a future palette refresh), both
-// files move in the same commit.
+// `Defaults.theme` is the baseline Theme matching all 191 `:root` stems of
+// `fuaran-reference.css` and `Fuaran.UI.ColourDesigner` byte-for-byte. Apps
+// that omit a Theme see no visual change. A bijection regression test in
+// `Fuaran.UI.Tests/ThemeTests.fs` pins every variable name and value against
+// `fuaran-reference.css`, and `CompilerAndGrammarTests.fs` pins every field
+// against the compiled `FuaranReference` baseline.
+
+let surfaces: SurfaceBaselines =
+    { SurfaceBg = ColorVar.Hex "#ffffff"
+      SurfaceInk = ColorVar.Hex "#1f2937"
+      SurfaceSecondaryInk = ColorVar.Hex "#6b7280"
+      SurfaceMutedInk = ColorVar.Hex "#6b7280"
+      SurfaceRule = ColorVar.Hex "#e5e7eb"
+      SurfaceControlBorder = ColorVar.Hex "#d1d5db"
+      FocusRingColor = ColorVar.Hex "#93c5fd"
+      SelectionBg = ColorVar.Hex "#eff6ff"
+      SelectionFg = ColorVar.Hex "#1d4ed8"
+      SelectionIndicator = ColorVar.Hex "#1d4ed8" }
+
+let private toneStop
+    (bg: string)
+    (fg: string)
+    (border: string)
+    (outlineBorder: string)
+    (solidBg: string)
+    (onSolid: string)
+    : ToneStops =
+    { Background = ColorVar.Hex bg
+      Foreground = ColorVar.Hex fg
+      Border = ColorVar.Hex border
+      OutlineBorder = ColorVar.Hex outlineBorder
+      SolidBackground = ColorVar.Hex solidBg
+      OnSolid = ColorVar.Hex onSolid }
 
 let tones: Tones =
-    { Default =
-        { Background = ColorVar.Hex "#ffffff"
-          Foreground = ColorVar.Hex "#1f2937"
-          Border = ColorVar.Hex "#e5e7eb" }
-      Subdued =
-        { Background = ColorVar.Hex "#f3f4f6"
-          Foreground = ColorVar.Hex "#6b7280"
-          Border = ColorVar.Hex "#d1d5db" }
-      Brand =
-        { Background = ColorVar.Hex "#eff6ff"
-          Foreground = ColorVar.Hex "#1d4ed8"
-          Border = ColorVar.Hex "#93c5fd" }
-      Success =
-        { Background = ColorVar.Hex "#ecfdf5"
-          Foreground = ColorVar.Hex "#047857"
-          Border = ColorVar.Hex "#6ee7b7" }
-      Warning =
-        { Background = ColorVar.Hex "#fffbeb"
-          Foreground = ColorVar.Hex "#b45309"
-          Border = ColorVar.Hex "#fcd34d" }
-      Critical =
-        { Background = ColorVar.Hex "#fef2f2"
-          Foreground = ColorVar.Hex "#b91c1c"
-          Border = ColorVar.Hex "#fca5a5" }
-      Info =
-        { Background = ColorVar.Hex "#eff6ff"
-          Foreground = ColorVar.Hex "#1e40af"
-          Border = ColorVar.Hex "#93c5fd" } }
+    { Default = toneStop "#ffffff" "#1f2937" "#e5e7eb" "#e5e7eb" "#1f2937" "#ffffff"
+      Subdued = toneStop "#f3f4f6" "#6b7280" "#d1d5db" "#d1d5db" "#6b7280" "#ffffff"
+      Brand = toneStop "#eff6ff" "#1d4ed8" "#93c5fd" "#93c5fd" "#1d4ed8" "#ffffff"
+      Success = toneStop "#ecfdf5" "#047857" "#6ee7b7" "#6ee7b7" "#047857" "#ffffff"
+      Warning = toneStop "#fffbeb" "#b45309" "#fcd34d" "#fcd34d" "#b45309" "#ffffff"
+      Critical = toneStop "#fef2f2" "#b91c1c" "#fca5a5" "#fca5a5" "#b91c1c" "#ffffff"
+      Info = toneStop "#eff6ff" "#1e40af" "#93c5fd" "#93c5fd" "#1e40af" "#ffffff" }
+
+let private toneStateStop
+    (hoverBg: string)
+    (activeBg: string)
+    (hoverFg: string)
+    (activeFg: string)
+    (focusBorder: string)
+    (hoverSolidBg: string)
+    (activeSolidBg: string)
+    : ToneStateStops =
+    { HoverBg = ColorVar.Hex hoverBg
+      ActiveBg = ColorVar.Hex activeBg
+      HoverFg = ColorVar.Hex hoverFg
+      ActiveFg = ColorVar.Hex activeFg
+      FocusBorder = ColorVar.Hex focusBorder
+      HoverSolidBg = ColorVar.Hex hoverSolidBg
+      ActiveSolidBg = ColorVar.Hex activeSolidBg
+      DisabledBg = ColorVar.Hex "#f3f4f6"
+      DisabledFg = ColorVar.Hex "#6b7280"
+      DisabledBorder = ColorVar.Hex "#d1d5db" }
+
+let toneStates: ToneStates =
+    { Default = toneStateStop "#f9fafb" "#f3f4f6" "#111827" "#111827" "#93c5fd" "#16202f" "#0e1826"
+      Subdued = toneStateStop "#e5e7eb" "#d1d5db" "#4b5563" "#374151" "#93c5fd" "#616876" "#575e6c"
+      Brand = toneStateStop "#dbeafe" "#bfdbfe" "#1e40af" "#1e3a8a" "#93c5fd" "#1140d0" "#0731c7"
+      Success = toneStateStop "#d1fae5" "#a7f3d0" "#065f46" "#064e3b" "#93c5fd" "#006d4e" "#006146"
+      Warning = toneStateStop "#fef3c7" "#fde68a" "#92400e" "#78350f" "#93c5fd" "#a64a00" "#974300"
+      Critical = toneStateStop "#fee2e2" "#fecaca" "#991b1b" "#7f1d1d" "#93c5fd" "#ad000d" "#9c000b"
+      Info = toneStateStop "#dbeafe" "#bfdbfe" "#1e3a8a" "#172554" "#93c5fd" "#1433a7" "#0d259d" }
+
+let fonts: Fonts =
+    { Display = "system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif"
+      Sans = "system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif"
+      Mono = "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace" }
 
 let spacing: Spacing =
     { Xs = "4px"
@@ -1113,98 +1149,50 @@ let buttonSize: ButtonSize =
       PadX = "var(--fuaran-space-md, 12px)"
       FontSize = "var(--fuaran-text-base, 14px)" }
 
-// ─── Interaction state matrix ──────────────────────────────────────────────────
-//
-// Per-state × per-tone × per-slot tokens — 7 tones × 4 states × 3 slots =
-// 84 tokens, plus 4 global focus-ring tokens = 88. Mirrors the
-// `--fuaran-tone-{tone}-{state}-{slot}` + `--fuaran-focus-ring-*` surface
-// declared in `fuaran-reference.css` (`:root` block) byte-for-
-// byte. The byte-for-byte regression in `ThemeTests.fs` reads the
-// reference CSS at runtime and asserts every declaration matches.
-//
-// Static fallback rules — these mirror the rules documented in the phase
-// task ("Hover fallback = brightness-adjusted base tone; focus fallback =
-// brand border; active fallback = brightness-darker base tone; disabled
-// fallback = subdued slot"):
-//
-//   Hover:    each slot = a darker variant of the base tone's same slot
-//             (Tailwind's next-stop-down on the palette ladder).
-//   Focus:    bg / fg keep the base value (no surface shift); border
-//             defaults to brand-border so a focus ring reads as a brand-
-//             coloured edge. The `:focus-visible` outline is the primary
-//             affordance — these per-slot tokens give consumers a tint
-//             surface for hosts that prefer an internal border highlight.
-//   Active:   each slot = a darker-than-hover variant.
-//   Disabled: every tone's slot collapses to subdued (the convention is
-//             "drained colour" rather than per-tone disabled colours).
-
-let private toneStops (bg: string) (fg: string) (border: string) : ToneStops =
-    { Background = ColorVar.Hex bg
-      Foreground = ColorVar.Hex fg
-      Border = ColorVar.Hex border }
-
-/// Hover state — darker-shift on each slot.
-let toneStateMatrixHover: ToneStateMatrix =
-    { Default = toneStops "#f9fafb" "#111827" "#d1d5db"
-      Subdued = toneStops "#e5e7eb" "#4b5563" "#9ca3af"
-      Brand = toneStops "#dbeafe" "#1e40af" "#60a5fa"
-      Success = toneStops "#d1fae5" "#065f46" "#34d399"
-      Warning = toneStops "#fef3c7" "#92400e" "#fbbf24"
-      Critical = toneStops "#fee2e2" "#991b1b" "#f87171"
-      Info = toneStops "#dbeafe" "#1e3a8a" "#60a5fa" }
-
-/// Focus state — bg / fg unchanged; border defaults to brand-border so
-/// the focused-edge tint reads as a brand accent.
-let toneStateMatrixFocus: ToneStateMatrix =
-    { Default = toneStops "#ffffff" "#1f2937" "#93c5fd"
-      Subdued = toneStops "#f3f4f6" "#6b7280" "#93c5fd"
-      Brand = toneStops "#eff6ff" "#1d4ed8" "#93c5fd"
-      Success = toneStops "#ecfdf5" "#047857" "#93c5fd"
-      Warning = toneStops "#fffbeb" "#b45309" "#93c5fd"
-      Critical = toneStops "#fef2f2" "#b91c1c" "#93c5fd"
-      Info = toneStops "#eff6ff" "#1e40af" "#93c5fd" }
-
-/// Active state — darker-than-hover shift on each slot.
-let toneStateMatrixActive: ToneStateMatrix =
-    { Default = toneStops "#f3f4f6" "#111827" "#9ca3af"
-      Subdued = toneStops "#d1d5db" "#374151" "#6b7280"
-      Brand = toneStops "#bfdbfe" "#1e3a8a" "#3b82f6"
-      Success = toneStops "#a7f3d0" "#064e3b" "#10b981"
-      Warning = toneStops "#fde68a" "#78350f" "#f59e0b"
-      Critical = toneStops "#fecaca" "#7f1d1d" "#ef4444"
-      Info = toneStops "#bfdbfe" "#172554" "#3b82f6" }
-
-/// Disabled state — every tone collapses to subdued's slots.
-let toneStateMatrixDisabled: ToneStateMatrix =
-    let subdued = toneStops "#f3f4f6" "#6b7280" "#d1d5db"
-
-    { Default = subdued
-      Subdued = subdued
-      Brand = subdued
-      Success = subdued
-      Warning = subdued
-      Critical = subdued
-      Info = subdued }
-
-/// Focus-ring shape — `:focus-visible` outline. The default colour
-/// matches `Tones.Brand.Border` so the ring reads as a brand accent.
+/// Focus-ring geometry — `:focus-visible` outline (`Color` rides on `surfaces.FocusRingColor`).
 let focusRing: FocusRing =
-    { Color = ColorVar.Hex "#93c5fd"
-      Width = "2px"
+    { Width = "2px"
       Offset = "2px"
       Style = "solid" }
 
-let interaction: Interaction =
-    { FocusRing = focusRing
-      Hover = toneStateMatrixHover
-      Focus = toneStateMatrixFocus
-      Active = toneStateMatrixActive
-      Disabled = toneStateMatrixDisabled }
+let accent: AccentTokens =
+    { SubtleBg = ColorVar.Hex "#f7f4ff"
+      Fg = ColorVar.Hex "#6c41a9"
+      Graphical = ColorVar.Hex "#835ac3"
+      OutlineBorder = ColorVar.Hex "#835ac3"
+      SolidBg = ColorVar.Hex "#7d54bd"
+      OnSolid = ColorVar.Hex "#ffffff" }
 
-/// Tab-bar tokens. Colour vars default to
-/// `var(--fuaran-tone-brand-*)` references so themes that override the
-/// brand stops carry through to tabs automatically. Reference CSS at
-/// `fuaran-reference.css` mirrors this byte-for-byte.
+let codeSyntax: CodeSyntaxTokens =
+    { Bg = ColorVar.Hex "#191d24"
+      Fg = ColorVar.Hex "#dadee6"
+      Keyword = ColorVar.Hex "#9dbdff"
+      String = ColorVar.Hex "#e7cc76"
+      Number = ColorVar.Hex "#fc9d91"
+      Comment = ColorVar.Hex "#999fa9"
+      Type = ColorVar.Hex "#7ddeb6"
+      Punctuation = ColorVar.Hex "#bca8e3" }
+
+let controlHeight: ControlHeights =
+    { Sm = "1.8024rem"
+      Md = "2.2939rem"
+      Lg = "2.7654rem" }
+
+let measure: string = "54rem"
+
+let gutter: string = "clamp(1rem, 3vw, 2rem)"
+
+let sectionAuto: SectionAutoTokens =
+    { SectionAutoBg = "transparent"
+      SectionAutoBorderWidth = "var(--fuaran-border-width)"
+      SectionAutoBorderColor = "var(--fuaran-surface-control-border)"
+      SectionAutoRuleTop = "0px solid transparent"
+      SectionAutoShadow = "none"
+      SectionAutoRadius = "var(--fuaran-radius-sm)"
+      SectionAutoPadding = "var(--fuaran-space-lg)"
+      AsideAutoRuleStart = "1px solid var(--fuaran-surface-control-border)" }
+
+/// Tab-bar extension tokens (non-`:root`, fallback-only via `var(--fuaran-tab-*, ...)`).
 let tabBar: TabBar =
     { PaddingY = "8px"
       PaddingX = "24px"
@@ -1214,23 +1202,14 @@ let tabBar: TabBar =
       TextActiveColor = ColorVar.CssRaw "var(--fuaran-tone-brand-fg, #1d4ed8)"
       TextHoverColor = ColorVar.CssRaw "var(--fuaran-tone-brand-hover-fg, #1e40af)" }
 
-/// Segmented-control / radio-group tokens. Routes
-/// through the tone palette by default so themes that override
-/// `Tones.Subdued.Background` / `Tones.Brand.Foreground` / `Tones.Default.Border`
-/// carry through to the segmented control surface automatically. Reference
-/// CSS at `fuaran-reference.css` mirrors this byte-for-byte.
+/// Segmented-control / radio-group extension tokens (non-`:root`).
 let segmented: Segmented =
     { Background = ColorVar.CssRaw "var(--fuaran-tone-subdued-bg, #f3f4f6)"
       ActiveBackground = ColorVar.CssRaw "var(--fuaran-tone-default-bg, #ffffff)"
       ActiveForeground = ColorVar.CssRaw "var(--fuaran-tone-brand-fg, #1d4ed8)"
       DividerColor = ColorVar.CssRaw "var(--fuaran-tone-default-border, #e5e7eb)" }
 
-/// Responsive breakpoint thresholds (Phase 58). The `sm` / `md` / `lg`
-/// min-width boundaries the reference-CSS `@media` rules collapse layout
-/// at. Mirrors the `--fuaran-breakpoint-*` declarations in
-/// `fuaran-reference.css` byte-for-byte (the media-query conditions repeat
-/// the px values literally — CSS can't read a custom property inside a
-/// media condition).
+/// Responsive breakpoint thresholds (Phase 58, non-`:root`).
 let breakpoints: Breakpoints =
     { Sm = "640px"
       Md = "768px"
@@ -1273,7 +1252,10 @@ let charts: ChartTokens =
       Neutral = ColorVar.Hex "#999999" }
 
 let theme: Theme =
-    { Tones = tones
+    { Surfaces = surfaces
+      Tones = tones
+      ToneStates = toneStates
+      Fonts = fonts
       Spacing = spacing
       FontScale = fontScale
       FontWeight = fontWeight
@@ -1281,7 +1263,13 @@ let theme: Theme =
       Radius = radius
       ButtonSize = buttonSize
       BorderWidth = "1px"
-      Interaction = interaction
+      FocusRing = focusRing
+      Accent = accent
+      CodeSyntax = codeSyntax
+      ControlHeight = controlHeight
+      Measure = measure
+      Gutter = gutter
+      SectionAuto = sectionAuto
       TabBar = tabBar
       Segmented = segmented
       Breakpoints = breakpoints

@@ -503,19 +503,7 @@ let private unstyledFamilies: (string * string) list =
       "§2.0 wrapper tone hook. Tone reaches the pixels through the per-component suffix classes \
        (`fuaran-callout-success`, `fuaran-metric-default`); the outer-scoped `.fuaran-tone-X .fuaran-Y` \
        shape was deliberately retired (see the comment above the per-tone Metric rules). A bare rule \
-       here would tint every node carrying the tone, which is what that retirement was avoiding."
-
-      "fuaran-weight-",
-      "§2.0/§1.5 density hook, deliberately without a reference opinion. Every node wrapper carries one \
-       of these three, so any rule here lands on every node in the tree at single-class specificity — \
-       it would race the per-component rules by file order, and a `standard` rule restating a token's \
-       default would defeat a consumer's `:root` override of it. Consumers safelist and bind these; \
-       giving them reference rules is a design decision with estate-wide blast radius, not a \
-       conformance fix."
-
-      "fuaran-emphasis-",
-      "§2.0/§1.5 prominence hook, deliberately without a reference opinion — same reasoning as \
-       `fuaran-weight-` above, and the same three-on-every-node shape." ]
+       here would tint every node carrying the tone, which is what that retirement was avoiding." ]
 
 /// Individual classes the reference stylesheet leaves bare, each with the
 /// reason. Ordered as the coverage failure prints them.
@@ -1154,4 +1142,84 @@ let tests =
                       matches
                       1
                       (sprintf "%s must have no separate override rule outside the shared control-label rule" lbl)
+          }
+
+          test "every StyleWeight and Emphasis modifier class has a reference-CSS rule" {
+              let styled = styledClasses ()
+
+              for cls in
+                  [ "fuaran-weight-compact"
+                    "fuaran-weight-standard"
+                    "fuaran-weight-spacious"
+                    "fuaran-emphasis-quiet"
+                    "fuaran-emphasis-normal"
+                    "fuaran-emphasis-loud" ] do
+                  Expect.isTrue (styled.Contains cls) (sprintf "missing reference-CSS rule for .%s" cls)
+          }
+
+          test "5-layer runtime state cascade preserves selection fill and indicator under hover and disabled" {
+              let rules = parsedCssRules ()
+
+              let hasPropWith (selector: string) (prop: string) (needle: string) =
+                  rules
+                  |> List.filter (fun (sels, _) -> List.contains selector sels)
+                  |> List.choose (fun (_, body) -> declaredCssProperty prop body)
+                  |> List.exists (fun v -> v.Contains(needle, StringComparison.Ordinal))
+
+              Expect.isTrue
+                  (hasPropWith
+                      ".fuaran-grid-row-selected:hover:not([aria-disabled=\"true\"])"
+                      "background"
+                      "--fuaran-selection-bg")
+                  "selected+hovered grid row must preserve --fuaran-selection-bg"
+
+              Expect.isTrue
+                  (hasPropWith
+                      ".fuaran-grid-row-selected:hover:not([aria-disabled=\"true\"])"
+                      "border-inline-start"
+                      "--fuaran-selection-indicator")
+                  "selected+hovered grid row must preserve --fuaran-selection-indicator"
+
+              Expect.isTrue
+                  (hasPropWith ".fuaran-grid-row-selected[aria-disabled=\"true\"]" "background" "--fuaran-selection-bg")
+                  "selected+disabled grid row must preserve --fuaran-selection-bg"
+
+              Expect.isTrue
+                  (hasPropWith
+                      ".fuaran-grid-row-selected[aria-disabled=\"true\"]"
+                      "border-inline-start"
+                      "--fuaran-selection-indicator")
+                  "selected+disabled grid row must preserve --fuaran-selection-indicator"
+
+              Expect.isTrue
+                  (hasPropWith
+                      ".fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked=\"true\"]:disabled"
+                      "background"
+                      "--fuaran-selection-bg")
+                  "selected+disabled segmented option must preserve --fuaran-selection-bg"
+
+              Expect.isTrue
+                  (hasPropWith
+                      ".fuaran-segmented-horizontal .fuaran-segmented-option[aria-checked=\"true\"]:disabled"
+                      "border-color"
+                      "--fuaran-selection-indicator")
+                  "selected+disabled segmented option must preserve --fuaran-selection-indicator"
+
+              Expect.isTrue
+                  (hasPropWith ".fuaran-button[aria-pressed=\"true\"]:disabled" "background" "--fuaran-selection-bg")
+                  "selected+disabled pressed button must preserve --fuaran-selection-bg"
+
+              Expect.isTrue
+                  (hasPropWith
+                      ".fuaran-button[aria-pressed=\"true\"]:disabled"
+                      "border-color"
+                      "--fuaran-selection-indicator")
+                  "selected+disabled pressed button must preserve --fuaran-selection-indicator"
+
+              Expect.isTrue
+                  (hasPropWith
+                      ".fuaran-tab-active.fuaran-tab-disabled::after"
+                      "background"
+                      "--fuaran-selection-indicator")
+                  "selected+disabled tab indicator must preserve --fuaran-selection-indicator"
           } ]

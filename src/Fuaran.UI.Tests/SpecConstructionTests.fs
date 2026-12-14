@@ -274,19 +274,25 @@ let private MinGovernedFields = 4
 let private designTokenFamily: Set<string> =
     Set.ofList
         [ "Theme"
+          "SurfaceBaselines"
           "Tones"
-          "ToneStateMatrix"
-          "Interaction"
-          "FocusRing"
+          "ToneStates"
+          "Fonts"
           "Spacing"
           "FontScale"
           "FontWeight"
           "LineHeight"
           "Radius"
           "ButtonSize"
+          "FocusRing"
+          "AccentTokens"
+          "CodeSyntaxTokens"
+          "ControlHeights"
+          "SectionAutoTokens"
           "TabBar"
           "Segmented"
-          "Breakpoints" ]
+          "Breakpoints"
+          "ChartTokens" ]
 
 let private defaultsSource: string =
     File.ReadAllText(Path.Combine(repoRoot, "src", "Fuaran.UI", "Defaults.fs"))

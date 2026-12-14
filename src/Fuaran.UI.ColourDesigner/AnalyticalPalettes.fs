@@ -32,11 +32,8 @@ type SeriesOptimisationResult =
       AllPairsViolations: AllPairsViolation list
       ChartPaletteFindings: Fuaran.UI.ChartPalette.PaletteFinding list }
 
-/// Classification of an analytical colour ramp.
-[<RequireQualifiedAccess>]
-type RampKind =
-    | Sequential
-    | Diverging
+/// Classification of an analytical colour ramp (promoted to `Fuaran.UI.ThemeManifest.RampKind`).
+type RampKind = Fuaran.UI.ThemeManifest.RampKind
 
 /// Specification for a monotone-lightness multi-hue quadratic OKLab Bezier sequential ramp.
 type SequentialRampSpec =

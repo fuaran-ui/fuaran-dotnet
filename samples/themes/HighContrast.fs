@@ -22,36 +22,31 @@ open Fuaran.UI
 open Fuaran.UI.Types
 
 let theme: Theme =
+    let stop (bg: string) (fg: string) (border: string) (solidBg: string) (onSolid: string) : ToneStops =
+        { Background = ColorVar.Hex bg
+          Foreground = ColorVar.Hex fg
+          Border = ColorVar.Hex border
+          OutlineBorder = ColorVar.Hex border
+          SolidBackground = ColorVar.Hex solidBg
+          OnSolid = ColorVar.Hex onSolid }
+
     { Defaults.theme with
+        Surfaces =
+            { Defaults.surfaces with
+                SurfaceBg = ColorVar.Hex "#000000"
+                SurfaceInk = ColorVar.Hex "#ffffff"
+                SurfaceSecondaryInk = ColorVar.Hex "#e6e6e6"
+                SurfaceMutedInk = ColorVar.Hex "#e6e6e6"
+                SurfaceRule = ColorVar.Hex "#ffffff"
+                SurfaceControlBorder = ColorVar.Hex "#ffffff" }
         Tones =
-            { Default =
-                { Background = ColorVar.Hex "#000000"
-                  Foreground = ColorVar.Hex "#ffffff"
-                  Border = ColorVar.Hex "#ffffff" }
-              Subdued =
-                { Background = ColorVar.Hex "#1a1a1a"
-                  Foreground = ColorVar.Hex "#e6e6e6"
-                  Border = ColorVar.Hex "#cccccc" }
-              Brand =
-                { Background = ColorVar.Hex "#ffffff"
-                  Foreground = ColorVar.Hex "#000080"
-                  Border = ColorVar.Hex "#000080" }
-              Success =
-                { Background = ColorVar.Hex "#ffffff"
-                  Foreground = ColorVar.Hex "#006600"
-                  Border = ColorVar.Hex "#006600" }
-              Warning =
-                { Background = ColorVar.Hex "#ffffff"
-                  Foreground = ColorVar.Hex "#7a3a00"
-                  Border = ColorVar.Hex "#7a3a00" }
-              Critical =
-                { Background = ColorVar.Hex "#ffffff"
-                  Foreground = ColorVar.Hex "#990000"
-                  Border = ColorVar.Hex "#990000" }
-              Info =
-                { Background = ColorVar.Hex "#ffffff"
-                  Foreground = ColorVar.Hex "#003366"
-                  Border = ColorVar.Hex "#003366" } }
+            { Default = stop "#000000" "#ffffff" "#ffffff" "#ffffff" "#000000"
+              Subdued = stop "#1a1a1a" "#e6e6e6" "#cccccc" "#cccccc" "#000000"
+              Brand = stop "#ffffff" "#000080" "#000080" "#000080" "#ffffff"
+              Success = stop "#ffffff" "#006600" "#006600" "#006600" "#ffffff"
+              Warning = stop "#ffffff" "#7a3a00" "#7a3a00" "#7a3a00" "#ffffff"
+              Critical = stop "#ffffff" "#990000" "#990000" "#990000" "#ffffff"
+              Info = stop "#ffffff" "#003366" "#003366" "#003366" "#ffffff" }
         Radius =
             { Sm = "3px"
               Md = "3px"

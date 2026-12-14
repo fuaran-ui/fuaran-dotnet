@@ -319,5 +319,10 @@ module ThemeManifest =
                       defect ManifestDefectCode.UsageBudgetTokenUndeclared i token ]
             | InvariantKind.Unknown(kind, _) -> [ defect ManifestDefectCode.InvariantKindUnknown i kind ]
             | InvariantKind.MotionVoice _
-            | InvariantKind.ChartSeriesDistinct -> [])
+            | InvariantKind.ChartSeriesDistinct
+            | InvariantKind.NonTextContrastFloor _
+            | InvariantKind.LightnessEnvelope _
+            | InvariantKind.ChromaEnvelope _
+            | InvariantKind.PerceptualSeparation _
+            | InvariantKind.RampValid _ -> [])
         |> List.concat

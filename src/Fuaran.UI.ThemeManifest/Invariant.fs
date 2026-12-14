@@ -33,6 +33,12 @@ namespace Fuaran.UI.ThemeManifest
 // `InvariantKind.Unknown` (Phase 2133), so a manifest authored against a
 // newer vocabulary keeps its constraint and reports it unenforced.
 
+/// Classification of an analytical colour ramp (`InvariantKind.RampValid`).
+[<RequireQualifiedAccess>]
+type RampKind =
+    | Sequential
+    | Diverging
+
 /// The motion-voice budget — the payload of `InvariantKind.MotionVoice`.
 /// Declares the ceiling a theme's animations must stay under so the
 /// "voice" (calm vs energetic) is a checkable property, not just prose.
@@ -69,6 +75,16 @@ type InvariantKind =
     /// host installing that palette has it refused whether or not the manifest
     /// declares this — so declaring it explicitly only sets its `Weight`.
     | ChartSeriesDistinct
+    /// Perceptual non-text UI contrast floor between two semantic roles (e.g. control border or focus ring against surface).
+    | NonTextContrastFloor of role: string * againstRole: string * minRatio: float
+    /// OKLCH lightness corridor `[min, max]` (with `0.0 <= min <= max <= 1.0`) for a semantic token.
+    | LightnessEnvelope of token: string * min: float * max: float
+    /// OKLCH chroma corridor `[min, max]` (with `0.0 <= min <= max`) for a semantic token.
+    | ChromaEnvelope of token: string * min: float * max: float
+    /// Pairwise OKLab ΔE separation floor between two semantic roles, optionally across colour-vision deficiency modes.
+    | PerceptualSeparation of roleA: string * roleB: string * minDeltaE: float * includeCvd: bool
+    /// Analytical chart colour ramp validity constraint (`Sequential` monotone lightness or `Diverging` neutral-midpoint symmetry).
+    | RampValid of rampToken: string * rampKind: RampKind * labelToken: string
     /// Phase 2133 — an invariant whose `kind` this host does not know: a newer
     /// constraint, or one another host enforces. It is KEPT, never dropped, so it
     /// round-trips through decode and encode with its members intact, and the
@@ -104,4 +120,9 @@ module Invariant =
         | InvariantKind.UsageBudget _ -> "UsageBudget"
         | InvariantKind.MotionVoice _ -> "MotionVoice"
         | InvariantKind.ChartSeriesDistinct -> "ChartSeriesDistinct"
+        | InvariantKind.NonTextContrastFloor _ -> "NonTextContrastFloor"
+        | InvariantKind.LightnessEnvelope _ -> "LightnessEnvelope"
+        | InvariantKind.ChromaEnvelope _ -> "ChromaEnvelope"
+        | InvariantKind.PerceptualSeparation _ -> "PerceptualSeparation"
+        | InvariantKind.RampValid _ -> "RampValid"
         | InvariantKind.Unknown(kind, _) -> kind

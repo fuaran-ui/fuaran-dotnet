@@ -2352,15 +2352,34 @@ and [<RequireQualifiedAccess>] ColorVar =
     /// expression.
     | CssRaw of string
 
-/// One tone's three slots — background, foreground, border. The same
-/// shape applies to every tone in [[Tones]].
+/// Surface-level baseline colour and selection tokens matching the resolved
+/// 10-variable `SurfaceBaselines` surface (`--fuaran-surface-*`,
+/// `--fuaran-focus-ring-color`, `--fuaran-selection-*`).
+and SurfaceBaselines =
+    { SurfaceBg: ColorVar
+      SurfaceInk: ColorVar
+      SurfaceSecondaryInk: ColorVar
+      SurfaceMutedInk: ColorVar
+      SurfaceRule: ColorVar
+      SurfaceControlBorder: ColorVar
+      FocusRingColor: ColorVar
+      SelectionBg: ColorVar
+      SelectionFg: ColorVar
+      SelectionIndicator: ColorVar }
+
+/// One tone's six idle slots — background, foreground, border, outline border,
+/// solid fill background, and on-solid ink. The same shape applies to every
+/// tone in [[Tones]].
 and ToneStops =
     { Background: ColorVar
       Foreground: ColorVar
-      Border: ColorVar }
+      Border: ColorVar
+      OutlineBorder: ColorVar
+      SolidBackground: ColorVar
+      OnSolid: ColorVar }
 
 /// The 7-tone palette, mirroring the `--fuaran-tone-{name}-{slot}` surface
-/// from `fuaran-reference.css` and `HOST-STYLING-CHECKLIST.md` §1.1.
+/// from `fuaran-reference.css` (`7 × 6 = 42` variables).
 /// `Default` = neutral surface, `Subdued` = muted surface, `Brand` =
 /// primary accent, `Success` / `Warning` / `Critical` = state colours,
 /// `Info` = informational accent.
@@ -2372,6 +2391,12 @@ and Tones =
       Warning: ToneStops
       Critical: ToneStops
       Info: ToneStops }
+
+/// Typography voice font-family stacks (`--fuaran-font-{display|sans|mono}`).
+and Fonts =
+    { Display: string
+      Sans: string
+      Mono: string }
 
 /// Spacing scale — padding / gap / margin (xs..xl). Values are CSS
 /// dimension strings so consumers can pick units (`"4px"`, `"0.25rem"`,
@@ -2428,47 +2453,77 @@ and ButtonSize =
       PadX: string
       FontSize: string }
 
-/// One state's value for the 7-tone × 3-slot matrix — same shape as
-/// [[Tones]] but semantically distinct. Each tone holds the bg / fg /
-/// border colour the surface adopts when in this interaction state
-/// (hover, focus, active, disabled). Visual-parity audit follow-on to
-/// `HOST-STYLING-CHECKLIST.md` §1.
-and ToneStateMatrix =
-    { Default: ToneStops
-      Subdued: ToneStops
-      Brand: ToneStops
-      Success: ToneStops
-      Warning: ToneStops
-      Critical: ToneStops
-      Info: ToneStops }
+/// Ten interaction-state token slots per semantic tone:
+/// subtle hover/active fill & ink, focus border, solid fill hover/active, and
+/// disabled background/ink/border. Seven tones × ten slots = 70 `:root`
+/// variables (`--fuaran-tone-{tone}-{slot}`).
+and ToneStateStops =
+    { HoverBg: ColorVar
+      ActiveBg: ColorVar
+      HoverFg: ColorVar
+      ActiveFg: ColorVar
+      FocusBorder: ColorVar
+      HoverSolidBg: ColorVar
+      ActiveSolidBg: ColorVar
+      DisabledBg: ColorVar
+      DisabledFg: ColorVar
+      DisabledBorder: ColorVar }
 
-/// Focus-ring shape — colour / width / offset / style. Consumes
-/// `--fuaran-focus-ring-{color,width,offset,style}`. The reference CSS
-/// uses `:focus-visible` so keyboard navigation gets the ring but mouse
-/// clicks don't.
+/// Per-tone interaction-state matrix across all 7 tones (`7 × 10 = 70` vars).
+and ToneStates =
+    { Default: ToneStateStops
+      Subdued: ToneStateStops
+      Brand: ToneStateStops
+      Success: ToneStateStops
+      Warning: ToneStateStops
+      Critical: ToneStateStops
+      Info: ToneStateStops }
+
+/// Focus-ring geometry (`width`, `offset`) plus fallback `Style`. Ring colour
+/// rides `--fuaran-focus-ring-color` on `SurfaceBaselines`. The reference CSS
+/// uses `:focus-visible` so keyboard navigation gets the ring without cluttering
+/// pointer clicks.
 and FocusRing =
-    { Color: ColorVar
-      Width: string
+    { Width: string
       Offset: string
       Style: string }
 
-/// Per-state × per-tone × per-slot interaction-token matrix plus the
-/// global focus-ring shape. 7 tones × 4 states × 3 slots = 84 tokens +
-/// 4 focus-ring globals = 88. Mirrors the
-/// `--fuaran-tone-{tone}-{state}-{slot}` + `--fuaran-focus-ring-*` surface
-/// from `HOST-STYLING-CHECKLIST.md` §1.6.
-and Interaction =
-    { FocusRing: FocusRing
-      Hover: ToneStateMatrix
-      Focus: ToneStateMatrix
-      Active: ToneStateMatrix
-      Disabled: ToneStateMatrix }
+/// Secondary accent token group (`--fuaran-accent-{subtle-bg,fg,graphical,outline-border,solid-bg,on-solid}`).
+and AccentTokens =
+    { SubtleBg: ColorVar
+      Fg: ColorVar
+      Graphical: ColorVar
+      OutlineBorder: ColorVar
+      SolidBg: ColorVar
+      OnSolid: ColorVar }
 
-/// Tab-bar token surface — visual parity with the
-/// SDK `Layout.Tabs.tabGroup` shape. The reference CSS defaults the colour
-/// vars to `var(--fuaran-tone-brand-*)` references so themes that override
-/// the brand stops carry through to the tab-bar automatically; explicit
-/// overrides are also supported per the typed record. 7 vars total.
+/// Syntax highlighting palette for code blocks (`--fuaran-code-{bg,fg,keyword,string,number,comment,type,punctuation}`).
+and CodeSyntaxTokens =
+    { Bg: ColorVar
+      Fg: ColorVar
+      Keyword: ColorVar
+      String: ColorVar
+      Number: ColorVar
+      Comment: ColorVar
+      Type: ColorVar
+      Punctuation: ColorVar }
+
+/// Resolved vertical control-height ladder (`--fuaran-control-height-{sm,md,lg}`).
+and ControlHeights = { Sm: string; Md: string; Lg: string }
+
+/// Design-studio `Section` and `Aside` `Auto`-lowering CSS custom properties
+/// (`--fuaran-section-auto-*`, `--fuaran-aside-auto-rule-start`).
+and SectionAutoTokens =
+    { SectionAutoBg: string
+      SectionAutoBorderWidth: string
+      SectionAutoBorderColor: string
+      SectionAutoRuleTop: string
+      SectionAutoShadow: string
+      SectionAutoRadius: string
+      SectionAutoPadding: string
+      AsideAutoRuleStart: string }
+
+/// Tab-bar extension tokens (non-`:root`, consumed via `var(--fuaran-tab-*, fallback)`).
 and TabBar =
     { PaddingY: string
       PaddingX: string
@@ -2478,28 +2533,17 @@ and TabBar =
       TextActiveColor: ColorVar
       TextHoverColor: ColorVar }
 
-/// Segmented-control / radio-group token surface.
-/// Drives the `FormFieldKind.SegmentedChoice` + `FilterKind.SegmentedFilter`
-/// renderer emission. Defaults route through the tone palette so themes
-/// that override `Tones.Brand` / `Tones.Subdued` carry through automatically
-/// (matching the TabBar precedent). 4 vars total.
+/// Segmented-control / radio-group extension tokens (non-`:root`, consumed via
+/// `var(--fuaran-segmented-*, fallback)`).
 and Segmented =
     { Background: ColorVar
       ActiveBackground: ColorVar
       ActiveForeground: ColorVar
       DividerColor: ColorVar }
 
-/// Responsive breakpoint thresholds (Phase 58) — the min-width boundaries
-/// the renderer's reference CSS collapses layout at. Values are CSS
-/// dimension strings (`"640px"`). Emitted as
-/// `--fuaran-breakpoint-{sm|md|lg}` so consumer JS / container queries can
-/// read the same thresholds the renderer uses. **CSS caveat:** a media
-/// query condition cannot reference a custom property
-/// (`@media (max-width: var(--x))` is invalid), so the reference-CSS
-/// `@media` rules mirror these px values literally — the typed record is
-/// the source of truth those rules are kept in sync with (the
-/// `Defaults.theme` ↔ reference-CSS byte-mirror discipline). See
-/// `docs/migrations/phase-58-mobile-responsive.md`.
+/// Responsive breakpoint thresholds (Phase 58, non-`:root`). Media queries
+/// mirror these thresholds literally because `@media` conditions cannot read
+/// CSS custom properties. See `docs/migrations/phase-58-mobile-responsive.md`.
 and Breakpoints = { Sm: string; Md: string; Lg: string }
 
 /// Phase 2482 — the chart token group: the categorical series palette a
@@ -2513,8 +2557,8 @@ and Breakpoints = { Sm: string; Md: string; Lg: string }
 /// derives a chart style from its theme once, at boot, and the gate in
 /// `Fuaran.UI.ChartPalette` refuses — by slot or by pair — a palette a
 /// reader could not tell apart, installing the shipped default instead.
-/// `Theme.toCss` still emits them as `--fuaran-chart-*` variables, as a
-/// read-only projection a host page can match (an HTML legend, a table
+/// `Theme.toCss` emits them as `--fuaran-chart-*` variables, matching `:root`
+/// as a read-only projection a host page can match (an HTML legend, a table
 /// swatch); overriding a variable in CSS does not recolour a chart.
 ///
 /// The default ([[Defaults.charts]]) is the Phase 875 validated 8-slot set,
@@ -2535,18 +2579,21 @@ and ChartTokens =
         Neutral: ColorVar
     }
 
-/// The full theme record. Apps construct one and pass it to
-/// `Fuaran.UI.Renderer.Render.render` via the optional `?theme` parameter
-/// (default: [[Defaults.theme]]); the renderer emits the variable bundle
-/// from it into a `<style>` element it maintains.
+/// The full theme record, bijective over `:root` with `Fuaran.UI.ColourDesigner`
+/// and `fuaran-reference.css` across all 191 `--fuaran-*` CSS custom properties
+/// (`122` surface/tone/state + `42` scale/typography/geometry/charts + `27`
+/// design-studio tokens). Apps construct one and pass it to
+/// `Fuaran.UI.Renderer.Render.render` via `?theme` (default: [[Defaults.theme]]).
 ///
 /// `Fuaran.UI.Renderer.Theme.toCss` projects this record to the
 /// `:root { --fuaran-...: ...; ... }` block. `Fuaran.UI.Renderer.Theme.toJson`
-/// / `fromJson` serialise it to / from the same flat-JSON shape Nodes
-/// use, so Portal-emitted Themes traverse the AI / wire pipeline.
+/// / `fromJson` serialise it cleanly across .NET and Fable.
 and Theme =
     {
+        Surfaces: SurfaceBaselines
         Tones: Tones
+        ToneStates: ToneStates
+        Fonts: Fonts
         Spacing: Spacing
         FontScale: FontScale
         FontWeight: FontWeight
@@ -2554,15 +2601,20 @@ and Theme =
         Radius: Radius
         ButtonSize: ButtonSize
         BorderWidth: string
-        Interaction: Interaction
-        /// Tab-bar shape tokens.
+        FocusRing: FocusRing
+        Accent: AccentTokens
+        CodeSyntax: CodeSyntaxTokens
+        ControlHeight: ControlHeights
+        Measure: string
+        Gutter: string
+        SectionAuto: SectionAutoTokens
+        /// Tab-bar shape tokens (non-`:root` host extension surface).
         TabBar: TabBar
-        /// Segmented-control / radio-group tokens.
+        /// Segmented-control / radio-group tokens (non-`:root` host extension surface).
         Segmented: Segmented
-        /// Responsive breakpoint thresholds (Phase 58).
+        /// Responsive breakpoint thresholds (Phase 58, non-`:root`).
         Breakpoints: Breakpoints
-        /// Phase 2482 — the chart series palette + reserved status triple,
-        /// installed into the chart lowering rather than inherited as CSS.
+        /// Phase 2482 — the chart series palette + reserved status triple (`--fuaran-chart-*` in `:root`).
         Charts: ChartTokens
     }
 

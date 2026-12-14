@@ -671,7 +671,7 @@ module Compiler =
                         | Some s -> SurfacePolarity.tryParse s |> Option.defaultValue envPolarity
                         | None -> envPolarity
 
-                    let baselines: SurfaceBaselines =
+                    let baselines: Fuaran.UI.ColourDesigner.SurfaceBaselines =
                         { SurfaceBg = reqHex (pfx + ".surface.bg")
                           PrimaryInk = reqHex (pfx + ".surface.primary-ink")
                           SecondaryInk = reqHex (pfx + ".surface.secondary-ink")
@@ -986,7 +986,10 @@ module Compiler =
                         resolvedBoxRules
                         resolvedAppRules
 
-                let readSectionAuto (mode: ThemeMode) (fallback: SectionAutoTokens) : SectionAutoTokens =
+                let readSectionAuto
+                    (mode: ThemeMode)
+                    (fallback: Fuaran.UI.ColourDesigner.SectionAutoTokens)
+                    : Fuaran.UI.ColourDesigner.SectionAutoTokens =
                     let sp = sprintf "%s.spatial." (ThemeMode.slug mode)
 
                     { SectionAutoBg = reqSafeStr (sp + "section-auto-bg") fallback.SectionAutoBg
@@ -2667,7 +2670,7 @@ module Compiler =
                 addTok "scale.measure" "dimension" resolvedSpatial.Measure None
                 addTok "scale.gutter" "dimension" resolvedSpatial.Gutter None
 
-                let emitSpatialAutoTokens (mode: ThemeMode) (sec: SectionAutoTokens) =
+                let emitSpatialAutoTokens (mode: ThemeMode) (sec: Fuaran.UI.ColourDesigner.SectionAutoTokens) =
                     let sp = sprintf "%s.spatial." (ThemeMode.slug mode)
                     addTok (sp + "section-auto-bg") "color" sec.SectionAutoBg None
                     addTok (sp + "section-auto-border-width") "dimension" sec.SectionAutoBorderWidth None
@@ -2731,7 +2734,7 @@ module Compiler =
 
                 addTok "chart.ramp.label-ink" "color" rampLabelHex None
 
-                // Merge carried manifest invariants (separating any DesignerInvariants carried via InvariantKind.Unknown)
+                // Merge carried manifest invariants (separating any promoted perceptual DesignerInvariants)
                 let extraManifestInvs = ResizeArray<Invariant>()
                 let extraDesignerInvs = ResizeArray<WeightedDesignerInvariant>()
 
@@ -3057,55 +3060,34 @@ module Compiler =
           FontFamily = theme.Scale.FontSans }
 
     /// Project `ResolvedTheme.Light.Canvas` and `ResolvedTheme.Scale` deterministically to a legacy `Fuaran.UI.Types.Theme`
-    /// with zero breaking changes to `Theme` (reproducing `Fuaran.UI.Defaults.theme` field-for-field when compiled from `FuaranReference`).
+    /// Project a `ResolvedTheme` onto `Fuaran.UI.Types.Theme` covering all 191 `:root` tokens
+    /// (reproducing `Fuaran.UI.Defaults.theme` field-for-field when compiled from `FuaranReference`).
     let toLegacyTheme (theme: ResolvedTheme) : Theme =
         let canvas = theme.Light.Canvas
 
-        let toStops (bg: string) (fg: string) (border: string) : ToneStops =
-            { Background = ColorVar.Hex bg
-              Foreground = ColorVar.Hex fg
-              Border = ColorVar.Hex border }
+        let toStops (t: ResolvedToneIdle) : ToneStops =
+            { Background = ColorVar.Hex t.SubtleBg
+              Foreground = ColorVar.Hex t.Fg
+              Border = ColorVar.Hex t.SubtleBorder
+              OutlineBorder = ColorVar.Hex t.OutlineBorder
+              SolidBackground = ColorVar.Hex t.SolidBg
+              OnSolid = ColorVar.Hex t.OnSolid }
 
-        let idleStops (tone: ToneVariant) : ToneStops =
-            let t = ToneMap.get tone canvas.Tones
-            toStops t.SubtleBg t.Fg t.SubtleBorder
+        let idleStops (tone: ToneVariant) : ToneStops = toStops (ToneMap.get tone canvas.Tones)
 
-        let hoverStops (tone: ToneVariant) : ToneStops =
+        let stateStops (tone: ToneVariant) : ToneStateStops =
             let s = ToneMap.get tone canvas.States
-            let hb = ToneMap.get tone theme.LegacyHoverBorders
-            toStops s.HoverSubtleBg s.HoverFg hb
 
-        let focusStops (tone: ToneVariant) : ToneStops =
-            let t = ToneMap.get tone canvas.Tones
-            let s = ToneMap.get tone canvas.States
-            toStops t.SubtleBg t.Fg s.FocusBorder
-
-        let activeStops (tone: ToneVariant) : ToneStops =
-            let s = ToneMap.get tone canvas.States
-            let ab = ToneMap.get tone theme.LegacyActiveBorders
-            toStops s.ActiveSubtleBg s.ActiveFg ab
-
-        let disabledStops (tone: ToneVariant) : ToneStops =
-            let s = ToneMap.get tone canvas.States
-            toStops s.DisabledBg s.DisabledFg s.DisabledBorder
-
-        let buildTones (f: ToneVariant -> ToneStops) : Tones =
-            { Default = f ToneVariant.Default
-              Subdued = f ToneVariant.Subdued
-              Brand = f ToneVariant.Brand
-              Success = f ToneVariant.Success
-              Warning = f ToneVariant.Warning
-              Critical = f ToneVariant.Critical
-              Info = f ToneVariant.Info }
-
-        let buildMatrix (f: ToneVariant -> ToneStops) : ToneStateMatrix =
-            { Default = f ToneVariant.Default
-              Subdued = f ToneVariant.Subdued
-              Brand = f ToneVariant.Brand
-              Success = f ToneVariant.Success
-              Warning = f ToneVariant.Warning
-              Critical = f ToneVariant.Critical
-              Info = f ToneVariant.Info }
+            { HoverBg = ColorVar.Hex s.HoverSubtleBg
+              ActiveBg = ColorVar.Hex s.ActiveSubtleBg
+              HoverFg = ColorVar.Hex s.HoverFg
+              ActiveFg = ColorVar.Hex s.ActiveFg
+              FocusBorder = ColorVar.Hex s.FocusBorder
+              HoverSolidBg = ColorVar.Hex s.HoverSolidBg
+              ActiveSolidBg = ColorVar.Hex s.ActiveSolidBg
+              DisabledBg = ColorVar.Hex s.DisabledBg
+              DisabledFg = ColorVar.Hex s.DisabledFg
+              DisabledBorder = ColorVar.Hex s.DisabledBorder }
 
         let brandFg = canvas.Tones.Brand.Fg
         let brandHoverFg = canvas.States.Brand.HoverFg
@@ -3113,8 +3095,41 @@ module Compiler =
         let subduedBg = canvas.Tones.Subdued.SubtleBg
         let defaultBg = canvas.Tones.Default.SubtleBg
         let defaultBorder = canvas.Tones.Default.SubtleBorder
+        let b = canvas.Baselines
+        let ac = canvas.Accent
+        let cs = theme.LightCodeSyntax
 
-        { Tones = buildTones idleStops
+        { Surfaces =
+            { SurfaceBg = ColorVar.Hex b.SurfaceBg
+              SurfaceInk = ColorVar.Hex b.PrimaryInk
+              SurfaceSecondaryInk = ColorVar.Hex b.SecondaryInk
+              SurfaceMutedInk = ColorVar.Hex b.MutedInk
+              SurfaceRule = ColorVar.Hex b.DecorativeRule
+              SurfaceControlBorder = ColorVar.Hex b.ControlBorder
+              FocusRingColor = ColorVar.Hex b.FocusRingColor
+              SelectionBg = ColorVar.Hex b.SelectionBg
+              SelectionFg = ColorVar.Hex b.SelectionInk
+              SelectionIndicator = ColorVar.Hex b.SelectionIndicator }
+          Tones =
+            { Default = idleStops ToneVariant.Default
+              Subdued = idleStops ToneVariant.Subdued
+              Brand = idleStops ToneVariant.Brand
+              Success = idleStops ToneVariant.Success
+              Warning = idleStops ToneVariant.Warning
+              Critical = idleStops ToneVariant.Critical
+              Info = idleStops ToneVariant.Info }
+          ToneStates =
+            { Default = stateStops ToneVariant.Default
+              Subdued = stateStops ToneVariant.Subdued
+              Brand = stateStops ToneVariant.Brand
+              Success = stateStops ToneVariant.Success
+              Warning = stateStops ToneVariant.Warning
+              Critical = stateStops ToneVariant.Critical
+              Info = stateStops ToneVariant.Info }
+          Fonts =
+            { Display = theme.Scale.FontDisplay
+              Sans = theme.Scale.FontSans
+              Mono = theme.Scale.FontMono }
           Spacing = theme.Scale.Spacing
           FontScale = theme.Scale.FontScale
           FontWeight = theme.Scale.FontWeight
@@ -3125,16 +3140,41 @@ module Compiler =
               PadX = theme.Scale.ButtonPadX
               FontSize = theme.ButtonFontSize }
           BorderWidth = theme.Scale.BorderWidth
-          Interaction =
-            { FocusRing =
-                { Color = ColorVar.Hex canvas.Baselines.FocusRingColor
-                  Width = theme.Scale.FocusRingWidth
-                  Offset = theme.Scale.FocusRingOffset
-                  Style = theme.FocusRingStyle }
-              Hover = buildMatrix hoverStops
-              Focus = buildMatrix focusStops
-              Active = buildMatrix activeStops
-              Disabled = buildMatrix disabledStops }
+          FocusRing =
+            { Width = theme.Scale.FocusRingWidth
+              Offset = theme.Scale.FocusRingOffset
+              Style = theme.FocusRingStyle }
+          Accent =
+            { SubtleBg = ColorVar.Hex ac.SubtleBg
+              Fg = ColorVar.Hex ac.Fg
+              Graphical = ColorVar.Hex ac.Graphical
+              OutlineBorder = ColorVar.Hex ac.OutlineBorder
+              SolidBg = ColorVar.Hex ac.SolidBg
+              OnSolid = ColorVar.Hex ac.OnSolid }
+          CodeSyntax =
+            { Bg = ColorVar.Hex cs.Bg
+              Fg = ColorVar.Hex cs.Fg
+              Keyword = ColorVar.Hex cs.Keyword
+              String = ColorVar.Hex cs.String
+              Number = ColorVar.Hex cs.Number
+              Comment = ColorVar.Hex cs.Comment
+              Type = ColorVar.Hex cs.Type
+              Punctuation = ColorVar.Hex cs.Punctuation }
+          ControlHeight =
+            { Sm = theme.Typography.ControlHeight.Sm
+              Md = theme.Typography.ControlHeight.Md
+              Lg = theme.Typography.ControlHeight.Lg }
+          Measure = theme.Spatial.Measure
+          Gutter = theme.Spatial.Gutter
+          SectionAuto =
+            { SectionAutoBg = theme.Spatial.LightSectionAuto.SectionAutoBg
+              SectionAutoBorderWidth = theme.Spatial.LightSectionAuto.SectionAutoBorderWidth
+              SectionAutoBorderColor = theme.Spatial.LightSectionAuto.SectionAutoBorderColor
+              SectionAutoRuleTop = theme.Spatial.LightSectionAuto.SectionAutoRuleTop
+              SectionAutoShadow = theme.Spatial.LightSectionAuto.SectionAutoShadow
+              SectionAutoRadius = theme.Spatial.LightSectionAuto.SectionAutoRadius
+              SectionAutoPadding = theme.Spatial.LightSectionAuto.SectionAutoPadding
+              AsideAutoRuleStart = theme.Spatial.LightSectionAuto.AsideAutoRuleStart }
           TabBar =
             { PaddingY = theme.TabPaddingY
               PaddingX = theme.TabPaddingX
@@ -3152,8 +3192,7 @@ module Compiler =
           Charts = toChartTokens theme }
 
     /// Project a `ResolvedTheme` to a v1 `Fuaran.UI.ThemeManifest.ThemeManifest` under `options`,
-    /// covering all 160 published `Theme.toCssVariables` stems (plus optional §1.4b `on-solid` bridge hooks)
-    /// and preserving every `DesignerInvariant` losslessly via `InvariantKind.Unknown`.
+    /// preserving all brownfield `ThemeBridge` contract stems and promoted `InvariantKind` constraints.
     let toThemeManifestWith (options: ManifestProjectionOptions) (theme: ResolvedTheme) : ThemeManifest =
         let legacy = toLegacyTheme theme
         let canvas = theme.Light.Canvas
@@ -3182,14 +3221,14 @@ module Compiler =
               "critical", tones.Critical
               "info", tones.Info ]
 
-        let matrixList (m: ToneStateMatrix) =
-            [ "default", m.Default
-              "subdued", m.Subdued
-              "brand", m.Brand
-              "success", m.Success
-              "warning", m.Warning
-              "critical", m.Critical
-              "info", m.Info ]
+        let stateList (states: ToneStates) =
+            [ "default", states.Default
+              "subdued", states.Subdued
+              "brand", states.Brand
+              "success", states.Success
+              "warning", states.Warning
+              "critical", states.Critical
+              "info", states.Info ]
 
         let tokens =
             [ // 1. 21 idle tone stems (`tone.{t}.{bg|fg|border}`)
@@ -3241,22 +3280,48 @@ module Compiler =
               mkTok "breakpoint.md" "dimension" legacy.Breakpoints.Md None
               mkTok "breakpoint.lg" "dimension" legacy.Breakpoints.Lg None
 
-              // 7. 84 interaction-state stems (`tone.{t}.{state}.{bg|fg|border}`)
-              for stName, mat in
-                  [ "hover", legacy.Interaction.Hover
-                    "focus", legacy.Interaction.Focus
-                    "active", legacy.Interaction.Active
-                    "disabled", legacy.Interaction.Disabled ] do
-                  for tName, stops in matrixList mat do
-                      mkTok (sprintf "tone.%s.%s.bg" tName stName) "color" (cvStr stops.Background) None
-                      mkTok (sprintf "tone.%s.%s.fg" tName stName) "color" (cvStr stops.Foreground) None
-                      mkTok (sprintf "tone.%s.%s.border" tName stName) "color" (cvStr stops.Border) None
+              // 7. 84 brownfield interaction-state stems (`tone.{t}.{state}.{bg|fg|border}`)
+              for tName, st in stateList legacy.ToneStates do
+                  let tVariant =
+                      match tName with
+                      | "default" -> ToneVariant.Default
+                      | "subdued" -> ToneVariant.Subdued
+                      | "brand" -> ToneVariant.Brand
+                      | "success" -> ToneVariant.Success
+                      | "warning" -> ToneVariant.Warning
+                      | "critical" -> ToneVariant.Critical
+                      | _ -> ToneVariant.Info
+
+                  let idle =
+                      match tVariant with
+                      | ToneVariant.Default -> legacy.Tones.Default
+                      | ToneVariant.Subdued -> legacy.Tones.Subdued
+                      | ToneVariant.Brand -> legacy.Tones.Brand
+                      | ToneVariant.Success -> legacy.Tones.Success
+                      | ToneVariant.Warning -> legacy.Tones.Warning
+                      | ToneVariant.Critical -> legacy.Tones.Critical
+                      | ToneVariant.Info -> legacy.Tones.Info
+
+                  let hb = ToneMap.get tVariant theme.LegacyHoverBorders
+                  let ab = ToneMap.get tVariant theme.LegacyActiveBorders
+                  mkTok (sprintf "tone.%s.hover.bg" tName) "color" (cvStr st.HoverBg) None
+                  mkTok (sprintf "tone.%s.hover.fg" tName) "color" (cvStr st.HoverFg) None
+                  mkTok (sprintf "tone.%s.hover.border" tName) "color" hb None
+                  mkTok (sprintf "tone.%s.focus.bg" tName) "color" (cvStr idle.Background) None
+                  mkTok (sprintf "tone.%s.focus.fg" tName) "color" (cvStr idle.Foreground) None
+                  mkTok (sprintf "tone.%s.focus.border" tName) "color" (cvStr st.FocusBorder) None
+                  mkTok (sprintf "tone.%s.active.bg" tName) "color" (cvStr st.ActiveBg) None
+                  mkTok (sprintf "tone.%s.active.fg" tName) "color" (cvStr st.ActiveFg) None
+                  mkTok (sprintf "tone.%s.active.border" tName) "color" ab None
+                  mkTok (sprintf "tone.%s.disabled.bg" tName) "color" (cvStr st.DisabledBg) None
+                  mkTok (sprintf "tone.%s.disabled.fg" tName) "color" (cvStr st.DisabledFg) None
+                  mkTok (sprintf "tone.%s.disabled.border" tName) "color" (cvStr st.DisabledBorder) None
 
               // 8. 4 focus-ring + 7 tab-bar + 4 segmented stems
-              mkTok "focus.ring.color" "color" (cvStr legacy.Interaction.FocusRing.Color) None
-              mkTok "focus.ring.width" "dimension" legacy.Interaction.FocusRing.Width None
-              mkTok "focus.ring.offset" "dimension" legacy.Interaction.FocusRing.Offset None
-              mkTok "focus.ring.style" "string" legacy.Interaction.FocusRing.Style None
+              mkTok "focus.ring.color" "color" (cvStr legacy.Surfaces.FocusRingColor) None
+              mkTok "focus.ring.width" "dimension" legacy.FocusRing.Width None
+              mkTok "focus.ring.offset" "dimension" legacy.FocusRing.Offset None
+              mkTok "focus.ring.style" "string" legacy.FocusRing.Style None
 
               mkTok "tab.padding-y" "dimension" legacy.TabBar.PaddingY None
               mkTok "tab.padding-x" "dimension" legacy.TabBar.PaddingX None

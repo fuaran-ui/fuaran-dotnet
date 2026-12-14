@@ -747,29 +747,20 @@ let private toneStopsInOrder (tones: Tones) : (string * ToneStops) list =
       "critical", tones.Critical
       "info", tones.Info ]
 
-/// Same stable tone order as [[toneStopsInOrder]], applied to a state
-/// matrix. 7 tones × 3 slots per state → 21 vars per state.
-let private toneStateStopsInOrder (matrix: ToneStateMatrix) : (string * ToneStops) list =
-    [ "default", matrix.Default
-      "subdued", matrix.Subdued
-      "brand", matrix.Brand
-      "success", matrix.Success
-      "warning", matrix.Warning
-      "critical", matrix.Critical
-      "info", matrix.Info ]
-
-/// The 4 interaction states in stable order matching the reference CSS
-/// layout (HOST-STYLING-CHECKLIST.md §1.6).
-let private interactionStatesInOrder (interaction: Interaction) : (string * ToneStateMatrix) list =
-    [ "hover", interaction.Hover
-      "focus", interaction.Focus
-      "active", interaction.Active
-      "disabled", interaction.Disabled ]
+/// The 7 tones' interaction state stops in stable order (`7 × 10 = 70` vars).
+let private toneStateStopsInOrder (states: ToneStates) : (string * ToneStateStops) list =
+    [ "default", states.Default
+      "subdued", states.Subdued
+      "brand", states.Brand
+      "success", states.Success
+      "warning", states.Warning
+      "critical", states.Critical
+      "info", states.Info ]
 
 /// Phase 2482 — the chart token group's CSS variables:
 /// `--fuaran-chart-series-{1..N}` in assignment order, then
-/// `--fuaran-chart-{positive,negative,neutral}`. Exposed so a test can name the
-/// set the reference stylesheet deliberately does not declare.
+/// `--fuaran-chart-{positive,negative,neutral}`. Declared in `:root` as
+/// a read-only projection so host pages can match chart colours in HTML chrome.
 let chartCssVariables (charts: ChartTokens) : (string * string) list =
     [ for i, color in List.indexed charts.Series do
           sprintf "--fuaran-chart-series-%d" (i + 1), colorVarToCss color
@@ -790,27 +781,56 @@ let private themeToken (value: string) : string =
     else
         Fuaran.UI.EmissionGrammar.cssRefusalValue
 
-/// Emit the `(name, value)` pairs for every CSS variable a `Theme` projects.
-/// Exposed as a separate helper so the test suite can diff against the
-/// reference CSS's parsed pairs without re-parsing `Theme.toCss`'s output.
+/// Emit the 191 `(name, value)` pairs for every CSS variable a `Theme` projects,
+/// aligned 1-to-1 with `Fuaran.UI.ColourDesigner` and `fuaran-reference.css` `:root`.
+/// Exposed as a separate helper so tests can diff against the reference CSS's
+/// parsed pairs without re-parsing `Theme.toCss`'s output.
 ///
 /// Every value has met `themeToken`'s floor, so each consumer of the pairs —
 /// the stylesheet, and a design-system card that prints a token — reads the
 /// same refused-as-empty value rather than the raw string.
 let toCssVariables (theme: Theme) : (string * string) list =
+    let s = theme.Surfaces
+
     [
-      // Tone palette (7 × 3 = 21 vars)
+      // Surface baselines (10)
+      "--fuaran-surface-bg", colorVarToCss s.SurfaceBg
+      "--fuaran-surface-ink", colorVarToCss s.SurfaceInk
+      "--fuaran-surface-secondary-ink", colorVarToCss s.SurfaceSecondaryInk
+      "--fuaran-surface-muted-ink", colorVarToCss s.SurfaceMutedInk
+      "--fuaran-surface-rule", colorVarToCss s.SurfaceRule
+      "--fuaran-surface-control-border", colorVarToCss s.SurfaceControlBorder
+      "--fuaran-focus-ring-color", colorVarToCss s.FocusRingColor
+      "--fuaran-selection-bg", colorVarToCss s.SelectionBg
+      "--fuaran-selection-fg", colorVarToCss s.SelectionFg
+      "--fuaran-selection-indicator", colorVarToCss s.SelectionIndicator
+
+      // Idle tone palette (7 × 6 = 42 vars)
       for toneName, stops in toneStopsInOrder theme.Tones do
           sprintf "--fuaran-tone-%s-bg" toneName, colorVarToCss stops.Background
-          sprintf "--fuaran-tone-%s-fg" toneName, colorVarToCss stops.Foreground
           sprintf "--fuaran-tone-%s-border" toneName, colorVarToCss stops.Border
+          sprintf "--fuaran-tone-%s-fg" toneName, colorVarToCss stops.Foreground
+          sprintf "--fuaran-tone-%s-outline-border" toneName, colorVarToCss stops.OutlineBorder
+          sprintf "--fuaran-tone-%s-solid-bg" toneName, colorVarToCss stops.SolidBackground
+          sprintf "--fuaran-tone-%s-on-solid" toneName, colorVarToCss stops.OnSolid
 
-      // Spacing scale (5)
-      "--fuaran-space-xs", theme.Spacing.Xs
-      "--fuaran-space-sm", theme.Spacing.Sm
-      "--fuaran-space-md", theme.Spacing.Md
-      "--fuaran-space-lg", theme.Spacing.Lg
-      "--fuaran-space-xl", theme.Spacing.Xl
+      // Tone interaction states (7 × 10 = 70 vars; total surface = 122)
+      for toneName, st in toneStateStopsInOrder theme.ToneStates do
+          sprintf "--fuaran-tone-%s-hover-bg" toneName, colorVarToCss st.HoverBg
+          sprintf "--fuaran-tone-%s-active-bg" toneName, colorVarToCss st.ActiveBg
+          sprintf "--fuaran-tone-%s-hover-fg" toneName, colorVarToCss st.HoverFg
+          sprintf "--fuaran-tone-%s-active-fg" toneName, colorVarToCss st.ActiveFg
+          sprintf "--fuaran-tone-%s-focus-border" toneName, colorVarToCss st.FocusBorder
+          sprintf "--fuaran-tone-%s-hover-solid-bg" toneName, colorVarToCss st.HoverSolidBg
+          sprintf "--fuaran-tone-%s-active-solid-bg" toneName, colorVarToCss st.ActiveSolidBg
+          sprintf "--fuaran-tone-%s-disabled-bg" toneName, colorVarToCss st.DisabledBg
+          sprintf "--fuaran-tone-%s-disabled-fg" toneName, colorVarToCss st.DisabledFg
+          sprintf "--fuaran-tone-%s-disabled-border" toneName, colorVarToCss st.DisabledBorder
+
+      // Font family voices (3)
+      "--fuaran-font-display", theme.Fonts.Display
+      "--fuaran-font-sans", theme.Fonts.Sans
+      "--fuaran-font-mono", theme.Fonts.Mono
 
       // Typography sizes (7)
       "--fuaran-text-xs", theme.FontScale.Xs
@@ -832,58 +852,61 @@ let toCssVariables (theme: Theme) : (string * string) list =
       "--fuaran-line-height-normal", jsNumberText theme.LineHeight.Normal
       "--fuaran-line-height-relaxed", jsNumberText theme.LineHeight.Relaxed
 
-      // Component dimensions (button pad 2 + radius 4 + border 1 = 7)
-      "--fuaran-button-pad-y", theme.ButtonSize.PadY
-      "--fuaran-button-pad-x", theme.ButtonSize.PadX
+      // Spacing scale (5)
+      "--fuaran-space-xs", theme.Spacing.Xs
+      "--fuaran-space-sm", theme.Spacing.Sm
+      "--fuaran-space-md", theme.Spacing.Md
+      "--fuaran-space-lg", theme.Spacing.Lg
+      "--fuaran-space-xl", theme.Spacing.Xl
+
+      // Component dimensions + focus geometry (4 radius + 1 border + 2 button pad + 2 focus ring = 9)
       "--fuaran-radius-sm", theme.Radius.Sm
       "--fuaran-radius-md", theme.Radius.Md
       "--fuaran-radius-lg", theme.Radius.Lg
       "--fuaran-radius-full", theme.Radius.Full
       "--fuaran-border-width", theme.BorderWidth
+      "--fuaran-button-pad-y", theme.ButtonSize.PadY
+      "--fuaran-button-pad-x", theme.ButtonSize.PadX
+      "--fuaran-focus-ring-width", theme.FocusRing.Width
+      "--fuaran-focus-ring-offset", theme.FocusRing.Offset
 
-      // Responsive breakpoints (3) — Phase 58. The reference-CSS `@media`
-      // rules repeat these px values literally (a media condition can't read
-      // a custom property); the tokens exist so consumer JS / container
-      // queries can read the same thresholds the renderer collapses at.
-      "--fuaran-breakpoint-sm", theme.Breakpoints.Sm
-      "--fuaran-breakpoint-md", theme.Breakpoints.Md
-      "--fuaran-breakpoint-lg", theme.Breakpoints.Lg
+      // Chart tokens (11; total scale + chart = 42)
+      yield! chartCssVariables theme.Charts
 
-      // Interaction matrix — 7 tones × 4 states × 3 slots = 84
-      for stateName, matrix in interactionStatesInOrder theme.Interaction do
-          for toneName, stops in toneStateStopsInOrder matrix do
-              sprintf "--fuaran-tone-%s-%s-bg" toneName stateName, colorVarToCss stops.Background
-              sprintf "--fuaran-tone-%s-%s-fg" toneName stateName, colorVarToCss stops.Foreground
-              sprintf "--fuaran-tone-%s-%s-border" toneName stateName, colorVarToCss stops.Border
+      // Secondary Accent tokens (6)
+      "--fuaran-accent-subtle-bg", colorVarToCss theme.Accent.SubtleBg
+      "--fuaran-accent-fg", colorVarToCss theme.Accent.Fg
+      "--fuaran-accent-graphical", colorVarToCss theme.Accent.Graphical
+      "--fuaran-accent-outline-border", colorVarToCss theme.Accent.OutlineBorder
+      "--fuaran-accent-solid-bg", colorVarToCss theme.Accent.SolidBg
+      "--fuaran-accent-on-solid", colorVarToCss theme.Accent.OnSolid
 
-      // Focus ring — 4 globals
-      "--fuaran-focus-ring-color", colorVarToCss theme.Interaction.FocusRing.Color
-      "--fuaran-focus-ring-width", theme.Interaction.FocusRing.Width
-      "--fuaran-focus-ring-offset", theme.Interaction.FocusRing.Offset
-      "--fuaran-focus-ring-style", theme.Interaction.FocusRing.Style
+      // Code syntax tokens (8)
+      "--fuaran-code-bg", colorVarToCss theme.CodeSyntax.Bg
+      "--fuaran-code-fg", colorVarToCss theme.CodeSyntax.Fg
+      "--fuaran-code-keyword", colorVarToCss theme.CodeSyntax.Keyword
+      "--fuaran-code-string", colorVarToCss theme.CodeSyntax.String
+      "--fuaran-code-number", colorVarToCss theme.CodeSyntax.Number
+      "--fuaran-code-comment", colorVarToCss theme.CodeSyntax.Comment
+      "--fuaran-code-type", colorVarToCss theme.CodeSyntax.Type
+      "--fuaran-code-punctuation", colorVarToCss theme.CodeSyntax.Punctuation
 
-      // Tab bar — 7 globals
-      "--fuaran-tab-padding-y", theme.TabBar.PaddingY
-      "--fuaran-tab-padding-x", theme.TabBar.PaddingX
-      "--fuaran-tab-indicator-color", colorVarToCss theme.TabBar.IndicatorColor
-      "--fuaran-tab-indicator-height", theme.TabBar.IndicatorHeight
-      "--fuaran-tab-text-color", colorVarToCss theme.TabBar.TextColor
-      "--fuaran-tab-text-active-color", colorVarToCss theme.TabBar.TextActiveColor
-      "--fuaran-tab-text-hover-color", colorVarToCss theme.TabBar.TextHoverColor
+      // Control heights (3)
+      "--fuaran-control-height-sm", theme.ControlHeight.Sm
+      "--fuaran-control-height-md", theme.ControlHeight.Md
+      "--fuaran-control-height-lg", theme.ControlHeight.Lg
 
-      // Segmented control / radio-group — 4 globals
-      "--fuaran-segmented-bg", colorVarToCss theme.Segmented.Background
-      "--fuaran-segmented-active-bg", colorVarToCss theme.Segmented.ActiveBackground
-      "--fuaran-segmented-active-fg", colorVarToCss theme.Segmented.ActiveForeground
-      "--fuaran-segmented-divider-color", colorVarToCss theme.Segmented.DividerColor
-
-      // Chart tokens — Phase 2482. One per series slot, then the reserved
-      // status triple. A READ-ONLY projection: the chart lowering draws literal
-      // hex from the host-INSTALLED style (`Charts.installChartStyleFromTheme`),
-      // so these let a host page match a chart (an HTML legend, a table swatch)
-      // and overriding one in CSS recolours no chart. For that reason no rule in
-      // the reference stylesheet declares or reads them.
-      yield! chartCssVariables theme.Charts ]
+      // Layout rhythm + auto-box separation tokens (2 + 8 = 10; total design-studio = 27; grand total = 191)
+      "--fuaran-measure", theme.Measure
+      "--fuaran-gutter", theme.Gutter
+      "--fuaran-section-auto-bg", theme.SectionAuto.SectionAutoBg
+      "--fuaran-section-auto-border-width", theme.SectionAuto.SectionAutoBorderWidth
+      "--fuaran-section-auto-border-color", theme.SectionAuto.SectionAutoBorderColor
+      "--fuaran-section-auto-rule-top", theme.SectionAuto.SectionAutoRuleTop
+      "--fuaran-section-auto-shadow", theme.SectionAuto.SectionAutoShadow
+      "--fuaran-section-auto-radius", theme.SectionAuto.SectionAutoRadius
+      "--fuaran-section-auto-padding", theme.SectionAuto.SectionAutoPadding
+      "--fuaran-aside-auto-rule-start", theme.SectionAuto.AsideAutoRuleStart ]
     |> List.map (fun (name, value) -> name, themeToken value)
 
 /// Emit a `:root { --fuaran-...: value; ... }` block from a Theme. The
@@ -973,11 +996,27 @@ let private colorVarToJsonString (color: ColorVar) : string =
               "alpha", jsNumberText alpha ]
     | ColorVar.CssRaw raw -> jsonObject [ "kind", jsonString "cssRaw"; "value", jsonString raw ]
 
+let private surfacesToJsonString (s: SurfaceBaselines) : string =
+    jsonObject
+        [ "surfaceBg", colorVarToJsonString s.SurfaceBg
+          "surfaceInk", colorVarToJsonString s.SurfaceInk
+          "surfaceSecondaryInk", colorVarToJsonString s.SurfaceSecondaryInk
+          "surfaceMutedInk", colorVarToJsonString s.SurfaceMutedInk
+          "surfaceRule", colorVarToJsonString s.SurfaceRule
+          "surfaceControlBorder", colorVarToJsonString s.SurfaceControlBorder
+          "focusRingColor", colorVarToJsonString s.FocusRingColor
+          "selectionBg", colorVarToJsonString s.SelectionBg
+          "selectionFg", colorVarToJsonString s.SelectionFg
+          "selectionIndicator", colorVarToJsonString s.SelectionIndicator ]
+
 let private toneStopsToJsonString (stops: ToneStops) : string =
     jsonObject
         [ "background", colorVarToJsonString stops.Background
           "foreground", colorVarToJsonString stops.Foreground
-          "border", colorVarToJsonString stops.Border ]
+          "border", colorVarToJsonString stops.Border
+          "outlineBorder", colorVarToJsonString stops.OutlineBorder
+          "solidBackground", colorVarToJsonString stops.SolidBackground
+          "onSolid", colorVarToJsonString stops.OnSolid ]
 
 let private tonesToJsonString (tones: Tones) : string =
     jsonObject
@@ -989,30 +1028,65 @@ let private tonesToJsonString (tones: Tones) : string =
           "critical", toneStopsToJsonString tones.Critical
           "info", toneStopsToJsonString tones.Info ]
 
-let private toneStateMatrixToJsonString (matrix: ToneStateMatrix) : string =
+let private toneStateStopsToJsonString (st: ToneStateStops) : string =
     jsonObject
-        [ "default", toneStopsToJsonString matrix.Default
-          "subdued", toneStopsToJsonString matrix.Subdued
-          "brand", toneStopsToJsonString matrix.Brand
-          "success", toneStopsToJsonString matrix.Success
-          "warning", toneStopsToJsonString matrix.Warning
-          "critical", toneStopsToJsonString matrix.Critical
-          "info", toneStopsToJsonString matrix.Info ]
+        [ "hoverBg", colorVarToJsonString st.HoverBg
+          "activeBg", colorVarToJsonString st.ActiveBg
+          "hoverFg", colorVarToJsonString st.HoverFg
+          "activeFg", colorVarToJsonString st.ActiveFg
+          "focusBorder", colorVarToJsonString st.FocusBorder
+          "hoverSolidBg", colorVarToJsonString st.HoverSolidBg
+          "activeSolidBg", colorVarToJsonString st.ActiveSolidBg
+          "disabledBg", colorVarToJsonString st.DisabledBg
+          "disabledFg", colorVarToJsonString st.DisabledFg
+          "disabledBorder", colorVarToJsonString st.DisabledBorder ]
+
+let private toneStatesToJsonString (states: ToneStates) : string =
+    jsonObject
+        [ "default", toneStateStopsToJsonString states.Default
+          "subdued", toneStateStopsToJsonString states.Subdued
+          "brand", toneStateStopsToJsonString states.Brand
+          "success", toneStateStopsToJsonString states.Success
+          "warning", toneStateStopsToJsonString states.Warning
+          "critical", toneStateStopsToJsonString states.Critical
+          "info", toneStateStopsToJsonString states.Info ]
 
 let private focusRingToJsonString (ring: FocusRing) : string =
     jsonObject
-        [ "color", colorVarToJsonString ring.Color
-          "width", jsonString ring.Width
+        [ "width", jsonString ring.Width
           "offset", jsonString ring.Offset
           "style", jsonString ring.Style ]
 
-let private interactionToJsonString (interaction: Interaction) : string =
+let private accentToJsonString (a: AccentTokens) : string =
     jsonObject
-        [ "focusRing", focusRingToJsonString interaction.FocusRing
-          "hover", toneStateMatrixToJsonString interaction.Hover
-          "focus", toneStateMatrixToJsonString interaction.Focus
-          "active", toneStateMatrixToJsonString interaction.Active
-          "disabled", toneStateMatrixToJsonString interaction.Disabled ]
+        [ "subtleBg", colorVarToJsonString a.SubtleBg
+          "fg", colorVarToJsonString a.Fg
+          "graphical", colorVarToJsonString a.Graphical
+          "outlineBorder", colorVarToJsonString a.OutlineBorder
+          "solidBg", colorVarToJsonString a.SolidBg
+          "onSolid", colorVarToJsonString a.OnSolid ]
+
+let private codeSyntaxToJsonString (c: CodeSyntaxTokens) : string =
+    jsonObject
+        [ "bg", colorVarToJsonString c.Bg
+          "fg", colorVarToJsonString c.Fg
+          "keyword", colorVarToJsonString c.Keyword
+          "string", colorVarToJsonString c.String
+          "number", colorVarToJsonString c.Number
+          "comment", colorVarToJsonString c.Comment
+          "type", colorVarToJsonString c.Type
+          "punctuation", colorVarToJsonString c.Punctuation ]
+
+let private sectionAutoToJsonString (s: SectionAutoTokens) : string =
+    jsonObject
+        [ "sectionAutoBg", jsonString s.SectionAutoBg
+          "sectionAutoBorderWidth", jsonString s.SectionAutoBorderWidth
+          "sectionAutoBorderColor", jsonString s.SectionAutoBorderColor
+          "sectionAutoRuleTop", jsonString s.SectionAutoRuleTop
+          "sectionAutoShadow", jsonString s.SectionAutoShadow
+          "sectionAutoRadius", jsonString s.SectionAutoRadius
+          "sectionAutoPadding", jsonString s.SectionAutoPadding
+          "asideAutoRuleStart", jsonString s.AsideAutoRuleStart ]
 
 /// Serialise a Theme to its flat-JSON wire shape. Hand-rolled emitter —
 /// see the comment block above for why Fable.SimpleJson's `Json.stringify`
@@ -1022,6 +1096,13 @@ let toJson (theme: Theme) : string =
 
     jsonObject
         [ "tones", tonesToJsonString theme.Tones
+          "surfaces", surfacesToJsonString theme.Surfaces
+          "toneStates", toneStatesToJsonString theme.ToneStates
+          "fonts",
+          jsonObject
+              [ "display", jsonString theme.Fonts.Display
+                "sans", jsonString theme.Fonts.Sans
+                "mono", jsonString theme.Fonts.Mono ]
           "spacing",
           jsonObject
               [ "xs", jsonString theme.Spacing.Xs
@@ -1061,7 +1142,17 @@ let toJson (theme: Theme) : string =
                 "padX", jsonString theme.ButtonSize.PadX
                 "fontSize", jsonString theme.ButtonSize.FontSize ]
           "borderWidth", jsonString theme.BorderWidth
-          "interaction", interactionToJsonString theme.Interaction
+          "focusRing", focusRingToJsonString theme.FocusRing
+          "accent", accentToJsonString theme.Accent
+          "codeSyntax", codeSyntaxToJsonString theme.CodeSyntax
+          "controlHeight",
+          jsonObject
+              [ "sm", jsonString theme.ControlHeight.Sm
+                "md", jsonString theme.ControlHeight.Md
+                "lg", jsonString theme.ControlHeight.Lg ]
+          "measure", jsonString theme.Measure
+          "gutter", jsonString theme.Gutter
+          "sectionAuto", sectionAutoToJsonString theme.SectionAuto
           "tabBar",
           jsonObject
               [ "paddingY", jsonString theme.TabBar.PaddingY
@@ -1084,7 +1175,8 @@ let toJson (theme: Theme) : string =
                 "lg", jsonString theme.Breakpoints.Lg ]
           // Phase 2482. The series list rides an object keyed by its 1-based
           // slot, because this wire shape has no arrays; the decoder rebuilds
-          // the order from the keys.
+          // the order from the keys. Keep `charts` last so truncated pre-2482
+          // fixture checks remain valid.
           "charts",
           jsonObject
               [ "series", jsonObject (charts.Series |> List.mapi (fun i c -> string (i + 1), colorVarToJsonString c))
@@ -1385,10 +1477,239 @@ let private toneStopsFromJson (path: string) (j: JsonValue) : Result<ToneStops, 
                 lookup "border" m
                 >>= colorVarFromJson (path + ".border")
                 >>= fun border ->
-                    Ok
-                        { Background = bg
-                          Foreground = fg
-                          Border = border }
+                    let optColor key dflt =
+                        match Map.tryFind key m with
+                        | Some v -> colorVarFromJson (path + "." + key) v
+                        | None -> Ok dflt
+
+                    optColor "outlineBorder" border
+                    >>= fun outlineBorder ->
+                        optColor "solidBackground" fg
+                        >>= fun solidBg ->
+                            optColor "onSolid" (ColorVar.Hex "#ffffff")
+                            >>= fun onSolid ->
+                                Ok
+                                    { Background = bg
+                                      Foreground = fg
+                                      Border = border
+                                      OutlineBorder = outlineBorder
+                                      SolidBackground = solidBg
+                                      OnSolid = onSolid }
+
+let private surfacesFromJson (path: string) (j: JsonValue) : Result<SurfaceBaselines, string> =
+    expectObject path j
+    >>= fun m ->
+        let c name =
+            lookup name m >>= colorVarFromJson (path + "." + name)
+
+        c "surfaceBg"
+        >>= fun sb ->
+            c "surfaceInk"
+            >>= fun si ->
+                c "surfaceSecondaryInk"
+                >>= fun ssi ->
+                    c "surfaceMutedInk"
+                    >>= fun smi ->
+                        c "surfaceRule"
+                        >>= fun sr ->
+                            c "surfaceControlBorder"
+                            >>= fun scb ->
+                                c "focusRingColor"
+                                >>= fun frc ->
+                                    c "selectionBg"
+                                    >>= fun selBg ->
+                                        c "selectionFg"
+                                        >>= fun selFg ->
+                                            c "selectionIndicator"
+                                            >>= fun selInd ->
+                                                Ok
+                                                    { SurfaceBg = sb
+                                                      SurfaceInk = si
+                                                      SurfaceSecondaryInk = ssi
+                                                      SurfaceMutedInk = smi
+                                                      SurfaceRule = sr
+                                                      SurfaceControlBorder = scb
+                                                      FocusRingColor = frc
+                                                      SelectionBg = selBg
+                                                      SelectionFg = selFg
+                                                      SelectionIndicator = selInd }
+
+let private toneStateStopsFromJson (path: string) (j: JsonValue) : Result<ToneStateStops, string> =
+    expectObject path j
+    >>= fun m ->
+        let c name =
+            lookup name m >>= colorVarFromJson (path + "." + name)
+
+        c "hoverBg"
+        >>= fun hb ->
+            c "activeBg"
+            >>= fun ab ->
+                c "hoverFg"
+                >>= fun hf ->
+                    c "activeFg"
+                    >>= fun af ->
+                        c "focusBorder"
+                        >>= fun fb ->
+                            c "hoverSolidBg"
+                            >>= fun hsb ->
+                                c "activeSolidBg"
+                                >>= fun asb ->
+                                    c "disabledBg"
+                                    >>= fun db ->
+                                        c "disabledFg"
+                                        >>= fun df ->
+                                            c "disabledBorder"
+                                            >>= fun dbo ->
+                                                Ok
+                                                    { HoverBg = hb
+                                                      ActiveBg = ab
+                                                      HoverFg = hf
+                                                      ActiveFg = af
+                                                      FocusBorder = fb
+                                                      HoverSolidBg = hsb
+                                                      ActiveSolidBg = asb
+                                                      DisabledBg = db
+                                                      DisabledFg = df
+                                                      DisabledBorder = dbo }
+
+let private toneStatesFromJson (path: string) (j: JsonValue) : Result<ToneStates, string> =
+    expectObject path j
+    >>= fun m ->
+        let stopAt name =
+            lookup name m >>= toneStateStopsFromJson (path + "." + name)
+
+        stopAt "default"
+        >>= fun d ->
+            stopAt "subdued"
+            >>= fun s ->
+                stopAt "brand"
+                >>= fun b ->
+                    stopAt "success"
+                    >>= fun su ->
+                        stopAt "warning"
+                        >>= fun w ->
+                            stopAt "critical"
+                            >>= fun c ->
+                                stopAt "info"
+                                >>= fun i ->
+                                    Ok
+                                        { Default = d
+                                          Subdued = s
+                                          Brand = b
+                                          Success = su
+                                          Warning = w
+                                          Critical = c
+                                          Info = i }
+
+let private fontsFromJson (path: string) (j: JsonValue) : Result<Fonts, string> =
+    expectObject path j
+    >>= fun m ->
+        let s name =
+            lookup name m >>= expectString (path + "." + name)
+
+        s "display"
+        >>= fun d ->
+            s "sans"
+            >>= fun sa -> s "mono" >>= fun mo -> Ok { Display = d; Sans = sa; Mono = mo }
+
+let private accentFromJson (path: string) (j: JsonValue) : Result<AccentTokens, string> =
+    expectObject path j
+    >>= fun m ->
+        let c name =
+            lookup name m >>= colorVarFromJson (path + "." + name)
+
+        c "subtleBg"
+        >>= fun sb ->
+            c "fg"
+            >>= fun fg ->
+                c "graphical"
+                >>= fun gr ->
+                    c "outlineBorder"
+                    >>= fun ob ->
+                        c "solidBg"
+                        >>= fun sob ->
+                            c "onSolid"
+                            >>= fun os ->
+                                Ok
+                                    { SubtleBg = sb
+                                      Fg = fg
+                                      Graphical = gr
+                                      OutlineBorder = ob
+                                      SolidBg = sob
+                                      OnSolid = os }
+
+let private codeSyntaxFromJson (path: string) (j: JsonValue) : Result<CodeSyntaxTokens, string> =
+    expectObject path j
+    >>= fun m ->
+        let c name =
+            lookup name m >>= colorVarFromJson (path + "." + name)
+
+        c "bg"
+        >>= fun bg ->
+            c "fg"
+            >>= fun fg ->
+                c "keyword"
+                >>= fun kw ->
+                    c "string"
+                    >>= fun st ->
+                        c "number"
+                        >>= fun num ->
+                            c "comment"
+                            >>= fun cm ->
+                                c "type"
+                                >>= fun ty ->
+                                    c "punctuation"
+                                    >>= fun pu ->
+                                        Ok
+                                            { Bg = bg
+                                              Fg = fg
+                                              Keyword = kw
+                                              String = st
+                                              Number = num
+                                              Comment = cm
+                                              Type = ty
+                                              Punctuation = pu }
+
+let private controlHeightFromJson (path: string) (j: JsonValue) : Result<ControlHeights, string> =
+    expectObject path j
+    >>= fun m ->
+        let s name =
+            lookup name m >>= expectString (path + "." + name)
+
+        s "sm"
+        >>= fun sm -> s "md" >>= fun md -> s "lg" >>= fun lg -> Ok { Sm = sm; Md = md; Lg = lg }
+
+let private sectionAutoFromJson (path: string) (j: JsonValue) : Result<SectionAutoTokens, string> =
+    expectObject path j
+    >>= fun m ->
+        let s name =
+            lookup name m >>= expectString (path + "." + name)
+
+        s "sectionAutoBg"
+        >>= fun bg ->
+            s "sectionAutoBorderWidth"
+            >>= fun bw ->
+                s "sectionAutoBorderColor"
+                >>= fun bc ->
+                    s "sectionAutoRuleTop"
+                    >>= fun rt ->
+                        s "sectionAutoShadow"
+                        >>= fun sh ->
+                            s "sectionAutoRadius"
+                            >>= fun ra ->
+                                s "sectionAutoPadding"
+                                >>= fun pa ->
+                                    s "asideAutoRuleStart"
+                                    >>= fun ar ->
+                                        Ok
+                                            { SectionAutoBg = bg
+                                              SectionAutoBorderWidth = bw
+                                              SectionAutoBorderColor = bc
+                                              SectionAutoRuleTop = rt
+                                              SectionAutoShadow = sh
+                                              SectionAutoRadius = ra
+                                              SectionAutoPadding = pa
+                                              AsideAutoRuleStart = ar }
 
 let private tonesFromJson (path: string) (j: JsonValue) : Result<Tones, string> =
     expectObject path j
@@ -1526,79 +1847,16 @@ let private buttonSizeFromJson (path: string) (j: JsonValue) : Result<ButtonSize
             s "padX"
             >>= fun x -> s "fontSize" >>= fun fs -> Ok { PadY = y; PadX = x; FontSize = fs }
 
-let private toneStateMatrixFromJson (path: string) (j: JsonValue) : Result<ToneStateMatrix, string> =
-    expectObject path j
-    >>= fun m ->
-        let stopAt name =
-            lookup name m >>= toneStopsFromJson (path + "." + name)
-
-        stopAt "default"
-        >>= fun d ->
-            stopAt "subdued"
-            >>= fun s ->
-                stopAt "brand"
-                >>= fun b ->
-                    stopAt "success"
-                    >>= fun su ->
-                        stopAt "warning"
-                        >>= fun w ->
-                            stopAt "critical"
-                            >>= fun c ->
-                                stopAt "info"
-                                >>= fun i ->
-                                    Ok
-                                        { Default = d
-                                          Subdued = s
-                                          Brand = b
-                                          Success = su
-                                          Warning = w
-                                          Critical = c
-                                          Info = i }
-
 let private focusRingFromJson (path: string) (j: JsonValue) : Result<FocusRing, string> =
     expectObject path j
     >>= fun m ->
         let s name =
             lookup name m >>= expectString (path + "." + name)
 
-        lookup "color" m
-        >>= colorVarFromJson (path + ".color")
-        >>= fun color ->
-            s "width"
-            >>= fun w ->
-                s "offset"
-                >>= fun o ->
-                    s "style"
-                    >>= fun st ->
-                        Ok
-                            { Color = color
-                              Width = w
-                              Offset = o
-                              Style = st }
-
-let private interactionFromJson (path: string) (j: JsonValue) : Result<Interaction, string> =
-    expectObject path j
-    >>= fun m ->
-        let matrixAt name =
-            lookup name m >>= toneStateMatrixFromJson (path + "." + name)
-
-        lookup "focusRing" m
-        >>= focusRingFromJson (path + ".focusRing")
-        >>= fun ring ->
-            matrixAt "hover"
-            >>= fun hover ->
-                matrixAt "focus"
-                >>= fun focus ->
-                    matrixAt "active"
-                    >>= fun active ->
-                        matrixAt "disabled"
-                        >>= fun disabled ->
-                            Ok
-                                { FocusRing = ring
-                                  Hover = hover
-                                  Focus = focus
-                                  Active = active
-                                  Disabled = disabled }
+        s "width"
+        >>= fun w ->
+            s "offset"
+            >>= fun o -> s "style" >>= fun st -> Ok { Width = w; Offset = o; Style = st }
 
 /// Decode the segmented-control / radio-group shape
 /// from the flat-JSON wire form. Four `ColorVar` cases.
@@ -1727,6 +1985,16 @@ let private chartsFromJson (path: string) (j: JsonValue) : Result<ChartTokens, s
 /// on malformed / missing field; the consumer (Portal / AI pipeline) wraps
 /// this in an error-surfacing step rather than crashing the renderer.
 let fromJson (json: string) : Result<Theme, string> =
+    let optField
+        (m: Map<string, JsonValue>)
+        (key: string)
+        (dflt: 'a)
+        (decoder: string -> JsonValue -> Result<'a, string>)
+        =
+        match Map.tryFind key m with
+        | Some j -> decoder key j
+        | None -> Ok dflt
+
     try
         parseJson json
         >>= fun parsed ->
@@ -1735,60 +2003,137 @@ let fromJson (json: string) : Result<Theme, string> =
                 lookup "tones" m
                 >>= tonesFromJson "tones"
                 >>= fun tones ->
-                    lookup "spacing" m
-                    >>= spacingFromJson "spacing"
-                    >>= fun spacing ->
-                        lookup "fontScale" m
-                        >>= fontScaleFromJson "fontScale"
-                        >>= fun fontScale ->
-                            lookup "fontWeight" m
-                            >>= fontWeightFromJson "fontWeight"
-                            >>= fun fontWeight ->
-                                lookup "lineHeight" m
-                                >>= lineHeightFromJson "lineHeight"
-                                >>= fun lineHeight ->
-                                    lookup "radius" m
-                                    >>= radiusFromJson "radius"
-                                    >>= fun radius ->
-                                        lookup "buttonSize" m
-                                        >>= buttonSizeFromJson "buttonSize"
-                                        >>= fun buttonSize ->
-                                            lookup "borderWidth" m
-                                            >>= expectString "borderWidth"
-                                            >>= fun borderWidth ->
-                                                lookup "interaction" m
-                                                >>= interactionFromJson "interaction"
-                                                >>= fun interaction ->
-                                                    lookup "tabBar" m
-                                                    >>= tabBarFromJson "tabBar"
-                                                    >>= fun tabBar ->
-                                                        lookup "segmented" m
-                                                        >>= segmentedFromJson "segmented"
-                                                        >>= fun segmented ->
-                                                            lookup "breakpoints" m
-                                                            >>= breakpointsFromJson "breakpoints"
-                                                            >>= fun breakpoints ->
-                                                                // Phase 2482 — additive: a theme serialised
-                                                                // before the chart group existed carries no
-                                                                // `charts` key and decodes to the default.
-                                                                (match Map.tryFind "charts" m with
-                                                                 | Some j -> chartsFromJson "charts" j
-                                                                 | None -> Ok Fuaran.UI.Defaults.charts)
-                                                                >>= fun charts ->
-                                                                    Ok
-                                                                        { Tones = tones
-                                                                          Spacing = spacing
-                                                                          FontScale = fontScale
-                                                                          FontWeight = fontWeight
-                                                                          LineHeight = lineHeight
-                                                                          Radius = radius
-                                                                          ButtonSize = buttonSize
-                                                                          BorderWidth = borderWidth
-                                                                          Interaction = interaction
-                                                                          TabBar = tabBar
-                                                                          Segmented = segmented
-                                                                          Breakpoints = breakpoints
-                                                                          Charts = charts }
+                    optField m "surfaces" Fuaran.UI.Defaults.surfaces surfacesFromJson
+                    >>= fun surfaces ->
+                        optField m "toneStates" Fuaran.UI.Defaults.toneStates toneStatesFromJson
+                        >>= fun toneStates ->
+                            optField m "fonts" Fuaran.UI.Defaults.fonts fontsFromJson
+                            >>= fun fonts ->
+                                lookup "spacing" m
+                                >>= spacingFromJson "spacing"
+                                >>= fun spacing ->
+                                    lookup "fontScale" m
+                                    >>= fontScaleFromJson "fontScale"
+                                    >>= fun fontScale ->
+                                        lookup "fontWeight" m
+                                        >>= fontWeightFromJson "fontWeight"
+                                        >>= fun fontWeight ->
+                                            lookup "lineHeight" m
+                                            >>= lineHeightFromJson "lineHeight"
+                                            >>= fun lineHeight ->
+                                                lookup "radius" m
+                                                >>= radiusFromJson "radius"
+                                                >>= fun radius ->
+                                                    lookup "buttonSize" m
+                                                    >>= buttonSizeFromJson "buttonSize"
+                                                    >>= fun buttonSize ->
+                                                        lookup "borderWidth" m
+                                                        >>= expectString "borderWidth"
+                                                        >>= fun borderWidth ->
+                                                            optField
+                                                                m
+                                                                "focusRing"
+                                                                Fuaran.UI.Defaults.focusRing
+                                                                focusRingFromJson
+                                                            >>= fun focusRing ->
+                                                                optField
+                                                                    m
+                                                                    "accent"
+                                                                    Fuaran.UI.Defaults.accent
+                                                                    accentFromJson
+                                                                >>= fun accent ->
+                                                                    optField
+                                                                        m
+                                                                        "codeSyntax"
+                                                                        Fuaran.UI.Defaults.codeSyntax
+                                                                        codeSyntaxFromJson
+                                                                    >>= fun codeSyntax ->
+                                                                        optField
+                                                                            m
+                                                                            "controlHeight"
+                                                                            Fuaran.UI.Defaults.controlHeight
+                                                                            controlHeightFromJson
+                                                                        >>= fun controlHeight ->
+                                                                            optField
+                                                                                m
+                                                                                "measure"
+                                                                                Fuaran.UI.Defaults.measure
+                                                                                expectString
+                                                                            >>= fun measure ->
+                                                                                optField
+                                                                                    m
+                                                                                    "gutter"
+                                                                                    Fuaran.UI.Defaults.gutter
+                                                                                    expectString
+                                                                                >>= fun gutter ->
+                                                                                    optField
+                                                                                        m
+                                                                                        "sectionAuto"
+                                                                                        Fuaran.UI.Defaults.sectionAuto
+                                                                                        sectionAutoFromJson
+                                                                                    >>= fun sectionAuto ->
+                                                                                        lookup "tabBar" m
+                                                                                        >>= tabBarFromJson "tabBar"
+                                                                                        >>= fun tabBar ->
+                                                                                            lookup "segmented" m
+                                                                                            >>= segmentedFromJson
+                                                                                                    "segmented"
+                                                                                            >>= fun segmented ->
+                                                                                                lookup "breakpoints" m
+                                                                                                >>= breakpointsFromJson
+                                                                                                        "breakpoints"
+                                                                                                >>= fun breakpoints ->
+                                                                                                    optField
+                                                                                                        m
+                                                                                                        "charts"
+                                                                                                        Fuaran.UI.Defaults.charts
+                                                                                                        chartsFromJson
+                                                                                                    >>= fun charts ->
+                                                                                                        Ok
+                                                                                                            { Surfaces =
+                                                                                                                surfaces
+                                                                                                              Tones =
+                                                                                                                tones
+                                                                                                              ToneStates =
+                                                                                                                toneStates
+                                                                                                              Fonts =
+                                                                                                                fonts
+                                                                                                              Spacing =
+                                                                                                                spacing
+                                                                                                              FontScale =
+                                                                                                                fontScale
+                                                                                                              FontWeight =
+                                                                                                                fontWeight
+                                                                                                              LineHeight =
+                                                                                                                lineHeight
+                                                                                                              Radius =
+                                                                                                                radius
+                                                                                                              ButtonSize =
+                                                                                                                buttonSize
+                                                                                                              BorderWidth =
+                                                                                                                borderWidth
+                                                                                                              FocusRing =
+                                                                                                                focusRing
+                                                                                                              Accent =
+                                                                                                                accent
+                                                                                                              CodeSyntax =
+                                                                                                                codeSyntax
+                                                                                                              ControlHeight =
+                                                                                                                controlHeight
+                                                                                                              Measure =
+                                                                                                                measure
+                                                                                                              Gutter =
+                                                                                                                gutter
+                                                                                                              SectionAuto =
+                                                                                                                sectionAuto
+                                                                                                              TabBar =
+                                                                                                                tabBar
+                                                                                                              Segmented =
+                                                                                                                segmented
+                                                                                                              Breakpoints =
+                                                                                                                breakpoints
+                                                                                                              Charts =
+                                                                                                                charts }
             | _ -> Error "root: expected object"
     with ex ->
         Error(sprintf "JSON parse failed: %s" ex.Message)

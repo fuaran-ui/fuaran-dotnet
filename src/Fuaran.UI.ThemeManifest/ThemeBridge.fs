@@ -265,34 +265,40 @@ let private breakpointDefaults: (string * string) list =
 
 /// Interaction-state matrix reference defaults (7 tones × 4 states × 3 slots = 84 entries).
 let private interactionDefaults: (string * string) list =
-    let ix = Fuaran.UI.Defaults.interaction
+    let ts = Fuaran.UI.Defaults.toneStates
+    let tn = Fuaran.UI.Defaults.tones
 
-    let states =
-        [ "hover", ix.Hover
-          "focus", ix.Focus
-          "active", ix.Active
-          "disabled", ix.Disabled ]
+    let tonePairs =
+        [ "default", tn.Default, ts.Default, "#d1d5db", "#9ca3af"
+          "subdued", tn.Subdued, ts.Subdued, "#9ca3af", "#6b7280"
+          "brand", tn.Brand, ts.Brand, "#60a5fa", "#3b82f6"
+          "success", tn.Success, ts.Success, "#34d399", "#10b981"
+          "warning", tn.Warning, ts.Warning, "#fbbf24", "#f59e0b"
+          "critical", tn.Critical, ts.Critical, "#f87171", "#ef4444"
+          "info", tn.Info, ts.Info, "#60a5fa", "#3b82f6" ]
 
-    let tonesOf (m: ToneStateMatrix) =
-        [ "default", m.Default
-          "subdued", m.Subdued
-          "brand", m.Brand
-          "success", m.Success
-          "warning", m.Warning
-          "critical", m.Critical
-          "info", m.Info ]
-
-    [ for stateName, matrix in states do
-          for toneName, stops in tonesOf matrix do
-              $"tone-{toneName}-{stateName}-bg", defaultColorText stops.Background
-              $"tone-{toneName}-{stateName}-fg", defaultColorText stops.Foreground
-              $"tone-{toneName}-{stateName}-border", defaultColorText stops.Border ]
+    [ for toneName, _, st, hb, _ in tonePairs do
+          $"tone-{toneName}-hover-bg", defaultColorText st.HoverBg
+          $"tone-{toneName}-hover-fg", defaultColorText st.HoverFg
+          $"tone-{toneName}-hover-border", hb
+      for toneName, idle, st, _, _ in tonePairs do
+          $"tone-{toneName}-focus-bg", defaultColorText idle.Background
+          $"tone-{toneName}-focus-fg", defaultColorText idle.Foreground
+          $"tone-{toneName}-focus-border", defaultColorText st.FocusBorder
+      for toneName, _, st, _, ab in tonePairs do
+          $"tone-{toneName}-active-bg", defaultColorText st.ActiveBg
+          $"tone-{toneName}-active-fg", defaultColorText st.ActiveFg
+          $"tone-{toneName}-active-border", ab
+      for toneName, _, st, _, _ in tonePairs do
+          $"tone-{toneName}-disabled-bg", defaultColorText st.DisabledBg
+          $"tone-{toneName}-disabled-fg", defaultColorText st.DisabledFg
+          $"tone-{toneName}-disabled-border", defaultColorText st.DisabledBorder ]
 
 /// Focus-ring reference defaults (4 entries).
 let private focusRingDefaults: (string * string) list =
     let fr = Fuaran.UI.Defaults.focusRing
 
-    [ "focus-ring-color", defaultColorText fr.Color
+    [ "focus-ring-color", defaultColorText Fuaran.UI.Defaults.surfaces.FocusRingColor
       "focus-ring-width", fr.Width
       "focus-ring-offset", fr.Offset
       "focus-ring-style", fr.Style ]
@@ -998,6 +1004,26 @@ let verify (manifest: ThemeManifest) : VerificationResult =
                 Some
                     { Description = $"MotionVoice maxDurationMs={mb.MaxDurationMs}"
                       Reason = "needs a runtime — motion is keyframe-class-based, not a bridged variable" }
+            | InvariantKind.NonTextContrastFloor(role, againstRole, floor) ->
+                Some
+                    { Description = $"NonTextContrastFloor {role} vs {againstRole} >= {floor:F1}:1"
+                      Reason = "needs perceptual/UI surface context — verify via ColourDesigner / StyleObserver" }
+            | InvariantKind.LightnessEnvelope(token, minL, maxL) ->
+                Some
+                    { Description = $"LightnessEnvelope {token} [{minL:F3}, {maxL:F3}]"
+                      Reason = "needs OKLCH measurement — verify via ColourDesigner" }
+            | InvariantKind.ChromaEnvelope(token, minC, maxC) ->
+                Some
+                    { Description = $"ChromaEnvelope {token} [{minC:F3}, {maxC:F3}]"
+                      Reason = "needs OKLCH measurement — verify via ColourDesigner" }
+            | InvariantKind.PerceptualSeparation(roleA, roleB, minDe, includeCvd) ->
+                Some
+                    { Description = $"PerceptualSeparation {roleA} vs {roleB} dE>={minDe:F1} (cvd={includeCvd})"
+                      Reason = "needs OKLab/CVD distance check — verify via ColourDesigner" }
+            | InvariantKind.RampValid(rampToken, rampKind, labelToken) ->
+                Some
+                    { Description = $"RampValid {rampToken} ({rampKind}) / {labelToken}"
+                      Reason = "needs analytical ramp verification — verify via ColourDesigner" }
             | InvariantKind.Unknown(kind, _) ->
                 Some
                     { Description = $"{kind} (an invariant kind this host does not know)"

@@ -18,33 +18,31 @@ open Fuaran.UI
 open Fuaran.UI.Types
 
 let theme: Theme =
+    let stop (bg: string) (fg: string) (border: string) (solidBg: string) : ToneStops =
+        { Background = ColorVar.Hex bg
+          Foreground = ColorVar.Hex fg
+          Border = ColorVar.Hex border
+          OutlineBorder = ColorVar.Hex border
+          SolidBackground = ColorVar.Hex solidBg
+          OnSolid = ColorVar.Hex "#ffffff" }
+
     { Defaults.theme with
+        Surfaces =
+            { Defaults.surfaces with
+                SurfaceBg = ColorVar.Hex "#0f172a"
+                SurfaceInk = ColorVar.Hex "#f1f5f9"
+                SurfaceSecondaryInk = ColorVar.Hex "#94a3b8"
+                SurfaceMutedInk = ColorVar.Hex "#94a3b8"
+                SurfaceRule = ColorVar.Hex "#334155"
+                SurfaceControlBorder = ColorVar.Hex "#475569"
+                SelectionBg = ColorVar.Hex "#1e3a8a"
+                SelectionFg = ColorVar.Hex "#93c5fd"
+                SelectionIndicator = ColorVar.Hex "#3b82f6" }
         Tones =
-            { Default =
-                { Background = ColorVar.Hex "#0f172a"
-                  Foreground = ColorVar.Hex "#f1f5f9"
-                  Border = ColorVar.Hex "#334155" }
-              Subdued =
-                { Background = ColorVar.Hex "#1e293b"
-                  Foreground = ColorVar.Hex "#94a3b8"
-                  Border = ColorVar.Hex "#475569" }
-              Brand =
-                { Background = ColorVar.Hex "#1e3a8a"
-                  Foreground = ColorVar.Hex "#93c5fd"
-                  Border = ColorVar.Hex "#3b82f6" }
-              Success =
-                { Background = ColorVar.Hex "#064e3b"
-                  Foreground = ColorVar.Hex "#6ee7b7"
-                  Border = ColorVar.Hex "#10b981" }
-              Warning =
-                { Background = ColorVar.Hex "#78350f"
-                  Foreground = ColorVar.Hex "#fcd34d"
-                  Border = ColorVar.Hex "#f59e0b" }
-              Critical =
-                { Background = ColorVar.Hex "#7f1d1d"
-                  Foreground = ColorVar.Hex "#fca5a5"
-                  Border = ColorVar.Hex "#ef4444" }
-              Info =
-                { Background = ColorVar.Hex "#1e3a8a"
-                  Foreground = ColorVar.Hex "#93c5fd"
-                  Border = ColorVar.Hex "#3b82f6" } } }
+            { Default = stop "#0f172a" "#f1f5f9" "#334155" "#334155"
+              Subdued = stop "#1e293b" "#94a3b8" "#475569" "#475569"
+              Brand = stop "#1e3a8a" "#93c5fd" "#3b82f6" "#1d4ed8"
+              Success = stop "#064e3b" "#6ee7b7" "#10b981" "#047857"
+              Warning = stop "#78350f" "#fcd34d" "#f59e0b" "#b45309"
+              Critical = stop "#7f1d1d" "#fca5a5" "#ef4444" "#b91c1c"
+              Info = stop "#1e3a8a" "#93c5fd" "#3b82f6" "#1e40af" } }

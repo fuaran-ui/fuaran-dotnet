@@ -33,6 +33,9 @@ let private str (key: string) (value: string) : (string * JVal) option =
 let private num (key: string) (value: float) (dflt: float) : (string * JVal) option =
     if value = dflt then None else Some(key, JFloat value)
 
+let private boolFlag (key: string) (value: bool) : (string * JVal) option =
+    if value then Some(key, JBool true) else None
+
 let private metaJson (meta: ManifestMeta) : JVal option =
     if meta = ManifestMeta.anonymous then
         None
@@ -116,6 +119,24 @@ let private invariantJson (inv: Invariant) : JVal =
             [ num "maxDurationMs" (float mb.MaxDurationMs) 0.0
               mb.Easing |> Option.map (fun e -> "easing", JStr e) ]
         | InvariantKind.ChartSeriesDistinct -> []
+        | InvariantKind.NonTextContrastFloor(role, againstRole, minRatio) ->
+            [ str "role" role; str "againstRole" againstRole; num "minRatio" minRatio 0.0 ]
+        | InvariantKind.LightnessEnvelope(token, minL, maxL) ->
+            [ str "token" token; num "min" minL 0.0; num "max" maxL 0.0 ]
+        | InvariantKind.ChromaEnvelope(token, minC, maxC) ->
+            [ str "token" token; num "min" minC 0.0; num "max" maxC 0.0 ]
+        | InvariantKind.PerceptualSeparation(roleA, roleB, minDeltaE, includeCvd) ->
+            [ str "roleA" roleA
+              str "roleB" roleB
+              num "minDeltaE" minDeltaE 0.0
+              boolFlag "includeCvd" includeCvd ]
+        | InvariantKind.RampValid(rampToken, rampKind, labelToken) ->
+            let rkOpt =
+                match rampKind with
+                | RampKind.Sequential -> None
+                | RampKind.Diverging -> Some("rampKind", JStr "Diverging")
+
+            [ str "rampToken" rampToken; rkOpt; str "labelToken" labelToken ]
         | InvariantKind.Unknown(_, raw) -> raw |> List.map Some
 
     JObj(kind :: members @ [ weight ] |> List.choose id)

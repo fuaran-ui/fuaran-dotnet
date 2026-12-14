@@ -67,21 +67,19 @@ Lifted out of hardcoded pixels in Phase 12.H so consumers can override compact /
 | `--fuaran-radius-full` | `9999px` | pills, badges |
 | `--fuaran-border-width` | `1px` | every bordered surface |
 
-### 1.4b Component extension points (16 variables) — fallback-only by design
+### 1.4b Component extension points (fallback-only by design)
 
-These are per-component knobs a host may re-bind, and they are the one group the reference stylesheet does **not** declare at `:root`: each exists only as the fallback in its own `var(--X, fallback)` site. That made them effectively undiscoverable — a host reading `:root` could not tell that the code pane's colours or the modal's backdrop were overridable at all — which is why they are enumerated here.
+These are per-component and legacy knobs a host may re-bind, and they are the one group the reference stylesheet does **not** declare at `:root`: each exists as the fallback in its own `var(--X, fallback)` site. Promoting tokens into `:root` is a typed-surface contract change (the 191-variable bijection spans `Theme`, `Theme.toCssVariables`, `Fuaran.UI.ColourDesigner.Compiler`, `fuaran-reference.css`, all four sibling CSS copies, `ThemeTests`, and `CompilerAndGrammarTests` — `--fuaran-surface-*`, `--fuaran-selection-*`, `--fuaran-tone-*-{outline-border,solid-bg,on-solid,hover-solid-bg,active-solid-bg}`, `--fuaran-font-{display,sans,mono}`, `--fuaran-accent-*`, `--fuaran-code-*`, `--fuaran-control-height-*`, `--fuaran-measure`, `--fuaran-gutter`, `--fuaran-section-auto-*`, `--fuaran-aside-auto-rule-start`, and `--fuaran-chart-*` already live inside that 191-variable `:root` bijection).
 
-**Why they are not simply declared at `:root`** (checked 2026-08-21, having first tried it): the reference sheet's `:root` block is **bijective with the typed `Theme` record**, and `ThemeTests`' "covers every `--fuaran-*` variable" test asserts the correspondence in *both* directions — a variable in `:root` that `Theme.toCss` does not emit fails the suite, as does the reverse. So declaring these sixteen is not a stylesheet edit at all; it is a decision to take them into the typed theme surface, which reaches the `Theme` record and its parser, the four byte-identical CSS copies, the theme-manifest bridge, and the brand re-bind. Worth doing deliberately; not something to slip in as tidying.
+Re-binding any §1.4b extension point works the same as `:root` tokens — set it on an app shell or scoped box and every matching `var()` site reads it:
 
-Re-binding one works exactly as for any other token — set it at your app shell and the `var()` site picks it up, the fallback being what applies when you do not.
-
-| Variable | Fallback value (the effective default) | Used by |
+| Variable | Fallback / default | Used by |
 |---|---|---|
-| `--fuaran-tone-brand-on-solid` | `#ffffff` | foreground ink on solid brand controls (`.fuaran-button-primary`, `.fuaran-form-submit`) |
-| `--fuaran-tone-critical-on-solid` | `#ffffff` | foreground ink on solid critical controls (`.fuaran-button-destructive`) |
-| `--fuaran-font-mono` | `ui-monospace, "SF Mono", Menlo, Consolas, monospace` | code pane, inline code |
-| `--fuaran-code-bg` | `#1e1e2e` | code-pane surface |
-| `--fuaran-code-fg` | `#cdd6f4` | code-pane text |
+| `--fuaran-tab-padding-{y,x}`, `--fuaran-tab-indicator-{color,height}`, `--fuaran-tab-text-{color,active-color,hover-color}` | `8px` / `24px` / `#1d4ed8` / `2px` / `#6b7280` / `#1e40af` | tab strips (defaulting indicator & active text through `--fuaran-selection-{indicator,fg}`) |
+| `--fuaran-segmented-{bg,active-bg,active-fg,divider-color}` | `#f3f4f6` / `#ffffff` / `#1d4ed8` / `#e5e7eb` | segmented controls / horizontal trays |
+| `--fuaran-breakpoint-{sm,md,lg}` | `640px` / `768px` / `1024px` | mirrored JS/CSS media thresholds (`@media` queries repeat px literally) |
+| `--fuaran-focus-ring-style` | `solid` | `:focus-visible` `outline-style` |
+| `--fuaran-tone-{tone}-{hover-border,active-border,focus-bg,focus-fg}` | per-tone fallbacks | secondary button / form hover border and consumer state bridges |
 | `--fuaran-code-copy-bg` | `#313244` | code-pane copy button |
 | `--fuaran-code-copy-border` | `#45475a` | code-pane copy button border |
 | `--fuaran-avatar-size` | `40px` | avatar width + height |
@@ -94,13 +92,16 @@ Re-binding one works exactly as for any other token — set it at your app shell
 | `--fuaran-z-modal` | `1000` | modal stacking order |
 | `--fuaran-z-toast` | `1100` | toast stacking order |
 
-### 1.5 Weight and emphasis: consumer hooks, not a pending gap
+### 1.5 Weight, emphasis, appearance, and surface rules
 
-`StyleWeight` and `Emphasis` on `SemanticStyle` emit `fuaran-weight-{compact|standard|spacious}` and `fuaran-emphasis-{quiet|normal|loud}`, and the reference CSS carries **no rules for them, deliberately**. This entry previously read as a Phase-12.K to-do (compact / spacious against the spacing scale; quiet / loud against border-width + shadow); Phase 431, which made emitted-class ↔ rule coverage executable, **settled it the other way** and recorded the absence as a declared, tested one rather than an open promise.
+`fuaran-reference.css` styles all four orthogonal semantic style axes:
 
-The reason is the shape of these two axes rather than a shortage of design opinion: *every* node wrapper carries one class from each, so any rule here lands on every node in the tree at single-class specificity — it would race the per-component rules by file order — and a `standard` / `normal` rule restating a token's default value would defeat a consumer's own `:root` override of that token. Consumers safelist and bind these hooks at their app shell, which is what they are for. Giving them reference rules is a design decision with estate-wide visual blast radius; it is open to a deliberate later phase, but it is not a conformance defect.
+- **`StyleWeight`** (`fuaran-weight-{compact|standard|spacious}`): `compact` tightens button padding and wrapper font size (`13px`) and compacts card/callout/metric padding; `standard` inherits ambient density without defeating consumer `:root` overrides; `spacious` opens button and container padding.
+- **`Emphasis`** (`fuaran-emphasis-{quiet|normal|loud}`): `quiet` softens card/callout/metric borders to transparent and subdues direct `.fuaran-text` ink; `normal` inherits; `loud` weights labels `600` (`--fuaran-font-weight-semibold`) and binds container borders to `--fuaran-accent-outline-border`.
+- **`Appearance × ToneVariant`** (`.fuaran-appearance-{plain|subtle|outline|solid}` paired with `.fuaran-tone-{7 tones}` and `.fuaran-kind-button.fuaran-appearance-*`): covers all 7 tones across all 4 explicit appearances using the 42-token tone palette.
+- **`SurfaceRole`** (`.fuaran-surface-{canvas|region|sunken|chrome|overlay}`): scopes local `--fuaran-surface-*` custom properties.
 
-The class hooks are documented in Section 2.0 below so Tailwind-JIT-shaped consumers can pre-safelist them.
+All class hooks remain documented in Section 2.0 below so Tailwind-JIT-shaped consumers can pre-safelist them.
 
 ### 1.5b Coverage is enforced, not documented (Phase 431)
 
@@ -425,58 +426,41 @@ before and after) and the sheet was not restamped. It still cost the four-copy s
 the BYTES moved: `CssCheck` compares bytes, and §1.5d's restamp is a second, independent trigger
 rather than the only one.
 
-### 1.6 Interaction state matrix (Phase 12.N) – 84 + 4 = 88 variables
+### 1.6 Interaction state matrix & 5-layer runtime state cascade
 
-The static palette in §1.1 describes the **idle** appearance of every tone. The interaction matrix adds per-state × per-tone × per-slot tokens so consumers can theme `:hover` / `:focus-visible` / `:active` / `:disabled` independently of the base palette, without monkey-patching `.fuaran-button` / `.fuaran-tab` / `.fuaran-callout-dismiss` etc. Pre-12.N every interactive surface inherited an opinionated `filter: brightness(0.92)` hover with no theme escape hatch; post-12.N the brightness opinion is gone and tokens are the only knob.
+The static tone palette (`7 × 6 = 42` vars) is paired with **70 tone-state variables** (`7 tones × 10 slots`: `hover-bg`, `active-bg`, `hover-fg`, `active-fg`, `focus-border`, `hover-solid-bg`, `active-solid-bg`, `disabled-bg`, `disabled-fg`, `disabled-border`), **3 `:root` focus-ring globals** (`color`, `width`, `offset`; `--fuaran-focus-ring-style` stays in §1.4b), and **3 selection tokens** (`--fuaran-selection-{bg,fg,indicator}`), giving consumers static hex overrides across idle, hover, focus, active, selected, invalid, and disabled states without `color-mix()` browser drift.
 
-Variable name shape: `--fuaran-tone-{tone}-{state}-{slot}` where the axes are:
-
-- `tone ∈ {default, subdued, brand, success, warning, critical, info}` (7) – matches §1.1.
-- `state ∈ {hover, focus, active, disabled}` (4) – `:focus-visible`-bound, not `:focus`.
-- `slot ∈ {bg, fg, border}` (3) – matches the §1.1 slot vocabulary.
-
-Total: 7 × 4 × 3 = **84 tone-state-slot variables**, listed in stable order in the reference CSS `:root` block (`fuaran-reference.css` post-12.N) grouped by state then by tone.
-
-Plus **4 focus-ring globals** controlling the `:focus-visible` outline shape on every interactive surface:
+Plus the **3 focus-ring globals** in `:root` controlling `:focus-visible` outline shape (`--fuaran-focus-ring-style` sits in §1.4b):
 
 | Variable | Reference value | Notes |
 |---|---|---|
-| `--fuaran-focus-ring-color` | `#93c5fd` (brand-border) | drives `outline-color` on every `:focus-visible` rule |
+| `--fuaran-focus-ring-color` | `#93c5fd` | drives `outline-color` on `:focus-visible` |
 | `--fuaran-focus-ring-width` | `2px` | drives `outline-width` |
 | `--fuaran-focus-ring-offset` | `2px` | drives `outline-offset` |
-| `--fuaran-focus-ring-style` | `solid` | drives `outline-style` |
+| `--fuaran-selection-bg` | `#eff6ff` | selected fill (`grid-row-selected`, tree items, segmented options, pressed toggle buttons) |
+| `--fuaran-selection-fg` | `#1d4ed8` | selected foreground ink |
+| `--fuaran-selection-indicator` | `#1d4ed8` | selected active indicator (`tab-active::after`, borders, row start indicator) |
 
-#### 1.6.1 Static fallback rules
+#### 1.6.1 5-layer orthogonal runtime state precedence
 
-The reference CSS picks tokens such that the default values map semantically to a small set of rules (consumers can rely on this):
+`fuaran-reference.css` evaluates runtime states in strict precedence order:
 
-- **Hover** – each slot defaults to a darker variant of the base tone's same slot (one Tailwind stop down on the palette ladder).
-- **Focus** – `bg` / `fg` default to the base value (no surface shift on focus – the outline ring is the primary affordance); `border` defaults to brand-border so a focused-edge tint reads as a brand accent.
-- **Active** – each slot defaults to a darker-than-hover variant.
-- **Disabled** – every tone's slot collapses to the matching subdued slot (`bg: #f3f4f6`, `fg: #6b7280`, `border: #d1d5db`). This is the "drained colour" convention.
+1. **Selection** (`[aria-selected="true"]`, `[aria-checked="true"]`, `[aria-pressed="true"]`, `.fuaran-grid-row-selected`, `.fuaran-tab-active`)
+2. **Validation** (`[aria-invalid="true"]`)
+3. **Pointer** (`:hover`, `:active`, explicitly guarded by `:not(:disabled):not([aria-disabled="true"]):not(.fuaran-tab-disabled)`)
+4. **Focus** (`:focus-visible` outline — orthogonal to fill/border so focus never erases selection or validation)
+5. **Availability** (`:disabled`, `[aria-disabled="true"]`, `.fuaran-tab-disabled`)
 
-#### 1.6.2 Per-component state surface
+Explicit **selected + hovered** and **selected + disabled** rules preserve `--fuaran-selection-bg` and `--fuaran-selection-indicator` on selected rows, trees, tabs, segmented options, and pressed buttons so simultaneous hover or disabled states never wash out active selection.
 
-Which states the reference CSS actually applies to each interactive class:
+#### 1.6.2 Static fallback rules
 
-| Surface | hover | focus-visible | active | disabled |
-|---|---|---|---|---|
-| `.fuaran-button-primary` | ✅ tone-brand-hover-fg | ✅ outline ring | ✅ tone-brand-active-fg | ✅ tone-brand-disabled-fg + opacity |
-| `.fuaran-button-secondary` | ✅ tone-default-hover-bg + border | ✅ outline ring | ✅ tone-default-active-bg + border | ✅ tone-default-disabled-{bg,fg,border} |
-| `.fuaran-button-tertiary` | ✅ tone-brand-hover-bg | ✅ outline ring | ✅ tone-brand-active-bg | ✅ tone-brand-disabled-fg (text only) |
-| `.fuaran-button-destructive` | ✅ tone-critical-hover-fg | ✅ outline ring | ✅ tone-critical-active-fg | ✅ tone-critical-disabled-fg + opacity |
-| `.fuaran-tab` | ✅ tone-brand-hover-{fg,border} | ✅ outline ring | – | – |
-| `.fuaran-stepper-step` | ✅ tone-subdued-hover-{bg,fg} | – | – | – |
-| `.fuaran-callout-dismiss` | ✅ opacity shift | ✅ outline ring | – | – |
-| `.fuaran-grid-row` / `.fuaran-table-row` | ✅ tone-subdued-hover-bg | – | – | – |
-| `.fuaran-form-input` / `.fuaran-form-select` / `.fuaran-form-textarea` | – | ✅ outline ring + tone-default-focus-border | – | – |
-| `.fuaran-filter-input` / `.fuaran-filter-select` | – | ✅ outline ring + tone-default-focus-border | – | – |
-| `.fuaran-select-control` | – | ✅ outline ring + tone-default-focus-border | – | – |
-| `.fuaran-grid-cell-editable` | – | ✅ outline ring + tone-default-focus-border | – | – |
-| `.fuaran-grid-cell-button` | ✅ tone-default-hover-{bg,border} | ✅ outline ring | – | – |
-| `.fuaran-form-submit` | ✅ tone-brand-hover-fg | ✅ outline ring | ✅ tone-brand-active-fg | – |
+- **Hover** – each slot shifts one stop darker on the palette ladder.
+- **Focus** – outline ring composes via `:focus-visible`; `focus-border` tints focusable controls.
+- **Active** – darker-than-hover slot shift.
+- **Disabled** – drains non-selected controls to subdued disabled slots (`bg: #f3f4f6`, `fg: #6b7280`, `border: #d1d5db`) while keeping `cursor: not-allowed` and preserving selected indicators.
 
-The matrix records which states the reference CSS exercises; the variable surface is fully populated regardless (all 84 + 4 are declared at `:root`), so consumers who add their own rules – e.g. `:hover` on `.fuaran-metric` or `:active` on `.fuaran-callout` – can consume the tokens without needing to author the variables.
+The `:root` block declares all 191 ColourDesigner-aligned variables, including passive tone-state, chart (`--fuaran-chart-*`), accent (`--fuaran-accent-*`), code syntax (`--fuaran-code-*`), control-height (`--fuaran-control-height-*`), measure/gutter, and section-auto tokens.
 
 #### 1.6.3 Anti-patterns (extending §6)
 
@@ -500,8 +484,10 @@ Inner kind-specific class hooks are emitted by the per-kind renderers (Section 3
 |---|---|---|
 | `fuaran-node` | every node | base hook; consumers MUST NOT override (see anti-patterns) |
 | `fuaran-tone-{default,subdued,brand,success,warning,critical,info}` | `style.Tone` | 7 variants |
-| `fuaran-weight-{compact,standard,spacious}` | `style.Weight` | 3 variants – consumer hook, deliberately unstyled by the reference sheet (§1.5) |
-| `fuaran-emphasis-{quiet,normal,loud}` | `style.Emphasis` | 3 variants – consumer hook, deliberately unstyled by the reference sheet (§1.5) |
+| `fuaran-weight-{compact,standard,spacious}` | `style.Weight` | 3 variants – styled in reference CSS (§1.5) |
+| `fuaran-emphasis-{quiet,normal,loud}` | `style.Emphasis` | 3 variants – styled in reference CSS (§1.5) |
+| `fuaran-appearance-{plain,subtle,outline,solid}` | `style.Appearance` | 4 explicit variants (omitted on `Auto`) paired with `.fuaran-tone-*` |
+| `fuaran-surface-{canvas,region,sunken,chrome,overlay}` | `style.Surface` | 5 explicit surface scopes (omitted on `Auto`) binding `--fuaran-surface-*` |
 
 ### 2.1 Per-`NodeKind` base hooks (25 variants)
 

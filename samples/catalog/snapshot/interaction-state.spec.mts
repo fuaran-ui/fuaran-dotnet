@@ -271,29 +271,41 @@ test("bridged: --fuaran-focus-ring-color resolves to consumer-bridge override", 
   expect(value).toBe(overrides.focusRingColor);
 });
 
-// ─── Surface-completeness check — every 12.N variable is declared ─────
+// ─── Surface-completeness check — every :root state variable is declared ─
 //
 // Catches regressions where a refactor accidentally drops a variable
 // from `Defaults.theme` / `Theme.toCss` or the reference CSS `:root`
-// block. The expected set is the 84-element tone × state × slot matrix
-// plus the 4 focus-ring globals — 88 variables total, per
-// `HOST-STYLING-CHECKLIST.md` §1.6.
+// block. Mirrors the 70-element tone × state × slot matrix plus the 3
+// focus-ring globals and 3 selection tokens (76 variables total; `--fuaran-focus-ring-style`,
+// `-hover-border`, `-active-border`, `-focus-bg`, `-focus-fg` live in
+// `HOST-STYLING-CHECKLIST.md` §1.4b as host extension hooks).
 
-test("post-12.N :root declares every interaction-state variable", async ({ page }) => {
+test("post-3161 :root declares every interaction-state and selection variable", async ({ page }) => {
   await page.goto(BASELINE);
   await waitForPage(page);
 
   const tones = ["default", "subdued", "brand", "success", "warning", "critical", "info"];
-  const states = ["hover", "focus", "active", "disabled"];
-  const slots = ["bg", "fg", "border"];
+  const slots = [
+    "hover-bg",
+    "active-bg",
+    "hover-fg",
+    "active-fg",
+    "focus-border",
+    "hover-solid-bg",
+    "active-solid-bg",
+    "disabled-bg",
+    "disabled-fg",
+    "disabled-border",
+  ];
   const expected: string[] = [];
-  for (const t of tones)
-    for (const s of states) for (const slot of slots) expected.push(`--fuaran-tone-${t}-${s}-${slot}`);
+  for (const t of tones) for (const s of slots) expected.push(`--fuaran-tone-${t}-${s}`);
   expected.push(
     "--fuaran-focus-ring-color",
     "--fuaran-focus-ring-width",
     "--fuaran-focus-ring-offset",
-    "--fuaran-focus-ring-style",
+    "--fuaran-selection-bg",
+    "--fuaran-selection-fg",
+    "--fuaran-selection-indicator",
   );
 
   const missing = await page.evaluate((names) => {
@@ -302,7 +314,6 @@ test("post-12.N :root declares every interaction-state variable", async ({ page 
   }, expected);
 
   expect(missing).toEqual([]);
-  // Sanity: 7 tones × 4 states × 3 slots + 4 globals = 88. If the matrix
-  // dimensions ever shift, the literal here surfaces the change loudly.
-  expect(expected.length).toBe(88);
+  // Sanity: 7 tones × 10 slots + 3 focus-ring + 3 selection = 76.
+  expect(expected.length).toBe(76);
 });
