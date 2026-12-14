@@ -533,7 +533,7 @@ let presentationTests =
               let css = referenceCss ()
 
               let i =
-                  css.IndexOf(".fuaran-grid-cell.fuaran-refresh-changed,", StringComparison.Ordinal)
+                  css.LastIndexOf(".fuaran-grid-cell.fuaran-refresh-changed,", StringComparison.Ordinal)
 
               Expect.isGreaterThanOrEqual i 0 "the rule exists"
               let rule = css.Substring(i, css.IndexOf('}', i) - i)
