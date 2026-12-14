@@ -42,7 +42,8 @@ let main _ =
                   FableRender.SecurityHardeningTests.tests
                   FableRender.Phase3179Tests.tests
                   FableRender.Phase3180Tests.tests
-                  FableRender.TreeViewMountTests.tests ]
+                  FableRender.TreeViewMountTests.tests
+                  FableRender.ChildTreeTests.tests ]
         )
 
     publish verdict

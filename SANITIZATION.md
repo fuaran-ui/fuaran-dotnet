@@ -382,6 +382,26 @@ same thing on another. This sentence is the rule a further host ports, and the .
 (`RenderEntrySeamTests.fs`, "Mount guest capability seam") and the TypeScript parity oracle
 (`mountGuestPrivilege.test.tsx`) cite it.
 
+**A first-party child is granted its host's runtime, and nothing else is (Phase 3176).**
+`Fuaran.UI.MVU`'s `Children` places a host's own children through this same `Mount`, and its adapter
+(`Children.install`) installs a `GuestSeam` composed over whatever seam the host installed first. A
+guest is FIRST-PARTY to it when both hold: its scope is one a placement (`Children.place`) recorded
+for a child that is live now, and the runtime it is drawn under is the loader the host made with
+`Children.runtime`, so the tree drawn is the tree the placement recorded and not one a runtime of
+another making answered for the same scope. Such a child is granted, by that registration and that
+runtime, exactly these: its host's runtime unwrapped, as the host's own nodes are (it is the host's
+code, compiled into the host, whose effects are its host's to perform); its bubbled messages passed
+to the host unfiltered (each is the host's own child case, wrapping the message with the child's id
+and incarnation); and its own binding sources (the renderer's guest-sources hook,
+`Render.installGuestSources`, which the same adapter installs). Its channel stays `OutOnly`, because
+the adapter grants no child two-way: a child is redrawn from its model and never needs the host to
+push into it. Every other scope is decided by the seam the host installed before the adapter, and
+with none it is unprivileged as above, so a guest loaded from a scope the adapter does not know
+gains nothing from the adapter being installed. The grant follows the registration, never the
+mount's declared `Capabilities`, which a child's placement leaves empty, and it ends when the child
+does: a child dropped, or placed again at a new incarnation, is no longer live under its old scope,
+and that scope's state store is disposed.
+
 ## `sanitizeMarkdownHtml` is a floor over escaped-by-construction input, not a general sanitizer (Phase 303)
 
 `Sanitize.sanitizeMarkdownHtml` is a **public** binding, but its correctness rests on a precondition: its

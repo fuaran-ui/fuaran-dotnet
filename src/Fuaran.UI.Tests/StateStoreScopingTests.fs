@@ -202,6 +202,36 @@ let scopeIsolationTests =
               Expect.equal (again.Get "k") None "the dropped scope's value is gone"
               StateStore.reset ()
               StateStore.resetAllScopes ()
+          }
+
+          // Phase 3176 — the store-level half of the children's scoping law: two children binding one key hold
+          // separate values, their host a third, and a child dropped and initialised again starts from its seed,
+          // because its new incarnation is a new scope and its old one was disposed.
+          test "two child scopes and their host hold one key apart, and a disposed scope comes back empty" {
+              StateStore.reset ()
+              let childA = StateStore.forScope "p3176-child:a#1"
+              let childB = StateStore.forScope "p3176-child:b#1"
+
+              childA.Set("draft", nn "draft of a")
+              childB.Set("draft", nn "draft of b")
+              StateStore.set "draft" (nn "draft of the host")
+
+              Expect.equal (childA.Get "draft") (Some(nn "draft of a")) "child a holds its own"
+              Expect.equal (childB.Get "draft") (Some(nn "draft of b")) "child b holds its own"
+              Expect.equal (StateStore.get "draft") (Some(nn "draft of the host")) "and the host a third"
+
+              StateStore.disposeScope "p3176-child:a#1"
+
+              Expect.equal
+                  ((StateStore.forScope "p3176-child:a#1").Get "draft")
+                  None
+                  "a disposed scope, asked for again, is a fresh store"
+
+              Expect.equal ((StateStore.forScope "p3176-child:a#2").Get "draft") None "as is the next incarnation's"
+              Expect.equal (childB.Get "draft") (Some(nn "draft of b")) "and child b is untouched"
+              Expect.equal (StateStore.get "draft") (Some(nn "draft of the host")) "as is the host"
+              StateStore.reset ()
+              StateStore.resetAllScopes ()
           } ]
 
 // ============================================================================
@@ -321,6 +351,38 @@ let mountScopeTests =
                       ()
 
               Expect.equal (List.ofSeq loaded) [ "guest-266b" ] "the seam was consulted with the guest scope id"
+          }
+
+          // Phase 3176 — the guest-sources hook is asked for the mount's scope, and an unset hook is never a
+          // question: the guest reads its host's sources, as every mount did before it.
+          test "the Mount arm asks the guest-sources hook for the guest's scope id" {
+              let loaded = ResizeArray<string>()
+              let asked = ResizeArray<string>()
+              let guest = mkNode "guest-3176" (NodeKind.Box Fuaran.UI.Defaults.box)
+              let rt = recordingRuntime loaded (Some guest)
+
+              Render.installGuestSources (fun scopeId ->
+                  asked.Add scopeId
+                  None)
+
+              try
+                  let _ =
+                      try
+                          Render.renderWithSourcesInScope
+                              "host-3176"
+                              BindingResolver.empty
+                              rt
+                              ignore
+                              (mountNode "m3176" "guest-3176")
+                          |> ignore
+                      with _ ->
+                          ()
+
+                  Expect.equal (List.ofSeq asked) [ "guest-3176" ] "the hook was asked once, for the guest's scope"
+              finally
+                  Render.clearGuestSources ()
+
+              Expect.isNone (Render.currentGuestSources ()) "and cleared, no hook is installed"
           }
 
           test "the diagnostic runtime's TryLoadGuest is None (seam default)" {
