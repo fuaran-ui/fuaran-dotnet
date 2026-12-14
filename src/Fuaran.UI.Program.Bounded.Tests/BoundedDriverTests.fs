@@ -318,7 +318,8 @@ let tests =
                             [],
                             [ { Name = "total"
                                 Fn = Fuaran.Core.Sum
-                                Of = "v" } ]
+                                Of = "v"
+                                Weight = None } ]
                         ) ],
                       None
                   )

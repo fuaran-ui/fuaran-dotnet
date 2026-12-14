@@ -170,10 +170,12 @@ let private derivationTests =
                             [ "region" ],
                             [ { Name = "n"
                                 Fn = Fuaran.Core.Count
-                                Of = "id" }
+                                Of = "id"
+                                Weight = None }
                               { Name = "avg"
                                 Fn = Fuaran.Core.Mean
-                                Of = "total" } ]
+                                Of = "total"
+                                Weight = None } ]
                         ) ]
 
               Expect.equal (closedNames knowledge) [ "region"; "n"; "avg" ] "grouped names"
@@ -202,7 +204,8 @@ let private derivationTests =
                             [ "region" ],
                             [ { Name = "tags"
                                 Fn = Fuaran.Core.CountDistinct
-                                Of = "tag" } ]
+                                Of = "tag"
+                                Weight = None } ]
                         ) ]
 
               Expect.isNone

@@ -39,7 +39,8 @@ let private source (dataSource: Fuaran.Core.DataSource) : Binding<Row seq> =
               [ "dept" ],
               [ ({ Name = "total"
                    Fn = Fuaran.Core.Sum
-                   Of = "amount" }
+                   Of = "amount"
+                   Weight = None }
                 : Fuaran.Compute.Agg) ]
           ) ],
         None

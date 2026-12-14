@@ -203,7 +203,8 @@ let delegationTests =
                             [],
                             [ { Name = "total"
                                 Fn = Fuaran.Core.AggFn.Sum
-                                Of = "amount" } ]
+                                Of = "amount"
+                                Weight = None } ]
                         ) ],
                       None
                   )

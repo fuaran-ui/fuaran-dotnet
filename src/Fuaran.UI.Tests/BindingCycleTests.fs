@@ -144,7 +144,8 @@ let private countPipeline: Fuaran.Compute.Transform list =
           [ "b" ],
           [ { Name = "n"
               Fn = Fuaran.Core.Count
-              Of = "a" } ]
+              Of = "a"
+              Weight = None } ]
       ) ]
 
 let private liveOver (source: Binding<JVal>) : Binding<string> =

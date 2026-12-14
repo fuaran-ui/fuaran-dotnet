@@ -204,13 +204,15 @@ let corpusTests =
                         [ "id" ],
                         [ { Name = "amount"
                             Fn = Sum
-                            Of = "amount" } ]
+                            Of = "amount"
+                            Weight = None } ]
                     )
                     GroupBy(
                         [],
                         [ { Name = "total"
                             Fn = Sum
-                            Of = "amount" } ]
+                            Of = "amount"
+                            Weight = None } ]
                     ) ]
 
               match (Incremental.plan pipeline).Strategy with
@@ -356,7 +358,8 @@ let private totalPipeline =
           [],
           [ { Name = "total"
               Fn = Sum
-              Of = "amount" } ]
+              Of = "amount"
+              Weight = None } ]
       ) ]
 
 let private renderUnder (policy: RenderPolicy) (sources: BindingSources) (node: Node<obj>) : string =

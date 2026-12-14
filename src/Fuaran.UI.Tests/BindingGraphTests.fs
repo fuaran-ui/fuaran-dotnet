@@ -73,7 +73,8 @@ let private countPipeline: Fuaran.Compute.Transform list =
           [ "b" ],
           [ { Name = "n"
               Fn = Fuaran.Core.Count
-              Of = "a" } ]
+              Of = "a"
+              Weight = None } ]
       ) ]
 
 let private paramPipeline: Fuaran.Compute.Transform list =

@@ -124,7 +124,13 @@ let private pipelines: (string * Transform list) list =
       "derive (row-local)", [ Derive("a2", Binary(Mul, Col "a", Lit(Int 2))) ]
       "filter then groupBy (maintained groups)",
       [ Filter(Binary(Gt, Col "a", Lit(Int 0)))
-        GroupBy([ "b" ], [ { Name = "n"; Fn = Count; Of = "a" } ]) ]
+        GroupBy(
+            [ "b" ],
+            [ { Name = "n"
+                Fn = Count
+                Of = "a"
+                Weight = None } ]
+        ) ]
       "sort then filter (merged order)",
       [ Sort [ Fuaran.Compute.Slot.Lit "a", Asc ]
         Filter(Binary(Gt, Col "a", Lit(Int 1))) ]
@@ -170,8 +176,20 @@ let private pipelines: (string * Transform list) list =
       // called `AggregateStepNotLast`, so the adequacy it carries is not new coverage — it is the
       // coverage the `limit` entry above used to carry before the substrate admitted it.
       "groupBy over a groupBy (declines — a second aggregating step)",
-      [ GroupBy([ "b" ], [ { Name = "n"; Fn = Count; Of = "a" } ])
-        GroupBy([ "n" ], [ { Name = "m"; Fn = Count; Of = "n" } ]) ] ]
+      [ GroupBy(
+            [ "b" ],
+            [ { Name = "n"
+                Fn = Count
+                Of = "a"
+                Weight = None } ]
+        )
+        GroupBy(
+            [ "n" ],
+            [ { Name = "m"
+                Fn = Count
+                Of = "n"
+                Weight = None } ]
+        ) ] ]
 
 /// One generated case: the source, the source after an edit stream, and the pipeline read over both.
 type private Case =
@@ -313,7 +331,13 @@ let private editedKey = "orders"
 let private otherKey = "filters"
 
 let private countPipeline: Transform list =
-    [ GroupBy([ "b" ], [ { Name = "n"; Fn = Count; Of = "a" } ]) ]
+    [ GroupBy(
+          [ "b" ],
+          [ { Name = "n"
+              Fn = Count
+              Of = "a"
+              Weight = None } ]
+      ) ]
 
 let private paramPipeline: Transform list =
     [ Filter(Binary(Gt, Col "a", Param "threshold")) ]

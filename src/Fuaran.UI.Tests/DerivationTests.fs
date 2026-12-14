@@ -117,7 +117,13 @@ let private parameterised: Fuaran.Compute.Transform list =
     [ Filter(Binary(Gt, Col "v", Param "min"))
       Filter(InParam(Col "g", "groups"))
       Filter(Binary(Gt, Col "w", Param "unset"))
-      GroupBy([ "g" ], [ { Name = "total"; Fn = Sum; Of = "v" } ])
+      GroupBy(
+          [ "g" ],
+          [ { Name = "total"
+              Fn = Sum
+              Of = "v"
+              Weight = None } ]
+      )
       Sort [ Slot.Lit "g", Asc ] ]
 
 let private parameterisedSources: BindingSources =
@@ -395,7 +401,13 @@ let private metricNode (binding: Binding<float>) : Node<obj> =
 let private totalBinding: Binding<float> =
     Binding.Transform(
         TransformSource.Data(Embedded sales),
-        [ GroupBy([], [ { Name = "total"; Fn = Sum; Of = "v" } ]) ],
+        [ GroupBy(
+              [],
+              [ { Name = "total"
+                  Fn = Sum
+                  Of = "v"
+                  Weight = None } ]
+          ) ],
         None
     )
 
@@ -666,7 +678,13 @@ module DerivationLaws =
                 [ Filter(Binary(Gt, Col "v", Param "min"))
                   Filter(InParam(Col "g", "groups"))
                   Filter(Binary(Gt, Col "w", Param "unset"))
-                  GroupBy([ "g" ], [ { Name = "total"; Fn = Sum; Of = "v" } ])
+                  GroupBy(
+                      [ "g" ],
+                      [ { Name = "total"
+                          Fn = Sum
+                          Of = "v"
+                          Weight = None } ]
+                  )
                   Sort [ Slot.Lit "g", Asc ] ]
                 sales
                 rows

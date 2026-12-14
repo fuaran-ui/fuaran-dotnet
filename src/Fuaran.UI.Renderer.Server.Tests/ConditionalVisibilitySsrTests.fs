@@ -147,7 +147,8 @@ let tests =
                             [],
                             [ { Name = "n"
                                 Fn = Fuaran.Core.AggFn.Count
-                                Of = "id" } ]
+                                Of = "id"
+                                Weight = None } ]
                         )
                         Fuaran.Compute.Derive(
                             "over",
@@ -192,7 +193,8 @@ let tests =
                             [],
                             [ { Name = "n"
                                 Fn = Fuaran.Core.AggFn.Count
-                                Of = "id" } ]
+                                Of = "id"
+                                Weight = None } ]
                         )
                         Fuaran.Compute.Derive(
                             "label",

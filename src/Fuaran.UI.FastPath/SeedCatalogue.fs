@@ -122,13 +122,15 @@ module SeedCatalogue =
               Column.ofInts "units" (Vector.ofList [ 120; 140; 90 ]) AllValid ] }
 
     /// Group by region, sum revenue — a real serialisable pipeline, evaluated
-    /// client-side by the consumer's `Fuaran.Compute.DataFrame` evaluator.
+    /// client-side by the consumer's `Fuaran.Compute.DataFrame` evaluator. An
+    /// unweighted sum: the aggregate names no weight column.
     let private revenueByRegion: Transform list =
         [ GroupBy(
               [ "region" ],
               [ { Name = "revenue"
                   Fn = Sum
-                  Of = "revenue" } ]
+                  Of = "revenue"
+                  Weight = None } ]
           ) ]
 
     /// A data binding computed from the embedded table by the transform pipeline —
