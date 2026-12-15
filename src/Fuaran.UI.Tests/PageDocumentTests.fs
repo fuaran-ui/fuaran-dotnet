@@ -832,6 +832,23 @@ let codecTests =
                   Expect.stringContains text "not a UI wire column type" "and says the wire has no such type"
           }
 
+          test "a pipeline request whose data spells int64 is data, not a type" {
+              let literal = """{"$type":"lit","cell":{"$type":"Str","value":"int64"}}"""
+
+              let json =
+                  documentOf
+                      pipelineTree
+                      (pipelineRequests.Replace("""{"$type":"col","name":"revenue"}""", literal))
+                      provenance
+
+              match PageDocument.decode json with
+              | Ok _ -> ()
+              | Error r ->
+                  Expect.isFalse
+                      ((sprintf "%A" r).Contains "not a UI wire column type")
+                      (sprintf "a string literal reading int64 was refused as the type: %A" r)
+          }
+
           test "a query naming no request is refused, naming the reader and the key" {
               let json = fst Vectors.rejects.[0], snd Vectors.rejects.[0]
 

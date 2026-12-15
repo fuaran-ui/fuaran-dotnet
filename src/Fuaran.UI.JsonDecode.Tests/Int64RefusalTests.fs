@@ -145,4 +145,106 @@ let tests =
                   (siteOf (transform intTable filterOnInt64Literal))
                   "int64 at pipeline[0].pred.right.cell (an Int64 cell) "
                   "the literal cell"
+          }
+
+          test "an int64 table in a live Selection source's default is refused by name" {
+              let selection =
+                  sprintf """{"$type":"Selection","defaultValue":%s,"field":"n","nodeId":"g"}""" int64Table
+
+              expectRefused "Selection default" ".source" (transform selection "[]")
+
+              Expect.stringContains
+                  (match JsonDecode.decodeNodeObj (transform selection "[]") with
+                   | Error e -> e.Message
+                   | Ok _ -> "decoded")
+                  "int64 at source.defaultValue.schema[0].type "
+                  "the default's schema entry"
+          } ]
+
+// A type tag counts only where the column model puts one: a table's schema
+// entry, or a cast's target. A value in a document's data is never a type, so a
+// string column called `type` holding the text `int64` is ordinary data, and an
+// object shaped like an Int64 cell in a table's values is the codec's to judge.
+let private rowMajor =
+    """[{"name":"id","type":"int64"},{"name":"n","type":"int"}]"""
+
+let private singleRow = """{"name":"id","type":"int64"}"""
+
+let private columnar =
+    """{"columns":{"name":["id"],"type":["int64"]},"schema":[{"name":"name","type":"string"},{"name":"type","type":"string"}]}"""
+
+let private selectionOver (data: string) =
+    transform (sprintf """{"$type":"Selection","defaultValue":%s,"field":"name","nodeId":"g"}""" data) "[]"
+
+let private stateOver (data: string) =
+    transform (sprintf """{"$type":"State","defaultValue":%s,"key":"k"}""" data) "[]"
+
+let private expectNotRefusedByName (label: string) (json: string) =
+    let check (reading: string) (r: Result<'a, DecodeError>) =
+        match r with
+        | Ok _ -> ()
+        | Error e ->
+            Expect.isFalse
+                (e.Message.Contains "not a UI wire")
+                (sprintf "%s (%s): data is not a type, but it was refused as one: %s" label reading e.Message)
+
+    check "strict" (JsonDecode.decodeNodeObj json)
+    check "lenient" (JsonDecode.decodeNodeObjWithPolicy lenient json)
+
+[<Tests>]
+let dataIsNotATypeTests =
+    testList
+        "Fuaran.UI.Ops.JsonDecode — data spelling int64 is data, not a type"
+        [ test "row-major rows with a string column called type decode under a Selection default" {
+              expectDecodes "Selection, row-major" (selectionOver rowMajor)
+          }
+
+          test "a single row with a string member called type decodes under a Selection default" {
+              expectDecodes "Selection, single row" (selectionOver singleRow)
+          }
+
+          test "a scalar Selection default spelling int64 decodes" {
+              expectDecodes "Selection, scalar" (selectionOver "\"int64\"")
+          }
+
+          test "the same rows decode under a State source" { expectDecodes "State, row-major" (stateOver rowMajor) }
+
+          test "the same rows decode as an embedded source" {
+              expectDecodes "Data, row-major" (transform rowMajor "[]")
+              expectDecodes "Data, columnar" (transform columnar "[]")
+          }
+
+          test "the same rows decode as a join operand" {
+              let join =
+                  sprintf """[{"$type":"join","how":"inner","on":[{"a":"n","b":"n"}],"source":%s}]""" columnar
+
+              expectDecodes "join operand, columnar" (transform intTable join)
+          }
+
+          test "a row-major join operand is the codec's refusal, not an int64 one" {
+              let join =
+                  sprintf """[{"$type":"join","how":"inner","on":[{"a":"n","b":"n"}],"source":%s}]""" rowMajor
+
+              expectNotRefusedByName "join operand, row-major" (transform intTable join)
+          }
+
+          test "an object shaped like an Int64 cell in a table's values is not a cell" {
+              let cellShaped = """[{"name":{"$type":"Int64","value":"5"}}]"""
+
+              expectNotRefusedByName "Selection, cell-shaped value" (selectionOver cellShaped)
+              expectNotRefusedByName "Data, cell-shaped value" (transform cellShaped "[]")
+
+              let join =
+                  sprintf
+                      """[{"$type":"join","how":"inner","on":[{"a":"n","b":"n"}],"source":%s}]"""
+                      """{"columns":{"n":[{"$type":"Int64","value":"5"}]},"schema":[{"name":"n","type":"string"}]}"""
+
+              expectNotRefusedByName "join operand, cell-shaped value" (transform intTable join)
+          }
+
+          test "a string literal spelling int64 in a pipeline is data" {
+              let filter =
+                  """[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"n"},"op":"eq","right":{"$type":"lit","cell":{"$type":"Str","value":"int64"}}}}]"""
+
+              expectNotRefusedByName "Str literal" (transform intTable filter)
           } ]

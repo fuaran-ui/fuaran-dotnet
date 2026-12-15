@@ -205,26 +205,54 @@ module TransformLive =
         | _ -> ColumnCodec.decodeJson (normaliseData data)
 
 // ─── The 64-bit integer the UI wire does not define. Fuaran.Core's column model
-//     has one (`int64`: a schema entry's or a cast's `"type"`, and the
-//     `{"$type": "Int64"}` cell), so the codecs a document's data and pipelines
-//     decode through accept it. Every reader of a UI document asks this module
-//     instead, so one host does not read what the others refuse. ─────────────
+//     has one, so the codecs a document's data and pipelines decode through
+//     accept it. Every reader of a UI document asks this module instead, so one
+//     host does not read what the others refuse. The column model names the type
+//     in exactly three places, and only those count: a table's schema entry, a
+//     cast's target, and the `{"$type": "Int64"}` cell of a pipeline or
+//     expression. A value in a table's data is never a type: schema inference
+//     never yields `int64`, so a string column holding the text `int64`, or an
+//     object in a column shaped like a cell, is data for the codec to judge. ───
 
 [<RequireQualifiedAccess>]
 module WireInt64 =
 
-    /// The first place under `at` where `v` spells a 64-bit integer: a member
-    /// `"type": "int64"`, or an object whose `$type` is `Int64`. A repeated key is
-    /// read at its first member, as every reader reads it.
+    let private first (key: string) (members: (string * JVal) list) =
+        members |> List.tryFind (fun (k, _) -> k = key) |> Option.map snd
+
+    /// A table as the column codec reads one: a `schema` array or a `columns`
+    /// object (a pipeline step's `columns` is an array, and is not a table).
+    let private isTable (members: (string * JVal) list) =
+        match first "schema" members, first "columns" members with
+        | Some(JArr _), _
+        | _, Some(JObj _) -> true
+        | _ -> false
+
+    /// The first schema entry of a table under `at` whose type is `int64`; the
+    /// table's values are not read.
+    let private schemaSite (at: string) (members: (string * JVal) list) : string option =
+        match first "schema" members with
+        | Some(JArr entries) ->
+            entries
+            |> List.indexed
+            |> List.tryPick (fun (i, entry) ->
+                match entry with
+                | JObj fields when first "type" fields = Some(JStr "int64") -> Some(sprintf "%s.schema[%d].type" at i)
+                | _ -> None)
+        | _ -> None
+
+    /// The first place under `at` where a pipeline or an expression `v` names a
+    /// 64-bit integer: an object whose `$type` is `Int64` (a cell), a `cast`
+    /// whose `type` is `int64`, or a schema entry of a table it embeds (a join
+    /// or set operand, a model's source). A repeated key is read at its first
+    /// member, as every reader reads it.
     let rec site (at: string) (v: JVal) : string option =
         match v with
         | JObj members ->
-            let first (key: string) =
-                members |> List.tryFind (fun (k, _) -> k = key) |> Option.map snd
-
-            match first "$type", first "type" with
-            | Some(JStr "Int64"), _ -> Some(at + " (an Int64 cell)")
-            | _, Some(JStr "int64") -> Some(at + ".type")
+            match first "$type" members with
+            | Some(JStr "Int64") -> Some(at + " (an Int64 cell)")
+            | Some(JStr "cast") when first "type" members = Some(JStr "int64") -> Some(at + ".type")
+            | _ when isTable members -> schemaSite at members
             | _ -> members |> List.tryPick (fun (k, m) -> site (at + "." + k) m)
         | JArr items ->
             items
@@ -234,6 +262,14 @@ module WireInt64 =
         | JInt _
         | JBool _
         | JFloat _ -> None
+
+    /// The schema entry under `at` where a source's DATA `v` declares a 64-bit
+    /// integer column: `v` is read as the table it normalises to (row-major rows
+    /// transpose first), and a value that is not a table names no type.
+    let dataSite (at: string) (v: JVal) : string option =
+        match TransformLive.normaliseData v with
+        | JObj members when isTable members -> schemaSite at members
+        | _ -> None
 
     /// The refusal's text, naming the type and the site.
     let refusal (site: string) : string =

@@ -1825,17 +1825,21 @@ let private coreError (path: string) (ce: Fuaran.Core.ColumnError) : DecodeError
         (Fuaran.Core.ColumnCodec.errorString (Fuaran.UI.HostPrelude.WireInt64.ofCoreError ce))
         None
 
-/// Refuse, by name, a compute sub-tree that embeds a 64-bit integer column, cast or
-/// cell (`HostPrelude.WireInt64`). The codecs beneath accept one, because Core's
-/// column model has the type, and the UI wire does not define it. The refusal is the
-/// one the codec gave before Core knew the type: `WRONG_TYPE`, at the member being
-/// decoded (`path`), with the site inside it, from the member's own name, in the message.
+/// Refuse, by name, a compute sub-tree that declares a 64-bit integer where the
+/// column model puts one (`HostPrelude.WireInt64`): `findSite` is `WireInt64.site`
+/// for a pipeline or an expression, and `WireInt64.dataSite` for a source's data,
+/// which is judged by its schema alone. The codecs beneath accept the type, because
+/// Core's column model has it, and the UI wire does not define it. The refusal is
+/// the one the codec gave before Core knew the type: `WRONG_TYPE`, at the member
+/// being decoded (`path`), with the site inside it, from the member's own name, in
+/// the message.
 let private refuseInt64
+    (findSite: string -> Fuaran.Core.JVal -> string option)
     (path: string)
     (memberName: string)
     (v: Fuaran.Core.JVal)
     : Result<Fuaran.Core.JVal, DecodeError> =
-    match Fuaran.UI.HostPrelude.WireInt64.site memberName v with
+    match findSite memberName v with
     | None -> Ok v
     | Some site ->
         Error(
@@ -3792,7 +3796,9 @@ and private bindingGenericAtCore<'T>
                         // Selection / Query always were.
                         let snapshot () =
                             jsonToJVal 1 (path + ".source") (normaliseTransformSource srcJ)
-                            |> Result.bind (refuseInt64 (path + ".source") "source")
+                            |> Result.bind (
+                                refuseInt64 Fuaran.UI.HostPrelude.WireInt64.dataSite (path + ".source") "source"
+                            )
                             |> Result.bind (fun v ->
                                 Fuaran.Core.ColumnCodec.decodeJson v
                                 |> Result.mapError (coreError (path + ".source")))
@@ -3837,7 +3843,11 @@ and private bindingGenericAtCore<'T>
                                     // shaped; a non-table default starts from
                                     // the empty snapshot (runtime evaluation
                                     // stays loud on a non-tabular value).
-                                    refuseInt64 (path + ".source") "source.defaultValue" data
+                                    refuseInt64
+                                        Fuaran.UI.HostPrelude.WireInt64.dataSite
+                                        (path + ".source")
+                                        "source.defaultValue"
+                                        data
                                     |> Result.map (fun data ->
                                         match Fuaran.UI.HostPrelude.TransformLive.initialSource data with
                                         | Ok initial -> TransformSource.Live(b, initial)
@@ -3866,7 +3876,7 @@ and private bindingGenericAtCore<'T>
                 let pipelineR =
                     pipeJR
                     |> Result.bind (jsonToJVal 1 (path + ".pipeline"))
-                    |> Result.bind (refuseInt64 (path + ".pipeline") "pipeline")
+                    |> Result.bind (refuseInt64 Fuaran.UI.HostPrelude.WireInt64.site (path + ".pipeline") "pipeline")
                     |> Result.bind (fun v ->
                         Fuaran.Compute.DataFrameCodec.decodePipelineJson v
                         |> Result.mapError (coreError (path + ".pipeline")))
@@ -3910,7 +3920,7 @@ and private bindingGenericAtCore<'T>
                 let exprR =
                     requireField path fields "expr" "ColExpr object"
                     |> Result.bind (jsonToJVal 1 (path + ".expr"))
-                    |> Result.bind (refuseInt64 (path + ".expr") "expr")
+                    |> Result.bind (refuseInt64 Fuaran.UI.HostPrelude.WireInt64.site (path + ".expr") "expr")
                     |> Result.bind (fun v ->
                         Fuaran.Compute.DataFrameCodec.decodeExpr v
                         |> Result.mapError (coreError (path + ".expr")))
