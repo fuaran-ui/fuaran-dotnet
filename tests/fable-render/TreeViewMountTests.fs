@@ -103,11 +103,28 @@ let private counterTree (draftKey: string) (model: Model) : Node<Msg> =
                                             None
                                         ) } ] } ] }
 
+/// The counter's page with a text beside the field reading the same State key: the field writes the key, the text
+/// only reads it.
+let private echoTree (draftKey: string) (model: Model) : Node<Msg> =
+    Fuaran.stack
+        "echo-page"
+        { Defaults.stack with
+            Children =
+                [ counterTree draftKey model
+                  Fuaran.heading
+                      "echo"
+                      { Defaults.heading with
+                          Text = TextSource.Bound(Binding.State(draftKey, Some "")) } ] }
+
+[<Emit("$0.querySelector('[data-fuaran-node-id=\"echo\"]')")>]
+let private echoIn (container: obj) : obj = jsNative
+
 let private interpreter: Interpreter<Msg, NoEffect, NoResource> =
     Interpreter.create [] (fun NoEffect -> failwith "no effects") (fun _ NoResource -> failwith "no resources")
 
-/// A counter mounted through `Live.trees` at a container of its own. `updates` counts the messages `update` saw.
-type private Counter(name: string) =
+/// A counter mounted through `Live.trees` at a container of its own, drawing `page`. `updates` counts the messages
+/// `update` saw.
+type private Counter(name: string, page: string -> Model -> Node<Msg>) =
     let draftKey = "tree-view-mount-" + name
     let container = containerWithId ("tree-view-mount-" + name)
     let updates = ResizeArray<Msg>()
@@ -125,7 +142,7 @@ type private Counter(name: string) =
             State = Map.ofList [ draftKey, ("" :> obj) ] }
 
     let view (model: Model) : TreeView<Msg> =
-        TreeView.create sources (counterTree draftKey model)
+        TreeView.create sources (page draftKey model)
 
     let app: Component<unit, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
         Component.plain (fun () -> { Count = 0 }, []) update (fun _ -> Map.empty) view
@@ -154,13 +171,15 @@ type private Counter(name: string) =
         flushSync (fun () -> mounted.Value.Unmount())
         removeContainer container
 
-let private withCounter (name: string) (body: Counter -> unit) =
-    let m = Counter name
+let private withPage (name: string) (page: string -> Model -> Node<Msg>) (body: Counter -> unit) =
+    let m = Counter(name, page)
 
     try
         body m
     finally
         m.Close()
+
+let private withCounter (name: string) (body: Counter -> unit) = withPage name counterTree body
 
 let tests =
     testList
@@ -206,6 +225,23 @@ let tests =
                       (valueOf (inputIn m.Container))
                       "half a thought"
                       "and the field kept its draft across the redraw")
+
+          testCase "a text bound to a typed field's state key re-renders under the tree mount"
+          <| fun () ->
+              withPage "echo" echoTree (fun m ->
+                  Expect.isFalse (isNull (echoIn m.Container)) "the text reading the field's key is on the page"
+                  Expect.equal (text (echoIn m.Container)) "" "and starts at the value the view's sources give the key"
+
+                  flushSync (fun () -> typeInto (inputIn m.Container) "typed here")
+                  Expect.equal (valueOf (inputIn m.Container)) "typed here" "the field shows what was typed"
+
+                  Expect.equal
+                      (StateStore.get m.DraftKey |> Option.map string)
+                      (Some "typed here")
+                      "held in the renderer's store, under the field's key"
+
+                  Expect.equal m.Updates [] "typing sent no message: no redraw from a new model"
+                  Expect.equal (text (echoIn m.Container)) "typed here" "and the text reading that key shows it")
 
           testCase "the draw function returns an element a hand-written host can place"
           <| fun () ->
