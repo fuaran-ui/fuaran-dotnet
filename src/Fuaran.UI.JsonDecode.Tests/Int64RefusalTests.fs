@@ -123,4 +123,26 @@ let tests =
                   "Expr cast"
                   ".expr"
                   (expr """{"$type":"cast","expr":{"$type":"lit","cell":{"$type":"Int","value":1}},"type":"int64"}""")
+          }
+
+          test "the refusal names the site inside the member, from the member's own name" {
+              let siteOf (json: string) =
+                  match JsonDecode.decodeNodeObj json with
+                  | Error e -> e.Message
+                  | Ok _ -> failtest "decoded"
+
+              Expect.stringContains
+                  (siteOf (transform int64Table "[]"))
+                  "int64 at source.schema[0].type "
+                  "the schema entry"
+
+              Expect.stringContains
+                  (siteOf (transform intTable castToInt64))
+                  "int64 at pipeline[0].expr.type "
+                  "the cast's target"
+
+              Expect.stringContains
+                  (siteOf (transform intTable filterOnInt64Literal))
+                  "int64 at pipeline[0].pred.right.cell (an Int64 cell) "
+                  "the literal cell"
           } ]
