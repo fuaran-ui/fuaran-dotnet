@@ -94,10 +94,13 @@ jobs:
     timeout-minutes: 90
 
     steps:
+      # Full history: the test selector's commit-range test diffs two fixed
+      # commits, which a shallow checkout does not hold (it skips without them).
       - name: Checkout fuaran-dotnet
         uses: actions/checkout@v4
         with:
           path: fuaran-dotnet
+          fetch-depth: 0
 
       # UNPINNED on purpose: the corpus is the shared conformance oracle every
       # host certifies against, and one current spec for all hosts is the point
