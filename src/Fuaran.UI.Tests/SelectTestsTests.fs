@@ -44,18 +44,7 @@ let private runSelector (args: string list) : int * string * string =
     p.ExitCode, outTask.Result, errTask.Result
 
 let private withTempDir (f: string -> unit) =
-    let dir =
-        Path.Combine(Path.GetTempPath(), "fuaran-select-tests-" + Guid.NewGuid().ToString("N"))
-
-    Directory.CreateDirectory(dir) |> ignore
-
-    try
-        f dir
-    finally
-        try
-            Directory.Delete(dir, true)
-        with _ ->
-            ()
+    Fuaran.UI.Testing.TempDir.withTempDir "select-tests" f
 
 let private parseUnits (root: JsonElement) : (string * string) list =
     [ for u in root.GetProperty("units").EnumerateArray() do
