@@ -1681,6 +1681,40 @@ let tryResolve<'T> (sources: BindingSources) (binding: Binding<'T>) : 'T option 
     | Errored _
     | I18nUnresolved _ -> None
 
+/// A form control's value, read through the typed VIEW of the field's
+/// `Binding<JVal>` (`FieldValue.text` / `number` / `bool` …). The view's State
+/// arm carries no decoder, but the key it reads holds a wire value when the
+/// field's seed or an `Action.SetState` wrote it (`JStr "INC-4471"`) and the raw
+/// payload when the client's own edit did (`"INC-4471"`). The generic unbox
+/// cannot read the first: on .NET it throws and the control shows nothing, and
+/// under Fable it is erased, so the union object itself became the control's
+/// value. A stored `JVal` reads through the field's own payload `decode`, and
+/// one it cannot read (a composite in a scalar field) is an error rather than
+/// an object handed to the control; every other value and binding resolves as
+/// `resolve` does.
+let internal resolveFieldValue<'T>
+    (decode: JVal -> 'T option)
+    (sources: BindingSources)
+    (binding: Binding<'T>)
+    : Resolution<'T> =
+    match binding with
+    | Binding.State(key, _) ->
+        match Map.tryFind key sources.State with
+        | Some(:? JVal as stored) ->
+            match decode stored with
+            | Some v -> Resolved v
+            | None -> Errored(sprintf "State '%s' holds a wire value this control's payload cannot read" key)
+        | _ -> resolve<'T> sources binding
+    | other -> resolve<'T> sources other
+
+/// `resolveFieldValue` as an option, the shape the control plans read.
+let internal tryResolveFieldValue<'T> (decode: JVal -> 'T option) (sources: BindingSources) (binding: Binding<'T>) =
+    match resolveFieldValue decode sources binding with
+    | Resolved value -> Some value
+    | NotResolved
+    | Errored _
+    | I18nUnresolved _ -> None
+
 /// Phase 2755 — a `Curve` field's knot list, resolved from its value slot. The store may hold the
 /// value as a browser array, an F# list or a `JArr` (a control commits a `float list list`, a
 /// seed arrives as JSON), so the value is lifted through `jvalOfResolved` — the one total lift the

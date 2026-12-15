@@ -448,6 +448,58 @@ module ChartLoweringMemo =
 /// `Emit` is the same mapping onto Feliz.ViewEngine.
 [<RequireQualifiedAccess>]
 module private Emit =
+    // An inline-document frame's `srcdoc` is a raw-HTML sink: under a host's
+    // `require-trusted-types-for 'script'` the browser refuses a plain string
+    // there, and React stringifies every attribute value before `setAttribute`,
+    // so a minted `TrustedHTML` passed as the `srcDoc` prop is refused as well
+    // (measured in Chromium on React 19.2.6, production and development builds).
+    // The one shape that survives is assigning the minted value to the
+    // element's `srcdoc` property, which a ref does. The ref is one function per
+    // document, kept like `innerHtml`'s props below, so an unchanged document
+    // is not assigned again on a re-render, which would reload the frame. Its
+    // cleanup removes the attribute, so a frame that stops carrying a document
+    // is not left showing the old one.
+    [<Fable.Core.Emit("$0.srcdoc = $1")>]
+    let private assignSrcDoc (frame: obj) (document: string) : unit = Fable.Core.Util.jsNative
+
+    [<Fable.Core.Emit("(() => $0.removeAttribute('srcdoc'))")>]
+    let private clearSrcDoc (frame: obj) : obj = Fable.Core.Util.jsNative
+
+    let private srcDocRef (document: string) : IReactProperty =
+        prop.custom (
+            "ref",
+            fun (frame: obj) ->
+                if isNull frame then
+                    null
+                else
+                    assignSrcDoc frame (TrustedTypes.html document)
+                    clearSrcDoc frame
+        )
+
+#if FABLE_COMPILER
+    let private srcDocRefs = Dictionary<string, IReactProperty>()
+
+    [<Literal>]
+    let private SrcDocRefBound = 256
+#endif
+
+    let private srcDoc (document: string) : IReactProperty =
+#if FABLE_COMPILER
+        match srcDocRefs.TryGetValue document with
+        | true, p -> p
+        | _ ->
+            if srcDocRefs.Count >= SrcDocRefBound then
+                srcDocRefs.Clear()
+
+            let p = srcDocRef document
+            srcDocRefs[document] <- p
+            p
+#else
+        // On .NET the element never reaches React, and a property is a tuple a
+        // typed table cannot hold (as `innerHtml` below).
+        srcDocRef document
+#endif
+
     let private attr (name: string) (value: string) : IReactProperty =
         match name with
         | "class" -> prop.className value
@@ -456,7 +508,7 @@ module private Emit =
         | "tabIndex" -> prop.tabIndex (int value)
         | "srcset" -> prop.custom ("srcSet", value)
         | "referrerpolicy" -> prop.custom ("referrerPolicy", value)
-        | "srcdoc" -> prop.custom ("srcDoc", value)
+        | "srcdoc" -> srcDoc value
         // Phase 2290 — the form-control attributes, in React's spelling.
         | "for" -> prop.htmlFor value
         | "minlength" -> prop.minLength (int value)

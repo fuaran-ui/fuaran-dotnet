@@ -91,6 +91,8 @@
          pipelines, over the scenes the .NET suite pins, linked from the suite that runs them there. -->
     <Compile Include="..\..\src\Fuaran.UI.Tests\Drawing3DLabelCases.fs" Link="Drawing3DLabelCases.fs" />
     <Compile Include="Drawing3DLabelLaw.fs" />
+    <!-- Law 24: a form control's value over a State key holding a wire value is the field's payload on both pipelines. -->
+    <Compile Include="FieldValueLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
