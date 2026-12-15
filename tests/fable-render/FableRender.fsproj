@@ -37,6 +37,7 @@
     <Compile Include="TreeViewMountTests.fs" />
     <Compile Include="ChildTreeTests.fs" />
     <Compile Include="FieldValueWidgetTests.fs" />
+    <Compile Include="RatingHitLayerTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

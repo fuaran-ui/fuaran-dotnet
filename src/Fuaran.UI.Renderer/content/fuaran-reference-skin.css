@@ -1637,6 +1637,12 @@ body {
   line-height: 1;
 }
 
+/* A rating in a form carries the field control's padding; its click layer stops
+   short of it, so each cell stays over its half star. */
+.fuaran-form-field-control.fuaran-rating > .fuaran-rating-hits {
+  inset-inline: var(--fuaran-space-sm, 8px);
+}
+
 .fuaran-rating:focus-visible {
   outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
     var(--fuaran-focus-ring-color, #93c5fd);

@@ -1235,6 +1235,42 @@ let tests =
                   "selected+disabled tab indicator must preserve --fuaran-selection-indicator"
           }
 
+          test "a writable rating contains its click layer, is sized to its stars, and insets the layer by its padding" {
+              // The rules that put each click cell over the half star it stands for. What they add up to on a laid-out
+              // page is tests/content-js/rating-geometry.mjs's claim, in a real browser; this names the rule that moved.
+              let rules = parsedCssRules ()
+
+              let declared (selector: string) (prop: string) =
+                  rules
+                  |> List.filter (fun (sels, _) -> List.contains selector sels)
+                  |> List.choose (snd >> declaredCssProperty prop)
+
+              Expect.equal
+                  (declared ".fuaran-rating" "position")
+                  [ "relative" ]
+                  "the control must be its click layer's containing block, or the layer covers the form around it"
+
+              Expect.equal
+                  (declared ".fuaran-rating" "width")
+                  [ "fit-content" ]
+                  "a form must not stretch the control, or the cells spread away from the stars"
+
+              Expect.equal (declared ".fuaran-rating-hits" "position") [ "absolute" ] "the layer lies over the stars"
+              Expect.equal (declared ".fuaran-rating-hits" "inset") [ "0" ] "a bare rating's layer is its star row"
+
+              let fieldPadding = declared ".fuaran-form-field-control" "padding"
+
+              Expect.equal
+                  fieldPadding
+                  [ "6px var(--fuaran-space-sm, 8px) 6px var(--fuaran-space-sm, 8px)" ]
+                  "a form field control's inline padding is --fuaran-space-sm on both sides"
+
+              Expect.equal
+                  (declared ".fuaran-form-field-control.fuaran-rating > .fuaran-rating-hits" "inset-inline")
+                  [ "var(--fuaran-space-sm, 8px)" ]
+                  "in a form the layer stops short of that same padding"
+          }
+
           test
               "fuaran-mechanics.css is free of aesthetic colour literals and :root declarations, and concatenates cleanly with fuaran-reference-skin.css" {
               Expect.isTrue (File.Exists mechanicsCssPath) "fuaran-mechanics.css must be packaged into test output"

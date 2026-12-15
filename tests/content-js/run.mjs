@@ -394,17 +394,25 @@ for (const c of cases) {
     }
 }
 
-// Phase 2528: the shim's browser leg over the `server-driven/` corpus family runs a
-// real headless Chromium rather than the stub, so it is its own process; it rides
-// this entry point so every gate that runs the harness runs it, in the same mode.
+// The legs a stub cannot stand in for run a real headless Chromium, so each is its own
+// process; they ride this entry point so every gate that runs the harness runs them, in
+// the same mode.
 {
     const { spawnSync } = await import("node:child_process");
-    const leg = spawnSync(process.execPath, [join(here, "browser-leg.mjs"), ...(selfTest ? ["--self-test"] : [])], {
-        stdio: "inherit"
-    });
-    if (leg.status !== 0) {
-        console.log(`  ✗  the browser leg over the server-driven family (exit ${leg.status})`);
-        failures += 1;
+    const legs = [
+        // Phase 2528: the shim over the `server-driven/` corpus family.
+        ["browser-leg.mjs", "the browser leg over the server-driven family"],
+        // The rating control's click layer, which only layout can place.
+        ["rating-geometry.mjs", "the rating control's click geometry"]
+    ];
+    for (const [file, what] of legs) {
+        const leg = spawnSync(process.execPath, [join(here, file), ...(selfTest ? ["--self-test"] : [])], {
+            stdio: "inherit"
+        });
+        if (leg.status !== 0) {
+            console.log(`  ✗  ${what} (exit ${leg.status})`);
+            failures += 1;
+        }
     }
 }
 

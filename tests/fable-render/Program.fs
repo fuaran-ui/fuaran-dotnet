@@ -44,7 +44,8 @@ let main _ =
                   FableRender.Phase3180Tests.tests
                   FableRender.TreeViewMountTests.tests
                   FableRender.ChildTreeTests.tests
-                  FableRender.FieldValueWidgetTests.tests ]
+                  FableRender.FieldValueWidgetTests.tests
+                  FableRender.RatingHitLayerTests.tests ]
         )
 
     publish verdict
