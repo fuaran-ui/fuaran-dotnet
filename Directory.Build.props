@@ -899,8 +899,16 @@
          a9c869d0, 2026-12-14), so nothing rides it. This slot is opened after
          it and so far carries no change to any packed surface: the
          samples/mvu-children browser sample only. An UNTAGGED DRAFT: changes
-         of this class or lower ride it. See STABILITY.md "0.119.0". -->
-    <Version>0.119.0</Version>
+         of this class or lower ride it. See STABILITY.md "0.119.0".
+         0.120.0 (Phase 3198, 2026-12-15) - v0.119.0 is RELEASED, so nothing
+         rides it. Fuaran.Core moves to 0.48.0 and Fuaran.Compute to 0.53.0,
+         and both add the 64-bit integer to the column model: a consumer's
+         exhaustive match over Cell or ColumnType stops compiling, and the
+         UI decoders refuse an embedded int64 by name. BREAKING, which a
+         pre-1.0 line takes as the next minor: this number. An UNTAGGED
+         DRAFT: changes of this class or lower ride it. See STABILITY.md
+         "0.120.0". -->
+    <Version>0.120.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

@@ -16,19 +16,17 @@ module CoreFable.Program
 // candidate alike were retired when the pin was raised to 0.34.0, so a cut-time run against an older
 // Core line is no longer a supported mode.
 //
-// The program is written for Fuaran.Core 0.42.0, the pin (Phase 2691): the `CORE_0_37` arms that let it compile
+// The program is written for the pinned Fuaran.Core line: the `CORE_0_37` arms that let it compile
 // against the 0.36.0 pin and the 0.37.0 candidate alike were retired when the pin was raised to
 // 0.38.1 (Phase 2226), the 0.40.0 spellings (Text, the `IdlField` canonical-form slots) were
 // written unconditionally when it was raised to 0.40.2 (Phase 2286), and the `CORE_0_41` arms
 // (`IdlField.Keyed`, Core Phase 494) were written unconditionally when it was raised to 0.41.0
-// (Phase 2420). A later candidate that breaks a spelling touched here gets a version constant in
-// `CoreFable.fsproj` (keyed off `CoreFableEffectiveCore`) the same way. Two are defined today:
-// `CORE_0_43` (Core Phases 638 and 651: both registries' dispatch takes a decision context and a
-// `Grant option`; Phase 642: a capability declares its result; Phase 644: the `Idl` record gains
-// `Contracts`), under which the touches below write the 0.43.0 spellings; it retires with its arms
-// when the pin is raised to 0.43.0. And `CORE_0_44` (Core Phase 685: the query declaration's writer
-// and `Query.grant` take the `AdmittedQuery` the admission gate answers, and a budget is a
-// `PositiveInt`), which retires with its arms when the pin is raised to 0.44.0.
+// (Phase 2420). The 0.43.0 and 0.44.0 spellings (a registry's dispatch takes a decision context and
+// a `Grant option`, a capability declares its result, the `Idl` record carries `Contracts`; the query
+// declaration's writer and `Query.grant` take an `AdmittedQuery`, and a budget is a `PositiveInt`)
+// are written unconditionally: the pin passed both long ago, and the `CORE_0_43` / `CORE_0_44` arms
+// that kept the older spellings are gone. A later candidate that breaks a spelling touched here gets
+// a version constant in `CoreFable.fsproj` (keyed off `CoreFableEffectiveCore`); none is defined today.
 //
 // With `CORE_PARITY` defined (see `core-fable.ps1`), the program is also the VALUE leg: `--vectors`
 // prints `Fuaran.Core.ParityVectors.lines ()` — the cross-pipeline table the conformance kit ships
@@ -84,12 +82,8 @@ let private functionTouch =
     // Phase 210 — the capability seam's `Deferred` envelope: the host body answers in it and the
     // retyped `Registry.dispatch` has to compile under Fable too. Named deliberately, because
     // `Function.toJsonSchema` alone reached neither dispatcher.
-#if CORE_0_43
     // Core 0.43.0 (Phase 642): a capability declares what it answers.
     let cap = Capability.create "c" sg (ClientIsland Fable) (Returns.Value AnyString)
-#else
-    let cap = Capability.create "c" sg (ClientIsland Fable)
-#endif
 
     let reg =
         CapabilityRegistry.empty
@@ -100,13 +94,9 @@ let private functionTouch =
     let body (_: Capability) () : Deferred<string> = Pending
 
     let dispatched =
-#if CORE_0_43
         // Core 0.43.0 (Phase 638): the context and a grant follow the registry; the grant for this
         // very invocation is presented, so the mint and the identity it is bound to run here too.
         match CapabilityRegistry.dispatch reg () (Some(Capability.grant cap [])) "c" [] body with
-#else
-        match CapabilityRegistry.dispatch reg "c" [] body with
-#endif
         | Ok Pending -> "pending"
         | Ok other -> sprintf "%A" other
         | Error e -> sprintf "%A" e
@@ -254,12 +244,8 @@ let private networkDeterminism = Effect.network
 // Query — declaration codec round-trip, plus the seam's `Deferred` envelope (Phase 198): the
 // resolver answers in `Deferred<QueryResult>` and that envelope has to encode under Fable too.
 let private queryTouch =
-#if CORE_0_44
     // Core 0.44.0 (Phase 685): a budget is a `PositiveInt`.
     let timeoutMs = PositiveInt.tryCreate 5000
-#else
-    let timeoutMs = Some 5000
-#endif
 
     let q: Query =
         { Id = "q"
@@ -275,13 +261,9 @@ let private queryTouch =
           Where = []
           OrderBy = [] }
 
-#if CORE_0_44
     // Core 0.44.0 (Phase 685): the writer and the grant take the declaration the admission gate
     // admits, so the gate runs here too.
     let declared = QueryRegistry.admit q |> Result.toOption |> Option.get
-#else
-    let declared = q
-#endif
 
     let pending = QueryCodec.encodeDeferredResult Pending
 
@@ -290,13 +272,9 @@ let private queryTouch =
         match QueryRegistry.empty |> QueryRegistry.register q with
         | Error e -> sprintf "%A" e
         | Ok registry ->
-#if CORE_0_43
             // Core 0.43.0 (Phase 651): the query registry takes the context and a grant as the
             // capability registry does; the grant for this read is presented.
             match QueryRegistry.dispatch registry () (Some(Query.grant declared [])) q.Id [] (fun _ -> Pending) with
-#else
-            match QueryRegistry.dispatch registry q.Id [] (fun _ -> Pending) with
-#endif
             | Ok Pending -> "pending"
             | Ok other -> sprintf "%A" other
             | Error e -> sprintf "%A" e
@@ -511,11 +489,8 @@ let private idlTouch =
           Ops = []
           Wire = WireShape.Default
           Harden = HardenPolicy.Undeclared
-#if CORE_0_43
           // Core 0.43.0 (Phase 644): the vocabulary declares data only.
-          Contracts = []
-#endif
-        }
+          Contracts = [] }
 
     // `trySampleNodes` is the one spelling from Core 0.36.0 (Phase 384), which removed `sampleNodes`.
     let sampled =
