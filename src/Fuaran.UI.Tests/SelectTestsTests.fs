@@ -43,6 +43,29 @@ let private runSelector (args: string list) : int * string * string =
     p.WaitForExit()
     p.ExitCode, outTask.Result, errTask.Result
 
+/// True when this clone holds `sha` as a commit. A shallow clone (CI's default checkout) does not
+/// hold old history, so a test pinned to fixed commits asks before it runs.
+let private commitPresent (sha: string) : bool =
+    let psi = ProcessStartInfo("git")
+    psi.ArgumentList.Add("-C")
+    psi.ArgumentList.Add(repoRoot.Value)
+    psi.ArgumentList.Add("cat-file")
+    psi.ArgumentList.Add("-e")
+    psi.ArgumentList.Add(sha + "^{commit}")
+    psi.RedirectStandardOutput <- true
+    psi.RedirectStandardError <- true
+    psi.UseShellExecute <- false
+
+    use p =
+        match Process.Start(psi) with
+        | null -> failtest "failed to start git"
+        | proc -> proc
+
+    p.StandardOutput.ReadToEnd() |> ignore
+    p.StandardError.ReadToEnd() |> ignore
+    p.WaitForExit()
+    p.ExitCode = 0
+
 let private withTempDir (f: string -> unit) =
     Fuaran.UI.Testing.TempDir.withTempDir "select-tests" f
 
@@ -247,6 +270,12 @@ let tests =
                   let outFile = Path.Combine(dir, "gitdiff.json")
                   let baseSha = "db0ca904c77cc4bc345419142e7d15809316f214"
                   let headSha = "4ef20f30ff8aec0787532053fb8050bf4a1a323e"
+
+                  for sha in [ baseSha; headSha ] do
+                      if not (commitPresent sha) then
+                          skiptest (
+                              sprintf "commit %s is not in this clone (shallow checkout); the range test needs it" sha
+                          )
 
                   let code, _, err =
                       runSelector [ "--base"; baseSha; "--head"; headSha; "--out"; outFile ]
