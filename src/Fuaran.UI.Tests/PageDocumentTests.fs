@@ -814,6 +814,24 @@ let codecTests =
                   Expect.isTrue (Canonical.isCanonical Rendering.CrossHost canonical) "the encoding is canonical"
           }
 
+          test "a pipeline request casting to int64 is refused by name: the UI wire has no 64-bit integer" {
+              let cast =
+                  """{"$type":"cast","expr":{"$type":"col","name":"revenue"},"type":"int64"}"""
+
+              let json =
+                  documentOf
+                      pipelineTree
+                      (pipelineRequests.Replace("""{"$type":"col","name":"revenue"}""", cast))
+                      provenance
+
+              match PageDocument.decode json with
+              | Ok _ -> failtest "a pipeline casting to int64 was read"
+              | Error r ->
+                  let text = sprintf "%A" r
+                  Expect.stringContains text "int64" "the refusal names the type"
+                  Expect.stringContains text "not a UI wire column type" "and says the wire has no such type"
+          }
+
           test "a query naming no request is refused, naming the reader and the key" {
               let json = fst Vectors.rejects.[0], snd Vectors.rejects.[0]
 

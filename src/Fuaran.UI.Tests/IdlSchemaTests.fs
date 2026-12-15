@@ -67,7 +67,7 @@ open Fuaran.UI.Tests.IdlCertification
 /// a module initialiser that takes the assembly down with it.
 let private schemaText =
     lazy
-        (match Gen.jsonSchema vocabulary with
+        (match Gen.jsonSchema (checkedOf vocabulary) with
          | Ok text -> text
          | Error e -> failtestf "the schema target refused this repository's vocabulary: %s" (CodegenError.describe e))
 

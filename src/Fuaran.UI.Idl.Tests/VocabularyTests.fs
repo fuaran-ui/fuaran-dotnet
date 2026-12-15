@@ -157,7 +157,7 @@ let private reportProfileStep (committed: string) (rendered: string) =
 [<Literal>]
 let private generatedModule = "Fuaran.UI.Generated"
 
-let private emit (support: GenSupport) (idl: Idl) =
+let private emit (support: GenSupport) (idl: CheckedIdl) =
     // Phase 2039 — with the declared structural derivations appended
     // (`VocabularySupport.derivations`); an empty list is `fsharpModuleWith`
     // byte for byte.
@@ -167,7 +167,7 @@ let private emit (support: GenSupport) (idl: Idl) =
             Fuaran.UI.VocabularySupport.derivations
             generatedModule
             idl
-            (idl.Kinds |> List.map _.Tag)
+            (idl.Idl.Kinds |> List.map _.Tag)
     with
     | Ok s -> s
     | Error e -> failtestf "codegen rejected the UI vocabulary: %A" e
@@ -206,7 +206,7 @@ let tests =
               | Error m -> failtestf "idl.json did not parse: %s" m
               | Ok parsed ->
                   Expect.equal
-                      (Artifact.render parsed)
+                      (Artifact.render parsed.Idl)
                       (Artifact.render (Artifact.canonicalise Fuaran.UI.Vocabulary.uiIdl))
                       "idl.json does not round-trip to the canonicalised vocabulary"
 
@@ -276,10 +276,10 @@ let tests =
               let mirrors =
                   [ ("src/Fuaran.UI.Analyzers/VisualBasic/Vocabulary.Generated.cs",
                      analyzerVocabularyPath,
-                     emitted "analyzer vocabulary" (Fuaran.UI.AuthoringMirrors.analyzerVocabulary idl))
+                     emitted "analyzer vocabulary" (Fuaran.UI.AuthoringMirrors.analyzerVocabulary idl.Idl))
                     ("src/Fuaran.UI.CSharp/Facade/EnumMap.Generated.cs",
                      enumMapPath,
-                     emitted "C# enum seam" (Fuaran.UI.AuthoringMirrors.csharpEnumMap idl)) ]
+                     emitted "C# enum seam" (Fuaran.UI.AuthoringMirrors.csharpEnumMap idl.Idl)) ]
 
               for (name, p, rendered) in mirrors do
                   if regenerating then

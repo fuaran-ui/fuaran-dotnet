@@ -419,8 +419,10 @@ let tests =
                   |> List.choose id
 
               // ---- leg 3: the generated TypeScript module, under node ----
+              let checkedVocabulary = checkedOf vocabulary
+
               let tsModule =
-                  match Gen.typescriptModule vocabulary allKindTags with
+                  match Gen.typescriptModule checkedVocabulary allKindTags with
                   | Ok s -> s
                   // A FAILURE, never a skip: the TypeScript backend gained a
                   // refusal channel in Fuaran.Core 0.21.0, and a backend that
@@ -434,7 +436,7 @@ let tests =
                       // Fuaran.Core 0.34.0: the value is emitted against its declared
                       // slot type (here the node), and a value that does not fit is
                       // refused rather than emitted — a failure here, never a skip.
-                      match Gen.typescriptValue vocabulary TNode v with
+                      match Gen.typescriptValue checkedVocabulary TNode v with
                       | Ok js -> sprintf "  [%d, %s]," i js
                       | Error e -> failtestf "vector %d: the TypeScript backend refused the value: %A" i e)
                   |> String.concat "\n"

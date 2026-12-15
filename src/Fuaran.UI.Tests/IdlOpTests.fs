@@ -47,7 +47,7 @@ let private opFixtures = lazy (familyFixtures "ops")
 /// which is what these cases are about — rather than an exception carrying no
 /// vocabulary-level account of what it could not render.
 let private schemaFor (idl: Idl) : string =
-    match Gen.jsonSchema idl with
+    match Gen.jsonSchema (checkedOf idl) with
     | Ok text -> text
     | Error e -> failtestf "the schema target refused the vocabulary: %s" (CodegenError.describe e)
 

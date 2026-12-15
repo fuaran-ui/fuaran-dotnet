@@ -63,6 +63,10 @@ let private relationTests =
               Expect.isFalse (compatible BoolType BindingSinkClass.Numeric) "bool ✗ numeric"
               Expect.isFalse (compatible DateType BindingSinkClass.Numeric) "date ✗ numeric"
 
+              Expect.isFalse
+                  (compatible Int64Type BindingSinkClass.Numeric)
+                  "int64 ✗ numeric: a numeric sink reads a float"
+
           testCase "temporal sink accepts date / timestamp only"
           <| fun _ ->
               Expect.isTrue (compatible DateType BindingSinkClass.Temporal) "date → temporal"
@@ -86,6 +90,13 @@ let private relationTests =
               Expect.isFalse (compatible FloatType BindingSinkClass.Categorical) "float ✗ categorical"
               Expect.isFalse (compatible BoolType BindingSinkClass.Categorical) "bool ✗ categorical"
 
+              Expect.isTrue
+                  (compatible Int64Type BindingSinkClass.Categorical)
+                  "int64 → categorical (its exact digits, as a label)"
+
+              Expect.isFalse (compatible Int64Type BindingSinkClass.Temporal) "int64 ✗ temporal"
+              Expect.isFalse (compatible Int64Type BindingSinkClass.Boolean) "int64 ✗ boolean"
+
           testCase "boolean sink accepts bool only"
           <| fun _ ->
               Expect.isTrue (compatible BoolType BindingSinkClass.Boolean) "bool → boolean"
@@ -94,10 +105,10 @@ let private relationTests =
 
           testCase "default-deny — every ColumnType × sink pairing not allowed is false"
           <| fun _ ->
-              // Exactly 15 of the 10×4 = 40 pairings are compatible; the rest deny. Since Core 0.37.0 a
+              // Exactly 16 of the 11×4 = 44 pairings are compatible; the rest deny. Since Core 0.37.0 a
               // timestamp type carries its unit and `ColumnType.all` names all four, so the timestamp's
               // two pairings (temporal, categorical) count once per unit: 9 + 3×2. Phase 2006 added the
-              // ninth single pairing, decimal → numeric.
+              // ninth single pairing, decimal → numeric, and Core 0.48.0's int64 the tenth, int64 → categorical.
               let allPairs =
                   [ for t in ColumnType.all do
                         for s in
@@ -106,8 +117,8 @@ let private relationTests =
                               BindingSinkClass.Categorical
                               BindingSinkClass.Boolean ] -> compatible t s ]
 
-              Expect.equal (List.length ColumnType.all) 10 "ten column types, the timestamp at four units"
-              Expect.equal (allPairs |> List.filter id |> List.length) 15 "exactly 15 compatible pairings"
+              Expect.equal (List.length ColumnType.all) 11 "eleven column types, the timestamp at four units"
+              Expect.equal (allPairs |> List.filter id |> List.length) 16 "exactly 16 compatible pairings"
 
           testCase "compatibleColumnTypes is derived from compatible (one source of truth)"
           <| fun _ ->

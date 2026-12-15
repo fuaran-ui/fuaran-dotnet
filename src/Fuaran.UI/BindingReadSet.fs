@@ -372,11 +372,16 @@ let private gridClosures (g: DataGridSpec<'Msg>) : string list =
        else
            [])
 
+/// The columns a chart's derived series read. A 64-bit integer column is one: its
+/// cells reach a row as the exact decimal the integer widens to, and the lowering
+/// derives a series from every column its rows carry as a number. This is what is
+/// READ; whether a chart should plot one is the validator's question.
 let private numericColumn (column: ColumnKnowledge) : bool =
     match column.Type with
     | Some IntType
     | Some FloatType
-    | Some DecimalType -> true
+    | Some DecimalType
+    | Some Int64Type -> true
     | _ -> false
 
 /// A chart's own reads of the rows it plots: the x field, the series (an empty

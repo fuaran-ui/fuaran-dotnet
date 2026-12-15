@@ -1420,12 +1420,17 @@ let decoderSubstrateTests =
 let private emitWith (extra: Derivation list) : string =
     let idl = Fuaran.Core.Idl.Artifact.canonicalise Fuaran.UI.Vocabulary.uiIdl
 
+    let checkedIdl =
+        match Fuaran.Core.Idl.Declare.check idl with
+        | Ok checkedIdl -> checkedIdl
+        | Error faults -> failtestf "the declaration check refused the vocabulary: %A" faults
+
     match
         Fuaran.Core.Idl.Gen.fsharpModuleDerived
             Fuaran.UI.VocabularySupport.support
             (Fuaran.UI.VocabularySupport.derivations @ extra)
             "Fuaran.UI.Generated"
-            idl
+            checkedIdl
             (idl.Kinds |> List.map _.Tag)
     with
     | Ok text -> text

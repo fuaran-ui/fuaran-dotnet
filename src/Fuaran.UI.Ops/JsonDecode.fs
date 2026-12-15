@@ -1815,8 +1815,32 @@ let private keptMembersOfOp (typed: Lazy<Fuaran.Core.JVal> option) (op: Map<stri
 /// Map a `Fuaran.Core.ColumnError` (the compute codecs' six-code envelope) into this host's
 /// `DecodeError` at `path` — surfaced as `WRONG_TYPE` (the closest host code for a
 /// structurally-parsed but invalid compute sub-tree), with the Core failure as the message.
+///
+/// An unknown column type lists the types THIS wire defines: Core's list includes its
+/// 64-bit integer, which a UI document may not name (`refuseInt64`).
 let private coreError (path: string) (ce: Fuaran.Core.ColumnError) : DecodeError =
-    DecodeError.create DecodeErrorCode.WRONG_TYPE path (Fuaran.Core.ColumnCodec.errorString ce) None
+    DecodeError.create
+        DecodeErrorCode.WRONG_TYPE
+        path
+        (Fuaran.Core.ColumnCodec.errorString (Fuaran.UI.HostPrelude.WireInt64.ofCoreError ce))
+        None
+
+/// Refuse, by name, a compute sub-tree that embeds a 64-bit integer column, cast or
+/// cell (`HostPrelude.WireInt64`). The codecs beneath accept one, because Core's
+/// column model has the type, and the UI wire does not define it. The refusal is the
+/// one the codec gave before Core knew the type: `WRONG_TYPE`, at the member being
+/// decoded, with the exact site in the message.
+let private refuseInt64 (path: string) (v: Fuaran.Core.JVal) : Result<Fuaran.Core.JVal, DecodeError> =
+    match Fuaran.UI.HostPrelude.WireInt64.site path v with
+    | None -> Ok v
+    | Some site ->
+        Error(
+            DecodeError.create
+                DecodeErrorCode.WRONG_TYPE
+                path
+                (Fuaran.UI.HostPrelude.WireInt64.refusal site)
+                (Some Fuaran.UI.HostPrelude.WireInt64.expected)
+        )
 
 let private requireObject (path: string) (j: Json) : Result<Map<string, Json>, DecodeError> =
     match j with
@@ -3764,6 +3788,7 @@ and private bindingGenericAtCore<'T>
                         // Selection / Query always were.
                         let snapshot () =
                             jsonToJVal 1 (path + ".source") (normaliseTransformSource srcJ)
+                            |> Result.bind (refuseInt64 (path + ".source"))
                             |> Result.bind (fun v ->
                                 Fuaran.Core.ColumnCodec.decodeJson v
                                 |> Result.mapError (coreError (path + ".source")))
@@ -3808,10 +3833,12 @@ and private bindingGenericAtCore<'T>
                                     // shaped; a non-table default starts from
                                     // the empty snapshot (runtime evaluation
                                     // stays loud on a non-tabular value).
-                                    (match Fuaran.UI.HostPrelude.TransformLive.initialSource data with
-                                     | Ok initial -> Ok(TransformSource.Live(b, initial))
-                                     | Error _ ->
-                                         Ok(TransformSource.Live(b, Fuaran.UI.HostPrelude.TransformLive.emptySource)))
+                                    refuseInt64 (path + ".source") data
+                                    |> Result.map (fun data ->
+                                        match Fuaran.UI.HostPrelude.TransformLive.initialSource data with
+                                        | Ok initial -> TransformSource.Live(b, initial)
+                                        | Error _ ->
+                                            TransformSource.Live(b, Fuaran.UI.HostPrelude.TransformLive.emptySource))
                                 // Phase 1085 — no carried data, on ANY of the
                                 // three tags: the binding is preserved live
                                 // over the empty initial snapshot. The State
@@ -3835,6 +3862,7 @@ and private bindingGenericAtCore<'T>
                 let pipelineR =
                     pipeJR
                     |> Result.bind (jsonToJVal 1 (path + ".pipeline"))
+                    |> Result.bind (refuseInt64 (path + ".pipeline"))
                     |> Result.bind (fun v ->
                         Fuaran.Compute.DataFrameCodec.decodePipelineJson v
                         |> Result.mapError (coreError (path + ".pipeline")))
@@ -3878,6 +3906,7 @@ and private bindingGenericAtCore<'T>
                 let exprR =
                     requireField path fields "expr" "ColExpr object"
                     |> Result.bind (jsonToJVal 1 (path + ".expr"))
+                    |> Result.bind (refuseInt64 (path + ".expr"))
                     |> Result.bind (fun v ->
                         Fuaran.Compute.DataFrameCodec.decodeExpr v
                         |> Result.mapError (coreError (path + ".expr")))

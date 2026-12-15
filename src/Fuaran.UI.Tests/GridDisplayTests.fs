@@ -349,3 +349,160 @@ let decimalRowValueTests =
                       Fuaran.UI.QueryBinding.BindingSinkClass.Numeric)
                   "DecimalType -> Numeric"
           } ]
+
+// ============================================================================
+//  The 64-bit integer (Fuaran.Core 0.48.0) in memory.
+//
+//  The UI wire does not carry one, but a host's data can: a Transform over a
+//  table it built, a value in State. Such a value reaches a rendered cell as
+//  its exact digits and never through a float, so 2^53 + 1 and both extremes
+//  render as written. A numeric slot, which reads a float, refuses one by name.
+// ============================================================================
+
+/// 2^53 + 1 (the first integer a double cannot hold), then the two extremes.
+let private int64Values =
+    [ 9007199254740993L; System.Int64.MinValue; System.Int64.MaxValue ]
+
+let private int64Digits =
+    [ "9007199254740993"; "-9223372036854775808"; "9223372036854775807" ]
+
+let private int64Table (values: int64 list) : Fuaran.Core.Table =
+    { Schema = [ Fuaran.Core.Field.create "id" Fuaran.Core.Int64Type ]
+      Columns = [ Fuaran.Core.Column.ofInt64s "id" (Fuaran.Core.Vector.ofList values) Fuaran.Core.AllValid ] }
+
+let private int64Source (values: int64 list) =
+    TransformSource.Data(Fuaran.Core.Embedded(int64Table values))
+
+let private int64Rows () : Row list =
+    match
+        BindingResolver.resolve<Row seq> BindingResolver.empty (Binding.Transform(int64Source int64Values, [], None))
+    with
+    | BindingResolver.Resolved rows -> List.ofSeq rows
+    | other -> failwithf "the fixture Transform must resolve, got %A" other
+
+let private idColumn: ColumnErased<obj> =
+    { Fuaran.UI.Defaults.columnErased with
+        Label = "Id"
+        Field = Some "id" }
+
+/// A one-row Transform over `value`, as a scalar slot reads it.
+let private oneInt64 (value: int64) : Binding<'T> =
+    Binding.Transform(int64Source [ value ], [], None)
+
+[<Tests>]
+let int64RowValueTests =
+    testList
+        "the 64-bit integer reaches a rendered cell exactly"
+        [ test "a Transform over an int64 column projects each cell to its exact digits" {
+              let projected =
+                  int64Rows () |> List.map (fun r -> BindingResolver.projectRowFieldValue r "id")
+
+              Expect.equal projected (int64Digits |> List.map CellValue.Decimal) "2^53 + 1 and both extremes, exact"
+
+              Expect.equal
+                  (int64Rows () |> List.map (fun r -> BindingResolver.projectRowFieldString r "id"))
+                  int64Digits
+                  "and as text"
+          }
+
+          test "the grid renders each value as written, server-side" {
+              let grid: Node<obj> =
+                  { Id = "ids"
+                    Kind =
+                      NodeKind.DataGrid(
+                          { Fuaran.UI.Defaults.dataGrid with
+                              Source = Binding.Transform(int64Source int64Values, [], None)
+                              Columns = [ idColumn ] }
+                      )
+                    State = None
+                    Style = None
+                    Accessibility = None
+                    Motion = Fuaran.UI.Defaults.Motion.none
+                    Fallback = None
+                    ExtraAttributes = None
+                    KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
+                    Tooltip = None
+                    Visible = None }
+
+              let html = Fuaran.UI.Renderer.Server.Render.render BindingResolver.empty grid
+
+              for digits in int64Digits do
+                  Expect.stringContains html (">" + digits + "<") (sprintf "the cell %s is rendered exactly" digits)
+
+              // The double nearest 2^53 + 1 is 2^53: a float path would have written it.
+              Expect.isFalse (html.Contains "9007199254740992") "no cell went through a float"
+          }
+
+          test "the grid sorts an int64 column in exact order" {
+              let rows =
+                  BindingResolver.resolve<Row seq>
+                      BindingResolver.empty
+                      (Binding.Transform(int64Source [ 9007199254740993L; 9007199254740992L; -1L ], [], None))
+                  |> function
+                      | BindingResolver.Resolved rows -> List.ofSeq rows
+                      | other -> failwithf "must resolve, got %A" other
+
+              let sorted =
+                  GridModel.sortRowsByDescriptor [ idColumn ] (Some(0, SortDirection.Asc)) rows
+
+              Expect.equal
+                  (sorted |> List.map (fun r -> BindingResolver.projectRowFieldString r "id"))
+                  [ "-1"; "9007199254740992"; "9007199254740993" ]
+                  "the last two are one double, and sort apart"
+          }
+
+          test "a text slot shows the exact digits of each value" {
+              for value, digits in List.zip int64Values int64Digits do
+                  match BindingResolver.resolveScalarText BindingResolver.empty (oneInt64 value) with
+                  | BindingResolver.Resolved text -> Expect.equal text digits (sprintf "%d as text" value)
+                  | other -> failtestf "%d: expected the text, got %A" value other
+          }
+
+          test "a numeric slot refuses an int64 by name rather than reading it through a float" {
+              match BindingResolver.resolveScalarFloat BindingResolver.empty (oneInt64 9007199254740993L) with
+              | BindingResolver.Errored message ->
+                  Expect.stringContains message "int64" "names the type"
+                  Expect.stringContains message "9007199254740993" "and the exact value"
+                  Expect.stringContains message "cast" "and the remedy"
+              | other -> failtestf "expected a refusal, got %A" other
+          }
+
+          test "a host's int64 in a row projects to its exact digits" {
+              for value, digits in List.zip int64Values int64Digits do
+                  let row: Row = Map.ofList [ "id", nn value ]
+
+                  Expect.equal
+                      (BindingResolver.projectRowFieldValue row "id")
+                      (CellValue.Decimal digits)
+                      (sprintf "%d" value)
+          }
+
+          test "a grid edit commits an int64 column's digits exactly" {
+              let commit entry =
+                  GridEdit.cellOfEntry "id" (Some Fuaran.Core.Int64Type) entry
+
+              for value, digits in List.zip int64Values int64Digits do
+                  Expect.equal (commit (CellValue.Text digits)) (Ok(Fuaran.Core.Cell.Int64 value)) digits
+                  Expect.equal (commit (CellValue.Decimal digits)) (Ok(Fuaran.Core.Cell.Int64 value)) digits
+
+              Expect.equal (commit (CellValue.Numeric 42.0)) (Ok(Fuaran.Core.Cell.Int64 42L)) "a small integral number"
+
+              Expect.equal
+                  (commit (CellValue.Numeric 1e17))
+                  (Ok(Fuaran.Core.Cell.Float 1e17))
+                  "a number past 2^53 is not taken as an exact integer: it stays a float, which the column refuses"
+          }
+
+          test "a categorical sink accepts an int64 column, and a numeric one does not" {
+              Expect.isTrue
+                  (Fuaran.UI.QueryBinding.compatible
+                      Fuaran.Core.Int64Type
+                      Fuaran.UI.QueryBinding.BindingSinkClass.Categorical)
+                  "Int64Type -> Categorical"
+
+              Expect.isFalse
+                  (Fuaran.UI.QueryBinding.compatible
+                      Fuaran.Core.Int64Type
+                      Fuaran.UI.QueryBinding.BindingSinkClass.Numeric)
+                  "Int64Type -/-> Numeric"
+          } ]

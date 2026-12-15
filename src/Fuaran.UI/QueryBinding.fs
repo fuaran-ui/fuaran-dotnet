@@ -90,10 +90,17 @@ module BindingSinkClass =
 ///
 ///   numeric sink   ← int | float | decimal   (an exact decimal is a number; Phase 2006)
 ///   temporal sink  ← date | timestamp
-///   categorical    ← string | date | timestamp   (date/timestamp render as a label)
+///   categorical    ← string | date | timestamp | int64   (each renders as a label)
 ///   boolean sink   ← bool
+///
+/// A 64-bit integer column (Fuaran.Core 0.48.0) is named on every sink rather than
+/// left to the wildcard. It renders exactly, as its digits, so it is a label; it is
+/// not a numeric sink's, because those read a float and an int64 is never read
+/// through one unless a pipeline casts it.
 let compatible (col: ColumnType) (sink: BindingSinkClass) : bool =
     match col, sink with
+    | Int64Type, BindingSinkClass.Categorical -> true
+    | Int64Type, (BindingSinkClass.Numeric | BindingSinkClass.Temporal | BindingSinkClass.Boolean) -> false
     | IntType, BindingSinkClass.Numeric -> true
     | FloatType, BindingSinkClass.Numeric -> true
     | DecimalType, BindingSinkClass.Numeric -> true

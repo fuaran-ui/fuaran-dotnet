@@ -108,6 +108,7 @@
     <Compile Include="RejectFixtureTests.fs" />
     <Compile Include="LenientIngestTests.fs" />
     <Compile Include="TransformSourceLeniencyTests.fs" />
+    <Compile Include="Int64RefusalTests.fs" />
     <Compile Include="StyleOmitDefaultTests.fs" />
     <Compile Include="SchemaConformanceTests.fs" />
     <!-- Phase 1140 — the residue Phase 1068 left: the published schema admits a

@@ -1951,11 +1951,14 @@ module Stdlib =
         let schema = Fuaran.Compute.SchemaWalk.ofSource sources summary.Source
         let closed = Fuaran.Compute.SchemaWalk.isClosed schema
 
+        // A 64-bit integer predictor is not plotted: the fit reads its columns as
+        // floats, and an int64 reaches one only through a pipeline's cast.
         let numeric (t: Fuaran.Core.ColumnType) =
             match t with
             | Fuaran.Core.IntType
             | Fuaran.Core.FloatType
             | Fuaran.Core.DecimalType -> true
+            | Fuaran.Core.Int64Type -> false
             | _ -> false
 
         if not (List.isEmpty summary.Fit.GroupBy) then

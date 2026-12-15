@@ -174,10 +174,18 @@ module PageRequest =
     let private pipelineVerbs: Decoder<string list> =
         Decoder.json
         |> Decoder.andThen (fun j ->
-            match Fuaran.Compute.DataFrameCodec.decodePipelineJson j with
-            | Ok steps -> Ok(steps |> List.map verbOf)
-            | Error e ->
-                Error(RootDecodeCode.OutOfRange, "a pipeline the reference evaluator reads", ColumnCodec.errorString e))
+            match HostPrelude.WireInt64.site "pipeline" j with
+            | Some site ->
+                Error(RootDecodeCode.OutOfRange, HostPrelude.WireInt64.expected, HostPrelude.WireInt64.refusal site)
+            | None ->
+                match Fuaran.Compute.DataFrameCodec.decodePipelineJson j with
+                | Ok steps -> Ok(steps |> List.map verbOf)
+                | Error e ->
+                    Error(
+                        RootDecodeCode.OutOfRange,
+                        "a pipeline the reference evaluator reads",
+                        ColumnCodec.errorString (HostPrelude.WireInt64.ofCoreError e)
+                    ))
 
     let private presentation: Decoder<RequestReach> =
         fun el ->

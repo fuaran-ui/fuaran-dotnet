@@ -6278,13 +6278,16 @@ module private ChartRules =
                  let colType (name: string) : ColumnType option = SchemaWalk.typeOf name produced
 
                  // A decimal column plots (Phase 2006): the lowering reads it as the
-                 // nearest double at its one screen-coordinate conversion.
+                 // nearest double at its one screen-coordinate conversion. A 64-bit
+                 // integer does not: it is never read through a float unless a pipeline
+                 // casts it, so a chart reads it only after a cast.
                  let numeric (t: ColumnType) : bool =
                      match t with
                      | ColumnType.IntType
                      | ColumnType.FloatType
                      | ColumnType.DecimalType
                      | ColumnType.BoolType -> true
+                     | ColumnType.Int64Type -> false
                      | _ -> false
 
                  // FUARAN097 — a temporal x-axis is a DECLARATION,
@@ -6302,6 +6305,7 @@ module private ChartRules =
                      match t with
                      | ColumnType.DateType
                      | ColumnType.TimestampType _ -> true
+                     | ColumnType.Int64Type -> false
                      | _ -> false
 
                  if not (SchemaWalk.has spec.XField produced) then

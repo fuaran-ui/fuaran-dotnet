@@ -59,6 +59,19 @@ let vocabulary: Idl = Artifact.canonicalise Fuaran.UI.Vocabulary.uiIdl
 /// missing-kind error.
 let allKindTags: string list = vocabulary.Kinds |> List.map _.Tag
 
+/// A vocabulary as the generator entries take it: through the declaration check, the one
+/// constructor of a `CheckedIdl`. A vocabulary the check refuses is a failing test naming each
+/// fault, never an emission.
+let checkedOf (idl: Idl) : CheckedIdl =
+    match Declare.check idl with
+    | Ok checkedIdl -> checkedIdl
+    | Error faults ->
+        failwithf
+            "the declaration check refused the vocabulary:%s"
+            (faults
+             |> List.map (fun f -> "\n  " + VocabularyFault.describe f)
+             |> String.concat "")
+
 // ─── the corpus, through the ONE resolver ──────────────────────────────────
 
 /// The shared corpus root, or `None` on a genuine single-repo checkout.

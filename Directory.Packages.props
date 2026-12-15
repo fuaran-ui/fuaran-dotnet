@@ -22,8 +22,17 @@
          through a recursive reference's arguments. No source here changed. Fuaran.MVU 0.3.0 and later floor
          Core at 0.47.1, which is why this raise comes with the runtime's. FuaranCoreComputeVersion (0.50.1)
          and FuaranProgramVersion (0.20.0) stay: both floor Core at 0.46.0, which this pin lifts, and both
-         compile and run on 0.47.1. 0.48.0 is an untagged Core draft and is not pinned. -->
-    <FuaranCorePackagesVersion>0.47.1</FuaranCorePackagesVersion>
+         compile and run on 0.47.1.
+         Raised 0.47.1 -> 0.48.0, every package together, with the compute raise below. 0.48.0 adds the
+         64-bit integer to the column model (ColumnType.Int64Type, tag "int64"; Cell.Int64, carried as a
+         JSON string of canonical digits). The UI wire does not define it: the node and page-document
+         decoders refuse an embedded one by name (HostPrelude.WireInt64), and in-memory data reaches a
+         rendered cell as its exact digits, never through a float. Every generator entry takes a CheckedIdl,
+         minted only by Declare.check, so the generator's callers (tests only) check first; and the F#
+         backend qualifies a generic union's case, which is the whole of Generated.fs's regenerated diff.
+         FuaranProgramVersion (0.20.0) and FuaranMVUVersion (0.4.0) stay: both compile and run on
+         0.48.0. -->
+    <FuaranCorePackagesVersion>0.48.0</FuaranCorePackagesVersion>
     <!-- The SECOND producer. From 0.33.0 the compute layer - Fuaran.Core.DataFrame,
          Fuaran.Core.Column.Ops and Fuaran.Core.DataFrame.Conformance - ships from its own
          repository, Fuaran-Core/fuaran-core-compute, under its ORIGINAL package ids and
@@ -48,8 +57,12 @@
          0.52.0 orders two timestamps as instants where the reference compared their text, casts a
          timestamp to its UTC calendar day, adds ScalarFn.DateTrunc, refuses a column-op member the
          wire does not define, and guards the dense-matrix allocations; no source here changed for
-         those. Raised 0.50.1 -> 0.52.0 for Phase 3197 (0.51.0 crossed in one hop). -->
-    <FuaranCoreComputeVersion>0.52.0</FuaranCoreComputeVersion>
+         those. Raised 0.50.1 -> 0.52.0 for Phase 3197 (0.51.0 crossed in one hop).
+         Raised 0.52.0 -> 0.53.0, the first built on Fuaran.Core 0.48.0, which the Core pins above meet: the
+         evaluator computes over the 64-bit integer exactly, refuses to compare or combine one with a float,
+         and reads one as a float only where a pipeline casts it. No pipeline the UI wire can carry names
+         one, so no source here changed for it. -->
+    <FuaranCoreComputeVersion>0.53.0</FuaranCoreComputeVersion>
     <!-- The THIRD producer (fuaran#2012): the bounded program core, consumed by the two program
          adapters that moved here (src/Fuaran.UI.Program, src/Fuaran.UI.Program.Server) and their
          suites. Released packages only, never a project reference: the adapters depend on the

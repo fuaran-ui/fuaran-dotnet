@@ -143,13 +143,25 @@ module GridEdit =
     /// The cell an entry commits, typed by the column it lands in: an integral
     /// number in an `int` column is an `Int`, any other number a `Float`, text a
     /// `Str`. A non-finite number is refused here, before any op exists.
+    ///
+    /// An `int64` column takes an integral number only while a double holds it
+    /// exactly (|f| <= 2^53), and otherwise takes its exact digits: text or a
+    /// decimal that is a canonical 64-bit integer. Anything else keeps the cell it
+    /// had, which the substrate refuses as a type mismatch rather than rounding.
     let cellOfEntry (column: string) (columnType: ColumnType option) (entry: CellValue) : Result<Cell, Refusal> =
         match entry with
         | CellValue.Numeric _ when not (isCommittable entry) -> Error(NonFinite column)
         | CellValue.Numeric f ->
             match columnType with
             | Some IntType when f = System.Math.Floor f && abs f <= 2147483647.0 -> Ok(Cell.Int(int f))
+            | Some Int64Type when f = System.Math.Floor f && abs f <= 9007199254740992.0 -> Ok(Cell.Int64(int64 f))
+            | Some Int64Type -> Ok(Cell.Float f)
             | _ -> Ok(Cell.Float f)
+        | CellValue.Text s
+        | CellValue.Decimal s when columnType = Some Int64Type ->
+            match Int64Text.tryParse s with
+            | Some v -> Ok(Cell.Int64 v)
+            | None -> Ok(Cell.Str s)
         | CellValue.Text s -> Ok(Cell.Str s)
         | other -> Ok(Cell.Str(Formatting.formatCellValue CellFormat.None other))
 

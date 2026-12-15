@@ -204,6 +204,54 @@ module TransformLive =
         | JArr [] -> Ok emptySource
         | _ -> ColumnCodec.decodeJson (normaliseData data)
 
+// ─── The 64-bit integer the UI wire does not define. Fuaran.Core's column model
+//     has one (`int64`: a schema entry's or a cast's `"type"`, and the
+//     `{"$type": "Int64"}` cell), so the codecs a document's data and pipelines
+//     decode through accept it. Every reader of a UI document asks this module
+//     instead, so one host does not read what the others refuse. ─────────────
+
+[<RequireQualifiedAccess>]
+module WireInt64 =
+
+    /// The first place under `at` where `v` spells a 64-bit integer: a member
+    /// `"type": "int64"`, or an object whose `$type` is `Int64`. A repeated key is
+    /// read at its first member, as every reader reads it.
+    let rec site (at: string) (v: JVal) : string option =
+        match v with
+        | JObj members ->
+            let first (key: string) =
+                members |> List.tryFind (fun (k, _) -> k = key) |> Option.map snd
+
+            match first "$type", first "type" with
+            | Some(JStr "Int64"), _ -> Some(at + " (an Int64 cell)")
+            | _, Some(JStr "int64") -> Some(at + ".type")
+            | _ -> members |> List.tryPick (fun (k, m) -> site (at + "." + k) m)
+        | JArr items ->
+            items
+            |> List.indexed
+            |> List.tryPick (fun (i, m) -> site (sprintf "%s[%d]" at i) m)
+        | JStr _
+        | JInt _
+        | JBool _
+        | JFloat _ -> None
+
+    /// The refusal's text, naming the type and the site.
+    let refusal (site: string) : string =
+        sprintf
+            "int64 at %s is not a UI wire column type: the wire carries no 64-bit integer column, cast or cell. An exact integer past 2^53 is a `decimal` column"
+            site
+
+    /// The shape a refusal names as expected.
+    let expected =
+        "a column type the UI wire defines: int, float, bool, string, date, timestamp or decimal"
+
+    /// A Core refusal as a UI document's reader states it: an unknown column type
+    /// lists the types the UI wire defines, which do not include `int64`.
+    let ofCoreError (e: ColumnError) : ColumnError =
+        match e with
+        | UnknownType(got, types) -> UnknownType(got, types |> List.filter (fun t -> t <> Int64Type))
+        | other -> other
+
 // ─── Hex-colour recognition (Phase 1130 — the `FormFieldKind.Color` control).
 //     Compiled ahead of `Generated.fs` so the generated decoder's Color arm can
 //     refuse a `Static` literal that `<input type="color">` could never hold,
@@ -432,8 +480,9 @@ module RowProjection =
     /// failure: the projection is TOTAL, and the language's grounding rules —
     /// not this function — are what make a wrong column loud.
     ///
-    /// `int` / `int64` / `float` all collapse to `Numeric`
-    /// (cross-host-deterministic — JS erases the int/float distinction).
+    /// `int` / `float` collapse to `Numeric` (cross-host-deterministic — JS
+    /// erases the int/float distinction). An `int64` is the exact `Decimal` of its
+    /// digits: a double rounds one past 2^53, and a row is never read through one.
     /// A null cell is `Empty`, and it is spelled with `ReferenceEquals` rather
     /// than a `| null ->` arm: this file compiles under F# 10 nullness, where
     /// `obj` does not admit `null` (FS3261), and the alternative is a file-wide
@@ -453,7 +502,7 @@ module RowProjection =
             | :? bool as b -> CellValue.Bool b
             | :? float as f -> CellValue.Numeric f
             | :? int as i -> CellValue.Numeric(float i)
-            | :? int64 as i -> CellValue.Numeric(float i)
+            | :? int64 as i -> CellValue.Decimal(string i)
             | :? System.DateTimeOffset as d -> CellValue.Date d
             | _ -> CellValue.Empty
 

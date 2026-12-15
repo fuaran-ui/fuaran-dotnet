@@ -87,7 +87,7 @@ let private read (p: string) : string =
 /// function and say nothing about whether the artefact a second reader consumes
 /// describes the same vocabulary. `VocabularyTests` holds the two equal; this
 /// reads the one a reviewer reads.
-let private committedIdl () : Idl =
+let private committedIdl () : CheckedIdl =
     match Artifact.parse (read idlPath) with
     | Ok idl -> idl
     | Error m -> failwithf "src/Fuaran.UI.Idl/idl.json did not parse: %s" m
@@ -120,7 +120,7 @@ let private committedIdl () : Idl =
 /// are named in the emitted header, which is the property that matters — a kind
 /// that becomes cheap enters at the next regeneration, and nothing here is a
 /// list anybody maintains.
-let private selection (idl: Idl) : string list = FStarTarget.proofKinds idl
+let private selection (idl: CheckedIdl) : string list = FStarTarget.proofKinds idl
 
 // ─── Provenance ────────────────────────────────────────────────────────────
 
@@ -163,7 +163,7 @@ let private proofsPath = path [ "proofs"; proofsModule + ".fst" ]
 /// Both generated files from ONE walk: the model and the theorems over it. The
 /// two must be generated from the same IDL at the same selection or they are
 /// about different vocabularies.
-let private pair (idl: Idl) : (string * Result<string, CodegenError>) list =
+let private pair (idl: CheckedIdl) : (string * Result<string, CodegenError>) list =
     let kinds = selection idl
 
     [ modelPath, FStarTarget.vocabularyModuleFrom provenance modelModule idl kinds
@@ -191,7 +191,7 @@ let emit () : int =
         "%s: %d of %d kinds modelled; the rest are named in the emitted header"
         modelModule
         (selection idl |> List.length)
-        (List.length idl.Kinds)
+        (List.length idl.Idl.Kinds)
 
     worst
 
@@ -226,7 +226,7 @@ let generationTests =
               let covered = selection idl |> Set.ofList
               let header = read modelPath
 
-              for k in idl.Kinds do
+              for k in idl.Idl.Kinds do
                   if not (Set.contains k.Tag covered) then
                       Expect.isTrue
                           (header.Contains("- " + k.Tag + ":"))

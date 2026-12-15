@@ -346,6 +346,9 @@ let private cellToObj (c: Fuaran.Core.Cell) : obj =
     // also its wire form (a JSON string). A slot with no coercion of its own takes that
     // text; a ROW keeps the type (`cellToRowObj`).
     | Fuaran.Core.Cell.Decimal s -> box s
+    // Fuaran.Core 0.48.0: a 64-bit integer cell takes its canonical digits, as a decimal
+    // does, so a slot never reads it through a float (or, under Fable, a JavaScript number).
+    | Fuaran.Core.Cell.Int64 i -> box (string i)
 
 /// A result cell as a `Row` carries it. Phase 2006: the Transform schema typed this column
 /// decimal, so the row keeps that type as a `DecimalCell` rather than a bare string, and the
@@ -354,6 +357,9 @@ let private cellToObj (c: Fuaran.Core.Cell) : obj =
 let private cellToRowObj (c: Fuaran.Core.Cell) : obj =
     match c with
     | Fuaran.Core.Cell.Decimal s -> box ({ Text = s }: Fuaran.UI.HostPrelude.DecimalCell)
+    // A 64-bit integer reaches a row as the exact decimal it widens to (Fuaran.Core 0.48.0), so
+    // the grid shows, sorts and formats its digits and no row reader takes it through a float.
+    | Fuaran.Core.Cell.Int64 i -> box ({ Text = string i }: Fuaran.UI.HostPrelude.DecimalCell)
     | other -> cellToObj other
 
 /// A table's rows as a `Row` list — each row the `Map<string,obj>` keyed by column name, each
@@ -446,7 +452,9 @@ let private stateValue (raw: obj) : obj =
 /// indistinguishable under Fable, so this stays cross-host-deterministic); DataFrame
 /// comparison treats `Int`/`Float` as numbers, so a float-carried param compares correctly.
 /// A `DecimalCell` (a decimal field of a selected Transform row) goes back as the exact
-/// `Decimal` it came from (Phase 2006), never through a float.
+/// `Decimal` it came from (Phase 2006), never through a float. A host's `int64` is the one
+/// numeric arm that does not yield `Float`: it is the exact `Int64` cell (Fuaran.Core 0.48.0),
+/// which the evaluator compares with an int or a decimal and refuses to compare with a float.
 let private objToCell (v: obj) : Fuaran.Core.Cell option =
     match v with
     | :? Fuaran.UI.HostPrelude.DecimalCell as d -> Some(Fuaran.Core.Cell.Decimal d.Text)
@@ -454,7 +462,7 @@ let private objToCell (v: obj) : Fuaran.Core.Cell option =
     | :? bool as b -> Some(Fuaran.Core.Cell.Bool b)
     | :? float as f -> Some(Fuaran.Core.Float f)
     | :? int as i -> Some(Fuaran.Core.Float(float i))
-    | :? int64 as i -> Some(Fuaran.Core.Float(float i))
+    | :? int64 as i -> Some(Fuaran.Core.Cell.Int64 i)
     | null -> Some Fuaran.Core.Cell.Null
     | _ -> None
 
@@ -707,7 +715,10 @@ let rec jvalOfResolved (v: obj) : JVal option =
     | :? string as s -> Some(JStr s)
     | :? bool as b -> Some(JBool b)
     | :? int as i -> Some(JInt i)
-    | :? int64 as i -> Some(liftNumber (float i))
+    // A host's int64 lifts as the JSON number it is while a double holds it exactly (|i| <= 2^53),
+    // and past that has no faithful lift: never a rounded number.
+    | :? int64 as i when i >= -9007199254740992L && i <= 9007199254740992L -> Some(liftNumber (float i))
+    | :? int64 -> None
     | :? float as f -> Some(liftNumber f)
     | :? (obj list) as xs ->
         // The `JValObj` array lowering (the bounded server store's shape).
@@ -1113,7 +1124,8 @@ let rec private resolveAt<'T> (depth: int) (sources: BindingSources) (binding: B
                              | Fuaran.Core.Cell.Date _ -> "date"
                              | Fuaran.Core.Cell.Timestamp _ -> "timestamp"
                              | Fuaran.Core.Cell.Null -> "null"
-                             | Fuaran.Core.Cell.Decimal _ -> "decimal")
+                             | Fuaran.Core.Cell.Decimal _ -> "decimal"
+                             | Fuaran.Core.Cell.Int64 _ -> "int64")
                             ex.Message
                     )
         | Binding.Invoke(capabilityId, args) ->
@@ -1757,6 +1769,7 @@ let cellToText (c: Fuaran.Core.Cell) : Result<string, string> =
     | Fuaran.Core.Cell.Date s -> Ok s
     | Fuaran.Core.Cell.Timestamp s -> Ok s
     | Fuaran.Core.Cell.Decimal s -> Ok s
+    | Fuaran.Core.Cell.Int64 i -> Ok(string i)
     | Fuaran.Core.Cell.Null -> Error "Transform yielded a null cell in a text slot"
 
 /// Coerce a result cell to a numeric-slot float.
@@ -1785,6 +1798,14 @@ let cellToFloat (c: Fuaran.Core.Cell) : Result<float, string> =
         match Fuaran.Core.DecimalText.tryToFloat s with
         | Some f -> Ok f
         | None -> Error(sprintf "Transform yielded a decimal cell ('%s') outside the float range in a numeric slot" s)
+    // Fuaran.Core 0.48.0: a 64-bit integer is not read through a float, which would round it
+    // past 2^53. A numeric slot reads one only after the pipeline casts it.
+    | Fuaran.Core.Cell.Int64 i ->
+        Error(
+            sprintf
+                "Transform yielded an int64 cell ('%d') in a numeric slot, which reads a float — cast it to float in the pipeline, or bind a text slot, which shows its exact digits"
+                i
+        )
 
 /// Fuaran-UI Phase 1534 — the BOOLEAN coercion, the third of the trio beside
 /// `cellToText` / `cellToFloat`. Strict: only a `Bool` cell is a boolean.
@@ -1800,7 +1821,8 @@ let cellToBool (c: Fuaran.Core.Cell) : Result<bool, string> =
     | Fuaran.Core.Cell.Bool b -> Ok b
     | Fuaran.Core.Int _
     | Fuaran.Core.Float _
-    | Fuaran.Core.Cell.Decimal _ ->
+    | Fuaran.Core.Cell.Decimal _
+    | Fuaran.Core.Cell.Int64 _ ->
         Error
             "a numeric cell is not a boolean — compare it (`=`, `>`, `isNull`) rather than relying on a truthiness rule the hosts do not share"
     | Fuaran.Core.Str s ->
