@@ -1691,8 +1691,9 @@ let tryResolve<'T> (sources: BindingSources) (binding: Binding<'T>) : 'T option 
 /// value. A stored `JVal` reads through the field's own payload `decode`, and
 /// one it cannot read (a composite in a scalar field) is an error rather than
 /// an object handed to the control; every other value and binding resolves as
-/// `resolve` does.
-let internal resolveFieldValue<'T>
+/// `resolve` does. Public because the client renderer's own widget reads
+/// (`Fuaran.UI.Renderer`) take the same route as the shared control plans.
+let resolveFieldValue<'T>
     (decode: JVal -> 'T option)
     (sources: BindingSources)
     (binding: Binding<'T>)
@@ -1708,7 +1709,7 @@ let internal resolveFieldValue<'T>
     | other -> resolve<'T> sources other
 
 /// `resolveFieldValue` as an option, the shape the control plans read.
-let internal tryResolveFieldValue<'T> (decode: JVal -> 'T option) (sources: BindingSources) (binding: Binding<'T>) =
+let tryResolveFieldValue<'T> (decode: JVal -> 'T option) (sources: BindingSources) (binding: Binding<'T>) =
     match resolveFieldValue decode sources binding with
     | Resolved value -> Some value
     | NotResolved
