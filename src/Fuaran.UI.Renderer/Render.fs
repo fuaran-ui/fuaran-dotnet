@@ -4423,7 +4423,7 @@ and private segmentAttach
     let opts = BindingResolver.resolveOptions ctx.Sources options
 
     let activeIndex =
-        BindingResolver.tryResolve ctx.Sources value
+        BindingResolver.tryResolveFieldValue FieldValue.decodeText ctx.Sources value
         |> Option.bind (fun s -> if isNull s || s = "" then None else Some s)
         |> Option.bind (fun v -> opts |> List.tryFindIndex (fun o -> o.Value = v))
         |> Option.defaultValue -1
@@ -4542,7 +4542,7 @@ and private fieldAttach (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) : Em
             |> Option.defaultValue (auto Fuaran.UI.Defaults.ControlValueDefaults.range)
 
         let current: RangePair =
-            BindingResolver.tryResolve ctx.Sources value
+            BindingResolver.tryResolveFieldValue FieldValue.decodeRange ctx.Sources value
             |> Option.defaultValue { Min = 0.0; Max = 0.0 }
 
         let onMin, onMax = rangeInputHandlers ctx handler value current
@@ -4558,7 +4558,7 @@ and private fieldAttach (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) : Em
             |> Option.defaultValue (auto Fuaran.UI.Defaults.ControlValueDefaults.dateTimeRange)
 
         let current: DateTimeRangePair =
-            BindingResolver.tryResolve ctx.Sources value
+            BindingResolver.tryResolveFieldValue FieldValue.decodeDateRange ctx.Sources value
             |> Option.defaultValue { From = ""; To = "" }
 
         let onFrom, onTo = dateRangeInputHandlers ctx handler value current
@@ -4609,7 +4609,9 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    className = "fuaran-form-input"
                    inputType = Fuaran.UI.Renderer.FieldRules.textInputType field.Rule
                    required = field.Required
-                   externalValue = BindingResolver.tryResolve ctx.Sources initialFrom |> Option.defaultValue ""
+                   externalValue =
+                    BindingResolver.tryResolveFieldValue FieldValue.decodeText ctx.Sources initialFrom
+                    |> Option.defaultValue ""
                    flushOn = flushOn
                    formatter = format
                    parser = parse
@@ -4653,7 +4655,9 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    fieldId = field.Id
                    className = "fuaran-form-input"
                    required = field.Required
-                   externalValue = BindingResolver.tryResolve ctx.Sources initialFrom |> Option.defaultValue 0.0
+                   externalValue =
+                    BindingResolver.tryResolveFieldValue FieldValue.decodeNumber ctx.Sources initialFrom
+                    |> Option.defaultValue 0.0
                    flushOn = flushOn
                    formatter = format
                    parser = parse
@@ -4680,7 +4684,7 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    options = BindingResolver.resolveOptions ctx.Sources options
                    textOf = BindingResolver.resolveTextSource ctx.Sources
                    committed =
-                    BindingResolver.tryResolve ctx.Sources value
+                    BindingResolver.tryResolveFieldValue FieldValue.decodeText ctx.Sources value
                     |> Option.bind (fun s -> if isNull s || s = "" then None else Some s)
                    commit = fun chosen -> fieldChange ctx onChange value (chosen |> Option.map box) chosen |}
         // Phase 1130 — the star scale, in `RatingControl` (slider when it can
@@ -4698,7 +4702,7 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    interactive = onChange.IsSome || Fuaran.UI.BindingWalk.isWriteBackTarget value
                    label = labelText
                    value =
-                    BindingResolver.tryResolve ctx.Sources value
+                    BindingResolver.tryResolveFieldValue FieldValue.decodeNumber ctx.Sources value
                     |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.rating
                    commit = fun (v: float) -> fieldChange ctx onChange value (Some(box v)) v |}
         // Phase 1121 — the multi-token input, in `TokensControl`. `None` and
@@ -4719,7 +4723,7 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    suggestions = suggestions |> Option.map (BindingResolver.resolveOptions ctx.Sources)
                    textOf = BindingResolver.resolveTextSource ctx.Sources
                    tokens =
-                    BindingResolver.tryResolve ctx.Sources value
+                    BindingResolver.tryResolveFieldValue FieldValue.decodeTokens ctx.Sources value
                     |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
                    commit = fun next -> fieldChange ctx onChange value (Some(box next)) next |}
         // Phase 2755 — the curve input, in `CurveControl`. The value is written
@@ -4796,7 +4800,7 @@ and private filterAttach (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>) : E
         )
     | FormFieldKind.Range(FieldView.Range value, FieldView.OnRange handler, _, _, _) ->
         let current: RangePair =
-            BindingResolver.tryResolve ctx.Sources (auto value)
+            BindingResolver.tryResolveFieldValue FieldValue.decodeRange ctx.Sources (auto value)
             |> Option.defaultValue { Min = 0.0; Max = 0.0 }
 
         let onMin, onMax = rangeInputHandlers ctx handler dest current
@@ -4808,7 +4812,7 @@ and private filterAttach (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>) : E
             | _ -> []
     | FormFieldKind.DateTimeRange(FieldView.DateRange value, FieldView.OnDateRange handler, _, _, _, _) ->
         let current: DateTimeRangePair =
-            BindingResolver.tryResolve ctx.Sources (auto value)
+            BindingResolver.tryResolveFieldValue FieldValue.decodeDateRange ctx.Sources (auto value)
             |> Option.defaultValue { From = ""; To = "" }
 
         let onFrom, onTo = dateRangeInputHandlers ctx handler dest current
@@ -4847,7 +4851,7 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
                    options = BindingResolver.resolveOptions ctx.Sources options
                    textOf = BindingResolver.resolveTextSource ctx.Sources
                    committed =
-                    BindingResolver.tryResolve ctx.Sources (auto value)
+                    BindingResolver.tryResolveFieldValue FieldValue.decodeText ctx.Sources (auto value)
                     |> Option.bind (fun s -> if isNull s || s = "" then None else Some s)
                    commit = fun chosen -> fieldChange ctx onChange dest (chosen |> Option.map box) chosen |}
         | FormFieldKind.Rating(allowHalf, max, FieldView.OnNumber onChange, FieldView.Number value) ->
@@ -4860,7 +4864,7 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
                    interactive = true
                    label = labelText
                    value =
-                    BindingResolver.tryResolve ctx.Sources (auto value)
+                    BindingResolver.tryResolveFieldValue FieldValue.decodeNumber ctx.Sources (auto value)
                     |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.rating
                    commit = fun (v: float) -> fieldChange ctx onChange dest (Some(box v)) v |}
         | FormFieldKind.Tokens(allowFreeText, FieldView.OnTokens onChange, suggestions, FieldView.Tokens value) ->
@@ -4874,7 +4878,7 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
                    suggestions = suggestions |> Option.map (BindingResolver.resolveOptions ctx.Sources)
                    textOf = BindingResolver.resolveTextSource ctx.Sources
                    tokens =
-                    BindingResolver.tryResolve ctx.Sources (auto value)
+                    BindingResolver.tryResolveFieldValue FieldValue.decodeTokens ctx.Sources (auto value)
                     |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
                    commit = fun next -> fieldChange ctx onChange dest (Some(box next)) next |}
         | FormFieldKind.Curve(method, FieldView.OnKnots onChange, value, xs, ys) ->
