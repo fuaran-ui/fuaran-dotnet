@@ -219,7 +219,7 @@ let narrowScreenTests =
 
               Expect.contains
                   columnised
-                  ".fuaran-stack-horizontal:not(.fuaran-stack-wrap)"
+                  ".fuaran-stack-horizontal:where(:not(.fuaran-stack-wrap))"
                   "a row that does not wrap must still collapse to a column on a phone"
 
               for s in columnised do
@@ -238,21 +238,21 @@ let narrowScreenTests =
 
               Expect.equal
                   halved
-                  [ ".fuaran-layout-grid:not(.fuaran-layout-grid-declared):not(.fuaran-layout-grid-single)" ]
+                  [ ".fuaran-layout-grid:where(:not(.fuaran-layout-grid-declared):not(.fuaran-layout-grid-single))" ]
                   "the md rule must exclude a declared template (the author's answer) and a grid of one (never widened)"
           }
 
           test "below 768px a masonry becomes two columns, except a masonry of one" {
               Expect.equal
                   (narrowSelectorsSetting 768 "column-count" @"^2")
-                  [ ".fuaran-layout-masonry:not(.fuaran-layout-masonry-single)" ]
+                  [ ".fuaran-layout-masonry:where(:not(.fuaran-layout-masonry-single))" ]
                   "the md rule must not widen a masonry of one"
           }
 
           test "below 640px a counted grid becomes one column, and a declared template is never rewritten" {
               Expect.equal
                   (narrowSelectorsSetting 640 "grid-template-columns" @".")
-                  [ ".fuaran-layout-grid:not(.fuaran-layout-grid-declared)" ]
+                  [ ".fuaran-layout-grid:where(:not(.fuaran-layout-grid-declared))" ]
                   "the sm rule rewrites every grid from a count and leaves a declared template as written"
 
               for px in [ 768; 640 ] do
