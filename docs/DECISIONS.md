@@ -10,6 +10,32 @@ consequence.
 
 ---
 
+## 2026-12-16 — D85: the reference look separates with Rules, and a document that names no separation keeps meaning Borders
+
+**Ruled (2026-12-16, Phase 3205).** The shipped default separation moves from `Borders` to `Rules`: `FuaranReference`'s
+`DefaultSeparation`, `Defaults.sectionAuto`, the `:root` `--fuaran-section-auto-*` / `--fuaran-aside-auto-rule-start`
+values in `fuaran-reference-skin.css` (and so every host copy), and the TypeScript `defaultTheme.sectionAuto`. An
+undeclared section draws a hairline above itself and no frame; an undeclared aside draws a hairline beside itself. No
+reason for `Borders` was recorded; a page of framed boxes inside framed boxes was the visible cost.
+
+**The decoder question.** `DesignLanguage`'s decoder reads an absent `defaultSeparation` as `Borders`
+(`dfltField ... "defaultSeparation" SeparationStrategy.Borders`), and `Artefacts`' `fallbackGeomGrammar` does the same
+for a resolved theme that carries no `spatial` member. Both are LEFT as they are. The encoder always writes the field,
+so the default reads only a document written before the field existed, and every such document was authored, and
+looked at, under `Borders`. Moving the decoder default would change what those documents mean without a word in
+them; moving the shipped default changes only what a new design language starts from.
+
+**Rejected.** (a) Moving the decoder default with the shipped one: it silently restyles every stored language that
+predates the field, which is the opposite of what a default for an absent field is for. (b) Keeping `Borders` and
+fixing only the selectors so an outlined section draws one frame: the undeclared section would still draw a box, which
+is the frame this phase removes.
+
+**Consequences.** A host that wants the old frame sets the six `--fuaran-section-auto-*` / `--fuaran-aside-auto-rule-start`
+values `STABILITY.md` "0.121.0" lists, or chooses `Borders` in its design language. Mineral & Copper already
+separated with `Rules` and is unchanged; the Carbon & Citron preset keeps `Borders` with a `Rules` mix on purpose.
+
+---
+
 ## 2026-12-14 — D84: structured gate legs, public announcement decline, and the citable selected lane
 
 **Ruled (2026-12-14, Phase 3191).** At the start of Phase 3191, `fuaran-build dispatch metrics` recorded `205` measured gate runs in `fuaran-dotnet` costing `5,394.6` machine minutes (`89.9` machine-hours), `94` re-gates, and `48` red runs — `47` attributed to `(unnamed)` (and `1` to `count`). Meanwhile `fuaran-build check` warned on `RM-LAND-ANNOUNCE-PUBLIC` because `fuaran-dotnet/gate-reads.json` did not opt out of public-origin landing announcements while `Fuaran-UI/roadmap` already routes announcements privately via `landing.announceChannel: "../../.."`, and `run.ps1` lacked `-Lane selected -Manifest <path>` backed by a citable selector.

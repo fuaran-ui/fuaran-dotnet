@@ -1271,6 +1271,44 @@ let tests =
                   "in a form the layer stops short of that same padding"
           }
 
+          test "one painter per kind: a kind that paints its own element leaves its wrapper unpainted" {
+              // Phase 3205. A node's appearance classes sit on its wrapper, and the generic
+              // `.fuaran-appearance-*` rules paint the wrapper. A kind with ELEMENT painters
+              // (`.fuaran-kind-<k>.fuaran-appearance-* > ...`) must be in the sheet's one list
+              // of self-painting kinds, whose wrappers draw nothing, or the appearance is
+              // drawn twice; and a listed kind must have element painters, or it draws none.
+              let skin =
+                  Regex.Replace((File.ReadAllText skinCssPath).Replace("\r\n", "\n"), @"/\*[\s\S]*?\*/", "")
+
+              let elementPainters =
+                  Regex.Matches(skin, @"\.fuaran-kind-([a-z-]+)\.fuaran-appearance-[a-z]+(?:\.fuaran-tone-[a-z]+)?\s*>")
+                  |> Seq.map (fun m -> m.Groups[1].Value)
+                  |> Set.ofSeq
+
+              let neutraliser =
+                  Regex.Matches(skin, @"\.fuaran-node:is\(([^)]*)\)\[class\*=""fuaran-appearance-""\]\s*\{([^}]*)\}")
+                  |> Seq.toList
+
+              Expect.equal neutraliser.Length 1 "the sheet states the self-painting kinds in exactly one rule"
+
+              let listed =
+                  neutraliser.Head.Groups[1].Value.Split(',')
+                  |> Array.map (fun s -> s.Trim().Replace(".fuaran-kind-", ""))
+                  |> Set.ofArray
+
+              let body = neutraliser.Head.Groups[2].Value
+
+              for decl in [ "background: transparent"; "border-color: transparent"; "border-width: 0" ] do
+                  Expect.stringContains body decl (sprintf "the self-painting kinds' wrapper rule must set %s" decl)
+
+              Expect.isNonEmpty (Set.toList elementPainters) "the sheet has element painters"
+
+              Expect.equal
+                  listed
+                  elementPainters
+                  "the kinds whose wrapper draws no appearance are exactly the kinds that paint their own element"
+          }
+
           test
               "fuaran-mechanics.css is free of aesthetic colour literals and :root declarations, and concatenates cleanly with fuaran-reference-skin.css" {
               Expect.isTrue (File.Exists mechanicsCssPath) "fuaran-mechanics.css must be packaged into test output"
@@ -1335,6 +1373,15 @@ let tests =
                   |> List.filter (fun (sels, _) -> List.contains selector sels)
                   |> List.exists (fun (_, body) -> body.Contains(needle, StringComparison.Ordinal))
 
+              // The automatic treatment reads the node's wrapper (where the style
+              // classes sit) and styles the landmark inside it; a declared appearance
+              // or a separating surface on the wrapper suppresses it.
+              let undeclared =
+                  ".fuaran-node:not([class*=\"fuaran-appearance-\"]):not(.fuaran-surface-region):not(.fuaran-surface-sunken):not(.fuaran-surface-chrome):not(.fuaran-surface-overlay)"
+
+              let section = undeclared + " > .fuaran-box-section"
+              let aside = undeclared + " > .fuaran-box-aside"
+
               for tok in
                   [ "--fuaran-section-auto-bg"
                     "--fuaran-section-auto-border-width"
@@ -1342,21 +1389,29 @@ let tests =
                     "--fuaran-section-auto-shadow"
                     "--fuaran-section-auto-radius"
                     "--fuaran-section-auto-padding" ] do
-                  Expect.isTrue
-                      (hasSkinToken ".fuaran-box-section:not([class*=\"fuaran-appearance-\"])" tok)
-                      (sprintf ".fuaran-box-section:not([class*=\"fuaran-appearance-\"]) must consume %s" tok)
+                  Expect.isTrue (hasSkinToken section tok) (sprintf "%s must consume %s" section tok)
 
               Expect.isTrue
-                  (hasSkinToken
-                      ".fuaran-box-section:not([class*=\"fuaran-appearance-\"])::before"
-                      "--fuaran-section-auto-rule-top")
-                  ".fuaran-box-section:not([class*=\"fuaran-appearance-\"])::before must consume --fuaran-section-auto-rule-top"
+                  (hasSkinToken (section + "::before") "--fuaran-section-auto-rule-top")
+                  (sprintf "%s::before must consume --fuaran-section-auto-rule-top" section)
 
               Expect.isTrue
-                  (hasSkinToken
-                      ".fuaran-box-aside:not([class*=\"fuaran-appearance-\"])"
-                      "--fuaran-aside-auto-rule-start")
-                  ".fuaran-box-aside:not([class*=\"fuaran-appearance-\"]) must consume --fuaran-aside-auto-rule-start"
+                  (hasSkinToken aside "--fuaran-aside-auto-rule-start")
+                  (sprintf "%s must consume --fuaran-aside-auto-rule-start" aside)
+
+              // No rule may style a landmark by a style class on the landmark itself:
+              // the renderer never puts one there, so such a rule cannot match.
+              let deadLandmark =
+                  Regex.Match(
+                      strippedSkin,
+                      @"\.fuaran-box-[a-z]+(?:\.fuaran-(?:surface|appearance)-|:not\(\[class\*=""fuaran-appearance-)"
+                  )
+
+              Expect.isFalse
+                  deadLandmark.Success
+                  (sprintf
+                      "a selector reads a style class on a landmark element, which never carries one: %s"
+                      deadLandmark.Value)
 
               match tryFindTsMechanicsCssCopy () with
               | None -> ()
