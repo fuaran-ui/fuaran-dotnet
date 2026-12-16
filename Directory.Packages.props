@@ -61,8 +61,11 @@
          Raised 0.52.0 -> 0.53.0, the first built on Fuaran.Core 0.48.0, which the Core pins above meet: the
          evaluator computes over the 64-bit integer exactly, refuses to compare or combine one with a float,
          and reads one as a float only where a pipeline casts it. No pipeline the UI wire can carry names
-         one, so no source here changed for it. -->
-    <FuaranCoreComputeVersion>0.53.0</FuaranCoreComputeVersion>
+         one, so no source here changed for it.
+         Raised 0.53.0 -> 0.54.0, the first that takes the pinned mathematics by package (at 0.55.0, the pin
+         below) instead of shipping it. The packages pinned here move no public surface, so no source here
+         changed for it. -->
+    <FuaranCoreComputeVersion>0.54.0</FuaranCoreComputeVersion>
     <!-- The pinned mathematics (Fuaran.Compute.LinearAlgebra, Elementary, Regression, Solvers,
          Distributions), which Fuaran.Compute.DataFrame depends on. Shipped by the compute producer through
          0.53.0, and from 0.55.0 by a repository of its own on its own version line (fuaran-core#806), so
