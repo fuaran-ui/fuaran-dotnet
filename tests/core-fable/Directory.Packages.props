@@ -36,16 +36,13 @@
     <PackageVersion Update="Fuaran.Core.Text" Version="$(FuaranCoreVersion)" />
   </ItemGroup>
   <!-- The second producer (the compute repository, from 0.33.0). The script's `$ComputeOwned` list
-       names the same nine ids; keep the two in step. -->
+       names the same four ids; keep the two in step. The pinned mathematics it shipped through 0.53.0
+       is a third producer from 0.55.0 (`$MathOwned`), which no candidate run overrides: it stays at
+       the root file's FuaranComputeMathVersion pin. -->
   <ItemGroup Condition="'$(CoreFableComputeVersion)' != ''">
     <PackageVersion Update="Fuaran.Compute.DataFrame" Version="$(CoreFableComputeVersion)" />
     <PackageVersion Update="Fuaran.Compute.ColumnOps" Version="$(CoreFableComputeVersion)" />
     <PackageVersion Update="Fuaran.Compute.Conformance" Version="$(CoreFableComputeVersion)" />
     <PackageVersion Update="Fuaran.Compute.PipelineQuery" Version="$(CoreFableComputeVersion)" />
-    <PackageVersion Update="Fuaran.Compute.LinearAlgebra" Version="$(CoreFableComputeVersion)" />
-    <PackageVersion Update="Fuaran.Compute.Elementary" Version="$(CoreFableComputeVersion)" />
-    <PackageVersion Update="Fuaran.Compute.Regression" Version="$(CoreFableComputeVersion)" />
-    <PackageVersion Update="Fuaran.Compute.Solvers" Version="$(CoreFableComputeVersion)" />
-    <PackageVersion Update="Fuaran.Compute.Distributions" Version="$(CoreFableComputeVersion)" />
   </ItemGroup>
 </Project>

@@ -61,7 +61,9 @@
   <ItemGroup>
     <Compile Include="Program.fs" />
   </ItemGroup>
-  <!-- The compute packages ($ComputeOwned in the script), under their own ids from 0.36.0. -->
+  <!-- The compute packages ($ComputeOwned in the script), under their own ids from 0.36.0, and the pinned
+       mathematics they depend on ($MathOwned: shipped by the compute producer through 0.53.0, by its own
+       from 0.55.0), compiled and skipped with them. -->
   <ItemGroup Condition="'$(CoreFableSkipCompute)' != 'true'">
     <PackageReference Include="Fuaran.Compute.DataFrame" />
     <!-- First shipped at 0.32.0 (fuaran-core Phase 257); unconditional since Phase 1874 raised this repository's pin to carry it. -->

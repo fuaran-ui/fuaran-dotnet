@@ -63,6 +63,11 @@
          and reads one as a float only where a pipeline casts it. No pipeline the UI wire can carry names
          one, so no source here changed for it. -->
     <FuaranCoreComputeVersion>0.53.0</FuaranCoreComputeVersion>
+    <!-- The pinned mathematics (Fuaran.Compute.LinearAlgebra, Elementary, Regression, Solvers,
+         Distributions), which Fuaran.Compute.DataFrame depends on. Shipped by the compute producer through
+         0.53.0, and from 0.55.0 by a repository of its own on its own version line (fuaran-core#806), so
+         it is pinned on its own property, raised independently of FuaranCoreComputeVersion. -->
+    <FuaranComputeMathVersion>0.55.0</FuaranComputeMathVersion>
     <!-- The THIRD producer (fuaran#2012): the bounded program core, consumed by the two program
          adapters that moved here (src/Fuaran.UI.Program, src/Fuaran.UI.Program.Server) and their
          suites. Released packages only, never a project reference: the adapters depend on the
@@ -265,18 +270,17 @@
     <!-- Test-only, for tests/core-fable: the fourth package the compute producer ships (from 0.36.0),
          which Fuaran.Compute.Conformance references. No shipped Fuaran.UI.* package references it. -->
     <PackageVersion Include="Fuaran.Compute.PipelineQuery" Version="$(FuaranCoreComputeVersion)" />
-    <!-- The fifth package the compute producer ships (from 0.43.0): the pinned dense-matrix and
-         elementary-function library Fuaran.Compute.DataFrame now depends on. Pinned so restore and
-         tests/core-fable name it on the same compute version as its siblings. -->
-    <PackageVersion Include="Fuaran.Compute.LinearAlgebra" Version="$(FuaranCoreComputeVersion)" />
-    <!-- The four packages the compute producer ships from 0.45.0, below and beside LinearAlgebra: the pinned
-         elementary and special functions and the generator (Elementary), regression (Regression), the pinned
-         solvers (Solvers) and the pinned distributions (Distributions). DataFrame depends on them; pinned so
-         restore and tests/core-fable name each on the same compute version as its siblings (fuaran#2703). -->
-    <PackageVersion Include="Fuaran.Compute.Elementary" Version="$(FuaranCoreComputeVersion)" />
-    <PackageVersion Include="Fuaran.Compute.Regression" Version="$(FuaranCoreComputeVersion)" />
-    <PackageVersion Include="Fuaran.Compute.Solvers" Version="$(FuaranCoreComputeVersion)" />
-    <PackageVersion Include="Fuaran.Compute.Distributions" Version="$(FuaranCoreComputeVersion)" />
+    <!-- The pinned mathematics Fuaran.Compute.DataFrame depends on: the dense-matrix library
+         (LinearAlgebra), the pinned elementary and special functions and the generator (Elementary),
+         regression (Regression), the pinned solvers (Solvers) and the pinned distributions
+         (Distributions). Shipped by the compute producer from 0.43.0 / 0.45.0 through 0.53.0, and from
+         0.55.0 by their own repository, so they ride FuaranComputeMathVersion (fuaran-core#806). Pinned so
+         restore and tests/core-fable name each at one version. -->
+    <PackageVersion Include="Fuaran.Compute.LinearAlgebra" Version="$(FuaranComputeMathVersion)" />
+    <PackageVersion Include="Fuaran.Compute.Elementary" Version="$(FuaranComputeMathVersion)" />
+    <PackageVersion Include="Fuaran.Compute.Regression" Version="$(FuaranComputeMathVersion)" />
+    <PackageVersion Include="Fuaran.Compute.Solvers" Version="$(FuaranComputeMathVersion)" />
+    <PackageVersion Include="Fuaran.Compute.Distributions" Version="$(FuaranComputeMathVersion)" />
     <!-- The bounded program core (fuaran#2012), on FuaranProgramVersion (top of file). -->
     <PackageVersion Include="Fuaran.Program.Bounded" Version="$(FuaranProgramVersion)" />
     <PackageVersion Include="Fuaran.Program.Runtime" Version="$(FuaranProgramVersion)" />

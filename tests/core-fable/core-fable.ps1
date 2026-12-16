@@ -56,9 +56,13 @@
 
   TWO PRODUCERS, ONE GATE. From 0.33.0 the compute layer ships from its own repository, and
   from its 0.36.0 under its own ids — `Fuaran.Compute.DataFrame`, `Fuaran.Compute.ColumnOps`,
-  `Fuaran.Compute.Conformance`, `Fuaran.Compute.PipelineQuery`, and from 0.45.0 `.Elementary`, `.Regression`,
-  `.Solvers` and `.Distributions` — while every `Fuaran.Core.*`
-  package still ships from Fuaran.Core. This
+  `Fuaran.Compute.Conformance` and `Fuaran.Compute.PipelineQuery` — while every `Fuaran.Core.*`
+  package still ships from Fuaran.Core. The pinned mathematics the dataframe depends on
+  (`Fuaran.Compute.LinearAlgebra`, `.Elementary`, `.Regression`, `.Solvers`, `.Distributions`) shipped
+  with the compute layer through its 0.53.0 and from 0.55.0 ships from a repository of its own (the
+  `$MathOwned` list below, pinned on `FuaranComputeMathVersion`); it has no candidate override here,
+  restores at its pin from nuget.org in every run, and is compiled or skipped with the compute
+  packages. This
   repository pins the two on separate versions (`FuaranCoreComputeVersion` in
   `Directory.Packages.props`), and this gate takes a candidate for each independently:
 
@@ -128,7 +132,13 @@ $skipCompute = $coreOverride -and -not $computeOverride
 # gate references). From its 0.36.0 they carry their own ids and the `Fuaran.Compute` namespace; the
 # C#-only half is gone. Every Fuaran.Core.* package is Fuaran.Core's. Keep in step with the compute
 # ItemGroups in this directory's Directory.Packages.props and CoreFable.fsproj.
-$ComputeOwned = @('Fuaran.Compute.LinearAlgebra', 'Fuaran.Compute.DataFrame', 'Fuaran.Compute.ColumnOps', 'Fuaran.Compute.Conformance', 'Fuaran.Compute.PipelineQuery', 'Fuaran.Compute.Elementary', 'Fuaran.Compute.Regression', 'Fuaran.Compute.Solvers', 'Fuaran.Compute.Distributions')
+$ComputeOwned = @('Fuaran.Compute.DataFrame', 'Fuaran.Compute.ColumnOps', 'Fuaran.Compute.Conformance', 'Fuaran.Compute.PipelineQuery')
+# The THIRD producer (from 0.55.0): the pinned mathematics, which the compute layer shipped through its
+# 0.53.0 (fuaran-core#806). No candidate run of this gate overrides it: it resolves at its pin
+# (`FuaranComputeMathVersion`) from nuget.org, and is compiled, or skipped, with the compute packages
+# that depend on it.
+$MathOwned = @('Fuaran.Compute.LinearAlgebra', 'Fuaran.Compute.Elementary', 'Fuaran.Compute.Regression', 'Fuaran.Compute.Solvers', 'Fuaran.Compute.Distributions')
+$ComputeSide = @($ComputeOwned + $MathOwned)
 
 function Fail([string] $message) {
     Write-Host "==== core-fable: FAILED — $message" -ForegroundColor Red
@@ -242,6 +252,7 @@ function Get-CandidateIds([string] $folder, [string] $version) {
 # The version a restored package must resolve at: its producer's candidate in a cut-time run of that
 # producer, otherwise this repository's pin (which may be absent for a transitive package).
 function Get-ExpectedVersion([string] $id) {
+    if ($id -in $MathOwned) { return $pins[$id] }
     if ($id -in $ComputeOwned) { if ($computeOverride) { return $ComputeVersion } }
     elseif ($coreOverride) { return $CoreVersion }
     return $pins[$id]
@@ -257,13 +268,13 @@ if ($coreOverride) {
 
     # The candidate's own packages, less the compute layer: a candidate cut before the split still
     # carries it, and from the split on those packages come from their own producer.
-    $coreIds = @(Get-CandidateIds $coreFeedPath $CoreVersion | Where-Object { $_ -notin $ComputeOwned })
+    $coreIds = @(Get-CandidateIds $coreFeedPath $CoreVersion | Where-Object { $_ -notin $ComputeSide })
     if ($coreIds.Count -eq 0) { Fail "no Fuaran.Core.*.$CoreVersion.nupkg in $coreFeedPath" }
     [Environment]::SetEnvironmentVariable('FuaranCoreVersion', $CoreVersion)
     $modeParts.Add("Fuaran.Core $CoreVersion from $coreFeedPath ($($coreIds.Count) packages)")
 }
 else {
-    $coreIds = @($pins.Keys | Where-Object { $_ -notin $ComputeOwned })
+    $coreIds = @($pins.Keys | Where-Object { $_ -notin $ComputeSide })
 }
 
 if ($computeOverride) {
@@ -280,7 +291,8 @@ else {
     $computeIds = @($pins.Keys | Where-Object { $_ -in $ComputeOwned })
 }
 
-$surfaceIds = @(@($coreIds) + @($computeIds) | Sort-Object -Unique)
+$mathIds = @($pins.Keys | Where-Object { $_ -in $MathOwned })
+$surfaceIds = @(@($coreIds) + @($computeIds) + @($mathIds) | Sort-Object -Unique)
 
 if ($override) {
     # Each overridden producer's packages from its candidate folder and NOWHERE else; everything else
@@ -333,7 +345,7 @@ if ($override) {
     $modeLine = "cut-time run — " + ($modeParts -join '; ')
 }
 else {
-    $modeLine = "pinned — Fuaran.Core as this repository pins it ($($pins['Fuaran.Core.Conformance'])), the compute packages at $($pins['Fuaran.Compute.DataFrame'])"
+    $modeLine = "pinned — Fuaran.Core as this repository pins it ($($pins['Fuaran.Core.Conformance'])), the compute packages at $($pins['Fuaran.Compute.DataFrame']), the mathematics at $($pins['Fuaran.Compute.Regression'])"
 }
 
 Write-Host "==== core-fable: $modeLine" -ForegroundColor Cyan
@@ -420,7 +432,8 @@ try {
             $id, $resolvedVersion = $key.Split('/')
             $expected = Get-ExpectedVersion $id
             if ($expected -and $resolvedVersion -ne $expected) {
-                $what = if ($id -in $ComputeOwned) { if ($computeOverride) { 'the compute candidate' } else { 'the compute pin' } }
+                $what = if ($id -in $MathOwned) { 'the mathematics pin' }
+                elseif ($id -in $ComputeOwned) { if ($computeOverride) { 'the compute candidate' } else { 'the compute pin' } }
                 elseif ($coreOverride) { 'the candidate' } else { 'the pin' }
                 Fail "the cut-time restore resolved $key, not $what $expected"
             }
@@ -468,9 +481,9 @@ try {
     # so a skip that did not happen cannot pass for one that did.
     $modulesDir = Join-Path $outDir 'fable_modules'
     $emitted = @(if (Test-Path -LiteralPath $modulesDir) { Get-ChildItem -LiteralPath $modulesDir -Directory | ForEach-Object Name })
-    $compiled = @(if ($skipCompute) { $referenced | Where-Object { $_ -notin $ComputeOwned } } else { $referenced })
+    $compiled = @(if ($skipCompute) { $referenced | Where-Object { $_ -notin $ComputeSide } } else { $referenced })
     if ($skipCompute) {
-        $leaked = @($referenced | Where-Object { $_ -in $ComputeOwned } | Where-Object {
+        $leaked = @($referenced | Where-Object { $_ -in $ComputeSide } | Where-Object {
                 $id = $_
                 $emitted | Where-Object { $_ -match ('^' + [regex]::Escape($id) + '\.\d') }
             })
@@ -486,7 +499,7 @@ try {
     # A Core package pinned off the spine (this directory's Directory.Packages.props) is named with its
     # own version, so the line does not claim it was transpiled at the spine's.
     $offSpine = @(if (-not $coreOverride) {
-            $compiled | Where-Object { $_ -notin $ComputeOwned -and $pins[$_] -and $pins[$_] -ne $resolvedText } |
+            $compiled | Where-Object { $_ -notin $ComputeSide -and $pins[$_] -and $pins[$_] -ne $resolvedText } |
                 ForEach-Object { "$_ at $($pins[$_])" }
         })
     $offSpineNote = if ($offSpine.Count -gt 0) { "; off the spine: $($offSpine -join ', ')" } else { '' }
