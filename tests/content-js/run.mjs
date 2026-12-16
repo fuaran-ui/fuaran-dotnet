@@ -403,7 +403,9 @@ for (const c of cases) {
         // Phase 2528: the shim over the `server-driven/` corpus family.
         ["browser-leg.mjs", "the browser leg over the server-driven family"],
         // The rating control's click layer, which only layout can place.
-        ["rating-geometry.mjs", "the rating control's click geometry"]
+        ["rating-geometry.mjs", "the rating control's click geometry"],
+        // Phase 3205: which box paints a declared appearance, which only layout shows.
+        ["appearance-painter.mjs", "one painter per kind, in light and dark"]
     ];
     for (const [file, what] of legs) {
         const leg = spawnSync(process.execPath, [join(here, file), ...(selfTest ? ["--self-test"] : [])], {

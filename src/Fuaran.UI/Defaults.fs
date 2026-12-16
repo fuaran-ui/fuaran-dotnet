@@ -1182,15 +1182,18 @@ let measure: string = "54rem"
 
 let gutter: string = "clamp(1rem, 3vw, 2rem)"
 
+/// The default separation is `Rules`: an undeclared section draws a hairline above
+/// itself and no frame, and an undeclared aside a hairline beside itself. These are
+/// the values `SpatialDesigner` derives for `Rules` at a 1px rule weight.
 let sectionAuto: SectionAutoTokens =
     { SectionAutoBg = "transparent"
-      SectionAutoBorderWidth = "var(--fuaran-border-width)"
-      SectionAutoBorderColor = "var(--fuaran-surface-control-border)"
-      SectionAutoRuleTop = "0px solid transparent"
+      SectionAutoBorderWidth = "0px"
+      SectionAutoBorderColor = "transparent"
+      SectionAutoRuleTop = "1px solid var(--fuaran-surface-rule)"
       SectionAutoShadow = "none"
-      SectionAutoRadius = "var(--fuaran-radius-sm)"
-      SectionAutoPadding = "var(--fuaran-space-lg)"
-      AsideAutoRuleStart = "1px solid var(--fuaran-surface-control-border)" }
+      SectionAutoRadius = "0px"
+      SectionAutoPadding = "var(--fuaran-space-lg) 0 0"
+      AsideAutoRuleStart = "1px solid var(--fuaran-surface-rule)" }
 
 /// Tab-bar extension tokens (non-`:root`, fallback-only via `var(--fuaran-tab-*, ...)`).
 let tabBar: TabBar =
