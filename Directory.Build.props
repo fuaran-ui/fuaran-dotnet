@@ -907,8 +907,15 @@
          UI decoders refuse an embedded int64 by name. BREAKING, which a
          pre-1.0 line takes as the next minor: this number. An UNTAGGED
          DRAFT: changes of this class or lower ride it. See STABILITY.md
-         "0.120.0". -->
-    <Version>0.120.0</Version>
+         "0.120.0".
+         0.121.0 (Phase 3205, 2026-12-16) - v0.120.0 is RELEASED (tagged at
+         2924981d, 2026-12-15), so nothing rides it. This slot is opened after
+         it for Phase 3205, which changes the reference look on purpose: one
+         painter per appearance, no automatic frame, Rules as the default
+         separation. BREAKING in appearance, which a pre-1.0 line takes as the
+         next minor: this number. An UNTAGGED DRAFT: changes of this class or
+         lower ride it. See STABILITY.md "0.121.0". -->
+    <Version>0.121.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org
