@@ -1434,12 +1434,12 @@ module LayoutPlan =
                 let sc, sp =
                     styleSite pc.Csp pc.Collector pc.NodeId "grid" (Csp.Declarations.grid templateColumns gridGap)
 
-                sc, sp, Css.Class.LayoutGrid, Plan.attrs refusalAttrs
+                sc, sp, Css.Class.LayoutGrid + Css.gridFact gridTemplateColumns.IsSome cols, Plan.attrs refusalAttrs
             | BoxLayout.Masonry(cols, masonryGap) ->
                 let sc, sp =
                     styleSite pc.Csp pc.Collector pc.NodeId "masonry" (Csp.Declarations.masonry cols masonryGap)
 
-                sc, sp, Css.Class.LayoutMasonry, []
+                sc, sp, Css.Class.LayoutMasonry + Css.masonryFact cols, []
             | BoxLayout.Flex(direction, flexWrap, flexGap) ->
                 let sc, sp =
                     styleSite pc.Csp pc.Collector pc.NodeId "flex" (Csp.Declarations.flex flexGap)

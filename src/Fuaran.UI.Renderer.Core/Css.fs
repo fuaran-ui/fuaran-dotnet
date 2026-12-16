@@ -188,6 +188,20 @@ let inline customWrapper (moduleId: string) (componentId: string) : string =
 let inline stackWrap (wrap: bool) : string =
     if wrap then " fuaran-stack-wrap" else ""
 
+/// The fact a grid states beside its layout class for the narrow-screen rules
+/// (Phase 3206), which cannot read its template: `" fuaran-layout-grid-declared"` when
+/// its `templateColumns` was declared (the author's answer, left as written),
+/// else `" fuaran-layout-grid-single"` for a count of one (never widened), else `""`.
+let gridFact (declared: bool) (cols: int) : string =
+    if declared then " fuaran-layout-grid-declared"
+    elif cols = 1 then " fuaran-layout-grid-single"
+    else ""
+
+/// `" fuaran-layout-masonry-single"` for a masonry of one column, which the
+/// narrow-screen rules never widen (Phase 3206), else `""`.
+let inline masonryFact (cols: int) : string =
+    if cols = 1 then " fuaran-layout-masonry-single" else ""
+
 /// `" fuaran-fact-emphasis"` when the fact is emphasised, else `""`.
 let inline factEmphasis (emphasis: bool) : string =
     if emphasis then " fuaran-fact-emphasis" else ""
