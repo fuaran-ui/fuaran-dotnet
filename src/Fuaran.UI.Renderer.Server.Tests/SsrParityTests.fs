@@ -115,8 +115,30 @@ let private fixtures: Fixture list =
               { Defaults.gridLayout<obj> with
                   Children = [ leaf "a" ] }
         Expected =
-          [ "fuaran-layout-grid"
+          [ "fuaran-layout-grid fuaran-layout-grid-declared"
             "grid-template-columns:repeat(auto-fit, minmax(15rem, 1fr))" ] }
+
+      // Phase 3206 — the narrow-screen rules cannot read a grid's template, so
+      // a grid from a count of one, and a masonry of one, say so in a class.
+      { Name = "Layout/GridLayoutSingle"
+        Node =
+          Fuaran.gridLayout
+              "grd1"
+              { Defaults.gridLayout<obj> with
+                  Cols = 1
+                  Children = [ leaf "a" ] }
+        Expected =
+          [ "fuaran-layout-grid fuaran-layout-grid-single"
+            "grid-template-columns:repeat(1, 1fr)" ] }
+
+      { Name = "Layout/MasonrySingle"
+        Node =
+          Fuaran.masonryLayout
+              "msn1"
+              { Defaults.masonryLayout<obj> with
+                  Cols = 1
+                  Children = [ leaf "a" ] }
+        Expected = [ "fuaran-layout-masonry fuaran-layout-masonry-single"; "column-count:1" ] }
 
       { Name = "Layout/Disclosure"
         Node =
@@ -1647,6 +1669,80 @@ let ssrParityTests =
                           Expect.isFalse
                               (contains (sprintf ">%s<" name) html)
                               (sprintf "%s: icon name '%s' must not appear as text content" f.Name name)
+          }
+
+          // Phase 3206 — the narrow-screen fact sits in the layout class, so it
+          // is the same whether the template rides an inline style or, under a
+          // strict content policy, a generated class; and a grid or masonry from
+          // a count above one states nothing.
+          test "a grid's and a masonry's narrow-screen fact is identical inline and under Strict CSP" {
+              let children = [ leaf "a"; leaf "b" ]
+
+              let cases =
+                  [ "declared",
+                    Fuaran.gridLayoutTemplated
+                        "g-decl"
+                        "200px 1fr 200px"
+                        { Defaults.gridLayout<obj> with
+                            Children = children },
+                    Some "fuaran-layout-grid fuaran-layout-grid-declared"
+                    "declared, headed",
+                    Fuaran.box
+                        "g-decl-h"
+                        { Defaults.box<obj> with
+                            Layout = BoxLayout.Grid(3, Some "repeat(auto-fit, minmax(150px, 1fr))", Option.None)
+                            Heading = Some(TextSource.Literal "H")
+                            Children = children },
+                    Some "fuaran-card-body fuaran-layout-grid fuaran-layout-grid-declared"
+                    "a count of one",
+                    Fuaran.gridLayout
+                        "g-one"
+                        { Defaults.gridLayout<obj> with
+                            Cols = 1
+                            Children = children },
+                    Some "fuaran-layout-grid fuaran-layout-grid-single"
+                    "a count of three",
+                    Fuaran.gridLayout
+                        "g-three"
+                        { Defaults.gridLayout<obj> with
+                            Cols = 3
+                            Children = children },
+                    None
+                    "a masonry of one",
+                    Fuaran.masonryLayout
+                        "m-one"
+                        { Defaults.masonryLayout<obj> with
+                            Cols = 1
+                            Children = children },
+                    Some "fuaran-layout-masonry fuaran-layout-masonry-single"
+                    "a masonry of three",
+                    Fuaran.masonryLayout
+                        "m-three"
+                        { Defaults.masonryLayout<obj> with
+                            Cols = 3
+                            Children = children },
+                    None ]
+
+              let facts (html: string) =
+                  [ "fuaran-layout-grid-declared"
+                    "fuaran-layout-grid-single"
+                    "fuaran-layout-masonry-single" ]
+                  |> List.filter (fun c -> contains c html)
+
+              for name, node, expected in cases do
+                  let inlineHtml = renderHtml BindingResolver.empty node
+
+                  let strictHtml =
+                      Render.renderWithCsp (Csp.Strict "n0nce") Registry.empty BindingResolver.empty node
+
+                  Expect.isFalse (strictHtml.Contains(" style=\"")) (name + ": strict mode emits no inline style")
+                  Expect.equal (facts strictHtml) (facts inlineHtml) (name + ": the same fact in both modes")
+
+                  match expected with
+                  | Some cls ->
+                      Expect.stringContains inlineHtml cls (name + ": inline mode states the fact")
+                      Expect.stringContains strictHtml cls (name + ": strict mode states the fact")
+                  | None -> Expect.isEmpty (facts inlineHtml) (name + ": a count above one states nothing")
           } ]
 
 // ─── Phase 2885 — a Custom node's wrapper ───────────────────────────────────

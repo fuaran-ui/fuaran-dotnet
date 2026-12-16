@@ -405,7 +405,9 @@ for (const c of cases) {
         // The rating control's click layer, which only layout can place.
         ["rating-geometry.mjs", "the rating control's click geometry"],
         // Phase 3205: which box paints a declared appearance, which only layout shows.
-        ["appearance-painter.mjs", "one painter per kind, in light and dark"]
+        ["appearance-painter.mjs", "one painter per kind, in light and dark"],
+        // Phase 3206: what a row, a grid and a masonry draw at 1280, 700 and 390px.
+        ["narrow-layout.mjs", "a narrow screen keeps the layout the author declared"]
     ];
     for (const [file, what] of legs) {
         const leg = spawnSync(process.execPath, [join(here, file), ...(selfTest ? ["--self-test"] : [])], {

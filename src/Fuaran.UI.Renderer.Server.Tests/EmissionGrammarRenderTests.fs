@@ -120,6 +120,19 @@ let emissionGrammarRenderTests =
               Expect.isFalse (contains "url(" html) "the marker does not quote the refused value back"
           }
 
+          // Phase 3206 — the narrow-screen fact reads the DECLARATION, not the
+          // value that survived the grammar: a refused template is still the
+          // author's answer, so the stylesheet does not replace it with a count.
+          test "a refused templateColumns still states that a template was declared" {
+              let html = Render.render BindingResolver.empty (gridWith hostileTemplate)
+
+              Expect.isTrue
+                  (contains "fuaran-layout-grid fuaran-layout-grid-declared" html)
+                  "the grid states the declaration the narrow-screen rules leave alone"
+
+              Expect.isFalse (contains "fuaran-layout-grid-single" html) "and no count fact"
+          }
+
           test "ALLOW twin — a real track-list renders verbatim and carries no marker" {
               // If this fails the grammar has become unusable rather than
               // strict, and every irregular grid in the estate is broken.
