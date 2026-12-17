@@ -678,6 +678,32 @@ let private substB (sources: BindingSources) (b: Binding<'T>) : Binding<'T> =
 let private substBOpt (sources: BindingSources) (bo: Binding<'T> option) : Binding<'T> option =
     bo |> Option.map (substB sources)
 
+/// `substB` for a slot a CONTROL writes back to (a Select's value, a Tabs'
+/// active index / tag, a Disclosure's open flag). The renderer writes a change
+/// only to a `State` / `Filter` binding on the control, so swapping that binding
+/// for a `Static` would leave a pick nowhere to go after one re-resolution. The
+/// binding is kept, its default carrying the resolved value: a binding-blind
+/// diff still sees the value change, and a live store read wins over the default.
+/// Every other shape substitutes as `substB` does.
+let private substWritable (sources: BindingSources) (b: Binding<'T>) : Binding<'T> =
+    match b with
+    | Binding.State(key, _) ->
+        match BindingResolver.resolve sources b with
+        | Resolved v -> Binding.State(key, Some v)
+        | NotResolved
+        | Errored _
+        | I18nUnresolved _ -> b
+    | Binding.Filter(name, _) ->
+        match BindingResolver.resolve sources b with
+        | Resolved v -> Binding.Filter(name, Some v)
+        | NotResolved
+        | Errored _
+        | I18nUnresolved _ -> b
+    | _ -> substB sources b
+
+let private substWritableOpt (sources: BindingSources) (bo: Binding<'T> option) : Binding<'T> option =
+    bo |> Option.map (substWritable sources)
+
 /// `substB` for a numeric SCALAR slot (a Metric / LabelValueRow value, a trend,
 /// a progress fraction): resolved through `resolveScalarFloat`, so a scalar
 /// `Binding.Transform` yields its one cell, as the renderers read it.
@@ -784,14 +810,14 @@ let resolveOwnFields (sources: BindingSources) (node: Node<obj>) : Node<obj> =
                 { s with
                     Label = resolveText sources s.Label
                     Source = substB sources s.Source
-                    Value = substBOpt sources s.Value
+                    Value = substWritableOpt sources s.Value
                     Placeholder = resolveTextOpt sources s.Placeholder }
 
         | NodeKind.Tabs s ->
             NodeKind.Tabs
                 { s with
-                    ActiveIndex = substB sources s.ActiveIndex
-                    ActiveTag = substBOpt sources s.ActiveTag }
+                    ActiveIndex = substWritable sources s.ActiveIndex
+                    ActiveTag = substWritableOpt sources s.ActiveTag }
         | NodeKind.Stepper s ->
             NodeKind.Stepper
                 { s with
@@ -799,7 +825,7 @@ let resolveOwnFields (sources: BindingSources) (node: Node<obj>) : Node<obj> =
         | NodeKind.Disclosure s ->
             NodeKind.Disclosure
                 { s with
-                    Open = substB sources s.Open
+                    Open = substWritable sources s.Open
                     Heading = resolveText sources s.Heading }
         | NodeKind.Box s ->
             NodeKind.Box
