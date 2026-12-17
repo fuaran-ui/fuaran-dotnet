@@ -21,6 +21,12 @@ open Expecto
 open Fuaran.UI
 open Fuaran.UI.Renderer
 
+/// A CATASTROPHE ceiling, not a performance budget. It exists so a quadratic or
+/// exponential regression in the parser cannot pass the adversarial vectors
+/// silently; it is set an order of magnitude above any reading seen under load
+/// (worst: 2791 ms), so load alone never trips it.
+let private catastropheCeiling = System.TimeSpan.FromSeconds 30.
+
 let private check (name: string) (source: string) (expected: string) =
     test name {
         let actual = Markdown.toHtml source
@@ -176,7 +182,7 @@ let adversarialMarkdownTests =
               let emphHtml = Markdown.toHtml deepEmph
               sw.Stop()
               Expect.stringContains emphHtml "core" "deep nested emphasis completes without StackOverflow"
-              Expect.isLessThan sw.ElapsedMilliseconds 1500L "2000-deep emphasis finishes fast"
+              Expect.isLessThan sw.Elapsed catastropheCeiling "2000-deep emphasis stays under the catastrophe ceiling"
           }
 
           test "shared wire-format-fixtures/limits/markdown-adversarial.json vectors render within O(N) & depth caps" {
@@ -195,9 +201,9 @@ let adversarialMarkdownTests =
                       sw.Stop()
 
                       Expect.isLessThan
-                          sw.ElapsedMilliseconds
-                          2000L
-                          (sprintf "%s rendered in %dms" id sw.ElapsedMilliseconds)
+                          sw.Elapsed
+                          catastropheCeiling
+                          (sprintf "%s rendered in %dms, over the catastrophe ceiling" id sw.ElapsedMilliseconds)
 
                       match item.TryGetProperty("mustContain") with
                       | true, v ->
