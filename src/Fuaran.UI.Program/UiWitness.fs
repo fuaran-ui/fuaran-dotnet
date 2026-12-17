@@ -822,6 +822,19 @@ let resolveOwnFields (sources: BindingSources) (node: Node<obj>) : Node<obj> =
             NodeKind.Stepper
                 { s with
                     ActiveStep = substB sources s.ActiveStep }
+        | NodeKind.Switch s ->
+            // The renderer reads a Switch's selector from its own state store
+            // and falls back to the binding's default; the program's store is
+            // a different one. Carry the program's value in the default of a
+            // State / Filter selector, so a bounded write reaches the branch.
+            // Any other selector shape is left as authored.
+            match s.On with
+            | Binding.State _
+            | Binding.Filter _ ->
+                NodeKind.Switch
+                    { s with
+                        On = substWritable sources s.On }
+            | _ -> node.Kind
         | NodeKind.Disclosure s ->
             NodeKind.Disclosure
                 { s with

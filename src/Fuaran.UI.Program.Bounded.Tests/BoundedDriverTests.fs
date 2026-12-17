@@ -430,7 +430,7 @@ let tests =
               | other -> failtestf "not a select: %A" other
           }
 
-          test "a State-bound Switch selector is unchanged by re-resolution" {
+          test "a State-bound Switch selector carries the store's value through re-resolution" {
               let sources =
                   { BindingSources.empty with
                       State = Map.ofList [ "mode", o "bold" ] }
@@ -441,14 +441,18 @@ let tests =
                       { Defaults.``switch`` with
                           On = Binding.State("mode", Some "plain") }
 
+              // The renderer reads a Switch's selector from its own state store
+              // and falls back to the binding's default; the program's store is
+              // a different one, so the default must carry the value the
+              // program holds, or a bounded write never reaches the branch.
               match (UiWitness.resolveOwnFields sources node).Kind with
               | NodeKind.Switch s ->
                   Expect.equal
                       (match s.On with
                        | Binding.State(k, d) -> Some(k, d)
                        | _ -> None)
-                      (Some("mode", Some "plain"))
-                      "a Switch's selector is not substituted, so it stays a State binding"
+                      (Some("mode", Some "bold"))
+                      "the selector stays a State binding, its default carrying the store's value"
               | other -> failtestf "not a switch: %A" other
           }
 
