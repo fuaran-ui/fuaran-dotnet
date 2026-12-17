@@ -21,6 +21,12 @@ open Expecto
 open Fuaran.UI
 open Fuaran.UI.Renderer
 
+/// A CATASTROPHE ceiling, not a performance budget. It exists so a quadratic or
+/// exponential regression in the parser cannot pass the adversarial vectors
+/// silently; it is set an order of magnitude above any reading seen under load
+/// (worst: 2791 ms), so load alone never trips it.
+let private catastropheCeiling = System.TimeSpan.FromSeconds 30.
+
 let private check (name: string) (source: string) (expected: string) =
     test name {
         let actual = Markdown.toHtml source
@@ -172,10 +178,11 @@ let adversarialMarkdownTests =
               Expect.stringContains linkHtml "leaf" "link text survives"
 
               let deepEmph = String.replicate 2000 "*a " + "core" + String.replicate 2000 " a*"
-              // No wall-clock cap: elapsed time under load proves nothing about complexity.
-              // Completion without StackOverflow, plus the surviving text, is the assertion.
+              let sw = System.Diagnostics.Stopwatch.StartNew()
               let emphHtml = Markdown.toHtml deepEmph
+              sw.Stop()
               Expect.stringContains emphHtml "core" "deep nested emphasis completes without StackOverflow"
+              Expect.isLessThan sw.Elapsed catastropheCeiling "2000-deep emphasis stays under the catastrophe ceiling"
           }
 
           test "shared wire-format-fixtures/limits/markdown-adversarial.json vectors render within O(N) & depth caps" {
@@ -189,9 +196,14 @@ let adversarialMarkdownTests =
                       let id = item.GetProperty("id").GetString()
                       let kind = item.GetProperty("kind").GetString()
                       let source = item.GetProperty("source").GetString()
-                      // No wall-clock cap (unsound under load); the vector must render to
-                      // completion and meet the output assertions below.
+                      let sw = System.Diagnostics.Stopwatch.StartNew()
                       let html = Markdown.toHtml source
+                      sw.Stop()
+
+                      Expect.isLessThan
+                          sw.Elapsed
+                          catastropheCeiling
+                          (sprintf "%s rendered in %dms, over the catastrophe ceiling" id sw.ElapsedMilliseconds)
 
                       match item.TryGetProperty("mustContain") with
                       | true, v ->
