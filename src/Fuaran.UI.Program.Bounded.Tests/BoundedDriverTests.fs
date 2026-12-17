@@ -343,6 +343,115 @@ let tests =
               | other -> failtestf "not a metric: %A" other
           }
 
+          // ── A writable control's binding survives re-resolution ───────────
+          // The reference renderer writes a control's change back ONLY to a
+          // State / Filter binding on the control. Re-resolution used to swap
+          // that binding for its literal value, so after one pass a pick had
+          // nowhere to go.
+          test "a State-bound Select keeps a writable binding through re-resolution, carrying the resolved value" {
+              let node =
+                  Fuaran.select
+                      "pick"
+                      { Defaults.select with
+                          Value = Some(Binding.State("choice", Some "a")) }
+
+              let storeWith v =
+                  { BindingSources.empty with
+                      State = Map.ofList [ "choice", o v ] }
+
+              let resolved = UiWitness.resolveOwnFields (storeWith "b") node
+
+              match resolved.Kind with
+              | NodeKind.Select s ->
+                  match s.Value with
+                  | Some(Binding.State("choice", Some shown) as b) ->
+                      Expect.equal shown "b" "the resolved value is carried for display"
+                      Expect.isTrue (Fuaran.UI.BindingWalk.isWriteBackTarget b) "the pick still has somewhere to go"
+                  | other -> failtestf "the Select's value binding was not kept writable: %A" other
+
+                  // A pick writes the store; the next re-resolution of the same
+                  // base tree reads it.
+                  match (UiWitness.resolveOwnFields (storeWith "c") node).Kind with
+                  | NodeKind.Select s2 ->
+                      match s2.Value with
+                      | Some(Binding.State("choice", Some shown)) -> Expect.equal shown "c" "the pick is shown"
+                      | other -> failtestf "after the pick: %A" other
+                  | other -> failtestf "not a select: %A" other
+              | other -> failtestf "not a select: %A" other
+          }
+
+          test "a Filter-bound Select, a Tabs and a Disclosure keep their writable bindings through re-resolution" {
+              let sources =
+                  { BindingSources.empty with
+                      State = Map.ofList [ "tab", o 1; "open", o true ] }
+
+              let writable (what: string) (b: Binding<'T>) =
+                  Expect.isTrue (Fuaran.UI.BindingWalk.isWriteBackTarget b) (what + " is still a write-back target")
+
+              match
+                  (UiWitness.resolveOwnFields
+                      sources
+                      (Fuaran.tabs
+                          "t"
+                          { Defaults.tabs with
+                              ActiveIndex = Binding.State("tab", Some 0) }))
+                      .Kind
+              with
+              | NodeKind.Tabs s ->
+                  writable "Tabs.ActiveIndex" s.ActiveIndex
+
+                  match s.ActiveIndex with
+                  | Binding.State(_, Some shown) -> Expect.equal shown 1 "the resolved index is carried"
+                  | other -> failtestf "tabs: %A" other
+              | other -> failtestf "not tabs: %A" other
+
+              match
+                  (UiWitness.resolveOwnFields
+                      sources
+                      (Fuaran.disclosure
+                          "d"
+                          { Defaults.disclosure with
+                              Open = Binding.State("open", Some false) }))
+                      .Kind
+              with
+              | NodeKind.Disclosure s -> writable "Disclosure.Open" s.Open
+              | other -> failtestf "not a disclosure: %A" other
+
+              match
+                  (UiWitness.resolveOwnFields
+                      sources
+                      (Fuaran.select
+                          "f"
+                          { Defaults.select with
+                              Value = Some(Binding.Filter("region", Some "n")) }))
+                      .Kind
+              with
+              | NodeKind.Select s -> writable "Select.Value (Filter)" s.Value.Value
+              | other -> failtestf "not a select: %A" other
+          }
+
+          test "a State-bound Switch selector is unchanged by re-resolution" {
+              let sources =
+                  { BindingSources.empty with
+                      State = Map.ofList [ "mode", o "bold" ] }
+
+              let node =
+                  Fuaran.``switch``
+                      "sw"
+                      { Defaults.``switch`` with
+                          On = Binding.State("mode", Some "plain") }
+
+              match (UiWitness.resolveOwnFields sources node).Kind with
+              | NodeKind.Switch s ->
+                  Expect.equal
+                      (match s.On with
+                       | Binding.State(k, d) -> Some(k, d)
+                       | _ -> None)
+                      (Some("mode", Some "plain"))
+                      "a Switch's selector is not substituted, so it stays a State binding"
+              | other -> failtestf "not a switch: %A" other
+          }
+
           // ── End-to-end: real wire JSON → decode → bounded driver ──────────
           test "end-to-end: a decoded wire tree drives a SetState click" {
               let authored = mkTreeNode (Action.SetState("msg", Some(jv "wire"), None))
