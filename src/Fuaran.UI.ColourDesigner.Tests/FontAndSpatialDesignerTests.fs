@@ -1,6 +1,7 @@
 module Fuaran.UI.ColourDesigner.Tests.FontAndSpatialDesignerTests
 
 open System
+open System.Text.RegularExpressions
 open Expecto
 open Fuaran.UI.ColourDesigner
 
@@ -295,4 +296,64 @@ let fontAndSpatialDesignerTests =
 
               Expect.equal specRound.Typography brief.Typography "ThemeSpecification preserves TypographyBrief"
               Expect.equal specRound.Spatial brief.Spatial "ThemeSpecification preserves SpatialBrief"
+          }
+
+          test
+              "Studio.viewWithIdPrefix: two copies with different prefixes share no id, and no prefix renders view's ids" {
+              // Phase 3220. The ids are read off the wire encoding, node and form field alike.
+              let idsOf (node: Fuaran.UI.Types.Node<StudioMsg>) =
+                  Regex.Matches(Fuaran.UI.Generated.encodeNode node, "\"id\":\"([^\"]*)\"")
+                  |> Seq.map (fun m -> m.Groups[1].Value)
+                  |> List.ofSeq
+
+              let model = Studio.init ()
+              let plain = idsOf (Studio.view model)
+
+              Expect.isGreaterThan plain.Length 50 "the workbench carries its ids"
+              Expect.contains plain "studio-root" "the root keeps its id"
+              Expect.contains plain "studio-spec-json-input" "a form field keeps its id"
+
+              Expect.isTrue
+                  (plain |> List.forall (fun id -> id.StartsWith "studio-"))
+                  "every unprefixed id is a studio id"
+
+              Expect.equal
+                  (idsOf (Studio.viewWithIdPrefix "" model))
+                  plain
+                  "an empty prefix renders exactly the ids view renders"
+
+              Expect.equal
+                  (idsOf (Studio.viewWithIdPrefix "left-" model))
+                  (plain |> List.map (fun id -> "left-" + id))
+                  "a prefix goes in front of every id and changes nothing else"
+
+              let page (a: Fuaran.UI.Types.Node<StudioMsg>) (b: Fuaran.UI.Types.Node<StudioMsg>) =
+                  Fuaran.UI.Fuaran.box
+                      "page"
+                      { Fuaran.UI.Defaults.box with
+                          Children = [ a; b ] }
+
+              let shared =
+                  Set.intersect
+                      (Set.ofList (idsOf (Studio.viewWithIdPrefix "left-" model)))
+                      (Set.ofList (idsOf (Studio.viewWithIdPrefix "right-" model)))
+
+              Expect.isEmpty shared "two prefixed copies share no id"
+
+              let duplicateIds (tree: Fuaran.UI.Types.Node<StudioMsg>) =
+                  match Fuaran.UI.PreEmitValidate.validate tree with
+                  | Ok() -> []
+                  | Error defects ->
+                      defects
+                      |> List.choose (function
+                          | Fuaran.UI.PreEmitValidate.PreEmitDefect.DuplicateNodeId(id, _) -> Some id
+                          | _ -> None)
+
+              Expect.isEmpty
+                  (duplicateIds (page (Studio.viewWithIdPrefix "left-" model) (Studio.viewWithIdPrefix "right-" model)))
+                  "the validator finds no duplicate id on a page holding both"
+
+              Expect.isNonEmpty
+                  (duplicateIds (page (Studio.view model) (Studio.view model)))
+                  "two unprefixed copies do share ids: the check can fail"
           } ]

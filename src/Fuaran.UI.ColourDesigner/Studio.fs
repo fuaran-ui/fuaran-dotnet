@@ -927,7 +927,11 @@ module Studio =
         model.Brief.IdentityChroma
         |> Option.defaultValue grammar.Tones.Brand.PreferredOklch.C
 
-    let private viewIdentityTab (model: StudioModel) (grammar: DesignLanguageSpec) : Node<StudioMsg> =
+    let private viewIdentityTab
+        (idPrefix: string)
+        (model: StudioModel)
+        (grammar: DesignLanguageSpec)
+        : Node<StudioMsg> =
         let grammarOpts =
             model.Grammars |> List.map (fun g -> opt g.Id (sprintf "%s (%s)" g.Name g.Id))
 
@@ -993,23 +997,23 @@ module Studio =
         let canvas = model.Resolved.Light.Canvas
 
         Fuaran.box
-            "studio-tab-identity"
+            (idPrefix + "studio-tab-identity")
             { Defaults.box with
                 Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                 Children =
                     [ Fuaran.heading
-                          "studio-identity-heading"
+                          (idPrefix + "studio-identity-heading")
                           { Defaults.heading with
                               Level = 2
                               Text = TextSource.Literal "Design Language, Curated Presets, Typography & Spatial Policy" }
                       Fuaran.form
-                          "studio-identity-form"
+                          (idPrefix + "studio-identity-form")
                           { Defaults.form with
                               SubmitLabel = TextSource.Literal "Reset brief to grammar defaults"
                               OnSubmit = Action.dispatch StudioMsg.ResetToGrammarDefaults
                               Fields =
                                   [ { Defaults.formField with
-                                        Id = "studio-preset-select"
+                                        Id = (idPrefix + "studio-preset-select")
                                         Label = TextSource.Literal "ScientificModernism curated preset"
                                         Kind =
                                             FormFieldKind.choiceControl (
@@ -1022,7 +1026,7 @@ module Studio =
                                                     | _ -> Action.dispatch StudioMsg.NoOp)
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-grammar-select"
+                                        Id = (idPrefix + "studio-grammar-select")
                                         Label = TextSource.Literal "Design language grammar"
                                         Kind =
                                             FormFieldKind.choiceControl (
@@ -1035,7 +1039,7 @@ module Studio =
                                                     |> Action.dispatch)
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-identity-hue"
+                                        Id = (idPrefix + "studio-identity-hue")
                                         Label = TextSource.Literal "Identity OKLCH hue (0-360 deg)"
                                         Kind =
                                             FormFieldKind.rangedNumberControl (
@@ -1046,7 +1050,7 @@ module Studio =
                                                 step = 1.0
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-identity-chroma"
+                                        Id = (idPrefix + "studio-identity-chroma")
                                         Label = TextSource.Literal "Identity OKLCH chroma (0.00-0.30)"
                                         Kind =
                                             FormFieldKind.rangedNumberControl (
@@ -1057,7 +1061,7 @@ module Studio =
                                                 step = 0.01
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-accent-hue"
+                                        Id = (idPrefix + "studio-accent-hue")
                                         Label = TextSource.Literal "Secondary accent OKLCH hue (0-360 deg)"
                                         Kind =
                                             FormFieldKind.rangedNumberControl (
@@ -1068,7 +1072,7 @@ module Studio =
                                                 step = 1.0
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-accent-chroma"
+                                        Id = (idPrefix + "studio-accent-chroma")
                                         Label = TextSource.Literal "Secondary accent OKLCH chroma (0.00-0.25)"
                                         Kind =
                                             FormFieldKind.rangedNumberControl (
@@ -1079,7 +1083,7 @@ module Studio =
                                                 step = 0.005
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-paper-temp"
+                                        Id = (idPrefix + "studio-paper-temp")
                                         Label = TextSource.Literal "Paper temperature (-1.0 cool to +1.0 warm)"
                                         Kind =
                                             FormFieldKind.rangedNumberControl (
@@ -1090,7 +1094,7 @@ module Studio =
                                                 step = 0.05
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-distro-select"
+                                        Id = (idPrefix + "studio-distro-select")
                                         Label = TextSource.Literal "Chromatic distribution"
                                         Kind =
                                             FormFieldKind.segmentedChoiceControl (
@@ -1110,7 +1114,7 @@ module Studio =
                                                 Orientation.Horizontal
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-contrast-floor"
+                                        Id = (idPrefix + "studio-contrast-floor")
                                         Label = TextSource.Literal "Preferred body text contrast"
                                         Kind =
                                             FormFieldKind.segmentedChoiceControl (
@@ -1127,7 +1131,7 @@ module Studio =
                                                 Orientation.Horizontal
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-density"
+                                        Id = (idPrefix + "studio-density")
                                         Label = TextSource.Literal "Density profile"
                                         Kind =
                                             FormFieldKind.segmentedChoiceControl (
@@ -1143,7 +1147,7 @@ module Studio =
                                                 Orientation.Horizontal
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-display-font"
+                                        Id = (idPrefix + "studio-display-font")
                                         Label = TextSource.Literal "Display font family (FontCatalogue)"
                                         Kind =
                                             FormFieldKind.choiceControl (
@@ -1156,7 +1160,7 @@ module Studio =
                                                     |> Action.dispatch)
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-interface-font"
+                                        Id = (idPrefix + "studio-interface-font")
                                         Label = TextSource.Literal "Interface & body font family (FontCatalogue)"
                                         Kind =
                                             FormFieldKind.choiceControl (
@@ -1169,7 +1173,7 @@ module Studio =
                                                     |> Action.dispatch)
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-mono-font"
+                                        Id = (idPrefix + "studio-mono-font")
                                         Label = TextSource.Literal "Monospace code font family (FontCatalogue)"
                                         Kind =
                                             FormFieldKind.choiceControl (
@@ -1182,7 +1186,7 @@ module Studio =
                                                     |> Action.dispatch)
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-base-size-px"
+                                        Id = (idPrefix + "studio-base-size-px")
                                         Label = TextSource.Literal "Base font size (13-20 px)"
                                         Kind =
                                             FormFieldKind.rangedNumberControl (
@@ -1193,7 +1197,7 @@ module Studio =
                                                 step = 0.5
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-scale-ratio"
+                                        Id = (idPrefix + "studio-scale-ratio")
                                         Label = TextSource.Literal "Modular type scale ratio (1.125-1.333)"
                                         Kind =
                                             FormFieldKind.rangedNumberControl (
@@ -1204,7 +1208,7 @@ module Studio =
                                                 step = 0.025
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-separation-strategy"
+                                        Id = (idPrefix + "studio-separation-strategy")
                                         Label = TextSource.Literal "Section separation strategy"
                                         Kind =
                                             FormFieldKind.choiceControl (
@@ -1219,7 +1223,7 @@ module Studio =
                                                     Action.dispatch (StudioMsg.SetSeparationStrategy sep))
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-separation-mix"
+                                        Id = (idPrefix + "studio-separation-mix")
                                         Label = TextSource.Literal "Secondary separation mix"
                                         Kind =
                                             FormFieldKind.choiceControl (
@@ -1235,7 +1239,7 @@ module Studio =
                                                     Action.dispatch (StudioMsg.SetSecondarySeparationMix mixOpt))
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-corner-radius-px"
+                                        Id = (idPrefix + "studio-corner-radius-px")
                                         Label = TextSource.Literal "Corner radius (0-16 px)"
                                         Kind =
                                             FormFieldKind.rangedNumberControl (
@@ -1246,7 +1250,7 @@ module Studio =
                                                 step = 1.0
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-measure-rem"
+                                        Id = (idPrefix + "studio-measure-rem")
                                         Label = TextSource.Literal "Reading measure (42-68 rem)"
                                         Kind =
                                             FormFieldKind.rangedNumberControl (
@@ -1257,12 +1261,12 @@ module Studio =
                                                 step = 2.0
                                             ) } ] }
                       Fuaran.box
-                          "studio-identity-readout"
+                          (idPrefix + "studio-identity-readout")
                           { Defaults.box with
                               Layout = BoxLayout.Grid(3, None, None)
                               Children =
                                   [ Fuaran.factSpec
-                                        "studio-fact-brand"
+                                        (idPrefix + "studio-fact-brand")
                                         { Defaults.fact with
                                             Label = TextSource.Literal "Brand fg / solid / on-solid"
                                             Value =
@@ -1274,7 +1278,7 @@ module Studio =
                                                         canvas.Tones.Brand.OnSolid
                                                 ) }
                                     Fuaran.factSpec
-                                        "studio-fact-paper"
+                                        (idPrefix + "studio-fact-paper")
                                         { Defaults.fact with
                                             Label = TextSource.Literal "Paper & primary ink"
                                             Value =
@@ -1286,7 +1290,7 @@ module Studio =
                                                         (fmtRatio canvas.Baselines.PrimaryInk canvas.Baselines.SurfaceBg)
                                                 ) }
                                     Fuaran.factSpec
-                                        "studio-fact-counts"
+                                        (idPrefix + "studio-fact-counts")
                                         { Defaults.fact with
                                             Label = TextSource.Literal "Resolved slots & CSS vars"
                                             Value =
@@ -1297,7 +1301,7 @@ module Studio =
                                                         ResolvedTheme.TotalCssVariableCount
                                                 ) }
                                     Fuaran.factSpec
-                                        "studio-fact-accent"
+                                        (idPrefix + "studio-fact-accent")
                                         { Defaults.fact with
                                             Label = TextSource.Literal "Accent gfx / fg / solid"
                                             Value =
@@ -1309,7 +1313,7 @@ module Studio =
                                                         canvas.Accent.SolidBg
                                                 ) }
                                     Fuaran.factSpec
-                                        "studio-fact-typo"
+                                        (idPrefix + "studio-fact-typo")
                                         { Defaults.fact with
                                             Label = TextSource.Literal "Typography & separation"
                                             Value =
@@ -1322,12 +1326,12 @@ module Studio =
                                                         activeSepStr
                                                 ) }
                                     Fuaran.factSpec
-                                        "studio-fact-studio-frag"
+                                        (idPrefix + "studio-fact-studio-frag")
                                         { Defaults.fact with
                                             Label = TextSource.Literal "Shareable ?studio= fragment"
                                             Value = TextSource.Literal model.StudioUrlFragment } ] } ] }
 
-    let private viewSurfacesTab (model: StudioModel) : Node<StudioMsg> =
+    let private viewSurfacesTab (idPrefix: string) (model: StudioModel) : Node<StudioMsg> =
         let modeOpts = [ opt "Light" "Light Mode"; opt "Dark" "Dark Mode" ]
 
         let surfOpts =
@@ -1381,23 +1385,23 @@ module Studio =
                     TextSource.Literal(fmtRatio idle.OnSolid idle.SolidBg) ] ]
 
         Fuaran.box
-            "studio-tab-surfaces"
+            (idPrefix + "studio-tab-surfaces")
             { Defaults.box with
                 Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                 Children =
                     [ Fuaran.heading
-                          "studio-surfaces-heading"
+                          (idPrefix + "studio-surfaces-heading")
                           { Defaults.heading with
                               Level = 2
                               Text = TextSource.Literal "Surface & Token Inspector" }
                       Fuaran.form
-                          "studio-surface-controls"
+                          (idPrefix + "studio-surface-controls")
                           { Defaults.form with
                               SubmitLabel = TextSource.Literal "Inspect Light Canvas"
                               OnSubmit = Action.dispatch (StudioMsg.SetInspectedSurface ConcreteSurface.Canvas)
                               Fields =
                                   [ { Defaults.formField with
-                                        Id = "studio-preview-mode"
+                                        Id = (idPrefix + "studio-preview-mode")
                                         Label = TextSource.Literal "Theme mode"
                                         Kind =
                                             FormFieldKind.segmentedChoiceControl (
@@ -1413,7 +1417,7 @@ module Studio =
                                                 Orientation.Horizontal
                                             ) }
                                     { Defaults.formField with
-                                        Id = "studio-inspected-surface"
+                                        Id = (idPrefix + "studio-inspected-surface")
                                         Label = TextSource.Literal "Concrete surface layer"
                                         Kind =
                                             FormFieldKind.segmentedChoiceControl (
@@ -1429,7 +1433,7 @@ module Studio =
                                                 Orientation.Horizontal
                                             ) } ] }
                       Fuaran.badge
-                          "studio-surface-polarity-badge"
+                          (idPrefix + "studio-surface-polarity-badge")
                           { Defaults.badge with
                               Label =
                                   TextSource.Literal(
@@ -1441,7 +1445,7 @@ module Studio =
                                   ) }
                       |> Node.withTone ToneVariant.Info
                       Fuaran.table
-                          "studio-baselines-table"
+                          (idPrefix + "studio-baselines-table")
                           { Defaults.table with
                               Headers =
                                   [ TextSource.Literal "Baseline slot"
@@ -1450,7 +1454,7 @@ module Studio =
                                     TextSource.Literal "Contrast vs surface" ]
                               Rows = baselineRows }
                       Fuaran.table
-                          "studio-tones-table"
+                          (idPrefix + "studio-tones-table")
                           { Defaults.table with
                               Headers =
                                   [ TextSource.Literal "Tone"
@@ -1462,7 +1466,7 @@ module Studio =
                                     TextSource.Literal "OnSolid ratio" ]
                               Rows = toneRows } ] }
 
-    let private viewContrastAndCvdTab (model: StudioModel) : Node<StudioMsg> =
+    let private viewContrastAndCvdTab (idPrefix: string) (model: StudioModel) : Node<StudioMsg> =
         let cvdOpts =
             [ opt "Normal" "Normal"
               opt "Protanopia" "Protanopia"
@@ -1495,7 +1499,7 @@ module Studio =
             match sepResult with
             | Ok sep when sep.Passed ->
                 Fuaran.callout
-                    "studio-cvd-sep-callout"
+                    (idPrefix + "studio-cvd-sep-callout")
                     { Defaults.callout with
                         Heading = Some(TextSource.Literal "Brand vs Critical separation passed")
                         Body =
@@ -1510,7 +1514,7 @@ module Studio =
                 |> Node.withTone ToneVariant.Success
             | Ok sep ->
                 Fuaran.callout
-                    "studio-cvd-sep-callout"
+                    (idPrefix + "studio-cvd-sep-callout")
                     { Defaults.callout with
                         Heading = Some(TextSource.Literal "Brand vs Critical perceptual warning")
                         Body =
@@ -1521,7 +1525,7 @@ module Studio =
                 |> Node.withTone ToneVariant.Warning
             | Error e ->
                 Fuaran.callout
-                    "studio-cvd-sep-callout"
+                    (idPrefix + "studio-cvd-sep-callout")
                     { Defaults.callout with
                         Heading = Some(TextSource.Literal "Brand vs Critical audit error")
                         Body = TextSource.Literal e }
@@ -1553,23 +1557,23 @@ module Studio =
                         TextSource.Literal(fmtRatio p.Baselines.FocusRingColor p.Baselines.SurfaceBg) ] ]
 
         Fuaran.box
-            "studio-tab-cvd"
+            (idPrefix + "studio-tab-cvd")
             { Defaults.box with
                 Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                 Children =
                     [ Fuaran.heading
-                          "studio-cvd-heading"
+                          (idPrefix + "studio-cvd-heading")
                           { Defaults.heading with
                               Level = 2
                               Text = TextSource.Literal "Contrast & Machado (2009) CVD Audit" }
                       Fuaran.form
-                          "studio-cvd-form"
+                          (idPrefix + "studio-cvd-form")
                           { Defaults.form with
                               SubmitLabel = TextSource.Literal "Reset to Normal vision"
                               OnSubmit = Action.dispatch (StudioMsg.SetCvdMode VisionMode.Normal)
                               Fields =
                                   [ { Defaults.formField with
-                                        Id = "studio-cvd-mode"
+                                        Id = (idPrefix + "studio-cvd-mode")
                                         Label = TextSource.Literal "Simulated colour vision"
                                         Kind =
                                             FormFieldKind.segmentedChoiceControl (
@@ -1580,7 +1584,7 @@ module Studio =
                                             ) } ] }
                       sepCallout
                       Fuaran.table
-                          "studio-surface-audit-table"
+                          (idPrefix + "studio-surface-audit-table")
                           { Defaults.table with
                               Headers =
                                   [ TextSource.Literal "Context"
@@ -1590,7 +1594,7 @@ module Studio =
                                     TextSource.Literal "FocusRing" ]
                               Rows = surfaceAuditRows }
                       Fuaran.table
-                          "studio-diagnostics-table"
+                          (idPrefix + "studio-diagnostics-table")
                           { Defaults.table with
                               Headers =
                                   [ TextSource.Literal "Code"
@@ -1599,7 +1603,7 @@ module Studio =
                                     TextSource.Literal "Message" ]
                               Rows = diagRows } ] }
 
-    let private viewChartOptimiserTab (model: StudioModel) : Node<StudioMsg> =
+    let private viewChartOptimiserTab (idPrefix: string) (model: StudioModel) : Node<StudioMsg> =
         let afterNorm, afterCvd, afterWorst, perms =
             match model.ChartOptimisation with
             | Some r ->
@@ -1637,55 +1641,55 @@ module Studio =
               Map.ofList [ "order", box "Optimised"; "minDeltaE", box afterCvd ] ]
 
         Fuaran.box
-            "studio-tab-chart"
+            (idPrefix + "studio-tab-chart")
             { Defaults.box with
                 Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                 Children =
                     [ Fuaran.heading
-                          "studio-chart-heading"
+                          (idPrefix + "studio-chart-heading")
                           { Defaults.heading with
                               Level = 2
                               Text = TextSource.Literal "8! Categorical Chart Order Optimiser" }
                       Fuaran.box
-                          "studio-chart-actions"
+                          (idPrefix + "studio-chart-actions")
                           { Defaults.box with
                               Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
                               Children =
                                   [ Fuaran.primaryButton
-                                        "studio-chart-optimise-btn"
+                                        (idPrefix + "studio-chart-optimise-btn")
                                         { Defaults.button with
                                             Label = TextSource.Literal "Apply 8! Optimal Order"
                                             OnClick = Action.dispatch StudioMsg.OptimiseChartOrder }
                                     Fuaran.secondaryButton
-                                        "studio-chart-reset-btn"
+                                        (idPrefix + "studio-chart-reset-btn")
                                         { Defaults.button with
                                             Label = TextSource.Literal "Reset Grammar Order"
                                             OnClick = Action.dispatch StudioMsg.ResetChartOrder } ] }
                       Fuaran.box
-                          "studio-chart-metrics"
+                          (idPrefix + "studio-chart-metrics")
                           { Defaults.box with
                               Layout = BoxLayout.Grid(3, None, None)
                               Children =
                                   [ Fuaran.metric
-                                        "studio-chart-before-cvd"
+                                        (idPrefix + "studio-chart-before-cvd")
                                         { Defaults.metric with
                                             Label = TextSource.Literal "Before min adj CVD DeltaE"
                                             Value = Binding.Static(Some model.ChartBaselineCvdDeltaE)
                                             Format = CellFormat.Number(Some 1, None) }
                                     Fuaran.metric
-                                        "studio-chart-after-cvd"
+                                        (idPrefix + "studio-chart-after-cvd")
                                         { Defaults.metric with
                                             Label = TextSource.Literal "Optimal min adj CVD DeltaE"
                                             Value = Binding.Static(Some afterCvd)
                                             Format = CellFormat.Number(Some 1, None) }
                                     Fuaran.metric
-                                        "studio-chart-perms"
+                                        (idPrefix + "studio-chart-perms")
                                         { Defaults.metric with
                                             Label = TextSource.Literal "Permutations evaluated"
                                             Value = Binding.Static(Some(float perms))
                                             Format = CellFormat.Number(Some 0, None) } ] }
                       Fuaran.factSpec
-                          "studio-chart-normal-summary"
+                          (idPrefix + "studio-chart-normal-summary")
                           { Defaults.fact with
                               Label = TextSource.Literal "Normal adjacent min DeltaE (before -> optimal)"
                               Value =
@@ -1697,7 +1701,7 @@ module Studio =
                                           afterWorst
                                   ) }
                       Fuaran.chart
-                          "studio-chart-comparison-bar"
+                          (idPrefix + "studio-chart-comparison-bar")
                           { Defaults.chart with
                               Kind = ChartKind.Bar
                               Source = Binding.Static(Some(List.toSeq chartRows))
@@ -1705,7 +1709,7 @@ module Studio =
                               YFields = [ "minDeltaE" ]
                               Title = Some(TextSource.Literal "Minimum adjacent CVD DeltaE * 100") }
                       Fuaran.table
-                          "studio-chart-slots-table"
+                          (idPrefix + "studio-chart-slots-table")
                           { Defaults.table with
                               Headers =
                                   [ TextSource.Literal "Slot"
@@ -1715,7 +1719,7 @@ module Studio =
                                     TextSource.Literal "Optimal CVD" ]
                               Rows = comparisonRows } ] }
 
-    let private viewSpecimensTab (model: StudioModel) : Node<StudioMsg> =
+    let private viewSpecimensTab (idPrefix: string) (model: StudioModel) : Node<StudioMsg> =
         let sampleSeriesRows: Fuaran.UI.Types.Row list =
             [ Map.ofList [ "quarter", box "Q1"; "revenue", box 118.4; "margin", box 24.1 ]
               Map.ofList [ "quarter", box "Q2"; "revenue", box 131.0; "margin", box 26.3 ]
@@ -1726,7 +1730,7 @@ module Studio =
             model.ExtraSpecimens
             |> List.mapi (fun idx (title, buildNode) ->
                 Fuaran.box
-                    (sprintf "studio-extra-specimen-%d" idx)
+                    (idPrefix + sprintf "studio-extra-specimen-%d" idx)
                     { Defaults.box with
                         Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                         Heading = Some(TextSource.Literal title)
@@ -1736,66 +1740,66 @@ module Studio =
             model.StaticSpecimens
             |> List.mapi (fun idx (title, staticNode) ->
                 Fuaran.box
-                    (sprintf "studio-static-specimen-%d" idx)
+                    (idPrefix + sprintf "studio-static-specimen-%d" idx)
                     { Defaults.box with
                         Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                         Heading = Some(TextSource.Literal title)
                         Children = [ Node.mapMsg (fun () -> StudioMsg.NoOp) staticNode ] })
 
         Fuaran.box
-            "studio-tab-specimens"
+            (idPrefix + "studio-tab-specimens")
             { Defaults.box with
                 Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                 Children =
                     [ Fuaran.heading
-                          "studio-specimens-heading"
+                          (idPrefix + "studio-specimens-heading")
                           { Defaults.heading with
                               Level = 2
                               Text = TextSource.Literal "Analytical Specimen Preview" }
                       Fuaran.box
-                          "studio-specimen-actions"
+                          (idPrefix + "studio-specimen-actions")
                           { Defaults.box with
                               Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
                               Children =
                                   [ Fuaran.primaryButton
-                                        "studio-specimen-primary-btn"
+                                        (idPrefix + "studio-specimen-primary-btn")
                                         { Defaults.button with
                                             Label = TextSource.Literal "Primary action"
                                             OnClick = Action.dispatch StudioMsg.NoOp }
                                     Fuaran.secondaryButton
-                                        "studio-specimen-secondary-btn"
+                                        (idPrefix + "studio-specimen-secondary-btn")
                                         { Defaults.button with
                                             Label = TextSource.Literal "Secondary action"
                                             OnClick = Action.dispatch StudioMsg.NoOp }
                                     Fuaran.destructiveButton
-                                        "studio-specimen-critical-btn"
+                                        (idPrefix + "studio-specimen-critical-btn")
                                         { Defaults.button with
                                             Label = TextSource.Literal "Destructive action"
                                             OnClick = Action.dispatch StudioMsg.NoOp } ] }
                       Fuaran.box
-                          "studio-specimen-kpis"
+                          (idPrefix + "studio-specimen-kpis")
                           { Defaults.box with
                               Layout = BoxLayout.Grid(3, None, None)
                               Children =
                                   [ Fuaran.metric
-                                        "studio-specimen-metric-rev"
+                                        (idPrefix + "studio-specimen-metric-rev")
                                         { Defaults.metric with
                                             Label = TextSource.Literal "Net Revenue"
                                             Value = Binding.Static(Some 149.2)
                                             Format = CellFormat.Currency("GBP", Some 1, None) }
                                     Fuaran.metric
-                                        "studio-specimen-metric-margin"
+                                        (idPrefix + "studio-specimen-metric-margin")
                                         { Defaults.metric with
                                             Label = TextSource.Literal "Operating Margin"
                                             Value = Binding.Static(Some 0.288)
                                             Format = CellFormat.Percent(Some 1, None) }
                                     Fuaran.factSpec
-                                        "studio-specimen-fact-sample"
+                                        (idPrefix + "studio-specimen-fact-sample")
                                         { Defaults.fact with
                                             Label = TextSource.Literal "Sample window"
                                             Value = TextSource.Literal "156 ISO weeks (verified)" } ] }
                       Fuaran.callout
-                          "studio-specimen-callout"
+                          (idPrefix + "studio-specimen-callout")
                           { Defaults.callout with
                               Heading = Some(TextSource.Literal "Diagnostic Notice")
                               Body =
@@ -1803,7 +1807,7 @@ module Studio =
                                       "Specimen surface contrasts and OnSolid inks follow the active compiled theme." }
                       |> Node.withTone ToneVariant.Warning
                       Fuaran.chart
-                          "studio-specimen-chart"
+                          (idPrefix + "studio-specimen-chart")
                           { Defaults.chart with
                               Kind = ChartKind.Line
                               Source = Binding.Static(Some(List.toSeq sampleSeriesRows))
@@ -1811,7 +1815,7 @@ module Studio =
                               YFields = [ "revenue"; "margin" ]
                               Title = Some(TextSource.Literal "Quarterly Revenue & Margin") }
                       Fuaran.table
-                          "studio-specimen-table"
+                          (idPrefix + "studio-specimen-table")
                           { Defaults.table with
                               Headers =
                                   [ TextSource.Literal "Quarter"
@@ -1833,7 +1837,7 @@ module Studio =
                       yield! extraPanels
                       yield! staticPanels ] }
 
-    let private viewJsonTab (model: StudioModel) : Node<StudioMsg> =
+    let private viewJsonTab (idPrefix: string) (model: StudioModel) : Node<StudioMsg> =
         let cssPreview = Compiler.emitCss model.Resolved
 
         let statusTone, statusHeading, statusBody =
@@ -1845,29 +1849,29 @@ module Studio =
                 "All DesignLanguageSpec, ChromaticBrief, and ThemeSpecification JSON payloads are validated under WIRE_FORMAT section 21.1 limits."
 
         Fuaran.box
-            "studio-tab-json"
+            (idPrefix + "studio-tab-json")
             { Defaults.box with
                 Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                 Children =
                     [ Fuaran.heading
-                          "studio-json-heading"
+                          (idPrefix + "studio-json-heading")
                           { Defaults.heading with
                               Level = 2
                               Text = TextSource.Literal "Data-only Grammar, Brief & ThemeSpecification JSON" }
                       (Fuaran.callout
-                          "studio-import-status-callout"
+                          (idPrefix + "studio-import-status-callout")
                           { Defaults.callout with
                               Heading = Some(TextSource.Literal statusHeading)
                               Body = TextSource.Literal statusBody }
                        |> Node.withTone statusTone)
                       Fuaran.form
-                          "studio-json-recipe-form"
+                          (idPrefix + "studio-json-recipe-form")
                           { Defaults.form with
                               SubmitLabel = TextSource.Literal "Import DesignRecipe JSON (or DTCG $extensions)"
                               OnSubmit = Action.dispatch StudioMsg.ImportRecipeJson
                               Fields =
                                   [ { Defaults.formField with
-                                        Id = "studio-recipe-json-input"
+                                        Id = (idPrefix + "studio-recipe-json-input")
                                         Label = TextSource.Literal "DesignRecipe v1 JSON (WIRE_FORMAT §21.1 <= 16 KB)"
                                         Kind =
                                             FormFieldKind.textAreaControl (
@@ -1876,13 +1880,13 @@ module Studio =
                                                 (StudioMsg.UpdateRecipeImportText >> Action.dispatch)
                                             ) } ] }
                       Fuaran.form
-                          "studio-studio-fragment-form"
+                          (idPrefix + "studio-studio-fragment-form")
                           { Defaults.form with
                               SubmitLabel = TextSource.Literal "Load ?studio= session URL fragment"
                               OnSubmit = Action.dispatch StudioMsg.ImportStudioFragment
                               Fields =
                                   [ { Defaults.formField with
-                                        Id = "studio-fragment-input"
+                                        Id = (idPrefix + "studio-fragment-input")
                                         Label = TextSource.Literal "Shareable ?studio=v1.<preset>.<delta> URL fragment"
                                         Kind =
                                             FormFieldKind.textAreaControl (
@@ -1891,13 +1895,13 @@ module Studio =
                                                 (StudioMsg.UpdateStudioFragmentImportText >> Action.dispatch)
                                             ) } ] }
                       Fuaran.form
-                          "studio-json-grammar-form"
+                          (idPrefix + "studio-json-grammar-form")
                           { Defaults.form with
                               SubmitLabel = TextSource.Literal "Import DesignLanguageSpec JSON"
                               OnSubmit = Action.dispatch StudioMsg.ImportGrammarJson
                               Fields =
                                   [ { Defaults.formField with
-                                        Id = "studio-grammar-json-input"
+                                        Id = (idPrefix + "studio-grammar-json-input")
                                         Label = TextSource.Literal "DesignLanguageSpec JSON (*.design-language.json)"
                                         Kind =
                                             FormFieldKind.textAreaControl (
@@ -1906,13 +1910,13 @@ module Studio =
                                                 (StudioMsg.UpdateGrammarImportText >> Action.dispatch)
                                             ) } ] }
                       Fuaran.form
-                          "studio-json-brief-form"
+                          (idPrefix + "studio-json-brief-form")
                           { Defaults.form with
                               SubmitLabel = TextSource.Literal "Import ChromaticBrief JSON"
                               OnSubmit = Action.dispatch StudioMsg.ImportBriefJson
                               Fields =
                                   [ { Defaults.formField with
-                                        Id = "studio-brief-json-input"
+                                        Id = (idPrefix + "studio-brief-json-input")
                                         Label = TextSource.Literal "ChromaticBrief JSON (*.brief.json)"
                                         Kind =
                                             FormFieldKind.textAreaControl (
@@ -1921,13 +1925,13 @@ module Studio =
                                                 (StudioMsg.UpdateBriefImportText >> Action.dispatch)
                                             ) } ] }
                       Fuaran.form
-                          "studio-json-spec-form"
+                          (idPrefix + "studio-json-spec-form")
                           { Defaults.form with
                               SubmitLabel = TextSource.Literal "Resolve ThemeSpecification JSON"
                               OnSubmit = Action.dispatch StudioMsg.ImportSpecJson
                               Fields =
                                   [ { Defaults.formField with
-                                        Id = "studio-spec-json-input"
+                                        Id = (idPrefix + "studio-spec-json-input")
                                         Label = TextSource.Literal "ThemeSpecification JSON (*.theme-spec.json)"
                                         Kind =
                                             FormFieldKind.textAreaControl (
@@ -1935,10 +1939,12 @@ module Studio =
                                                 6,
                                                 (StudioMsg.UpdateSpecImportText >> Action.dispatch)
                                             ) } ] }
-                      Fuaran.codeBlock "studio-css-export-block" "css" cssPreview ] }
+                      Fuaran.codeBlock (idPrefix + "studio-css-export-block") "css" cssPreview ] }
 
-    /// Render the pure Fuaran-UI MVU workbench tree for `model`.
-    let view (model: StudioModel) : Node<StudioMsg> =
+    /// Render the workbench tree for `model` with `idPrefix` in front of every id in it,
+    /// node and form field alike, so two copies on one page share none. An empty prefix
+    /// renders exactly the ids `view` does.
+    let viewWithIdPrefix (idPrefix: string) (model: StudioModel) : Node<StudioMsg> =
         let grammar = activeGrammar model
 
         let tabHeaders =
@@ -1951,30 +1957,30 @@ module Studio =
             model.CompileError
             |> Option.map (fun err ->
                 Fuaran.callout
-                    "studio-compile-error"
+                    (idPrefix + "studio-compile-error")
                     { Defaults.callout with
                         Heading = Some(TextSource.Literal "Compilation Error")
                         Body = TextSource.Literal err }
                 |> Node.withTone ToneVariant.Critical)
 
         Fuaran.box
-            "studio-root"
+            (idPrefix + "studio-root")
             { Defaults.box with
                 Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                 Children =
                     [ Fuaran.box
-                          "studio-header"
+                          (idPrefix + "studio-header")
                           { Defaults.box with
                               Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                               Children =
                                   [ Fuaran.heading
-                                        "studio-title"
+                                        (idPrefix + "studio-title")
                                         { Defaults.heading with
                                             Level = 1
                                             Text = TextSource.Literal "Fuaran UI Design Studio" }
                                     |> Node.withVoice FontVoice.Display
                                     Fuaran.text
-                                        "studio-subtitle"
+                                        (idPrefix + "studio-subtitle")
                                         (sprintf
                                             "Active grammar: %s (%s v%s) · Preset: %s · Brief: %s"
                                             grammar.Name
@@ -1985,15 +1991,19 @@ module Studio =
                                     |> Node.withTone ToneVariant.Subdued ] }
                       yield! Option.toList errorBannerOpt
                       Fuaran.tabs
-                          "studio-tabs"
+                          (idPrefix + "studio-tabs")
                           { Defaults.tabs with
                               ActiveIndex = Binding.Static(Some(StudioTab.toIndex model.ActiveTab))
                               OnSelect = Some(StudioMsg.SelectTabIndex >> Action.dispatch)
                               TabHeaders = Some tabHeaders
                               Children =
-                                  [ viewIdentityTab model grammar
-                                    viewSurfacesTab model
-                                    viewContrastAndCvdTab model
-                                    viewChartOptimiserTab model
-                                    viewSpecimensTab model
-                                    viewJsonTab model ] } ] }
+                                  [ viewIdentityTab idPrefix model grammar
+                                    viewSurfacesTab idPrefix model
+                                    viewContrastAndCvdTab idPrefix model
+                                    viewChartOptimiserTab idPrefix model
+                                    viewSpecimensTab idPrefix model
+                                    viewJsonTab idPrefix model ] } ] }
+
+    /// Render the pure Fuaran-UI MVU workbench tree for `model`. Its ids are fixed, so a
+    /// page holding two copies uses `viewWithIdPrefix` with a different prefix for each.
+    let view (model: StudioModel) : Node<StudioMsg> = viewWithIdPrefix "" model
