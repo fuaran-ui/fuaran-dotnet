@@ -370,8 +370,94 @@ let private isolatedStages (surface: Surface) (samples: int) : obj =
         work ()
         now () - t0
 
+    // Phase 2818 — one RE-render of the whole surface through the client renderer with the
+    // inputs unchanged: what a host re-render pays once the lowering memo is warm.
+    //
+    // The lowerings it ran are read off the memo, not off the clock. A lowering stores a new
+    // entry under the tree's spec (`ChartLoweringMemo.set`); a hit leaves the stored entry as
+    // it was. A chart whose row source the memo cannot key (`RowKey.Unkeyed`: a lazy sequence,
+    // which is what a `Transform` source resolves to) is never stored, and `lowerVia` lowers
+    // it on every render. Such a chart leaves nothing to read, so `chartRerenderUnkeyed` counts
+    // them apart: those are lowerings by the memo's own rule, not by a measurement. The
+    // lowerings that are measured are the control's, below.
+    let rerender () : float =
+        let t0 = now ()
+        Render.renderWithSources sources dispatch surface.Tree |> ignore
+        now () - t0
+
+    do
+        // Warm, then require every chart without an entry to be one the memo declines to key;
+        // any other absence is a state this count does not understand, and it stops.
+        if not charts.IsEmpty then
+            rerender () |> ignore
+
+            for spec in charts do
+                if (Render.ChartLoweringMemo.tryGet (box spec)).IsNone then
+                    // The rows as the renderer is handed them: unlisted, unlike `resolved`.
+                    match BindingResolver.resolve<Row seq> sources spec.Source with
+                    | BindingResolver.Resolved rows ->
+                        match Render.ChartLoweringMemo.rowKeyOf rows with
+                        | Render.ChartLoweringMemo.RowKey.Unkeyed -> ()
+                        | _ -> failwithf "chart %A holds no memo entry although its rows can be keyed" spec.Kind
+                    | other -> failwithf "chart %A did not resolve: %A" spec.Kind other
+
+    let unkeyedCount =
+        charts
+        |> List.filter (fun spec -> (Render.ChartLoweringMemo.tryGet (box spec)).IsNone)
+        |> List.length
+
+    // The surfaces' own charts all resolve their rows unkeyed, so the count above has nothing
+    // to count on them. The CONTROL is the surface's first chart over the same rows held as a
+    // list, which the memo does key: one chart, rendered alone, with unchanged inputs. Its
+    // lowerings are counted the same way. The counter must be able to fail, so the control is
+    // first made to miss: its entry's row key is broken, and the next render must lower it
+    // once. A counter that read zero there would read zero everywhere.
+    let control =
+        match resolved with
+        | (spec, rows) :: _ ->
+            let keyed: ChartSpec<unit> =
+                { spec with
+                    Source = Binding.Static(Some(rows :> Row seq)) }
+
+            Some(keyed, Fuaran.chart "control-chart" keyed)
+        | [] -> None
+
+    let controlRender (tree: Node<unit>) =
+        Render.renderWithSources sources dispatch tree |> ignore
+
+    let controlLowerings (keyed: ChartSpec<unit>) (tree: Node<unit>) : int =
+        let held () =
+            match Render.ChartLoweringMemo.tryGet (box keyed) with
+            | Some entry -> entry
+            | None -> failwith "the keyed control holds no memo entry after a render"
+
+        controlRender tree
+        let before = held ()
+        controlRender tree
+        if obj.ReferenceEquals(before, held ()) then 0 else 1
+
+    let controlCount: float =
+        match control with
+        | None -> nan
+        | Some(keyed, tree) ->
+            controlRender tree
+
+            match Render.ChartLoweringMemo.tryGet (box keyed) with
+            | Some entry -> Render.ChartLoweringMemo.set (box keyed) { entry with Rows = box (obj ()) }
+            | None -> failwith "the keyed control holds no memo entry after a render"
+
+            let before = Render.ChartLoweringMemo.tryGet (box keyed)
+            controlRender tree
+
+            if obj.ReferenceEquals(before.Value, (Render.ChartLoweringMemo.tryGet (box keyed)).Value) then
+                failwith "the lowering counter read zero after the control's entry was invalidated"
+
+            float (controlLowerings keyed tree)
+
     let baseline =
         sampled samples (fun () ->
+            let rerenderMs = if charts.IsEmpty then nan else rerender ()
+
             [ "keyWalks", timed (fun () -> Render.collectReactiveKeys surface.Tree |> ignore)
               "contextCreate", timed (fun () -> Render.RenderContext.create sources dispatch surface.Tree |> ignore)
               "fragmentExpansionCold",
@@ -386,10 +472,19 @@ let private isolatedStages (surface: Surface) (samples: int) : obj =
               timed (fun () ->
                   for spec in charts do
                       rowsOf spec |> ignore)
+              // Phase 2818 — the COST OF ONE LOWERING, drawn and sanitised, called directly
+              // and never through the renderer or its memo. Not what a re-render pays: that
+              // is `chartRerender`, below.
               "chartLowering",
               timed (fun () ->
                   for spec, rows in resolved do
                       Fuaran.UI.Charts.renderSvg sources textOf spec rows |> ignore)
+              // Phase 2818 — what a RE-render of the whole surface pays through the client
+              // renderer with unchanged inputs; the charts that lower on every render because
+              // their rows cannot be keyed; and the lowerings a keyed chart paid, counted.
+              "chartRerender", rerenderMs
+              "chartRerenderUnkeyed", (if charts.IsEmpty then nan else float unkeyedCount)
+              "chartRerenderControlLowerings", controlCount
               "chartSinkSanitise",
               timed (fun () ->
                   for svg in drawn do
@@ -450,7 +545,7 @@ let private nodeStages (surface: Surface) (samples: int) : obj =
         match node.Kind with
         | NodeKind.Box spec -> Some(ElementPlan.LayoutPlan.box (planContext node.Id) spec)
         | NodeKind.Text spec -> Some(ElementPlan.DisplayPlan.text sources spec)
-        | NodeKind.Button spec -> Some(ElementPlan.InputPlan.button sources spec [])
+        | NodeKind.Button spec -> Some(ElementPlan.InputPlan.button sources Defaults.style spec [])
         | _ -> None
 
     let literals =

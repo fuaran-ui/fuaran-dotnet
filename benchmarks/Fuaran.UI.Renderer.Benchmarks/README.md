@@ -44,7 +44,7 @@ each surface's first-render markup there as `<surface>.html`; the reading always
 
 `isolated` holds what the renderer does not expose in place, measured over the surface's own inputs: `keyWalks`,
 `contextCreate`, `fragmentExpansionCold`, `fragmentExpansionMemo`, `transformEvaluation`, `chartLowering`,
-`chartSinkSanitise`, `constructWhole`, `constructReaders` (the subtrees that depend on the write, under the
+`chartRerender`, `chartRerenderUnkeyed`, `chartRerenderControlLowerings`, `chartSinkSanitise`, `constructWhole`, `constructReaders` (the subtrees that depend on the write, under the
 whole tree's context) and `constructWithoutCharts`, which calibrates the chart figures on `sites-24`.
 
 `checks` (Phase 2530) holds, per write operation, `plannedBoundaries` (what
@@ -75,3 +75,37 @@ Types API absent.
 `feliz`, on `table-200-text` only, is the control: the same surface written directly in Feliz, mounted the way
 `fullRender` mounts. `felizMatches` says its markup is byte-identical to the surface's first render, and `drive.mjs`
 refuses a run in which it is not.
+
+## Chart lowering per re-render (Phase 2818)
+
+Two rows measure charts and they answer different questions. Do not read one for the other.
+
+| Key | What it is |
+|---|---|
+| `chartLowering` | The cost of lowering and drawing every chart on the surface ONCE, called directly (`Charts.renderSvg`), never through the renderer or its memo. It is the price of a lowering, not of a re-render |
+| `chartRerender` | One re-render of the whole surface through `Render.renderWithSources` with the inputs unchanged, after a first render has warmed the lowering memo (Phase 2068). It is what a host re-render pays; `null` on a surface with no chart |
+| `chartRerenderUnkeyed` | How many of the surface's charts the memo cannot key, so `ChartLoweringMemo.lowerVia` lowers them on every render. A chart that holds no memo entry after a render is counted here only if its row source, as the renderer is handed it, is `RowKey.Unkeyed`; any other absence stops the run |
+| `chartRerenderControlLowerings` | Lowerings counted on a keyed control, the surface's first chart over its rows held as a list, rendered alone with unchanged inputs. A lowering stores a new memo entry and a hit leaves the stored one, so the count is the number of renders after which the entry is not the one held before. Before it is read the control's entry is invalidated and the next render must register a lowering, so the counter is shown able to fail |
+
+`chartRerenderUnkeyed` is the memo's own rule applied to the surface (an unkeyed chart is never stored), not a
+count of lowerings that ran: nothing the benchmark can observe without touching renderer source counts those. The
+control is what is measured.
+
+Reading, taken on this machine with Playwright's `chromium_headless_shell` (Chromium 131.0.6778.33), 30 samples,
+medians in milliseconds; `chartRerenderControlLowerings` is a count:
+
+| Surface | Charts | `chartLowering` | `chartRerender` | `constructWhole` | `chartRerenderUnkeyed` | `chartRerenderControlLowerings` |
+|---|---|---|---|---|---|---|
+| `sites-24` | 24 | 12.4 | 30.2 | 22.3 | 24 | 0 |
+| `catalog` | 7 | 3.2 | 11.6 | 9.6 | 7 | 0 |
+| `shell-40` | 40 | 26.4 | 42.5 | 35.7 | 40 | 0 |
+
+Every chart on every surface resolves its rows through a `Transform` source, which is a lazy sequence, so the
+memo does not key any of them and a re-render lowers all of them again; the re-render figure is therefore no
+cheaper than a first construct on these surfaces. The control shows the memo does what Phase 2068 says for a
+keyed source: a re-render with unchanged inputs lowers nothing. The .NET figure it sits beside is the
+`ChartLoweringTests` benchmark (`Chart lowering memo (Phase 2068)`), which prints its own counts and times when run
+and records no figure in this repository.
+
+The reading used `FUARAN_BENCH_BROWSER` unset and a locally edited copy of `drive.mjs` that launches the headless
+shell by `executablePath`: `drive.mjs` as committed selects a browser by `channel` only.
