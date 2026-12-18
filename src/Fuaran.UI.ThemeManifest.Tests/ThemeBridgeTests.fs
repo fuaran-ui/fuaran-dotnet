@@ -703,6 +703,10 @@ let unsafeInputTests =
               // SHA-256 of `Css`, and of both coverage renderings, recorded from the
               // emitter at f6fb0d95 (before Phase 3091) over the fixtures this file
               // and the package's example manifest already carry.
+              // Phase 3220 moved the reference default for `tone-subdued-fg` from #6b7280
+              // to #636b79, so the coverage reports of the manifests that leave it unmapped
+              // (brownfield, empty) name the new fallback: their console and Markdown hashes
+              // moved, and every stylesheet hash stayed as it was.
               let example =
                   match
                       Decode.decode (
@@ -724,15 +728,15 @@ let unsafeInputTests =
                     brownfield,
                     BridgeOptions.defaults,
                     "0d8210e55bd8ff354f2392d6e3023702ac650b47aa9619c0f89ec6a0ac456d0b",
-                    "e1013db898be4423c25d926fd6f565946e7ee923b8ad9e111c79ee7cafd683f4",
-                    "1f4bb5b729e370960c073db9f4206f2f3f33ebf66fca0d2907897d06a84d285d"
+                    "f7c20b90aea34ae4f0121052eba0e73a240794516f5983ac0533dfd0c3f16d43",
+                    "4380b4c48a80d6dd804eb6afd13e77f4afdaf7a39773035d9f4850115aa98bfe"
                     "brownfield, literal, all families",
                     brownfield,
                     { BridgeOptions.defaults with
                         Mode = EmitMode.Literal },
                     "ca38950c318d528ae796822cc84520ca5b5820845e75cb1e3aeed26526fc7fac",
-                    "e1013db898be4423c25d926fd6f565946e7ee923b8ad9e111c79ee7cafd683f4",
-                    "c74352491e7267411ed47e7ef8c7cf56910d4a9f67981bde354d46e51128917e"
+                    "f7c20b90aea34ae4f0121052eba0e73a240794516f5983ac0533dfd0c3f16d43",
+                    "51cee67064667070014a67d588b888624da23e1b067ec61b7ce6099bdc0259fd"
                     "brownfield, reference, tones, scoped",
                     brownfield,
                     { BridgeOptions.tonesOnly with
@@ -741,8 +745,8 @@ let unsafeInputTests =
                     // moving only this scoped CSS hash from f6fb0d95's 5f875b2f...; all five
                     // `:root` CSS hashes below remain byte-identical to f6fb0d95.
                     "2a7e53713b966fee382bc7859eea28f9c675598870f665f3c3ce753239f2ffec",
-                    "bb68c3078e4a3ca7b720c6519c49bfcd0d7fd4b0a3ff3c93a15ac986658a9baf",
-                    "b81c488a840ae4a8760546291f6b6f61353007acc1e71f66b4e3f647e4783e69"
+                    "913c87c9a54a4830ec39cbc2dbd5bc2167b6e91924faa32e43ef2c0ce9f75703",
+                    "de82ed9509e50c381e8c2aaa2da40f4525253f69cdf36384e295eda8bd5aff6d"
                     "example manifest, reference",
                     example,
                     BridgeOptions.defaults,
@@ -760,8 +764,8 @@ let unsafeInputTests =
                     ThemeManifest.empty,
                     BridgeOptions.defaults,
                     "120451b34b2d153b0acf065454d3c82e387385bb0c2d7752959ac5aa68217c83",
-                    "748a12c77b7f72851d11998f7c61b7c3b6ccb507c192abb5909120a459c00a18",
-                    "85c834befc5e2b4f4c2b7238160acf88f99ad0c6d820dae3fa3a92b9023154a8" ]
+                    "72242e639efdd6f8240bf59f8f30b8ebf5e56f1d4a74dba6ef33d2c90ee9dad0",
+                    "3e7edf71685f1d62018f4091f1dc057262dd6b9f21ced6aed56d14eac8a4607d" ]
 
               for name, manifest, options, css, console, markdown in pins do
                   let result = ThemeBridge.emitCss manifest options
