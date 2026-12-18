@@ -206,7 +206,7 @@ let private toneDefaults: (string * string) list =
       "tone-default-fg", "#1f2937"
       "tone-default-border", "#e5e7eb"
       "tone-subdued-bg", "#f3f4f6"
-      "tone-subdued-fg", "#6b7280"
+      "tone-subdued-fg", "#636b79"
       "tone-subdued-border", "#d1d5db"
       "tone-brand-bg", "#eff6ff"
       "tone-brand-fg", "#1d4ed8"

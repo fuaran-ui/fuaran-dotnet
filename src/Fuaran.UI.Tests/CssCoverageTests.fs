@@ -1143,7 +1143,7 @@ let tests =
 
               Expect.equal
                   (declaredCssProperty "color" body)
-                  (Some "var(--fuaran-tone-subdued-fg, #6b7280)")
+                  (Some "var(--fuaran-tone-subdued-fg, #636b79)")
                   "shared label rule must read --fuaran-tone-subdued-fg"
 
               for lbl in expectedLabels do

@@ -148,18 +148,22 @@ module FuaranReference =
                     "#f3f4f6"
                     "#111827"
                     "#9ca3af"
+              // The subdued ink is darker than its solid fill: #6b7280 on the subdued
+              // tint reads 4.39:1, so the ink alone moves to #636b79 (4.88:1), and the
+              // solid, the preferred colour and every state stay where they were.
               Subdued =
-                mkToneSpec
-                    false
-                    "#f3f4f6"
-                    "#6b7280"
-                    "#d1d5db"
-                    "#e5e7eb"
-                    "#4b5563"
-                    "#9ca3af"
-                    "#d1d5db"
-                    "#374151"
-                    "#6b7280"
+                { mkToneSpec
+                      false
+                      "#f3f4f6"
+                      "#6b7280"
+                      "#d1d5db"
+                      "#e5e7eb"
+                      "#4b5563"
+                      "#9ca3af"
+                      "#d1d5db"
+                      "#374151"
+                      "#6b7280" with
+                    BaselineCanvasFgHex = Some "#636b79" }
               Brand =
                 mkToneSpec
                     true

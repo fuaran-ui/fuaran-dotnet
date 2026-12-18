@@ -1039,8 +1039,8 @@ module Motion =
 let surfaces: SurfaceBaselines =
     { SurfaceBg = ColorVar.Hex "#ffffff"
       SurfaceInk = ColorVar.Hex "#1f2937"
-      SurfaceSecondaryInk = ColorVar.Hex "#6b7280"
-      SurfaceMutedInk = ColorVar.Hex "#6b7280"
+      SurfaceSecondaryInk = ColorVar.Hex "#636b79"
+      SurfaceMutedInk = ColorVar.Hex "#636b79"
       SurfaceRule = ColorVar.Hex "#e5e7eb"
       SurfaceControlBorder = ColorVar.Hex "#d1d5db"
       FocusRingColor = ColorVar.Hex "#93c5fd"
@@ -1065,7 +1065,7 @@ let private toneStop
 
 let tones: Tones =
     { Default = toneStop "#ffffff" "#1f2937" "#e5e7eb" "#e5e7eb" "#1f2937" "#ffffff"
-      Subdued = toneStop "#f3f4f6" "#6b7280" "#d1d5db" "#d1d5db" "#6b7280" "#ffffff"
+      Subdued = toneStop "#f3f4f6" "#636b79" "#d1d5db" "#d1d5db" "#6b7280" "#ffffff"
       Brand = toneStop "#eff6ff" "#1d4ed8" "#93c5fd" "#93c5fd" "#1d4ed8" "#ffffff"
       Success = toneStop "#ecfdf5" "#047857" "#6ee7b7" "#6ee7b7" "#047857" "#ffffff"
       Warning = toneStop "#fffbeb" "#b45309" "#fcd34d" "#fcd34d" "#b45309" "#ffffff"
@@ -1201,7 +1201,7 @@ let tabBar: TabBar =
       PaddingX = "24px"
       IndicatorColor = ColorVar.CssRaw "var(--fuaran-tone-brand-fg, #1d4ed8)"
       IndicatorHeight = "2px"
-      TextColor = ColorVar.CssRaw "var(--fuaran-tone-subdued-fg, #6b7280)"
+      TextColor = ColorVar.CssRaw "var(--fuaran-tone-subdued-fg, #636b79)"
       TextActiveColor = ColorVar.CssRaw "var(--fuaran-tone-brand-fg, #1d4ed8)"
       TextHoverColor = ColorVar.CssRaw "var(--fuaran-tone-brand-hover-fg, #1e40af)" }
 
