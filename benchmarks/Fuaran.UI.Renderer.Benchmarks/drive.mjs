@@ -2,6 +2,7 @@
 // that did not do its work, and writes the reading. See README.md.
 //   node drive.mjs <out.json> [samples]
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { cpus, platform, release, totalmem } from "node:os";
@@ -39,8 +40,18 @@ const server = createServer(async (req, res) => {
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const { port } = server.address();
 
+// FUARAN_BROWSER names a browser executable to launch in place of a channel, for a machine whose installed
+// browser build is not the one playwright-core expects.
+const executablePath = process.env.FUARAN_BROWSER;
+if (executablePath !== undefined && !existsSync(executablePath)) {
+  console.error(`FUARAN_BROWSER names no file: ${executablePath}`);
+  server.close();
+  process.exit(1);
+}
 const browser = await chromium.launch({
-  channel: process.env.FUARAN_BENCH_BROWSER ?? "msedge",
+  ...(executablePath !== undefined
+    ? { executablePath }
+    : { channel: process.env.FUARAN_BENCH_BROWSER ?? "msedge" }),
   headless: true,
   args: ["--js-flags=--expose-gc"],
 });
