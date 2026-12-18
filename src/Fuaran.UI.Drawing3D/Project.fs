@@ -701,6 +701,83 @@ module Project =
         |> Option.filter (fun s -> Limits.isFinite s && s > 0.0)
         |> Option.defaultValue defaultLabelFontSize
 
+    /// The box a lowered literal label occupies: left, top, right, bottom, measured as
+    /// `placeLabel` measures it. `None` for a non-literal text.
+    let private labelBox (x: float) (y: float) (text: TextSource) (ds: DrawStyle) =
+        match text with
+        | TextSource.Literal s when not (String.IsNullOrEmpty s) ->
+            let fs =
+                ds.FontSize
+                |> Option.filter (fun f -> Limits.isFinite f && f > 0.0)
+                |> Option.defaultValue defaultLabelFontSize
+
+            let w = TextMetrics.width fs s
+
+            let left =
+                match ds.TextAnchor with
+                | Some TextAnchor.Middle -> x - w * 0.5
+                | Some TextAnchor.End -> x - w
+                | _ -> x
+
+            Some(left, y - TextMetrics.lineHeight fs labelLineHeightFactor, left + w, y)
+        | _ -> None
+
+    /// The most line steps a label is moved from its anchor to clear its neighbours.
+    [<Literal>]
+    let private maxLabelNudge = 8
+
+    /// Keep lowered labels from drawing on top of one another. Labels are taken in
+    /// authored order; one whose box crosses a label already placed is moved down, then
+    /// up, by whole line heights (one, then two, ...) to the first slot that is inside
+    /// the view box and clear of every placed box. Nothing is dropped: a label no slot
+    /// frees stays where it was. A label that overlaps nothing is returned unchanged,
+    /// so a scene without crowding lowers to the bytes it lowered to before.
+    let private separateLabels (vb: ViewBox) (items: RenderItem list) : RenderItem list =
+        let minY, maxY = vb.MinY, vb.MinY + vb.Height
+
+        // Boxes that touch are clear; the tolerance is the lowering's 3-dp rounding.
+        let eps = 1e-3
+
+        let crosses (l1: float, t1: float, r1: float, b1: float) (l2: float, t2: float, r2: float, b2: float) =
+            l1 < r2 - eps && l2 < r1 - eps && t1 < b2 - eps && t2 < b1 - eps
+
+        let placed: (float * float * float * float) list ref = ref []
+
+        let free (box: float * float * float * float) =
+            placed.Value |> List.forall (fun other -> not (crosses box other))
+
+        items
+        |> List.sortBy _.Order
+        |> List.map (fun item ->
+            match item.Shape with
+            | Shape.Label(x, y, text, ds) ->
+                match labelBox x y text ds with
+                | None -> item
+                | Some(l, t, r, b) ->
+                    if free (l, t, r, b) then
+                        placed.Value <- (l, t, r, b) :: placed.Value
+                        item
+                    else
+                        let lh = b - t
+
+                        let candidates =
+                            [ for k in 1..maxLabelNudge do
+                                  yield float k * lh
+                                  yield -(float k) * lh ]
+                            |> List.filter (fun dy -> t + dy >= minY && b + dy <= maxY)
+                            |> List.tryFind (fun dy -> free (l, t + dy, r, b + dy))
+
+                        match candidates with
+                        | Some dy ->
+                            placed.Value <- (l, t + dy, r, b + dy) :: placed.Value
+
+                            { item with
+                                Shape = Shape.Label(x, roundCoord (y + dy), text, ds) }
+                        | None ->
+                            placed.Value <- (l, t, r, b) :: placed.Value
+                            item
+            | _ -> item)
+
     /// Lower a `Scene3D` through `cam` into a canonical, finite-coordinate
     /// `Fuaran.UI.Types.DrawingSpec` sorted deterministically by painter's algorithm.
     let project (cam: Camera3D) (scene: Scene3D) : DrawingSpec =
@@ -1173,7 +1250,7 @@ module Project =
         let quantizeDepth (d: float) : float = floor (d * 100000.0 + 0.5)
 
         let sortedShapes =
-            items
+            (separateLabels vb items)
             |> List.sortWith (fun a b ->
                 let cmp = compare (quantizeDepth b.Depth) (quantizeDepth a.Depth)
                 if cmp <> 0 then cmp else compare a.Order b.Order)
