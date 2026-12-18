@@ -921,8 +921,15 @@
          look, and an optional id prefix on the colour designer's Studio view.
          Additive, which a pre-1.0 line takes as the next minor: this number.
          An UNTAGGED DRAFT: changes of this class or lower ride it. See
-         STABILITY.md "0.122.0". -->
-    <Version>0.122.0</Version>
+         STABILITY.md "0.122.0".
+         0.123.0 (Phase 2843, 2026-12-18) - v0.122.0 is RELEASED (tagged at
+         4f7d2ac9, 2026-12-18), so nothing rides it. This slot is opened after
+         it for Phase 2843, which adds two members to ChartSpec (a record
+         field is breaking for a consumer that constructs the record), which a
+         pre-1.0 line takes as the next minor: this number. An UNTAGGED
+         DRAFT: changes of this class or lower ride it. See STABILITY.md
+         "0.123.0". -->
+    <Version>0.123.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

@@ -7816,7 +7816,13 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.122.0 (DRAFT — untagged) — the slot after 0.121.0, opened by Phase 3220 (contrast and type in light sections, and `Studio.view`'s id prefix)
+## 0.123.0 (DRAFT — untagged) — the slot after 0.122.0, opened by Phase 2843 (the chart layout members `orientation` and `facetField`), whose change is breaking
+
+- **The slot opened after 0.122.0 was released (`fuaran#2843`).** Phase 2843's entries follow as they land.
+
+---
+
+## 0.122.0 (RELEASED — tagged v0.122.0 at 4f7d2ac9, 2026-12-18) — the slot after 0.121.0, opened by Phase 3220 (contrast and type in light sections, and `Studio.view`'s id prefix)
 
 - **`Fuaran.UI.Renderer` (the reference stylesheets), `Fuaran.UI` (`Defaults.tones`, `Defaults.theme.Surfaces`, `Defaults.tabBar`), `Fuaran.UI.ColourDesigner` (`FuaranReference`), `Fuaran.UI.ThemeManifest` (the reference defaults), `Fuaran.UI.Renderer.Web` (the embedded browser renderer) — contrast and type in the reference look (`fuaran#3220`, additive; no signature, class or markup change).** What moves, as a host sees it: (1) inside a Section or Aside whose node declares Solid, the neutral inks (`--fuaran-tone-default-fg`, `--fuaran-tone-subdued-fg`, the three `--fuaran-surface-*-ink`) take the wrapper's on-solid ink and the neutral fills (`--fuaran-tone-default-bg`, `--fuaran-tone-subdued-bg`, `--fuaran-surface-bg`) go clear, so text in a light Solid section, aside or card reads at the on-solid contrast instead of 1:1; (2) the light subdued ink, and with it the secondary and muted surface inks, move from `#6b7280` to `#636b79` (the subdued pair 4.39:1 to 4.88:1; the solid fill and the disabled ink unchanged; dark unchanged); (3) a code block's `code` element, and the custom-kind placeholder's property and defect lines, name `var(--fuaran-font-mono, …)` instead of the browser's generic `monospace`; (4) the callout joins the one-painter list, so a declared appearance draws once, on the callout box; (5) the four `.fuaran-card` weight and emphasis selectors, which no host's renderer matched, are removed. Since 0.121.0 a Section inside a wrapper with an appearance or a separating surface draws no automatic box of its own; the migration note now says so. **What a host does:** nothing, unless it pinned `#6b7280` as a default ink or hand-writes `fuaran-card` inside a weight or emphasis class. See `docs/migrations/3220-light-section-contrast-and-type.md`.
 - **`Fuaran.UI.ColourDesigner` — `Studio.viewWithIdPrefix` (`fuaran#3220`, additive).** `Studio.view` gives every node and form field a fixed id, so two Studio views on one page shared every id. `viewWithIdPrefix (idPrefix: string) (model: StudioModel)` renders the same tree with `idPrefix` in front of every id; `view` is `viewWithIdPrefix ""`, so its ids are unchanged. **What a consumer does:** nothing, unless it shows two Studio views on one page.
