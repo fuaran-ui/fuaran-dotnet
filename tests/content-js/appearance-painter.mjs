@@ -197,8 +197,8 @@ const measure = (browser, { mechanics, skin }) =>
 
 /** Each perturbation removes or reverts one rule this phase rests on; the leg must go red on it. */
 const PERTURBATIONS = [
-    ["a button's and a badge's wrapper paints its appearance too", "skin",
-        /\.fuaran-node:is\(\.fuaran-kind-button, \.fuaran-kind-badge\)\[class\*="fuaran-appearance-"\] \{[^}]*\}/, ""],
+    ["a button's, a badge's and a callout's wrapper paints its appearance too", "skin",
+        /\.fuaran-node:is\(\.fuaran-kind-button, \.fuaran-kind-badge, \.fuaran-kind-callout\)\[class\*="fuaran-appearance-"\] \{[^}]*\}/, ""],
     ["the automatic section frame reads a class the landmark never carries", "skin",
         /\.fuaran-node:not\(\[class\*="fuaran-appearance-"\]\)[^{]*?> \.fuaran-box-section/g, '.fuaran-box-section:not([class*="fuaran-appearance-"])'],
     ["the default separation is Borders", "skin",
