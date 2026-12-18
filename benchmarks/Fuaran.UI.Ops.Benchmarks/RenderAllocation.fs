@@ -33,6 +33,11 @@ open Fuaran.UI.Renderer
 //  and it would swamp exactly the costs this phase moved. What is measured is
 //  the spine: the vocabulary a node's chrome is built from, the reactive walk a
 //  frame pays before it renders anything, and the store merge that precedes it.
+//
+//  The SERVER renderer is a different function, and it IS measured here, in the
+//  SSR family at the end of this file (Phase 3058): `Renderer.Server.Render.render`
+//  emits the HTML string itself through its own string emitter, with no Feliz in
+//  the path, so its time and allocation are the render's own and nothing else's.
 // ============================================================================
 
 /// Boxed-value helper — the `Corpus` / `FragmentMemoTests` `Unchecked.nonNull`
@@ -196,3 +201,120 @@ let measureFragmentExpansionMemo (s: Scenario) (count: int) : float * float =
     let b = fragmentBody s
     FragmentExpansion.clear ()
     measureOp count (fun () -> (Render.expandFragment "ref1." b).Id.Length)
+
+// ─── SSR HTML generation (Phase 3058) ──────────────────────────────────────
+//
+//  The full server render, surface by surface: `Renderer.Server.Render.render`
+//  from a `Node` to the HTML string a page ships, and `Hydration.renderHydratable`,
+//  the same string plus the embedded wire tree a client hydrates from. The
+//  surfaces are the renderer benchmark's own (`Surfaces.fs`, linked rather than
+//  copied), so the client and server readings name the same trees.
+//
+//  Each render is timed on its own and the MEDIAN reported, so one collection
+//  pause moves one sample rather than the figure. Allocation is the whole run's
+//  `GC.GetAllocatedBytesForCurrentThread` delta over the render count, and the
+//  output size is the UTF-8 byte count of the HTML, which is also the leg's
+//  checksum: every render of a surface must produce the same byte count, or the
+//  leg fails rather than reporting a figure over two different outputs.
+
+/// One SSR leg: a named surface, the sources it renders against, and the render.
+type SsrLeg =
+    { Name: string; Render: unit -> string }
+
+/// The filter values `sites-24`'s charts read, one per declared chip, so every
+/// Transform runs its filter and its tail rather than stopping at an unbound
+/// parameter.
+let private siteFilters: Map<string, obj> =
+    Map.ofList
+        [ "region", v (box "north")
+          "genre", v (box "drama")
+          "month", v (box "jan")
+          "floor", v (box 10.0) ]
+
+let private surface (name: string) : Fuaran.UI.Renderer.Benchmarks.Surfaces.Surface =
+    Fuaran.UI.Renderer.Benchmarks.Surfaces.all |> List.find (fun s -> s.Name = name)
+
+/// The surface's tree as the server renderer takes it, and sources holding one
+/// value for the key its write channel names.
+let private ssrInput (name: string) : Node<obj> * BindingSources =
+    let s = surface name
+    // The surfaces dispatch no message on the server; `box ()` is null, so a plain object stands in.
+    let tree = Node.mapMsg (fun () -> obj ()) s.Tree
+    let first = fst s.Values
+
+    let sources =
+        match s.Channel with
+        | Fuaran.UI.Renderer.Benchmarks.Surfaces.StateWrite ->
+            { Fuaran.UI.BindingSources.empty with
+                State = Map.ofList [ s.Key, first ] }
+        | Fuaran.UI.Renderer.Benchmarks.Surfaces.FilterWrite ->
+            { Fuaran.UI.BindingSources.empty with
+                Filters = siteFilters }
+
+    tree, sources
+
+let private renderLeg (name: string) : SsrLeg =
+    let tree, sources = ssrInput name
+
+    { Name = name
+      Render = fun () -> Fuaran.UI.Renderer.Server.Render.render sources tree }
+
+let private hydratableLeg (name: string) : SsrLeg =
+    let tree, sources = ssrInput name
+
+    { Name = $"hydratable.{name}"
+      Render = fun () -> Fuaran.UI.Renderer.Server.Hydration.renderHydratable sources tree }
+
+/// The four SSR legs: three surfaces through `render`, and `catalog` (every kind
+/// the catalog declares) through `renderHydratable`.
+let ssrLegs: SsrLeg list =
+    [ renderLeg "sites-24"
+      renderLeg "catalog"
+      renderLeg "table-200"
+      hydratableLeg "catalog" ]
+
+/// One leg's reading.
+type SsrReading =
+    { MedianNs: float
+      AllocB: float
+      OutputBytes: int }
+
+/// Median time, mean allocation and output bytes per render, over `count`
+/// renders after `warmup` untimed ones. Fails when two renders of the leg differ
+/// in output size: a non-deterministic surface has no single figure.
+let measureSsr (leg: SsrLeg) (warmup: int) (count: int) : SsrReading =
+    let bytesOf (html: string) = Text.Encoding.UTF8.GetByteCount html
+    let expected = bytesOf (leg.Render())
+
+    for _ in 1..warmup do
+        leg.Render() |> ignore
+
+    let samples = Array.zeroCreate<int64> count
+    let mutable mismatch = 0
+    let allocBefore = GC.GetAllocatedBytesForCurrentThread()
+
+    for i in 0 .. count - 1 do
+        let t0 = Stopwatch.GetTimestamp()
+        let html = leg.Render()
+        samples[i] <- Stopwatch.GetTimestamp() - t0
+
+        // Outside the timed window; `GetByteCount` allocates nothing.
+        if bytesOf html <> expected then
+            mismatch <- mismatch + 1
+
+    let allocAfter = GC.GetAllocatedBytesForCurrentThread()
+
+    if mismatch > 0 then
+        failwithf "ssr leg %s: %d render(s) differed from the first's %d bytes" leg.Name mismatch expected
+
+    Array.sortInPlace samples
+
+    let median =
+        if count % 2 = 1 then
+            float samples[count / 2]
+        else
+            (float samples[count / 2 - 1] + float samples[count / 2]) / 2.0
+
+    { MedianNs = median * 1e9 / float Stopwatch.Frequency
+      AllocB = float (allocAfter - allocBefore) / float count
+      OutputBytes = expected }
