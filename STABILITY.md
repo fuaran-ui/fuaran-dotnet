@@ -7816,7 +7816,13 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.121.0 (DRAFT — untagged) — the slot after 0.120.0, opened by Phase 3205 (the reference look), whose change is breaking; Phase 3206 (the narrow layout) rides it
+## 0.122.0 (DRAFT — untagged) — the slot after 0.121.0, opened by Phase 3220 (contrast and type in light sections, and `Studio.view`'s id prefix)
+
+- **The slot opened after 0.121.0 was released (`fuaran#3220`).** Nothing rides it yet; Phase 3220's entries follow as they land.
+
+---
+
+## 0.121.0 (RELEASED — tagged v0.121.0 at 30e1a322, 2026-12-16) — the slot after 0.120.0, opened by Phase 3205 (the reference look), whose change is breaking; Phase 3206 (the narrow layout) rides it
 
 - **`Fuaran.UI.Renderer` (the reference stylesheets), `Fuaran.UI` (`Defaults.sectionAuto`), `Fuaran.UI.ColourDesigner` (`FuaranReference`), `Fuaran.UI.Renderer.Web` (the embedded browser renderer) — a style is painted once, and the reference look adds no frame (`fuaran#3205`, breaking in appearance; no signature, class or markup change).** What moves, as a host sees it:
   - **One painter per kind.** A node's style classes sit on its wrapper, and the generic `.fuaran-appearance-*` rules paint the wrapper. A button already painted a declared appearance on its own element, so an outlined or filled button drew two frames, the outer one the full width of its row. Buttons and badges now paint their own element only, and one rule (`.fuaran-node:is(.fuaran-kind-button, .fuaran-kind-badge)[class*="fuaran-appearance-"]`) leaves their wrapper unpainted. A badge draws Plain, Outline and Solid itself; Subtle stays its pill. Every other kind is painted on its wrapper, as before.
