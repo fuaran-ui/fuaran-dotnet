@@ -113,6 +113,7 @@ keyed by metric id:
 ```powershell
 dotnet run -c Release --project benchmarks/Fuaran.UI.Ops.Benchmarks -- hit-rate
 dotnet run -c Release --project benchmarks/Fuaran.UI.Ops.Benchmarks -- render-alloc 20000
+dotnet run -c Release --project benchmarks/Fuaran.UI.Ops.Benchmarks -- ssr-render 200
 dotnet run -c Release --project benchmarks/Fuaran.UI.Ops.Benchmarks -- append-rate 20000
 dotnet run -c Release --project benchmarks/Fuaran.UI.Ops.Benchmarks -- escape-rate 20000
 dotnet run -c Release --project benchmarks/Fuaran.UI.Ops.Benchmarks -- tree-diff 20
@@ -167,6 +168,49 @@ entry (`decodeNodeObj` / `decodeOp` over the encoded string), the render-then-re
 route a reader holding a Core `JVal` used to take (`Canon.render`, then the text entry),
 and the `JVal` entry (`decodeNodeObjJVal` / `decodeOpJVal`). All three run in one process,
 so the route-against-route comparison does not depend on the machine's state between runs.
+
+## SSR HTML generation (`ssr-render`, Phase 3058)
+
+`ssr-render [count]` (default 200) times the FULL server render — `Renderer.Server.Render.render`,
+a `Node` to the HTML string a page ships — over three surfaces of the renderer benchmark
+(`../Fuaran.UI.Renderer.Benchmarks/Surfaces.fs`, referenced rather than copied, so the client and
+server readings name the same trees), and `catalog` once more through
+`Hydration.renderHydratable`, which adds the embedded wire tree a client hydrates from. It is not a
+baseline metric and has no `capture` target: it prints, per leg, the MEDIAN time of `count`
+individually timed renders (after `count / 10` untimed ones), the allocated bytes per render, and
+the UTF-8 byte count of the output. The byte count is also the leg's checksum: the run fails if any
+render of a leg differs from the first.
+
+`sites-24` renders against filter values for all four declared chips, so each of its 24 charts
+runs its Transform (a filter over the 2,000-row table, then a group or a sorted top five) and
+lowers to a drawing; `catalog` and `table-200` render against a value for the key their write
+channel names. The client renderer's own render is a different function and stays outside this
+project — see `RenderAllocation.fs`'s header.
+
+```powershell
+dotnet run -c Release --project benchmarks/Fuaran.UI.Ops.Benchmarks -- ssr-render 200
+```
+
+### The before-baseline (2026-12-18)
+
+Recorded before any SSR optimisation touches `Markup.fs`, on tree `438b9d4d` (Release, .NET SDK
+10.0.203, x64, 16 logical cores), 200 renders per leg:
+
+| leg | median_us | alloc_b / render | output_bytes |
+|---|---:|---:|---:|
+| `sites-24` | 6500.9 | 5,425,205 | 197,816 |
+| `catalog` | 2371.1 | 5,219,369 | 291,545 |
+| `table-200` | 1910.6 | 4,922,805 | 194,202 |
+| `hydratable.catalog` | 11068.6 | 14,319,129 | 428,106 |
+
+**Conditions.** The machine is shared by concurrent sessions, so the reading was taken in a window
+(21:40:08Z to 21:40:28Z) with no other build, test, compiler or browser process running at its
+start or end, and the gate queue empty; a Windows Disk Cleanup process seen three minutes earlier
+had exited by the window's end, and whether it overlapped the window is not known. Two earlier runs
+the same evening, minutes before other sessions' builds were seen running, read `output_bytes`
+identically, `alloc_b` within 0.2% of the table and `median_us` up to 38% higher (`table-200`:
+2632.2). Read `alloc_b` and `output_bytes` as the figures a later change is held to, and
+`median_us` as a figure that needs a quiet machine and a same-session before/after pair.
 
 The pending templates are regenerated with `-- emit-template` / `-- emit-op-template` /
 `-- emit-render-template` after a catalogue change.
