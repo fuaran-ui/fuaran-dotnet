@@ -135,14 +135,38 @@ let cases: (string * Camera3D * Primitive3D) list =
       "method-of-images", conformalCamera, conformalAxes 3.0
       "wavefront-trilateration", conformalCamera, conformalAxes 2.8 ]
 
+/// Three labels whose points project to the same screen position and one nearby: with no
+/// placement step every box lies on its neighbour's.
+let crowdedScene: Scene3D =
+    let style = Style3D.defaults |> Style3D.withFontSize 4.0
+
+    let label (sx: float) (sy: float) (t: string) =
+        Primitive3D.labelText (atScreen sx sy) t style
+
+    Scene3D.create
+        labelViewBox
+        [ label 40.0 30.0 "Alpha"
+          label 40.0 30.0 "Beta"
+          label 42.0 31.0 "Gamma"
+          label 70.0 30.0 "Far" ]
+
 /// Every case's placement lines, in order.
 let placementLines () : string list =
-    cases
-    |> List.collect (fun (name, cam, prim) ->
-        Scene3D.create labelViewBox [ prim ]
-        |> Project.project cam
+    let crowded =
+        crowdedScene
+        |> Project.project flatCamera
         |> labelsOf
-        |> List.map (placementLine name))
+        |> List.map (placementLine "crowded")
+
+    let single =
+        cases
+        |> List.collect (fun (name, cam, prim) ->
+            Scene3D.create labelViewBox [ prim ]
+            |> Project.project cam
+            |> labelsOf
+            |> List.map (placementLine name))
+
+    single @ crowded
 
 /// What both pipelines must print, captured from the .NET lowering.
 let expected: string list =
@@ -159,4 +183,8 @@ let expected: string list =
       "LABEL3D method-of-images x=82.296 y=42.628 anchor=middle"
       "LABEL3D wavefront-trilateration x=64.156 y=25.190 anchor=middle"
       "LABEL3D wavefront-trilateration x=50.000 y=3.360 anchor=middle"
-      "LABEL3D wavefront-trilateration x=79.819 y=41.966 anchor=middle" ]
+      "LABEL3D wavefront-trilateration x=79.819 y=41.966 anchor=middle"
+      "LABEL3D crowded x=40.000 y=30.000 anchor=none"
+      "LABEL3D crowded x=40.000 y=34.800 anchor=none"
+      "LABEL3D crowded x=42.000 y=40.600 anchor=none"
+      "LABEL3D crowded x=70.000 y=30.000 anchor=none" ]

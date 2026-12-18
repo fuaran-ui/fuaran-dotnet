@@ -1093,9 +1093,9 @@ let drawing3DTests =
               Expect.equal
                   axes
                   [ 51.12, 34.0, Some TextAnchor.Middle
-                    50.0, 32.88, Some TextAnchor.Middle
-                    50.0, 34.0, Some TextAnchor.Middle ]
-                  "axis captions clear of the edges sit at 1.12 x length, middle-anchored"
+                    50.0, 28.08, Some TextAnchor.Middle
+                    50.0, 38.8, Some TextAnchor.Middle ]
+                  "axis captions clear of the edges sit at 1.12 x length, middle-anchored; the y and z captions, which land on the x caption, move a line up and down"
           }
 
           test "exhibit viewport-3d: the ridge dimension label stays inside at the opening view" {
@@ -1161,6 +1161,22 @@ let drawing3DTests =
                   |> List.distinct
 
               Expect.equal anchors [ Some TextAnchor.End ] "one side across a small orbit about the opening view"
+          }
+
+          test "labels that project close together never overlap" {
+              let labels = crowdedScene |> Project.project flatCamera |> labelsOf
+              Expect.hasLength labels 4 "every label is kept, none dropped"
+              let boxes = labels |> List.map labelBox
+
+              for i in 0 .. boxes.Length - 1 do
+                  assertInside $"crowded {i}" labels.[i]
+
+                  for j in i + 1 .. boxes.Length - 1 do
+                      let l1, t1, r1, b1 = boxes.[i]
+                      let l2, t2, r2, b2 = boxes.[j]
+                      let eps = 1e-3
+                      let overlap = l1 < r2 - eps && l2 < r1 - eps && t1 < b2 - eps && t2 < b1 - eps
+                      Expect.isFalse overlap $"label {i} and {j} do not overlap: {boxes.[i]} vs {boxes.[j]}"
           }
 
           test "the placements the Fable law pins are the .NET lowering's" {
