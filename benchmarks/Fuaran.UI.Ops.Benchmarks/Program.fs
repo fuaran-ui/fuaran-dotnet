@@ -22,6 +22,10 @@ open Fuaran.UI.Ops.Benchmarks
 //   - `render-alloc [count]` — (RUN — deferred) print mean_ns + alloc_b for the
 //        three render-spine families (reactive key walk, live-store merge,
 //        per-node class/id vocabulary) at each tree size.
+//   - `ssr-render [count]`   - (RUN) print median_us + alloc_b + output_bytes per
+//        full server render (`Renderer.Server.Render.render`) of the renderer
+//        benchmark's `sites-24` / `catalog` / `table-200` surfaces, and of
+//        `catalog` through `Hydration.renderHydratable` - Phase 3058.
 //   - `append-rate [count]`  — (RUN — deferred) print the durable-append mean_ns
 //        + alloc_b per op shape over `count` appends (default 20000) to a fresh
 //        InMemory sink — the off-hot-path half of the op-stream write baseline.
@@ -67,6 +71,12 @@ let private emitRenderTemplate (path: string) =
     File.WriteAllText(path, json)
     printfn "Wrote pending render-allocation baseline template: %s" path
 
+/// The first argument as an int, or `fallback` when it is absent or not a number.
+let private intArg (rest: string list) (fallback: int) : int =
+    match rest |> List.tryHead |> Option.map Int32.TryParse with
+    | Some(true, n) -> n
+    | _ -> fallback
+
 let private printHitRates () =
     for s in Corpus.all do
         let rate = HitRate.measure s 64 16
@@ -90,6 +100,15 @@ let private printRenderAllocations (count: int) =
         printfn "render.fragment_expand_uncached.%s.alloc_b = %.1f" s.Name rawB
         printfn "render.fragment_expand_memo.%s.mean_ns = %.1f" s.Name memoNs
         printfn "render.fragment_expand_memo.%s.alloc_b = %.1f" s.Name memoB
+
+/// Phase 3058 - the full server render per surface: median time, allocation and
+/// output bytes per render.
+let private printSsrRenders (count: int) =
+    for leg in RenderAllocation.ssrLegs do
+        let r = RenderAllocation.measureSsr leg (max 1 (count / 10)) count
+        printfn "ssr.%s.median_us = %.1f" leg.Name (r.MedianNs / 1000.0)
+        printfn "ssr.%s.alloc_b = %.0f" leg.Name r.AllocB
+        printfn "ssr.%s.output_bytes = %d" leg.Name r.OutputBytes
 
 let private printAppendRates (count: int) =
     for s in OpCorpus.all do
@@ -123,14 +142,7 @@ let main argv =
         emitRenderTemplate path
         0
     | "render-alloc" :: rest ->
-        let count =
-            rest
-            |> List.tryHead
-            |> Option.bind (fun s ->
-                match Int32.TryParse s with
-                | true, n -> Some n
-                | _ -> None)
-            |> Option.defaultValue 20000
+        let count = intArg rest 20000
 
         printRenderAllocations count
         0
@@ -175,14 +187,7 @@ let main argv =
             eprintfn "unknown capture target '%s' — expected apply | op | render" other
             2
     | "apply-rate" :: rest ->
-        let iterations =
-            rest
-            |> List.tryHead
-            |> Option.bind (fun s ->
-                match Int32.TryParse s with
-                | true, n -> Some n
-                | _ -> None)
-            |> Option.defaultValue 5
+        let iterations = intArg rest 5
 
         // The progressive sizes, e.g. `1000,10000` (the default). Each build is timed
         // `iterations` times at 1,000 nodes and proportionally fewer above, never fewer than once.
@@ -209,14 +214,7 @@ let main argv =
 
         0
     | "tree-diff" :: rest ->
-        let iterations =
-            rest
-            |> List.tryHead
-            |> Option.bind (fun s ->
-                match Int32.TryParse s with
-                | true, n -> Some n
-                | _ -> None)
-            |> Option.defaultValue 50
+        let iterations = intArg rest 50
 
         printfn "treediff.nodes = %d" (TreeDiffRate.nodeCount ())
 
@@ -228,14 +226,7 @@ let main argv =
 
         0
     | "core-diff" :: rest ->
-        let iterations =
-            rest
-            |> List.tryHead
-            |> Option.bind (fun s ->
-                match Int32.TryParse s with
-                | true, n -> Some n
-                | _ -> None)
-            |> Option.defaultValue 20
+        let iterations = intArg rest 20
 
         let scenarios, skipped = CoreDiffRate.scenarios ()
         printfn "corediff.tree.nodes = %d" (CoreDiffRate.nodeCount ())
@@ -256,14 +247,7 @@ let main argv =
 
         0
     | "decode-rate" :: rest ->
-        let iterations =
-            rest
-            |> List.tryHead
-            |> Option.bind (fun s ->
-                match Int32.TryParse s with
-                | true, n -> Some n
-                | _ -> None)
-            |> Option.defaultValue 50
+        let iterations = intArg rest 50
 
         let nodes, treeChars, ops, opChars = DecodeRate.shape ()
         printfn "decode.tree.nodes = %d" nodes
@@ -280,26 +264,16 @@ let main argv =
     // Phase 2026 — the canonical encoder's string escape, isolated: a long clean
     // string, an escape-heavy string and an object of many short keys.
     | "escape-rate" :: rest ->
-        let iterations =
-            rest
-            |> List.tryHead
-            |> Option.bind (fun s ->
-                match Int32.TryParse s with
-                | true, n -> Some n
-                | _ -> None)
-            |> Option.defaultValue 20000
+        let iterations = intArg rest 20000
 
         printEscapeRates iterations
         0
+    // Phase 3058 - the full SSR HTML generation per surface.
+    | "ssr-render" :: rest ->
+        printSsrRenders (intArg rest 200)
+        0
     | "append-rate" :: rest ->
-        let count =
-            rest
-            |> List.tryHead
-            |> Option.bind (fun s ->
-                match Int32.TryParse s with
-                | true, n -> Some n
-                | _ -> None)
-            |> Option.defaultValue 20000
+        let count = intArg rest 20000
 
         printAppendRates count
         0
@@ -307,14 +281,7 @@ let main argv =
     // and the 5,001-node synthetic tree, and the identity snapshot the change
     // is diffed against.
     | "validate-rate" :: rest ->
-        let iterations =
-            rest
-            |> List.tryHead
-            |> Option.bind (fun s ->
-                match Int32.TryParse s with
-                | true, n -> Some n
-                | _ -> None)
-            |> Option.defaultValue 50
+        let iterations = intArg rest 50
 
         let trees =
             [ match ValidateRate.corpus () with
@@ -334,14 +301,7 @@ let main argv =
     // Phase 2062 — DAG merge cost against the length of the shared history,
     // and the merge-result snapshot the change is diffed against.
     | "merge-rate" :: rest ->
-        let iterations =
-            rest
-            |> List.tryHead
-            |> Option.bind (fun s ->
-                match Int32.TryParse s with
-                | true, n -> Some n
-                | _ -> None)
-            |> Option.defaultValue 5
+        let iterations = intArg rest 5
 
         let sizes =
             rest
@@ -368,14 +328,7 @@ let main argv =
     // at 20,000 records of shared history exceeds `boundFactor` times its
     // allocation at 1,000.
     | "merge-bound" :: rest ->
-        let iterations =
-            rest
-            |> List.tryHead
-            |> Option.bind (fun s ->
-                match Int32.TryParse s with
-                | true, n -> Some n
-                | _ -> None)
-            |> Option.defaultValue 5
+        let iterations = intArg rest 5
 
         let (smallMs, smallB), (largeMs, largeB), ratio = MergeRate.bound iterations
         let smallN, largeN = MergeRate.boundSizes

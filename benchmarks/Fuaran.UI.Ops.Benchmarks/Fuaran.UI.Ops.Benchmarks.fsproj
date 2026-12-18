@@ -41,6 +41,12 @@
     <ProjectReference Include="..\..\src\Fuaran.UI\Fuaran.UI.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Renderer\Fuaran.UI.Renderer.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Memo\Fuaran.UI.Memo.fsproj" />
+    <!-- Phase 3058: the server renderer under measurement (`ssr-render`). -->
+    <ProjectReference Include="..\..\src\Fuaran.UI.Renderer.Server\Fuaran.UI.Renderer.Server.fsproj" />
+    <!-- Phase 3058: the measured surfaces (`Surfaces.all`), referenced rather than copied, so the
+         SSR legs render the very trees the client renderer benchmark mounts. Referenced as a project
+         so they compile under that project's own nullness opt-out. -->
+    <ProjectReference Include="..\Fuaran.UI.Renderer.Benchmarks\Fuaran.UI.Renderer.Benchmarks.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Telemetry.Abstractions\Fuaran.UI.Telemetry.Abstractions.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Telemetry.Default\Fuaran.UI.Telemetry.Default.fsproj" />
     <!-- The op-stream write path under measurement: CanonicalJson.encodeOp +
