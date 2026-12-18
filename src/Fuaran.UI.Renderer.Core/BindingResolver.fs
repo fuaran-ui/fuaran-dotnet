@@ -733,6 +733,43 @@ let rec jvalOfResolved (v: obj) : JVal option =
     | _ -> None
 #endif
 
+/// Phase 3236 — a result a host stored, read as the rows a page projection is computed over
+/// (`PageDocument.project`, `PageDocument.reResolve`): the rows in source order, and the column
+/// order the result states. It is the reading a chart takes of the same result — the rows its
+/// source binding resolves to, ordered by `statedColumns` — so a projection's series position and
+/// the series the chart draws come from one reading. A `TableRows` carrier (a table's rows, Phase
+/// 2976) states its schema's order; any other sequence of rows states none (`[]`), and its series
+/// are Ordinal (`ChartSeries.derivedIn`).
+///
+/// A result that is not rows is refused with the reason, never read as empty: no value, a table
+/// not yet read as rows (`TableRows.OfTable` reads it), a scalar or text, or a sequence holding a
+/// member that is not a row. An empty sequence is rows: none.
+let resultRows (raw: obj) : Result<Row list * string list, string> =
+    match raw with
+    | :? TableRows as stated -> Ok(stated.Rows, stated.Columns)
+    | :? Fuaran.Core.Table -> Error "it is a table, not its rows (a host stores TableRows.OfTable of it)"
+    | _ when isNull raw -> Error "it holds no value"
+    | _ ->
+#if FABLE_COMPILER
+        if JsLift.jsTypeof raw = "string" || not (JsLift.jsIsPlainIterable raw) then
+            Error "it is not a sequence of rows"
+        else
+            let members = JsLift.jsToArray raw |> Array.toList
+
+            match members |> List.tryFindIndex (fun m -> not (JsLift.jsIsFSharpMap m)) with
+            | Some index -> Error(sprintf "its member %d is not a row" index)
+            | None -> Ok(members |> List.map unbox<Row>, [])
+#else
+        match raw with
+        | :? seq<Row> as rows ->
+            let rows = List.ofSeq rows
+
+            match rows |> List.tryFindIndex (box >> isNull) with
+            | Some index -> Error(sprintf "its member %d is not a row" index)
+            | None -> Ok(rows, [])
+        | other -> Error(sprintf "it is a %s, not a sequence of rows" (other.GetType().Name))
+#endif
+
 /// Phase 818 — materialise a LIVE Transform source's resolved store value as
 /// the input table: lift to `JVal`, normalise (row-major rows transpose to
 /// canonical columnar — the same rule the decode-time snapshot applies), then

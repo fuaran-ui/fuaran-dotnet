@@ -129,11 +129,27 @@ PageDocument.reResolve : (obj -> Result<Row list * string list, string>) -> Sour
                          -> PageDocument -> BindingSources -> ParameterChange list -> SourceOutcome list
 ```
 
-The host hands `project` its reading of a stored result — the rows, and the column order the source states —
+The host hands `project` the reading of a stored result — the rows, and the column order the source states —
 and folds the outcomes into its sources with `BindingSources.applyOutcomes`, as it does a request's. `reResolve`
 asks the host again for the requests a parameter change reaches and then recomputes their projections; a
 refused source refuses each of its projections by key. No host is asked for a projection. The normative text is
 `WIRE_FORMAT.md` §32.10, and the decision `docs/DECISIONS.md` D68.
+
+**The reading is published (Phase 3236)**, in `Fuaran.UI.Renderer.Core`, so a host writes none of its own:
+
+```fsharp
+BindingResolver.resultRows : obj -> Result<Row list * string list, string>
+
+PageDocument.project BindingResolver.resultRows doc results
+```
+
+It is the reading a chart takes of the same result, so a projection's `series` position names the series the
+chart draws. A table's rows (`BindingResolver.TableRows`, Phase 2976 — `TableRows.OfTable` over a table) state
+the schema's column order; any other sequence of rows states none, and its series are Ordinal. A result that is
+not rows — no value, a table not read as rows, a scalar or text, a sequence with a member that is not a row — is
+refused with the reason, and its projections are refused naming the source; it is never read as empty. An empty
+sequence is rows: none. It lives in the renderer core rather than beside `PageDocument` because the carrier that
+states a column order does.
 
 ### The rules at apply (Phase 2552)
 
