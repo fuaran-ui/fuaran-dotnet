@@ -6,11 +6,11 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:556866a0d570a0f2d9a2161fbde241f04450308e04a42f5b51ae8d35a385ab3c",
-  "bytes": { "systemPrompt": 122236, "fewShot": 16290, "total": 138526 },
+  "variantSha256": "sha256:2411f6aacd38cecfaa0141f34228a4f4321a5cf567be2ef406cd80fdfb36cd11",
+  "bytes": { "systemPrompt": 122279, "fewShot": 16290, "total": 138569 },
   "source": {
     "pack": "docs/prompt-pack-lenient",
-    "systemPromptSha256": "sha256:abe2a975c974ca72018c8e720699c61eaea8e6e25b700b0204c007b5f1942fc4",
+    "systemPromptSha256": "sha256:fb21bfcae3724ad91552961eaa1d1e8d248c1f717a124df46ec821174d58e184",
     "fewShotSha256": "sha256:b749d083c972b13833eccdc59cd53f00bcb7255f772f8fae4cd30e0158765353"
   },
   "index": {
