@@ -572,10 +572,12 @@ module PageDocument =
     /// its sources (`BindingSources.applyOutcomes`) beside its requests' own. A
     /// projection whose source `results` does not hold is not computed.
     ///
-    /// `rowsOf` is the host's reading of a result it stored: the rows, and the
+    /// `rowsOf` is the reading of a result the host stored: the rows, and the
     /// column order their source states (`[]` when it states none), or why the
-    /// result is not rows. A source the host refused (`SourceRefusal`) refuses
-    /// its projections, naming the source.
+    /// result is not rows. The renderer core publishes the one a chart takes of
+    /// the same result (`BindingResolver.resultRows`, Phase 3236); a host passes
+    /// that rather than writing its own. A source the host refused
+    /// (`SourceRefusal`) refuses its projections, naming the source.
     let project
         (rowsOf: obj -> Result<Row list * string list, string>)
         (doc: PageDocument)

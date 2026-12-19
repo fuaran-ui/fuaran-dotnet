@@ -191,11 +191,22 @@ let private comparisonRows: Row list * string list =
       Map.ofList [ "subject", cell "east"; "2026-10-30", cell 42.5 ] ],
     [ "subject"; "2026-10-29"; "2026-10-30" ]
 
-/// The host's reading of a result it stored: the tests store (rows, columns).
-let private rowsOf (raw: obj) : Result<Row list * string list, string> =
-    match raw with
-    | :? (Row list * string list) as stated -> Ok stated
-    | _ -> Error "not a row source"
+/// A result as a host stores it (Phase 3236): rows whose source states a column
+/// order are a table's rows (`TableRows`), and rows that state none are a plain
+/// row list.
+let private stored ((rows, columns): Row list * string list) : obj =
+    match columns with
+    | [] -> cell rows
+    | stated ->
+        cell (
+            Fuaran.UI.Renderer.BindingResolver.TableRows(
+                stated |> List.map (fun c -> Fuaran.Core.Field.create c Fuaran.Core.FloatType),
+                rows
+            )
+        )
+
+/// The reading of a stored result every host passes: the published one.
+let private rowsOf = Fuaran.UI.Renderer.BindingResolver.resultRows
 
 // ─── the corpus family ───────────────────────────────────────────────────────
 
@@ -520,7 +531,7 @@ module Vectors =
             projects
             |> List.map (fun (id, sources) ->
                 let doc = decodeOk projectionPage
-                let results = sources |> List.map (fun (k, rows) -> k, cell rows) |> Map.ofList
+                let results = sources |> List.map (fun (k, rows) -> k, stored rows) |> Map.ofList
 
                 JObj
                     [ "id", JStr id
@@ -1272,7 +1283,7 @@ let projectionTests =
               let doc = decodeOk projectionPage
 
               let results =
-                  Map.ofList [ "breakdown", cell breakdownRows; "comparison", cell comparisonRows ]
+                  Map.ofList [ "breakdown", stored breakdownRows; "comparison", stored comparisonRows ]
 
               let outcomes = PageDocument.project rowsOf doc results
               let total, legend, changes = compiledCard ()
@@ -1294,8 +1305,7 @@ let projectionTests =
                       { BindingSources.empty with
                           QueryResults =
                               Map.ofList (
-                                  [ "breakdown", cell (fst breakdownRows)
-                                    "comparison", cell (fst comparisonRows) ]
+                                  [ "breakdown", stored breakdownRows; "comparison", stored comparisonRows ]
                                   @ extra
                               ) }
 
@@ -1331,11 +1341,11 @@ let projectionTests =
                           match key with
                           | "breakdown" ->
                               Ok
-                                  { Value = cell breakdownRows
+                                  { Value = stored breakdownRows
                                     Schema = None }
                           | "comparison" ->
                               Ok
-                                  { Value = cell comparisonRows
+                                  { Value = stored comparisonRows
                                     Schema = None }
                           | other -> failtestf "the host was asked for %s" other
 
@@ -1383,7 +1393,7 @@ let projectionTests =
                   [ Map.ofList [ "subject", cell "north"; "2026-10-30", cell 1.0 ] ], []
 
               match
-                  PageDocument.project rowsOf doc (Map.ofList [ "comparison", cell oneSeries ])
+                  PageDocument.project rowsOf doc (Map.ofList [ "comparison", stored oneSeries ])
                   |> List.find (fun o ->
                       match o with
                       | Error r -> r.Source = "change"
@@ -1391,6 +1401,75 @@ let projectionTests =
               with
               | Error r -> Expect.stringContains r.Reason "series 1" "named"
               | Ok v -> failtestf "computed %A" v
+          } ]
+
+[<Tests>]
+let resultRowsTests =
+    testList
+        "Phase 3236 - a stored result read as rows"
+        [ test "every source the projection vectors carry reads back as its rows and the order the chart draws" {
+              for id, sources in Vectors.projects do
+                  for key, (rows, columns) in sources do
+                      let result = stored (rows, columns)
+                      let at = sprintf "%s / %s" id key
+
+                      match rowsOf result with
+                      | Error reason -> failtestf "%s: refused: %s" at reason
+                      | Ok(read, order) ->
+                          Expect.equal read rows (at + ": the rows, in source order")
+                          Expect.equal order columns (at + ": the stated column order")
+
+                          // The chart lowering's own reading of the same result.
+                          let drawn = unbox<Row seq> result
+
+                          Expect.equal
+                              (ChartSeries.derivedIn order "subject" read)
+                              (Charts.derivedSeriesFields "subject" drawn)
+                              (at + ": the series a projection addresses are the chart's")
+          }
+
+          test "a sequence of rows that states no order reads with none" {
+              let rows = fst comparisonRows
+
+              for shape, result in
+                  [ "list", cell rows
+                    "array", cell (Array.ofList rows)
+                    "seq", cell (Seq.ofList rows)
+                    "empty", cell ([]: Row list) ] do
+                  let expected = if shape = "empty" then [] else rows
+                  Expect.equal (rowsOf result) (Ok(expected, [])) shape
+          }
+
+          test "a result that is not rows is refused, never read as empty" {
+              let table: Fuaran.Core.Table =
+                  { Schema = [ Fuaran.Core.Field.create "revenue" Fuaran.Core.FloatType ]
+                    Columns =
+                      [ Fuaran.Core.Column.ofFloats "revenue" (Fuaran.Core.Vector.ofList [ 1.0 ]) Fuaran.Core.AllValid ] }
+
+              let withAHole: Row list =
+                  [ Map.ofList [ "revenue", cell 1.0 ]; Unchecked.defaultof<Row> ]
+
+              for shape, result, says in
+                  [ "no value", Unchecked.defaultof<obj>, "no value"
+                    "a number", cell 42.0, "not a sequence of rows"
+                    "text", cell "north", "not a sequence of rows"
+                    "a table", cell table, "TableRows.OfTable"
+                    "a list of values", cell [ box "north" ], "not a sequence of rows"
+                    "a missing row", cell withAHole, "member 1" ] do
+                  match rowsOf result with
+                  | Error reason -> Expect.stringContains reason says shape
+                  | Ok read -> failtestf "%s read as %A" shape read
+
+              // Through the page: the projections over it are refused, naming
+              // their source, rather than computed over no rows.
+              let outcomes =
+                  PageDocument.project rowsOf (decodeOk projectionPage) (Map.ofList [ "breakdown", cell 42.0 ])
+
+              match outcomes with
+              | [ Error r ] ->
+                  Expect.equal r.Source "headline-total" "the projection over it"
+                  Expect.stringContains r.Reason "'breakdown' does not read as rows" "names the source"
+              | other -> failtestf "computed %A" other
           } ]
 
 [<Tests>]
