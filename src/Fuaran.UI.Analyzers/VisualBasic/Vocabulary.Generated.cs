@@ -39,7 +39,7 @@ internal static partial class Vocabulary
         Add("Callout", "body", "dismissable", "heading", "icon", "id");
         Add("Card", "heading", "id");
         Add("Case", "match");
-        Add("Chart", "data-labels", "id", "interval-high", "interval-low", "kind", "legend-position", "path-field", "size-field", "sort-by", "sort-direction", "source", "stacked", "subtitle", "title", "value-format-currency", "value-format-number", "value-format-percent", "x-field", "x-scale", "x-title", "y-fields", "y-title");
+        Add("Chart", "data-labels", "facet-field", "id", "interval-high", "interval-low", "kind", "legend-position", "orientation", "path-field", "size-field", "sort-by", "sort-direction", "source", "stacked", "subtitle", "title", "value-format-currency", "value-format-number", "value-format-percent", "x-field", "x-scale", "x-title", "y-fields", "y-title");
         Add("CodeBlock", "code", "copyable", "id", "language", "line-numbers");
         Add("Column", "default-tone", "editable", "field", "label", "sortable", "tone-field", "type");
         Add("Custom", "component-id", "exposed-node-ids", "id", "module-id");

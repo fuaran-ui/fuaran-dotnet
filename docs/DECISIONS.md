@@ -10,6 +10,62 @@ consequence.
 
 ---
 
+## 2026-12-19 — D86: orientation and facets are the frame's members of the one `Chart` kind; a horizontal bar is the vertical bar's marks transposed, and a facet grid shares every scale
+
+**Decided (Phase 2843).** D39 ruling 2 left the two LAYOUT members to a phase that owns the frame. This is that phase.
+`ChartSpec.orientation` reuses the existing `Orientation` enum, omitted at its default `Vertical`; `ChartSpec.facetField`
+names a column. Both are optional members of the one `Chart` kind, so every pre-2843 document and golden is
+byte-unchanged. The normative rules are WIRE_FORMAT §3.6.43. Five rulings follow.
+
+1. **Which kinds read which member.** `Horizontal` is read by `Bar` only: a ranked table of categories is the case
+   that needs it, and a horizontal Line, Area or Scatter is a different reading of the axes, not a transposed frame.
+   `facetField` is read by `Bar`, `Line`, `Area` and `Scatter`, every arm with a value axis and an x axis a grid can
+   share. A `Pie` has no shared axis to keep, and a `Heatmap`'s grid is already its rows by its columns: a facet would
+   be a third grid dimension. Both are refused by `FUARAN172` (D39's refusal, the channel named `a Horizontal
+   orientation` or `facetField`) and NEUTRALISED by the lowering, as D39 ruling 3 neutralises a channel; two corpus
+   vectors pin it.
+2. **A horizontal bar is the vertical bar's marks, transposed — not a second marks stage.** The marks stage runs
+   over a plot whose category axis runs down the canvas and whose value scale runs across it, and every shape is
+   mirrored across the diagonal. The mirror swaps coordinates and computes none, so the grouped and stacked bars,
+   the stack gaps, the 2654 error bars and their caps, and the 2809 gap rule and withheld placeholder are the
+   vertical rules exactly, on every host, by construction. What does NOT transpose is the text: the category labels
+   go down the left, sized by the vertical frame's value-label margin rule and never tilted, and the value tick
+   labels go along the bottom. A `ReferenceLine` addresses the value axis, which now runs across: it is drawn by
+   2654's x-line rule and keeps its own identity. `ReferenceLineX` is a Scatter's and stays refused (`FUARAN172`).
+   An `EventMarker`, a `RangeBand` and a temporal axis have no place on a ranked category axis: `FUARAN207`
+   (`ChartHorizontalUnsupported`) refuses each by name; the lowering drops the two annotations and draws a temporal
+   Bar vertical. The data labels follow D82: beyond a positive end the room runs to whatever the frame draws right of
+   the plot, as above a vertical cap it runs to the top band.
+3. **A facet grid shares EVERY scale, and the cap refuses.** Each distinct facet value, in first-appearance order
+   after any declared order, is one panel: the whole lowering on its cell's canvas, titled with the value, under
+   the whole chart's value domain and, on a continuous x, its x domain and ticks. On a category axis every panel
+   holds every category of the chart in the chart's order, and a panel missing one draws the gap a missing value
+   draws (D38): an absent pair is a gap, never a shorter axis. One legend and one title serve the grid. The grid is
+   the smallest square number of columns that holds the panels. The panel count is cost the row cap does not bound,
+   so it has its own cap, `ChartLimits.MaxFacets` (12, a 4 × 3 grid, past which a panel on the default canvas is too
+   small to read), and a chart past it is REFUSED with the Phase 790 refusal, never truncated: a dropped panel would
+   be a silently missing subgroup.
+4. **A facet whose rows are all withheld still draws.** Its panel draws its withheld placeholders (D38), because the
+   panel's existence says the subgroup exists and only its values are withheld; dropping the panel would make the
+   withheld subgroup indistinguishable from an absent one, which is the confusion D38 exists to prevent. The facet
+   column is read as the text a category is read as, so any column type facets, and it is grounded by `FUARAN086`.
+5. **Mark identity names the panel.** A faceted mark id is `<series>|<facet>|<category>` (an annotation's
+   `annotation|<facet>|<case>|<n>`), and the x-key a row contributes is `<facet>|<key>`, so a click resolves the row
+   of the panel it was drawn in, never the same category's row in another panel. The data table names each row's
+   panel in a facet column after the x column.
+
+**Kept, with the reason.** A reference line's label on a horizontal bar sits at the top of the plot beside the line,
+2654's x-line rule, and so can sit over the first bar, as an x line's label can sit over a scatter point; moving it
+would be a second label rule for one arm. The panels have no shared outer axis titles: each panel keeps its own,
+which costs space on a small canvas and keeps each panel a complete chart.
+
+**Rejected.** A `facetRows` / `facetColumns` pair (a trellis with two facet axes): no consumer asked for it, and one
+column is the smallest correct change. Free scales per panel: the point of small multiples is that the panels are
+comparable, and a free scale makes the eye compare tick labels instead of lengths. A second, horizontal marks stage:
+two implementations of the same geometry in every host is the drift a transposition removes. Truncating to the cap.
+Mapping facets onto AG Charts: AG draws one chart over the rows, so the AG path declares facets a gap and maps the
+horizontal bar natively (`direction: "horizontal"`, on `Charts.horizontalApplies`, the lowering's own predicate).
+
 ## 2026-12-16 — D85: the reference look separates with Rules, and a document that names no separation keeps meaning Borders
 
 **Ruled (2026-12-16, Phase 3205).** The shipped default separation moves from `Borders` to `Rules`: `FuaranReference`'s

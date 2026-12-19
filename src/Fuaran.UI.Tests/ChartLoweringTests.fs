@@ -7506,6 +7506,10 @@ type private ChannelCase =
         /// reference lines — the two cases a quadrant is drawn with.
         ReferenceX: (float * string option) list
         ReferenceY: (float * string option) list
+        /// Phase 2843 — the layout members and the stack a layout case reads.
+        Stacked: bool
+        Horizontal: bool
+        FacetField: string option
         Columns: string list
         Rows: WCell list list
     }
@@ -7525,6 +7529,9 @@ let private channelCase name kind xField yFields columns rows : ChannelCase =
       PathField = None
       ReferenceX = []
       ReferenceY = []
+      Stacked = false
+      Horizontal = false
+      FacetField = None
       Columns = columns
       Rows = rows }
 
@@ -7744,6 +7751,13 @@ let private channelSpecOf (case: ChannelCase) (rows: Row list) : ChartSpec<obj> 
         SizeField = case.SizeField
         SortBy = case.SortBy |> Option.map (fun (f, d) -> { Field = f; Direction = d })
         PathField = case.PathField
+        Stacked = case.Stacked
+        Orientation =
+            (if case.Horizontal then
+                 Orientation.Horizontal
+             else
+                 Orientation.Vertical)
+        FacetField = case.FacetField
         Annotations = (if List.isEmpty annotations then None else Some annotations) }
 
 let private channelLowered (case: ChannelCase) : DrawingSpec =
@@ -7811,7 +7825,10 @@ let private channelInputJson (case: ChannelCase) : string =
     + (case.YFields |> List.map str |> String.concat ",")
     + "],\"title\":"
     + str case.Title
-    + ",\"stacked\":false"
+    + (if case.Stacked then
+           ",\"stacked\":true"
+       else
+           ",\"stacked\":false")
     + (if case.DataLabels then ",\"dataLabels\":\"Ends\"" else "")
     + (if case.Temporal then ",\"xScale\":\"Temporal\"" else "")
     + opt "withheldField" (case.WithheldField |> Option.map str)
@@ -7832,6 +7849,11 @@ let private channelInputJson (case: ChannelCase) : string =
              + str f
              + "}"))
     + opt "pathField" (case.PathField |> Option.map str)
+    + (if case.Horizontal then
+           ",\"orientation\":\"Horizontal\""
+       else
+           "")
+    + opt "facetField" (case.FacetField |> Option.map str)
     + (if List.isEmpty annotations then
            ""
        else
@@ -8043,4 +8065,387 @@ let channelTests =
                      (File.ReadAllText path)
                      "|> Fuaran.UI.Charts.sortedRows spec"
                      "the AG adapter hands AG the rows in the declared order"
+             } ])
+
+// ── Phase 2843 — the layout members (`chart-lowering/layout/`, D86) ──────────
+//
+// A horizontal Bar and the facet grid. A subfamily for the channels' reason:
+// fuaran-rs and fuaran-go lower every top-level vector, and their layout lowering
+// is a later phase's. The cases reuse the channel table, which spells the layout
+// members beside the channels they combine with.
+
+let private layoutCases: ChannelCase list =
+    let n (v: float) = WNum v
+    let t (s: string) = WText s
+    let w (b: bool) = WBool b
+
+    [ // The ranked table: sorted descending, labelled, a withheld row last, a
+      // missing value drawing no bar, and a labelled target as a vertical line.
+      { channelCase
+            "bar-horizontal-ranked"
+            ChartKind.Bar
+            "team"
+            [ "score" ]
+            [ "team"; "score"; "withheld" ]
+            [ [ t "Harbour Road"; n 42.0; w false ]
+              [ t "Mill Lane"; n 77.0; w false ]
+              [ t "North Quay"; n 58.0; w false ]
+              [ t "Old Town"; n 61.0; w true ]
+              [ t "Riverside Gardens and Parks"; n 35.0; w false ]
+              [ t "Station"; WAbsent; w false ] ] with
+          Horizontal = true
+          DataLabels = true
+          WithheldField = Some "withheld"
+          SortBy = Some("score", SortDirection.Desc)
+          ReferenceY = [ 50.0, Some "Target" ] }
+      // Two series with a legend, a negative value and the zero line.
+      { channelCase
+            "bar-horizontal-grouped"
+            ChartKind.Bar
+            "region"
+            [ "plan"; "actual" ]
+            [ "region"; "plan"; "actual" ]
+            [ [ t "North"; n 120.0; n 135.0 ]
+              [ t "South"; n 90.0; n -20.0 ]
+              [ t "East"; n 60.0; n 75.0 ] ] with
+          Horizontal = true
+          DataLabels = true }
+      // A stack, labelled with its total, its segments parted by the gap.
+      { channelCase
+            "bar-horizontal-stacked"
+            ChartKind.Bar
+            "quarter"
+            [ "online"; "store" ]
+            [ "quarter"; "online"; "store" ]
+            [ [ t "Q1"; n 30.0; n 20.0 ]
+              [ t "Q2"; n 45.0; n 25.0 ]
+              [ t "Q3"; n 40.0; WAbsent ] ] with
+          Horizontal = true
+          Stacked = true
+          DataLabels = true }
+      // An error bar per bar, turned: a missing end draws none, a withheld row
+      // draws its placeholder and no interval.
+      { channelCase
+            "bar-horizontal-interval"
+            ChartKind.Bar
+            "arm"
+            [ "effect" ]
+            [ "arm"; "effect"; "lo"; "hi"; "withheld" ]
+            [ [ t "A"; n 12.0; n 9.0; n 15.0; w false ]
+              [ t "B"; n 18.0; n 14.0; n 22.0; w false ]
+              [ t "C"; n 7.0; WAbsent; n 10.0; w false ]
+              [ t "D"; n 15.0; n 11.0; n 19.0; w true ] ] with
+          Horizontal = true
+          Interval = Some("lo", "hi")
+          WithheldField = Some "withheld" }
+      // A Line does not read the orientation: it draws as it would without it.
+      { channelCase
+            "line-horizontal-neutralised"
+            ChartKind.Line
+            "month"
+            [ "visits" ]
+            [ "month"; "visits" ]
+            [ [ t "Jan"; n 10.0 ]; [ t "Feb"; n 14.0 ]; [ t "Mar"; n 12.0 ] ] with
+          Horizontal = true }
+      // Small multiples of a scatter under one x and one y domain.
+      { channelCase
+            "scatter-facets"
+            ChartKind.Scatter
+            "spend"
+            [ "return" ]
+            [ "spend"; "return"; "channel" ]
+            [ [ n 10.0; n 12.0; t "Search" ]
+              [ n 20.0; n 30.0; t "Search" ]
+              [ n 35.0; n 41.0; t "Search" ]
+              [ n 5.0; n 4.0; t "Social" ]
+              [ n 15.0; n 9.0; t "Social" ]
+              [ n 60.0; n 80.0; t "Display" ]
+              [ n 40.0; n 55.0; t "Display" ] ] with
+          FacetField = Some "channel" }
+      // A faceted bar: every panel holds every category in the chart's order, a
+      // panel missing one drawing its gap; one legend serves the grid.
+      { channelCase
+            "bar-facets"
+            ChartKind.Bar
+            "quarter"
+            [ "online"; "store" ]
+            [ "quarter"; "online"; "store"; "region" ]
+            [ [ t "Q1"; n 30.0; n 20.0; t "North" ]
+              [ t "Q2"; n 45.0; n 25.0; t "North" ]
+              [ t "Q1"; n 22.0; n 18.0; t "South" ]
+              [ t "Q3"; n 41.0; n 12.0; t "South" ]
+              [ t "Q2"; n 15.0; n 35.0; t "West" ]
+              [ t "Q3"; n 19.0; n 30.0; t "West" ]
+              [ t "Q1"; n 9.0; n 11.0; t "East" ] ] with
+          FacetField = Some "region" }
+      // A panel whose rows are all withheld still draws, with its placeholders.
+      { channelCase
+            "line-facets-withheld"
+            ChartKind.Line
+            "month"
+            [ "visits" ]
+            [ "month"; "visits"; "site"; "withheld" ]
+            [ [ t "Jan"; n 10.0; t "Alpha"; w false ]
+              [ t "Feb"; n 14.0; t "Alpha"; w false ]
+              [ t "Mar"; n 12.0; t "Alpha"; w false ]
+              [ t "Jan"; n 3.0; t "Beta"; w true ]
+              [ t "Feb"; n 4.0; t "Beta"; w true ]
+              [ t "Mar"; n 2.0; t "Beta"; w true ] ] with
+          FacetField = Some "site"
+          WithheldField = Some "withheld" }
+      // Both layout members: each panel a ranked horizontal table.
+      { channelCase
+            "bar-horizontal-facets"
+            ChartKind.Bar
+            "product"
+            [ "units" ]
+            [ "product"; "units"; "store" ]
+            [ [ t "Kettle"; n 14.0; t "Leeds" ]
+              [ t "Toaster"; n 9.0; t "Leeds" ]
+              [ t "Kettle"; n 6.0; t "York" ]
+              [ t "Toaster"; n 11.0; t "York" ] ] with
+          Horizontal = true
+          FacetField = Some "store" }
+      // A Pie does not read a facet: it draws as it would without it.
+      { channelCase
+            "pie-facets-neutralised"
+            ChartKind.Pie
+            "channel"
+            [ "share" ]
+            [ "channel"; "share"; "year" ]
+            [ [ t "Search"; n 45.0; t "2025" ]
+              [ t "Social"; n 30.0; t "2026" ]
+              [ t "Direct"; n 25.0; t "2026" ] ] with
+          FacetField = Some "year" }
+      // Thirteen facet values: refused under the default cap of twelve, never
+      // truncated to it.
+      { channelCase
+            "scatter-facets-refused"
+            ChartKind.Scatter
+            "x"
+            [ "y" ]
+            [ "x"; "y"; "f" ]
+            [ for i in 1..13 -> [ n (float i); n (float (i * 2)); t (sprintf "F%02d" i) ] ] with
+          FacetField = Some "f" } ]
+
+let private layoutFree (case: ChannelCase) : ChannelCase =
+    { case with
+        Horizontal = false
+        FacetField = None }
+
+[<Tests>]
+let layoutTests =
+    let find name =
+        layoutCases |> List.find (fun c -> c.Name = name)
+
+    let fixtureTests =
+        match tryFindFixtures () with
+        | None ->
+            [ test "layout fixtures absent — skipped (standalone checkout)" {
+                  Expect.isTrue true "wire-format-fixtures/ not found"
+              } ]
+        | Some fixturesRoot ->
+            let dir = Path.Combine(fixturesRoot, "chart-lowering", "layout")
+
+            if Environment.GetEnvironmentVariable "FUARAN_EMIT_CHART_LOWERING" = "1" then
+                Directory.CreateDirectory dir |> ignore
+
+                for case in layoutCases do
+                    File.WriteAllText(Path.Combine(dir, case.Name + ".input.json"), channelInputJson case)
+                    File.WriteAllText(Path.Combine(dir, case.Name + ".expected.json"), channelJson case)
+
+            [ test "every layout-family case lowers byte-identically to its committed golden" {
+                  for case in layoutCases do
+                      let expectedFile = Path.Combine(dir, case.Name + ".expected.json")
+
+                      Expect.isTrue
+                          (File.Exists expectedFile)
+                          (sprintf "%s: golden missing (regenerate with FUARAN_EMIT_CHART_LOWERING=1)" case.Name)
+
+                      Expect.equal
+                          (File.ReadAllText(Path.Combine(dir, case.Name + ".input.json")))
+                          (channelInputJson case)
+                          (sprintf "%s: layout input drifted" case.Name)
+
+                      Expect.equal
+                          (channelJson case)
+                          (File.ReadAllText expectedFile)
+                          (sprintf "%s: layout lowering drifted from golden" case.Name)
+              } ]
+
+    let barRects (ds: DrawingSpec) =
+        ds.Shapes
+        |> List.choose (fun sh ->
+            match sh with
+            | Shape.Rectangle(x, y, w, h, _, s) when
+                s.MarkId
+                |> Option.exists (fun m -> m.StartsWith "score|" || m.StartsWith "units|")
+                ->
+                Some(s.MarkId.Value, (x, y, w, h))
+            | _ -> None)
+
+    testList
+        "Chart lowering — layout members (Phase 2843)"
+        (fixtureTests
+         @ [ test "a neutralised layout member lowers byte-identically to its absence" {
+                 for name in [ "line-horizontal-neutralised"; "pie-facets-neutralised" ] do
+                     let case = find name
+
+                     Expect.equal
+                         (channelJson case)
+                         (channelJson (layoutFree case))
+                         (sprintf "%s: the kind does not read the member" name)
+             }
+
+             test "a horizontal bar runs right from the value axis's origin, ranked top to bottom" {
+                 let ds = channelLowered (find "bar-horizontal-ranked")
+
+                 Expect.equal
+                     (barRects ds |> List.map fst)
+                     [ "score|Mill Lane"
+                       "score|North Quay"
+                       "score|Harbour Road"
+                       "score|Riverside Gardens and Parks"
+                       "score|Old Town" ]
+                     "77, 58, 42, 35 in that order, then the withheld Old Town's placeholder; Station draws no bar"
+
+                 let bars = barRects ds |> List.filter (fun (m, _) -> m <> "score|Old Town")
+
+                 let xs = bars |> List.map (fun (_, (x, _, _, _)) -> x) |> List.distinct
+                 Expect.equal xs.Length 1 "every bar starts at the plot's left edge"
+
+                 let ys = bars |> List.map (fun (_, (_, y, _, _)) -> y)
+                 Expect.equal ys (List.sort ys) "the first-ranked bar is the top one"
+
+                 let widths = bars |> List.map (fun (_, (_, _, w, _)) -> w)
+                 Expect.equal widths (List.sortDescending widths) "the widths follow the ranked values"
+
+                 Expect.stringContains (descriptionOf ds) "Bars drawn horizontally" "the summary states the layout"
+
+                 Expect.isTrue
+                     (marksAndTips ds |> List.exists (fun (m, _) -> m = Some "annotation|reference|0"))
+                     "the target keeps its reference-line identity"
+             }
+
+             test "a horizontal bar drops an event marker and a range band (FUARAN207) and draws as without them" {
+                 let case = find "bar-horizontal-grouped"
+                 let rows = channelRows case
+                 let spec = channelSpecOf case rows
+
+                 let withMarks =
+                     { spec with
+                         Annotations =
+                             Some
+                                 [ ChartAnnotation.EventMarker(ChartAnnotationX.Category "South", None)
+                                   ChartAnnotation.RangeBand(ChartAnnotationRange.ValueRange(10.0, 20.0), None) ] }
+
+                 let json (sp: ChartSpec<obj>) =
+                     CanonicalJson.encodeNode (Fuaran.drawingSpec "chart" (Charts.lower sp (Seq.ofList rows)))
+
+                 Expect.equal (json withMarks) (json { spec with Annotations = Some [] }) "neither is drawn"
+             }
+
+             test "facets share one value scale and one x domain, in first-appearance order" {
+                 let ds = channelLowered (find "scatter-facets")
+
+                 let titles =
+                     ds.Shapes
+                     |> List.choose (fun sh ->
+                         match sh with
+                         | Shape.Label(_, _, TextSource.Literal t, _) when
+                             List.contains t [ "Search"; "Social"; "Display" ]
+                             ->
+                             Some t
+                         | _ -> None)
+
+                 Expect.equal titles [ "Search"; "Social"; "Display" ] "one panel title each, in data order"
+
+                 let tickTexts =
+                     ds.Shapes
+                     |> List.choose (fun sh ->
+                         match sh with
+                         | Shape.Label(_, _, TextSource.Literal t, _) when t = "80" -> Some t
+                         | _ -> None)
+
+                 Expect.equal tickTexts.Length 3 "every panel's value axis reaches the whole chart's maximum"
+
+                 Expect.stringContains (descriptionOf ds) "In 3 panels by channel" "the summary states the grid"
+             }
+
+             test "a panel's marks carry their facet key and resolve to their own row" {
+                 let case = find "bar-facets"
+                 let rows = channelRows case
+                 let spec = channelSpecOf case rows
+                 let marks = marksAndTips (Charts.lower spec (Seq.ofList rows)) |> List.choose fst
+
+                 Expect.containsAll
+                     marks
+                     [ "online|North|Q1"; "online|South|Q1"; "store|West|Q3" ]
+                     "series|facet|category"
+
+                 Expect.equal
+                     (Charts.rowOfMarkId spec rows "online|South|Q1"
+                      |> Option.map (fun r -> r.["online"]))
+                     (Some(box 22.0))
+                     "the South panel's Q1, not the North one's"
+             }
+
+             test "facets past the cap are refused, never truncated" {
+                 let case = find "scatter-facets-refused"
+                 let rows = channelRows case
+
+                 match Charts.tryLower (channelSpecOf case rows) (Seq.ofList rows) with
+                 | Error(Charts.TooManyFacets(13, 12)) -> ()
+                 | other -> failtestf "expected TooManyFacets(13, 12), got %A" other
+             }
+
+             test "a faceted chart's data table names each row's panel after its x column" {
+                 let case = find "bar-facets"
+                 let rows = channelRows case
+
+                 match Charts.tableModel (channelSpecOf case rows) (Seq.ofList rows) with
+                 | Some table ->
+                     Expect.equal table.Columns [ "quarter"; "region"; "online"; "store" ] "x, facet, series"
+                 | None -> failtest "a table was expected"
+             }
+
+             test "the AG adapter maps a horizontal bar on the lowering's own predicate, and keeps the withheld strip" {
+                 let bar (f: ChartSpec<obj> -> ChartSpec<obj>) =
+                     f
+                         { Defaults.chart with
+                             Kind = ChartKind.Bar
+                             XField = "x"
+                             YFields = [ "a" ]
+                             Orientation = Orientation.Horizontal }
+
+                 Expect.isTrue (Charts.horizontalApplies (bar id)) "a horizontal Bar"
+
+                 Expect.isFalse
+                     (Charts.horizontalApplies (
+                         bar (fun s ->
+                             { s with
+                                 XScale = Some ChartXScale.Temporal })
+                     ))
+                     "a temporal Bar is drawn vertical"
+
+                 Expect.isFalse
+                     (Charts.horizontalApplies (bar (fun s -> { s with Kind = ChartKind.Line })))
+                     "a Line does not read the member"
+
+                 let source =
+                     File.ReadAllText(
+                         Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client", "AgChartAdapter.fs")
+                     )
+
+                 Expect.stringContains
+                     source
+                     "if Fuaran.UI.Charts.horizontalApplies spec then"
+                     "the adapter reads the lowering's predicate"
+
+                 Expect.stringContains source "\"direction\" ==> \"horizontal\"" "AG's native direction"
+
+                 Expect.stringContains
+                     source
+                     "Fuaran.UI.Charts.withheldValuesRemoved spec rows"
+                     "a withheld row still reaches AG without its values"
              } ])

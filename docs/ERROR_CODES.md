@@ -1424,6 +1424,14 @@ slider field '{fieldId}' on node '{nodeId}' has invalid bounds ({reason}) (Phase
 slider field '{fieldId}' on node '{nodeId}' has static value {value} outside [{min}, {max}] (Phase 3180)
 ```
 
+#### `FUARAN207` — Error
+
+`ChartHorizontalUnsupported` (Phase 2843)
+
+```text
+horizontal bar chart '{nodeId}' declares {declared} — a horizontal bar lays its categories down the left and draws no date axis, event marker or range band there, so this chart would draw without it; drop it, or drop the Horizontal orientation (Phase 2843)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

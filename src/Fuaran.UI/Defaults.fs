@@ -589,6 +589,8 @@ let chart<'Msg> : ChartSpec<'Msg> =
       SizeField = Option.None
       SortBy = Option.None
       PathField = Option.None
+      Orientation = Orientation.Vertical
+      FacetField = Option.None
       OnPointClick = Option.None
       Stacked = false }
 

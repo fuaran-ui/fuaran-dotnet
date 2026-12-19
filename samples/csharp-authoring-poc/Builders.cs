@@ -545,6 +545,8 @@ internal sealed class ChartBuilder : NodeBuilder
                 Fs.None<string>(),
                 Fs.None<Generated.ChartSort>(),
                 Fs.None<string>(),
+                Generated.Orientation.Vertical,
+                Fs.None<string>(),
                 Fs.None<FSharpFunc<FSharpMap<string, object>, FsAction>>()));
     }
 }

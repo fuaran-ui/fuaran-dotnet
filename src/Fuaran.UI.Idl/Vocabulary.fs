@@ -3549,6 +3549,16 @@ let visKinds: IdlKind list =
             opt "sizeField" TStr
             opt "sortBy" (TRecord("ChartSort", []))
             opt "pathField" TStr
+            // Phase 2843 (D86) — the LAYOUT members (D39 ruling 2): each owns the
+            // whole frame rather than a mark. `orientation` transposes a Bar's
+            // frame (categories down the left, values along the bottom),
+            // reusing the `Orientation` enum, and OMITS at `Vertical`;
+            // `facetField` draws one panel per distinct value of a column, in a
+            // grid under shared scales and one legend. Each is absent by default
+            // and omits on the wire, so every pre-2843 fixture is byte-unchanged;
+            // which kinds admit each is the validator's (FUARAN172, FUARAN207).
+            omit "orientation" (TEnum "Orientation") (VEnum "Vertical")
+            opt "facetField" TStr
             opt "onPointClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Map"
         Category = "Visualisation"
@@ -4528,6 +4538,10 @@ let private docs: (string * string) list =
       "The column whose numeric value orders the rows before layout, and the direction; rows whose value is missing, and withheld rows, follow in source order. Absent means source order."
       "kind-field:Chart.pathField",
       "The column whose numeric value orders a `Scatter` series' points along a connecting path; a row missing its x, y or path value breaks the path. Absent means no path."
+      "kind-field:Chart.orientation",
+      "How a `Bar` chart's frame is laid out: `Vertical` (categories along the bottom, bars rising) or `Horizontal` (categories down the left, bars extending right). Read by `Bar` only. Absent means `Vertical`."
+      "kind-field:Chart.facetField",
+      "The column whose distinct values each draw one panel of the chart, in a grid under shared value and category scales and one legend, in the order the values first appear. Read by `Bar`, `Line`, `Area` and `Scatter`. Absent means one panel."
       "kind-field:Chart.onPointClick",
       "An in-process handler called with the clicked point's row; it travels on the wire only as a `\"<closure>\"` sentinel."
       "kind:CodeBlock",

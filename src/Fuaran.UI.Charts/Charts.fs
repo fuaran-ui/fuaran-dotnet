@@ -1726,6 +1726,10 @@ type ChartLimits =
         MaxSeries: int
         /// Maximum number of data rows (points per series) one chart may carry.
         MaxPointsPerSeries: int
+        /// Phase 2843 (D86) — maximum number of facet panels one chart may draw.
+        /// Each panel replicates the whole frame, so the count is cost the row
+        /// cap does not bound.
+        MaxFacets: int
     }
 
 /// Why a lowering refused. Carries the observed magnitude and the breached
@@ -1736,20 +1740,26 @@ type ChartRefusal =
     /// At least `atLeast` rows against `MaxPointsPerSeries` (the count is a lower
     /// bound: the source is only read to the cap + 1).
     | TooManyPoints of atLeast: int * limit: int
+    /// Phase 2843 (D86) — more distinct facet values than `MaxFacets`.
+    | TooManyFacets of facets: int * limit: int
 
 module ChartLimits =
     /// The shipped defaults. 32 series exceeds any legible categorical palette
     /// (the default palette has 8 colours) and 10 000 points is well past the
     /// 640×400 canvas's ability to distinguish marks — so a chart at these caps
     /// is already unreadable, and anything beyond them is cost, not information.
+    /// Twelve facet panels is a 4 × 3 grid, past which a panel on that canvas is
+    /// too small to read.
     let defaults: ChartLimits =
         { MaxSeries = 32
-          MaxPointsPerSeries = 10_000 }
+          MaxPointsPerSeries = 10_000
+          MaxFacets = 12 }
 
     /// No caps — the trusted-author case (the chart is your own data).
     let unlimited: ChartLimits =
         { MaxSeries = System.Int32.MaxValue
-          MaxPointsPerSeries = System.Int32.MaxValue }
+          MaxPointsPerSeries = System.Int32.MaxValue
+          MaxFacets = System.Int32.MaxValue }
 
 /// A human-readable one-line description of a refusal — the text a refusal
 /// drawing carries as its `<desc>`.
@@ -1758,6 +1768,7 @@ let describeRefusal (r: ChartRefusal) : string =
     | TooManySeries(series, limit) -> sprintf "Chart not rendered: %d series exceeds the limit of %d." series limit
     | TooManyPoints(atLeast, limit) ->
         sprintf "Chart not rendered: at least %d data points exceeds the limit of %d per series." atLeast limit
+    | TooManyFacets(facets, limit) -> sprintf "Chart not rendered: %d facets exceeds the limit of %d." facets limit
 
 // ─── The accessible summary (Phase 921) ──────────────────────────────────────
 //
@@ -1996,6 +2007,31 @@ let private sortApplies<'Msg> (spec: ChartSpec<'Msg>) : ChartSort option =
 /// value is), follow the ordered rows in source order. The sort is STABLE, so
 /// equal keys keep their source order and every host orders alike. A chart that
 /// declares no order, or whose kind does not read one, keeps its source order.
+/// Phase 2843 (D86) — whether a HORIZONTAL frame is drawn: a `Bar` that declares
+/// `Horizontal` over a category axis. Anywhere else the member is FUARAN172's or
+/// FUARAN207's refusal, and the lowering neutralises it (D39 ruling 3). Public
+/// so a renderer that maps the chart to another library draws the same frame.
+let horizontalApplies<'Msg> (spec: ChartSpec<'Msg>) : bool =
+    spec.Kind = ChartKind.Bar
+    && spec.Orientation = Orientation.Horizontal
+    && spec.XScale <> Some ChartXScale.Temporal
+
+/// Phase 2843 (D86) — the facet column, where the kind draws a facet grid; a Pie
+/// or a Heatmap is FUARAN172's refusal and draws one chart.
+let private facetApplies<'Msg> (spec: ChartSpec<'Msg>) : string option =
+    match spec.Kind, spec.FacetField with
+    | (ChartKind.Bar | ChartKind.Line | ChartKind.Area | ChartKind.Scatter), Some f -> Some f
+    | _ -> None
+
+/// Phase 2843 (D86) — each row's facet key: its facet cell as the text a category
+/// is read as.
+let private facetKeyOf (field: string) (row: Row) : string =
+    BindingResolver.projectRowFieldString row field
+
+/// Phase 2843 (D86) — the facet keys, distinct, in first-appearance order.
+let private facetKeysOf (field: string) (rows: Row list) : string list =
+    rows |> List.map (facetKeyOf field) |> List.distinct
+
 let sortedRows<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Row list =
     match sortApplies spec with
     | None -> rows
@@ -2085,8 +2121,7 @@ let private heatmapCellKey (xKey: string) (rowKey: string) : string = xKey + "|"
 // NOTE: nothing about the emitted SVG changes. This reads an attribute that has
 // shipped since Phase 642; no golden moves, and no wire field is involved.
 
-/// Phase 933 — the x-key each row contributes to a data-bearing mark id, in the
-/// SAME form the lowering stamps, index-aligned with `rows`.
+/// The mark keys before a facet key is put in front of them (`markCategoryKeys`).
 ///
 /// This MIRRORS four bindings of the lowering's first stages (`categories` in
 /// `seriesData`; `isTemporal`, `dayValues` and `xValues` in `categoryAxis`),
@@ -2094,7 +2129,7 @@ let private heatmapCellKey (xKey: string) (rowKey: string) : string = xKey + "|"
 /// `every per-datum mark id the lowering emits is reproduced by markCategoryKeys`
 /// lowers a real chart per arm and pins the two against each other, so a change
 /// to either derivation goes red rather than silently un-selecting the chart.
-let markCategoryKeys<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : string[] =
+let private unfacetedMarkKeys<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : string[] =
     let rowList = List.ofSeq rows
 
     // The band arms' key: the x cell AS PROJECTED, one per ROW and NOT deduped,
@@ -2167,6 +2202,19 @@ let markCategoryKeys<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : string[] =
 /// The split is at the FIRST `|`: the series part is a FIELD NAME, while the
 /// category part is whatever the x cell projected to and may itself contain a
 /// separator.
+/// Phase 933 — the x-key each row contributes to a data-bearing mark id, in the
+/// SAME form the lowering stamps, index-aligned with `rows`. Phase 2843 (D86): a
+/// faceted chart's marks carry their facet key in front of the category key
+/// (`series|facet|category`), so a click resolves the row of the panel it was
+/// drawn in.
+let markCategoryKeys<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : string[] =
+    let rowList = List.ofSeq rows
+    let keys = unfacetedMarkKeys spec rowList
+
+    match facetApplies spec with
+    | Some field -> Array.map2 (fun r k -> facetKeyOf field r + "|" + k) (List.toArray rowList) keys
+    | None -> keys
+
 let rowOfMarkId<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) (markId: string) : Row option =
     let cut = markId.IndexOf "|"
 
@@ -5296,6 +5344,7 @@ let private accessibleSummaryOf<'Msg>
     (valueAxis: ValueAxis)
     (categoryAxis: CategoryAxis)
     (frame: Frame)
+    (layoutClauses: string list)
     : string option =
     let categories = data.Categories
     let n = data.N
@@ -5592,6 +5641,7 @@ let private accessibleSummaryOf<'Msg>
                 @ bandClause
                 @ referenceXClause
                 @ channelClauses
+                @ layoutClauses
 
             Some(clampText summaryMaxChars (String.concat summaryClauseSeparator clauses + "."))
 
@@ -6170,14 +6220,17 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
 /// above — a cell grid, not a series). `Stacked = true` on a kind where
 /// stacking is meaningless (`Line`, `Scatter`, `Pie`) is ignored — the flag
 /// only changes `Bar` / `Area` geometry.
-let private lowerRows<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (rows: Row list) : DrawingSpec =
-    // Phase 2654 (D39) — a declared order is applied BEFORE layout, so every
-    // stage below reads the rows in it and nothing else needs to know.
-    let rows = sortedRows spec rows
-    let data = seriesData spec rows
-    let valueAxis = valueAxis style spec data
-    let categoryAxis = categoryAxis style spec rows data
-    let frame = frame style spec data valueAxis categoryAxis
+/// The vertical frame every kind but a horizontal Bar is drawn in.
+let private lowerVertical<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (data: SeriesData)
+    (valueAxis: ValueAxis)
+    (categoryAxis: CategoryAxis)
+    (frame: Frame)
+    (layoutClauses: string list)
+    : DrawingSpec =
     let legendLayout = legendLayout style spec data frame
     let plot = plotArea style spec data valueAxis categoryAxis frame legendLayout
 
@@ -6255,10 +6308,619 @@ let private lowerRows<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (rows: R
       Style = emptyStyle
       Title = spec.Title
       Description =
-        accessibleSummaryOf spec data valueAxis categoryAxis frame
+        accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
         |> Option.map TextSource.Literal
       Handles = []
       Manipulation = None }
+
+// ═══ The layout members (Phase 2843, D86) ═══════════════════════════════════
+//
+//  D39 ruling 2 set orientation and facets apart from the mark channels: each
+//  owns the whole FRAME rather than a mark. Both are built here from the stages
+//  above, never beside them.
+//
+//   * A HORIZONTAL Bar is the vertical Bar's marks drawn in a transposed plot.
+//     The marks stage runs unchanged over a plot whose category axis runs DOWN
+//     the canvas and whose value scale runs ACROSS it, and every mark is then
+//     mirrored across the diagonal (`transpose`), which swaps coordinates and
+//     never computes one, so the bars, the stack gaps, the interval caps and the
+//     withheld placeholders are the vertical rules exactly. The text is laid out
+//     afresh: the category labels down the left, sized by the rule the vertical
+//     frame applies to its value tick labels, and the value tick labels along
+//     the bottom. A reference line is a vertical line, drawn and labelled by the
+//     x reference line's own rule. An event marker, a range band and a temporal
+//     axis have no place on a ranked category axis (FUARAN207) and are not drawn.
+//   * A FACETED chart is one panel per distinct facet value, in first-appearance
+//     order, in a grid of the smallest square number of columns that holds
+//     them. Every panel is this lowering, under SHARED scales: the value domain
+//     of all the rows, the continuous x domain of all the rows, and on a
+//     category axis every category of all the rows, a panel missing one drawing
+//     the gap D38 draws for a missing value. One legend and one title serve the
+//     grid; each panel is titled with its facet value. A panel whose rows are
+//     all withheld still draws its placeholders.
+
+/// The facet grid's shared scales: the whole chart's value domain and its x axis.
+type private SharedScales =
+    { DataMin: float
+      DataMax: float
+      Axis: CategoryAxis }
+
+/// Phase 2843 (D86) — the summary clauses the layout members add.
+let private layoutClausesOf<'Msg> (spec: ChartSpec<'Msg>) (facets: int option) : string list =
+    [ if horizontalApplies spec then
+          yield "Bars drawn horizontally"
+      match facetApplies spec, facets with
+      | Some field, Some count -> yield sprintf "In %d panels by %s" count (clampText summaryMaxNameChars field)
+      | _ -> () ]
+
+/// Phase 2843 (D86) — what a horizontal Bar does not draw (FUARAN207) is
+/// neutralised before any stage reads it.
+let private layoutSpec<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
+    if horizontalApplies spec then
+        { spec with
+            Annotations =
+                spec.Annotations
+                |> Option.map (
+                    List.filter (fun a ->
+                        match a with
+                        | ChartAnnotation.EventMarker _
+                        | ChartAnnotation.RangeBand _ -> false
+                        | _ -> true)
+                ) }
+    else
+        spec
+
+/// Phase 2843 (D86) — a shape mirrored across the diagonal: x and y swap, and a
+/// rectangle's width and height, an ellipse's radii, with them.
+let rec private transpose (shape: Shape) : Shape =
+    let swap (p: DrawPoint) : DrawPoint = { X = p.Y; Y = p.X }
+
+    match shape with
+    | Shape.Group(children, s) -> Shape.Group(List.map transpose children, s)
+    | Shape.Rectangle(x, y, w, h, c, s) -> Shape.Rectangle(y, x, h, w, c, s)
+    | Shape.Line(x1, y1, x2, y2, s) -> Shape.Line(y1, x1, y2, x2, s)
+    | Shape.Polyline(ps, s) -> Shape.Polyline(List.map swap ps, s)
+    | Shape.Polygon(ps, s) -> Shape.Polygon(List.map swap ps, s)
+    | Shape.Curve(cs, s) ->
+        Shape.Curve(
+            cs
+            |> List.map (fun c ->
+                match c with
+                | CurveCommand.MoveTo p -> CurveCommand.MoveTo(swap p)
+                | CurveCommand.LineTo p -> CurveCommand.LineTo(swap p)
+                | CurveCommand.CubicTo(a, b, p) -> CurveCommand.CubicTo(swap a, swap b, swap p)
+                | CurveCommand.QuadraticTo(a, p) -> CurveCommand.QuadraticTo(swap a, swap p)
+                | CurveCommand.Close -> CurveCommand.Close),
+            s
+        )
+    | Shape.Circle(cx, cy, r, s) -> Shape.Circle(cy, cx, r, s)
+    | Shape.Ellipse(cx, cy, rx, ry, s) -> Shape.Ellipse(cy, cx, ry, rx, s)
+    | Shape.Label(x, y, t, s) -> Shape.Label(y, x, t, s)
+
+/// Phase 2843 (D86) — a panel's shape moved to its cell, and its mark identity
+/// given the panel's facet key after the first part (`series|facet|category`).
+let rec private placeInPanel (facet: string) (dx: float) (dy: float) (shape: Shape) : Shape =
+    let pt (p: DrawPoint) : DrawPoint =
+        { X = r2 (p.X + dx); Y = r2 (p.Y + dy) }
+
+    let st (s: DrawStyle) : DrawStyle =
+        match s.MarkId with
+        | Some id when id.Contains "|" ->
+            let cut = id.IndexOf "|"
+
+            { s with
+                MarkId = Some(id.Substring(0, cut) + "|" + facet + id.Substring cut) }
+        | _ -> s
+
+    match shape with
+    | Shape.Group(children, s) -> Shape.Group(List.map (placeInPanel facet dx dy) children, st s)
+    | Shape.Rectangle(x, y, w, h, c, s) -> Shape.Rectangle(r2 (x + dx), r2 (y + dy), w, h, c, st s)
+    | Shape.Line(x1, y1, x2, y2, s) -> Shape.Line(r2 (x1 + dx), r2 (y1 + dy), r2 (x2 + dx), r2 (y2 + dy), st s)
+    | Shape.Polyline(ps, s) -> Shape.Polyline(List.map pt ps, st s)
+    | Shape.Polygon(ps, s) -> Shape.Polygon(List.map pt ps, st s)
+    | Shape.Curve(cs, s) ->
+        Shape.Curve(
+            cs
+            |> List.map (fun c ->
+                match c with
+                | CurveCommand.MoveTo p -> CurveCommand.MoveTo(pt p)
+                | CurveCommand.LineTo p -> CurveCommand.LineTo(pt p)
+                | CurveCommand.CubicTo(a, b, p) -> CurveCommand.CubicTo(pt a, pt b, pt p)
+                | CurveCommand.QuadraticTo(a, p) -> CurveCommand.QuadraticTo(pt a, pt p)
+                | CurveCommand.Close -> CurveCommand.Close),
+            st s
+        )
+    | Shape.Circle(cx, cy, r, s) -> Shape.Circle(r2 (cx + dx), r2 (cy + dy), r, st s)
+    | Shape.Ellipse(cx, cy, rx, ry, s) -> Shape.Ellipse(r2 (cx + dx), r2 (cy + dy), rx, ry, st s)
+    | Shape.Label(x, y, t, s) -> Shape.Label(r2 (x + dx), r2 (y + dy), t, st s)
+
+/// Phase 2843 (D86) — a horizontal Bar from the stages it shares with the
+/// vertical one (the data, the value axis, the frame's text sizes and titles).
+let private lowerHorizontalBar<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (data: SeriesData)
+    (valueAxis: ValueAxis)
+    (categoryAxis: CategoryAxis)
+    (frame: Frame)
+    (layoutClauses: string list)
+    : DrawingSpec =
+    let n = data.N
+    let m = data.M
+    let tickSize = frame.TickSize
+    let lineHeight = frame.LineHeight
+    let niceLo = valueAxis.NiceLo
+    let niceHi = valueAxis.NiceHi
+
+    // The LEFT margin holds the category labels and the category axis's title,
+    // on the rule the vertical frame applies to its value tick labels.
+    let leftCeiling = style.MarginLeftMaxShare * style.Width
+
+    let categoryTitleBand =
+        match frame.XTitle with
+        | Some _ -> lineHeight + style.AxisLabelPadding
+        | None -> 0.0
+
+    let labelBudget =
+        max 0.0 (leftCeiling - style.TickLabelGap - style.AxisLabelPadding - categoryTitleBand)
+
+    let categoryTexts =
+        data.Categories |> Array.map (TextMetrics.truncateToWidth tickSize labelBudget)
+
+    let requiredLeft =
+        style.TickLabelGap
+        + frame.WidestOf categoryTexts
+        + style.AxisLabelPadding
+        + categoryTitleBand
+
+    let plotX0 = r2 (max style.MarginLeft (min leftCeiling requiredLeft))
+    let frame = { frame with PlotX0 = plotX0 }
+    let legendLayout = legendLayout style spec data frame
+    let plotX1 = style.Width - style.MarginRight - legendLayout.LegendColumnW
+    let plotW = plotX1 - plotX0
+
+    // The BOTTOM margin holds the value tick labels and the value axis's title,
+    // which never tilt.
+    let requiredBottom =
+        style.CategoryLabelOffsetY
+        + style.AxisLabelPadding
+        + lineHeight
+        + style.AxisTitleBottomOffset
+
+    let marginBottom =
+        r2 (
+            legendLayout.LegendBandH
+            + max style.MarginBottom (min (style.MarginBottomMaxShare * style.Height) requiredBottom)
+        )
+
+    let plotY0 = frame.MarginTop
+    let plotY1 = style.Height - marginBottom
+    let plotH = plotY1 - plotY0
+    let bandH = if n > 0 then plotH / float n else plotH
+    let centreY (i: int) : float = r2 (plotY0 + bandH * (float i + 0.5))
+    let boundaryY (i: int) : float = r2 (plotY0 + bandH * float i)
+
+    let valueXRaw (v: float) : float =
+        plotX0 + (v - niceLo) / (niceHi - niceLo) * plotW
+
+    let valueX (v: float) : float = r2 (valueXRaw v)
+
+    // The real plot: the category axis down the left (`CentreX`, `BandW` and
+    // `BoundaryX` run along y) and the value scale across (`YScale`, and
+    // `XScale` for the reference lines, which are drawn as x lines).
+    let plot: PlotArea =
+        { PlotX1 = plotX1
+          PlotW = plotW
+          BandW = bandH
+          CentreX = centreY
+          BoundaryX = boundaryY
+          TiltDegrees = 0.0
+          XLabelTexts = categoryTexts
+          PlotY0 = plotY0
+          PlotY1 = plotY1
+          PlotH = plotH
+          YScale = valueX
+          XScaleRaw = valueXRaw
+          XScale = valueX }
+
+    // The marks, in the transposed plot: the stage lays its slots out from
+    // `PlotX0`, which here is the plot's top edge.
+    let marks =
+        seriesMarks style spec data valueAxis categoryAxis { frame with PlotX0 = plotY0 } plot
+
+    let axisStyle = styleStrokeInk style style.AxisOpacity style.AxisStrokeWidth
+    let gridStyle = styleStrokeInk style style.GridOpacity style.GridStrokeWidth
+
+    let labelStyle (anchor: TextAnchor) : DrawStyle =
+        textStyle style (Some style.LabelOpacity) anchor tickSize Emphasis.Normal
+
+    let ticks = valueAxis.Ticks
+
+    let tickMarks =
+        if style.TickMarkLength <= 0.0 then
+            []
+        else
+            (ticks
+             |> List.map (fun t ->
+                 let x = valueX t
+                 Shape.Line(x, r2 plotY1, x, r2 (plotY1 + style.TickMarkLength), axisStyle)))
+            @ (if n = 0 then
+                   []
+               else
+                   [ for i in 0..n ->
+                         let y = boundaryY i
+                         Shape.Line(r2 (plotX0 - style.TickMarkLength), y, r2 plotX0, y, axisStyle) ])
+
+    let axisTitleStyle (anchor: TextAnchor) : DrawStyle =
+        textStyle style None anchor tickSize Emphasis.Normal
+
+    let axisChrome: AxisChrome =
+        { Axes =
+            [ Shape.Line(r2 plotX0, r2 plotY0, r2 plotX0, r2 plotY1, axisStyle)
+              Shape.Line(r2 plotX0, r2 plotY1, r2 plotX1, r2 plotY1, axisStyle) ]
+          Gridlines =
+            ticks
+            |> List.map (fun t ->
+                let x = valueX t
+                Shape.Line(x, r2 plotY0, x, r2 plotY1, gridStyle))
+          XGridlines = []
+          ZeroLine =
+            if niceLo < 0.0 && niceHi > 0.0 then
+                let x = valueX 0.0
+                [ Shape.Line(x, r2 plotY0, x, r2 plotY1, axisStyle) ]
+            else
+                []
+          TickMarks = tickMarks
+          YTickLabels =
+            ticks
+            |> List.map (fun t ->
+                Shape.Label(
+                    valueX t,
+                    r2 (plotY1 + style.CategoryLabelOffsetY),
+                    TextSource.Literal(valueAxis.YTickText t),
+                    labelStyle TextAnchor.Middle
+                ))
+          XLabels =
+            categoryTexts
+            |> Array.mapi (fun i c ->
+                Shape.Label(
+                    r2 (plotX0 - style.TickLabelGap),
+                    r2 (centreY i + style.TickLabelBaselineDy),
+                    TextSource.Literal c,
+                    labelStyle TextAnchor.End
+                ))
+            |> Array.toList
+          AxisTitles =
+            [ match frame.YTitle with
+              | Some t ->
+                  yield
+                      Shape.Label(
+                          r2 ((plotX0 + plotX1) / 2.0),
+                          r2 (style.Height - legendLayout.LegendBandH - style.AxisTitleBottomOffset),
+                          boundText tickSize plotW t,
+                          axisTitleStyle TextAnchor.Middle
+                      )
+              | None -> ()
+              match frame.XTitle with
+              | Some t ->
+                  yield
+                      Shape.Label(
+                          r2 style.YAxisTitleOffsetX,
+                          r2 ((plotY0 + plotY1) / 2.0),
+                          boundText tickSize plotH t,
+                          { axisTitleStyle TextAnchor.Middle with
+                              Rotation = Some(r2 -style.YAxisTitleDegrees) }
+                      )
+              | None -> ()
+              if valueAxis.YDisplayUnit.Label <> "" && Option.isNone spec.Subtitle then
+                  yield
+                      Shape.Label(
+                          r2 style.AxisTitleLeftX,
+                          r2 (plotY0 - style.AxisTitleTopOffset),
+                          TextSource.Literal valueAxis.YDisplayUnit.Label,
+                          axisTitleStyle TextAnchor.Start
+                      ) ] }
+
+    // A reference line addresses the value axis, which runs across: it is drawn
+    // and labelled as an x reference line is, keeping its own mark identity.
+    let annotations =
+        annotationMarks
+            style
+            { data with
+                ReferenceLines = [||]
+                ReferenceLinesX = data.ReferenceLines
+                ValueBands = [||] }
+            { categoryAxis with
+                EventMarkers = [||]
+                XBands = [||] }
+            frame
+            plot
+
+    let referenceLineShapes =
+        annotations.ReferenceLineShapes
+        |> List.map (fun shape ->
+            match shape with
+            | Shape.Line(x1, y1, x2, y2, s) ->
+                Shape.Line(
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    { s with
+                        MarkId =
+                            s.MarkId
+                            |> Option.map (fun id -> id.Replace("annotation|referencex|", "annotation|reference|")) }
+                )
+            | other -> other)
+
+    // The values sit beyond each bar's end, inside the bar's own thickness, on
+    // the vertical arm's rules turned: a grouped bar is labelled with its value,
+    // a stack with its total. Beyond a positive end the room runs to whatever
+    // the frame draws right of the plot — the legend column, else the canvas
+    // edge — as the room above a vertical cap runs to the top band (D82 rule 1);
+    // beyond a negative end it runs to the plot's left edge.
+    let dataLabelShapes: Shape list =
+        match spec.DataLabels with
+        | Some ChartDataLabels.Ends ->
+            let size = style.DataLabelFontSize
+            let line = TextMetrics.lineHeight size style.TextLineHeightFactor
+            let pad = style.DataLabelPadding
+
+            let label (v: float) (cy: float) (thickness: float) : Shape list =
+                let text = valueAxis.YTickText v
+                let w = TextMetrics.width size text
+                let ex = valueX v
+
+                let anchor, x, room =
+                    if v < 0.0 then
+                        TextAnchor.End, r2 (ex - style.DataLabelOffsetY), ex - style.DataLabelOffsetY - plotX0 - pad
+                    else
+                        TextAnchor.Start,
+                        r2 (ex + style.DataLabelOffsetY),
+                        style.Width - legendLayout.LegendColumnW - ex - style.DataLabelOffsetY - pad
+
+                let baseline = r2 (cy + style.TickLabelBaselineDy)
+                let x0 = if v < 0.0 then x - w else x
+
+                let meets =
+                    annotations.AnnotationLabelBoxes
+                    |> List.exists (fun b ->
+                        x0 - pad < b.X1
+                        && b.X0 < x0 + w + pad
+                        && baseline - line - pad < b.Y1
+                        && b.Y0 < baseline + pad)
+
+                if
+                    TextMetrics.fitsBox size style.TextLineHeightFactor (max 0.0 room) (thickness - 2.0 * pad) text
+                    && not meets
+                then
+                    [ Shape.Label(
+                          x,
+                          baseline,
+                          TextSource.Literal text,
+                          textStyle style (Some style.LabelOpacity) anchor size Emphasis.Normal
+                      ) ]
+                else
+                    []
+
+            if data.Stacked then
+                [ for i in 0 .. n - 1 do
+                      if data.Series |> Array.exists (fun s -> Option.isSome s.[i]) then
+                          yield! label (data.CumsFor i).[m] (marks.StackedBarX i + marks.StackedBarW / 2.0) bandH ]
+            else
+                [ for j in 0 .. m - 1 do
+                      for i in 0 .. n - 1 do
+                          match data.Series.[j].[i] with
+                          | Some v -> yield! label v (marks.GroupedBarX i j + marks.GroupedBarW / 2.0) marks.GroupedSubW
+                          | None -> () ]
+        | _ -> []
+
+    let titles = legendAndTitles style spec frame legendLayout plot axisChrome
+
+    { ViewBox =
+        { MinX = 0.0
+          MinY = 0.0
+          Width = style.Width
+          Height = style.Height }
+      Shapes =
+        axisChrome.Gridlines
+        @ axisChrome.ZeroLine
+        @ axisChrome.Axes
+        @ axisChrome.TickMarks
+        @ axisChrome.YTickLabels
+        @ axisChrome.XLabels
+        @ axisChrome.AxisTitles
+        @ (marks.SeriesShapes |> List.map transpose)
+        @ dataLabelShapes
+        @ referenceLineShapes
+        @ titles.Legend
+        @ titles.TitleShapes
+        @ titles.SubtitleShapes
+        @ annotations.AnnotationLabelShapes
+      Style = emptyStyle
+      Title = spec.Title
+      Description =
+        accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
+        |> Option.map TextSource.Literal
+      Handles = []
+      Manipulation = None }
+
+/// One chart's lowering from its rows, under the facet grid's shared scales when
+/// it is a panel.
+let private lowerRowsWith<'Msg>
+    (shared: SharedScales option)
+    (layoutClauses: string list)
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    : DrawingSpec =
+    let spec = layoutSpec spec
+    // Phase 2654 (D39) — a declared order is applied BEFORE layout, so every
+    // stage below reads the rows in it and nothing else needs to know.
+    let rows = sortedRows spec rows
+    let data = seriesData spec rows
+
+    let data =
+        match shared with
+        | Some s ->
+            { data with
+                DataMin = s.DataMin
+                DataMax = s.DataMax }
+        | None -> data
+
+    let valueAxis = valueAxis style spec data
+    let categoryAxis = categoryAxis style spec rows data
+
+    let categoryAxis =
+        match shared with
+        | Some s when categoryAxis.IsContinuousX ->
+            { categoryAxis with
+                XNiceLo = s.Axis.XNiceLo
+                XNiceHi = s.Axis.XNiceHi
+                XTicks = s.Axis.XTicks
+                XTickText = s.Axis.XTickText }
+        | _ -> categoryAxis
+
+    let frame = frame style spec data valueAxis categoryAxis
+
+    if horizontalApplies spec then
+        lowerHorizontalBar style spec data valueAxis categoryAxis frame layoutClauses
+    else
+        lowerVertical style spec rows data valueAxis categoryAxis frame layoutClauses
+
+/// Phase 2843 (D86) — the facet grid.
+let private lowerFaceted<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (field: string)
+    (rows: Row list)
+    : DrawingSpec =
+    let spec = layoutSpec spec
+    let rows = sortedRows spec rows
+    let keys = facetKeysOf field rows
+    let count = List.length keys
+    let layoutClauses = layoutClausesOf spec (Some count)
+
+    if count = 0 then
+        lowerRowsWith None layoutClauses style spec rows
+    else
+        // The whole chart's stages: the shared scales, the legend and the titles.
+        let data = seriesData spec rows
+        let valueAxis = valueAxis style spec data
+        let categoryAxis = categoryAxis style spec rows data
+        let frame = frame style spec data valueAxis categoryAxis
+        let legendLayout = legendLayout style spec data frame
+        let plot = plotArea style spec data valueAxis categoryAxis frame legendLayout
+
+        let titles =
+            legendAndTitles
+                style
+                spec
+                frame
+                legendLayout
+                plot
+                (axisChrome style spec data valueAxis categoryAxis frame legendLayout plot)
+
+        let shared =
+            { DataMin = data.DataMin
+              DataMax = data.DataMax
+              Axis = categoryAxis }
+
+        // The grid: the smallest square number of columns that holds the panels,
+        // under the title band (when a title, a subtitle or a top legend is
+        // drawn) and beside the legend.
+        let columns = Seq.initInfinite id |> Seq.find (fun c -> c * c >= count)
+        let gridRows = (count + columns - 1) / columns
+
+        let headed =
+            Option.isSome spec.Title
+            || Option.isSome spec.Subtitle
+            || legendLayout.LegendPos = ChartLegendPosition.Top
+
+        let gridY0 =
+            if headed then
+                r2 (frame.SubtitleBand + style.LegendLabelBaselineY + style.AxisLabelPadding)
+            else
+                0.0
+
+        let cellW = r2 ((style.Width - legendLayout.LegendColumnW) / float columns)
+
+        let cellH = r2 ((style.Height - legendLayout.LegendBandH - gridY0) / float gridRows)
+
+        // A panel is a chart on its cell's canvas, titled with its facet value in
+        // the tick size above its plot, with no legend and no subtitle of its own.
+        let panelTitleBaseline = r2 (style.TickFontSize + style.AxisLabelPadding)
+
+        let panelStyle =
+            { style with
+                Width = cellW
+                Height = cellH
+                MarginTop = r2 (panelTitleBaseline + style.TickLabelGap)
+                TitleBaselineY = panelTitleBaseline
+                TitleFontSize = style.TickFontSize
+                TitleAlignment = ChartTitleAlignment.Centre }
+
+        // On a category axis each panel holds every category of the chart in its
+        // order: its own first row for the category, or a row holding the
+        // category alone, which draws the gap a missing value draws.
+        let categoryRows =
+            if categoryAxis.IsContinuousX then
+                None
+            else
+                rows
+                |> List.map (fun r -> BindingResolver.projectRowFieldString r spec.XField, r)
+                |> List.distinctBy fst
+                |> Some
+
+        let panelRows (key: string) : Row list =
+            let own = rows |> List.filter (fun r -> facetKeyOf field r = key)
+
+            match categoryRows with
+            | None -> own
+            | Some order ->
+                order
+                |> List.map (fun (x, first) ->
+                    own
+                    |> List.tryFind (fun r -> BindingResolver.projectRowFieldString r spec.XField = x)
+                    |> Option.defaultWith (fun () ->
+                        match Map.tryFind spec.XField first with
+                        | Some cell -> Map.ofList [ spec.XField, cell ]
+                        | None -> Map.empty))
+
+        let panels =
+            keys
+            |> List.mapi (fun i key ->
+                let panel =
+                    lowerRowsWith
+                        (Some shared)
+                        []
+                        panelStyle
+                        { spec with
+                            Title = Some(TextSource.Literal key)
+                            Subtitle = None
+                            LegendPosition = Some ChartLegendPosition.None
+                            SortBy = None
+                            FacetField = None }
+                        (panelRows key)
+
+                let dx = r2 (float (i % columns) * cellW)
+                let dy = r2 (gridY0 + float (i / columns) * cellH)
+                panel.Shapes |> List.map (placeInPanel key dx dy))
+            |> List.concat
+
+        { ViewBox =
+            { MinX = 0.0
+              MinY = 0.0
+              Width = style.Width
+              Height = style.Height }
+          Shapes = panels @ titles.Legend @ titles.TitleShapes @ titles.SubtitleShapes
+          Style = emptyStyle
+          Title = spec.Title
+          Description =
+            accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
+            |> Option.map TextSource.Literal
+          Handles = []
+          Manipulation = None }
 
 /// The drawing a refused lowering produces (Phase 790) under an explicit style:
 /// the style's canvas, no shapes, and the refusal as the a11y `<desc>` — bounded
@@ -6319,37 +6981,56 @@ let private admit<'Msg>
         else
             Ok fields
 
-    match spec.Kind, spec.YFields with
-    // Phase 2655 — a heatmap's work is its CELL GRID (every column × every row,
-    // present or not), which the row cap alone does not bound: n distinct x keys
-    // and n distinct row keys from n rows draw n² cells. The grid is held to the
-    // same Phase-790 `MaxPointsPerSeries` budget — a heatmap is one value series
-    // whose points are its cells — and refused with the same typed case.
-    | ChartKind.Heatmap, _ ->
-        capRows ()
-        |> Result.bind (fun capped ->
-            let grid = heatmapGrid spec capped
-            let cells = grid.XKeys.Length * grid.RowKeys.Length
+    // Phase 2843 (D86) — each facet panel replicates the whole frame, so the
+    // panel count is held to its own cap, refused and never truncated.
+    let capFacets (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
+        match admitted with
+        | Admitted.Series(spec, rows) ->
+            match facetApplies spec with
+            | Some field ->
+                let count = facetKeysOf field rows |> List.length
 
-            if cells > limits.MaxPointsPerSeries then
-                Error(TooManyPoints(cells, limits.MaxPointsPerSeries))
-            else
-                Ok(Admitted.Heatmap(spec, capped, grid)))
-    // Phase 2568 — derived series are counted only once the rows are read, so the
-    // point cap is applied first; a table with more numeric columns than
-    // `MaxSeries` is the same typed refusal an authored list that long is, never a
-    // truncation to the first `MaxSeries` columns.
-    // Phase 2976 — the order is read off the source before it is capped: the
-    // capped copy is a plain list.
-    | _, [] ->
-        capRows ()
-        |> Result.bind (fun capped ->
-            capSeries (derivedSeriesFieldsIn (BindingResolver.statedColumns rows) spec.XField capped)
-            |> Result.map (fun fields -> Admitted.Series({ spec with YFields = fields }, capped)))
-    | _, authored ->
-        capSeries authored
-        |> Result.bind (fun _ -> capRows ())
-        |> Result.map (fun capped -> Admitted.Series(spec, capped))
+                if count > limits.MaxFacets then
+                    Error(TooManyFacets(count, limits.MaxFacets))
+                else
+                    Ok admitted
+            | None -> Ok admitted
+        | Admitted.Heatmap _ -> Ok admitted
+
+    let admitted =
+        match spec.Kind, spec.YFields with
+        // Phase 2655 — a heatmap's work is its CELL GRID (every column × every row,
+        // present or not), which the row cap alone does not bound: n distinct x keys
+        // and n distinct row keys from n rows draw n² cells. The grid is held to the
+        // same Phase-790 `MaxPointsPerSeries` budget — a heatmap is one value series
+        // whose points are its cells — and refused with the same typed case.
+        | ChartKind.Heatmap, _ ->
+            capRows ()
+            |> Result.bind (fun capped ->
+                let grid = heatmapGrid spec capped
+                let cells = grid.XKeys.Length * grid.RowKeys.Length
+
+                if cells > limits.MaxPointsPerSeries then
+                    Error(TooManyPoints(cells, limits.MaxPointsPerSeries))
+                else
+                    Ok(Admitted.Heatmap(spec, capped, grid)))
+        // Phase 2568 — derived series are counted only once the rows are read, so the
+        // point cap is applied first; a table with more numeric columns than
+        // `MaxSeries` is the same typed refusal an authored list that long is, never a
+        // truncation to the first `MaxSeries` columns.
+        // Phase 2976 — the order is read off the source before it is capped: the
+        // capped copy is a plain list.
+        | _, [] ->
+            capRows ()
+            |> Result.bind (fun capped ->
+                capSeries (derivedSeriesFieldsIn (BindingResolver.statedColumns rows) spec.XField capped)
+                |> Result.map (fun fields -> Admitted.Series({ spec with YFields = fields }, capped)))
+        | _, authored ->
+            capSeries authored
+            |> Result.bind (fun _ -> capRows ())
+            |> Result.map (fun capped -> Admitted.Series(spec, capped))
+
+    admitted |> Result.bind capFacets
 
 /// Lower under explicit cost caps AND an explicit style (Phase 885), refusing
 /// rather than doing unbounded work (Phase 790). The two parameters compose:
@@ -6367,7 +7048,10 @@ let tryLowerWithStyle<'Msg>
     |> Result.map (fun admitted ->
         match admitted with
         | Admitted.Heatmap(spec, _, grid) -> lowerHeatmap style spec grid
-        | Admitted.Series(spec, rows) -> lowerRows style spec rows)
+        | Admitted.Series(spec, rows) ->
+            match facetApplies spec with
+            | Some field -> lowerFaceted style spec field rows
+            | None -> lowerRowsWith None (layoutClausesOf spec None) style spec rows)
 
 /// Lower under explicit cost caps and the shipped default style, refusing rather
 /// than doing unbounded work (Phase 790).
@@ -6423,7 +7107,8 @@ let lower<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : DrawingSpec =
 //     contract's clause 1); a chart with no title gets a `Literal` minted from
 //     its kind, "Bar chart data".
 //   * THE COLUMNS are the fields the marks read, under their declared names:
-//     the x field, then each series in order, then the interval's low and high
+//     the x field, then the facet field (Phase 2843), then each series in
+//     order, then the interval's low and high
 //     ends, the size and the path order when the kind reads them (the channels
 //     of Phase 2654). A heatmap's are its x field, its row field and its value
 //     field. A field that orders rows (`SortBy`) or withholds them is not
@@ -6492,8 +7177,18 @@ let private seriesTable<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Accessi
         | Some f -> [ f, (fun i -> tableCell None false data.PathKeys.[i]) ]
         | None -> []
 
+    // Phase 2843 (D86) — a faceted chart's facet column follows the x column:
+    // it says which panel each row was drawn in.
+    let facet =
+        match facetApplies spec with
+        | Some f ->
+            let keys = rows |> List.map (facetKeyOf f) |> List.toArray
+            [ f, (fun i -> keys.[i]) ]
+        | None -> []
+
     let columns =
-        ((spec.XField, (fun i -> data.Categories.[i])) :: series)
+        ((spec.XField, (fun i -> data.Categories.[i])) :: facet)
+        @ series
         @ interval
         @ size
         @ path

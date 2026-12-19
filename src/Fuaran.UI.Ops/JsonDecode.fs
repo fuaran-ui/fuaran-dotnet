@@ -9698,13 +9698,25 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             | None -> Ok None
             | Some v -> decodeChartSort (path + ".sortBy") v |> Result.map Some
 
+        // The layout members (Phase 2843, D86) ride the same result:
+        // `orientation` omits at `Vertical`, so absence decodes to it, and
+        // `facetField` names a column. Which kinds admit each is the
+        // validator's (FUARAN172, FUARAN207).
+        let orientationR: Result<Orientation, DecodeError> =
+            fieldOrDefault fields "orientation" Orientation.Vertical (decodeOrientation (path + ".orientation"))
+
         let channelsR =
-            match intervalR, optString "sizeField", sortByR, optString "pathField" with
-            | Ok interval, Ok size, Ok sortBy, Ok pathField -> Ok(interval, size, sortBy, pathField)
-            | Error e, _, _, _
-            | _, Error e, _, _
-            | _, _, Error e, _
-            | _, _, _, Error e -> Error e
+            match
+                intervalR, optString "sizeField", sortByR, optString "pathField", orientationR, optString "facetField"
+            with
+            | Ok interval, Ok size, Ok sortBy, Ok pathField, Ok orientation, Ok facetField ->
+                Ok(interval, size, sortBy, pathField, orientation, facetField)
+            | Error e, _, _, _, _, _
+            | _, Error e, _, _, _, _
+            | _, _, Error e, _, _, _
+            | _, _, _, Error e, _, _
+            | _, _, _, _, Error e, _
+            | _, _, _, _, _, Error e -> Error e
 
         // `stacked` (Phase 126, restated Phase 1585): OMIT-AT-DEFAULT. The IDL
         // declares it `omitDefault false`, so the encoder emits it only when it
@@ -9748,7 +9760,7 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
           Ok annotations,
           Ok scale,
           Ok withheldField,
-          Ok(interval, sizeField, sortBy, pathField) ->
+          Ok(interval, sizeField, sortBy, pathField, orientation, facetField) ->
             Ok
                 { Source = source
                   Kind = kind
@@ -9769,6 +9781,8 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
                   SizeField = sizeField
                   SortBy = sortBy
                   PathField = pathField
+                  Orientation = orientation
+                  FacetField = facetField
                   OnPointClick = onPointClick
                   Stacked = stacked }
         | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _

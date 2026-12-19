@@ -26,6 +26,8 @@ module Fuaran.UI.Renderer.AgChartAdapter
 //    YFields → one series per numeric column but XField (Phase 2568).
 //  SortBy → the rows in the declared order (Phase 2654); Interval, SizeField,
 //    PathField and ReferenceLineX are declared gaps on this path (Phase 2654).
+//  Orientation → a horizontal Bar is AG's bar series with `direction:
+//    "horizontal"` (Phase 2843); FacetField is a declared gap on this path.
 // ============================================================================
 
 #nowarn "1182"
@@ -169,6 +171,15 @@ let private buildSeries<'Msg> (runAction: Action<'Msg> -> unit) (nodeId: string)
         // Bar / Area share this fallthrough).
         let stackedProps = if spec.Stacked then [ "stacked" ==> true ] else []
 
+        // Phase 2843 (D86) — a horizontal Bar is MAPPED: AG's bar series takes
+        // the direction natively, on the first-party lowering's own predicate,
+        // so a Bar the lowering draws vertical (a temporal one) stays vertical.
+        let directionProps =
+            if Fuaran.UI.Charts.horizontalApplies spec then
+                [ "direction" ==> "horizontal" ]
+            else
+                []
+
         spec.YFields
         |> List.map (fun yKey ->
             createObj (
@@ -178,6 +189,7 @@ let private buildSeries<'Msg> (runAction: Action<'Msg> -> unit) (nodeId: string)
                   "yName" ==> yKey
                   "listeners" ==> listeners ]
                 @ stackedProps
+                @ directionProps
             ))
         |> List.toArray
 
@@ -313,6 +325,10 @@ let renderChartWithReady<'Msg>
             // bar, and its bubble series and cross-lines are not mapped here, so
             // a chart that needs them draws them on the first-party path. The
             // withheld strip removes a withheld row's interval ends and size too.
+            //
+            // Phase 2843 (D86) — `facetField` is a declared GAP on this path: AG
+            // draws one chart over every row, so a faceted chart draws its
+            // panels on the first-party path. The withheld strip still applies.
             let data =
                 Fuaran.UI.Charts.withheldValuesRemoved spec rows
                 |> Fuaran.UI.Charts.sortedRows spec

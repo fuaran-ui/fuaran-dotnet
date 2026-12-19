@@ -2190,6 +2190,171 @@ let tests =
               | Ok() -> failtest "Expected ChartSortByTemporal"
           }
 
+          // ── Phase 2843 (D86) — the layout members ──
+
+          test "FUARAN172: a Horizontal orientation off a Bar, and a facet on a Pie or a Heatmap, are refused by name" {
+              let chartOf (kind: ChartKind) (f: ChartSpec<Msg> -> ChartSpec<Msg>) : Node<Msg> =
+                  Fuaran.chart
+                      "ly"
+                      (f
+                          { Defaults.chart<Msg> with
+                              Kind = kind
+                              XField = "x"
+                              YFields = (if kind = ChartKind.Heatmap then [ "r"; "v" ] else [ "y" ]) })
+
+              let channelsOf kind f =
+                  match PreEmitValidate.validate (chartOf kind f) with
+                  | Error defects ->
+                      defects
+                      |> List.choose (fun d ->
+                          match d with
+                          | PreEmitDefect.ChartChannelKindUnsupported("ly", c, _, _) -> Some c
+                          | _ -> None)
+                  | Ok() -> []
+
+              let horizontal (s: ChartSpec<Msg>) =
+                  { s with
+                      Orientation = Orientation.Horizontal }
+
+              let facet (s: ChartSpec<Msg>) = { s with FacetField = Some "g" }
+
+              for kind in
+                  [ ChartKind.Line
+                    ChartKind.Area
+                    ChartKind.Scatter
+                    ChartKind.Pie
+                    ChartKind.Heatmap ] do
+                  Expect.contains
+                      (channelsOf kind horizontal)
+                      "a Horizontal orientation"
+                      (sprintf "Horizontal refused on %A" kind)
+
+              Expect.isEmpty (channelsOf ChartKind.Bar horizontal) "a horizontal Bar is admitted"
+
+              for kind in [ ChartKind.Pie; ChartKind.Heatmap ] do
+                  Expect.contains (channelsOf kind facet) "facetField" (sprintf "a facet refused on %A" kind)
+
+              for kind in [ ChartKind.Bar; ChartKind.Line; ChartKind.Area; ChartKind.Scatter ] do
+                  Expect.isEmpty (channelsOf kind facet) (sprintf "a facet admitted on %A" kind)
+
+              Expect.isEmpty
+                  (channelsOf ChartKind.Line (fun s ->
+                      { s with
+                          Orientation = Orientation.Vertical }))
+                  "Vertical is the default and refused nowhere"
+          }
+
+          test "FUARAN207: a horizontal Bar refuses an event marker, a range band and a temporal axis" {
+              let horizontal (f: ChartSpec<Msg> -> ChartSpec<Msg>) : Node<Msg> =
+                  Fuaran.chart
+                      "hb"
+                      (f
+                          { Defaults.chart<Msg> with
+                              Kind = ChartKind.Bar
+                              XField = "x"
+                              YFields = [ "y" ]
+                              Orientation = Orientation.Horizontal })
+
+              let declaredOf f =
+                  match PreEmitValidate.validate (horizontal f) with
+                  | Error defects ->
+                      defects
+                      |> List.choose (fun d ->
+                          match d with
+                          | PreEmitDefect.ChartHorizontalUnsupported("hb", what) -> Some what
+                          | _ -> None)
+                  | Ok() -> []
+
+              Expect.equal
+                  (declaredOf (fun s ->
+                      { s with
+                          Annotations = Some [ ChartAnnotation.EventMarker(ChartAnnotationX.Category "x1", None) ] }))
+                  [ "an EventMarker annotation" ]
+                  "an event marker"
+
+              Expect.equal
+                  (declaredOf (fun s ->
+                      { s with
+                          Annotations =
+                              Some [ ChartAnnotation.RangeBand(ChartAnnotationRange.ValueRange(1.0, 2.0), None) ] }))
+                  [ "a RangeBand annotation" ]
+                  "a range band"
+
+              Expect.equal
+                  (declaredOf (fun s ->
+                      { s with
+                          XScale = Some ChartXScale.Temporal }))
+                  [ "a temporal x axis" ]
+                  "a temporal axis"
+
+              Expect.isEmpty
+                  (declaredOf (fun s ->
+                      { s with
+                          Annotations = Some [ ChartAnnotation.ReferenceLine(1.0, None) ] }))
+                  "a reference line is drawn, vertical"
+
+              match
+                  PreEmitValidate.validate (
+                      Fuaran.chart
+                          "vb"
+                          { Defaults.chart<Msg> with
+                              Kind = ChartKind.Bar
+                              XField = "x"
+                              YFields = [ "y" ]
+                              XScale = Some ChartXScale.Temporal }
+                  )
+              with
+              | Error defects ->
+                  Expect.isFalse
+                      (defects
+                       |> List.exists (fun d ->
+                           match d with
+                           | PreEmitDefect.ChartHorizontalUnsupported _ -> true
+                           | _ -> false))
+                      "a vertical temporal Bar is untouched"
+              | Ok() -> ()
+
+              let row = PreEmitValidate.DefectCodes.rowOf "ChartHorizontalUnsupported"
+              Expect.equal row.Code "FUARAN207" "the code"
+          }
+
+          test "a facet column is grounded (FUARAN086), of any type" {
+              let table: Fuaran.Core.Table =
+                  { Schema =
+                      [ Fuaran.Core.Field.create "x" Fuaran.Core.ColumnType.StringType
+                        Fuaran.Core.Field.create "y" Fuaran.Core.ColumnType.FloatType
+                        Fuaran.Core.Field.create "region" Fuaran.Core.ColumnType.StringType
+                        Fuaran.Core.Field.create "year" Fuaran.Core.ColumnType.IntType ]
+                    Columns = [] }
+
+              let faceted (field: string) : Node<Msg> =
+                  Fuaran.chart
+                      "fc"
+                      { Defaults.chart<Msg> with
+                          Kind = ChartKind.Bar
+                          Source =
+                              Binding.Transform(TransformSource.Data(Fuaran.Core.DataSource.Embedded table), [], None)
+                          XField = "x"
+                          YFields = [ "y" ]
+                          FacetField = Some field }
+
+              for f in [ "region"; "year" ] do
+                  match PreEmitValidate.validate (faceted f) with
+                  | Ok() -> ()
+                  | Error defects -> failtestf "Expected Ok for the facet column %s, got: %A" f defects
+
+              match PreEmitValidate.validate (faceted "absent") with
+              | Error defects ->
+                  Expect.isTrue
+                      (defects
+                       |> List.exists (fun d ->
+                           match d with
+                           | PreEmitDefect.ChartFieldUngrounded("fc", "absent", _) -> true
+                           | _ -> false))
+                      "an absent facet column is ungrounded"
+              | Ok() -> failtest "Expected ChartFieldUngrounded for the facet column"
+          }
+
           test "a channel's columns are grounded (FUARAN086) and numeric (FUARAN087)" {
               let table: Fuaran.Core.Table =
                   { Schema =

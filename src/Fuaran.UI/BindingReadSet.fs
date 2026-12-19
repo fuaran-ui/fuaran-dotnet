@@ -385,8 +385,8 @@ let private numericColumn (column: ColumnKnowledge) : bool =
     | _ -> false
 
 /// A chart's own reads of the rows it plots: the x field, the series (an empty
-/// list reads every numeric column but x, WIRE_FORMAT §3.6.29), and every mark
-/// channel's column.
+/// list reads every numeric column but x, WIRE_FORMAT §3.6.29), every mark
+/// channel's column, and the facet column (§3.6.43).
 let private chartFields (c: ChartSpec<'Msg>) (rows: SchemaKnowledge) : string list =
     let series =
         if List.isEmpty c.YFields then
@@ -405,6 +405,7 @@ let private chartFields (c: ChartSpec<'Msg>) (rows: SchemaKnowledge) : string li
     @ Option.toList c.SizeField
     @ (c.SortBy |> Option.map _.Field |> Option.toList)
     @ Option.toList c.PathField
+    @ Option.toList c.FacetField
 
 /// The fields a row-feed reader reads of what its `source` yields.
 let private feedFields (node: Node<'Msg>) (rows: SchemaKnowledge) : string list =

@@ -72,6 +72,9 @@ public static partial class Fuaran
                 options.SizeField is { } sz ? Fs.Some(sz) : Fs.None<string>(),
                 options.SortBy is { } sb ? Fs.Some(sb.Inner) : Fs.None<FsGen.ChartSort>(),
                 options.PathField is { } pf ? Fs.Some(pf) : Fs.None<string>(),
+                // Phase 2843 — the layout members: a Bar's orientation, the facet column.
+                options.Orientation.ToFs(),
+                options.FacetField is { } ff ? Fs.Some(ff) : Fs.None<string>(),
                 Fs.None<Microsoft.FSharp.Core.FSharpFunc<FsRow, FsAction>>())));
 
     /// <summary>A static (non-data-bound) HTML table.</summary>
@@ -288,6 +291,20 @@ public sealed record ChartOptions
 
     /// <summary>The column ordering a scatter series' points along a path (Phase 2654).</summary>
     public string? PathField { get; init; }
+
+    /// <summary>
+    /// How a bar chart's frame is laid out (Phase 2843): <see cref="Orientation.Vertical"/>
+    /// (the default; bars rising) or <see cref="Orientation.Horizontal"/> (categories
+    /// down the left, bars extending right). Read by bar charts only.
+    /// </summary>
+    public Orientation Orientation { get; init; } = Orientation.Vertical;
+
+    /// <summary>
+    /// The column whose distinct values each draw one panel of the chart, under
+    /// shared scales and one legend (Phase 2843). Read by bar, line, area and
+    /// scatter charts.
+    /// </summary>
+    public string? FacetField { get; init; }
 
     /// <summary>An optional chart title.</summary>
     public Text? Title { get; init; }

@@ -15,7 +15,7 @@
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:e9b55ec508101b2f1282b6dd0fcc24ba86779888dd4ca6a010cd403acccdfe56"
+    "sha256": "sha256:9964838e77c4a9708d7504de629d72d1f9d9a3f429a09b9529aaea3424f2c5b7"
   },
   "dimensions": {
     "dialect": { "value": "lenient", "why": "flip record line 808: | \u0060claude-opus-4-8@low\u0060 | 12/12 (was 11/12) | \u22126.0% | **ADOPT** \u2014 dialect eligible as this family\u0027s pack dimension |" },

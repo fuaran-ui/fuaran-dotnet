@@ -337,8 +337,11 @@ type PreEmitDefect =
     /// **FUARAN172 (Error)**. A `Chart` declares a mark channel its kind does
     /// not read (Phase 2654, D39): `interval` outside `Bar`/`Line`/`Area`/
     /// `Scatter`, `sizeField`, `pathField` or a `ReferenceLineX` annotation
-    /// outside `Scatter`, or `sortBy` on a `Scatter` or a `Heatmap`. No lowering
-    /// reads the channel there, so the emission carries a promise nothing keeps.
+    /// outside `Scatter`, or `sortBy` on a `Scatter` or a `Heatmap`. The layout
+    /// members ride the same refusal (Phase 2843, D86): a `Horizontal`
+    /// orientation outside `Bar`, and a `facetField` on a `Pie` or a `Heatmap`.
+    /// No lowering reads the member there, so the emission carries a promise
+    /// nothing keeps.
     /// Carries the node id, the channel, the kind and the kinds that read it.
     | ChartChannelKindUnsupported of nodeId: string * channel: string * kind: string * accepts: string
     /// **FUARAN173 (Error)**. A `Chart` declares an `interval` over other than
@@ -1947,6 +1950,13 @@ type PreEmitDefect =
     /// **FUARAN206 (Warning)**. A `FormFieldKind.Slider` carries a `Static`
     /// literal value outside `[min, max]` (Phase 3180, D81).
     | SliderValueOutOfRange of nodeId: string * fieldId: string * value: float * min: float * max: float
+    /// **FUARAN207 (Error)**. A `Horizontal` `Bar` declares something the
+    /// transposed frame does not draw (Phase 2843, D86): an `EventMarker` or a
+    /// `RangeBand` annotation, or a temporal x axis. A horizontal bar is a
+    /// ranked table of categories down the left; an address in time along that
+    /// axis has no place there. The lowering draws the chart without it.
+    /// Carries the node id and what was declared.
+    | ChartHorizontalUnsupported of nodeId: string * declared: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3465,6 +3475,13 @@ module DefectCodes =
               Severity.Warning,
               "slider field '{fieldId}' on node '{nodeId}' has static value {value} outside [{min}, {max}] (Phase 3180)",
               "Phase 3180"
+          )
+          row (
+              "ChartHorizontalUnsupported",
+              "FUARAN207",
+              Severity.Error,
+              "horizontal bar chart '{nodeId}' declares {declared} — a horizontal bar lays its categories down the left and draws no date axis, event marker or range band there, so this chart would draw without it; drop it, or drop the Horizontal orientation (Phase 2843)",
+              "Phase 2843"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4211,6 +4228,8 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
     | PreEmitDefect.UnsafeBoxThemeScope(nodeId, property, reason) ->
         "UnsafeBoxThemeScope", [ "nodeId", nodeId; "property", property; "reason", reason ]
     | PreEmitDefect.DuplicateBoxKeyBinding(nodeId, key) -> "DuplicateBoxKeyBinding", [ "nodeId", nodeId; "key", key ]
+    | PreEmitDefect.ChartHorizontalUnsupported(nodeId, declared) ->
+        "ChartHorizontalUnsupported", [ "nodeId", nodeId; "declared", declared ]
     | PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, reason) ->
         "SliderInvalidBounds", [ "nodeId", nodeId; "fieldId", fieldId; "reason", reason ]
     | PreEmitDefect.SliderValueOutOfRange(nodeId, fieldId, value, mn, mx) ->
@@ -5979,6 +5998,44 @@ module private ChartRules =
             [ ChartKind.Bar; ChartKind.Line; ChartKind.Area; ChartKind.Pie ]
             "Bar, Line, Area and Pie"
 
+        // Phase 2843 (D86) — the LAYOUT members ride the same refusal: a
+        // horizontal frame is a Bar's, and a facet grid shares a value and a
+        // category scale, which a Pie and a Heatmap do not draw.
+        channelOn "a Horizontal orientation" (spec.Orientation = Orientation.Horizontal) [ ChartKind.Bar ] "Bar"
+
+        channelOn
+            "facetField"
+            spec.FacetField.IsSome
+            [ ChartKind.Bar; ChartKind.Line; ChartKind.Area; ChartKind.Scatter ]
+            "Bar, Line, Area and Scatter"
+
+        // FUARAN207 — what a horizontal Bar's transposed frame does not draw.
+        (match spec.Kind, spec.Orientation with
+         | ChartKind.Bar, Orientation.Horizontal ->
+             let annotations = spec.Annotations |> Option.defaultValue []
+
+             let has (pick: ChartAnnotation -> bool) = annotations |> List.exists pick
+
+             if
+                 has (fun a ->
+                     match a with
+                     | ChartAnnotation.EventMarker _ -> true
+                     | _ -> false)
+             then
+                 defects.Add(PreEmitDefect.ChartHorizontalUnsupported(nodeIdStr, "an EventMarker annotation"))
+
+             if
+                 has (fun a ->
+                     match a with
+                     | ChartAnnotation.RangeBand _ -> true
+                     | _ -> false)
+             then
+                 defects.Add(PreEmitDefect.ChartHorizontalUnsupported(nodeIdStr, "a RangeBand annotation"))
+
+             if spec.XScale = Some ChartXScale.Temporal then
+                 defects.Add(PreEmitDefect.ChartHorizontalUnsupported(nodeIdStr, "a temporal x axis"))
+         | _ -> ())
+
         // FUARAN173 — an interval belongs to exactly one series.
         (match spec.Interval with
          | Some _ when spec.YFields.Length <> 1 ->
@@ -6383,6 +6440,15 @@ module private ChartRules =
                        match spec.PathField with
                        | Some f -> yield f, "pathField"
                        | None -> () ]
+
+                 // Phase 2843 (D86) — the facet column is grounded like every
+                 // other chart field (FUARAN086); it is read as the text a
+                 // category is, so any type is admitted.
+                 (match spec.FacetField with
+                  | Some f when not (SchemaWalk.has f produced) ->
+                      defects.Add(PreEmitDefect.ChartFieldUngrounded(nodeIdStr, f, schemaColumns))
+                      locateLast ctx "facetField"
+                  | _ -> ())
 
                  for field, at in channelFields do
                      if not (SchemaWalk.has field produced) then

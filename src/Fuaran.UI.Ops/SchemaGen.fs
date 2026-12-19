@@ -2116,6 +2116,10 @@ let private defs: (string * J) list =
             "sizeField", str
             "sortBy", record [ "field"; "direction" ] [ "field", str; "direction", enumDef [ "asc"; "desc" ] ]
             "pathField", str
+            // The layout members (Phase 2843, D86). Which kinds admit each is
+            // the validator's (FUARAN172, FUARAN207), not the schema's.
+            "orientation", ref "Orientation"
+            "facetField", str
             "onPointClick", closure ]
 
       // Phase 1490 (§4l) — the closed annotation union. `value` takes

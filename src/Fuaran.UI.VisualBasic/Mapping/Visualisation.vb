@@ -32,6 +32,8 @@ Friend Module VisualisationMapping
                 .SizeField = If(HasAttr(el, "size-field"), Attr(el, "size-field"), Nothing),
                 .SortBy = ReadSortBy(el),
                 .PathField = If(HasAttr(el, "path-field"), Attr(el, "path-field"), Nothing),
+                .Orientation = AsEnum(Of Csharp.Orientation)(el, "orientation", Csharp.Orientation.Vertical),
+                .FacetField = If(HasAttr(el, "facet-field"), Attr(el, "facet-field"), Nothing),
                 .Stacked = AttrBool(el, "stacked")})
 
         d("Table") = Function(el) Csharp.Fuaran.Table(

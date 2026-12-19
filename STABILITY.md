@@ -7820,6 +7820,45 @@ document that declares no ceiling is exactly the control it was.
 
 - **The slot opened after 0.122.0 was released (`fuaran#2843`).** Phase 2843's entries follow as they land.
 
+### What rides this slot — Phase 2843 (the chart layout members: a horizontal `Bar` and facets)
+
+**Class: breaking.** On the wire it is additive: two optional `ChartSpec` members, `orientation` omitted at its
+default `Vertical` and `facetField` when absent, so every pre-2843 document decodes and encodes byte-for-byte as it
+did and no pre-existing `chart-lowering` golden moved. On the .NET surface it is breaking by the estate rule:
+`ChartSpec` gains two fields, `ChartLimits` one, the closed `ChartRefusal` union a case and `PreEmitDefect` a case.
+The decision is D86 (`docs/DECISIONS.md`); the normative rules are WIRE_FORMAT §3.6.43.
+
+**What a consumer gains.**
+
+- **`ChartSpec.Orientation: Orientation`** (wire `orientation`, default `Vertical`) — `Horizontal` draws a `Bar`
+  with its categories down the left and its bars extending right: the vertical bar's marks transposed, so stacks,
+  error bars and withheld placeholders keep their rules. `Charts.horizontalApplies spec` is the predicate, public,
+  and the AG adapter maps a horizontal bar natively through it.
+- **`ChartSpec.FacetField: string option`** (wire `facetField`) — one panel per distinct value of the column, in
+  first-appearance order, under shared value and category scales and one legend, on a `Bar`, `Line`, `Area` or
+  `Scatter`. Mark ids name the panel (`<series>|<facet>|<category>`), `Charts.rowOfMarkId` resolves them, and the
+  data table gains the facet column after the x column.
+- **`ChartLimits.MaxFacets`** (12 by default) and **`ChartRefusal.TooManyFacets of facets * limit`** — a chart with
+  more panels than the cap is refused, never truncated.
+- **Validator.** `FUARAN172` (`ChartChannelKindUnsupported`) gains the two layout arms (`a Horizontal orientation`
+  off a `Bar`, `facetField` on a `Pie` or a `Heatmap`); `FUARAN207` (`ChartHorizontalUnsupported`) refuses an
+  `EventMarker`, a `RangeBand` or a temporal x on a horizontal `Bar`; the facet column is grounded (`FUARAN086`).
+- **Authoring.** The C# `ChartOptions` gains `Orientation` and `FacetField`; the VB dialect spells `orientation`
+  and `facet-field`.
+
+**What a consumer pays.**
+
+- **Record construction.** A `ChartSpec<'Msg>` built as a full record literal needs `Orientation` and `FacetField`,
+  and a `ChartLimits` built as a full literal needs `MaxFacets` (FS0764); `{ Defaults.chart with … }`,
+  `{ ChartLimits.defaults with … }` and `Fuaran.chart` are unaffected. The positional `Generated.ChartSpec`
+  constructor gains two arguments (CS7036 at a C# call site).
+- **Exhaustive matches.** A match over `ChartRefusal` gains `TooManyFacets`, and one over `PreEmitDefect`
+  `ChartHorizontalUnsupported` (FS0025 until the arms are added).
+- **An AG-rendered horizontal Bar turns**, to the declared direction. A faceted chart draws one chart on the AG path
+  (a declared gap).
+- **A chart's read set gains its facet column.**
+- **Recompile.**
+
 ---
 
 ## 0.122.0 (RELEASED — tagged v0.122.0 at 4f7d2ac9, 2026-12-18) — the slot after 0.121.0, opened by Phase 3220 (contrast and type in light sections, and `Studio.view`'s id prefix)
