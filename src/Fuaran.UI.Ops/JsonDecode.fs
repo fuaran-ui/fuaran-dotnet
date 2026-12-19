@@ -3105,6 +3105,10 @@ let private pipelineExprsAdmissible
             spec.Features
             |> List.indexed
             |> List.tryPick (fun (k, (_, expr)) -> breach (sprintf "features[%d].expr" k) i expr)
+        // Compute 0.55.0 (fuaran-core#852): the two downsamplings name columns and a count, and
+        // carry no expression.
+        | Fuaran.Compute.Lttb _
+        | Fuaran.Compute.EnvelopeBin _
         | Fuaran.Compute.Bootstrap _
         | Fuaran.Compute.Project _
         | Fuaran.Compute.GroupBy _

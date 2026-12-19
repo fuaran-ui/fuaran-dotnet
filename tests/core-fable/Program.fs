@@ -686,11 +686,16 @@ let private solversTouch =
     | Error e -> sprintf "%A" e
 
 // Distributions (from compute 0.45.0) — the pinned Student t quantile and the normal quantile.
+// From the mathematics 0.57.0 the closed `Continuous` union's `StudentT` and `Normal` cases shadow
+// the modules of the same names under Fable, so both are read through `Continuous.quantile`, whose
+// arms call those modules (the standard normal's `0 + 1 * q` is `q` exactly).
 let private distributionsTouch =
     sprintf
         "%.17g|%.17g"
-        (Fuaran.Compute.Distributions.StudentT.quantile 7.0 0.975)
-        (Fuaran.Compute.Distributions.Normal.quantile 0.975)
+        (Fuaran.Compute.Distributions.Continuous.quantile (Fuaran.Compute.Distributions.Continuous.StudentT 7.0) 0.975)
+        (Fuaran.Compute.Distributions.Continuous.quantile
+            (Fuaran.Compute.Distributions.Continuous.Normal(0.0, 1.0))
+            0.975)
 
 // The compute touches, consumed by `main` below. Empty when the compute packages are not compiled
 // (a Core-only cut), so nothing outside this block names a compute type or module.

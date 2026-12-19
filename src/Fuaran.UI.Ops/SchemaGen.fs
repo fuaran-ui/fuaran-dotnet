@@ -917,7 +917,18 @@ let private defs: (string * J) list =
                   "level", number
                   "output", enumDef [ "replicates"; "summary" ]
                   "replicates", paramSlot integer
-                  "seed", seedSlot ] ]
+                  "seed", seedSlot ]
+            // Fuaran.Compute 0.55.0 (fuaran-core#852) — the two downsamplings of
+            // an ordered series. `x`, `y` and the count are required; `withheld`
+            // names a bool column and is absent where the spec names none.
+            duCase
+                "lttb"
+                [ "threshold"; "x"; "y" ]
+                [ "threshold", paramSlot integer; "withheld", str; "x", str; "y", str ]
+            duCase
+                "envelopeBin"
+                [ "buckets"; "x"; "y" ]
+                [ "buckets", paramSlot integer; "withheld", str; "x", str; "y", str ] ]
 
       // The fit document a `predict` step nests under `fit` — the `fit` step's
       // own members without its `$type`.

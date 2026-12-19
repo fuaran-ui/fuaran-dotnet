@@ -64,13 +64,18 @@
          one, so no source here changed for it.
          Raised 0.53.0 -> 0.54.0, the first that takes the pinned mathematics by package (at 0.55.0, the pin
          below) instead of shipping it. The packages pinned here move no public surface, so no source here
-         changed for it. -->
-    <FuaranCoreComputeVersion>0.54.0</FuaranCoreComputeVersion>
+         changed for it.
+         Raised 0.54.0 -> 0.55.0 (fuaran#3232), which carries fuaran-core#623's corrected round, rolling mean
+         and abs, the 64-bit integer parity vectors, and fuaran-core#852's two downsampling steps, `lttb` and
+         `envelopeBin`: the decoder's step match and the published TransformStep schema name both. -->
+    <FuaranCoreComputeVersion>0.55.0</FuaranCoreComputeVersion>
     <!-- The pinned mathematics (Fuaran.Compute.LinearAlgebra, Elementary, Regression, Solvers,
          Distributions), which Fuaran.Compute.DataFrame depends on. Shipped by the compute producer through
          0.53.0, and from 0.55.0 by a repository of its own on its own version line (fuaran-core#806), so
-         it is pinned on its own property, raised independently of FuaranCoreComputeVersion. -->
-    <FuaranComputeMathVersion>0.55.0</FuaranComputeMathVersion>
+         it is pinned on its own property, raised independently of FuaranCoreComputeVersion.
+         Raised 0.55.0 -> 0.57.0 with compute 0.55.0, whose packages depend on 0.57.0 (0.56.0 crossed in
+         one hop). -->
+    <FuaranComputeMathVersion>0.57.0</FuaranComputeMathVersion>
     <!-- The THIRD producer (fuaran#2012): the bounded program core, consumed by the two program
          adapters that moved here (src/Fuaran.UI.Program, src/Fuaran.UI.Program.Server) and their
          suites. Released packages only, never a project reference: the adapters depend on the
