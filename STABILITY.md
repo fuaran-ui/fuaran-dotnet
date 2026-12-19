@@ -7859,7 +7859,9 @@ The decision is D86 (`docs/DECISIONS.md`); the normative rules are WIRE_FORMAT �
 - **A chart's read set gains its facet column.**
 - **Recompile.**
 
-### Also on this slot — Phase 3236 (landed on `main` after the 0.122.0 tag, so it rides 0.123.0)
+### Also on this slot — Phase 3236 (a stored result read as rows)
+
+Phase 3236 landed after `v0.122.0` was tagged, so its change is not in that release; it is released with this slot.
 
 - **`Fuaran.UI.Renderer.Core` — `BindingResolver.resultRows` (`fuaran#3236`, additive; no signature changes, no wire bytes move).** `resultRows : obj -> Result<Row list * string list, string>` reads a result a host stored as the rows a page projection is computed over and the column order the result states, exactly as a chart reads the same result: a `TableRows` carrier states its schema's order, any other sequence of rows states none (`[]`), and anything else (no value, a `Fuaran.Core.Table` not read as rows, a scalar or text, a sequence holding a non-row) is refused with the reason, never read as empty. It is the `rowsOf` argument `PageDocument.project` and `PageDocument.reResolve` take. **What a host does:** pass `BindingResolver.resultRows` where it wrote its own reading; nothing otherwise. See `docs/PAGE-DOCUMENT.md`, Projections.
 
