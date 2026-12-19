@@ -614,46 +614,44 @@ let private felizTable (rows: int) (tick: string) : ReactElement =
         + kind
         + " fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"
 
-    let wrapper (id: string) (kind: string) (attrs: IReactProperty list) (body: ReactElement) =
+    let wrapper (id: string) (classes: string) (attrs: IReactProperty list) (body: ReactElement) =
         Html.div
             [ prop.id id
               prop.custom ("data-fuaran-node-id", id)
-              prop.className (nodeClass kind)
+              prop.className classes
               yield! attrs
               prop.children [ body ] ]
 
     let words (id: string) (text: string) =
-        wrapper id "text" [] (Html.span [ prop.text text ])
+        wrapper id (nodeClass "text") [] (Html.span [ prop.text text ])
 
+    // A card lowers to an outlined region stack (Phase 3159).
     let row (i: int) =
         let id = "r" + string i
 
         wrapper
             id
-            "card"
+            (nodeClass "stack" + " fuaran-appearance-outline fuaran-surface-region")
             [ prop.role "region" ]
             (Html.section
-                [ prop.className "fuaran-layout-card"
+                [ prop.className "fuaran-box-section fuaran-layout-stack fuaran-stack-vertical"
                   prop.children
-                      [ Html.div
-                            [ prop.className "fuaran-card-body"
-                              prop.children
-                                  [ words (id + "-label") ("Row " + string i)
-                                    words (id + "-value") (string (i * 7))
-                                    wrapper
-                                        (id + "-bump")
-                                        "button"
-                                        []
-                                        (Html.button
-                                            [ prop.className "fuaran-button fuaran-button-secondary"
-                                              prop.role "button"
-                                              prop.onClick ignore
-                                              prop.text "+" ]) ] ] ] ])
+                      [ words (id + "-label") ("Row " + string i)
+                        words (id + "-value") (string (i * 7))
+                        wrapper
+                            (id + "-bump")
+                            (nodeClass "button")
+                            []
+                            (Html.button
+                                [ prop.className "fuaran-button fuaran-button-secondary"
+                                  prop.role "button"
+                                  prop.onClick ignore
+                                  prop.text "+" ]) ] ])
 
     let metric =
         wrapper
             "tick"
-            "metric"
+            (nodeClass "metric")
             [ prop.custom ("aria-live", "polite") ]
             (Html.div
                 [ prop.className "fuaran-metric fuaran-metric-default"
@@ -663,10 +661,10 @@ let private felizTable (rows: int) (tick: string) : ReactElement =
 
     wrapper
         "table"
-        "dashboard"
-        [ prop.role "main" ]
-        (Html.div
-            [ prop.className "fuaran-layout-dashboard"
+        (nodeClass "dashboard")
+        [ prop.role "region" ]
+        (Html.section
+            [ prop.className "fuaran-box-section fuaran-layout-dashboard"
               prop.children (metric :: [ for i in 0 .. rows - 1 -> row i ]) ])
 
 let private felizControl (samples: int) (markup: string) : obj =
