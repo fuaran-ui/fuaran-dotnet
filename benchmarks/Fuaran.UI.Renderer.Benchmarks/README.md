@@ -15,6 +15,11 @@ pwsh ./run.ps1 -SkipBuild -Out ./second.json -Samples 30 -Compare ./reading.json
 The second form compares two readings against the stated tolerance and fails if they disagree. Take a reading on
 a quiet machine: load moves these figures by more than the tolerance.
 
+The browser is launched by Playwright channel, `FUARAN_BENCH_BROWSER` (default `msedge`). Where the installed
+browser build is not the one `playwright-core` expects, set `FUARAN_BROWSER` to a browser executable's path: it is
+launched by that path and no channel is passed. `drive.mjs` exits non-zero, naming the variable, if the path names no
+file.
+
 `FUARAN_BENCH_SURFACES=catalog,table-200-text` runs only the named surfaces. `FUARAN_BENCH_MARKUP_DIR=<dir>` writes
 each surface's first-render markup there as `<surface>.html`; the reading always carries its SHA-256 and length under
 `markup`, so two readings say whether a renderer change moved a byte of any surface.
@@ -107,5 +112,4 @@ keyed source: a re-render with unchanged inputs lowers nothing. The .NET figure 
 `ChartLoweringTests` benchmark (`Chart lowering memo (Phase 2068)`), which prints its own counts and times when run
 and records no figure in this repository.
 
-The reading used `FUARAN_BENCH_BROWSER` unset and a locally edited copy of `drive.mjs` that launches the headless
-shell by `executablePath`: `drive.mjs` as committed selects a browser by `channel` only.
+The reading launched the headless shell by `executablePath`, which `FUARAN_BROWSER` now does.
