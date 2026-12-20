@@ -8719,6 +8719,43 @@ let compactLayoutTests =
                           Expect.isFalse overlaps (sprintf "%s: %A overlaps %A" name ta tb)
           }
 
+          // A browser clips an svg at its viewBox, so a label whose extent leaves
+          // it is drawn cut off. A rotated label is End-anchored and turned
+          // counter-clockwise, so its text runs left and down from the anchor.
+          test "every compact label's text lies inside the viewBox" {
+              for name, case in compactCases do
+                  let drawing = compactDrawing case
+                  let w, h = drawing.ViewBox.Width, drawing.ViewBox.Height
+
+                  for x, y, text, s in labelsIn drawing.Shapes do
+                      match text with
+                      | Some t when t <> "" ->
+                          let x0, y0, x1, y1 =
+                              match s.Rotation with
+                              | Some deg when deg <> 0.0 ->
+                                  let size = defaultArg s.FontSize 0.0
+                                  let tw = TextMetrics.width size t
+                                  let rad = abs deg * Math.PI / 180.0
+                                  x - tw * cos rad, y - 0.8 * size, x, y + tw * sin rad + 0.2 * size
+                              | _ -> labelBox (x, y, t, s)
+
+                          let inside = x0 >= -0.5 && y0 >= -0.5 && x1 <= w + 0.5 && y1 <= h + 0.5
+
+                          Expect.isTrue
+                              inside
+                              (sprintf
+                                  "%s: %A spans x %.1f..%.1f, y %.1f..%.1f, outside the %gx%g viewBox"
+                                  name
+                                  t
+                                  x0
+                                  x1
+                                  y0
+                                  y1
+                                  w
+                                  h)
+                      | _ -> ()
+          }
+
           test "the compact legend sits above the plot, in the band under the title" {
               let style = Charts.ChartStyle.compact
               let _, case = compactCases |> List.find (fun (n, _) -> n = "bar-multi")

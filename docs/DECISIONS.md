@@ -22,9 +22,12 @@ WIRE_FORMAT §3.6.44. Six rulings follow.
    installed style unchanged, so every top-level golden, in every host, is byte-identical: at the default width the
    wide drawing is the drawing of before, byte for byte. `ChartStyle.compactOf` derives the compact style from ANY
    style, keeping its palette, ink, opacities, ramps and mark geometry and replacing only layout: a 320 by 320
-   canvas; margins 79 / 12 / 48 / 48; tick, subtitle, data-label and annotation text at 12; the title at 16 on two
+   canvas; margins 79 / 28 / 48 / 48; tick, subtitle, data-label and annotation text at 12; the title at 16 on two
    lines; three target ticks, each with its unit suffix (`CompactPerTick`); the legend above the plot; a pie radius of
-   88. `ChartStyle.compact` is the default's, and the `chart-lowering/compact/` goldens pin it.
+   88. `ChartStyle.compact` is the default's, and the `chart-lowering/compact/` goldens pin it. The right margin is
+   the default's 28, not a narrower one: a label centred on the last x tick needs half its width beyond the plot, and
+   at 12 a temporal label ("04 Jan 26") ran off the canvas, where the svg clips it. A test measures every compact
+   label's extent against the viewBox, over the goldens and over the server's compact drawings.
 2. **One threshold, stated once.** `ChartLayout.compactBreakpoint` is 480 CSS pixels: a container narrower than it is
    compact, a wider one wide (`ChartLayout.ofWidth`). The client's measured choice and the reference stylesheet's
    container query (`@container fuaran-chart (width < 480px)`, in `fuaran-mechanics.css`) read the same number, and a
