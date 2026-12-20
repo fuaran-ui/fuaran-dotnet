@@ -448,10 +448,16 @@ and private renderKind
             // The file is the client's: the resolved rows in the effective sort,
             // under the header row the field metadata fills, through
             // `GridExport.gridRecords`; a host-paged source holds one page and
-            // the control says so.
+            // the control says so. The source is read for the file only when the
+            // control is offered, so an undeclared grid consults the store once.
             let withLink =
-                match BindingResolver.resolveRowsWithFields ctx.Sources spec.Source with
-                | BindingResolver.Resolved rows, fields when offered ->
+                match
+                    if offered then
+                        Some(BindingResolver.resolveRowsWithFields ctx.Sources spec.Source)
+                    else
+                        None
+                with
+                | Some(BindingResolver.Resolved rows, fields) ->
                     let spec = BindingResolver.FieldDisplay.withColumnHeaders fields spec
 
                     let sorted =
