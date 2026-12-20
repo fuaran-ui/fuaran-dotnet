@@ -169,7 +169,7 @@ let neutraliseFormula (value: string) : string =
 /// A field that needs neither is emitted bare, which is what keeps an ordinary
 /// export free of quotes a reader would then have to look past.
 let escapeField (value: string) : string =
-    let raw = if isNull value then "" else value
+    let raw = if isNull (box value) then "" else value
     let v = neutraliseFormula raw
 
     let needsQuoting =
@@ -262,7 +262,7 @@ let filename (identity: string) : string =
         set [ '<'; '>'; ':'; '"'; '/'; '\\'; '|'; '?'; '*'; ','; ' '; '\t'; '\n'; '\r' ]
 
     let mapped =
-        (if isNull identity then "" else identity)
+        (if isNull (box identity) then "" else identity)
         |> Seq.map (fun c -> if unsafe.Contains c || c < ' ' then '-' else c)
         |> Seq.toArray
         |> System.String
@@ -462,17 +462,21 @@ let staticRecords (sources: BindingResolver.BindingSources) (sr: StaticRows) =
 let inlineByteLimit = 262144
 
 /// The UTF-8 byte length of a string, counted by code unit so both pipelines and
-/// the TypeScript twin count alike: a surrogate pair is four bytes.
+/// the TypeScript twin count alike: a surrogate pair is four bytes. The code
+/// units are compared as integers: a lone-surrogate character literal cannot be
+/// written out by the JavaScript pipeline.
 let utf8Length (s: string) : int =
     let mutable n = 0
 
     for c in s do
+        let u = int c
+
         n <-
             n
-            + (if c < '\u0080' then 1
-               elif c < '\u0800' then 2
-               elif c >= '\uD800' && c <= '\uDBFF' then 4
-               elif c >= '\uDC00' && c <= '\uDFFF' then 0
+            + (if u < 0x80 then 1
+               elif u < 0x800 then 2
+               elif u >= 0xD800 && u <= 0xDBFF then 4
+               elif u >= 0xDC00 && u <= 0xDFFF then 0
                else 3)
 
     n
