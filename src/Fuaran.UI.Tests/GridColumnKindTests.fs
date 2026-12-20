@@ -327,8 +327,10 @@ let private rendererTests =
                   "match spec.SortStateKey, Fuaran.UI.GridColumn.dataField col, col.Sortable with"
                   "the header's sortable decision"
 
-              let cut =
-                  "let exported = spec.Columns |> List.filter (Fuaran.UI.GridColumn.isAction >> not)"
+              // Phase 2768 — both legs build the file through the one pure
+              // `GridExport.gridRecords`, which makes the cut (pinned by
+              // behaviour in `ReaderExportTests`).
+              let cut = "GridExport.gridRecords ctx.Sources.Locale spec.Columns"
 
               let occurrences = src.Split(cut).Length - 1
               Expect.equal occurrences 2 "the first-party AND the AG-Grid export legs"

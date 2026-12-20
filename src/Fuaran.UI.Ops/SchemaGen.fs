@@ -2131,6 +2131,8 @@ let private defs: (string * J) list =
             // the validator's (FUARAN172, FUARAN207), not the schema's.
             "orientation", ref "Orientation"
             "facetField", str
+            // Phase 2768 — the grid's export affordance, on the chart.
+            "exportable", boolean
             "onPointClick", closure ]
 
       // Phase 1490 (§4l) — the closed annotation union. `value` takes

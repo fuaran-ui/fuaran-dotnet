@@ -1180,6 +1180,8 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
         // so both cases matter; the facet column is absent by default.
         let! orientation = Gen.elements [ Orientation.Vertical; Orientation.Horizontal ]
         let! facetField = genOption genNonEmptyString
+        // Phase 2768 — the export affordance omits at `false`, so both matter.
+        let! exportable = genBool
         let! stacked = genBool
         // Phase 2568 — a query-bound source beside the inline one. `genSmallList`
         // already draws the empty `yFields` a quarter of the time; over a `Query`
@@ -1213,6 +1215,7 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
                 PathField = pathField
                 Orientation = orientation
                 FacetField = facetField
+                Exportable = exportable
                 Stacked = stacked }
     }
 

@@ -34,6 +34,7 @@ Friend Module VisualisationMapping
                 .PathField = If(HasAttr(el, "path-field"), Attr(el, "path-field"), Nothing),
                 .Orientation = AsEnum(Of Csharp.Orientation)(el, "orientation", Csharp.Orientation.Vertical),
                 .FacetField = If(HasAttr(el, "facet-field"), Attr(el, "facet-field"), Nothing),
+                .Exportable = AttrBool(el, "exportable"),
                 .Stacked = AttrBool(el, "stacked")})
 
         d("Table") = Function(el) Csharp.Fuaran.Table(

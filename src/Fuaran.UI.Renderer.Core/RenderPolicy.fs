@@ -58,6 +58,21 @@ type ChartTablePolicy =
     /// No table.
     | Off
 
+/// Whether a grid or chart that declares `exportable` gives the reader its data
+/// (Phase 2768). The declaration is the author's statement that the rows are the
+/// reader's to take; this is the HOST's say over it, for a page whose reader may
+/// see data and not take it. ON by default: a host that refuses reaches `Refuse`
+/// by name, and a document that declares nothing renders the same either way.
+[<RequireQualifiedAccess>]
+type ReaderExportPolicy =
+    /// A declared `exportable` is honoured: the client renderers draw the export
+    /// control and the server renderer writes its no-script download link. The
+    /// default.
+    | Allow
+    /// No renderer draws the control and the server renderer writes no inline
+    /// data, whatever the document declares.
+    | Refuse
+
 /// What a render may do, as opposed to what it shows. Held by both renderers'
 /// contexts as `Policy`; `RenderPolicy.defaults` is the posture every builder
 /// starts from.
@@ -86,6 +101,9 @@ type RenderPolicy =
         /// Whether a lowered chart offers its data-table alternative
         /// (Phase 2776); `Off` emits nothing.
         ChartTable: ChartTablePolicy
+        /// Whether a declared `exportable` grid or chart gives the reader its
+        /// data (Phase 2768); `Refuse` draws no control and writes no data.
+        ReaderExport: ReaderExportPolicy
     }
 
 /// Builders over `RenderPolicy`.
@@ -94,9 +112,10 @@ module RenderPolicy =
 
     /// The posture every builder starts from: default-deny egress
     /// (`Sanitize.denyNonLocalEgress`), the process hash floor, `Permissive`
-    /// CSP, the root scope, no derivation affordance, no refresh marking, and a
-    /// chart's data table offered. Every wider or stricter posture is reached by
-    /// name with `with`, so a grep finds each host that chose one.
+    /// CSP, the root scope, no derivation affordance, no refresh marking, a
+    /// chart's data table offered, and a declared export honoured. Every wider or
+    /// stricter posture is reached by name with `with`, so a grep finds each host
+    /// that chose one.
     let defaults: RenderPolicy =
         { Egress = Sanitize.denyNonLocalEgress
           CustomHashFloor = None
@@ -104,4 +123,5 @@ module RenderPolicy =
           Scope = None
           DerivationTrace = DerivationTracePolicy.Off
           RefreshMarking = RefreshMarkingPolicy.Off
-          ChartTable = ChartTablePolicy.Offer }
+          ChartTable = ChartTablePolicy.Offer
+          ReaderExport = ReaderExportPolicy.Allow }

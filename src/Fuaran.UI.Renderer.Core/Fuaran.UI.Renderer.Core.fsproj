@@ -72,6 +72,11 @@
          module whose vocabulary a plan carries (Css, Theme, Accessibility,
          RenderParity, Csp, the shared builders). -->
     <Compile Include="ElementPlan.fs" />
+    <!-- Phase 1125 / 2768 — the reader's export: the CSV grammar, the grid's and
+         the chart's records, the file name and the server's inline link. Pure,
+         so both renderers write the same bytes; after ElementPlan, whose export
+         label and plan types it reads. -->
+    <Compile Include="GridExport.fs" />
     <!-- Phase 1151 — the fragment-expansion memo and its lifetime owner. Depends
          on Fuaran.UI's Types + FragmentMemo primitives only, and nothing inside
          this project depends on it, so it compiles last. -->

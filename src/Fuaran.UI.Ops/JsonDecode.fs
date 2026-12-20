@@ -9731,6 +9731,20 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             | None -> Ok false
             | Some v -> requireBool (path + ".stacked") v
 
+        // Phase 2768 — the grid's export affordance on a chart, decoded as the
+        // grid's is: omitted at `false`, a wrong-typed flag refused. It rides
+        // `stacked`'s result, the other omitted-at-false flag here.
+        let flagsR: Result<bool * bool, DecodeError> =
+            match
+                stackedR,
+                (match tryField fields "exportable" with
+                 | None -> Ok false
+                 | Some v -> requireBool (path + ".exportable") v)
+            with
+            | Ok stacked, Ok exportable -> Ok(stacked, exportable)
+            | Error e, _
+            | _, Error e -> Error e
+
         match
             kindR,
             sourceR,
@@ -9738,7 +9752,7 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             yFieldsR,
             titleR,
             onPointClickR,
-            stackedR,
+            flagsR,
             valueFormatR,
             titlesR,
             legendPositionR,
@@ -9755,7 +9769,7 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
           Ok yFields,
           Ok title,
           Ok onPointClick,
-          Ok stacked,
+          Ok(stacked, exportable),
           Ok valueFormat,
           Ok(xTitle, yTitle, subtitle),
           Ok legendPosition,
@@ -9787,6 +9801,7 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
                   PathField = pathField
                   Orientation = orientation
                   FacetField = facetField
+                  Exportable = exportable
                   OnPointClick = onPointClick
                   Stacked = stacked }
         | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _

@@ -3559,6 +3559,13 @@ let visKinds: IdlKind list =
             // which kinds admit each is the validator's (FUARAN172, FUARAN207).
             omit "orientation" (TEnum "Orientation") (VEnum "Vertical")
             opt "facetField" TStr
+            // Phase 2768 — the grid's `exportable`, admitted unchanged on the
+            // chart (charter walk: VOCABULARY.md, grid-behaviour cluster): the
+            // rows the marks were drawn from are the reader's to take. The
+            // control, its name, the file name and the CSV are the renderer's
+            // (`GridExport`); omitted at `false`, so every earlier fixture is
+            // byte-unchanged.
+            omit "exportable" TBool (VBool false)
             opt "onPointClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Map"
         Category = "Visualisation"
@@ -4542,6 +4549,8 @@ let private docs: (string * string) list =
       "How a `Bar` chart's frame is laid out: `Vertical` (categories along the bottom, bars rising) or `Horizontal` (categories down the left, bars extending right). Read by `Bar` only. Absent means `Vertical`."
       "kind-field:Chart.facetField",
       "The column whose distinct values each draw one panel of the chart, in a grid under shared value and category scales and one legend, in the order the values first appear. Read by `Bar`, `Line`, `Area` and `Scatter`. Absent means one panel."
+      "kind-field:Chart.exportable",
+      "Offer the reader a control that downloads the values the chart plotted (the x field and every field a mark reads, after its pipeline, one row per plotted row, in drawing order) as an RFC 4180 CSV file of canonical values; nothing is written back to the tree. Omitted on the wire at `false`."
       "kind-field:Chart.onPointClick",
       "An in-process handler called with the clicked point's row; it travels on the wire only as a `\"<closure>\"` sentinel."
       "kind:CodeBlock",

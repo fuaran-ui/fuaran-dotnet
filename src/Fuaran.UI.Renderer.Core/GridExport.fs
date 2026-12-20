@@ -293,3 +293,221 @@ let filename (identity: string) : string =
 /// two different readers, and neither one alone reaches both.
 let dataUrl (csv: string) : string =
     "data:text/csv;charset=utf-8," + System.Uri.EscapeDataString csv
+
+// ============================================================================
+//  The host's say, the grid's records and the chart's (Phase 2768)
+//
+//  `ChartSpec.Exportable` is the grid's member admitted unchanged on the chart
+//  (`docs/VOCABULARY.md`, grid-behaviour cluster): the same name, the same one
+//  meaning, the control and the file the renderer's. This module moved to the
+//  shared spine with it, because the server renderer writes the same CSV into
+//  its no-script link and references this spine, not the client renderer.
+//
+//  -- The decision this phase had to make and record: CANONICAL, NOT FORMATTED
+//
+//  A chart exports the VALUES ITS MARKS WERE DRAWN FROM, not text. The grid's
+//  decision above, read for its reason rather than its result, decides the
+//  chart the other way: the grid exports displayed text because its reader is
+//  looking at text, and the file is the reader's copy of what is in front of
+//  them. A chart's reader is looking at marks. The faithful copy of a mark is
+//  the number that placed it, and a number formatted for an axis readout
+//  (grouped, rounded, a currency symbol) is a copy of the readout, not the mark.
+//
+//  So a chart's file holds: THE COLUMNS the chart's data table names (the x
+//  field, the facet field, each series, the interval's ends, the size and the
+//  path order where the kind reads them; a heatmap's x, row and value fields),
+//  which is one definition (`Charts.tableModel`) of "the fields a mark reads",
+//  under their declared names; THE ROWS the chart plotted, after its pipeline
+//  and in drawing order (`Charts.sortedRows`), every one of them, uncut by the
+//  table's display row limit; a heatmap's one per drawn cell. A CELL is the
+//  value's canonical text (`canonicalCell`), and a WITHHELD row's value cells
+//  are the word the table uses, so a withheld number reaches no file. A chart
+//  the cost caps refuse, or with no rows, has no table and offers no export.
+//
+//  The grammar is the grid's: the same quoting, the same formula guard, the same
+//  byte order mark, the same file name rule.
+// ============================================================================
+
+open Fuaran.UI
+open Fuaran.UI.Types
+
+/// Whether a declared `exportable` is offered under the render's policy: the
+/// declaration is the author's, `RenderPolicy.ReaderExport` the host's, and a
+/// refusing host gets no control and no inline data whatever the tree says.
+let offered (policy: RenderPolicy) (declared: bool) : bool =
+    declared && policy.ReaderExport = ReaderExportPolicy.Allow
+
+/// The ISO 8601 instant JavaScript's `Date.prototype.toISOString` writes: UTC,
+/// milliseconds, `Z`. One spelling on both pipelines and in the TypeScript twin.
+let private isoInstant (d: System.DateTimeOffset) : string =
+#if FABLE_COMPILER
+    Fable.Core.JsInterop.emitJsExpr d "$0.toISOString()"
+#else
+    d.UtcDateTime.ToString("yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'", System.Globalization.CultureInfo.InvariantCulture)
+#endif
+
+/// A value's canonical text in a chart's file: a number as JavaScript's
+/// `String(x)` spells it (`Formatting.formatNumber` with no format, shortest
+/// round-trip digits on both pipelines), an exact decimal as its digits, a date
+/// as its ISO instant, a boolean as `true` / `false`, and an empty cell as
+/// nothing. Never formatted for display.
+let canonicalCell (value: CellValue) : string =
+    match value with
+    | CellValue.Text s -> s
+    | CellValue.Numeric n -> Formatting.formatNumber CellFormat.None n
+    | CellValue.Decimal s -> s
+    | CellValue.Bool b -> if b then "true" else "false"
+    | CellValue.Date d -> isoInstant d
+    | CellValue.Empty -> ""
+
+/// The text a WITHHELD row's value cell exports as: the chart table's word
+/// (Phase 2809), so the file says what the table says and carries no number.
+[<Literal>]
+let withheldValue = "withheld"
+
+/// A chart's file as a header record and its rows, or `None` when the chart
+/// offers none. `table` is `Charts.tableModel spec rows` (its columns are the
+/// file's columns, and its absence is a chart the caps refuse or one with no
+/// rows); `sorted` is `Charts.sortedRows spec rows`, the rows in drawing order.
+/// The header comment above records what a chart exports and why.
+let chartRecords<'Msg>
+    (spec: ChartSpec<'Msg>)
+    (table: Accessibility.ChartTable option)
+    (sorted: Row list)
+    : (string list * string list list) option =
+    match table with
+    | None -> None
+    | Some table ->
+        let cell (row: Row) (field: string) =
+            canonicalCell (BindingResolver.projectRowFieldValue row field)
+
+        let withheld (row: Row) =
+            match spec.WithheldField with
+            | Some field ->
+                match BindingResolver.projectRowFieldValue row field with
+                | CellValue.Bool true -> true
+                | _ -> false
+            | None -> false
+
+        let valueCell (row: Row) (field: string) =
+            if withheld row then withheldValue else cell row field
+
+        let records =
+            match spec.Kind, table.Columns with
+            | ChartKind.Heatmap, [ xField; rowField; valueField ] ->
+                // One record per drawn cell: the first row of each (x, row)
+                // pair, in data order, which is the row the cell draws.
+                sorted
+                |> List.distinctBy (fun r ->
+                    BindingResolver.projectRowFieldString r xField, BindingResolver.projectRowFieldString r rowField)
+                |> List.map (fun r -> [ cell r xField; cell r rowField; valueCell r valueField ])
+            | _ ->
+                // The x, facet and path-order cells say WHERE a row was drawn,
+                // which a withheld row still is; every other column is a value.
+                let positional =
+                    set (spec.XField :: Option.toList spec.FacetField @ Option.toList spec.PathField)
+
+                sorted
+                |> List.map (fun r ->
+                    table.Columns
+                    |> List.map (fun f -> if positional.Contains f then cell r f else valueCell r f))
+
+        Some(table.Columns, records)
+
+/// A data-bound grid's file: each data column's label, then one record per row
+/// in the order given, each cell the column's own value projection through the
+/// column's own declared format, the same two steps the cell takes on screen.
+/// An action column carries no data, so the file carries no column for it
+/// (Phase 1909). One definition for the first-party grid, the AG Grid leg and
+/// the server's link.
+let gridRecords<'Msg> (locale: string) (columns: ColumnErased<'Msg> list) (rows: Row list) =
+    let cellText (col: ColumnErased<'Msg>) (row: Row) : string =
+        let value =
+            match col.Value with
+            | Some accessor -> accessor row
+            | None ->
+                match col.Field with
+                | Some field -> BindingResolver.projectRowFieldValue row field
+                | None -> CellValue.Empty
+
+        Formatting.formatCellValueIn locale col.Format value
+
+    let exported = columns |> List.filter (GridColumn.isAction >> not)
+
+    (exported |> List.map _.Label), (rows |> List.map (fun row -> exported |> List.map (fun col -> cellText col row)))
+
+/// A static grid's file: the resolved header and cell TEXT, exactly what the
+/// table shows (a static grid holds its rows in the tree, so the scope is never
+/// a page).
+let staticRecords (sources: BindingResolver.BindingSources) (sr: StaticRows) =
+    (sr.Headers |> List.map (BindingResolver.resolveTextSource sources)),
+    (sr.Rows |> List.map (List.map (BindingResolver.resolveTextSource sources)))
+
+// -- The no-script link (Phase 2768) ----------------------------------------
+//
+// A server-rendered page that ships no script still gives the reader the data:
+// the control is an anchor whose `href` is the file itself, inline, and whose
+// `download` attribute is the file name. The href is renderer-minted from the
+// serialiser above and percent-encoded by `dataUrl`, so no character that means
+// anything to an attribute survives into it; it is NOT an authored URL, which is
+// why the authored-URL floor's refusal of `data:` does not apply and why no
+// document can put a `data:` href here. `SANITIZATION.md` records the contract.
+
+/// The most UTF-8 bytes of CSV (byte order mark included) a server-rendered page
+/// carries inline for one grid or chart: 256 KiB. Above it the server omits the
+/// control rather than bloat every page that holds the table: the data is still
+/// on the page (the table, or the chart's data table), and a hydrated client
+/// draws its own control.
+[<Literal>]
+let inlineByteLimit = 262144
+
+/// The UTF-8 byte length of a string, counted by code unit so both pipelines and
+/// the TypeScript twin count alike: a surrogate pair is four bytes.
+let utf8Length (s: string) : int =
+    let mutable n = 0
+
+    for c in s do
+        n <-
+            n
+            + (if c < '\u0080' then 1
+               elif c < '\u0800' then 2
+               elif c >= '\uD800' && c <= '\uDBFF' then 4
+               elif c >= '\uDC00' && c <= '\uDFFF' then 0
+               else 3)
+
+    n
+
+/// The link's `href` for a file, or `None` when the file is over the limit.
+let inlineHref (csv: string) : string option =
+    if utf8Length csv > inlineByteLimit then
+        None
+    else
+        Some(dataUrl csv)
+
+/// The server's no-script control: an anchor carrying the file, in the place
+/// and under the name the client's button takes (`ElementPlan.VisPlan.exportButton`).
+let linkPlan (accessibleName: string) (nodeId: string) (href: string) : ElementPlan.Plan<'E> =
+    ElementPlan.Plan.element
+        "a"
+        [ ElementPlan.Prop.Attr("class", "fuaran-grid-export")
+          ElementPlan.Prop.Attr("href", href)
+          ElementPlan.Prop.Attr("download", filename nodeId)
+          ElementPlan.Prop.Attr("aria-label", accessibleName)
+          ElementPlan.Prop.Attr("title", accessibleName) ]
+        (ElementPlan.Content.Text "Export CSV")
+
+/// A planned element beside its export control, in the grid's wrapper.
+let besideControl (inner: ElementPlan.Plan<'E>) (control: ElementPlan.Plan<'E>) : ElementPlan.Plan<'E> =
+    ElementPlan.Plan.classChildren "div" "fuaran-grid-exportable" [ inner; control ]
+
+/// The server's offer for a file: `inner` beside the inline link, or `inner`
+/// alone when the file is over `inlineByteLimit`.
+let withInlineLink
+    (nodeId: string)
+    (scope: Scope)
+    (headers: string list, rows: string list list)
+    (inner: ElementPlan.Plan<'E>)
+    : ElementPlan.Plan<'E> =
+    match inlineHref (document headers rows) with
+    | Some href -> besideControl inner (linkPlan (scopeLabel scope) nodeId href)
+    | None -> inner

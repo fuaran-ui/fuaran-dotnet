@@ -3670,9 +3670,7 @@ let rec private renderKind
             // server. Phase 1125 — a static grid holds its rows IN THE TREE, so
             // the scope is never a page; what is exported is the resolved cell
             // TEXT, exactly what the table shows.
-            let project () =
-                (sr.Headers |> List.map (BindingResolver.resolveTextSource ctx.Sources)),
-                (sr.Rows |> List.map (List.map (BindingResolver.resolveTextSource ctx.Sources)))
+            let project () = GridExport.staticRecords ctx.Sources sr
 
             // Phase 2474 — a selectable static table's row click publishes the
             // row's record (`GridModel.staticRow`, what the designed-selection seed
@@ -3692,6 +3690,11 @@ let rec private renderKind
                                   SelectionStore.set parentNodeId (box (GridModel.staticRow spec.Columns texts))) ]
                         | _ -> []
                     | _ -> gridExportAttach ctx parentNodeId project point key
+
+            // Phase 2768 — a host that refuses export gets the table alone.
+            let spec =
+                { spec with
+                    Exportable = GridExport.offered ctx.Policy spec.Exportable }
 
             Emit.planWith attach (ElementPlan.VisPlan.staticGrid ctx.Sources parentNodeId spec sr)
         | None ->
@@ -5103,7 +5106,7 @@ and private renderGrid
         // of the serialiser, the scope rule, the filename rule or the dispatch
         // gate, and the two backends cannot come to disagree about any of them.
         // A grid that declares nothing emits byte-identical output to before.
-        if not spec.Exportable then
+        if not (GridExport.offered ctx.Policy spec.Exportable) then
             rendered
         else
             // Phase 2209 — the file's header row is the grid's: an empty header
@@ -5130,26 +5133,10 @@ and private renderGrid
                     spec.Columns
                     (BindingResolver.effectiveSortDescriptor spec.SortStateKey spec.DefaultSort ctx.Sources)
 
+            // Phase 1909 — an action column carries no data, so the file
+            // carries no column for it (`GridExport.gridRecords`).
             let project () =
-                let cellText (col: ColumnErased<'Msg>) (row: Row) : string =
-                    let value =
-                        match col.Value with
-                        | Some accessor -> accessor row
-                        | None ->
-                            match col.Field with
-                            | Some field -> BindingResolver.projectRowFieldValue row field
-                            | None -> CellValue.Empty
-
-                    Formatting.formatCellValueIn ctx.Sources.Locale col.Format value
-
-                // Phase 1909 — an action column (Button / ButtonGroup) carries
-                // no data, so the file carries no column for it, even where a
-                // pre-existing tree still declares a `field` on one.
-                let exported = spec.Columns |> List.filter (Fuaran.UI.GridColumn.isAction >> not)
-
-                (exported |> List.map _.Label),
-                (sorted
-                 |> List.map (fun row -> exported |> List.map (fun col -> cellText col row)))
+                GridExport.gridRecords ctx.Sources.Locale spec.Columns sorted
 
             Html.div
                 [ prop.className "fuaran-grid-exportable"
@@ -6016,7 +6003,7 @@ and private renderGrid
                 // understatement. A full-dataset export over a paged query is host
                 // chrome and stays out of the language.
                 let exported =
-                    if not spec.Exportable then
+                    if not (GridExport.offered ctx.Policy spec.Exportable) then
                         paged
                     else
                         let hostPaged =
@@ -6029,25 +6016,11 @@ and private renderGrid
                         // cell takes, so the file carries what the reader sees.
                         // The formatted-versus-raw decision and its cost are
                         // recorded in `GridExport`'s header and in the charter row.
+                        // Phase 1909 — an action column carries no data, so
+                        // the file carries no column for it (the AG-Grid leg's
+                        // export makes the same cut, through the same function).
                         let project () =
-                            let cellText (col: ColumnErased<'Msg>) (row: Row) : string =
-                                let value =
-                                    match col.Value with
-                                    | Some accessor -> accessor row
-                                    | None ->
-                                        match col.Field with
-                                        | Some field -> BindingResolver.projectRowFieldValue row field
-                                        | None -> CellValue.Empty
-
-                                Formatting.formatCellValueIn ctx.Sources.Locale col.Format value
-
-                            // Phase 1909 — an action column carries no data, so
-                            // the file carries no column for it (the AG-Grid
-                            // leg's export makes the same cut).
-                            let exported = spec.Columns |> List.filter (Fuaran.UI.GridColumn.isAction >> not)
-
-                            (exported |> List.map _.Label),
-                            (rows |> List.map (fun row -> exported |> List.map (fun col -> cellText col row)))
+                            GridExport.gridRecords ctx.Sources.Locale spec.Columns rows
 
                         Html.div
                             [ prop.className "fuaran-grid-exportable"
@@ -6274,7 +6247,43 @@ and private renderGridCell
 
         render ctx nestedNode
 
+/// Phase 2768 — a chart that declares `exportable`, under a policy that honours
+/// it, sits beside the grid's export control whichever backend drew it: the
+/// control is chrome AROUND the drawing, as the grid's is around an adapter's
+/// grid (Phase 1611). The file is `GridExport.chartRecords` over the rows the
+/// chart resolved, built inside the gesture; a chart with no data table (the
+/// caps refuse it, or it has no rows) offers no control. A chart that declares
+/// nothing renders byte-identically to before.
 and private renderChart
+    (ctx: RenderContext<'Msg>)
+    (parentNodeId: string)
+    (state: StateBehaviour<'Msg>)
+    (spec: ChartSpec<'Msg>)
+    : RenderedElement =
+    let drawing = renderChartDrawing ctx parentNodeId state spec
+
+    if not (GridExport.offered ctx.Policy spec.Exportable) then
+        drawing
+    else
+        match fst (BindingResolver.resolveRowsWithFields ctx.Sources spec.Source) with
+        | BindingResolver.Resolved rows ->
+            // The table model reads an unbounded source only as deep as the
+            // caps do, so the rows are listed only once it admitted them.
+            match Fuaran.UI.Charts.tableModel spec rows with
+            | Some table ->
+                let project () =
+                    GridExport.chartRecords spec (Some table) (Fuaran.UI.Charts.sortedRows spec (List.ofSeq rows))
+                    |> Option.defaultValue (table.Columns, [])
+
+                Html.div
+                    [ prop.className "fuaran-grid-exportable"
+                      prop.children
+                          [ drawing
+                            gridExportControl ctx parentNodeId (GridExport.Scope.WholeGrid table.RowCount) project ] ]
+            | None -> drawing
+        | _ -> drawing
+
+and private renderChartDrawing
     (ctx: RenderContext<'Msg>)
     (parentNodeId: string)
     (state: StateBehaviour<'Msg>)

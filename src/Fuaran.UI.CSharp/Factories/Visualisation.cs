@@ -75,6 +75,8 @@ public static partial class Fuaran
                 // Phase 2843 — the layout members: a Bar's orientation, the facet column.
                 options.Orientation.ToFs(),
                 options.FacetField is { } ff ? Fs.Some(ff) : Fs.None<string>(),
+                // Phase 2768 — the reader may take the plotted values as a CSV.
+                options.Exportable,
                 Fs.None<Microsoft.FSharp.Core.FSharpFunc<FsRow, FsAction>>())));
 
     /// <summary>A static (non-data-bound) HTML table.</summary>
@@ -305,6 +307,13 @@ public sealed record ChartOptions
     /// scatter charts.
     /// </summary>
     public string? FacetField { get; init; }
+
+    /// <summary>
+    /// Offer the reader a control that downloads the values the chart plotted as a
+    /// CSV file (Phase 2768), as <see cref="DataGridOptions{TRow}.Exportable"/> does for a
+    /// grid. The control and the file are the renderer's.
+    /// </summary>
+    public bool Exportable { get; init; }
 
     /// <summary>An optional chart title.</summary>
     public Text? Title { get; init; }

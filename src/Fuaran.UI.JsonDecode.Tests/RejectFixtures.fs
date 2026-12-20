@@ -2430,6 +2430,16 @@ let all: RejectFixture list =
         IsOp = false
         Description =
           "DataGrid exportable is the NUMBER 1 — the truthy-integer spelling, pinned separately because a decoder can reject one non-boolean shape and accept another (Phase 1125)" }
+      // Phase 2768 — the chart's `exportable` is the grid's member, refused on the
+      // same terms: absent is the only spelling of "not declared".
+      { Id = "reject-wrongtype-chart-exportable"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","exportable":"true","kind":"Bar","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.exportable"
+        IsOp = false
+        Description =
+          "Chart exportable is the STRING \"true\", not a boolean. Refused, never coerced, exactly as the grid's member is (Phase 2768)" }
       // ─── Phase 1122 — the timed-advance interval's POSITIVE floor ─────
       //
       // Three vectors, and each pins a different way the slot can be got

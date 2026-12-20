@@ -525,7 +525,9 @@ let tests =
                             html)
                         html
                 }
-                test "R10 — an exportable static grid serves the inert export button" {
+                // Phase 2768 — the no-script link took the inert button's place:
+                // the same class, name and position, carrying the file inline.
+                test "R10 — an exportable static grid serves its no-script export link" {
                     let html =
                         Render.renderStatic (
                             withKind
@@ -544,7 +546,7 @@ let tests =
 
                     Expect.isTrue
                         (contains
-                            "</table><button class=\"fuaran-grid-export\" type=\"button\" aria-label=\"Export 2 rows as CSV\" title=\"Export 2 rows as CSV\">Export CSV</button></div>"
+                            "</table><a class=\"fuaran-grid-export\" href=\"data:text/csv;charset=utf-8,%EF%BB%BFH%0D%0Ac%0D%0Ad\" download=\"g.csv\" aria-label=\"Export 2 rows as CSV\" title=\"Export 2 rows as CSV\">Export CSV</a></div>"
                             html)
                         html
 

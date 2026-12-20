@@ -4896,6 +4896,23 @@ let gridExportable: Node<obj> =
         ))
         None
 
+/// Phase 2768 — the grid's `exportable`, admitted unchanged on a chart: the values
+/// the chart plotted are the reader's to take. The only member this fixture adds
+/// to an ordinary bar chart; omitted at `false`, so no other chart fixture moves.
+[<NodeFixture "Visualisation/Chart (Phase 2768 exportable, the only new member)">]
+let chartExportable: Node<obj> =
+    node
+        "chart-exportable-1"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Kind = ChartKind.Bar
+                Source = Binding.Query("takings", (fun _ -> Seq.empty), None)
+                XField = "quarter"
+                YFields = [ "revenue" ]
+                Exportable = true }
+        ))
+        None
+
 /// Phase 750 — `CellKindErased.TonedPill`, the wire-expressible conditional tone.
 /// The whole point of the fixture is that EVERY part of it rides the wire: the rows
 /// are embedded columnar data, the two display columns project row properties by

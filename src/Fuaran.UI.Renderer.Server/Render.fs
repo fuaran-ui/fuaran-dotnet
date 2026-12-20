@@ -418,15 +418,66 @@ and private renderKind
         // draws (`VisPlan.boundGrid`), inside the refresh host (Phase 2751) and
         // the derivation host (Phase 2749) exactly as the client's arm wraps it;
         // an unresolved source keeps the placeholder, which names why.
+        //
+        // Phase 2768 — a declared `exportable`, under a policy that honours it,
+        // is the no-script link (`GridExport.withInlineLink`) where the client
+        // draws its button: the file inline, up to `GridExport.inlineByteLimit`,
+        // and no control above it. The plan is drawn without its own export
+        // control, which on this tier could only ever be inert.
+        let offered = GridExport.offered ctx.Policy spec.Exportable
+        let plain = { spec with Exportable = false }
+
         match spec.StaticRows with
-        | Some sr -> Markup.ofPlan (ElementPlan.VisPlan.staticGrid ctx.Sources parentNodeId spec sr)
+        | Some sr ->
+            let table = ElementPlan.VisPlan.staticGrid ctx.Sources parentNodeId plain sr
+
+            Markup.ofPlan (
+                if offered then
+                    GridExport.withInlineLink
+                        parentNodeId
+                        (GridExport.Scope.WholeGrid(List.length sr.Rows))
+                        (GridExport.staticRecords ctx.Sources sr)
+                        table
+                else
+                    table
+            )
         | None ->
+            let grid =
+                ElementPlan.VisPlan.boundGrid (planContext walk ctx parentNodeId) ctx.Policy state plain
+
+            // The file is the client's: the resolved rows in the effective sort,
+            // under the header row the field metadata fills, through
+            // `GridExport.gridRecords`; a host-paged source holds one page and
+            // the control says so.
+            let withLink =
+                match BindingResolver.resolveRowsWithFields ctx.Sources spec.Source with
+                | BindingResolver.Resolved rows, fields when offered ->
+                    let spec = BindingResolver.FieldDisplay.withColumnHeaders fields spec
+
+                    let sorted =
+                        List.ofSeq rows
+                        |> GridModel.sortRowsByDescriptor
+                            spec.Columns
+                            (BindingResolver.effectiveSortDescriptor spec.SortStateKey spec.DefaultSort ctx.Sources)
+
+                    let hostPages =
+                        match spec.PageStateKey with
+                        | Some key -> GridModel.sourceHostPagesOn spec.Source key
+                        | None -> false
+
+                    GridExport.withInlineLink
+                        parentNodeId
+                        (GridExport.scope hostPages (List.length sorted))
+                        (GridExport.gridRecords ctx.Sources.Locale spec.Columns sorted)
+                        grid
+                | _ -> grid
+
             Markup.ofPlan (
                 ElementPlan.DerivationPlan.around
                     (ElementPlan.DerivationPlan.forBinding ctx.Policy ctx.Sources spec.Source)
                     (ElementPlan.RefreshPlan.aroundGrid
                         (ElementPlan.RefreshPlan.forBinding ctx.Policy ctx.Sources spec.Source)
-                        (ElementPlan.VisPlan.boundGrid (planContext walk ctx parentNodeId) ctx.Policy state spec))
+                        withLink)
             )
     | NodeKind.Chart spec ->
         // Phase 526 / 643 — the lowered kinds draw the shared Drawing SVG through
@@ -439,7 +490,7 @@ and private renderKind
             | Some layout -> [ layout ]
             | None -> [ Fuaran.UI.Charts.ChartLayout.Wide; Fuaran.UI.Charts.ChartLayout.Compact ]
 
-        Markup.ofPlan (
+        let drawing =
             ElementPlan.VisPlan.chart
                 (planContext walk ctx parentNodeId)
                 ctx.Policy
@@ -454,6 +505,29 @@ and private renderKind
                           ctx.Sources
                           (renderText ctx) ]
                 Fuaran.UI.Charts.tableModel
+
+        // Phase 2768 — a declared `exportable`, under a policy that honours it,
+        // is the client's control as a no-script link (`GridExport`): the file
+        // inline, up to the limit; a chart with no data table offers none.
+        let records =
+            if GridExport.offered ctx.Policy spec.Exportable then
+                match fst (BindingResolver.resolveRowsWithFields ctx.Sources spec.Source) with
+                | BindingResolver.Resolved rows ->
+                    let table = Fuaran.UI.Charts.tableModel spec rows
+
+                    table
+                    |> Option.bind (fun t ->
+                        GridExport.chartRecords spec table (Fuaran.UI.Charts.sortedRows spec (List.ofSeq rows))
+                        |> Option.map (fun r -> t.RowCount, r))
+                | _ -> None
+            else
+                None
+
+        Markup.ofPlan (
+            match records with
+            | Some(count, file) ->
+                GridExport.withInlineLink parentNodeId (GridExport.Scope.WholeGrid count) file drawing
+            | None -> drawing
         )
     | NodeKind.Map spec -> Markup.ofPlan (ElementPlan.VisPlan.map (planContext walk ctx parentNodeId) state spec)
     | NodeKind.ErrorBoundary spec ->
