@@ -7857,6 +7857,45 @@ gains a field, and a server chart's default markup gains a second drawing. The d
 - **`VisPlan.chart`** takes the drawings as a list of `(layout name, draw)` pairs instead of one drawing function.
 - **Recompile.**
 
+### What rides this slot — Phase 2768 (get the data: a chart's values as a file, and a server that can export)
+
+**Class: breaking.** On the wire it is additive: `ChartSpec` gains `exportable`, omitted at `false`, so every
+pre-2768 document decodes and encodes byte-for-byte as it did. On the .NET surface it is breaking by the estate rule:
+`ChartSpec` and `RenderPolicy` each gain a field, and a server rendering of an exportable static grid changes markup.
+The normative rules are WIRE_FORMAT §3.6.45; the decision (canonical values, not display text) is recorded in the
+`Chart.exportable` row of `docs/VOCABULARY.md` and in `GridExport`'s header.
+
+**What a consumer gains.**
+
+- **`ChartSpec.Exportable: bool`** (wire `exportable`) — the grid's member on a chart. The F# client draws the
+  grid's export control beside the chart; the file holds the chart's data-table columns and every plotted row in
+  drawing order, as canonical values (a number as ECMAScript spells it, a date as its UTC instant), a withheld row's
+  values as `withheld`.
+- **`RenderPolicy.ReaderExport: ReaderExportPolicy`** (`Allow | Refuse`, `Allow` in `RenderPolicy.defaults`) —
+  refused, no renderer draws an export control and the server writes no inline data, whatever the document declares.
+- **`Fuaran.UI.Renderer.Server` — a no-script export link.** An exportable grid (static or bound) or chart is
+  followed by an anchor whose `href` is the file as a percent-encoded `data:text/csv;charset=utf-8,` URL and whose
+  `download` is `<node id>.csv`, up to `GridExport.inlineByteLimit` (262,144 UTF-8 bytes); above it, no control.
+  The sanitisation contract is in `SANITIZATION.md`.
+- **`GridExport` moved to `Fuaran.UI.Renderer.Core`** (module name unchanged, `Fuaran.UI.Renderer.GridExport`), so
+  both renderers write the file from one serialiser, and gained `offered`, `canonicalCell`, `chartRecords`,
+  `gridRecords`, `staticRecords`, `inlineHref` and `withInlineLink`.
+- **Authoring.** The C# `ChartOptions` gains `Exportable`; the VB dialect spells `exportable` on a chart.
+
+**What a consumer pays.**
+
+- **Record construction.** A `ChartSpec<'Msg>` built as a full record literal needs `Exportable`, and a
+  `RenderPolicy` built as a full literal needs `ReaderExport` (FS0764); `{ Defaults.chart with … }`,
+  `{ RenderPolicy.defaults with … }` and `Fuaran.chart` are unaffected. The positional `Generated.ChartSpec`
+  constructor gains an argument (CS7036 at a C# call site).
+- **Server markup.** An exportable static grid's server markup carries an `<a class="fuaran-grid-export" href="data:…"
+  download="…">` where it carried an inert `<button class="fuaran-grid-export">`; same class, accessible name and
+  position. An exportable bound grid or chart gains the link and its `fuaran-grid-exportable` wrapper. A host that
+  wants the pre-phase markup for a grid sets `ReaderExport = Refuse`, which also drops the inert button.
+- **A package that referenced only `Fuaran.UI.Renderer.Core`** and named `GridExport` sees no change; one that
+  pinned the module's assembly by reflection reads it from `Fuaran.UI.Renderer.Core.dll` now.
+- **Recompile.**
+
 ---
 
 ## 0.123.0 (DRAFT — untagged) — the slot after 0.122.0, opened by Phase 2843 (the chart layout members `orientation` and `facetField`), whose change is breaking

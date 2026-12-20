@@ -324,7 +324,7 @@ InputKind =
 | Select { label:TextSource; source:Binding_list_SelectOption; affordance?:Affordance; disabled?:Binding_bool; groups?:SelectOptionGroup[]; multiple?:bool; placeholder?:TextSource; value?:Binding_str_choice; values?:Binding_list_str }
 VisKind =
 | DataGrid { columns:ColumnErased[]; source:Binding_hosted; defaultSort?:{ column:int; direction:"asc"|"desc" }; editOpKey?:str; editStateKey?:str; editable?:bool; exportable?:bool; keepRowsTogether?:bool; pageSize?:int; pageStateKey?:str; reorderable?:bool; repeatHeader?:bool; rowKeyField?:str; rowTotal?:Binding_int; sortStateKey?:str; staticRows?:{ headers:TextSource[]; rows:TextSource[][]; citations?:TableCitation[]; defaultSort?:{ column:int; direction:"asc"|"desc" }; sortable?:bool }; transferInKey?:str; transferOutKey?:str; windowStateKey?:str }
-| Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; dataLabels?:"Off"|"Ends"; facetField?:str; interval?:{ low:str; high:str }; legendPosition?:"Top"|"Right"|"Bottom"|"None"; orientation?:Orientation; pathField?:str; scale?:ChartScale; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; withheldField?:str; xScale?:"Category"|"Temporal"; xTitle?:TextSource; yTitle?:TextSource }
+| Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; dataLabels?:"Off"|"Ends"; exportable?:bool; facetField?:str; interval?:{ low:str; high:str }; legendPosition?:"Top"|"Right"|"Bottom"|"None"; orientation?:Orientation; pathField?:str; scale?:ChartScale; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; withheldField?:str; xScale?:"Category"|"Temporal"; xTitle?:TextSource; yTitle?:TextSource }
 | Map { centreLatitude:num; centreLongitude:num; source:Binding_list_MapMarker; zoom:int }
 TreeOp =
 | EditNode { newKind:NodeKind; target:str }
@@ -1211,6 +1211,14 @@ The whole of client-side paging — two fields, and no pager node anywhere in th
 {"id":"grid-paged","kind":{"$type":"DataGrid","columns":[{"field":"month","kind":{"$type":"Text"},"label":"Month"},{"field":"revenue","kind":{"$type":"Numeric"},"label":"Revenue"}],"pageSize":20,"pageStateKey":"members-page","rowKeyField":"month","source":{"$type":"State","defaultValue":[{"month":"Jan","revenue":980},{"month":"Feb","revenue":1105}],"key":"members"}}}
 ```
 <!-- /fuaran:example -->
+
+## Letting the reader take the data — `"exportable": true`, never a button you build
+
+"Let users download this", "export to CSV", "get the numbers behind the chart": set
+`"exportable": true` on the `DataGrid` or the `Chart` itself. The renderer draws the control
+and writes the file from what that node resolved — a grid's rows as shown, a chart's
+plotted values. A `Button` with an `Invoke` beside it is for asking the host to produce
+something else (a report, a rendering), never for the rows a grid or chart already shows.
 
 ## Editing a grid — declare WHERE the edit lands, and which columns are editable
 

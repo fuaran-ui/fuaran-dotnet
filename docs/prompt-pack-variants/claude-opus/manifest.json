@@ -6,20 +6,20 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:d59030f950fde0685f954e184bbe79e9e02843d7d7c50aaa067bddbef3b62f87",
-  "bytes": { "systemPrompt": 122426, "fewShot": 16290, "total": 138716 },
+  "variantSha256": "sha256:24426da76ee445e4573f4fd1976b45c0ecff3191a732ff7583f29c392ba2a1a7",
+  "bytes": { "systemPrompt": 122975, "fewShot": 16290, "total": 139265 },
   "source": {
     "pack": "docs/prompt-pack-lenient",
-    "systemPromptSha256": "sha256:6aacb67b17fc2f77c3ae843c5db58214a38648fcfc55b359b5f542e5ad5db246",
+    "systemPromptSha256": "sha256:d5cab3879721b38092f39ab3c2a3c4a4590b722a424b1ed6b01b22a235635563",
     "fewShotSha256": "sha256:b749d083c972b13833eccdc59cd53f00bcb7255f772f8fae4cd30e0158765353"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:a2b8e0184eec5987d44d0786c5d7a18293c1b15dae2ce396535a95d2375f5bd8"
+    "sha256": "sha256:d70a0f153d1a5fb0828cdd1c95431837527f7c77137c3512db6d6d076d82d290"
   },
   "dimensions": {
     "dialect": { "value": "lenient", "why": "flip record line 808: | \u0060claude-opus-4-8@low\u0060 | 12/12 (was 11/12) | \u22126.0% | **ADOPT** \u2014 dialect eligible as this family\u0027s pack dimension |" },
-    "sections": { "included": 37, "excluded": 0, "unknownDefaultedIn": 34 },
+    "sections": { "included": 38, "excluded": 0, "unknownDefaultedIn": 35 },
     "perHost": { "enabled": false, "why": "default OFF — no --host-manifest supplied" }
   },
   "alwaysCore": {
@@ -205,6 +205,14 @@
     },
     {
       "key": "Paging a long grid \u2014 \u0060pageSize\u0060 \u002B \u0060pageStateKey\u0060, and never a pager you build",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
+      "key": "Letting the reader take the data \u2014 \u0060\u0022exportable\u0022: true\u0060, never a button you build",
       "decision": "included",
       "class": "unknown",
       "alwaysCore": false,
