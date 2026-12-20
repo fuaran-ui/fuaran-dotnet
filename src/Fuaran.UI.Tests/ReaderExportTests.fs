@@ -253,6 +253,15 @@ let tests =
                         (linkFile html)
                         (Some(bom + "H\r\nc\r\n\"'=1+1\""))
                         "the formula guard applies inline too"
+
+                    // The exact href the TypeScript twin's suite states: .NET's
+                    // escaping, which encodes the five characters
+                    // `encodeURIComponent` leaves alone.
+                    Expect.isTrue
+                        (contains
+                            "href=\"data:text/csv;charset=utf-8,%EF%BB%BFH%0D%0Ac%0D%0A%22%27%3D1%2B1%22\" download=\"g.csv\""
+                            html)
+                        html
                 }
                 test "a refusing policy draws no control and writes no inline data" {
                     let rows = [ row [ "q", o "Q1"; "rev", o 1.0 ] ]
