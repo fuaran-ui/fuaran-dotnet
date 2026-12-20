@@ -7816,6 +7816,49 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.124.0 (DRAFT — untagged) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
+
+- **The slot opened after 0.123.0 was released (`fuaran#2777`, tagged `v0.123.0` at 83bbb335).** Phase 2777's entries follow.
+
+### What rides this slot — Phase 2777 (the compact chart layout)
+
+**Class: breaking.** On the wire nothing moves: a layout is a lowering parameter, and every top-level
+`chart-lowering` golden is byte-unchanged. On the .NET surface it is breaking by the estate rule: `ChartStyle`
+gains a field, and a server chart's default markup gains a second drawing. The decision is D87
+(`docs/DECISIONS.md`); the normative values are WIRE_FORMAT §3.6.44.
+
+**What a consumer gains.**
+
+- **`Fuaran.UI.Charts` — `ChartLayout` (`Wide | Compact`), with `ChartLayout.compactBreakpoint` (480 CSS pixels),
+  `ChartLayout.ofWidth` and `ChartLayout.name`; `ChartStyle.compactOf`, `ChartStyle.compact` and
+  `ChartStyle.forLayout`; `renderSvgViaAt` and `renderSvgWithAt`**, the entry points at a named layout (the existing
+  `renderSvgVia` / `renderSvgWith` are those at `Wide`). The compact layout is a 320 by 320 canvas whose every text
+  size is at least 12, the legend above the plot and three ticks.
+- **`ChartStyle.TitleMaxLines: int`** — 1 in `ChartStyle.defaults` (nothing changes); above 1 a `Literal` title wraps
+  at spaces into that many plot-wide lines.
+- **`Fuaran.UI.Renderer.Server` — a lowered chart draws BOTH layouts by default**, wide first, in a
+  `fuaran-chart-layouts` container the reference stylesheet switches by a container query at 480 pixels (wide where
+  container queries are unsupported); past `ElementPlan.VisPlan.ResponsiveChartCeiling` (32,768 characters of wide
+  drawing) the wide drawing alone. **`Render.renderWithChartLayout`** and **`Render.renderWithPolicyAt`** draw the one
+  layout a host names, the pre-phase markup at `Wide`; `ServerRenderContext.ChartLayout` carries it.
+- **`Fuaran.UI.Renderer` (the F# client) — a chart measures its container** and re-lowers to the layout its width
+  chooses; `RenderContext.ChartLayout = Some layout` names one and measures nothing.
+- **The reference stylesheet** gains the container and its query (`fuaran-mechanics.css`), and the vocabulary
+  fingerprint moves to `fv1:c57a89d90c543ff7` with the three classes.
+
+**What a consumer pays.**
+
+- **Record construction.** A `ChartStyle` built as a full record literal needs `TitleMaxLines` (FS0764);
+  `{ ChartStyle.defaults with … }` is unaffected. A `ServerRenderContext` or `RenderContext` built as a full literal
+  needs `ChartLayout`.
+- **Server markup.** A host that captured a server chart's HTML (a snapshot test, a cached page) sees the container
+  and a second drawing; `renderWithChartLayout ChartLayout.Wide` restores the pre-phase markup exactly. A host
+  serving its own stylesheet instead of the reference one adds the container query, or both drawings show.
+- **`VisPlan.chart`** takes the drawings as a list of `(layout name, draw)` pairs instead of one drawing function.
+- **Recompile.**
+
+---
+
 ## 0.123.0 (DRAFT — untagged) — the slot after 0.122.0, opened by Phase 2843 (the chart layout members `orientation` and `facetField`), whose change is breaking
 
 - **The slot opened after 0.122.0 was released (`fuaran#2843`).** Phase 2843's entries follow as they land.

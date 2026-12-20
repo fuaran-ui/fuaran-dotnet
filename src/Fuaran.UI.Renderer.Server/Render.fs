@@ -95,6 +95,12 @@ type ServerRenderContext =
         /// the global. The client context carries the same field, so the two
         /// tiers stamp alike.
         ChartProvenance: Fuaran.UI.Charts.ChartProvenance option
+        /// Phase 2777 (D87) — the layout THIS render draws its lowered charts
+        /// in, or `None` to draw both, wide then compact, for the reference
+        /// stylesheet's container query to choose between: a server has no
+        /// width to measure. A host that knows its width (an email, a fixed
+        /// embed) names the layout (`renderWithChartLayout`) and gets one.
+        ChartLayout: Fuaran.UI.Charts.ChartLayout option
     }
 
 // ─── Text + value helpers ──────────────────────────────────────────────────
@@ -427,6 +433,12 @@ and private renderKind
         // `Charts`, under the provenance scope this context declares (Phase 2068);
         // the client's arm makes the same call through its lowering memo. Phase
         // 2776 — with the data table the policy offers, which needs no script.
+        // Phase 2777 (D87) — both layouts, wide first, unless the host named one.
+        let layouts =
+            match ctx.ChartLayout with
+            | Some layout -> [ layout ]
+            | None -> [ Fuaran.UI.Charts.ChartLayout.Wide; Fuaran.UI.Charts.ChartLayout.Compact ]
+
         Markup.ofPlan (
             ElementPlan.VisPlan.chart
                 (planContext walk ctx parentNodeId)
@@ -434,10 +446,13 @@ and private renderKind
                 state
                 spec
                 (Fuaran.UI.Charts.isLowered spec.Kind)
-                (Fuaran.UI.Charts.renderSvgWith
-                    (Fuaran.UI.Charts.provenanceInForce ctx.ChartProvenance)
-                    ctx.Sources
-                    (renderText ctx))
+                [ for layout in layouts ->
+                      Fuaran.UI.Charts.ChartLayout.name layout,
+                      Fuaran.UI.Charts.renderSvgWithAt
+                          layout
+                          (Fuaran.UI.Charts.provenanceInForce ctx.ChartProvenance)
+                          ctx.Sources
+                          (renderText ctx) ]
                 Fuaran.UI.Charts.tableModel
         )
     | NodeKind.Map spec -> Markup.ofPlan (ElementPlan.VisPlan.map (planContext walk ctx parentNodeId) state spec)
@@ -717,7 +732,10 @@ let mkContextWith
       Styles = Csp.StyleCollector()
       // The process default; a render that declares its own is reached BY NAME
       // (`renderWithChartProvenance`), as each `Policy` posture is.
-      ChartProvenance = None }
+      ChartProvenance = None
+      // Both layouts, for the stylesheet to choose between; a render that
+      // names one is reached BY NAME (`renderWithChartLayout`).
+      ChartLayout = None }
 
 /// `mkContextWith` with an EXPLICIT destination policy (Phase 1026) — the named
 /// opt-out from the ambient default-deny, and the server twin of the client's
@@ -886,6 +904,38 @@ let renderWithChartProvenance
                 ChartProvenance = Some provenance }
             node
     )
+
+/// Phase 2777 (D87) — `renderWithPolicy` with every lowered chart drawn in the
+/// ONE `layout` the host names, for a host that knows how wide the page is
+/// read: the chart's markup is then exactly that layout's drawing, with no
+/// layout container around it.
+let renderWithPolicyAt
+    (policy: RenderPolicy)
+    (layout: Fuaran.UI.Charts.ChartLayout)
+    (customs: Registry.ServerCustomRendererRegistry)
+    (sources: BindingResolver.BindingSources)
+    (node: Node<obj>)
+    : string =
+    let ctx = mkContextWith customs sources node
+
+    Markup.toHtml (
+        renderNode
+            (Walk.create ())
+            { ctx with
+                Policy = policy
+                ChartLayout = Some layout }
+            node
+    )
+
+/// Phase 2777 (D87) — `renderWith` with every lowered chart drawn in the ONE
+/// `layout` the host names (`renderWithPolicyAt` under the default policy).
+let renderWithChartLayout
+    (layout: Fuaran.UI.Charts.ChartLayout)
+    (customs: Registry.ServerCustomRendererRegistry)
+    (sources: BindingResolver.BindingSources)
+    (node: Node<obj>)
+    : string =
+    renderWithPolicyAt RenderPolicy.defaults layout customs sources node
 
 /// `renderWith` plus a host-supplied CONTRACT-CARD store (Phase 1108) — an
 /// unregistered `Custom` node whose identity the store knows renders the

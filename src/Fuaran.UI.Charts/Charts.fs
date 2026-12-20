@@ -322,6 +322,15 @@ type ChartStyle =
         TitleAlignment: ChartTitleAlignment
         /// Baseline y of the visible chart title.
         TitleBaselineY: float
+        /// Phase 2777 (D87) — the most lines a `Literal` title is WRAPPED to,
+        /// at word boundaries, within the plot's width; the last line is
+        /// truncated when the words run past it. `1` (the shipped default) is
+        /// the pre-2777 title: one line, never wrapped and never bounded. The
+        /// lines past the first sit `TitleFontSize` line heights below
+        /// `TitleBaselineY`, inside the space a style with more than one line
+        /// reserves above the subtitle and the legend: the reservation is the
+        /// style's, never the text's (the text contract's clause 3).
+        TitleMaxLines: int
         /// Font size of the subtitle (Phase 878). Deliberately BELOW
         /// `TitleFontSize` — the subtitle is a qualifier on the title, and a
         /// qualifier set at the same size competes with what it qualifies.
@@ -643,6 +652,43 @@ type ChartStyle =
         IntervalBandOpacity: float
     }
 
+/// Phase 2777 (D87) — the layout a chart is lowered for: the canvas and type
+/// sizes it is drawn at, chosen for the width of the column it is read in.
+/// Like `ChartStyle` it is a LOWERING PARAMETER and never a wire field: a
+/// document says what the chart shows, and the host says how wide it is.
+[<RequireQualifiedAccess>]
+type ChartLayout =
+    /// The shipped canvas, `ChartStyle.defaults`: 640 by 400.
+    | Wide
+    /// The narrow-column canvas, `ChartStyle.compact`: 320 by 320, the legend
+    /// above the plot, fewer ticks with per-tick unit suffixes, and a title
+    /// wrapped to two lines.
+    | Compact
+
+/// Phase 2777 (D87) — choosing a layout for a column.
+[<RequireQualifiedAccess>]
+module ChartLayout =
+    /// The ONE threshold, in CSS pixels: a chart whose container is narrower
+    /// than this is drawn `Compact`, and one at least this wide `Wide`. The
+    /// client renderer measures against it, and the reference stylesheet's
+    /// container query (`@container fuaran-chart (width < 480px)` in
+    /// `fuaran-mechanics.css`) states the same number, which a test pins.
+    let compactBreakpoint: float = 480.0
+
+    /// The layout for a container `width` CSS pixels wide.
+    let ofWidth (width: float) : ChartLayout =
+        if width < compactBreakpoint then
+            ChartLayout.Compact
+        else
+            ChartLayout.Wide
+
+    /// The layout's name in markup (`fuaran-chart-layout-<name>`) and in the
+    /// `compact` corpus family's input (`"layout"`).
+    let name (layout: ChartLayout) : string =
+        match layout with
+        | ChartLayout.Wide -> "wide"
+        | ChartLayout.Compact -> "compact"
+
 module ChartStyle =
     /// A theme colour as the literal the lowering draws: a `#rrggbb` hex is
     /// itself, any other form its CSS projection (the defaults are all hex).
@@ -691,6 +737,7 @@ module ChartStyle =
           TextLineHeightFactor = 1.2
           TitleAlignment = ChartTitleAlignment.Left
           TitleBaselineY = 22.0
+          TitleMaxLines = 1
           SubtitleFontSize = 13.0
           SubtitleBaselineY = 38.0
           TargetTickCount = 5.0
@@ -820,6 +867,68 @@ module ChartStyle =
           ScatterMaxRadius = 16.0
           IntervalCapWidth = 8.0
           IntervalBandOpacity = 0.2 }
+
+    /// Phase 2777 (D87) — the compact layout over `style`: the canvas, margins,
+    /// type sizes, title block, tick count, unit mode and legend placement of a
+    /// chart read in a column narrower than `ChartLayout.compactBreakpoint`.
+    /// Everything else — palette, ink, opacities, ramps, mark geometry — is
+    /// `style`'s own, so a host's installed theme reaches both layouts alike.
+    ///
+    /// The canvas is 320 units wide so that at a 320-pixel column one unit is
+    /// one pixel, and every type size is at least 12: no chart text renders
+    /// below 12 px from a 320-pixel column up. The title block reserves two
+    /// title lines (`TitleMaxLines`), and the subtitle, the top legend row and
+    /// the top margin sit below the second the way the default places them
+    /// below the first.
+    let compactOf (style: ChartStyle) : ChartStyle =
+        { style with
+            Width = 320.0
+            Height = 320.0
+            MarginTop = 79.0
+            MarginRight = 12.0
+            MarginBottom = 48.0
+            MarginLeft = 48.0
+            TickFontSize = 12.0
+            TitleFontSize = 16.0
+            TitleBaselineY = 18.0
+            TitleMaxLines = 2
+            SubtitleFontSize = 12.0
+            SubtitleBaselineY = 53.0
+            TargetTickCount = 3.0
+            TickLabelGap = 8.0
+            AxisUnitMode = ChartAxisUnitMode.CompactPerTick
+            LegendPosition = ChartLegendPosition.Top
+            LegendEntryGap = 16.0
+            LegendSwatchY = 49.0
+            LegendLabelBaselineY = 58.0
+            LegendColumnGap = 12.0
+            DataLabelFontSize = 12.0
+            AnnotationLabelFontSize = 12.0
+            PieRadius = 88.0 }
+
+    /// `compactOf ChartStyle.defaults` — the corpus-pinned compact layout the
+    /// `chart-lowering/compact/` goldens are the projection of.
+    let compact: ChartStyle = compactOf defaults
+
+    // The last style `forLayout` derived a compact style from, and the result:
+    // the client's lowering memo holds a style by identity, so the same base
+    // must give the same compact record, not an equal copy, or every render
+    // would miss. One slot, since a page has one installed style.
+    let mutable private lastCompact: (ChartStyle * ChartStyle) option = None
+
+    /// The style `layout` lowers under, over the host's `style`: `style` itself
+    /// for `Wide`, `compactOf style` for `Compact`.
+    let forLayout (layout: ChartLayout) (style: ChartStyle) : ChartStyle =
+        match layout with
+        | ChartLayout.Wide -> style
+        | ChartLayout.Compact ->
+            match lastCompact with
+            | Some(source, derived) when obj.ReferenceEquals(source, style) -> derived
+            | _ when obj.ReferenceEquals(style, defaults) -> compact
+            | _ ->
+                let derived = compactOf style
+                lastCompact <- Some(style, derived)
+                derived
 
     /// Phase 2655 — measure a style's heatmap ramps against the ramp gate
     /// (`ChartPalette.validateRamp`). `[]` is a pass; each finding names the
@@ -1691,6 +1800,61 @@ let private boundText (fontSize: float) (extent: float) (t: TextSource) : TextSo
     match t with
     | TextSource.Literal s -> TextSource.Literal(TextMetrics.truncateToWidth fontSize extent s)
     | other -> other
+
+/// Phase 2777 (D87) — a title's lines under the style's `TitleMaxLines`. With
+/// one line (the shipped default) the title is the one `TextSource` it always
+/// was: never wrapped and never bounded. With more, a `Literal` is packed
+/// greedily at spaces into lines that fit `extent`, the words past the last
+/// line join it, and every line is bounded by `truncateToWidth`, so a word
+/// longer than the extent ends in the ellipsis rather than overrunning. The
+/// other arms pass through on one line: their text is not known here (the text
+/// contract's clause 4), and the space for the further lines is the style's
+/// reservation either way, never a measurement of the text (clause 3).
+let private titleLines (maxLines: int) (fontSize: float) (extent: float) (t: TextSource) : TextSource list =
+    match t with
+    | TextSource.Literal s when maxLines > 1 ->
+        let words = s.Split ' ' |> Array.filter (fun w -> w <> "") |> List.ofArray
+
+        let rec pack (lines: string list) (current: string) (rest: string list) : string list =
+            match rest with
+            | [] -> List.rev (if current = "" then lines else current :: lines)
+            | w :: tail when current = "" -> pack lines w tail
+            | w :: tail ->
+                let candidate = current + " " + w
+
+                if TextMetrics.width fontSize candidate <= extent then
+                    pack lines candidate tail
+                else
+                    pack (current :: lines) w tail
+
+        match pack [] "" words with
+        | [] -> [ t ]
+        | packed ->
+            let kept =
+                if packed.Length <= maxLines then
+                    packed
+                else
+                    List.take (maxLines - 1) packed
+                    @ [ String.concat " " (List.skip (maxLines - 1) packed) ]
+
+            kept
+            |> List.map (fun line -> TextSource.Literal(TextMetrics.truncateToWidth fontSize extent line))
+    | other -> [ other ]
+
+/// Phase 2777 (D87) — the title's `Label`s: line `i` of `titleLines` sits `i`
+/// title line heights below `TitleBaselineY`.
+let private titleLabels
+    (style: ChartStyle)
+    (x: float)
+    (extent: float)
+    (titleStyle: DrawStyle)
+    (titleSize: float)
+    (t: TextSource)
+    : Shape list =
+    let lineHeight = TextMetrics.lineHeight titleSize style.TextLineHeightFactor
+
+    titleLines style.TitleMaxLines titleSize extent t
+    |> List.mapi (fun i line -> Shape.Label(x, r2 (style.TitleBaselineY + float i * lineHeight), line, titleStyle))
 
 // ─── Data extraction (over the resolved rows) ────────────────────────────────
 
@@ -4473,6 +4637,8 @@ let private dataLabels<'Msg>
     let topBandBottom =
         [ if Option.isSome spec.Title then
               style.TitleBaselineY
+              + float (max 0 (style.TitleMaxLines - 1))
+                * TextMetrics.lineHeight frame.TitleSize style.TextLineHeightFactor
           if Option.isSome spec.Subtitle then
               style.SubtitleBaselineY
           if legendLayout.LegendPos = ChartLegendPosition.Top then
@@ -5189,7 +5355,7 @@ let private legendAndTitles<'Msg>
     let titleShapes =
         match spec.Title with
         | Some t ->
-            [ Shape.Label(titleX, style.TitleBaselineY, t, textStyle style None titleAnchor titleSize Emphasis.Loud) ]
+            titleLabels style titleX plotW (textStyle style None titleAnchor titleSize Emphasis.Loud) titleSize t
         | None -> []
 
     // ── Subtitle (Phase 878) — the muted line under the title ──
@@ -6148,12 +6314,13 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
     let titleShapes =
         match spec.Title with
         | Some t ->
-            [ Shape.Label(
-                  titleX,
-                  style.TitleBaselineY,
-                  t,
-                  textStyle style None titleAnchor style.TitleFontSize Emphasis.Loud
-              ) ]
+            titleLabels
+                style
+                titleX
+                plotW
+                (textStyle style None titleAnchor style.TitleFontSize Emphasis.Loud)
+                style.TitleFontSize
+                t
         | None -> []
 
     let subtitleShapes =
@@ -6857,6 +7024,7 @@ let private lowerFaceted<'Msg>
                 Height = cellH
                 MarginTop = r2 (panelTitleBaseline + style.TickLabelGap)
                 TitleBaselineY = panelTitleBaseline
+                TitleMaxLines = 1
                 TitleFontSize = style.TickFontSize
                 TitleAlignment = ChartTitleAlignment.Centre }
 
@@ -7813,7 +7981,11 @@ let clearChartStyle () : unit = installedStyle <- ChartStyle.defaults
 /// are needed twice (stamp and drawing) and are materialised, but only to the
 /// SAME `MaxPointsPerSeries + 1` bound, so an unbounded source is still never
 /// fully materialised (Phase 790).
-let renderSvgVia<'Msg>
+///
+/// Phase 2777 (D87) — `layout` chooses the canvas: the installed style itself
+/// for `Wide`, its compact form (`ChartStyle.forLayout`) for `Compact`.
+let renderSvgViaAt<'Msg>
+    (layout: ChartLayout)
     (lowerUnder: ChartLimits -> ChartStyle -> ChartSpec<'Msg> -> Row seq -> Result<DrawingSpec, ChartRefusal>)
     (provenance: ChartProvenance)
     (sources: BindingResolver.BindingSources)
@@ -7822,7 +7994,7 @@ let renderSvgVia<'Msg>
     (rows: Row seq)
     : string =
     let limits = ChartLimits.defaults
-    let style = currentChartStyle ()
+    let style = ChartStyle.forLayout layout (currentChartStyle ())
 
     match provenance with
     | ChartProvenance.Off ->
@@ -7842,6 +8014,28 @@ let renderSvgVia<'Msg>
         match lowerUnder limits style spec capped with
         | Error refusal -> DrawingSvg.render sources textOf (refusalDrawingWithStyle style spec refusal)
         | Ok drawing -> DrawingSvg.renderWithMetadata (provenanceDocument provenance spec capped) sources textOf drawing
+
+/// `renderSvgViaAt` for the `Wide` layout — the pre-2777 entry point.
+let renderSvgVia<'Msg>
+    (lowerUnder: ChartLimits -> ChartStyle -> ChartSpec<'Msg> -> Row seq -> Result<DrawingSpec, ChartRefusal>)
+    (provenance: ChartProvenance)
+    (sources: BindingResolver.BindingSources)
+    (textOf: TextSource -> string)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row seq)
+    : string =
+    renderSvgViaAt ChartLayout.Wide lowerUnder provenance sources textOf spec rows
+
+/// Phase 2777 (D87) — `renderSvgWith` for an explicit `layout`.
+let renderSvgWithAt<'Msg>
+    (layout: ChartLayout)
+    (provenance: ChartProvenance)
+    (sources: BindingResolver.BindingSources)
+    (textOf: TextSource -> string)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row seq)
+    : string =
+    renderSvgViaAt layout tryLowerWithStyle provenance sources textOf spec rows
 
 /// Lower and emit a chart's SVG under an EXPLICIT provenance scope — the entry
 /// point an export-oriented path calls, and the one a renderer calls with the

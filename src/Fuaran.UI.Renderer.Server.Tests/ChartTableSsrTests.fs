@@ -63,6 +63,12 @@ let private off: RenderPolicy =
 let private renderOff (node: Node<obj>) : string =
     Render.renderWithPolicy off Registry.empty BindingResolver.empty node
 
+/// Phase 2777 — the off render at the WIDE layout alone. A chart now draws both
+/// layouts by default; the wide drawing named alone is the pre-phase markup, and
+/// is what the pre-phase digests pin.
+let private renderOffWide (node: Node<obj>) : string =
+    Render.renderWithPolicyAt off Charts.ChartLayout.Wide Registry.empty BindingResolver.empty node
+
 let private renderOn (node: Node<obj>) : string =
     Render.render BindingResolver.empty node
 
@@ -211,14 +217,14 @@ let private contractRules () : string list option =
 let chartTableSsrTests =
     testList
         "Phase 2776 — a chart's data table, server-rendered"
-        [ test "with the policy off, every case renders byte-identically to the pre-phase renderer" {
+        [ test "with the policy off, every case's wide drawing renders byte-identically to the pre-phase renderer" {
               Expect.equal
                   (ChartTableCases.cases |> List.map fst |> Set.ofList)
                   (prePhaseDigests |> Map.keys |> Set.ofSeq)
                   "every case has a pre-phase digest, and every digest a case"
 
               for name, node in ChartTableCases.cases do
-                  Expect.equal (sha256 (renderOff node)) prePhaseDigests[name] (name + ": the off render moved")
+                  Expect.equal (sha256 (renderOffWide node)) prePhaseDigests[name] (name + ": the off render moved")
           }
 
           test "the table is on by default and holds the lowering's table model, cell for cell" {

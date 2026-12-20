@@ -189,7 +189,10 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // and SurfaceRole (`fuaran-surface-{canvas|region|sunken|chrome|overlay}`).
 // Phase 3206 — the narrow-screen facts (`fuaran-layout-grid-declared`,
 // `fuaran-layout-grid-single`, `fuaran-layout-masonry-single`).
-let vocabularyFingerprint = "fv1:129a4068acc1c210"
+// Phase 2777 moved it: a chart drawn in both layouts entered — the container
+// `fuaran-chart-layouts` and the two drawings `fuaran-chart-layout-wide` and
+// `fuaran-chart-layout-compact` — with the container query that shows one.
+let vocabularyFingerprint = "fv1:c57a89d90c543ff7"
 
 /// A float as JavaScript's `String(x)` spells it (ECMA-262 Number::toString), on both pipelines:
 /// the shortest round-trip digits, positional from 1e-6 up to (not including) 1e21 and exponential

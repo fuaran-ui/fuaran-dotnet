@@ -8449,3 +8449,362 @@ let layoutTests =
                      "Fuaran.UI.Charts.withheldValuesRemoved spec rows"
                      "a withheld row still reaches AG without its values"
              } ])
+
+// ── Phase 2777 (D87) — the compact layout (`chart-lowering/compact/`) ─────────
+//
+// A representative set of the corpus cases, re-lowered under the compact layout
+// (`ChartStyle.compact`, the 320-unit canvas a narrow column is drawn at). Each
+// input is its base case's neutral contract plus the `"layout":"compact"` style
+// selector; the other hosts read the family from Phase 2805, and every
+// top-level (wide) golden is untouched by it. The legibility rules the layout
+// exists for are pinned over the goldens themselves: no text below the stated
+// minimum at a 320-pixel column, the legend above the plot, and no two
+// unrotated labels overlapping.
+
+/// The compact family: `(golden name, case)`. Most are corpus cases as they
+/// stand; `bar-multi-long-title` is `bar-multi` with a title too long for one
+/// compact line, which is what pins the two-line wrap.
+let private compactCases: (string * Case) list =
+    let baseCase name =
+        cases |> List.find (fun c -> c.Name = name)
+
+    [ for name in
+          [ "bar-multi"
+            "line-multi"
+            "bar-stacked"
+            "area-stacked"
+            "scatter-multi"
+            "pie-quarters"
+            "bar-thousands"
+            "bar-subtitle-units"
+            "bar-axis-titles"
+            "bar-labels-grouped"
+            "bar-vertical-twenty"
+            "bar-legend-eight-series"
+            "line-temporal-daily"
+            "line-reference-labelled" ] -> name, baseCase name
+      yield
+          "bar-multi-long-title",
+          { baseCase "bar-multi" with
+              Name = "bar-multi-long-title"
+              Title =
+                  Some(
+                      TextSource.Literal
+                          "Quarterly revenue against target for every region we trade in, this year and the last"
+                  ) } ]
+
+/// The compact style a case lowers under: the compact layout over the default,
+/// then the case's own axis-unit mode where it names one (a style choice the
+/// neutral input carries, as in the top-level family).
+let private compactStyleOf (case: Case) : Charts.ChartStyle =
+    match case.UnitMode with
+    | None -> Charts.ChartStyle.compact
+    | Some m ->
+        { Charts.ChartStyle.compact with
+            AxisUnitMode = unitModeOf m }
+
+let private compactDrawing (case: Case) : DrawingSpec =
+    Charts.lowerWithStyle Charts.ChartLimits.defaults (compactStyleOf case) (specOf case) (Seq.ofList (buildRows case))
+
+let private compactJson (name: string) (case: Case) : string =
+    let node: Node<obj> =
+        Fuaran.drawingSpec (sprintf "chart-%s" name) (compactDrawing case)
+
+    CanonicalJson.encodeNode node
+
+/// The compact input: the base case's neutral contract plus `"layout":"compact"`,
+/// written before `data` so the member order stays readable.
+let private compactInputJson (case: Case) : string =
+    let input = inputJson case
+    let at = input.IndexOf ",\"data\":["
+    input.Substring(0, at) + ",\"layout\":\"compact\"" + input.Substring at
+
+/// Every `Label` in a drawing, with its text when it is a `Literal`.
+let rec private labelsIn (shapes: Shape list) : (float * float * string option * DrawStyle) list =
+    shapes
+    |> List.collect (fun shape ->
+        match shape with
+        | Shape.Label(x, y, TextSource.Literal t, s) -> [ x, y, Some t, s ]
+        | Shape.Label(x, y, _, s) -> [ x, y, None, s ]
+        | Shape.Group(children, _) -> labelsIn children
+        | _ -> [])
+
+/// An unrotated `Literal` label's box: its measured width placed by its anchor,
+/// and from 0.8 of its size above the baseline to 0.2 below it.
+let private labelBox (x: float, y: float, text: string, s: DrawStyle) : float * float * float * float =
+    let size = defaultArg s.FontSize 0.0
+    let w = TextMetrics.width size text
+
+    let x0 =
+        match s.TextAnchor with
+        | Some TextAnchor.Middle -> x - w / 2.0
+        | Some TextAnchor.End -> x - w
+        | _ -> x
+
+    x0, y - 0.8 * size, x0 + w, y + 0.2 * size
+
+/// The smallest type size a rendered chart's text may have at a 320-pixel
+/// column, in CSS pixels (D87): the compact canvas is 320 units wide, so there
+/// one unit is one pixel, and every compact type size is at least this.
+let private minimumTextPx = 12.0
+
+[<Tests>]
+let compactLayoutTests =
+    let fixtureTests =
+        match tryFindFixtures () with
+        | None ->
+            [ test "compact fixtures absent — skipped (standalone checkout)" {
+                  Expect.isTrue true "wire-format-fixtures/ not found"
+              } ]
+        | Some fixturesRoot ->
+            let dir = Path.Combine(fixturesRoot, "chart-lowering", "compact")
+
+            if Environment.GetEnvironmentVariable "FUARAN_EMIT_CHART_LOWERING" = "1" then
+                Directory.CreateDirectory dir |> ignore
+
+                for name, case in compactCases do
+                    File.WriteAllText(Path.Combine(dir, name + ".input.json"), compactInputJson case)
+                    File.WriteAllText(Path.Combine(dir, name + ".expected.json"), compactJson name case)
+
+            [ test "every compact case lowers byte-identically to its committed golden" {
+                  for name, case in compactCases do
+                      let expectedFile = Path.Combine(dir, name + ".expected.json")
+
+                      Expect.isTrue
+                          (File.Exists expectedFile)
+                          (sprintf "%s: compact golden missing (regenerate with FUARAN_EMIT_CHART_LOWERING=1)" name)
+
+                      Expect.equal
+                          (File.ReadAllText(Path.Combine(dir, name + ".input.json")))
+                          (compactInputJson case)
+                          (sprintf "%s: compact input drifted" name)
+
+                      Expect.equal
+                          (compactJson name case)
+                          (File.ReadAllText expectedFile)
+                          (sprintf "%s: compact lowering drifted from golden" name)
+              }
+
+              test "the family holds exactly the compact cases, an input and a golden each" {
+                  let files =
+                      Directory.GetFiles dir
+                      |> Array.map Path.GetFileName
+                      |> Array.sort
+                      |> List.ofArray
+
+                  let expected =
+                      compactCases
+                      |> List.collect (fun (name, _) -> [ name + ".expected.json"; name + ".input.json" ])
+                      |> List.sortWith (fun a b -> String.CompareOrdinal(a, b))
+
+                  Expect.equal
+                      (files |> List.sortWith (fun a b -> String.CompareOrdinal(a, b)))
+                      expected
+                      "no stray or missing file"
+              } ]
+
+    testList
+        "Chart lowering — the compact layout (Phase 2777)"
+        [ yield! fixtureTests
+
+          test "the wide layout is the shipped default, so every top-level golden is unchanged" {
+              Expect.isTrue
+                  (obj.ReferenceEquals(
+                      Charts.ChartStyle.forLayout Charts.ChartLayout.Wide Charts.ChartStyle.defaults,
+                      Charts.ChartStyle.defaults
+                  ))
+                  "Wide is the style itself"
+
+              Expect.equal Charts.ChartStyle.defaults.TitleMaxLines 1 "the default title is one unbounded line"
+
+              for _, case in compactCases do
+                  let wide =
+                      Charts.lowerWithStyle
+                          Charts.ChartLimits.defaults
+                          (Charts.ChartStyle.forLayout Charts.ChartLayout.Wide (styleOf case))
+                          (specOf case)
+                          (Seq.ofList (buildRows case))
+
+                  let node: Node<obj> = Fuaran.drawingSpec (sprintf "chart-%s" case.Name) wide
+
+                  if not (case.Name.EndsWith "-long-title") then
+                      Expect.equal (CanonicalJson.encodeNode node) (loweredJson case) case.Name
+          }
+
+          test "the compact layout keeps the host's palette and moves only layout" {
+              let house =
+                  { Charts.ChartStyle.defaults with
+                      Palette = [| "#123456" |] }
+
+              let compact = Charts.ChartStyle.forLayout Charts.ChartLayout.Compact house
+              Expect.equal compact.Palette house.Palette "the installed palette reaches the compact layout"
+              Expect.equal compact.Width 320.0 "the compact canvas"
+
+              Expect.isTrue
+                  (obj.ReferenceEquals(compact, Charts.ChartStyle.forLayout Charts.ChartLayout.Compact house))
+                  "the same base gives the same compact record, so the client memo hits"
+
+              Expect.isTrue
+                  (obj.ReferenceEquals(
+                      Charts.ChartStyle.forLayout Charts.ChartLayout.Compact Charts.ChartStyle.defaults,
+                      Charts.ChartStyle.compact
+                  ))
+                  "the default's compact form is the corpus-pinned one"
+          }
+
+          test "the threshold: narrower than 480 CSS pixels is compact, and the stylesheet states the same number" {
+              Expect.equal Charts.ChartLayout.compactBreakpoint 480.0 "D87's threshold"
+              Expect.equal (Charts.ChartLayout.ofWidth 479.99) Charts.ChartLayout.Compact "below it"
+              Expect.equal (Charts.ChartLayout.ofWidth 480.0) Charts.ChartLayout.Wide "at it"
+              Expect.equal (Charts.ChartLayout.ofWidth 320.0) Charts.ChartLayout.Compact "a phone column"
+
+              let mechanics =
+                  File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fuaran-mechanics.css"))
+
+              Expect.stringContains
+                  mechanics
+                  (sprintf "@container fuaran-chart (width < %gpx)" Charts.ChartLayout.compactBreakpoint)
+                  "the container query switches at the lowering's threshold"
+
+              Expect.stringContains
+                  mechanics
+                  "container: fuaran-chart / inline-size;"
+                  "the layouts container is a named inline-size container"
+          }
+
+          test "at a 320-pixel column no compact chart text renders below the minimum" {
+              let style = Charts.ChartStyle.compact
+
+              Expect.equal style.Width 320.0 "one canvas unit is one pixel at 320"
+
+              for size in
+                  [ style.TickFontSize
+                    style.TitleFontSize
+                    style.SubtitleFontSize
+                    style.DataLabelFontSize
+                    style.AnnotationLabelFontSize ] do
+                  Expect.isGreaterThanOrEqual size minimumTextPx "every compact type size"
+
+              for name, case in compactCases do
+                  let drawing = compactDrawing case
+                  let scale = 320.0 / drawing.ViewBox.Width
+
+                  for _, _, text, s in labelsIn drawing.Shapes do
+                      let px = defaultArg s.FontSize 0.0 * scale
+
+                      Expect.isGreaterThanOrEqual
+                          px
+                          minimumTextPx
+                          (sprintf "%s: %A renders at %gpx at a 320-pixel column" name text px)
+          }
+
+          test "no two unrotated labels overlap in a compact golden" {
+              for name, case in compactCases do
+                  let boxes =
+                      labelsIn (compactDrawing case).Shapes
+                      |> List.choose (fun (x, y, text, s) ->
+                          match text with
+                          | Some t when Option.isNone s.Rotation && t <> "" -> Some(t, labelBox (x, y, t, s))
+                          | _ -> None)
+                      |> Array.ofList
+
+                  for i in 0 .. boxes.Length - 1 do
+                      for j in i + 1 .. boxes.Length - 1 do
+                          let ta, (ax0, ay0, ax1, ay1) = boxes[i]
+                          let tb, (bx0, by0, bx1, by1) = boxes[j]
+
+                          let overlaps =
+                              ax0 < bx1 - 0.5 && bx0 < ax1 - 0.5 && ay0 < by1 - 0.5 && by0 < ay1 - 0.5
+
+                          Expect.isFalse overlaps (sprintf "%s: %A overlaps %A" name ta tb)
+          }
+
+          test "the compact legend sits above the plot, in the band under the title" {
+              let style = Charts.ChartStyle.compact
+              let _, case = compactCases |> List.find (fun (n, _) -> n = "bar-multi")
+              let drawing = compactDrawing case
+
+              let legendLabels =
+                  labelsIn drawing.Shapes
+                  |> List.filter (fun (_, _, text, _) ->
+                      match text with
+                      | Some t -> List.contains t case.YFields
+                      | None -> false)
+
+              Expect.equal legendLabels.Length case.YFields.Length "one legend row entry per series"
+
+              for _, y, _, _ in legendLabels do
+                  Expect.equal y style.LegendLabelBaselineY "on the top band's baseline"
+                  Expect.isLessThan y style.MarginTop "above the plot"
+          }
+
+          test "compact ticks do not crowd: at most four value ticks, a line height apart" {
+              let style = Charts.ChartStyle.compact
+
+              let lineHeight =
+                  TextMetrics.lineHeight style.TickFontSize style.TextLineHeightFactor
+
+              for name, case in compactCases do
+                  if case.Kind <> ChartKind.Pie then
+                      let drawing = compactDrawing case
+
+                      let yTicks =
+                          labelsIn drawing.Shapes
+                          |> List.filter (fun (_, _, text, s) ->
+                              Option.isSome text
+                              && Option.isNone s.Rotation
+                              && s.TextAnchor = Some TextAnchor.End
+                              && s.FontSize = Some style.TickFontSize)
+                          |> List.map (fun (_, y, _, _) -> y)
+                          |> List.distinct
+                          |> List.sort
+
+                      Expect.isLessThanOrEqual yTicks.Length 4 (sprintf "%s: value ticks %A" name yTicks)
+
+                      for a, b in List.pairwise yTicks do
+                          Expect.isGreaterThanOrEqual (b - a) lineHeight (sprintf "%s: ticks %g and %g crowd" name a b)
+          }
+
+          test "a long compact title wraps to two lines inside the plot's width" {
+              let style = Charts.ChartStyle.compact
+              let _, case = compactCases |> List.find (fun (n, _) -> n = "bar-multi-long-title")
+
+              let titleLines =
+                  labelsIn (compactDrawing case).Shapes
+                  |> List.filter (fun (_, _, _, s) -> s.Emphasis = Some Emphasis.Loud)
+
+              Expect.equal titleLines.Length 2 "two lines"
+
+              let lineHeight =
+                  TextMetrics.lineHeight style.TitleFontSize style.TextLineHeightFactor
+
+              match titleLines with
+              | [ (_, y1, Some first, _); (_, y2, Some second, _) ] ->
+                  Expect.equal y1 style.TitleBaselineY "the first line on the title baseline"
+                  Expect.equal y2 (r2 (style.TitleBaselineY + lineHeight)) "the second a line below"
+
+                  let title =
+                      "Quarterly revenue against target for every region we trade in, this year and the last"
+
+                  Expect.isTrue (title.StartsWith(first + " ")) "the first line is the title's first words"
+
+                  Expect.isTrue
+                      (title.StartsWith(first + " " + second.TrimEnd('…')))
+                      "the second line carries on from the first, in order"
+
+                  Expect.isTrue (second.EndsWith "…") "the words past the second line end it in the ellipsis"
+
+                  for line in [ first; second ] do
+                      Expect.isLessThanOrEqual
+                          (TextMetrics.width style.TitleFontSize line)
+                          (style.Width - style.MarginLeft - style.MarginRight)
+                          "each line fits the canvas"
+              | other -> failtestf "two literal title lines, got %A" other
+
+              // The wide layout draws the same title on one unbounded line.
+              let wideTitle =
+                  labelsIn (loweredCase "bar-multi").Shapes
+                  |> List.filter (fun (_, _, _, s) -> s.Emphasis = Some Emphasis.Loud)
+
+              Expect.equal wideTitle.Length 1 "the wide title is one line"
+          } ]

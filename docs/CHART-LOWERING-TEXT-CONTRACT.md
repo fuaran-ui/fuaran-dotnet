@@ -52,7 +52,13 @@ Both forms stop at the same boundary: the text behind a `Bound` or `I18n` arm is
 lowering time, so it passes through untruncated and UNGATED, and may overrun. That is the honest
 answer either way — a visible overrun is a fact the reader can see, where a measurement taken
 against text that is not the text drawn is silently wrong. (The visible `Title` is not bounded on
-any arm — it has the canvas width and its own line.)
+any arm in the shipped style — it has the canvas width and its own line. Under a style whose
+`TitleMaxLines` is above 1, the compact layout's 2, a `Literal` title is WRAPPED: packed greedily at
+spaces into lines no wider than the plot, the words past the last line joined to it, and each line
+truncated to the plot's width by `truncateToWidth`. A `Bound` or `I18n` title stays one unbounded
+line. The further lines' room is the STYLE's reservation, never the text's, so clause 3 holds: the
+data labels' band above the plot treats a present title as `TitleMaxLines` lines tall whether or not
+it wrapped. Phase 2777, `DECISIONS.md` D87.)
 
 **A suppressed label never suppresses what it labels.** The annotation still draws, and it still
 reaches the accessible summary. That is what keeps suppression a LAYOUT decision rather than a
@@ -100,6 +106,17 @@ default, which is what every `chart-lowering/*` golden pins. The `chart-lowering
 subfamily pins a non-default palette for a host that ships an install seam. Its input names the
 palette as a harness-only `palette` selector, which is a style choice like `axisUnitMode` and
 never part of the wire. The decision and its reasons are D23 in `DECISIONS.md`.
+
+## The layout the text is measured at (Phase 2777)
+
+Every measurement above is made at the canvas the style declares, so a drawing scaled into a column
+narrower than its canvas draws its text smaller than any fit assumed. The lowering therefore runs at
+one of two layouts, chosen by the host from the width it reads at: `Wide`, the shipped 640 by 400
+style, and `Compact`, a 320 by 320 style whose every text size is at least 12. A container narrower
+than 480 CSS pixels is compact (`ChartLayout.compactBreakpoint`, the one threshold); at a 320-pixel
+column no compact text renders below 12 pixels. The layout is a style, never a wire member, and the
+`chart-lowering/compact/` subfamily pins the compact goldens. The decision and its reasons are D87 in
+`DECISIONS.md`.
 
 ## The data table beside the drawing (Phase 2776)
 

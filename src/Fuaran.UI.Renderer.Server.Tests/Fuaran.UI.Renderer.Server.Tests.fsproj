@@ -111,6 +111,7 @@
     <Compile Include="BoundGridSsrTests.fs" />
     <Compile Include="ChartTableCases.fs" />
     <Compile Include="ChartTableSsrTests.fs" />
+    <Compile Include="ChartLayoutSsrTests.fs" />
     <Compile Include="RowLayoutFixtureTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

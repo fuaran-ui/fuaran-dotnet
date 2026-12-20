@@ -3329,6 +3329,41 @@ module VisPlan =
     let loweredChart (svg: string) : Plan<'E> =
         Plan.element "div" [ Prop.Behaviour(Attach.ChartPointClick, "") ] (Content.InnerHtml svg)
 
+    /// Phase 2777 (D87) — the most characters the first drawing of a chart may
+    /// hold for the others to be emitted beside it. A chart drawn as several
+    /// layouts carries each drawing in full, so a large one would be sent
+    /// twice; above this the first (the wide fallback) is emitted alone. 32,768
+    /// characters is well above an ordinary chart's few thousand and far below
+    /// the drawing's own output ceiling, so it is the large-chart cap.
+    let ResponsiveChartCeiling = 32768
+
+    /// Phase 2777 (D87) — the class of a layout's drawing element, by the
+    /// layout's name (`Charts.ChartLayout.name`); the two the lowering has are
+    /// spelled out so the class vocabulary names them.
+    let chartLayoutClass (name: string) : string =
+        match name with
+        | "wide" -> "fuaran-chart-layout-wide"
+        | "compact" -> "fuaran-chart-layout-compact"
+        | other -> "fuaran-chart-layout-" + other
+
+    /// Phase 2777 (D87) — a chart drawn as several layouts, `(name, svg)` in
+    /// emission order: each drawing in its own `fuaran-chart-layout-<name>`
+    /// element inside a `fuaran-chart-layouts` container, which the reference
+    /// stylesheet's container query switches between, showing the first where
+    /// container queries are unsupported. One drawing is `loweredChart`, byte
+    /// for byte. The container takes the point clicks, as `loweredChart` does.
+    let loweredChartLayouts (drawings: (string * string) list) : Plan<'E> =
+        match drawings with
+        | [ _, svg ] -> loweredChart svg
+        | _ ->
+            Plan.element
+                "div"
+                [ Prop.Attr("class", "fuaran-chart-layouts")
+                  Prop.Behaviour(Attach.ChartPointClick, "") ]
+                (Content.Children
+                    [ for name, svg in drawings ->
+                          Plan.element "div" [ Prop.Attr("class", chartLayoutClass name) ] (Content.InnerHtml svg) ])
+
     /// The export control's accessible name (Phase 1125): it states the scope
     /// and the count the control can deliver — the whole grid, or the page a
     /// host-paged grid holds.
@@ -3917,17 +3952,19 @@ module VisPlan =
                       (sprintf "[Chart: %d rows — hydrates client-side]" rowCount) ])
 
     /// A `Chart`: its state slots, else — when the kind is `lowered` (`Charts.isLowered`) — the Drawing SVG
-    /// (`svg` is the renderer's call into `Charts`; it is handed the row source as it resolved, unlisted, so a
-    /// renderer can key a memo on it and an unbounded source is read only as deep as the lowering reads),
-    /// with its data table under `policy` (`table` is the renderer's call into `Charts.tableModel`, Phase 2776),
-    /// else the placeholder.
+    /// (each of `drawings` is a layout's name and the renderer's call into `Charts` for it; it is handed the row
+    /// source as it resolved, unlisted, so a renderer can key a memo on it and an unbounded source is read only
+    /// as deep as the lowering reads), with its data table under `policy` (`table` is the renderer's call into
+    /// `Charts.tableModel`, Phase 2776), else the placeholder. Phase 2777 (D87) — several layouts are drawn
+    /// side by side (`loweredChartLayouts`) while the first drawing is within `ResponsiveChartCeiling`, and the
+    /// first alone above it; the others are not lowered at all then.
     let chart
         (pc: PlanContext<'Msg, 'E>)
         (policy: RenderPolicy)
         (state: StateBehaviour<'Msg> option)
         (spec: ChartSpec<'Msg>)
         (lowered: bool)
-        (svg: ChartSpec<'Msg> -> Row seq -> string)
+        (drawings: (string * (ChartSpec<'Msg> -> Row seq -> string)) list)
         (table: ChartSpec<'Msg> -> Row seq -> Accessibility.ChartTable option)
         : Plan<'E> =
         // Phase 2209 — the rows and the schema they were read from come from ONE
@@ -3942,7 +3979,17 @@ module VisPlan =
             match resolution with
             | BindingResolver.Resolved rows when lowered ->
                 let titled = BindingResolver.FieldDisplay.withAxisTitles fields spec
-                let drawing = svg titled rows
+
+                let drawn =
+                    match drawings with
+                    | [] -> []
+                    | (firstName, first) :: others ->
+                        let firstSvg = first titled rows
+
+                        if firstSvg.Length > ResponsiveChartCeiling then
+                            [ firstName, firstSvg ]
+                        else
+                            (firstName, firstSvg) :: [ for name, draw in others -> name, draw titled rows ]
 
                 // Phase 2776 — the data table, when the policy offers it and the
                 // lowering has values to give: the drawing and its disclosure in
@@ -3950,17 +3997,18 @@ module VisPlan =
                 // policy `Off` the table is never computed and the markup is the
                 // drawing alone, byte for byte.
                 match policy.ChartTable with
-                | ChartTablePolicy.Off -> loweredChart drawing
+                | ChartTablePolicy.Off -> loweredChartLayouts drawn
                 | ChartTablePolicy.Offer ->
                     match table titled rows with
-                    | None -> loweredChart drawing
+                    | None -> loweredChartLayouts drawn
                     | Some model ->
                         let disclosureId = Accessibility.chartTableId pc.NodeId
 
                         Plan.classChildren
                             "div"
                             "fuaran-chart-table-host"
-                            [ loweredChart (DrawingSvg.withDetails disclosureId drawing)
+                            [ loweredChartLayouts
+                                  [ for name, svg in drawn -> name, DrawingSvg.withDetails disclosureId svg ]
                               ChartTablePlan.plan pc.Sources disclosureId model ]
             | BindingResolver.Resolved rows -> chartPlaceholder pc.Sources spec (Seq.length rows)
             | _ -> chartPlaceholder pc.Sources spec 0

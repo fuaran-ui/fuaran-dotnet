@@ -224,6 +224,12 @@ type RenderContext<'Msg> =
         /// (`Charts.installChartProvenance`, which ships `Off`). Declared here so
         /// two renders in one process can stamp under different scopes.
         ChartProvenance: Fuaran.UI.Charts.ChartProvenance option
+        /// Phase 2777 (D87) — the layout THIS render draws its lowered charts
+        /// in, or `None` (the default) to measure: each chart then draws both
+        /// layouts on its first render, as the server does, and the one its
+        /// container's width chooses (`Charts.ChartLayout.ofWidth`) from then
+        /// on, re-lowering when the container crosses the threshold.
+        ChartLayout: Fuaran.UI.Charts.ChartLayout option
     }
 
 /// A table keyed on a value's IDENTITY that holds its keys weakly, so an entry
@@ -2046,7 +2052,8 @@ module RenderContext =
           UploadSink = None
           Policy = RenderPolicy.defaults
           SubtreeMemo = false
-          ChartProvenance = None }
+          ChartProvenance = None
+          ChartLayout = None }
 
     /// `ofPrepared` over a pass made for this call.
     let create
@@ -2519,7 +2526,8 @@ let private sameContextButSources (a: RenderContext<obj>) (b: RenderContext<obj>
         && same a.UploadSink b.UploadSink
         && same a.Policy b.Policy
         && a.SubtreeMemo = b.SubtreeMemo
-        && a.ChartProvenance = b.ChartProvenance)
+        && a.ChartProvenance = b.ChartProvenance
+        && a.ChartLayout = b.ChartLayout)
 
 let private boundaryUnchanged (previous: BoundaryProps) (next: BoundaryProps) : bool =
     obj.ReferenceEquals(previous.node, next.node)
@@ -3029,6 +3037,55 @@ let private measureGridViewport (el: obj) : float array = Fable.Core.Util.jsNati
   return function(){ observer.disconnect(); };
 })($0, $1)""")>]
 let private observeViewportResize (el: obj) (onResize: unit -> unit) : unit -> unit = Fable.Core.Util.jsNative
+
+/// Phase 2777 (D87) — report the observed element's content width whenever it
+/// changes (and once on observing). A host without `ResizeObserver` reports
+/// nothing, and the chart keeps the markup of its first render: both layouts,
+/// switched by the reference stylesheet's container query.
+[<Fable.Core.Emit("""(function(el, onWidth){
+  if (el == null || typeof ResizeObserver === 'undefined') return function(){};
+  var observer = new ResizeObserver(function(entries){
+    if (entries.length > 0) { onWidth(entries[entries.length - 1].contentRect.width); }
+  });
+  observer.observe(el);
+  return function(){ observer.disconnect(); };
+})($0, $1)""")>]
+let private observeChartWidth (el: obj) (onWidth: float -> unit) : unit -> unit = Fable.Core.Util.jsNative
+
+type private MeasuredChartProps =
+    {| render: Fuaran.UI.Charts.ChartLayout option -> IRefValue<Browser.Types.HTMLElement option> -> RenderedElement |}
+
+/// Phase 2777 (D87) — a chart that measures its container. The first render
+/// draws with no layout chosen (both drawings, the server's markup, so a
+/// hydrated page matches); once the container's width is known the chart is
+/// drawn in the layout that width chooses, and drawn again when a resize
+/// crosses `Charts.ChartLayout.compactBreakpoint`. A resize that stays on one
+/// side changes nothing. Mounted through `createComponent` for the reason the
+/// grid viewport below is: its hooks need a stable function component.
+let private renderMeasuredChart (props: MeasuredChartProps) : RenderedElement =
+    let hostRef = React.useElementRef ()
+
+    let measured, setMeasured =
+        React.useState (None: Fuaran.UI.Charts.ChartLayout option)
+
+    let current = React.useRef measured
+    current.current <- measured
+
+    React.useEffect (
+        (fun () ->
+            match hostRef.current with
+            | None -> (fun () -> ())
+            | Some el ->
+                observeChartWidth (box el) (fun width ->
+                    let layout = Some(Fuaran.UI.Charts.ChartLayout.ofWidth width)
+
+                    if width > 0.0 && layout <> current.current then
+                        current.current <- layout
+                        setMeasured layout)),
+        [| box (Option.map Fuaran.UI.Charts.ChartLayout.name measured) |]
+    )
+
+    props.render measured hostRef
 
 type private GridWindowViewportProps =
     {| offset: int
@@ -6262,10 +6319,16 @@ and private renderChart
         // lowering goes through `ChartLoweringMemo`, keyed on the tree's own
         // `spec` and that source: a re-render that changed neither draws from
         // the drawing it already has. The provenance scope is this context's.
-        let svg (titled: ChartSpec<'Msg>) (rows: Row seq) : string =
+        //
+        // Phase 2777 (D87) — `svgAt` draws one layout. A context that names a
+        // layout draws that one; otherwise the chart measures its container
+        // (`renderMeasuredChart`), drawing both layouts until it knows the
+        // width, exactly as the server draws them.
+        let svgAt (layout: Fuaran.UI.Charts.ChartLayout) (titled: ChartSpec<'Msg>) (rows: Row seq) : string =
             drawn.Value <- rows
 
-            Fuaran.UI.Charts.renderSvgVia
+            Fuaran.UI.Charts.renderSvgViaAt
+                layout
                 (ChartLoweringMemo.lowerVia Fuaran.UI.Charts.tryLowerWithStyle spec rows)
                 (Fuaran.UI.Charts.provenanceInForce ctx.ChartProvenance)
                 ctx.Sources
@@ -6273,33 +6336,66 @@ and private renderChart
                 titled
                 rows
 
-        Emit.planWith
-            (fun point _ ->
-                match point with
-                | ElementPlan.Attach.ChartPointClick ->
-                    [ prop.onClick (fun (ev: Browser.Types.MouseEvent) ->
-                          let clicked = ev.target :?> Browser.Types.Element
-                          // Chrome (axes, gridlines, labels, the legend) carries
-                          // no mark, so a click on it is a no-op.
-                          match clicked.closest "[data-fuaran-mark]" with
-                          | None -> ()
-                          | Some marked ->
-                              let markId = marked.getAttribute "data-fuaran-mark"
+        let bothLayouts =
+            [ Fuaran.UI.Charts.ChartLayout.Wide; Fuaran.UI.Charts.ChartLayout.Compact ]
 
-                              if not (isNull markId) then
-                                  // A drawing with a mark on it was lowered within the
-                                  // point cap, so the source is finite here.
-                                  chartPointClick (runAction ctx) parentNodeId spec (List.ofSeq drawn.Value) markId) ]
-                | _ -> [])
-            (ElementPlan.VisPlan.chart
-                (planContext ctx parentNodeId)
-                ctx.Policy
-                (Some state)
-                spec
-                (Fuaran.UI.Charts.isLowered spec.Kind)
-                svg
-                // Phase 2776 — the data table, under the context's policy.
-                Fuaran.UI.Charts.tableModel)
+        let emitChart
+            (hostRef: IRefValue<Browser.Types.HTMLElement option> option)
+            (layouts: Fuaran.UI.Charts.ChartLayout list)
+            =
+            Emit.planWith
+                (fun point _ ->
+                    match point with
+                    | ElementPlan.Attach.ChartPointClick ->
+                        [ match hostRef with
+                          | Some r -> prop.ref r
+                          | None -> ()
+                          prop.onClick (fun (ev: Browser.Types.MouseEvent) ->
+                              let clicked = ev.target :?> Browser.Types.Element
+                              // Chrome (axes, gridlines, labels, the legend) carries
+                              // no mark, so a click on it is a no-op.
+                              match clicked.closest "[data-fuaran-mark]" with
+                              | None -> ()
+                              | Some marked ->
+                                  let markId = marked.getAttribute "data-fuaran-mark"
+
+                                  if not (isNull markId) then
+                                      // A drawing with a mark on it was lowered within the
+                                      // point cap, so the source is finite here.
+                                      chartPointClick
+                                          (runAction ctx)
+                                          parentNodeId
+                                          spec
+                                          (List.ofSeq drawn.Value)
+                                          markId) ]
+                    | _ -> [])
+                (ElementPlan.VisPlan.chart
+                    (planContext ctx parentNodeId)
+                    ctx.Policy
+                    (Some state)
+                    spec
+                    (Fuaran.UI.Charts.isLowered spec.Kind)
+                    [ for layout in layouts -> Fuaran.UI.Charts.ChartLayout.name layout, svgAt layout ]
+                    // Phase 2776 — the data table, under the context's policy.
+                    Fuaran.UI.Charts.tableModel)
+
+        match ctx.ChartLayout with
+        | Some layout -> emitChart None [ layout ]
+        | None ->
+#if FABLE_COMPILER
+            ReactInterop.createComponent
+                (box renderMeasuredChart)
+                (box
+                    {| render =
+                        fun (measured: Fuaran.UI.Charts.ChartLayout option) hostRef ->
+                            emitChart
+                                (Some hostRef)
+                                (match measured with
+                                 | Some layout -> [ layout ]
+                                 | None -> bothLayouts) |})
+#else
+            emitChart None bothLayouts
+#endif
 
 /// Hand a CSV document to the reader (Phase 1125).
 ///

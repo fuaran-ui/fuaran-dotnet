@@ -10,6 +10,71 @@ consequence.
 
 ---
 
+## 2026-12-20 — D87: a chart is lowered for the width it is read at — one compact layout, one 480-pixel threshold, both drawings from a server that cannot measure
+
+**Decided (Phase 2777).** A chart lowered at the shipped 640 by 400 canvas and scaled into a 320-pixel phone column
+renders its 13-unit tick labels at 6.5 pixels: unreadable, with no wire fault anywhere. The cure is a second set of
+style values, not a scaled-down copy of the first, and the choice between them is the HOST's, made from the width it
+reads at. The wire does not move (D8: a style is a lowering parameter). The normative values and markup are
+WIRE_FORMAT §3.6.44. Six rulings follow.
+
+1. **Two layouts, `Wide` and `Compact`, and `Wide` is the shipped style itself.** `ChartLayout.Wide` lowers under the
+   installed style unchanged, so every top-level golden, in every host, is byte-identical: at the default width the
+   wide drawing is the drawing of before, byte for byte. `ChartStyle.compactOf` derives the compact style from ANY
+   style, keeping its palette, ink, opacities, ramps and mark geometry and replacing only layout: a 320 by 320
+   canvas; margins 79 / 12 / 48 / 48; tick, subtitle, data-label and annotation text at 12; the title at 16 on two
+   lines; three target ticks, each with its unit suffix (`CompactPerTick`); the legend above the plot; a pie radius of
+   88. `ChartStyle.compact` is the default's, and the `chart-lowering/compact/` goldens pin it.
+2. **One threshold, stated once.** `ChartLayout.compactBreakpoint` is 480 CSS pixels: a container narrower than it is
+   compact, a wider one wide (`ChartLayout.ofWidth`). The client's measured choice and the reference stylesheet's
+   container query (`@container fuaran-chart (width < 480px)`, in `fuaran-mechanics.css`) read the same number, and a
+   test pins the stylesheet's spelling to the constant.
+3. **The stated minimum: no chart text below 12 pixels from a 320-pixel column up.** The compact canvas is 320 units
+   wide, so at a 320-pixel column one unit is one pixel and every compact size is at least 12. Above 480 the wide
+   drawing shows, and its smallest designed size (12, the data labels) renders at 9 pixels or more there; 480 is
+   where wide text becomes readable again, which is why it is the threshold rather than 320. The tests measure the
+   minimum over the compact goldens and over the script-free server markup.
+4. **The legend keeps the band-or-column rule, and a compact title wraps.** A compact chart's legend is asked for at
+   the top; a row that does not fit falls back to the right-hand column, as every Top legend does (the operator ruled
+   a multi-row band out on 2026-08-18, and a narrow column is no reason to reopen it). The title is the one text a
+   narrow canvas cannot shorten without losing it, so `ChartStyle.TitleMaxLines` (1 in the shipped style, where
+   nothing changes) lets a `Literal` title wrap at spaces into that many plot-wide lines, the last truncated by the
+   ellipsis rule. A `Bound` or `I18n` title stays one line, since its text is unknown at lowering. The room for the
+   further lines is reserved by the STYLE, never measured from the text — clause 3 of the text contract — and the
+   data labels' band above the plot reads a present title as that many lines tall.
+5. **A server draws both, wide first; a host that knows the width names one.** A server cannot measure the column,
+   so by default it emits both drawings in a `fuaran-chart-layouts` container — `fuaran-chart-layout-wide` then
+   `fuaran-chart-layout-compact` — and the reference stylesheet shows one by the container query. The wide drawing
+   is the fallback: a browser without container queries, or a page without the sheet, shows wide. A host that does
+   know the width (an e-mail, an embed) calls `renderWithChartLayout` and gets exactly that layout's drawing, the
+   pre-phase markup when it names `Wide`. Both drawings carry `aria-details` naming the one data table, whose id
+   still occurs once, so the `chartTable` accessibility rules hold. The doubled markup measured 1.63 to 1.87 times
+   the single wide chart over the data-table suite's cases, and a test bounds it at twice. Past
+   `VisPlan.ResponsiveChartCeiling` (32,768 characters of wide drawing) the wide drawing is emitted alone and the
+   compact one is never lowered: a chart that large is not legible in a phone column in either layout, and doubling
+   it would only cost.
+6. **The client measures, and its first render is the server's.** The F# client draws both layouts on its first
+   render (so a hydrated page matches the server's markup), then observes its container's width and re-lowers to the
+   one layout that width chooses, again only when a resize crosses the threshold. A context that names a layout
+   (`RenderContext.ChartLayout`) draws that one and measures nothing.
+
+**The premise checked: no corpus golden pins server chart HTML.** `render-text.json` holds no chart entry;
+`render-fidelity.json` names the Chart in prose only; the page-document vectors are wire JSON; the `chartTable`
+rules of `a11y-contract.json` require the disclosure's id once and the drawing to name it, which two drawings
+naming the one id satisfy. No `<svg` or `fuaran-drawing` HTML golden exists outside the lowering families. So no
+golden forced a single-drawing default, and none moved.
+
+**Rejected.** Scaling the wide drawing's text by the container (a CSS transform or `vw` units): the lowering's
+measured fits are made at the canvas's own sizes, so text scaled after them overlaps or truncates where the fit said
+it would not. A compact layout per chart kind: one set of values met every kind's goldens without overlap. A client
+that draws only the measured layout from the first render: it would differ from the server's markup on hydration.
+
+**Consequence.** `ChartStyle` gains `TitleMaxLines`, which is a new record field: breaking-class for a record, so it
+rides the 0.124.0 minor. The other hosts adopt the layout with Phase 2805; the corpus records the adoption per host
+(WIRE_FORMAT §11.0), and until then the hosts that read the top-level family enumerate past `compact/`.
+
+---
+
 ## 2026-12-19 — D86: orientation and facets are the frame's members of the one `Chart` kind; a horizontal bar is the vertical bar's marks transposed, and a facet grid shares every scale
 
 **Decided (Phase 2843).** D39 ruling 2 left the two LAYOUT members to a phase that owns the frame. This is that phase.
