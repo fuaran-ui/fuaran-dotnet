@@ -53,6 +53,56 @@ let private fontSizes (svg: string) : float list =
     |> Seq.map (fun m -> float m.Groups[1].Value)
     |> List.ofSeq
 
+let private viewBoxHeight (svg: string) : float =
+    let m = Regex.Match(svg, "viewBox=\"[-0-9.]+ [-0-9.]+ [0-9.]+ ([0-9.]+)\"")
+
+    if m.Success then
+        float m.Groups[1].Value
+    else
+        failtestf "no viewBox in %s" svg
+
+/// Every drawn label's extent in viewBox units: its measured width placed by its
+/// anchor, from 0.8 of its size above the baseline to 0.2 below. A rotated label
+/// is End-anchored and turned counter-clockwise, so it runs left and down.
+let private labelExtents (svg: string) : (string * float * float * float * float) list =
+    let attr (attrs: string) (name: string) =
+        let m = Regex.Match(attrs, " " + name + "=\"([^\"]*)\"")
+        if m.Success then Some m.Groups[1].Value else None
+
+    Regex.Matches(svg, "<text class=\"fuaran-drawing-label\"([^>]*)>([^<]*)</text>")
+    |> Seq.cast<Match>
+    |> Seq.map (fun m ->
+        let attrs = m.Groups[1].Value
+        let text = Net.WebUtility.HtmlDecode m.Groups[2].Value
+        let x = float (attr attrs "x" |> Option.get)
+        let y = float (attr attrs "y" |> Option.get)
+
+        let size =
+            attr attrs "font-size"
+            |> Option.map (fun s -> float (s.TrimEnd('p', 'x')))
+            |> Option.defaultValue 0.0
+
+        let w = TextMetrics.width size text
+
+        let rotation =
+            attr attrs "transform"
+            |> Option.map (fun t -> float (Regex.Match(t, "rotate\\((-?[0-9.]+)").Groups[1].Value))
+            |> Option.filter (fun d -> d <> 0.0)
+
+        match rotation with
+        | Some deg ->
+            let rad = abs deg * Math.PI / 180.0
+            text, x - w * cos rad, y - 0.8 * size, x, y + w * sin rad + 0.2 * size
+        | None ->
+            let x0 =
+                match attr attrs "text-anchor" with
+                | Some "middle" -> x - w / 2.0
+                | Some "end" -> x - w
+                | _ -> x
+
+            text, x0, y - 0.8 * size, x0 + w, y + 0.2 * size)
+    |> List.ofSeq
+
 /// The cases with a lowered drawing (a refused chart draws none).
 let private drawnCases =
     ChartTableCases.cases
@@ -142,6 +192,34 @@ let chartLayoutSsrTests =
                       Expect.isGreaterThanOrEqual (size * scale) 12.0 (sprintf "%s: text at %gpx" name (size * scale))
 
               Expect.isGreaterThan measured 0 "the compact drawings carry sized text to measure"
+          }
+
+          // A browser clips an svg at its viewBox, so text that leaves it is drawn cut off.
+          test "no compact drawing's text lies outside its viewBox" {
+              let mutable measured = 0
+
+              for name, node in drawnCases do
+                  let svg = (drawings (renderBoth node))[1]
+                  let w, h = viewBoxWidth svg, viewBoxHeight svg
+
+                  for text, x0, y0, x1, y1 in labelExtents svg do
+                      if text <> "" then
+                          measured <- measured + 1
+
+                          Expect.isTrue
+                              (x0 >= -0.5 && y0 >= -0.5 && x1 <= w + 0.5 && y1 <= h + 0.5)
+                              (sprintf
+                                  "%s: %A spans x %.1f..%.1f, y %.1f..%.1f, outside the %gx%g viewBox"
+                                  name
+                                  text
+                                  x0
+                                  x1
+                                  y0
+                                  y1
+                                  w
+                                  h)
+
+              Expect.isGreaterThan measured 0 "the compact drawings carry text to measure"
           }
 
           test "the doubled markup costs at most twice the single wide chart (measured 1.63x to 1.87x)" {

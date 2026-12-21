@@ -879,13 +879,15 @@ module ChartStyle =
     /// below 12 px from a 320-pixel column up. The title block reserves two
     /// title lines (`TitleMaxLines`), and the subtitle, the top legend row and
     /// the top margin sit below the second the way the default places them
-    /// below the first.
+    /// below the first. The right margin keeps the default's 28: a label
+    /// centred on the last x tick needs half its width beyond the plot, and
+    /// 12 left "04 Jan 26" running off the canvas.
     let compactOf (style: ChartStyle) : ChartStyle =
         { style with
             Width = 320.0
             Height = 320.0
             MarginTop = 79.0
-            MarginRight = 12.0
+            MarginRight = 28.0
             MarginBottom = 48.0
             MarginLeft = 48.0
             TickFontSize = 12.0
