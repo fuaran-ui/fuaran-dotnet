@@ -380,10 +380,33 @@ let private isolatedStages (surface: Surface) (samples: int) : obj =
     // it on every render. Such a chart leaves nothing to read, so `chartRerenderUnkeyed` counts
     // them apart: those are lowerings by the memo's own rule, not by a measurement. The
     // lowerings that are measured are the control's, below.
+    //
+    // Phase 3059 — since Phase 2777 a chart whose context names no layout is a measuring component
+    // (`renderMeasuredChart`): it lowers when React renders it, not when `renderWithSources` builds
+    // the element tree. So each render below is a synchronous render of a mounted root, which runs
+    // the chart's own render. The root's container is not displayed, so no width is ever observed
+    // and every render draws what an unmeasured first render draws: both layouts and the table.
+    let hiddenRoot (element: 'E) : obj * Browser.Types.HTMLElement =
+        let mounted = mount element
+        (snd mounted).setAttribute ("style", "display:none")
+        mounted
+
+    let renderInto (root: obj) (tree: Node<unit>) =
+        flushSync (fun () -> root?render (profiled (Render.renderWithSources sources dispatch tree)))
+
+    let surfaceRoot =
+        if charts.IsEmpty then
+            None
+        else
+            Some(hiddenRoot (Render.renderWithSources sources dispatch surface.Tree))
+
     let rerender () : float =
-        let t0 = now ()
-        Render.renderWithSources sources dispatch surface.Tree |> ignore
-        now () - t0
+        match surfaceRoot with
+        | Some(root, _) ->
+            let t0 = now ()
+            renderInto root surface.Tree
+            now () - t0
+        | None -> nan
 
     do
         // Warm, then require every chart without an entry to be one the memo declines to key;
@@ -422,8 +445,14 @@ let private isolatedStages (surface: Surface) (samples: int) : obj =
             Some(keyed, Fuaran.chart "control-chart" keyed)
         | [] -> None
 
+    let controlRoot =
+        control
+        |> Option.map (fun (_, tree) -> hiddenRoot (Render.renderWithSources sources dispatch tree))
+
     let controlRender (tree: Node<unit>) =
-        Render.renderWithSources sources dispatch tree |> ignore
+        match controlRoot with
+        | Some(root, _) -> renderInto root tree
+        | None -> ()
 
     let controlLowerings (keyed: ChartSpec<unit>) (tree: Node<unit>) : int =
         let held () =
@@ -498,6 +527,9 @@ let private isolatedStages (surface: Surface) (samples: int) : obj =
               (match surface.WithoutCharts with
                | Some tree -> construct sources tree
                | None -> nan) ])
+
+    surfaceRoot |> Option.iter unmount
+    controlRoot |> Option.iter unmount
 
     let keysRead (node: Node<unit>) : Set<string> =
         match surface.Channel with
