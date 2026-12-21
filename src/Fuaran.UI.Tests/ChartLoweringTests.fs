@@ -6059,26 +6059,46 @@ let derivedOrderTests =
 //
 // The lowering is a pure function of its limits, style, spec and rows, so the
 // client renderer memoises it (`Render.ChartLoweringMemo`) and a re-render that
-// changed none of them lowers nothing. These tests drive the memo the way the
-// renderer's `Chart` arm does — `Charts.renderSvgVia` over `lowerVia` — with a
-// COUNTING lowering, so "lowered zero charts" is a number read off the run
-// rather than an inference from a timing.
+// changed none of them lowers nothing. Since Phase 3059 the memo holds the
+// chart READ once (`Charts.StagedChart`), which lowers each style's drawing once.
+// These tests drive the memo the way the renderer's `Chart` arm does —
+// `Charts.renderStagedSvgAt` over `stageVia` — and COUNT the lowerings each
+// reading ran (`StagedChart.Lowerings`), so "lowered zero charts" is a number
+// read off the run rather than an inference from a timing.
 
 /// `Charts.tryLowerWithStyle`, counting each call that reaches it.
 let private countingLowering (count: int ref) limits style (spec: ChartSpec<obj>) (rows: Row seq) =
     count.Value <- count.Value + 1
     Charts.tryLowerWithStyle limits style spec rows
 
+/// `Charts.stageWith`, recording each reading it makes, so a test reads how many
+/// lowerings the readings it was handed ran between two points.
+type private Readings() =
+    let made = ResizeArray<Charts.StagedChart<obj>>()
+    let mutable before = 0
+
+    member _.Stage limits (spec: ChartSpec<obj>) (rows: Row seq) =
+        let staged = Charts.stageWith limits spec rows
+        made.Add staged
+        staged
+
+    /// The lowerings every reading made ran since the last `Reset`.
+    member _.Lowerings = (made |> Seq.sumBy (fun s -> s.Lowerings)) - before
+
+    /// The readings made.
+    member _.Count = made.Count
+
+    member this.Reset() = before <- this.Lowerings + before
+
 /// One chart drawn the way the client arm draws it: the tree's spec and the
-/// resolved row source key the memo, and the same two are lowered.
-let private drawMemoised (count: int ref) (spec: ChartSpec<obj>) (rows: Row seq) : string =
-    Charts.renderSvgVia
-        (Render.ChartLoweringMemo.lowerVia (countingLowering count) spec rows)
+/// resolved row source key the memo, and the same two are read and drawn.
+let private drawMemoised (readings: Readings) (spec: ChartSpec<obj>) (rows: Row seq) : string =
+    Charts.renderStagedSvgAt
+        Charts.ChartLayout.Wide
         Charts.ChartProvenance.Off
         BindingResolver.empty
         renderTextOf
-        spec
-        rows
+        (Render.ChartLoweringMemo.stageVia readings.Stage spec rows Charts.ChartLimits.defaults spec rows)
 
 /// A lowering's result as comparable text: the drawing's canonical wire JSON, or
 /// the refusal (a `DrawingSpec` carries `TextSource`s, which have no equality).
@@ -6128,12 +6148,12 @@ let loweringMemoTests =
               directClock.Stop()
 
               // Memoised — the first render lowers each chart once.
-              let memoised = ref 0
+              let memoised = Readings()
               let first = charts |> List.map (fun (spec, rows) -> drawMemoised memoised spec rows)
               Expect.equal first expected "the memoised path emits the bytes the direct path emits"
-              Expect.equal memoised.Value 4 "the first render lowers each of the four charts once"
+              Expect.equal memoised.Lowerings 4 "the first render lowers each of the four charts once"
 
-              memoised.Value <- 0
+              memoised.Reset()
               let memoClock = Diagnostics.Stopwatch.StartNew()
 
               for _ in 1..renders do
@@ -6145,7 +6165,8 @@ let loweringMemoTests =
               let again = charts |> List.map (fun (spec, rows) -> drawMemoised memoised spec rows)
               Expect.equal again expected "a memo hit emits the same bytes"
               Expect.equal direct.Value (4 * renders) "unmemoised, every re-render lowers every chart"
-              Expect.equal memoised.Value 0 "memoised, a re-render with unchanged inputs lowers zero charts"
+              Expect.equal memoised.Lowerings 0 "memoised, a re-render with unchanged inputs lowers zero charts"
+              Expect.equal memoised.Count 4 "and reads no chart again"
 
               printfn
                   "chart-lowering-memo benchmark: %d re-renders x 4 charts; direct lowerings=%d in %.1f ms (%.3f ms/render); memoised lowerings=%d in %.1f ms (%.3f ms/render)"
@@ -6153,7 +6174,7 @@ let loweringMemoTests =
                   direct.Value
                   directClock.Elapsed.TotalMilliseconds
                   (directClock.Elapsed.TotalMilliseconds / float renders)
-                  memoised.Value
+                  memoised.Lowerings
                   memoClock.Elapsed.TotalMilliseconds
                   (memoClock.Elapsed.TotalMilliseconds / float renders)
           }
@@ -6162,61 +6183,77 @@ let loweringMemoTests =
               let case = cases |> List.find (fun c -> c.Name = "bar-multi")
               let spec = specOf case
               let rows = Seq.ofList (buildRows case)
-              let count = ref 0
+              let readings = Readings()
               let limits = Charts.ChartLimits.defaults
-              let lower = Render.ChartLoweringMemo.lowerVia (countingLowering count) spec
+              let stage = Render.ChartLoweringMemo.stageVia readings.Stage spec
 
-              lower rows limits Charts.ChartStyle.defaults spec rows |> ignore
-              lower rows limits Charts.ChartStyle.defaults spec rows |> ignore
-              Expect.equal count.Value 1 "the same four arguments lower once"
+              let lower (keyRows: Row seq) style (spec: ChartSpec<obj>) (rows: Row seq) =
+                  (stage keyRows limits spec rows).Lower style
+
+              lower rows Charts.ChartStyle.defaults spec rows |> ignore
+              lower rows Charts.ChartStyle.defaults spec rows |> ignore
+              Expect.equal readings.Lowerings 1 "the same four arguments lower once"
 
               // An equal-content list that is a different value is a different source.
               let rebuilt = Seq.ofList (buildRows case)
-              lower rebuilt limits Charts.ChartStyle.defaults spec rebuilt |> ignore
-              Expect.equal count.Value 2 "a different row source lowers, whatever it holds"
+              lower rebuilt Charts.ChartStyle.defaults spec rebuilt |> ignore
+              Expect.equal readings.Lowerings 2 "a different row source lowers, whatever it holds"
+              Expect.equal readings.Count 2 "and is read again"
 
               let restyled =
                   { Charts.ChartStyle.defaults with
                       TargetTickCount = Charts.ChartStyle.defaults.TargetTickCount }
 
-              lower rebuilt limits restyled spec rebuilt |> ignore
-              Expect.equal count.Value 3 "a different style value lowers"
+              lower rebuilt restyled spec rebuilt |> ignore
+              Expect.equal readings.Lowerings 3 "a different style value lowers"
+              Expect.equal readings.Count 2 "from the reading it already has"
 
-              // The renderer lowers the keyed spec with its absent axis titles filled.
+              // The renderer reads the keyed spec with its absent axis titles filled.
               let titled =
                   { spec with
                       YTitle = Some(TextSource.Literal "Filled from the field") }
 
-              let filled = lower rebuilt limits restyled titled rebuilt
-              Expect.equal count.Value 4 "a different axis title lowers"
+              let filled = lower rebuilt restyled titled rebuilt
+              Expect.equal readings.Lowerings 4 "a different axis title lowers"
 
               Expect.equal
                   (loweredText filled)
                   (loweredText (Charts.tryLowerWithStyle limits restyled titled rebuilt))
                   "and it is the titled drawing that is served"
 
-              lower rebuilt limits restyled titled rebuilt |> ignore
-              Expect.equal count.Value 4 "and the titled drawing is then a hit"
+              lower rebuilt restyled titled rebuilt |> ignore
+              Expect.equal readings.Lowerings 4 "and the titled drawing is then a hit"
+
+              // Phase 3059 — two layouts are two styles of one reading: a re-render
+              // drawing both lowers neither, where one entry per style replaced the
+              // other's on every render.
+              let compact = Charts.ChartStyle.forLayout Charts.ChartLayout.Compact restyled
+              lower rebuilt compact titled rebuilt |> ignore
+              lower rebuilt restyled titled rebuilt |> ignore
+              lower rebuilt compact titled rebuilt |> ignore
+              Expect.equal readings.Lowerings 5 "both layouts are held, each lowered once"
           }
 
           test "a writable row source is held by each row's identity; an unkeyable one is never memoised" {
               let case = cases |> List.find (fun c -> c.Name = "line-multi")
               let spec = specOf case
-              let count = ref 0
+              let readings = Readings()
               let limits = Charts.ChartLimits.defaults
               let style = Charts.ChartStyle.defaults
-              let lower = Render.ChartLoweringMemo.lowerVia (countingLowering count) spec
+
+              let lower (keyRows: Row seq) limits style (spec: ChartSpec<obj>) (rows: Row seq) =
+                  (Render.ChartLoweringMemo.stageVia readings.Stage spec keyRows limits spec rows).Lower style
 
               let indexed = buildRows case |> Array.ofList
               let source: Row seq = indexed
               let before = lower source limits style spec source
               lower source limits style spec source |> ignore
-              Expect.equal count.Value 1 "an array nobody wrote into is a hit"
+              Expect.equal readings.Lowerings 1 "an array nobody wrote into is a hit"
 
               // Written in place: the array is the same value and holds different rows.
               indexed.[0] <- indexed.[indexed.Length - 1]
               let after = lower source limits style spec source
-              Expect.equal count.Value 2 "an array written into in place lowers"
+              Expect.equal readings.Lowerings 2 "an array written into in place lowers"
 
               Expect.notEqual
                   (loweredText after)
@@ -6225,10 +6262,18 @@ let loweringMemoTests =
 
               // A lazy sequence says nothing about itself short of being read.
               let lazySource = Seq.delay (fun () -> Seq.ofList (buildRows case))
-              count.Value <- 0
+              readings.Reset()
               lower lazySource limits style spec lazySource |> ignore
               lower lazySource limits style spec lazySource |> ignore
-              Expect.equal count.Value 2 "an unkeyable source lowers on every render, as before"
+              Expect.equal readings.Lowerings 2 "an unkeyable source lowers on every render, as before"
+
+              // Phase 3059 — a table's rows are immutable, so they are held by identity.
+              let table = BindingResolver.TableRows([], buildRows case) :> Row seq
+
+              readings.Reset()
+              lower table limits style spec table |> ignore
+              lower table limits style spec table |> ignore
+              Expect.equal readings.Lowerings 1 "a table's rows are a hit"
           }
 
           test "an unbounded row source is read to the cap and refused, never listed" {
@@ -6236,10 +6281,10 @@ let loweringMemoTests =
               let spec = specOf case
               let row = List.head (buildRows case)
               let unbounded = Seq.initInfinite (fun _ -> row)
-              let count = ref 0
-              let svg = drawMemoised count spec unbounded
+              let readings = Readings()
+              let svg = drawMemoised readings spec unbounded
 
-              Expect.equal count.Value 1 "the lowering ran and returned"
+              Expect.equal readings.Lowerings 1 "the lowering ran and returned"
               Expect.stringContains svg "<svg" "the refusal drawing is emitted"
           }
 

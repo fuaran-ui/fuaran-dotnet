@@ -496,6 +496,17 @@ and private renderKind
             | Some layout -> [ layout ]
             | None -> [ Fuaran.UI.Charts.ChartLayout.Wide; Fuaran.UI.Charts.ChartLayout.Compact ]
 
+        // Phase 3059 — the rows resolve ONCE and the chart is READ once
+        // (`Charts.stage`): both layouts, the data table and the export link are
+        // built from that one reading.
+        let resolved = BindingResolver.resolveRowsWithFields ctx.Sources spec.Source
+        let staged = ref None
+
+        let stage (titled: ChartSpec<_>) (rows: Row seq) =
+            let reading = Fuaran.UI.Charts.stage titled rows
+            staged.Value <- Some reading
+            reading
+
         let drawing =
             ElementPlan.VisPlan.chart
                 (planContext walk ctx parentNodeId)
@@ -503,29 +514,36 @@ and private renderKind
                 state
                 spec
                 (Fuaran.UI.Charts.isLowered spec.Kind)
+                resolved
+                stage
                 [ for layout in layouts ->
                       Fuaran.UI.Charts.ChartLayout.name layout,
-                      Fuaran.UI.Charts.renderSvgWithAt
+                      Fuaran.UI.Charts.renderStagedSvgAt
                           layout
                           (Fuaran.UI.Charts.provenanceInForce ctx.ChartProvenance)
                           ctx.Sources
                           (renderText ctx) ]
-                Fuaran.UI.Charts.tableModel
+                Fuaran.UI.Charts.tableOfStaged
 
         // Phase 2768 — a declared `exportable`, under a policy that honours it,
         // is the client's control as a no-script link (`GridExport`): the file
-        // inline, up to the limit; a chart with no data table offers none.
+        // inline, up to the limit; a chart with no data table offers none. The
+        // file is read off the chart's one reading; a chart the plan did not
+        // draw is read here, from the same resolution.
         let records =
             if GridExport.offered ctx.Policy spec.Exportable then
-                match fst (BindingResolver.resolveRowsWithFields ctx.Sources spec.Source) with
-                | BindingResolver.Resolved rows ->
-                    let table = Fuaran.UI.Charts.tableModel spec rows
+                let reading =
+                    match staged.Value, fst resolved with
+                    | Some reading, _ -> Some reading
+                    | None, BindingResolver.Resolved rows -> Some(Fuaran.UI.Charts.stage spec rows)
+                    | None, _ -> None
 
-                    table
+                reading
+                |> Option.bind (fun reading ->
+                    reading.Table
                     |> Option.bind (fun t ->
-                        GridExport.chartRecords spec table (Fuaran.UI.Charts.sortedRows spec (List.ofSeq rows))
-                        |> Option.map (fun r -> t.RowCount, r))
-                | _ -> None
+                        GridExport.chartRecords spec (Some t) reading.DrawnRows
+                        |> Option.map (fun r -> t.RowCount, r)))
             else
                 None
 

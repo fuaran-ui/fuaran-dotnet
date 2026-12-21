@@ -3952,44 +3952,50 @@ module VisPlan =
                       (sprintf "[Chart: %d rows — hydrates client-side]" rowCount) ])
 
     /// A `Chart`: its state slots, else — when the kind is `lowered` (`Charts.isLowered`) — the Drawing SVG
-    /// (each of `drawings` is a layout's name and the renderer's call into `Charts` for it; it is handed the row
-    /// source as it resolved, unlisted, so a renderer can key a memo on it and an unbounded source is read only
-    /// as deep as the lowering reads), with its data table under `policy` (`table` is the renderer's call into
-    /// `Charts.tableModel`, Phase 2776), else the placeholder. Phase 2777 (D87) — several layouts are drawn
-    /// side by side (`loweredChartLayouts`) while the first drawing is within `ResponsiveChartCeiling`, and the
-    /// first alone above it; the others are not lowered at all then.
+    /// with its data table under `policy`, else the placeholder. `resolved` is the chart's rows and the schema
+    /// they were read from, resolved ONCE by the renderer (`BindingResolver.resolveRowsWithFields`), so a renderer
+    /// that also offers the chart's export reads the same rows.
+    ///
+    /// Phase 3059 — the chart is READ once: `stage` is the renderer's call into `Charts` that reads the rows for
+    /// the spec with its axis titles filled (`Charts.stage`: the caps, the drawing order and the series), handed
+    /// the row source as it resolved, unlisted, so a renderer can key a memo on it and an unbounded source is read
+    /// only as deep as the lowering reads. Each of `drawings` is a layout's name and its drawing of that reading,
+    /// and `table` is the data table read off it (Phase 2776), so no layout and no table reads the rows again.
+    /// Phase 2777 (D87) — several layouts are drawn side by side (`loweredChartLayouts`) while the first drawing
+    /// is within `ResponsiveChartCeiling`, and the first alone above it; the others are not drawn at all then.
     let chart
         (pc: PlanContext<'Msg, 'E>)
         (policy: RenderPolicy)
         (state: StateBehaviour<'Msg> option)
         (spec: ChartSpec<'Msg>)
         (lowered: bool)
-        (drawings: (string * (ChartSpec<'Msg> -> Row seq -> string)) list)
-        (table: ChartSpec<'Msg> -> Row seq -> Accessibility.ChartTable option)
+        (resolved: BindingResolver.Resolution<Row seq> * Fuaran.Core.Field list)
+        (stage: ChartSpec<'Msg> -> Row seq -> 'Staged)
+        (drawings: (string * ('Staged -> string)) list)
+        (table: 'Staged -> Accessibility.ChartTable option)
         : Plan<'E> =
         // Phase 2209 — the rows and the schema they were read from come from ONE
         // evaluation; an axis title the tree leaves absent is filled from its
         // bound field (WIRE_FORMAT §3.6.27) before the lowering measures it.
-        let resolution, fields =
-            BindingResolver.resolveRowsWithFields pc.Sources spec.Source
+        let resolution, fields = resolved
 
         match stateSlot pc state resolution with
         | Some slot -> slot
         | None ->
             match resolution with
             | BindingResolver.Resolved rows when lowered ->
-                let titled = BindingResolver.FieldDisplay.withAxisTitles fields spec
+                let staged = stage (BindingResolver.FieldDisplay.withAxisTitles fields spec) rows
 
                 let drawn =
                     match drawings with
                     | [] -> []
                     | (firstName, first) :: others ->
-                        let firstSvg = first titled rows
+                        let firstSvg = first staged
 
                         if firstSvg.Length > ResponsiveChartCeiling then
                             [ firstName, firstSvg ]
                         else
-                            (firstName, firstSvg) :: [ for name, draw in others -> name, draw titled rows ]
+                            (firstName, firstSvg) :: [ for name, draw in others -> name, draw staged ]
 
                 // Phase 2776 — the data table, when the policy offers it and the
                 // lowering has values to give: the drawing and its disclosure in
@@ -3999,7 +4005,7 @@ module VisPlan =
                 match policy.ChartTable with
                 | ChartTablePolicy.Off -> loweredChartLayouts drawn
                 | ChartTablePolicy.Offer ->
-                    match table titled rows with
+                    match table staged with
                     | None -> loweredChartLayouts drawn
                     | Some model ->
                         let disclosureId = Accessibility.chartTableId pc.NodeId

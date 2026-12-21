@@ -375,11 +375,12 @@ let private isolatedStages (surface: Surface) (samples: int) : obj =
     //
     // The lowerings it ran are read off the memo, not off the clock. A lowering stores a new
     // entry under the tree's spec (`ChartLoweringMemo.set`); a hit leaves the stored entry as
-    // it was. A chart whose row source the memo cannot key (`RowKey.Unkeyed`: a lazy sequence,
-    // which is what a `Transform` source resolves to) is never stored, and `lowerVia` lowers
-    // it on every render. Such a chart leaves nothing to read, so `chartRerenderUnkeyed` counts
-    // them apart: those are lowerings by the memo's own rule, not by a measurement. The
-    // lowerings that are measured are the control's, below.
+    // it was. A chart whose row source the memo cannot key (`RowKey.Unkeyed`: a lazy sequence)
+    // is never stored, and `stageVia` reads it on every render. Such a chart leaves nothing to
+    // read, so `chartRerenderUnkeyed` counts them apart: those are lowerings by the memo's own
+    // rule, not by a measurement. The lowerings that are measured are the control's, below.
+    // (Phase 3059 — a `Transform` source resolves to a table's rows, which the memo keys by
+    // identity; each render evaluates a new table, so such a chart is stored and missed.)
     //
     // Phase 3059 — since Phase 2777 a chart whose context names no layout is a measuring component
     // (`renderMeasuredChart`): it lowers when React renders it, not when `renderWithSources` builds

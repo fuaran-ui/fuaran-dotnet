@@ -449,13 +449,17 @@ let tests =
               // Phase 2777: each tier names the LAYOUT it draws, so the entry
               // points are the `...At` forms; `renderSvgWith` and `renderSvgVia`
               // are those at the wide layout.
+              //
+              // Phase 3059: each tier reads the chart once and draws each layout
+              // from that reading (`renderStagedSvgAt`), the client's reading
+              // through its memo; the emission path is still one function.
               let scope = "(Fuaran.UI.Charts.provenanceInForce ctx.ChartProvenance) ctx.Sources "
 
               for tier, entry, textOf in
                   [ "client",
-                    "Fuaran.UI.Charts.renderSvgViaAt layout (ChartLoweringMemo.lowerVia Fuaran.UI.Charts.tryLowerWithStyle spec rows) ",
+                    "Fuaran.UI.Charts.renderStagedSvgAt layout ",
                     "(BindingResolver.resolveTextSource ctx.Sources)"
-                    "server", "Fuaran.UI.Charts.renderSvgWithAt layout ", "(renderText ctx)" ] do
+                    "server", "Fuaran.UI.Charts.renderStagedSvgAt layout ", "(renderText ctx)" ] do
                   let source = Regex.Replace(rendererSource tier, @"\s+", " ")
 
                   Expect.equal

@@ -324,18 +324,23 @@ module ChartLoweringMemo =
     let rowKeyOf (rows: Row seq) : RowKey =
         match box rows with
         | :? (Row list) -> RowKey.Identity
+        // Phase 3059 — a table's rows (`TableRows`) are immutable, rows and table alike.
+        | :? BindingResolver.TableRows -> RowKey.Identity
         | :? (Row[]) as indexed -> RowKey.Rows(Array.map box indexed)
         | :? ResizeArray<Row> as indexed -> RowKey.Rows(indexed |> Seq.map box |> Array.ofSeq)
         | _ -> RowKey.Unkeyed
 
+    /// Phase 3059 — what an entry holds is the chart READ once (`Charts.StagedChart`),
+    /// which lowers each style's drawing once and holds its data table and drawn
+    /// rows, so a hit serves every layout and the table; the style is no longer
+    /// part of the key, and two layouts no longer replace each other's entry.
     type Entry =
         { Rows: obj
           RowKey: RowKey
           Limits: Fuaran.UI.Charts.ChartLimits
-          Style: obj
           XTitle: TextSource option
           YTitle: TextSource option
-          Lowered: Result<DrawingSpec, Fuaran.UI.Charts.ChartRefusal> }
+          Staged: obj }
 
     let private sameRows (held: RowKey) (now: RowKey) : bool =
         match held, now with
@@ -358,9 +363,9 @@ module ChartLoweringMemo =
                 | _ -> false)
         | _ -> false
 
-    /// The memo's decision, as a value: the drawing an entry holds is served
-    /// only for the row source, limits and style it was lowered from and the
-    /// axis titles it was lowered with. The titles are the one comparison that
+    /// The memo's decision, as a value: the reading an entry holds is served
+    /// only for the row source and limits it was read from and the axis titles
+    /// it was read with. The titles are the one comparison that
     /// is not identity (`sameTitle`): the renderer fills an absent axis title
     /// from the bound field before it lowers (WIRE_FORMAT §3.6.27), so the spec
     /// that is lowered is a fresh record on every render and the titles are the
@@ -370,20 +375,18 @@ module ChartLoweringMemo =
         (rows: obj)
         (rowKey: RowKey)
         (limits: Fuaran.UI.Charts.ChartLimits)
-        (style: obj)
         (xTitle: TextSource option)
         (yTitle: TextSource option)
-        : Result<DrawingSpec, Fuaran.UI.Charts.ChartRefusal> option =
+        : obj option =
         match entry with
         | Some e when
             obj.ReferenceEquals(e.Rows, rows)
             && sameRows e.RowKey rowKey
             && e.Limits = limits
-            && obj.ReferenceEquals(e.Style, style)
             && sameTitle e.XTitle xTitle
             && sameTitle e.YTitle yTitle
             ->
-            Some e.Lowered
+            Some e.Staged
         | _ -> None
 
     let private table = WeakTable.create ()
@@ -393,45 +396,36 @@ module ChartLoweringMemo =
 
     let set (spec: obj) (entry: Entry) : unit = WeakTable.set table spec (box entry)
 
-    /// `lowerUnder`, memoised on `keySpec` and `keyRows`: the spec value the
-    /// tree holds and the row source as it resolved, which are what stay the
-    /// same across renders (the spec that is lowered carries filled titles, and
-    /// under a stamping provenance scope the rows that are lowered are a capped
-    /// copy). The result has `lowerUnder`'s shape, so it is what
-    /// `Charts.renderSvgVia` takes.
-    let lowerVia<'Msg>
-        (lowerUnder:
-            Fuaran.UI.Charts.ChartLimits
-                -> Fuaran.UI.Charts.ChartStyle
-                -> ChartSpec<'Msg>
-                -> Row seq
-                -> Result<DrawingSpec, Fuaran.UI.Charts.ChartRefusal>)
+    /// `stageUnder`, memoised on `keySpec` and `keyRows`: the spec value the tree
+    /// holds and the row source as it resolved, which are what stay the same
+    /// across renders (the spec that is read carries filled titles). The result
+    /// has `stageUnder`'s shape: `Charts.stageWith` is the shipped reading.
+    let stageVia<'Msg>
+        (stageUnder: Fuaran.UI.Charts.ChartLimits -> ChartSpec<'Msg> -> Row seq -> Fuaran.UI.Charts.StagedChart<'Msg>)
         (keySpec: ChartSpec<'Msg>)
         (keyRows: Row seq)
         (limits: Fuaran.UI.Charts.ChartLimits)
-        (style: Fuaran.UI.Charts.ChartStyle)
         (spec: ChartSpec<'Msg>)
         (rows: Row seq)
-        : Result<DrawingSpec, Fuaran.UI.Charts.ChartRefusal> =
+        : Fuaran.UI.Charts.StagedChart<'Msg> =
         match rowKeyOf keyRows with
-        | RowKey.Unkeyed -> lowerUnder limits style spec rows
+        | RowKey.Unkeyed -> stageUnder limits spec rows
         | rowKey ->
-            match hit (tryGet (box keySpec)) (box keyRows) rowKey limits (box style) spec.XTitle spec.YTitle with
-            | Some lowered -> lowered
+            match hit (tryGet (box keySpec)) (box keyRows) rowKey limits spec.XTitle spec.YTitle with
+            | Some staged -> unbox<Fuaran.UI.Charts.StagedChart<'Msg>> staged
             | None ->
-                let lowered = lowerUnder limits style spec rows
+                let staged = stageUnder limits spec rows
 
                 set
                     (box keySpec)
                     { Rows = box keyRows
                       RowKey = rowKey
                       Limits = limits
-                      Style = box style
                       XTitle = spec.XTitle
                       YTitle = spec.YTitle
-                      Lowered = lowered }
+                      Staged = box staged }
 
-                lowered
+                staged
 
 // ─── Accessibility-attribute emission ──────────────────────────────────────
 //
@@ -6254,25 +6248,50 @@ and private renderGridCell
 /// chart resolved, built inside the gesture; a chart with no data table (the
 /// caps refuse it, or it has no rows) offers no control. A chart that declares
 /// nothing renders byte-identically to before.
+///
+/// Phase 3059 — the rows resolve ONCE and the chart is READ once
+/// (`Charts.StagedChart`, through the lowering memo): every layout's drawing,
+/// the data table and the export file are built from that one reading.
 and private renderChart
     (ctx: RenderContext<'Msg>)
     (parentNodeId: string)
     (state: StateBehaviour<'Msg>)
     (spec: ChartSpec<'Msg>)
     : RenderedElement =
-    let drawing = renderChartDrawing ctx parentNodeId state spec
+    // Resolved on first use: a chart an adapter draws reads nothing here.
+    let resolved = lazy (BindingResolver.resolveRowsWithFields ctx.Sources spec.Source)
+
+    // Phase 2068 — the row source arrives as it resolved, unlisted, and is read
+    // through `ChartLoweringMemo`, keyed on the tree's own `spec` and that
+    // source: a re-render that changed neither reads nothing again.
+    let staged =
+        lazy
+            (match resolved.Force() with
+             | BindingResolver.Resolved rows, fields ->
+                 Some(
+                     ChartLoweringMemo.stageVia
+                         Fuaran.UI.Charts.stageWith
+                         spec
+                         rows
+                         Fuaran.UI.Charts.ChartLimits.defaults
+                         (BindingResolver.FieldDisplay.withAxisTitles fields spec)
+                         rows
+                 )
+             | _ -> None)
+
+    let drawing = renderChartDrawing ctx parentNodeId state spec resolved staged
 
     if not (GridExport.offered ctx.Policy spec.Exportable) then
         drawing
     else
-        match fst (BindingResolver.resolveRowsWithFields ctx.Sources spec.Source) with
-        | BindingResolver.Resolved rows ->
-            // The table model reads an unbounded source only as deep as the
-            // caps do, so the rows are listed only once it admitted them.
-            match Fuaran.UI.Charts.tableModel spec rows with
+        match staged.Force() with
+        | Some reading ->
+            // The reading reads an unbounded source only as deep as the caps
+            // do, so the rows are listed only once it admitted them.
+            match reading.Table with
             | Some table ->
                 let project () =
-                    GridExport.chartRecords spec (Some table) (Fuaran.UI.Charts.sortedRows spec (List.ofSeq rows))
+                    GridExport.chartRecords spec (Some table) reading.DrawnRows
                     |> Option.defaultValue (table.Columns, [])
 
                 Html.div
@@ -6281,13 +6300,15 @@ and private renderChart
                           [ drawing
                             gridExportControl ctx parentNodeId (GridExport.Scope.WholeGrid table.RowCount) project ] ]
             | None -> drawing
-        | _ -> drawing
+        | None -> drawing
 
 and private renderChartDrawing
     (ctx: RenderContext<'Msg>)
     (parentNodeId: string)
     (state: StateBehaviour<'Msg>)
     (spec: ChartSpec<'Msg>)
+    (resolved: Lazy<BindingResolver.Resolution<Row seq> * Fuaran.Core.Field list>)
+    (staged: Lazy<Fuaran.UI.Charts.StagedChart<'Msg> option>)
     : RenderedElement =
     // Adapter first — when wired (e.g. AG Charts via Fuaran's in-tree
     // adapter or a platform adapter), defer to it. Falling through gives
@@ -6320,30 +6341,29 @@ and private renderChartDrawing
         // 866 left zoom and brush out.
         let drawn: Row seq ref = ref Seq.empty
 
-        // Phase 2209 — `chart` hands back the spec with its absent axis titles
+        // Phase 2209 — the reading is of the spec with its absent axis titles
         // filled from the bound fields (WIRE_FORMAT §3.6.27); the point-click
         // map below reads only the fields' names, which the fill leaves alone.
         //
-        // Phase 2068 — the row source arrives as it resolved, unlisted, and the
-        // lowering goes through `ChartLoweringMemo`, keyed on the tree's own
-        // `spec` and that source: a re-render that changed neither draws from
-        // the drawing it already has. The provenance scope is this context's.
+        // Phase 3059 — `chart` is handed `renderChart`'s one reading of the
+        // rows (`staged`), and each layout is drawn from it. The provenance
+        // scope is this context's.
         //
         // Phase 2777 (D87) — `svgAt` draws one layout. A context that names a
         // layout draws that one; otherwise the chart measures its container
         // (`renderMeasuredChart`), drawing both layouts until it knows the
         // width, exactly as the server draws them.
-        let svgAt (layout: Fuaran.UI.Charts.ChartLayout) (titled: ChartSpec<'Msg>) (rows: Row seq) : string =
+        let stageOf (_: ChartSpec<'Msg>) (rows: Row seq) : Fuaran.UI.Charts.StagedChart<'Msg> =
             drawn.Value <- rows
+            staged.Force().Value
 
-            Fuaran.UI.Charts.renderSvgViaAt
+        let svgAt (layout: Fuaran.UI.Charts.ChartLayout) (reading: Fuaran.UI.Charts.StagedChart<'Msg>) : string =
+            Fuaran.UI.Charts.renderStagedSvgAt
                 layout
-                (ChartLoweringMemo.lowerVia Fuaran.UI.Charts.tryLowerWithStyle spec rows)
                 (Fuaran.UI.Charts.provenanceInForce ctx.ChartProvenance)
                 ctx.Sources
                 (BindingResolver.resolveTextSource ctx.Sources)
-                titled
-                rows
+                reading
 
         let bothLayouts =
             [ Fuaran.UI.Charts.ChartLayout.Wide; Fuaran.UI.Charts.ChartLayout.Compact ]
@@ -6384,9 +6404,11 @@ and private renderChartDrawing
                     (Some state)
                     spec
                     (Fuaran.UI.Charts.isLowered spec.Kind)
+                    (resolved.Force())
+                    stageOf
                     [ for layout in layouts -> Fuaran.UI.Charts.ChartLayout.name layout, svgAt layout ]
                     // Phase 2776 — the data table, under the context's policy.
-                    Fuaran.UI.Charts.tableModel)
+                    Fuaran.UI.Charts.tableOfStaged)
 
         match ctx.ChartLayout with
         | Some layout -> emitChart None [ layout ]

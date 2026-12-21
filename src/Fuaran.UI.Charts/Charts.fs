@@ -2258,6 +2258,19 @@ let derivedSeriesFieldsIn (columns: string list) (xField: string) (rows: Row seq
 let derivedSeriesFields (xField: string) (rows: Row seq) : string list =
     derivedSeriesFieldsIn (BindingResolver.statedColumns rows) xField rows
 
+/// Phase 3059 — `derivedSeriesFieldsIn` over the rows of `table`, read off its
+/// column types in O(columns) (`BindingResolver.numericColumnsOf`) rather than
+/// off every cell. A column's cells are of its type, so its numeric columns are
+/// one row of numbers to the rule, which then orders them exactly as it orders the
+/// table's rows' (`ChartSeries.derivedIn`, the one statement of that order).
+let private derivedSeriesFieldsOfTable (columns: string list) (xField: string) (table: Fuaran.Core.Table) =
+    let numeric =
+        BindingResolver.numericColumnsOf xField table
+        |> List.map (fun c -> c, (0.0 :> obj))
+        |> Map.ofList
+
+    derivedSeriesFieldsIn columns xField [ numeric ]
+
 /// The series a chart plots over `rows`: its authored `YFields`, or — when the
 /// list is empty — the columns `derivedSeriesFields` reads off the rows.
 let seriesFieldsOf<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : string list =
@@ -6914,21 +6927,17 @@ let private lowerHorizontalBar<'Msg>
       Handles = []
       Manipulation = None }
 
-/// One chart's lowering from its rows, under the facet grid's shared scales when
-/// it is a panel.
-let private lowerRowsWith<'Msg>
+/// One chart's lowering from its rows read once (Phase 3059): `spec` with its
+/// layout neutralised (`layoutSpec`), the rows in drawing order and the series
+/// read off them. Under the facet grid's shared scales when it is a panel.
+let private lowerSortedWith<'Msg>
     (shared: SharedScales option)
     (layoutClauses: string list)
     (style: ChartStyle)
     (spec: ChartSpec<'Msg>)
     (rows: Row list)
+    (data: SeriesData)
     : DrawingSpec =
-    let spec = layoutSpec spec
-    // Phase 2654 (D39) — a declared order is applied BEFORE layout, so every
-    // stage below reads the rows in it and nothing else needs to know.
-    let rows = sortedRows spec rows
-    let data = seriesData spec rows
-
     let data =
         match shared with
         | Some s ->
@@ -6957,24 +6966,43 @@ let private lowerRowsWith<'Msg>
     else
         lowerVertical style spec rows data valueAxis categoryAxis frame layoutClauses
 
-/// Phase 2843 (D86) — the facet grid.
+/// The rows a chart lowers from, read once (Phase 3059): its layout neutralised
+/// (`layoutSpec`), then — Phase 2654 (D39) — a declared order applied BEFORE
+/// layout, so every stage reads the rows in it and nothing else needs to know,
+/// then the series read off them.
+let private readRows<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : ChartSpec<'Msg> * Row list * SeriesData =
+    let spec = layoutSpec spec
+    let rows = sortedRows spec rows
+    spec, rows, seriesData spec rows
+
+/// One chart's lowering from its rows, under the facet grid's shared scales when
+/// it is a panel.
+let private lowerRowsWith<'Msg>
+    (shared: SharedScales option)
+    (layoutClauses: string list)
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    : DrawingSpec =
+    let spec, rows, data = readRows spec rows
+    lowerSortedWith shared layoutClauses style spec rows data
+
+/// Phase 2843 (D86) — the facet grid, over the rows read once (`readRows`).
 let private lowerFaceted<'Msg>
     (style: ChartStyle)
     (spec: ChartSpec<'Msg>)
     (field: string)
     (rows: Row list)
+    (data: SeriesData)
     : DrawingSpec =
-    let spec = layoutSpec spec
-    let rows = sortedRows spec rows
     let keys = facetKeysOf field rows
     let count = List.length keys
     let layoutClauses = layoutClausesOf spec (Some count)
 
     if count = 0 then
-        lowerRowsWith None layoutClauses style spec rows
+        lowerSortedWith None layoutClauses style spec rows data
     else
         // The whole chart's stages: the shared scales, the legend and the titles.
-        let data = seriesData spec rows
         let valueAxis = valueAxis style spec data
         let categoryAxis = categoryAxis style spec rows data
         let frame = frame style spec data valueAxis categoryAxis
@@ -7121,27 +7149,83 @@ type private Admitted<'Msg> =
     | Series of ChartSpec<'Msg> * Row list
     | Heatmap of ChartSpec<'Msg> * Row list * HeatmapGrid
 
+/// Phase 3059 — every field a chart's lowering, data table and export read off a
+/// row: the x field, the series, the withheld flag, the interval's ends, the size,
+/// the path order, the sort field and the facet field. A heatmap's row and value
+/// fields are its series.
+let private plottedFields<'Msg> (spec: ChartSpec<'Msg>) : string list =
+    [ yield spec.XField
+      yield! spec.YFields
+      yield! Option.toList spec.WithheldField
+      match spec.Interval with
+      | Some iv ->
+          yield iv.Low
+          yield iv.High
+      | None -> ()
+      yield! Option.toList spec.SizeField
+      yield! Option.toList spec.PathField
+      match spec.SortBy with
+      | Some sort -> yield sort.Field
+      | None -> ()
+      yield! Option.toList spec.FacetField ]
+
 /// Apply the cost caps. The row source is read at most
 /// `MaxPointsPerSeries + 1` deep, so an over-budget — or unbounded — sequence is
 /// never materialised.
+///
+/// Phase 3059 — rows read off a table (`BindingResolver.tableOfRows`) are read off
+/// its COLUMNS: the count is the table's, a derived chart's series are read off
+/// the column types (`BindingResolver.numericColumnsOf`, in O(columns)), and the
+/// rows the chart keeps hold its plotted fields alone (`plottedFields`), each cell
+/// read as the full row reads it. Nothing the lowering reads differs, so the
+/// drawing, the table and the export are the bytes the full rows give.
 let private admit<'Msg>
     (limits: ChartLimits)
     (spec: ChartSpec<'Msg>)
     (rows: Row seq)
     : Result<Admitted<'Msg>, ChartRefusal> =
-    let capRows () =
-        let capped =
-            if limits.MaxPointsPerSeries = System.Int32.MaxValue then
-                rows |> Seq.toList
-            else
-                rows |> Seq.truncate (limits.MaxPointsPerSeries + 1) |> Seq.toList
+    let table = BindingResolver.tableOfRows rows
 
-        let observed = List.length capped
+    // The source read no deeper than the cap reads it, on first use: a table's
+    // count, or the listed rows and their count.
+    let observed =
+        lazy
+            (match table with
+             | Some t ->
+                 let count = Fuaran.Core.Table.rowCount t
 
-        if observed > limits.MaxPointsPerSeries then
-            Error(TooManyPoints(observed, limits.MaxPointsPerSeries))
+                 (if limits.MaxPointsPerSeries = System.Int32.MaxValue then
+                      count
+                  else
+                      min count (limits.MaxPointsPerSeries + 1)),
+                 None
+             | None ->
+                 let capped =
+                     if limits.MaxPointsPerSeries = System.Int32.MaxValue then
+                         rows |> Seq.toList
+                     else
+                         rows |> Seq.truncate (limits.MaxPointsPerSeries + 1) |> Seq.toList
+
+                 List.length capped, Some capped)
+
+    let underCap () =
+        let count = fst (observed.Force())
+
+        if count > limits.MaxPointsPerSeries then
+            Error(TooManyPoints(count, limits.MaxPointsPerSeries))
         else
-            Ok capped
+            Ok()
+
+    // The rows `spec` reads, under the point cap: a table's are read for its
+    // plotted fields, so a derived chart's are read once its series are known.
+    let rowsFor (spec: ChartSpec<'Msg>) : Row list =
+        match snd (observed.Force()), table with
+        | Some capped, _ -> capped
+        | None, Some t -> BindingResolver.rowsOfTableFor (plottedFields spec) t
+        | None, None -> []
+
+    let capRows () =
+        underCap () |> Result.map (fun () -> rowsFor spec)
 
     let capSeries (fields: string list) =
         let seriesCount = List.length fields
@@ -7191,16 +7275,53 @@ let private admit<'Msg>
         // Phase 2976 — the order is read off the source before it is capped: the
         // capped copy is a plain list.
         | _, [] ->
-            capRows ()
-            |> Result.bind (fun capped ->
-                capSeries (derivedSeriesFieldsIn (BindingResolver.statedColumns rows) spec.XField capped)
-                |> Result.map (fun fields -> Admitted.Series({ spec with YFields = fields }, capped)))
+            match table with
+            | Some t ->
+                // The point cap first, as below; the rows are read once the series are.
+                underCap ()
+                |> Result.bind (fun () ->
+                    capSeries (derivedSeriesFieldsOfTable (BindingResolver.statedColumns rows) spec.XField t))
+                |> Result.map (fun fields ->
+                    let spec = { spec with YFields = fields }
+                    Admitted.Series(spec, rowsFor spec))
+            | None ->
+                capRows ()
+                |> Result.bind (fun capped ->
+                    capSeries (derivedSeriesFieldsIn (BindingResolver.statedColumns rows) spec.XField capped)
+                    |> Result.map (fun fields -> Admitted.Series({ spec with YFields = fields }, capped)))
         | _, authored ->
             capSeries authored
             |> Result.bind (fun _ -> capRows ())
             |> Result.map (fun capped -> Admitted.Series(spec, capped))
 
     admitted |> Result.bind capFacets
+
+/// Phase 3059 — an admitted chart READ ONCE: a series chart's spec as admitted and
+/// with its layout neutralised, its rows in drawing order and the series read off
+/// them (`readRows`); a heatmap's rows and cell grid. No style enters it, so every
+/// layout's drawing, the data table and the export are built from one reading.
+/// The table reads the series fields the layout leaves alone (it neutralises
+/// annotations only), so the series read under the layout serve it too.
+[<RequireQualifiedAccess>]
+type private Read<'Msg> =
+    | Series of admitted: ChartSpec<'Msg> * layout: ChartSpec<'Msg> * sorted: Row list * data: SeriesData
+    | Heatmap of ChartSpec<'Msg> * Row list * HeatmapGrid
+
+let private readAdmitted<'Msg> (admitted: Admitted<'Msg>) : Read<'Msg> =
+    match admitted with
+    | Admitted.Heatmap(spec, rows, grid) -> Read.Heatmap(spec, rows, grid)
+    | Admitted.Series(spec, rows) ->
+        let layout, sorted, data = readRows spec rows
+        Read.Series(spec, layout, sorted, data)
+
+/// The drawing of a chart read once, under `style`.
+let private lowerRead<'Msg> (style: ChartStyle) (read: Read<'Msg>) : DrawingSpec =
+    match read with
+    | Read.Heatmap(spec, _, grid) -> lowerHeatmap style spec grid
+    | Read.Series(spec, layout, sorted, data) ->
+        match facetApplies layout with
+        | Some field -> lowerFaceted style layout field sorted data
+        | None -> lowerSortedWith None (layoutClausesOf spec None) style layout sorted data
 
 /// Lower under explicit cost caps AND an explicit style (Phase 885), refusing
 /// rather than doing unbounded work (Phase 790). The two parameters compose:
@@ -7214,14 +7335,7 @@ let tryLowerWithStyle<'Msg>
     (spec: ChartSpec<'Msg>)
     (rows: Row seq)
     : Result<DrawingSpec, ChartRefusal> =
-    admit limits spec rows
-    |> Result.map (fun admitted ->
-        match admitted with
-        | Admitted.Heatmap(spec, _, grid) -> lowerHeatmap style spec grid
-        | Admitted.Series(spec, rows) ->
-            match facetApplies spec with
-            | Some field -> lowerFaceted style spec field rows
-            | None -> lowerRowsWith None (layoutClausesOf spec None) style spec rows)
+    admit limits spec rows |> Result.map (readAdmitted >> lowerRead style)
 
 /// Lower under explicit cost caps and the shipped default style, refusing rather
 /// than doing unbounded work (Phase 790).
@@ -7319,10 +7433,8 @@ let private tableCell (fmt: Format option) (withheld: bool) (value: float option
         | None -> ""
 
 /// The table of a series chart (every kind but `Heatmap`), over the rows the
-/// caps admitted.
-let private seriesTable<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Accessibility.ChartTable =
-    let rows = sortedRows spec rows
-    let data = seriesData spec rows
+/// caps admitted, in drawing order, and the series read off them (`read`).
+let private seriesTable<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) (data: SeriesData) : Accessibility.ChartTable =
     let fmt = spec.ValueFormat
     let withheld (i: int) = data.Withheld.[i]
 
@@ -7392,6 +7504,14 @@ let private heatmapTable<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) (grid: H
       Rows = List.truncate tableRowLimit cells
       RowCount = List.length cells }
 
+/// The table of a chart read once, or `None` when it has no rows.
+let private tableOfRead<'Msg> (read: Read<'Msg>) : Accessibility.ChartTable option =
+    match read with
+    | Read.Series(_, _, [], _)
+    | Read.Heatmap(_, [], _) -> None
+    | Read.Series(spec, _, sorted, data) -> Some(seriesTable spec sorted data)
+    | Read.Heatmap(spec, rows, grid) -> Some(heatmapTable spec rows grid)
+
 /// The data-table alternative of a chart under explicit cost caps: the values
 /// its marks are drawn from, or `None` when there are none to read, because the
 /// caps refuse the chart (it is drawn as the refusal) or it has no rows.
@@ -7400,17 +7520,95 @@ let tableModelWith<'Msg>
     (spec: ChartSpec<'Msg>)
     (rows: Row seq)
     : Accessibility.ChartTable option =
-    match admit limits spec rows with
-    | Error _
-    | Ok(Admitted.Series(_, []))
-    | Ok(Admitted.Heatmap(_, [], _)) -> None
-    | Ok(Admitted.Series(spec, rows)) -> Some(seriesTable spec rows)
-    | Ok(Admitted.Heatmap(spec, rows, grid)) -> Some(heatmapTable spec rows grid)
+    admit limits spec rows
+    |> Result.toOption
+    |> Option.bind (readAdmitted >> tableOfRead)
 
 /// The data-table alternative under the shipped default caps, the ones `lower`
 /// draws under.
 let tableModel<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : Accessibility.ChartTable option =
     tableModelWith ChartLimits.defaults spec rows
+
+// ═══ One reading per chart per render (Phase 3059) ═══════════════════════════
+//
+//  A renderer draws a chart in each layout it offers (Phase 2777: the wide and
+//  the compact, side by side, until it knows the width), offers its data table
+//  (Phase 2776) and, when it is exportable, its file (Phase 2768). Each of those
+//  read the rows afresh: the caps, the drawing order and the series, three or
+//  four times a chart a render. A `StagedChart` is the ONE reading they share:
+//  the caps applied and the rows read once, on first use, and each style's
+//  drawing lowered once. What it answers is what `tryLowerWithStyle`,
+//  `tableModelWith` and `sortedRows` answer over the same arguments, byte for
+//  byte; only the number of times the rows are read differs.
+
+/// A chart read once (`stageWith`): its spec and row source, the caps it was read
+/// under, and what each reader of it asks for. The reading is pure, so it may be
+/// held across renders for a source that has not moved (the client renderer's
+/// `ChartLoweringMemo` does).
+[<Sealed>]
+type StagedChart<'Msg>
+    internal
+    (
+        spec: ChartSpec<'Msg>,
+        rows: Row seq,
+        limits: ChartLimits,
+        lower: ChartStyle -> Result<DrawingSpec, ChartRefusal>,
+        table: Lazy<Accessibility.ChartTable option>,
+        drawnRows: Lazy<Row list>
+    ) =
+    let mutable lowered: (ChartStyle * Result<DrawingSpec, ChartRefusal>) list = []
+
+    /// The spec the chart was read for.
+    member _.Spec = spec
+    /// The row source, as it was handed over.
+    member _.Rows = rows
+    /// The cost caps it was read under.
+    member _.Limits = limits
+
+    /// The drawing under `style`, lowered from the one reading once per style
+    /// (styles compared by identity): `tryLowerWithStyle limits style spec rows`.
+    member _.Lower(style: ChartStyle) : Result<DrawingSpec, ChartRefusal> =
+        match lowered |> List.tryFind (fun (s, _) -> obj.ReferenceEquals(s, style)) with
+        | Some(_, drawing) -> drawing
+        | None ->
+            let drawing = lower style
+            lowered <- (style, drawing) :: lowered
+            drawing
+
+    /// How many drawings it has lowered: one per style asked for.
+    member _.Lowerings = List.length lowered
+
+    /// The data table: `tableModelWith limits spec rows`.
+    member _.Table = table.Force()
+
+    /// The rows in drawing order, an export's records (`sortedRows`): empty for a
+    /// chart the caps refuse.
+    member _.DrawnRows = drawnRows.Force()
+
+/// Read a chart once under explicit cost caps (Phase 3059). Nothing is read until
+/// a drawing, the table or the drawn rows are first asked for.
+let stageWith<'Msg> (limits: ChartLimits) (spec: ChartSpec<'Msg>) (rows: Row seq) : StagedChart<'Msg> =
+    let read = lazy (admit limits spec rows |> Result.map readAdmitted)
+
+    StagedChart(
+        spec,
+        rows,
+        limits,
+        (fun style -> read.Force() |> Result.map (lowerRead style)),
+        lazy (read.Force() |> Result.toOption |> Option.bind tableOfRead),
+        lazy
+            (match read.Force() with
+             | Ok(Read.Series(_, _, sorted, _)) -> sorted
+             | Ok(Read.Heatmap(spec, rows, _)) -> sortedRows spec rows
+             | Error _ -> [])
+    )
+
+/// Read a chart once under the shipped default caps, the ones `lower` draws under.
+let stage<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : StagedChart<'Msg> =
+    stageWith ChartLimits.defaults spec rows
+
+/// The data table of a chart read once (`StagedChart.Table`).
+let tableOfStaged<'Msg> (staged: StagedChart<'Msg>) : Accessibility.ChartTable option = staged.Table
 
 // ═══ Sparkline → Drawing lowering (Phase 1098) ═══════════════════════════════
 //
@@ -8016,6 +8214,36 @@ let renderSvgViaAt<'Msg>
         match lowerUnder limits style spec capped with
         | Error refusal -> DrawingSvg.render sources textOf (refusalDrawingWithStyle style spec refusal)
         | Ok drawing -> DrawingSvg.renderWithMetadata (provenanceDocument provenance spec capped) sources textOf drawing
+
+/// Phase 3059 — `renderSvgViaAt` over a chart read once (`stageWith`): the
+/// drawing of `layout` from the one reading, so a renderer that draws several
+/// layouts and the data table reads the rows once. The bytes are
+/// `renderSvgWithAt`'s for the reading's spec and rows.
+let renderStagedSvgAt<'Msg>
+    (layout: ChartLayout)
+    (provenance: ChartProvenance)
+    (sources: BindingResolver.BindingSources)
+    (textOf: TextSource -> string)
+    (staged: StagedChart<'Msg>)
+    : string =
+    let style = ChartStyle.forLayout layout (currentChartStyle ())
+    let spec = staged.Spec
+
+    match staged.Lower style with
+    | Error refusal -> DrawingSvg.render sources textOf (refusalDrawingWithStyle style spec refusal)
+    | Ok drawing ->
+        match provenance with
+        | ChartProvenance.Off -> DrawingSvg.render sources textOf drawing
+        | _ ->
+            // The stamp is over the rows the drawing was read from: the source to
+            // the cap, keeping the column order it states, as `renderSvgViaAt` reads.
+            let capped =
+                if staged.Limits.MaxPointsPerSeries = System.Int32.MaxValue then
+                    BindingResolver.truncateRows System.Int32.MaxValue staged.Rows
+                else
+                    BindingResolver.truncateRows (staged.Limits.MaxPointsPerSeries + 1) staged.Rows
+
+            DrawingSvg.renderWithMetadata (provenanceDocument provenance spec capped) sources textOf drawing
 
 /// `renderSvgViaAt` for the `Wide` layout — the pre-2777 entry point.
 let renderSvgVia<'Msg>

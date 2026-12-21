@@ -397,26 +397,97 @@ let private rowsOfTable (table: Fuaran.Core.Table) : Row list =
 /// schema's order (`statedColumns`), and a slot that shows a bound field's label or unit
 /// (§3.6.27) reads the schema as it does a `Transform`'s. What a reader does with a column that is
 /// not one of its series is the reader's rule, not this type's.
+///
+/// Phase 3059 — rows read off a table keep the TABLE too (`Table`), and are read as rows only when
+/// a reader asks for them (`Rows`, or enumerating the carrier), once. A reader that can read the
+/// columns (`Charts`, which reads only the fields a chart plots) never materialises a row of the
+/// rest. `TableRows(schema, rows)` is unchanged: rows a caller already holds, with no table.
 [<Sealed>]
-type TableRows(schema: Fuaran.Core.Field list, rows: Row list) =
+type TableRows private (schema: Fuaran.Core.Field list, rows: Lazy<Row list>, table: Fuaran.Core.Table option) =
+    /// Rows a caller holds, over the schema that orders them: a carrier with no table.
+    new(schema: Fuaran.Core.Field list, rows: Row list) = TableRows(schema, lazy rows, None)
+
     /// The table's schema, in column order.
     member _.Schema = schema
     /// The column order the source states: the schema's names.
     member _.Columns = schema |> List.map (fun (f: Fuaran.Core.Field) -> f.Name)
-    /// The rows, in source order.
-    member _.Rows = rows
+    /// The rows, in source order, read off the table on first use.
+    member _.Rows = rows.Force()
+    /// Phase 3059 — the table the rows are read off, when they are (`OfTable`); `None` for rows a
+    /// caller handed over as rows.
+    member _.Table = table
 
     /// A table's rows over its schema — the form a host gives a `Query` result whose column order
     /// it states.
     static member OfTable(table: Fuaran.Core.Table) : TableRows =
-        TableRows(table.Schema, rowsOfTable table)
+        TableRows(table.Schema, lazy (rowsOfTable table), Some table)
 
     interface System.Collections.Generic.IEnumerable<Row> with
-        member _.GetEnumerator() = (rows :> Row seq).GetEnumerator()
+        member _.GetEnumerator() =
+            (rows.Force() :> Row seq).GetEnumerator()
 
     interface System.Collections.IEnumerable with
         member _.GetEnumerator() =
-            (rows :> System.Collections.IEnumerable).GetEnumerator()
+            (rows.Force() :> System.Collections.IEnumerable).GetEnumerator()
+
+/// Phase 3059 — the table a row source was read off, when it is a `TableRows` carrier that holds
+/// one; `None` for every other sequence.
+let tableOfRows (rows: Row seq) : Fuaran.Core.Table option =
+    match box rows with
+    | :? TableRows as stated -> stated.Table
+    | _ -> None
+
+/// Phase 3059 — `table`'s rows read for `fields` alone: each row the `Map` `rowsOfTable` reads,
+/// keeping only the named fields the table holds, each cell through the same `cellToRowObj`. A
+/// reader that reads nothing but those fields reads exactly what it reads off the full rows, so
+/// a chart reads its plotted fields without materialising the table's other columns. A name the
+/// table does not hold is absent from the row, as it is from a full row.
+let rowsOfTableFor (fields: string list) (table: Fuaran.Core.Table) : Row list =
+    let rowCount = Fuaran.Core.Table.rowCount table
+
+    let columns =
+        fields
+        |> List.distinct
+        |> List.choose (fun n -> Fuaran.Core.Table.tryColumn n table |> Option.map (fun c -> n, c))
+
+    [ for i in 0 .. rowCount - 1 ->
+          columns
+          |> List.map (fun (n, column) -> n, cellToRowObj (Fuaran.Core.Column.cell i column))
+          |> Map.ofList ]
+
+/// Phase 3059 — the columns of `table` other than `xField` that a row read off it carries as a
+/// number in at least one row, read off the column types in O(columns): a column's cells are of
+/// its type, so an integer, float, decimal or 64-bit integer column with a present row is numeric
+/// (`cellToRowObj` gives a number or a `DecimalCell`) and every other column holds no number. This
+/// is the set `ChartSeries.derivedIn` reads off the table's rows, in the table's column order.
+let numericColumnsOf (xField: string) (table: Fuaran.Core.Table) : string list =
+    let rowCount = Fuaran.Core.Table.rowCount table
+
+    let present (column: Fuaran.Core.Column) =
+        let last = min rowCount (Fuaran.Core.Column.length column) - 1
+        let mutable i = 0
+        let mutable found = false
+
+        while not found && i <= last do
+            found <- Fuaran.Core.Column.isPresent i column
+            i <- i + 1
+
+        found
+
+    let numeric (column: Fuaran.Core.Column) =
+        match column.Type with
+        | Fuaran.Core.IntType
+        | Fuaran.Core.FloatType
+        | Fuaran.Core.DecimalType
+        | Fuaran.Core.Int64Type -> true
+        | _ -> false
+
+    Fuaran.Core.Table.columnNames table
+    |> List.filter (fun n ->
+        n <> xField
+        && (match Fuaran.Core.Table.tryColumn n table with
+            | Some column -> numeric column && present column
+            | None -> false))
 
 /// The column order a row source states: a `TableRows` carrier's columns, and none for every other
 /// sequence (row objects state no order).
