@@ -1577,16 +1577,18 @@ module internal DrawingCanvas =
 
     /// Whether a chart may be on a canvas. It may not in a server or string
     /// render, nor in the first render over a server's markup, which is the
-    /// `<svg>`; nor is a drawing this page has once failed to paint.
+    /// `<svg>`; nor is a drawing this page has once failed to paint. The refusal
+    /// is of the DRAWING, not its scene: one with a bound text is read to a new
+    /// scene on every render, and would be tried and refused without end.
     type Availability =
         { Mounted: bool
-          Refused: DrawingScene.Scene option
-          Refuse: DrawingScene.Scene -> unit }
+          Refused: DrawingSpec option
+          Refuse: DrawingSpec -> unit }
 
-        member this.CanPaint(scene: DrawingScene.Scene) : bool =
+        member this.CanPaint(drawing: DrawingSpec) : bool =
             this.Mounted
             && (match this.Refused with
-                | Some refused -> not (obj.ReferenceEquals(refused, scene))
+                | Some refused -> not (obj.ReferenceEquals(refused, drawing))
                 | None -> true)
 
         /// No page to paint on.
@@ -1597,16 +1599,15 @@ module internal DrawingCanvas =
 
     /// The hook a chart's component calls; a refusal redraws it.
     let useAvailability () : Availability =
-        let refused, setRefused =
-            React.useStateWithUpdater (None: DrawingScene.Scene option)
+        let refused, setRefused = React.useStateWithUpdater (None: DrawingSpec option)
 
         { Mounted = useSyncExternalStore (neverChanges (), always true, always false)
           Refused = refused
-          Refuse = fun scene -> setRefused (fun _ -> Some scene) }
+          Refuse = fun drawing -> setRefused (fun _ -> Some drawing) }
 
     type Props =
         {| scene: DrawingScene.Scene
-           refuse: DrawingScene.Scene -> unit
+           refuse: unit -> unit
            hostRef: IRefValue<HTMLElement option> option
            detailsId: string option
            pick: string -> unit |}
@@ -1620,7 +1621,7 @@ module internal DrawingCanvas =
             (fun () ->
                 match canvasRef.current with
                 | Some canvas ->
-                    let attached = attach canvas props.scene (fun () -> props.refuse props.scene)
+                    let attached = attach canvas props.scene props.refuse
                     surface.current <- attached
 
                     fun () ->

@@ -221,6 +221,19 @@ let tests: Test =
                   draw root (elementUnder svgOnly ignore node)
                   Expect.equal (html container) markup "the same markup the policy's `<svg>` is")
 
+          testCase "a drawing that is read again on every render is refused once"
+          <| fun () ->
+              // A bound title is not held, so each render reads a new scene.
+              onPage false (fun _ container root ->
+                  let node =
+                      scatter 1 60 (fun spec ->
+                          { spec with
+                              Title = Some(TextSource.Bound(Binding.Static(Some "Bound"))) })
+
+                  draw root (elementUnder (MarkSurfacePolicy.CanvasAbove 10) ignore node)
+                  Expect.isTrue (isNull (one container "canvas")) "no canvas"
+                  Expect.isGreaterThan (all container "circle").Length 59 "every point")
+
           testCase "a drawing a stylesheet has made unpaintable shows the `<svg>`"
           <| fun () ->
               onPage true (fun _ container root ->

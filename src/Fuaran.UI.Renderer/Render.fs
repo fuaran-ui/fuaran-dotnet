@@ -6449,13 +6449,12 @@ and private renderChartDrawing
                             (Fuaran.UI.Charts.currentChartStyle ())
 
                     match reading.Lower style with
-                    | Ok drawing when DrawingSvg.marksExceed threshold drawing ->
+                    | Ok drawing when canvas.CanPaint drawing && DrawingSvg.marksExceed threshold drawing ->
                         ChartScene.ofDrawing ctx.Sources drawing
-                        |> Option.filter canvas.CanPaint
                         |> Option.map (fun scene detailsId ->
                             DrawingCanvas.render
                                 {| scene = scene
-                                   refuse = canvas.Refuse
+                                   refuse = fun () -> canvas.Refuse drawing
                                    hostRef = hostRef
                                    detailsId = detailsId
                                    pick = pick |})
