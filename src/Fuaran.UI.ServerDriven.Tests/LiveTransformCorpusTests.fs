@@ -690,7 +690,8 @@ let rendererLiveStoreTests =
               let parameters: TransformParam list option =
                   Some
                       [ { Name = "floor"
-                          From = Binding.Static(Some(JInt 1_000_000)) } ]
+                          From = Binding.Static(Some(JInt 1_000_000))
+                          Field = None } ]
 
               let pipeline = v.Pipeline @ [ Filter(Binary(Ge, Col "a", Param "floor")) ]
 

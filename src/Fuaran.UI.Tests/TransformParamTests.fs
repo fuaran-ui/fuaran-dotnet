@@ -40,7 +40,8 @@ let private transformBinding: Binding<obj seq> =
         pipeline,
         Some
             [ { From = Binding.Filter("dept", None)
-                Name = "dept" } ]
+                Name = "dept"
+                Field = None } ]
     )
 
 let private rowCount (sources: BindingResolver.BindingSources) : int =

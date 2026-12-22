@@ -3173,7 +3173,7 @@ and private decodeExprParamsAt
     : Result<TransformParam list, DecodeError> =
     // Each element's path carries its index (WIRE_FORMAT §29.3: two elements'
     // defects are two entries, so each must name its own element).
-    let decodeParam (i: int) (el: Json) : Result<string * Binding<JVal>, DecodeError> =
+    let decodeParam (i: int) (el: Json) : Result<TransformParam, DecodeError> =
         let ep = sprintf "%s.params[%d]" path i
 
         match requireObject ep el with
@@ -3193,35 +3193,45 @@ and private decodeExprParamsAt
             // (`params[i].from`, §29.3), never by the name.
             let fromJR = requireFieldAliased ep pf "from" [ "value" ] "param source Binding"
 
-            match nameR, fromJR with
-            | Ok name, Ok fromJ ->
+            // Phase 3255 — a member's name, so never empty; nothing splits it on a dot.
+            let fieldR =
+                match tryField pf "field" with
+                | None -> Ok None
+                | Some v ->
+                    match requireString (ep + ".field") v with
+                    | Ok "" -> wrongType (ep + ".field") "a non-empty member name"
+                    | Ok field -> Ok(Some field)
+                    | Error e -> Error e
+
+            match nameR, fromJR, fieldR with
+            | Ok name, Ok fromJ, Ok field ->
                 decodeBindingJValAt depth (ep + ".from") fromJ
-                |> Result.map (fun fromB -> name, fromB)
-            | Error e, _
-            | _, Error e -> Error e
+                |> Result.map (fun fromB ->
+                    { From = fromB
+                      Name = name
+                      Field = field })
+            | Error e, _, _
+            | _, Error e, _
+            | _, _, Error e -> Error e
 
-    let paramsR =
-        match tryField fields "params" with
-        | None -> Ok []
-        // Lenient AI-ingest shape coercion (WIRE_FORMAT.md §3.6, 2026-07-17):
-        // the name→binding MAP form (`"params": {"status": <Binding>}`) coerces
-        // to the canonical `[{name, from}]` array. Params are a NAME-KEYED SET
-        // (ColExpr.Param lookup), so object key order carries no meaning —
-        // unlike the options map, which is refused. Observed as every
-        // provider's first guess (21/31 launch-eval failures repair-proof).
-        | Some(JObject _ as pJ) ->
-            match requireMap (path + ".params") pJ with
-            | Error e -> Error e
-            | Ok pf ->
-                pf
-                |> Map.toList
-                |> traverse (fun (name, v) ->
-                    decodeBindingJValAt depth (path + ".params." + name + ".from") v
-                    |> Result.map (fun b -> name, b))
-        | Some pJ -> requireArray (path + ".params") pJ |> Result.bind (traverseIndexed decodeParam)
-
-    paramsR
-    |> Result.map (List.map (fun (name, fromB) -> ({ From = fromB; Name = name }: TransformParam)))
+    match tryField fields "params" with
+    | None -> Ok []
+    // Lenient AI-ingest shape coercion (WIRE_FORMAT.md §3.6, 2026-07-17):
+    // the name→binding MAP form (`"params": {"status": <Binding>}`) coerces
+    // to the canonical `[{name, from}]` array. Params are a NAME-KEYED SET
+    // (ColExpr.Param lookup), so object key order carries no meaning —
+    // unlike the options map, which is refused. Observed as every
+    // provider's first guess (21/31 launch-eval failures repair-proof).
+    | Some(JObject _ as pJ) ->
+        match requireMap (path + ".params") pJ with
+        | Error e -> Error e
+        | Ok pf ->
+            pf
+            |> Map.toList
+            |> traverse (fun (name, v) ->
+                decodeBindingJValAt depth (path + ".params." + name + ".from") v
+                |> Result.map (fun b -> { From = b; Name = name; Field = None }))
+    | Some pJ -> requireArray (path + ".params") pJ |> Result.bind (traverseIndexed decodeParam)
 
 /// The `Binding<JVal>` flavour (the swap's typed verbatim carrier, D3) —
 /// `Binding.I18n` args and `Binding.Transform` param sources since the swap.

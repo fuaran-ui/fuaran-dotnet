@@ -10,11 +10,62 @@ consequence.
 
 ---
 
+## 2026-12-22 — D93: a parameter reads one member of its source's value, and a chart's window is the pair a range control keeps
+
+**Decided (Phase 3255).** A `DateTimeRange` control keeps `{from, to}` under one key and a chart kept two scalars under
+two keys made from its own (D92), so a control and a chart could not share one, and no filter could read either end of
+the control's. `TransformParam` gains an optional `field`, and a chart's window and selection are the control's pair,
+under the declared key itself. Rulings 8 and 9 of D92, and the first thing it rejected, are superseded.
+
+1. **`field` names one member of the source's value.** `{"field":"from","from":{"$type":"State","key":"days"},
+   "name":"since"}`. A list member is a list parameter. Omitted, a parameter is what it always was. `Transform` and
+   `Expr` share the record, so they share the member. The corpus family `transform-params/` pins each sentence here.
+2. **One name, not a path.** A dot is a letter of it. A pair is one level deep, and a path would need a grammar in five
+   hosts for a shape nothing on the wire has.
+3. **Unset is unset, and the wrong shape is loud.** No value, no such member, and a null in either place leave the
+   parameter unbound, so its filter step is skipped. A value that is no object, and a member that is an object, are errors
+   naming the parameter and the field. `Selection.field` errors where a row lacks its column, because a row's columns are
+   declared; a pair with one end is an ordinary moment in a reader's day.
+4. **The edge is the source's.** The dependency walk, the cycle check, the write gate and the wiring graph name the key,
+   the filter or the node, never a member of it.
+5. **A range control leaves out an end it has not got.** Filling one end used to write a `0` or an empty text for the
+   other, and emptying one wrote the same, so a filter over the pair compared days with `""` and hid every row. The object
+   now holds the ends a reader has given; an emptied control holds `{}`. Every reader of the pair gains by it, where a rule
+   that `""` means unset would have to be known to each. A control's own closure hears what it heard.
+6. **A chart's window is that pair, in one write.** `{from, to}` where the x axis holds days, times or categories, with
+   `values`, the cells inside, on a category axis; `{min, max}` on a `Scatter` and a `Histogram`, with `yMin` and `yMax`
+   where a selection bounds both axes. Flat, because `field` reaches one level. Clearing REMOVES the key. A chart reads
+   its own axis's two ends and nothing else in the object; D92's ruling 10 says when they are no window.
+7. **The ends are the data's own**, as D92 had it: the x column's cells, a histogram's first start and last end, never
+   pixels or row numbers, both inside the window. Nothing reads the keys D92 made, and nothing falls back to them.
+8. **Days agree at both ends, and times agree where they are written alike.** A `Date` control and a `Temporal` axis hold
+   whole days, the last included. An `Instant` axis reads a time with no zone as UTC and a `DateTime` control writes one
+   with none, so they share a key where the column writes its times that way. Where it writes `Z` or an offset they do
+   not, and the guide says to keep a key for each: the control would show the chart's text as blank. Converting would put
+   a reader's own zone into a value that says nothing of one.
+9. **Each side shows what it can.** A control shows a value between its steps or past its bounds as it stands, shows blank
+   for an end it cannot write, and never writes that end back. A chart that cannot place an end draws the whole axis.
+   Neither throws, and neither rewrites the other's value unasked.
+10. **The navigator joins rows in the chart's order.** It joined them along the axis, so over rows out of order it drew a
+    line the chart above it did not.
+
+**Rejected.** Scalars at derived keys (D92): a control cannot share them, and one gesture is five writes. A path in
+`field`. A rule in each reader that an empty text is no date. A second value kind for a parameter, a range: every host's
+algebra would have to learn it, and two steps say the same. Reading the derived keys for a while: nothing shipped wrote
+them. A selection as a pair of pairs: `field` could not reach an end.
+
+**Consequence.** `TransformParam` is a public record, so gaining a field is a breaking change of its constructor. Every
+codec host owes `field` and the `transform-params/` family; every host with range controls owes ruling 5; a host with a
+chart client owes rulings 6 to 10, certified by `chart-lowering/exploration/`.
+
+---
+
 ## 2026-12-22 — D92: a reader steps through a chart, mutes its series, and zooms and selects along its x axis, and a zoom is state another chart can share
 
 **Decided (Phase 3128).** A chart answered a hover with one mark's tooltip and nothing else. A browser host now gives
 every chart with an x axis a rule at the nearest place that holds data, with each series' value there, and gives every
-legend buttons. Two optional members let a reader zoom and select: `ChartSpec` gains `viewportStateKey`,
+legend buttons. **D93 supersedes rulings 8 and 9 and the first rejection below: the window is one pair under the key
+itself.** Two optional members let a reader zoom and select: `ChartSpec` gains `viewportStateKey`,
 `brushStateKey` and `showNavigator`, omitted when absent. No drawing moves for any of it. Seventeen rulings follow;
 `chart-lowering/exploration/` pins what every host reads, writes and draws.
 
@@ -42,16 +93,17 @@ legend buttons. Two optional members let a reader zoom and select: `ChartSpec` g
 7. **No view gives a withheld value away.** A withheld row is read as no value for every series before anything is
    computed, so a stack, a share, a total or an axis cannot differ between any two sets of muted series by it. A test
    compares every one.
-8. **A declared key is a prefix, and each end is a scalar.** A window is held at `<key>.from` and `<key>.to`. A
-   `Transform` parameter is a scalar or a list; a pair under one key would be an error in it, and a filter whose
-   parameter is unset is pruned. So `where day >= from and day <= to` cross-filters a sibling as the vocabulary stands,
-   and shows everything once the selection is cleared. Clearing REMOVES the keys: a null is a value to compare with.
+8. **A declared key is a prefix, and each end is a scalar.** (Superseded by D93.) A window's ends stood under a key
+   each, made from the declared one. A `Transform` parameter is a scalar or a list; a pair under one key would be an
+   error in it, and a filter whose parameter is unset is pruned. So `where day >= from and day <= to` cross-filters a
+   sibling as the vocabulary stands, and shows everything once the selection is cleared. Clearing REMOVES the keys: a
+   null is a value to compare with.
 9. **A window is in the data's own terms**: numbers, instants as the x column writes them, or the first and last
    category; for a histogram the first bin's start and the last bin's end. Never pixels, which another chart does not
    share, and never row numbers, which the next refresh moves. Both ends are inside it, and a gesture's ends are always
-   places that hold a row. On a category axis `<key>.values` lists the names inside, for an `in` filter, since the order
-   of an axis is not the order of its names. A selection on a scatter bounds both axes, `<key>.yFrom` and `<key>.yTo`
-   being the least and greatest value selected.
+   places that hold a row. On a category axis a list holds the names inside, for an `in` filter, since the order of an
+   axis is not the order of its names. A selection on a scatter bounds both axes, with the least and greatest value
+   selected. (D93 says where each of these is kept.)
 10. **A window that names no place is no window.** An end that is absent, null, of another shape, reversed, or not on
     the axis, and a stretch that holds no row, draw the whole axis. One that reaches past the data is drawn as it
     stands, so two charts sharing a key line up over different spans.

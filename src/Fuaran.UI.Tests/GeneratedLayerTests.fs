@@ -1035,6 +1035,9 @@ let generatedLayerTests =
                     "reject-table-citation-row-negative.json"
                     "reject-table-citation-row-range.json"
                     "reject-table-citations-empty.json"
+                    // Phase 3255 — a param's `field` is non-empty, a constraint on a
+                    // string's content the structure does not state.
+                    "reject-transform-param-empty-field.json"
                     "reject-upload-destination-empty.json"
                     // Fuaran-UI Phase 1548 — the two upload ceilings' POSITIVE
                     // floor, and the value-bound class exactly: the IDL declares

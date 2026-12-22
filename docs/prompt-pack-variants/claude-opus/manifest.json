@@ -6,20 +6,20 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:d7d731642a03bd788e1aa7ccea190d0957ff630593c8de0ca6bd1e8610412f9f",
-  "bytes": { "systemPrompt": 123693, "fewShot": 16290, "total": 139983 },
+  "variantSha256": "sha256:d51d1ef7fcdeec5c41d0b0132295cd3dda7033a862ed8cd11c638a53321bca9d",
+  "bytes": { "systemPrompt": 125347, "fewShot": 16290, "total": 141637 },
   "source": {
     "pack": "docs/prompt-pack-lenient",
-    "systemPromptSha256": "sha256:d7f44eb87eec00218b8eccefe934b4270bb9dc67c6e6689220817659d58157a5",
+    "systemPromptSha256": "sha256:500c08ea3ae66951ba0f71c531c3386e4a13d47289dcacedf56539fa5c75e66a",
     "fewShotSha256": "sha256:b749d083c972b13833eccdc59cd53f00bcb7255f772f8fae4cd30e0158765353"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:854777b2594f1591b4a6edfff854905e393d11c8bbfe7b1ba6f8f0685fd509f3"
+    "sha256": "sha256:fa1da4ac3099b998617a9084c8b3142d3bf9818ecb5061b2634d076957ea8047"
   },
   "dimensions": {
     "dialect": { "value": "lenient", "why": "flip record line 808: | \u0060claude-opus-4-8@low\u0060 | 12/12 (was 11/12) | \u22126.0% | **ADOPT** \u2014 dialect eligible as this family\u0027s pack dimension |" },
-    "sections": { "included": 38, "excluded": 0, "unknownDefaultedIn": 35 },
+    "sections": { "included": 39, "excluded": 0, "unknownDefaultedIn": 36 },
     "perHost": { "enabled": false, "why": "default OFF — no --host-manifest supplied" }
   },
   "alwaysCore": {
@@ -149,6 +149,14 @@
     },
     {
       "key": "Linked views \u2014 a click on a chart filters every view that reads it",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
+      "key": "A date range, a chart and a table on ONE key \u2014 \u0060field\u0060 takes an end of the pair",
       "decision": "included",
       "class": "unknown",
       "alwaysCore": false,

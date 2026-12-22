@@ -166,21 +166,34 @@ let private jsonOfStop (stop: ChartStop) : JVal =
     | ChartStop.Text text -> JStr text
     | ChartStop.Number v -> JFloat v
 
-/// The window held in state under `key`, or `None` where either end is absent or
-/// is not a value an axis is written in.
-let readWindow (read: string -> JVal option) (key: string) : ChartWindow option =
-    let at name = read name |> Option.bind stopOfJson
+/// The two ends a held value states under `names`, or `None` where it is not an object,
+/// or either end is absent or is not a value an axis is written in.
+let private endsOf (first: string, last: string) (held: JVal option) : (ChartStop * ChartStop) option =
+    match held with
+    | Some(JObj members) ->
+        let at name =
+            members
+            |> List.tryFind (fun (k, _) -> k = name)
+            |> Option.bind (snd >> stopOfJson)
 
-    match at (ChartColumns.WindowKey.from key), at (ChartColumns.WindowKey.``to`` key) with
-    | Some from, Some till -> Some { From = from; To = till }
+        Option.map2 (fun a b -> a, b) (at first) (at last)
     | _ -> None
 
-/// The value-axis half of a planar brush, on the same terms.
-let readValueRange (read: string -> JVal option) (key: string) : (float * float) option =
-    let at name = read name |> Option.bind stopOfJson
+/// The window state holds under `key` for `spec`, or `None` for the whole axis. The one
+/// object there is a picker's own pair (D93), so a chart and a range control may share a
+/// key; what else it holds is not read.
+let readWindow (read: string -> JVal option) (spec: ChartSpec<'Msg>) (key: string) : ChartWindow option =
+    read key
+    |> endsOf (ChartColumns.WindowMember.ends (ChartColumns.hasNumberAxis spec))
+    |> Option.map (fun (from, till) -> { From = from; To = till })
 
-    match at (ChartColumns.WindowKey.yFrom key), at (ChartColumns.WindowKey.yTo key) with
-    | Some(ChartStop.Number lo), Some(ChartStop.Number hi) when lo <= hi -> Some(lo, hi)
+/// The value-axis half of a scatter's selection, on the same terms.
+let readValueRange (read: string -> JVal option) (key: string) : (float * float) option =
+    match
+        read key
+        |> endsOf (ChartColumns.WindowMember.YMin, ChartColumns.WindowMember.YMax)
+    with
+    | Some(ChartStop.Number lo, ChartStop.Number hi) when lo <= hi -> Some(lo, hi)
     | _ -> None
 
 /// The window from one stop to another.
@@ -188,37 +201,27 @@ let windowOf (readout: ChartReadout) (first: int, last: int) : ChartWindow =
     { From = readout.Stops.[first].From
       To = readout.Stops.[last].To }
 
-/// The writes that put a span of stops in state under `key`, each `None` a clear.
-/// On a category axis the names inside it are written too: they are what an `in`
-/// filter reads, since the order of an axis is not the order of its names.
-let windowWrites
-    (readout: ChartReadout)
-    (key: string)
-    (span: (int * int) option)
-    (values: (float * float) option)
-    : (string * JVal option) list =
-    let window = span |> Option.map (windowOf readout)
+/// The one value a span of stops is held as, and `None`, which removes the key, for no
+/// span (D93). On a category axis the cells inside it are stated too: they are what an
+/// `in` filter reads, since the order of an axis is not the order of its names.
+let windowHeld (readout: ChartReadout) (span: (int * int) option) (values: (float * float) option) : JVal option =
+    span
+    |> Option.map (fun (first, last) ->
+        let window = windowOf readout (first, last)
 
-    let ends =
-        [ ChartColumns.WindowKey.from key, window |> Option.map (fun w -> jsonOfStop w.From)
-          ChartColumns.WindowKey.``to`` key, window |> Option.map (fun w -> jsonOfStop w.To) ]
+        let from, till =
+            ChartColumns.WindowMember.ends (readout.Axis = ChartReadoutAxis.Number)
 
-    let names =
-        if readout.Axis = ChartReadoutAxis.Category then
-            [ ChartColumns.WindowKey.values key,
-              span
-              |> Option.map (fun (first, last) -> JArr [ for k in first..last -> jsonOfStop readout.Stops.[k].From ]) ]
-        else
-            []
-
-    let range =
-        if readout.Planar then
-            [ ChartColumns.WindowKey.yFrom key, values |> Option.map (fst >> JFloat)
-              ChartColumns.WindowKey.yTo key, values |> Option.map (snd >> JFloat) ]
-        else
-            []
-
-    ends @ names @ range
+        JObj
+            [ from, jsonOfStop window.From
+              till, jsonOfStop window.To
+              if readout.Axis = ChartReadoutAxis.Category then
+                  ChartColumns.WindowMember.Values, JArr [ for k in first..last -> jsonOfStop readout.Stops.[k].From ]
+              match values with
+              | Some(lo, hi) when readout.Planar ->
+                  ChartColumns.WindowMember.YMin, JFloat lo
+                  ChartColumns.WindowMember.YMax, JFloat hi
+              | _ -> () ])
 
 // ── Steps over the stops ────────────────────────────────────────────────────
 

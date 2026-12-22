@@ -127,7 +127,8 @@ let private declaredParams: TransformParam list =
     allChips
     |> List.map (fun c ->
         { Name = c
-          From = Binding.Filter(c, None) })
+          From = Binding.Filter(c, None)
+          Field = None })
 
 let private siteChart (table: Table) (i: int) : Node<unit> =
     let chip = allChips[i % allChips.Length]

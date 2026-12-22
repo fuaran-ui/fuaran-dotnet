@@ -134,7 +134,8 @@ let tests =
                           paramPipeline,
                           Some
                               [ { From = Binding.Filter("dept", None)
-                                  Name = "dept" } ]
+                                  Name = "dept"
+                                  Field = None } ]
                       )
                   )
 
@@ -187,7 +188,8 @@ let tests =
                           paramPipeline,
                           Some
                               [ { From = Binding.Filter("dept", None)
-                                  Name = "dept" } ]
+                                  Name = "dept"
+                                  Field = None } ]
                       )
                   )
 
@@ -210,9 +212,11 @@ let tests =
                           paramPipeline,
                           Some
                               [ { From = Binding.Filter("dept", None)
-                                  Name = "dept" }
+                                  Name = "dept"
+                                  Field = None }
                                 { From = Binding.State("x", Some(Fuaran.Core.JStr ""))
-                                  Name = "orphan" } ]
+                                  Name = "orphan"
+                                  Field = None } ]
                       )
                   )
 
@@ -463,7 +467,8 @@ let tests =
                             ) ],
                           Some
                               [ { From = Binding.Filter("dept", None)
-                                  Name = "dept" } ]
+                                  Name = "dept"
+                                  Field = None } ]
                       ))
 
               match PreEmitValidate.validate (dashboard "root" [ declarativeChip "dept"; refSourced ]) with

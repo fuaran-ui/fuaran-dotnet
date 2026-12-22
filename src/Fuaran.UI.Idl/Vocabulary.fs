@@ -2261,10 +2261,12 @@ let private filterSpecRecord =
 
 /// One `Binding.Transform` parameter — binds a pipeline `ColExpr.Param` name to a
 /// scalar binding source. `from` instantiates `Binding` at `JVal` (the typed
-/// verbatim carrier for obj-erased positions).
+/// verbatim carrier for obj-erased positions). `field` (Phase 3255, D93) takes one
+/// member of the value instead of the whole, so a pair kept under one key filters by
+/// either end; absent, it OMITS and the parameter is what it always was.
 let private transformParamRecord =
     { Name = "TransformParam"
-      Fields = [ req "from" (TUnion("Binding", [ TJson ])); req "name" TStr ]
+      Fields = [ req "from" (TUnion("Binding", [ TJson ])); req "name" TStr; opt "field" TStr ]
       Annotations = Annotations.Empty
       Inline = false
       Params = [] }
@@ -3620,11 +3622,11 @@ let visKinds: IdlKind list =
             opt "binEndField" TStr
             // Phase 3128 (D92) — where a reader's window over the x axis and a
             // reader's selection along it are held, and whether the whole axis is
-            // drawn small below the plot. Each key is a PREFIX: an end is a scalar of
-            // its own (`<key>.from`, `<key>.to`), which is what a `Transform` can
-            // read. Each is absent by default and OMITS on the wire, and none moves
-            // the drawing; what each needs beside it is the validator's (FUARAN172,
-            // FUARAN207, FUARAN215).
+            // drawn small below the plot. A window is ONE value under its key, the
+            // pair a range picker keeps (D93), and a filter reads an end of it with a
+            // parameter's `field`. Each is absent by default and OMITS on the wire,
+            // and none moves the drawing; what each needs beside it is the
+            // validator's (FUARAN172, FUARAN207, FUARAN215).
             opt "viewportStateKey" TStr
             opt "brushStateKey" TStr
             omit "showNavigator" TBool (VBool false)
@@ -4701,9 +4703,9 @@ let private docs: (string * string) list =
       "kind-field:Chart.binEndField",
       "The column holding where each bin of a `Histogram` ends; `xField` holds where it starts, and the one `yFields` column its value. A bin holds its start and not its end. The rows are already binned, in ascending order and in equal widths: this language never bins raw rows (FUARAN213)."
       "kind-field:Chart.viewportStateKey",
-      "The State key a reader's zoom is held under: the window's ends at `<key>.from` and `<key>.to`, each a number, an instant as the x column writes it, or a category. The chart is drawn over that window, and over its whole axis while either end is absent or names no place on it. Charts naming one key share a window and a crosshair. Not for a pie, a donut, a heatmap, a faceted or a horizontal chart (FUARAN172, FUARAN207)."
+      "The State key a reader's zoom is held under, as one object: `{from, to}` where the x axis holds dates, times or categories, `{min, max}` where it holds numbers, both ends inside the window. A `DateTimeRange` or `Range` control over the same key moves the chart, and the chart moves it. The whole axis is drawn while an end is absent or names no place on it. Charts naming one key share a window and a crosshair. Not for a pie, a donut, a heatmap, a faceted or a horizontal chart (FUARAN172, FUARAN207)."
       "kind-field:Chart.brushStateKey",
-      "The State key a reader's selection along the x axis is held under, for the rest of the page to filter by: `<key>.from` and `<key>.to` as `viewportStateKey` has them, with `<key>.values` listing the categories inside it on a category axis and `<key>.yFrom` and `<key>.yTo` bounding the values on a `Scatter`. Clearing it removes them. Refused where `viewportStateKey` is."
+      "The State key a reader's selection along the x axis is held under, for the rest of the page to filter by: one object, as `viewportStateKey` has it, with `values` listing the categories inside it on a category axis and `yMin` and `yMax` bounding the values on a `Scatter`. A `Transform` parameter reads one member of it by its `field`. Clearing it removes the key, so a filter over it shows every row again. Refused where `viewportStateKey` is."
       "kind-field:Chart.showNavigator",
       "Draw the whole axis small below the plot, with the zoomed window on it to move and resize. Needs `viewportStateKey` (FUARAN215). Omitted means `false`."
       "kind-field:Chart.onPointClick",
@@ -6589,6 +6591,8 @@ let private docs: (string * string) list =
       "record-field:TrackEntry.srcLang", "The track's language tag, required for every kind."
       "record:TransformParam",
       "One parameter of a `Transform` binding, binding a pipeline parameter name to a value source."
+      "record-field:TransformParam.field",
+      "The one member of the source's value the parameter takes, such as `from` or `to` of a date range kept under one key. While the source is unset, or holds no such member, the parameter is unset and its filter step is skipped. A name, not a path; never empty. Omitted means the whole value."
       "record-field:TransformParam.from", "Where the parameter's value comes from."
       "record-field:TransformParam.name", "The pipeline parameter this value binds."
       "record:TreeItem", "One row of a `Tree`, with an id, a label, an optional icon and nested child rows."

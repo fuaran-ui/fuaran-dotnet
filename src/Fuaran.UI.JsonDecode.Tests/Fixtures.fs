@@ -5711,9 +5711,91 @@ let gridTransformParam: Node<obj> =
                         pipeline,
                         Some
                             [ { From = Binding.Filter("dept", None)
-                                Name = "dept" } ]
+                                Name = "dept"
+                                Field = None } ]
                     )
                 RowKey = Some(fun _ -> "<closure>") }
+        ))
+        None
+
+/// Phase 3255 (D93) — a date control, a chart's window and a grid on ONE key. The control
+/// and the chart keep one pair there, and the grid's two parameters each take one end of
+/// it by their `field`, a step an end, so a range with one end filters by that end.
+[<NodeFixture "Visualisation/Grid (Phase 3255 — a DateTimeRange control, a chart window and a filtered grid over one key, params with `field`)">]
+let dateRangeChartGridOneKey: Node<obj> =
+    let load =
+        Fuaran.Core.Embedded
+            { Schema =
+                [ Fuaran.Core.Field.create "day" Fuaran.Core.StringType
+                  Fuaran.Core.Field.create "visits" Fuaran.Core.IntType ]
+              Columns =
+                [ Fuaran.Core.Column.ofStrs
+                      "day"
+                      (Fuaran.Core.Vector.ofList [ "2026-03-01"; "2026-03-02"; "2026-03-05"; "2026-03-09" ])
+                      Fuaran.Core.AllValid
+                  Fuaran.Core.Column.ofInts "visits" (Fuaran.Core.Vector.ofList [ 40; 55; 31; 62 ]) Fuaran.Core.AllValid ] }
+
+    let within (op: Fuaran.Compute.BinOp) (param: string) =
+        Fuaran.Compute.Filter(Fuaran.Compute.Binary(op, Fuaran.Compute.Col "day", Fuaran.Compute.ColExpr.Param param))
+
+    let endOf (name: string) (field: string) : TransformParam =
+        { From = Binding.State("days", None)
+          Name = name
+          Field = Some field }
+
+    let days: FormField<obj> =
+        { Defaults.formField with
+            Id = "days"
+            Label = TextSource.Literal "Days"
+            Kind =
+                FormFieldKind.DateTimeRange(
+                    Some(FieldValue.ofDateRange (Binding.State("days", None))),
+                    None,
+                    DateTimeVariant.Date,
+                    None,
+                    None,
+                    None
+                ) }
+
+    node
+        "date-range-chart-grid-one-key"
+        (NodeKind.Box(
+            { Defaults.box with
+                Children =
+                    [ node
+                          "pick"
+                          (NodeKind.Form(
+                              { Defaults.form with
+                                  Fields = [ days ]
+                                  OnSubmit = placeholderChain
+                                  SubmitLabel = TextSource.Literal "Apply" }
+                          ))
+                          None
+                      node
+                          "visits-chart"
+                          (NodeKind.Chart(
+                              { Defaults.chart with
+                                  Kind = ChartKind.Line
+                                  XField = "day"
+                                  YFields = [ "visits" ]
+                                  XScale = Some ChartXScale.Temporal
+                                  ViewportStateKey = Some "days"
+                                  Source = Binding.Transform(TransformSource.Data load, [], None) }
+                          ))
+                          None
+                      node
+                          "visits-grid"
+                          (NodeKind.DataGrid(
+                              { Defaults.dataGrid with
+                                  Source =
+                                      Binding.Transform(
+                                          TransformSource.Data load,
+                                          [ within Fuaran.Compute.Ge "since"; within Fuaran.Compute.Le "until" ],
+                                          Some [ endOf "since" "from"; endOf "until" "to" ]
+                                      )
+                                  RowKey = Some(fun _ -> "<closure>") }
+                          ))
+                          None ] }
         ))
         None
 
@@ -5980,7 +6062,8 @@ let multiselectChipListParam: Node<obj> =
                                             ) ],
                                           Some
                                               [ { From = Binding.Filter("depts", None)
-                                                  Name = "depts" } ]
+                                                  Name = "depts"
+                                                  Field = None } ]
                                       )
                                   RowKeyField = Some "dept"
                                   Columns = [ fieldCol "Department" "dept"; fieldCol "Spend" "amount" ] }
@@ -6130,7 +6213,8 @@ let masterDetailPreselected: Node<obj> =
                                                         Some(JStr "TCK-2041"),
                                                         Some "id"
                                                     )
-                                                  Name = "ticketId" } ]
+                                                  Name = "ticketId"
+                                                  Field = None } ]
                                       )
                                   RowKeyField = Some "id"
                                   Columns = [ fieldCol "Ticket" "id"; fieldCol "Priority" "priority" ] }
@@ -6323,7 +6407,8 @@ let masterDetailPreselectedSecondRow: Node<obj> =
     let ticketIdParam: TransformParam =
         { From =
             Binding.Selection("ticket-grid", Binding.projectSelectionField<JVal> "id", Some(JStr "TCK-2042"), Some "id")
-          Name = "ticketId" }
+          Name = "ticketId"
+          Field = None }
 
     let filterById =
         Fuaran.Compute.Filter(
@@ -6505,7 +6590,8 @@ let nowEnvironmentBinding: Node<obj> =
                                             ) ],
                                           Some
                                               [ { From = Binding.Now((fun (o: obj) -> JStr(unbox<string> o)), None)
-                                                  Name = "today" } ]
+                                                  Name = "today"
+                                                  Field = None } ]
                                       )
                                   RowKeyField = Some "id"
                                   Columns =
@@ -6587,7 +6673,8 @@ let nowGrain: Node<obj> =
                                                         (fun (o: obj) -> JStr(unbox<string> o)),
                                                         Some TimeGrain.Day
                                                     )
-                                                  Name = "today" } ]
+                                                  Name = "today"
+                                                  Field = None } ]
                                       )
                                   RowKeyField = Some "id"
                                   Columns =
@@ -6818,12 +6905,15 @@ let exprParamsStateSelection: Node<obj> =
                               ),
                               Some
                                   [ { From = Binding.State("form.firstName", None)
-                                      Name = "firstName" }
+                                      Name = "firstName"
+                                      Field = None }
                                     { From = Binding.State("form.lastName", None)
-                                      Name = "lastName" }
+                                      Name = "lastName"
+                                      Field = None }
                                     { From =
                                         Binding.Selection("tracks", (fun (o: obj) -> unbox<JVal> o), None, Some "name")
-                                      Name = "track" } ]
+                                      Name = "track"
+                                      Field = None } ]
                           ))
                       node
                           "order-total"
@@ -6844,9 +6934,11 @@ let exprParamsStateSelection: Node<obj> =
                                                         (fun (o: obj) -> unbox<JVal> o),
                                                         None
                                                     )
-                                                  Name = "unitPrice" }
+                                                  Name = "unitPrice"
+                                                  Field = None }
                                                 { From = Binding.State("form.quantity", None)
-                                                  Name = "quantity" } ]
+                                                  Name = "quantity"
+                                                  Field = None } ]
                                       ) }
                           ))
                           None
@@ -6859,7 +6951,8 @@ let exprParamsStateSelection: Node<obj> =
                               ),
                               Some
                                   [ { From = Binding.Now((fun (o: obj) -> JStr(unbox<string> o)), Some TimeGrain.Day)
-                                      Name = "today" } ]
+                                      Name = "today"
+                                      Field = None } ]
                           ))
                       md
                           "membership"
@@ -6871,9 +6964,11 @@ let exprParamsStateSelection: Node<obj> =
                               ),
                               Some
                                   [ { From = Binding.State("row.status", None)
-                                      Name = "status" }
+                                      Name = "status"
+                                      Field = None }
                                     { From = Binding.Filter("statuses", None)
-                                      Name = "openStatuses" } ]
+                                      Name = "openStatuses"
+                                      Field = None } ]
                           )) ] }
         ))
         None
@@ -6985,7 +7080,8 @@ let scalarTransformComposition: Node<obj> =
                                                               Some(JStr "TCK-2041"),
                                                               Some "id"
                                                           )
-                                                        Name = "ticketId" } ]
+                                                        Name = "ticketId"
+                                                        Field = None } ]
                                             )
                                         ) }
                             ))
@@ -7042,9 +7138,11 @@ let filterableStaticDashboard: Node<obj> =
               ) ],
             Some
                 [ { From = Binding.Filter("region", None)
-                    Name = "region" }
+                    Name = "region"
+                    Field = None }
                   { From = Binding.Filter("genre", None)
-                    Name = "genre" } ]
+                    Name = "genre"
+                    Field = None } ]
         )
 
     let choice (name: string) (label: string) (options: (string * string) list) : FilterSpec<obj> =
@@ -7186,9 +7284,11 @@ let private filterEdgeSource () : Binding<Row seq> =
           ) ],
         Some
             [ { From = Binding.Filter("region", None)
-                Name = "region" }
+                Name = "region"
+                Field = None }
               { From = Binding.Filter("genre", None)
-                Name = "genre" } ]
+                Name = "genre"
+                Field = None } ]
     )
 
 /// `declaredChips` is the ONLY thing that varies between the pair.
@@ -8026,7 +8126,8 @@ let switchPredicate: Node<obj> =
                                   ),
                                   Some
                                       [ { From = Binding.State("cart.itemCount", None)
-                                          Name = "itemCount" } ]
+                                          Name = "itemCount"
+                                          Field = None } ]
                               )
                           )
                         Child =
@@ -8141,7 +8242,8 @@ let nodeVisible: Node<obj> =
                               ),
                               Some
                                   [ { From = Binding.State("cart.itemCount", None)
-                                      Name = "itemCount" } ]
+                                      Name = "itemCount"
+                                      Field = None } ]
                           ))
                       // The DEFAULT-VISIBLE spelling, and the reason it is spelled
                       // rather than assumed: `visible` is an ordinary `Binding<bool>`

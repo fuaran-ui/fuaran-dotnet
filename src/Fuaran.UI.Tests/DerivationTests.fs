@@ -110,7 +110,8 @@ let private sales: Table =
 
 let private stateParam (name: string) : TransformParam =
     { Name = name
-      From = Binding.State(name, None) }
+      From = Binding.State(name, None)
+      Field = None }
 
 /// v > $min, g in $groups, w > $unset (never bound, so pruned), then a sum per g.
 let private parameterised: Fuaran.Compute.Transform list =

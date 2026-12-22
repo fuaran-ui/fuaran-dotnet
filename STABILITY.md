@@ -7928,11 +7928,10 @@ declares none of them. The decision is D92 (`docs/DECISIONS.md`).
 - **Every lowered chart with an x axis, or with series to mute, is explored in the page**, with nothing declared: a rule and
   a card follow the pointer, a finger and the arrow keys, and the legend's entries are buttons. The F# client and the
   embedded TypeScript client (`Fuaran.UI.Renderer.Web`) do the same, over the `<svg>` and over a canvas.
-- **`ChartSpec.ViewportStateKey`** — the State keys the drawn stretch of the x axis is held under, which adds zooming.
+- **`ChartSpec.ViewportStateKey`** — the State key the drawn stretch of the x axis is held under, which adds zooming.
   Charts that name one share it. **`BrushStateKey`** — the same for a reader's selection, which a `Transform` elsewhere
   filters by. **`ShowNavigator`** — the whole axis, small, under a chart that zooms.
-- **`ChartColumns.WindowKey`** names the keys a declared key stands for, and **`ChartColumns.noWindow`** says why a chart
-  has no stretch of an x axis to name.
+- **`ChartColumns.noWindow`** says why a chart has no stretch of an x axis to name.
 - **`Fuaran.UI.ChartExploration`** — a chart's readout, a reader's view of it, and every step between two views, for a
   renderer of your own. **`StagedChart.LowerView`** and **`StagedChart.Readout`** give them; **`Charts.renderStagedViewAt`**
   draws a view, and **`Charts.viewInState`** is the one state holds.
@@ -7951,6 +7950,36 @@ declares none of them. The decision is D92 (`docs/DECISIONS.md`).
   plot takes the pointer, so a mark's own `<title>` tooltip no longer opens; a click still reaches the mark.
 - **The reference stylesheet** gains the layer's classes and the vocabulary fingerprint moves to `fv1:8629c6758f8a9b6e`. A
   host serving its own stylesheet adds them, or the layer has no size.
+- **Recompile.**
+
+### What rides this slot — Phase 3255 (a filter parameter reads one part of a range, and a chart's window is a control's pair)
+
+**Class: breaking.** On the wire one member is new and optional: `field`, on a parameter of a `Transform` or an `Expr`. A
+document without it encodes and evaluates byte for byte as it did. On the .NET surface it is breaking by the record rule:
+`TransformParam` gains a field. No drawing moves. The decision is D93 (`docs/DECISIONS.md`).
+
+**What a consumer gains.**
+
+- **`TransformParam.Field`** — the one member of the source's value the parameter takes, so a filter reads either end of a
+  `DateTimeRange` or a `Range` control's pair. **`Fuaran.binding.param`**, **`paramField`** and **`transformWithParams`**
+  build one; in C#, **`TransformParameter`** and the overloads of `Transform` and `Expr` that take it.
+- **A range control, a chart and a grid share one key.** A chart holds its window and its selection as the control does, one
+  object under the declared key: `{from, to}` (and `values` on a category axis), or `{min, max}` on a scatter or a
+  histogram, with `yMin` and `yMax` for a scatter's selection. **`ChartColumns.WindowMember`** names the members, and
+  **`ChartColumns.hasNumberAxis`** says which pair a chart holds. The several keys made from a declared one, which an earlier
+  state of this slot had, are gone.
+- **`BindingResolver.rangeHeld`** and **`dateRangeHeld`** — the ends a pair in state holds, some of which may be missing.
+- **The navigator draws the chart's own line**, joining its rows in their order.
+
+**What a consumer pays.**
+
+- **Record construction.** A `TransformParam` built as a full literal needs `Field = None` (FS0764); one made by
+  `Fuaran.binding.param` or `transformWith` is unaffected.
+- **A range control with no change closure stores only the ends a reader has given.** It stored a `RangePair` with a `0`, or
+  a `DateTimeRangePair` with an empty text, for the other; now a pair with an end missing is a wire object holding the one
+  given, and an emptied control holds `{}`. Host code that reads the key as the typed record reads it through
+  `rangeHeld` or `dateRangeHeld`. A control's own closure is handed what it was.
+- **A `Range` control or chip with no value and no default is drawn blank**, where the server and the client wrote `0`.
 - **Recompile.**
 
 ## 0.124.0 (RELEASED — tagged v0.124.0 at fc4e4aad, 2026-12-22) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking

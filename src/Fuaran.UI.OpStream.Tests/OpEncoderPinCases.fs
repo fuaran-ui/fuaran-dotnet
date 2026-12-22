@@ -23,7 +23,10 @@ let private table =
           Columns =
             [ Fuaran.Core.Column.ofFloats "amount" (Fuaran.Core.Vector.ofList [ 40.0; 2.0 ]) Fuaran.Core.AllValid ] }
 
-let private param (name: string) (from: Binding<JVal>) : TransformParam = { From = from; Name = name }
+let private param (name: string) (from: Binding<JVal>) : TransformParam =
+    { From = from
+      Name = name
+      Field = None }
 
 let private deptEq =
     Fuaran.Compute.Binary(Fuaran.Compute.Eq, Fuaran.Compute.Col "dept", Fuaran.Compute.ColExpr.Param "dept")

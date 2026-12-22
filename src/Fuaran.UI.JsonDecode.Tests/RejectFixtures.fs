@@ -3046,6 +3046,25 @@ let all: RejectFixture list =
         IsOp = false
         Description =
           "WIRE_FORMAT §29.3 — a Transform's second param binds a Filter with no `name`. The defect is located by its entry's INDEX, below the entry as at it: `params[1].from.name`, never the entry's own `name` standing in for its index (`params.region.from.name`) or an empty index (`params[].from.name`)" }
+      // Phase 3255 — a param's `field` names a member, so the empty text names
+      // nothing: left in, it would read as a member that is never there, and
+      // the filter it feeds would never run.
+      { Id = "reject-transform-param-empty-field"
+        Json =
+          """{"id":"x","kind":{"$type":"DataGrid","columns":[],"rowKey":"<closure>","source":{"$type":"Transform","params":[{"field":"","from":{"$type":"State","key":"days"},"name":"since"}],"pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"day"},"op":"ge","right":{"$type":"param","name":"since"}}}],"source":{"columns":{"day":{"validity":[true],"values":["2026-03-01"]}},"schema":[{"name":"day","type":"string"}]}}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.source.params[0].field"
+        IsOp = false
+        Description =
+          "WIRE_FORMAT §3.3 — a Transform param whose `field` is the empty string. A present `field` names one member of the source's value, so it is never empty." }
+      { Id = "reject-expr-param-field-not-text"
+        Json =
+          """{"id":"x","kind":{"$type":"Metric","label":"Span","value":{"$type":"Expr","expr":{"$type":"param","name":"low"},"params":[{"field":["min"],"from":{"$type":"State","key":"range"},"name":"low"}]}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.value.params[0].field"
+        IsOp = false
+        Description =
+          "WIRE_FORMAT §3.3 — an Expr param whose `field` is a list. It is one member's name: no path, and no list of steps." }
       // Phase 2381 — an all-digit map key is a member as written (§6, §29.3):
       // an array index is always bracketed, so `.404` can only be the key.
       { Id = "reject-map-key-all-digits"

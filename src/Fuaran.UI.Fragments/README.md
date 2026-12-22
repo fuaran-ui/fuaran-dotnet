@@ -102,7 +102,7 @@ fragments package the "what if" that this already allows: the tree stays fixed a
   `param-N-step`, starting at `param-N-default`. A choice takes its options from `param-N-options`, in
   the same `value=Label|…` grammar the filter bar uses. Each control writes the **filter key** named
   by its parameter. A pipeline reads that key with
-  `{ Name = "<name>"; From = Binding.Filter("<name>", None) }`.
+  `{ Name = "<name>"; From = Binding.Filter("<name>", None); Field = None }`.
   The panel uses filter keys, not free state keys, because a filter chip declares its name in the
   tree. That lets pre-emit validation check the panel against its readers in both directions. A
   control whose parameter no pipeline reads draws **FUARAN074**, so a panel on its own draws it for

@@ -96,7 +96,8 @@ let private curveBinding (method: CurveMethod) : Binding<obj seq> =
           ) ],
         Some
             [ { From = Binding.State("curve", None)
-                Name = "knots" } ]
+                Name = "knots"
+                Field = None } ]
     )
 
 /// The pipeline evaluated over the knots as the control stores them.

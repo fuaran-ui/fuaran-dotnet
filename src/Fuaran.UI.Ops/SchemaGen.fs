@@ -358,6 +358,17 @@ let private union (branches: J list) : J = JObj [ "oneOf", JArr branches ]
 /// artefacts' `$defs` carry the same names for the same instantiations.
 let private binding (elem: string) : J = ref ("Binding_" + elem)
 
+/// The `params` of a `Transform` or an `Expr`. `field` (Phase 3255) names one member of
+/// the source's value, so it is never empty.
+let private transformParams: J =
+    arrayOf (
+        record
+            [ "from"; "name" ]
+            [ "field", JObj [ "type", JStr "string"; "minLength", JInt 1 ]
+              "from", binding "json"
+              "name", str ]
+    )
+
 /// A choice-valued control's `value` slot (Phase 1140) — `Binding<string>`, as
 /// `binding "str"` is, but pointing at the instantiation whose `Static` payload
 /// is OPTIONAL because its absence is the value ("no selection"). The four slots
@@ -539,7 +550,7 @@ let private bindingDef (self: string) (payload: StaticPayload) (elem: J) : J =
           duCase
               "Transform"
               [ "pipeline"; "source" ]
-              [ "params", arrayOf (record [ "from"; "name" ] [ "from", binding "json"; "name", str ])
+              [ "params", transformParams
                 "pipeline", arrayOf (ref "TransformStep")
                 "source", object_ ]
           // Scalar logic over bound values (Fuaran-UI Phase 1534). `expr` is ONE Fuaran.Core
@@ -553,11 +564,7 @@ let private bindingDef (self: string) (payload: StaticPayload) (elem: J) : J =
           // account of the case and be a false one, so the rules stay where they can be stated and
           // enforced: §3.3 of the wire specification, and every host's decoder.
           // `params` is the SAME shape `Transform` carries, deliberately, and omitted-when-empty.
-          duCase
-              "Expr"
-              [ "expr" ]
-              [ "expr", object_
-                "params", arrayOf (record [ "from"; "name" ] [ "from", binding "json"; "name", str ]) ]
+          duCase "Expr" [ "expr" ] [ "expr", object_; "params", transformParams ]
           // Invoke a host-registered compute capability (Phase 283). `capabilityId` references a
           // capability in the host registry; `args` are scalar `(addr, value)` pairs validated
           // host-side against the capability signature. The body is never on the wire.

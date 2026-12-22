@@ -84,6 +84,9 @@ let private harvestField (sources: BindingResolver.BindingSources) (field: FormF
         |> Option.defaultValue (Binding.State(field.Id, placeholder))
         |> BindingResolver.tryResolveFieldValue decode sources
 
+    let slot (placeholder: 'T) (b: Binding<'T> option) : Binding<'T> =
+        b |> Option.defaultValue (Binding.State(field.Id, Some placeholder))
+
     match field.Kind with
     | FormFieldKind.Text(FieldView.Text v, _) ->
         resolveWith FieldValue.decodeText (Some Fuaran.UI.Defaults.ControlValueDefaults.text) v
@@ -120,11 +123,21 @@ let private harvestField (sources: BindingResolver.BindingSources) (field: FormF
         resolveWith FieldValue.decodeText Fuaran.UI.Defaults.ControlValueDefaults.choice v
         |> Option.bind (fun s -> if isNull (box s) then None else Some(field.Id, JStr s))
     | FormFieldKind.Range(FieldView.Range v, _, _, _, _) ->
-        resolveWith FieldValue.decodeRange (Some Fuaran.UI.Defaults.ControlValueDefaults.range) v
-        |> Option.map (fun (p: RangePair) -> field.Id, JFloat p.Min)
+        let held =
+            BindingResolver.rangeHeld sources (slot Fuaran.UI.Defaults.ControlValueDefaults.range v)
+
+        if System.Double.IsNaN held.Min then
+            None
+        else
+            Some(field.Id, JFloat held.Min)
     | FormFieldKind.DateTimeRange(FieldView.DateRange v, _, _, _, _, _) ->
-        resolveWith FieldValue.decodeDateRange (Some Fuaran.UI.Defaults.ControlValueDefaults.dateTimeRange) v
-        |> Option.map (fun (p: DateTimeRangePair) -> field.Id, JStr p.From)
+        let held =
+            BindingResolver.dateRangeHeld sources (slot Fuaran.UI.Defaults.ControlValueDefaults.dateTimeRange v)
+
+        if held.From = "" then
+            None
+        else
+            Some(field.Id, JStr held.From)
     // Phase 1130 — a rating harvests as the number it is (`JFloat`, so a
     // half-step submits as 3.5 and not as a rounded 3 or a string "3.5"); a
     // colour as the `#rrggbb` string the native input holds. Neither needs the

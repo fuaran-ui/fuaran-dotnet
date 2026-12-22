@@ -50,22 +50,30 @@ module ChartColumns =
         seriesKind spec.Kind series <> ChartSeriesKind.Line
         && (spec.Stacked || series.StackGroup.IsSome)
 
-    /// The state a chart's window or brush is held in (Phase 3128, D92): scalars at keys
-    /// derived from the declared one. A `Transform` parameter is a scalar or a list,
-    /// so a filter reads each end where it stands and prunes when it is unset; a pair
-    /// under one key would be an error there.
-    module WindowKey =
-        let from (key: string) : string = key + ".from"
-        let ``to`` (key: string) : string = key + ".to"
+    /// The members a chart's window and selection are held under, in the one object at
+    /// the declared key (Phase 3255, D93): the pair a `Range` control keeps where the x
+    /// axis holds numbers, and the one a `DateTimeRange` control keeps elsewhere.
+    module WindowMember =
+        let ends (onNumbers: bool) : string * string =
+            if onNumbers then "min", "max" else "from", "to"
 
-        /// The names inside the window on a category axis, for an `in` filter.
-        let values (key: string) : string = key + ".values"
-        let yFrom (key: string) : string = key + ".yFrom"
-        let yTo (key: string) : string = key + ".yTo"
+        /// The cells inside the window on a category axis, for an `in` filter.
+        [<Literal>]
+        let Values = "values"
 
-        /// Every key a chart may write under a declared one.
-        let all (key: string) : string list =
-            [ from key; ``to`` key; values key; yFrom key; yTo key ]
+        /// The value axis's half of a selection on a scatter.
+        [<Literal>]
+        let YMin = "yMin"
+
+        [<Literal>]
+        let YMax = "yMax"
+
+    /// Whether a chart's x axis holds numbers, which its kind alone decides.
+    let hasNumberAxis (spec: ChartSpec<'Msg>) : bool =
+        match spec.Kind with
+        | ChartKind.Scatter
+        | ChartKind.Histogram -> true
+        | _ -> false
 
     /// Why a chart has no x axis for a window or a brush to lie along (Phase 3128,
     /// D92), or `None` where it has one.

@@ -2960,6 +2960,27 @@ module FieldValue =
             | _ -> None
         | _ -> None
 
+    // Phase 3255 (D93) — a pair as a range control stores it. A reader fills and empties
+    // its two ends one at a time, so a stored pair may lack either; a declared one may
+    // not, and `decodeRange` / `decodeDateRange` above keep to that. In the control's own
+    // record an end nobody has given is NaN, or the empty text.
+
+    /// The object a numeric pair is stored as: the ends it has.
+    let writeRange (p: RangePair) : JVal =
+        JObj
+            [ if not (System.Double.IsNaN p.Max) then
+                  "max", encodeNumber p.Max
+              if not (System.Double.IsNaN p.Min) then
+                  "min", encodeNumber p.Min ]
+
+    /// `writeRange` for a date pair.
+    let writeDateRange (p: DateTimeRangePair) : JVal =
+        JObj
+            [ if not (System.String.IsNullOrEmpty p.From) then
+                  "from", JStr p.From
+              if not (System.String.IsNullOrEmpty p.To) then
+                  "to", JStr p.To ]
+
     /// A token list (Tokens) — a string array.
     let encodeTokens (ts: string list) : JVal = JArr(List.map JStr ts)
 

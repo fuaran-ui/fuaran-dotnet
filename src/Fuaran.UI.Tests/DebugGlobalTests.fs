@@ -226,7 +226,8 @@ let tests =
                       pipeline,
                       Some
                           [ { From = Binding.Filter("dept", None)
-                              Name = "dept" } ]
+                              Name = "dept"
+                              Field = None } ]
                   )
 
               let info =

@@ -733,6 +733,8 @@ let rec jvalOfResolved (v: obj) : JVal option =
     | :? JVal as jv -> Some jv
     // Phase 2006: a Transform row's decimal cell lifts as the canonical text it crosses the wire as.
     | :? Fuaran.UI.HostPrelude.DecimalCell as d -> Some(JStr d.Text)
+    | :? RangePair as pair -> Some(FieldValue.writeRange pair)
+    | :? DateTimeRangePair as pair -> Some(FieldValue.writeDateRange pair)
     | _ when isNull v -> None
     // Phase 1085 — the F# COLLECTION shapes, on the Fable pipeline too.
     //
@@ -783,6 +785,8 @@ let rec jvalOfResolved (v: obj) : JVal option =
     match v with
     | :? JVal as jv -> Some jv
     | :? Fuaran.UI.HostPrelude.DecimalCell as d -> Some(JStr d.Text)
+    | :? RangePair as pair -> Some(FieldValue.writeRange pair)
+    | :? DateTimeRangePair as pair -> Some(FieldValue.writeDateRange pair)
     | :? string as s -> Some(JStr s)
     | :? bool as b -> Some(JBool b)
     | :? int as i -> Some(JInt i)
@@ -803,6 +807,35 @@ let rec jvalOfResolved (v: obj) : JVal option =
         liftAll (rows |> Seq.toList |> List.map (box >> jvalOfResolved))
     | _ -> None
 #endif
+
+/// Phase 3255 (D93) — a store-resolved value's members, by name, or `None` where it is no
+/// object. A member that is absent or null is `None`; the others are not lifted for it, so
+/// one a host stored in a form of its own does not hide the rest.
+let membersOfResolved (v: obj) : (string -> obj option) option =
+    let held (x: obj) = if isNull x then None else Some x
+
+    let ofWire (value: JVal option) =
+        match value with
+        | Some(JObj members) ->
+            Some(fun name -> members |> List.tryFind (fun (k, _) -> k = name) |> Option.map (snd >> box))
+        | _ -> None
+
+    match v with
+    | :? JVal
+    | :? RangePair
+    | :? DateTimeRangePair -> ofWire (jvalOfResolved v)
+#if FABLE_COMPILER
+    | _ when isNull v || JsLift.jsIsArray v -> None
+    | _ when JsLift.jsIsPlainObject v -> Some(fun name -> held (JsLift.jsGet v name))
+    | _ when JsLift.jsIsFSharpMap v ->
+        Some(fun name ->
+            JsLift.jsEntries v
+            |> Array.tryFind (fun kv -> unbox<string> kv[0] = name)
+            |> Option.bind (fun kv -> held kv[1]))
+#else
+    | :? Map<string, obj> as m -> Some(fun name -> Map.tryFind name m |> Option.bind held)
+#endif
+    | _ -> None
 
 /// Phase 3236 — a result a host stored, read as the rows a page projection is computed over
 /// (`PageDocument.project`, `PageDocument.reResolve`): the rows in source order, and the column
@@ -1445,7 +1478,25 @@ and private transformParamsAt
         | (p: TransformParam) :: rest ->
             let name = p.Name
 
-            match resolveAt<obj> depth sources (objOfJValBindingAt depth p.From) with
+            let taken =
+                match resolveAt<obj> depth sources (objOfJValBindingAt depth p.From), p.Field with
+                // Phase 3255 (D93) — one member of the value. A value or a member that is
+                // null is one nothing has set.
+                | Resolved v, Some _ when isNull v -> NotResolved
+                | Resolved v, Some field ->
+                    match membersOfResolved v with
+                    | Some at ->
+                        match at field with
+                        | Some held -> Resolved held
+                        | None -> NotResolved
+                    | None ->
+                        Errored(
+                            sprintf "Transform param '%s' field '%s' reads a value that is not an object" name field
+                        )
+                | Errored m, _ -> Errored(sprintf "Transform param '%s' source errored: %s" name m)
+                | other, _ -> other
+
+            match taken with
             | Resolved v ->
                 match resolvedToCell v with
                 | Some cell -> resolveParams (Map.add name cell env) listEnv unbound rest
@@ -1454,9 +1505,15 @@ and private transformParamsAt
                     // The empty selection is UNBOUND, not an empty membership set (see above).
                     | Some [] -> resolveParams env listEnv (Set.add name unbound) rest
                     | Some cells -> resolveParams env (Map.add name cells listEnv) unbound rest
-                    | None -> Error(sprintf "Transform param '%s' resolved to a non-scalar value" name)
+                    | None ->
+                        let whose =
+                            match p.Field with
+                            | Some field -> sprintf "Transform param '%s' field '%s'" name field
+                            | None -> sprintf "Transform param '%s'" name
+
+                        Error(whose + " resolved to a non-scalar value")
             | NotResolved -> resolveParams env listEnv (Set.add name unbound) rest
-            | Errored m -> Error(sprintf "Transform param '%s' source errored: %s" name m)
+            | Errored m -> Error m
             | I18nUnresolved k -> Error(sprintf "Transform param '%s' source is an unresolved i18n key '%s'" name k)
 
     resolveParams Map.empty Map.empty Set.empty parameters
@@ -1835,6 +1892,34 @@ let tryResolveFieldValue<'T> (decode: JVal -> 'T option) (sources: BindingSource
     | NotResolved
     | Errored _
     | I18nUnresolved _ -> None
+
+/// Phase 3255 (D93) — the pair a range control's slot holds, read end by end: an end it
+/// does not hold is NaN, or the empty text, and a value that is no pair holds neither.
+/// The slot may hold the control's own record, the object a chart wrote, or what a
+/// browser made of either.
+let private pairHeld (sources: BindingSources) (binding: Binding<JVal>) (name: string) : JVal option =
+    match resolve<obj> sources (objOfJValBinding binding) with
+    | Resolved v when not (isNull v) ->
+        membersOfResolved v
+        |> Option.bind (fun at -> at name)
+        |> Option.bind jvalOfResolved
+    | _ -> None
+
+let rangeHeld (sources: BindingSources) (binding: Binding<RangePair>) : RangePair =
+    let held name =
+        pairHeld sources (FieldValue.ofRange binding) name
+        |> Option.bind FieldValue.decodeNumber
+        |> Option.defaultValue System.Double.NaN
+
+    { Max = held "max"; Min = held "min" }
+
+let dateRangeHeld (sources: BindingSources) (binding: Binding<DateTimeRangePair>) : DateTimeRangePair =
+    let held name =
+        pairHeld sources (FieldValue.ofDateRange binding) name
+        |> Option.bind FieldValue.decodeText
+        |> Option.defaultValue ""
+
+    { From = held "from"; To = held "to" }
 
 /// Phase 2755 — a `Curve` field's knot list, resolved from its value slot. The store may hold the
 /// value as a browser array, an F# list or a `JArr` (a control commits a `float list list`, a

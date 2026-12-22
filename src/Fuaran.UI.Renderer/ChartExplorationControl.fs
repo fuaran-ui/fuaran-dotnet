@@ -36,7 +36,7 @@ type Props =
        brushKey: string option
        navigator: bool
        scope: string
-       write: (string * JVal option) list -> unit
+       write: string -> JVal option -> unit
        pick: string -> unit |}
 
 // ── DOM seams ───────────────────────────────────────────────────────────────
@@ -193,7 +193,7 @@ let private withText (tag: string) (className: string) (text: string) : HTMLElem
     el
 
 /// The whole axis, small, with the window on it.
-module private Navigator =
+module internal Navigator =
     type Props =
         {| whole: ChartReadout
            muted: int list
@@ -203,18 +203,36 @@ module private Navigator =
 
     let private tenths (v: float) : float = floor (v * 10.0 + 0.5) / 10.0
 
+    /// The places the strip joins, in the order it joins them, each a stop and the row
+    /// that stands for it: the chart's own order, its rows', so a line that doubles back
+    /// does so here too. A scatter joins nothing, so its points are taken along the axis.
+    let internal joined (whole: ChartReadout) : (int * int option) array =
+        let places =
+            if whole.Planar then
+                whole.Stops |> Array.mapi (fun k _ -> k, None)
+            else
+                whole.Stops
+                |> Array.mapi (fun k stop -> stop.Rows |> Array.map (fun row -> k, Some row))
+                |> Array.concat
+                |> Array.sortBy (fun (_, row) -> Option.defaultValue 0 row)
+
+        let every = max 1 (places.Length / NavigatorPoints)
+        [| for n in 0..every .. places.Length - 1 -> places.[n] |]
+
     /// Each shown series as one path over the whole axis, broken where it has no value.
-    let private paths (whole: ChartReadout) (muted: int list) : (int * string) list =
-        let every = max 1 (whole.Stops.Length / NavigatorPoints)
+    let internal paths (whole: ChartReadout) (muted: int list) : (int * string) list =
         let written = Array.create whole.Series.Length ""
         let broken = Array.create whole.Series.Length true
         let tall = max 1.0 (whole.Y1 - whole.Y0)
 
-        for k in 0..every .. whole.Stops.Length - 1 do
-            let entries = whole.Entries k
+        for k, row in joined whole do
+            let entries =
+                match row with
+                | Some row -> whole.Entries k |> Array.filter (fun entry -> entry.Row = row)
+                // A stop of a scatter may hold several rows; the first stands for them.
+                | None -> Array.truncate whole.Series.Length (whole.Entries k)
 
-            // A stop may hold several rows; the first stands for them here.
-            for entry in Array.truncate whole.Series.Length entries do
+            for entry in entries do
                 match entry.Y with
                 | Some y ->
                     written.[entry.Series] <-
@@ -600,7 +618,7 @@ let private explore (props: Props) : RenderedElement =
 
         let write () =
             props.viewportKey
-            |> Option.iter (fun key -> props.write (windowWrites whole key named None))
+            |> Option.iter (fun key -> props.write key (windowHeld whole named None))
 
             say (
                 match named with
@@ -620,7 +638,7 @@ let private explore (props: Props) : RenderedElement =
         let write () =
             props.brushKey
             |> Option.iter (fun key ->
-                props.write (windowWrites whole key (next |> Option.map _.Span) (next |> Option.bind _.Values)))
+                props.write key (windowHeld whole (next |> Option.map _.Span) (next |> Option.bind _.Values)))
 
             say (
                 match next with

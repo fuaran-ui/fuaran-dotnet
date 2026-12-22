@@ -1573,9 +1573,10 @@ let fieldChange
 /// pass is the write-back CLEAR — it would erase the slot instead of storing
 /// the new pair. Encoding "always writes" in the signature makes that defect
 /// unrepresentable rather than merely fixed at today's call sites. Callers box
-/// the pair RECORD (`RangePair` / `DateTimeRangePair`), which is what
-/// `BindingResolver.tryResolve` reads back out; the `'v` tuple is the shape the
-/// `onChange` closure takes. Module-level so the .NET tests can pin the
+/// the pair RECORD (`RangePair` / `DateTimeRangePair`), or the object of the ends
+/// it has where one is missing, which `BindingResolver.rangeHeld` and
+/// `dateRangeHeld` read back; the `'v` tuple is the shape the `onChange` closure
+/// takes. Module-level so the .NET tests can pin the
 /// dispatch (precedent: `applyDispatchGate`).
 let pairFieldChange
     (ctx: RenderContext<'Msg>)
@@ -1601,21 +1602,38 @@ let pairFieldChange
 /// field passes its own `Binding<RangePair>` value slot, a filter chip passes
 /// the auto-bind `Binding.Filter(name, None)` its declarative write has always
 /// targeted.
+///
+/// Phase 3255 (D93) — an end nobody has given (NaN here) is LEFT OUT of what is
+/// stored, so a parameter reading it by its `field` is unset and nothing is filtered
+/// by a zero the reader never typed. A closure takes two numbers and cannot be told of
+/// a missing one: it hears `0` for an end never given, and no emptying, as before.
 let rangeInputHandlers
     (ctx: RenderContext<'Msg>)
     (onChange: (float * float -> Action<'Msg>) option)
     (binding: Binding<'T>)
     (current: RangePair)
     : (float -> unit) * (float -> unit) =
-    let write (pair: RangePair) =
-        pairFieldChange ctx onChange binding (box pair) (pair.Min, pair.Max)
+    let missing = System.Double.IsNaN
 
-    (fun v -> write ({ Min = v; Max = current.Max }: RangePair)),
-    (fun v -> write ({ Min = current.Min; Max = v }: RangePair))
+    let write (given: float) (pair: RangePair) =
+        let stored =
+            if missing pair.Min || missing pair.Max then
+                box (FieldValue.writeRange pair)
+            else
+                box pair
+
+        let heard v = if missing v then 0.0 else v
+
+        if onChange.IsNone || not (missing given) then
+            pairFieldChange ctx onChange binding stored (heard pair.Min, heard pair.Max)
+
+    (fun v -> write v ({ Min = v; Max = current.Max }: RangePair)),
+    (fun v -> write v ({ Min = current.Min; Max = v }: RangePair))
 
 /// Phase 1141 — `rangeInputHandlers` for the date pair: `(fromInput, toInput)`.
 /// Phase 725's chip and the form's `DateRange` field are the same shape over
-/// `DateTimeRangePair`, so they share one construction.
+/// `DateTimeRangePair`, so they share one construction. An emptied end is left out of
+/// what is stored, as there: the empty text is never written where a date is compared.
 let dateRangeInputHandlers
     (ctx: RenderContext<'Msg>)
     (onChange: (string * string -> Action<'Msg>) option)
@@ -1623,10 +1641,38 @@ let dateRangeInputHandlers
     (current: DateTimeRangePair)
     : (string -> unit) * (string -> unit) =
     let write (pair: DateTimeRangePair) =
-        pairFieldChange ctx onChange binding (box pair) (pair.From, pair.To)
+        let stored =
+            if pair.From = "" || pair.To = "" then
+                box (FieldValue.writeDateRange pair)
+            else
+                box pair
+
+        pairFieldChange ctx onChange binding stored (pair.From, pair.To)
 
     (fun v -> write ({ From = v; To = current.To }: DateTimeRangePair)),
     (fun v -> write ({ From = current.From; To = v }: DateTimeRangePair))
+
+/// The date pair a control's inputs are showing. An input shows nothing for text its
+/// `variant` does not take (an instant with a zone, a day in a time control), so such an
+/// end is one the reader has not given, and an edit of the other does not write it back.
+let private shownDateRange (variant: DateTimeVariant) (held: DateTimeRangePair) : DateTimeRangePair =
+    let isInstant (text: string) =
+        (Fuaran.UI.HostPrelude.IsoDate.tryInstant text).IsSome
+
+    let isTime (text: string) =
+        text.IndexOfAny [| 'Z'; 'z'; '+'; '-' |] < 0 && isInstant ("2000-01-01T" + text)
+
+    let shown (text: string) =
+        let taken =
+            match variant with
+            | DateTimeVariant.Date -> text.Length = 10 && isInstant text
+            | DateTimeVariant.Time -> isTime text
+            | DateTimeVariant.DateTime -> text.Length > 11 && isInstant text && isTime (text.Substring 11)
+
+        if taken then text else ""
+
+    { From = shown held.From
+      To = shown held.To }
 
 /// Phase 663 — replace one field of a grid row for the editable-grid State
 /// write-back. fuaran#665 typed the rows slot (`Row = Map<string, obj>`), so
@@ -4624,31 +4670,23 @@ and private fieldAttach (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) : Em
         // change always carries a value; the store write-back keeps the raw string.
         onChange (prop.onChange (fun (v: string) -> fieldChange ctx handler value (Some(box v)) (Some v)))
     | FormFieldKind.Range(FieldView.Range value, FieldView.OnRange handler, _, _, _) ->
-        let value =
-            value
-            |> Option.defaultValue (auto Fuaran.UI.Defaults.ControlValueDefaults.range)
+        let value = value |> Option.defaultValue (Binding.State(field.Id, None))
 
-        let current: RangePair =
-            BindingResolver.tryResolveFieldValue FieldValue.decodeRange ctx.Sources value
-            |> Option.defaultValue { Min = 0.0; Max = 0.0 }
-
-        let onMin, onMax = rangeInputHandlers ctx handler value current
+        let onMin, onMax =
+            rangeInputHandlers ctx handler value (BindingResolver.rangeHeld ctx.Sources value)
 
         fun point key ->
             match point, key with
-            | ElementPlan.Attach.FieldChange, "min" -> [ prop.onChange onMin ]
-            | ElementPlan.Attach.FieldChange, "max" -> [ prop.onChange onMax ]
+            | ElementPlan.Attach.FieldChange, "min" -> [ prop.onNumberOrEmpty onMin ]
+            | ElementPlan.Attach.FieldChange, "max" -> [ prop.onNumberOrEmpty onMax ]
             | _ -> []
-    | FormFieldKind.DateTimeRange(FieldView.DateRange value, FieldView.OnDateRange handler, _, _, _, _) ->
-        let value =
-            value
-            |> Option.defaultValue (auto Fuaran.UI.Defaults.ControlValueDefaults.dateTimeRange)
+    | FormFieldKind.DateTimeRange(FieldView.DateRange value, FieldView.OnDateRange handler, variant, _, _, _) ->
+        let value = value |> Option.defaultValue (Binding.State(field.Id, None))
 
-        let current: DateTimeRangePair =
-            BindingResolver.tryResolveFieldValue FieldValue.decodeDateRange ctx.Sources value
-            |> Option.defaultValue { From = ""; To = "" }
-
-        let onFrom, onTo = dateRangeInputHandlers ctx handler value current
+        let onFrom, onTo =
+            BindingResolver.dateRangeHeld ctx.Sources value
+            |> shownDateRange variant
+            |> dateRangeInputHandlers ctx handler value
 
         fun point key ->
             match point, key with
@@ -4886,23 +4924,19 @@ and private filterAttach (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>) : E
                 fieldChange ctx handler dest (chosen |> Option.map box) chosen)
         )
     | FormFieldKind.Range(FieldView.Range value, FieldView.OnRange handler, _, _, _) ->
-        let current: RangePair =
-            BindingResolver.tryResolveFieldValue FieldValue.decodeRange ctx.Sources (auto value)
-            |> Option.defaultValue { Min = 0.0; Max = 0.0 }
-
-        let onMin, onMax = rangeInputHandlers ctx handler dest current
+        let onMin, onMax =
+            rangeInputHandlers ctx handler dest (BindingResolver.rangeHeld ctx.Sources (auto value))
 
         fun point key ->
             match point, key with
-            | ElementPlan.Attach.FieldChange, "min" -> [ prop.onChange onMin ]
-            | ElementPlan.Attach.FieldChange, "max" -> [ prop.onChange onMax ]
+            | ElementPlan.Attach.FieldChange, "min" -> [ prop.onNumberOrEmpty onMin ]
+            | ElementPlan.Attach.FieldChange, "max" -> [ prop.onNumberOrEmpty onMax ]
             | _ -> []
-    | FormFieldKind.DateTimeRange(FieldView.DateRange value, FieldView.OnDateRange handler, _, _, _, _) ->
-        let current: DateTimeRangePair =
-            BindingResolver.tryResolveFieldValue FieldValue.decodeDateRange ctx.Sources (auto value)
-            |> Option.defaultValue { From = ""; To = "" }
-
-        let onFrom, onTo = dateRangeInputHandlers ctx handler dest current
+    | FormFieldKind.DateTimeRange(FieldView.DateRange value, FieldView.OnDateRange handler, variant, _, _, _) ->
+        let onFrom, onTo =
+            BindingResolver.dateRangeHeld ctx.Sources (auto value)
+            |> shownDateRange variant
+            |> dateRangeInputHandlers ctx handler dest
 
         fun point key ->
             match point, key with
@@ -6519,7 +6553,7 @@ and private renderChartDrawing
                                    window = inState.Window
                                    selection =
                                     declared spec.BrushStateKey
-                                    |> Option.bind (Fuaran.UI.ChartExploration.readWindow state)
+                                    |> Option.bind (Fuaran.UI.ChartExploration.readWindow state spec)
                                    selectedValues =
                                     declared spec.BrushStateKey
                                     |> Option.bind (Fuaran.UI.ChartExploration.readValueRange state)
@@ -6528,12 +6562,8 @@ and private renderChartDrawing
                                    navigator = spec.ShowNavigator
                                    scope = Option.defaultValue "" ctx.Policy.Scope
                                    write =
-                                    fun entries ->
-                                        for key, value in entries do
-                                            writeBackTo
-                                                ctx
-                                                (Binding.State(key, None): Binding<obj>)
-                                                (Option.map box value)
+                                    fun key value ->
+                                        writeBackTo ctx (Binding.State(key, None): Binding<obj>) (Option.map box value)
                                    pick = pick |})
                     | _ -> None
                 | _ -> None

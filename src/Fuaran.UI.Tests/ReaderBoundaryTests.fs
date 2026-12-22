@@ -66,7 +66,8 @@ let private siteChart (i: int) : Node<Msg> =
         chips
         |> List.map (fun c ->
             ({ Name = c
-               From = Binding.Filter(c, None) }
+               From = Binding.Filter(c, None)
+               Field = None }
             : TransformParam))
 
     Fuaran.chart
@@ -184,7 +185,8 @@ let private mapTests =
                                   [],
                                   Some
                                       [ ({ Name = "unused"
-                                           From = Binding.State("floor", Some(Fuaran.Core.JVal.JFloat 3.0)) }
+                                           From = Binding.State("floor", Some(Fuaran.Core.JVal.JFloat 3.0))
+                                           Field = None }
                                         : TransformParam) ]
                               ) }
 

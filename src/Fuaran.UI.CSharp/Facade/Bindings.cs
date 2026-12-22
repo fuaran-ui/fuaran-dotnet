@@ -271,16 +271,29 @@ public static class Binding
             Fs.List(pipeline),
             parameters is null
                 ? Fs.None<Microsoft.FSharp.Collections.FSharpList<FsGen.TransformParam>>()
-                : Fs.Some(Fs.List(parameters.Select(TransformParameter)))));
+                : Fs.Some(Fs.List(parameters.Select(Whole)))));
+
+    /// <summary>
+    /// A <see cref="Transform{T}(TransformSource, IEnumerable{FsCompute.Transform}, IEnumerable{ValueTuple{string, Binding{Payload}}})"/>
+    /// whose parameters may each take one member of their source's value.
+    /// </summary>
+    public static Binding<T> Transform<T>(
+        TransformSource source,
+        IEnumerable<FsCompute.Transform> pipeline,
+        IEnumerable<TransformParameter> parameters) =>
+        new(FsGen.Binding<T>.NewTransform(
+            source.Inner,
+            Fs.List(pipeline),
+            Fs.Some(Fs.List(parameters.Select(p => p.ToFs())))));
 
     /// <summary>
     /// A scalar EXPRESSION over the binding's own parameters (Phase 1534) — the
-    /// single-cell twin of <see cref="Transform{T}"/>, for a slot that wants one derived
+    /// single-cell twin of <c>Transform</c>, for a slot that wants one derived
     /// value rather than a frame.
     /// </summary>
     /// <remarks>
     /// The expression is <c>Fuaran.Compute.ColExpr</c> for the reason
-    /// <see cref="Transform{T}"/>'s pipeline is Core's: one algebra, one spelling.
+    /// <c>Transform</c>'s pipeline is Core's: one algebra, one spelling.
     /// </remarks>
     public static Binding<T> Expr<T>(
         FsCompute.ColExpr expr,
@@ -289,14 +302,42 @@ public static class Binding
             expr,
             parameters is null
                 ? Fs.None<Microsoft.FSharp.Collections.FSharpList<FsGen.TransformParam>>()
-                : Fs.Some(Fs.List(parameters.Select(TransformParameter)))));
+                : Fs.Some(Fs.List(parameters.Select(Whole)))));
 
-    private static FsGen.TransformParam TransformParameter((string Name, Binding<Payload> From) p) =>
-        new FsGen.TransformParam(Fs.MapBinding(p.From.Inner, (Payload v) => v.Inner), p.Name);
+    /// <summary>
+    /// An <see cref="Expr{T}(FsCompute.ColExpr, IEnumerable{ValueTuple{string, Binding{Payload}}})"/>
+    /// whose parameters may each take one member of their source's value.
+    /// </summary>
+    public static Binding<T> Expr<T>(
+        FsCompute.ColExpr expr,
+        IEnumerable<TransformParameter> parameters) =>
+        new(FsGen.Binding<T>.NewExpr(
+            expr,
+            Fs.Some(Fs.List(parameters.Select(p => p.ToFs())))));
+
+    private static FsGen.TransformParam Whole((string Name, Binding<Payload> From) p) =>
+        new TransformParameter(p.Name, p.From).ToFs();
 }
 
 /// <summary>
-/// Where a <see cref="Binding.Transform{T}"/> reads its rows from — the authoring
+/// One parameter of a <c>Transform</c> or an <c>Expr</c> (Phase 3255, D93): the name its
+/// steps read, where the value comes from, and, in <paramref name="Field"/>, the one member
+/// of that value it takes. A <c>DateTimeRange</c> control and a chart's selection each keep
+/// one pair under one key, and a filter reads either end of it by <c>Field: "from"</c> or
+/// <c>Field: "to"</c>. The parameter is unset, and its filter step skipped, while the source
+/// is unset or holds no such member.
+/// </summary>
+public readonly record struct TransformParameter(string Name, Binding<Payload> From, string? Field = null)
+{
+    internal FsGen.TransformParam ToFs() =>
+        new(
+            Fs.MapBinding(From.Inner, (Payload v) => v.Inner),
+            Name,
+            Field is null ? Fs.None<string>() : Fs.Some(Field));
+}
+
+/// <summary>
+/// Where a <c>Binding.Transform</c> reads its rows from — the authoring
 /// facade over the F# <c>TransformSource</c>.
 /// </summary>
 public readonly struct TransformSource

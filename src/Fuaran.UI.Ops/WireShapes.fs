@@ -118,7 +118,7 @@ let records: Map<string, (string * Shape) list> =
             "TabHeader", [ "disabled", Shape.Union "Binding"; "icon", Shape.Leaf; "label", Shape.Union "TextSource" ]
             "TableCitation", [ "column", Shape.Leaf; "label", Shape.Union "TextSource"; "reference", Shape.Leaf; "row", Shape.Leaf ]
             "TrackEntry", [ "default", Shape.Leaf; "kind", Shape.Leaf; "label", Shape.Union "TextSource"; "src", Shape.Union "Binding"; "srcLang", Shape.Leaf ]
-            "TransformParam", [ "from", Shape.Union "Binding"; "name", Shape.Leaf ]
+            "TransformParam", [ "field", Shape.Leaf; "from", Shape.Union "Binding"; "name", Shape.Leaf ]
             "TreeItem", [ "children", Shape.List(Shape.Record "TreeItem"); "icon", Shape.Leaf; "id", Shape.Leaf; "label", Shape.Union "TextSource" ]
             "ViewBox", [ "height", Shape.Leaf; "minX", Shape.Leaf; "minY", Shape.Leaf; "width", Shape.Leaf ]
         ]

@@ -244,7 +244,8 @@ let transformSiteWalkTests =
               let parameters: TransformParam list option =
                   Some
                       [ { From = (Binding.Static(Some(JFloat 1.0)): Binding<JVal>)
-                          Name = "threshold" } ]
+                          Name = "threshold"
+                          Field = None } ]
 
               match sitesOf (liveGrid "g" "rows" (Some "id") parameters) with
               | [ d ] ->

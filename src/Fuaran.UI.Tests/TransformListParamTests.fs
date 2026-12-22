@@ -41,7 +41,14 @@ let private pipeline: Fuaran.Compute.Transform list =
     [ Fuaran.Compute.Filter(Fuaran.Compute.InParam(Fuaran.Compute.Col "dept", "depts")) ]
 
 let private bindingFrom (from: Binding<JVal>) : Binding<obj seq> =
-    Binding.Transform(TransformSource.Data(table), pipeline, Some [ { From = from; Name = "depts" } ])
+    Binding.Transform(
+        TransformSource.Data(table),
+        pipeline,
+        Some
+            [ { From = from
+                Name = "depts"
+                Field = None } ]
+    )
 
 /// The declarative chip wiring (the Phase 424 shape, list-valued): the
 /// multi-select's `values` binding IS `$filters.depts`, so its write-back
@@ -146,7 +153,8 @@ let tests =
                       numeric,
                       Some
                           [ { From = Binding.Static(Some(JArr [ JInt 100; JInt 90 ]))
-                              Name = "amounts" } ]
+                              Name = "amounts"
+                              Field = None } ]
                   )
 
               Expect.equal (rowCount binding BindingResolver.empty) 2 "the 100 and 90 rows"
@@ -170,7 +178,8 @@ let tests =
                       scalarPipeline,
                       Some
                           [ { From = Binding.Static(Some(JArr [ JStr "eng" ]))
-                              Name = "depts" } ]
+                              Name = "depts"
+                              Field = None } ]
                   )
 
               match rowsOf binding BindingResolver.empty with

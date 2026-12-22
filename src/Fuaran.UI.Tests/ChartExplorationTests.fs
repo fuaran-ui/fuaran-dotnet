@@ -270,15 +270,15 @@ let private viewJson (name: string, v: ChartView) : JVal =
 let private num (v: int) = JFloat(float v)
 
 let private readoutJson (readout: ChartReadout) : JVal =
-    let writes =
+    let held =
         if readout.Stops.Length = 0 then
-            []
+            None
         else
             // The state the middle of the axis is written as.
             let last = readout.Stops.Length - 1
             let span = min 1 last, max (min 1 last) (last - 1)
 
-            windowWrites readout "w" (Some span) (valuesBetween readout span (readout.Y0, readout.Y1) |> Option.map snd)
+            windowHeld readout (Some span) (valuesBetween readout span (readout.Y0, readout.Y1) |> Option.map snd)
 
     JObj
         [ "axis", JStr((sprintf "%A" readout.Axis).ToLowerInvariant())
@@ -329,10 +329,9 @@ let private readoutJson (readout: ChartReadout) : JVal =
                                           "words", JStr entry.Words ] ] ] ]
           "writes",
           JObj
-              [ for key, value in writes do
-                    match value with
-                    | Some value -> key, value
-                    | None -> () ] ]
+              [ match held with
+                | Some value -> "w", value
+                | None -> () ] ]
 
 let private write (value: JVal) =
     Canonical.write Rendering.CrossHost value
@@ -680,42 +679,122 @@ let stepTests =
               Expect.equal (stopsBetween time (fst gap) (snd gap)) None "a stretch with no point in it"
           }
 
-          test "a span is written so that it reads back as itself, on every kind of axis" {
-              for name in [ "band-bars"; "time-uneven"; "time-instant"; "number-scatter"; "bins" ] do
-                  let readout = readoutIn (caseOf name) ChartView.whole
+          test "a span is held as one value that reads back as itself, on every kind of axis" {
+              for name, members in
+                  [ "band-bars", [ "from"; "to"; "values" ]
+                    "time-uneven", [ "from"; "to" ]
+                    "time-instant", [ "from"; "to" ]
+                    "number-scatter", [ "max"; "min" ]
+                    "bins", [ "max"; "min" ] ] do
+                  let case = caseOf name
+                  let readout = readoutIn case ChartView.whole
                   let last = readout.Stops.Length - 1
 
                   for a in 0..last do
                       for b in a..last do
-                          let state =
-                              windowWrites readout "key" (Some(a, b)) None
-                              |> List.choose (fun (key, value) -> value |> Option.map (fun v -> key, v))
-                              |> Map.ofList
+                          let held = windowHeld readout (Some(a, b)) None
 
-                          match readWindow (fun key -> Map.tryFind key state) "key" with
+                          match held with
+                          | Some(JObj fields) -> Expect.equal (fields |> List.map fst |> List.sort) members name
+                          | other -> failtestf "%s: %A" name other
+
+                          match readWindow (fun key -> if key = "key" then held else None) case.Spec "key" with
                           | Some window ->
                               Expect.equal (stopsOf readout window) (Some(a, b)) (sprintf "%s %d-%d" name a b)
                           | None -> failtestf "%s: nothing read back" name
 
-                  let cleared = windowWrites readout "key" None None
-                  Expect.isTrue (cleared |> List.forall (snd >> Option.isNone)) "a clear removes every key"
-
-                  Expect.equal
-                      (cleared |> List.map fst)
-                      (windowWrites readout "key" (Some(0, last)) None |> List.map fst)
-                      "and the same keys as a write"
+                  Expect.isNone (windowHeld readout None (Some(0.0, 1.0))) "no span is no value, which removes the key"
           }
 
-          test "a malformed window is none" {
-              let readOf entries =
-                  readWindow (fun key -> Map.tryFind key (Map.ofList entries)) "k"
+          test "a selection on a scatter bounds both axes in the one value" {
+              let case = caseOf "number-scatter"
+              let readout = readoutIn case ChartView.whole
+              let held = windowHeld readout (Some(0, 1)) (Some(3.0, 8.0))
+              let read = fun _ -> held
+              Expect.equal (readValueRange read "key") (Some(3.0, 8.0)) "the values"
 
-              Expect.isNone (readOf []) "absent"
-              Expect.isNone (readOf [ "k.from", JFloat 1.0 ]) "half of it"
-              Expect.isNone (readOf [ "k.from", JBool true; "k.to", JFloat 1.0 ]) "null"
-              Expect.isNone (readOf [ "k.from", JFloat nan; "k.to", JFloat 1.0 ]) "not a number"
-              Expect.isNone (readOf [ "k.from", JObj []; "k.to", JArr [] ]) "of another shape"
-              Expect.isNone (readOf [ "k.from", JStr ""; "k.to", JStr "x" ]) "empty"
+              Expect.equal
+                  (readWindow read case.Spec "key" |> Option.bind (stopsOf readout))
+                  (Some(0, 1))
+                  "and the span"
+
+              let band = readoutIn (caseOf "band-bars") ChartView.whole
+
+              Expect.equal
+                  (windowHeld band (Some(0, 1)) (Some(3.0, 8.0)))
+                  (windowHeld band (Some(0, 1)) None)
+                  "a chart of one axis states no values"
+          }
+
+          test "a window that is not the axis's own pair is none, whatever else the key holds" {
+              let line = (caseOf "time-uneven").Spec
+              let scatter = (caseOf "number-scatter").Spec
+              let readOf spec held = readWindow (fun _ -> held) spec "k"
+              let pair a b = Some(JObj [ "from", a; "to", b ])
+
+              Expect.isNone (readOf line None) "absent"
+              Expect.isNone (readOf line (Some(JStr "2026-01-01"))) "no pair"
+              Expect.isNone (readOf line (Some(JArr [ JStr "a"; JStr "b" ]))) "a list"
+              Expect.isNone (readOf line (Some(JObj []))) "a control nobody has used, or has emptied"
+              Expect.isNone (readOf line (Some(JObj [ "from", JStr "2026-01-01" ]))) "half of it"
+              Expect.isNone (readOf line (pair (JBool true) (JStr "x"))) "not an end"
+              Expect.isNone (readOf line (pair (JFloat nan) (JFloat 1.0))) "not a number"
+              Expect.isNone (readOf line (pair (JObj []) (JArr []))) "of another shape"
+              Expect.isNone (readOf line (pair (JStr "") (JStr "x"))) "empty"
+              Expect.isNone (readOf line (Some(JObj [ "min", JFloat 1.0; "max", JFloat 2.0 ]))) "a numeric axis's pair"
+              Expect.isNone (readOf scatter (pair (JFloat 1.0) (JFloat 2.0))) "and the other way about"
+
+              Expect.isSome
+                  (readOf line (Some(JObj [ "from", JStr "a"; "note", JStr "x"; "to", JStr "b"; "yMin", JStr "" ])))
+                  "members it does not use are not read"
+          }
+
+          test "a date control and a time axis agree on every day, the last one included" {
+              // Both ways: what the control stores is a window over whole days, and what the
+              // chart stores is a pair the control shows, the same rows inside each.
+              let case = caseOf "time-uneven"
+              let whole = readoutIn case ChartView.whole
+
+              let text k =
+                  match whole.Stops.[k].From with
+                  | ChartStop.Text t -> t
+                  | other -> failtestf "%A" other
+
+              let sources (held: obj) =
+                  { BindingResolver.empty with
+                      State = Map.ofList [ "days", held ] }
+
+              let picked: DateTimeRangePair = { From = text 1; To = text 2 }
+
+              let spec =
+                  { case.Spec with
+                      ViewportStateKey = Some "days" }
+
+              match Charts.viewInState (sources (box picked)) spec with
+              | { Window = Some window } ->
+                  Expect.equal (stopsOf whole window) (Some(1, 2)) "both days, the last included"
+              | _ -> failtest "the control's own record is a window"
+
+              let brushed = windowHeld whole (Some(1, 2)) None |> Option.get |> box
+
+              Expect.equal
+                  (BindingResolver.dateRangeHeld (sources brushed) (Binding.State("days", None)))
+                  picked
+                  "and the control shows the days the chart holds"
+
+              let half: DateTimeRangePair = { From = text 1; To = "" }
+              Expect.isNone (Charts.viewInState (sources (box half)) spec).Window "one end is the whole axis"
+          }
+
+          test "a navigator joins the rows in the chart's own order" {
+              let case = caseOf "time-uneven"
+              let whole = readoutIn case ChartView.whole
+              let joined = Fuaran.UI.Renderer.ChartExplorationControl.Navigator.joined whole
+              Expect.equal (joined |> Array.choose snd) [| 0 .. case.Rows.Length - 1 |] "row after row"
+
+              Expect.isTrue
+                  (joined |> Array.pairwise |> Array.exists (fun ((a, _), (b, _)) -> b < a))
+                  "which doubles back along the axis, as the line drawn above it does"
           }
 
           test "a planar brush is written as values the points inside it hold" {
@@ -928,11 +1007,11 @@ let keyTests =
           }
 
           test "a sibling reads a selection by filtering, and all of it once the selection is cleared" {
-              let filtered (state: (string * JVal) list) (pred: string) (param: string list) =
+              let filtered (selection: JVal option) (pred: string) (param: string list) =
                   let from =
                       param
                       |> List.map (fun name ->
-                          sprintf """{"from":{"$type":"State","key":"sel.%s"},"name":"%s"}""" name name)
+                          sprintf """{"field":"%s","from":{"$type":"State","key":"sel"},"name":"%s"}""" name name)
                       |> String.concat ","
 
                   let binding =
@@ -948,7 +1027,7 @@ let keyTests =
                       | NodeKind.Chart spec ->
                           let sources =
                               { BindingResolver.empty with
-                                  State = state |> List.map (fun (k, v) -> k, box v) |> Map.ofList }
+                                  State = selection |> Option.map (fun v -> "sel", box v) |> Option.toList |> Map.ofList }
 
                           match BindingResolver.resolve sources spec.Source with
                           | BindingResolver.Resolution.Resolved rows -> Seq.length rows
@@ -958,16 +1037,16 @@ let keyTests =
               let within =
                   """{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"day"},"op":"ge","right":{"$type":"param","name":"from"}}},{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"day"},"op":"le","right":{"$type":"param","name":"to"}}}"""
 
-              let selected = [ "sel.from", JStr "2026-01-01"; "sel.to", JStr "2026-01-03" ]
+              let selected = Some(JObj [ "from", JStr "2026-01-01"; "to", JStr "2026-01-03" ])
 
               Expect.equal (filtered selected within [ "from"; "to" ]) 2 "the days inside"
-              Expect.equal (filtered [] within [ "from"; "to" ]) 3 "every day, once both keys are gone"
+              Expect.equal (filtered None within [ "from"; "to" ]) 3 "every day, once the key is gone"
 
               let named =
                   """{"$type":"filter","pred":{"$type":"in","expr":{"$type":"col","name":"day"},"param":"values"}}"""
 
               Expect.equal
-                  (filtered [ "sel.values", JArr [ JStr "2026-01-09" ] ] named [ "values" ])
+                  (filtered (Some(JObj [ "values", JArr [ JStr "2026-01-09" ] ])) named [ "values" ])
                   1
                   "or by the names inside"
           }
@@ -1008,16 +1087,16 @@ let keyTests =
               let plain = html case.Spec []
               Expect.equal (html keyed []) plain "byte for byte the chart without them"
 
-              let zoomed = html keyed [ "win.from", JStr "Tue"; "win.to", JStr "Wed" ]
+              let zoomed = html keyed [ "win", JObj [ "from", JStr "Tue"; "to", JStr "Wed" ] ]
 
               Expect.notEqual zoomed plain "a window in state is drawn"
               Expect.stringContains zoomed "Zoomed to part of the axis" "and said"
 
-              for word in [ "fuaran-chart-explore"; "<button"; "win.from"; "\"win\"" ] do
+              for word in [ "fuaran-chart-explore"; "<button"; "\"win\"" ] do
                   Expect.isFalse (zoomed.Contains word) (word + " is not on the page")
 
               Expect.equal
-                  (html keyed [ "win.from", JStr "Wed"; "win.to", JStr "Tue" ])
+                  (html keyed [ "win", JObj [ "from", JStr "Wed"; "to", JStr "Tue" ] ])
                   plain
                   "a reversed window is none"
           } ]

@@ -78,7 +78,7 @@ unchanged; only these encodings shorten:
 | `"options":["EMEA","APAC"]` | `[{"label":"EMEA","value":"EMEA"},…]` | an option whose label equals its value is the bare string |
 | `"amount":[100,200]` | `{"values":[100,200],"validity":[true,true]}` | an embedded Transform source column — cells are all-present by construction (the wire has no null) |
 | omit `schema` | `"schema":[{"name":…,"type":…},…]` | an embedded Transform source whose column types are plain string / int / float / bool (they infer). KEEP `schema` for `date` / `timestamp` or an empty column — those never infer |
-| `"params":{"region":{"$type":"Filter","name":"region"}}` | `"params":[{"name":"region","from":…}]` | `Transform.params` — a name→binding map |
+| `"params":{"region":{"$type":"Filter","name":"region"}}` | `"params":[{"name":"region","from":…}]` | `Transform.params` — a name→binding map, where no entry has a `field` |
 | `{"$type":"filter","column":"region","op":"eq","param":"region"}` | `{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"region"},"op":"eq","right":{"$type":"param","name":"region"}}}` | a pipeline `filter` step comparing ONE column against ONE param with `eq` or `contains`. Any other predicate (a literal comparison, `and`/`or`, a function) keeps the full `pred` form |
 | `"value":["2026-03-01","2026-03-08"]` | `"value":{"from":"2026-03-01","to":"2026-03-08"}` | a `DateRange` value — the bare `[from,to]` pair |
 
@@ -397,8 +397,8 @@ Binding_DateTimeRangePair =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_DateTimeRangePair; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_RangePair =
 | Static { value:RangePair | num[] }
@@ -411,8 +411,8 @@ Binding_RangePair =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_RangePair; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_bool =
 | Static { value:bool }
@@ -425,8 +425,8 @@ Binding_bool =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_bool; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_float =
 | Static { value:num }
@@ -439,8 +439,8 @@ Binding_float =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_float; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_hosted =
 | Static { value?:any }
@@ -453,8 +453,8 @@ Binding_hosted =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_hosted; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_int =
 | Static { value:int }
@@ -467,8 +467,8 @@ Binding_int =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_int; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_json =
 | Static { value?:any }
@@ -481,8 +481,8 @@ Binding_json =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_json; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_list_MapMarker =
 | Static { value?:MapMarker[] }
@@ -495,8 +495,8 @@ Binding_list_MapMarker =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_list_MapMarker; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_list_SelectOption =
 | Static { value?:SelectOption[] }
@@ -509,8 +509,8 @@ Binding_list_SelectOption =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_list_SelectOption; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_list_float =
 | Static { value?:num[] }
@@ -523,8 +523,8 @@ Binding_list_float =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_list_float; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_list_list_float =
 | Static { value?:num[][] }
@@ -537,8 +537,8 @@ Binding_list_list_float =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_list_list_float; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_list_str =
 | Static { value?:str[] }
@@ -551,8 +551,8 @@ Binding_list_str =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_list_str; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_str =
 | Static { value:str }
@@ -565,8 +565,8 @@ Binding_str =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_str; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 Binding_str_choice =
 | Static { value?:str }
@@ -579,8 +579,8 @@ Binding_str_choice =
 | I18n { key:str; args?:{ [key]:Binding_json } }
 | Local { flushOn:LocalFlushTrigger; format:closure; initialFrom:Binding_str_choice; parse:closure; codec?:Format; commitTo?:str }
 | Format { format:Format; locale:LocaleSource; source:Binding_float }
-| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str }[] }
-| Expr { expr:object; params?:{ from:Binding_json; name:str }[] }
+| Transform { pipeline:TransformStep[]; source:object; params?:{ from:Binding_json; name:str; field?:str }[] }
+| Expr { expr:object; params?:{ from:Binding_json; name:str; field?:str }[] }
 | Invoke { args:{ addr:str; value:str }[]; capabilityId:str }
 BoxLayout =
 | Flex { direction:Orientation; gap?:int; wrap?:bool }
@@ -1016,6 +1016,24 @@ the other's id:
 {"id":"linked-views","kind":{"$type":"Box","children":[{"id":"orders-by-channel","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"Transform","pipeline":[{"$type":"groupBy","aggs":[{"fn":"sum","name":"total","of":"amount"}],"keys":["channel"]}],"source":{"columns":{"amount":[120,80,45,60,95],"channel":["Web","Store","Web","Phone","Store"],"order":["A-101","A-102","A-103","A-104","A-105"]}}},"title":"Order value by channel","xField":"channel","yFields":["total"]}},{"id":"order-list","kind":{"$type":"DataGrid","columns":[{"field":"order","kind":{"$type":"Text"},"label":"Order"},{"field":"channel","kind":{"$type":"Text"},"label":"Channel"},{"field":"amount","kind":{"$type":"Numeric"},"label":"Amount"}],"rowKeyField":"order","source":{"$type":"Transform","params":{"channel":{"$type":"Selection","field":"channel","nodeId":"orders-by-channel"}},"pipeline":[{"$type":"filter","column":"channel","op":"eq","param":"channel"}],"source":{"columns":{"amount":[120,80,45,60,95],"channel":["Web","Store","Web","Phone","Store"],"order":["A-101","A-102","A-103","A-104","A-105"]}}}}}],"layout":{"$type":"Auto"},"role":"Dashboard"}}
 ```
 <!-- /fuaran:example -->
+
+## A date range, a chart and a table on ONE key — `field` takes an end of the pair
+
+A `DateTimeRange` control keeps one object under its key, `{ "from", "to" }`; a `Range` control keeps
+`{ "min", "max" }`. A chart given the same key as its `viewportStateKey` (the stretch it is zoomed to) or its
+`brushStateKey` (the stretch a reader drags out) keeps the same object there, so the control moves the chart and
+the chart moves the control. A `Transform` param reads one end by its **`field`**, with one `filter` step per end.
+Use `DateTimeRange` with a dated x axis and `Range` with a `Scatter` or `Histogram`. An unset end skips its step, so
+declare NO `defaultValue` to mean "everything". Days are `YYYY-MM-DD` on both sides:
+
+```json
+"value": { "$type": "State", "key": "days" }            // the DateTimeRange field, "variant": "Date"
+"xScale": "Temporal", "viewportStateKey": "days"        // the chart
+"params": [ { "name": "since", "field": "from", "from": { "$type": "State", "key": "days" } },
+            { "name": "until", "field": "to",   "from": { "$type": "State", "key": "days" } } ],
+"pipeline": [ { "$type": "filter", "column": "day", "op": "ge", "param": "since" },
+              { "$type": "filter", "column": "day", "op": "le", "param": "until" } ]   // the grid
+```
 
 ## Transform — the embedded-data canonical shape
 

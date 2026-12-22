@@ -2248,7 +2248,7 @@ let private dialectPassage =
      | `\"options\":[\"EMEA\",\"APAC\"]` | `[{\"label\":\"EMEA\",\"value\":\"EMEA\"},…]` | an option whose label equals its value is the bare string |\n\
      | `\"amount\":[100,200]` | `{\"values\":[100,200],\"validity\":[true,true]}` | an embedded Transform source column — cells are all-present by construction (the wire has no null) |\n\
      | omit `schema` | `\"schema\":[{\"name\":…,\"type\":…},…]` | an embedded Transform source whose column types are plain string / int / float / bool (they infer). KEEP `schema` for `date` / `timestamp` or an empty column — those never infer |\n\
-     | `\"params\":{\"region\":{\"$type\":\"Filter\",\"name\":\"region\"}}` | `\"params\":[{\"name\":\"region\",\"from\":…}]` | `Transform.params` — a name→binding map |\n\
+     | `\"params\":{\"region\":{\"$type\":\"Filter\",\"name\":\"region\"}}` | `\"params\":[{\"name\":\"region\",\"from\":…}]` | `Transform.params` — a name→binding map, where no entry has a `field` |\n\
      | `{\"$type\":\"filter\",\"column\":\"region\",\"op\":\"eq\",\"param\":\"region\"}` | `{\"$type\":\"filter\",\"pred\":{\"$type\":\"binary\",\"left\":{\"$type\":\"col\",\"name\":\"region\"},\"op\":\"eq\",\"right\":{\"$type\":\"param\",\"name\":\"region\"}}}` | a pipeline `filter` step comparing ONE column against ONE param with `eq` or `contains`. Any other predicate (a literal comparison, `and`/`or`, a function) keeps the full `pred` form |\n\
      | `\"value\":[\"2026-03-01\",\"2026-03-08\"]` | `\"value\":{\"from\":\"2026-03-01\",\"to\":\"2026-03-08\"}` | a `DateRange` value — the bare `[from,to]` pair |\n\
      \n\

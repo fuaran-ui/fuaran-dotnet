@@ -123,6 +123,18 @@ internal static class FacadeVocabulary
                 TransformSource.Data(global::Fuaran.Core.DataSource.NewRef("sales")),
                 [global::Fuaran.Compute.Transform.NewLimit(global::Fuaran.Compute.Slot<int>.NewLit(1), global::Fuaran.Compute.Slot<int>.NewLit(0))])),
             "\"$type\":\"Transform\"");
+        Encodes(
+            "TransformParameter.Field",
+            Href(Binding.Expr<string>(
+                global::Fuaran.Compute.ColExpr.NewParam("since"),
+                [new TransformParameter("since", Binding.State<Payload>("days"), Field: "from")])),
+            "\"params\":[{\"field\":\"from\",\"from\":{\"$type\":\"State\",\"key\":\"days\"},\"name\":\"since\"}]");
+        Encodes(
+            "a parameter without a Field",
+            Href(Binding.Expr<string>(
+                global::Fuaran.Compute.ColExpr.NewParam("since"),
+                [("since", Binding.State<Payload>("days"))])),
+            "\"params\":[{\"from\":{\"$type\":\"State\",\"key\":\"days\"},\"name\":\"since\"}]");
 
         Encodes("FuaranAction.SetState", Click(FuaranAction.SetState("k", 1)), "\"$type\":\"SetState\"");
         Encodes(

@@ -3829,11 +3829,7 @@ let private categoryAxis<'Msg>
     // first non-band x-scale arm). The domain is NOT zero-anchored — a scatter's
     // x range carries no baseline semantics (the y domain stays zero-anchored
     // with the other arms, deliberately: one shared y-domain rule).
-    let isNumericX =
-        match spec.Kind with
-        | ChartKind.Scatter
-        | ChartKind.Histogram -> true
-        | _ -> false
+    let isNumericX = ChartColumns.hasNumberAxis spec
 
     // ── Temporal x-scale (Phase 882 — the SECOND non-band x-scale) ──
     //
@@ -11162,7 +11158,7 @@ let viewInState<'Msg> (sources: BindingResolver.BindingSources) (spec: ChartSpec
     { ChartView.whole with
         Window =
             spec.ViewportStateKey
-            |> Option.bind (readWindow (BindingResolver.stateJVal sources)) }
+            |> Option.bind (readWindow (BindingResolver.stateJVal sources) spec) }
 
 /// `renderSvgViaAt` for the `Wide` layout — the pre-2777 entry point.
 let renderSvgVia<'Msg>

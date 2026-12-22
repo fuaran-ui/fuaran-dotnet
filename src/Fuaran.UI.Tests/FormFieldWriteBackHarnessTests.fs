@@ -347,6 +347,76 @@ let tests =
                   FilterStore.clear name
           }
 
+          // ── Phase 3255 (D93) — an end nobody has given is not stored ──────
+          test "one end filled, then emptied: the pair in the store has the ends a reader gave" {
+              let name = "ffwbh-3255"
+              let numbers: Binding<RangePair> = Binding.Filter(name, None)
+              let dates: Binding<DateTimeRangePair> = Binding.Filter(name, None)
+
+              let sources () =
+                  { BindingResolver.empty with
+                      Filters = FilterStore.snapshot () }
+
+              let held () =
+                  FilterStore.get name
+                  |> Option.bind BindingResolver.jvalOfResolved
+                  |> Option.map Fuaran.Core.Json.render
+
+              let number set v =
+                  Render.rangeInputHandlers (makeCtx ()) None numbers (BindingResolver.rangeHeld (sources ()) numbers)
+                  |> set
+                  |> fun write -> write v
+
+              let date set v =
+                  Render.dateRangeInputHandlers
+                      (makeCtx ())
+                      None
+                      dates
+                      (BindingResolver.dateRangeHeld (sources ()) dates)
+                  |> set
+                  |> fun write -> write v
+
+              try
+                  number fst 5.0
+                  Expect.equal (held ()) (Some """{"min":5}""") "no zero beside it"
+                  number snd 9.0
+                  Expect.equal (FilterStore.get name) (Some(nn (rp 5.0 9.0))) "the record, once it has both"
+                  number fst nan
+                  Expect.equal (held ()) (Some """{"max":9}""") "emptied"
+                  number snd nan
+                  Expect.equal (held ()) (Some "{}") "and a pair of neither, which filters nothing"
+
+                  FilterStore.clear name
+                  date snd "2026-03-31"
+                  Expect.equal (held ()) (Some """{"to":"2026-03-31"}""") "no empty text beside it"
+                  date fst "2026-03-01"
+                  Expect.equal (FilterStore.get name) (Some(nn (dp "2026-03-01" "2026-03-31"))) "the record"
+                  date snd ""
+                  Expect.equal (held ()) (Some """{"from":"2026-03-01"}""") "emptied"
+                  date fst ""
+                  Expect.equal (held ()) (Some "{}") "both"
+              finally
+                  FilterStore.clear name
+          }
+
+          test "a closure hears two numbers as before, and never an emptied input" {
+              let heard = ResizeArray<float * float>()
+
+              let write, _ =
+                  Render.rangeInputHandlers
+                      { makeCtx () with
+                          Dispatch = fun _ -> () }
+                      (Some(fun pair ->
+                          heard.Add pair
+                          Action.Chain []))
+                      (Binding.State(stateKey "closure", None): Binding<RangePair>)
+                      { Min = nan; Max = nan }
+
+              write nan
+              write 3.0
+              Expect.sequenceEqual heard [ 3.0, 0.0 ] "one change"
+          }
+
           // ── A present handler wins, on the seam every site now shares ─────
           test "a present handler dispatches the whole pair and touches no store" {
               let key = stateKey "handled"

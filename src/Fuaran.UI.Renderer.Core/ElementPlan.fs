@@ -2069,11 +2069,9 @@ module InputPlan =
     let private fieldBool sources (b: Binding<bool>) =
         BindingResolver.tryResolveFieldValue FieldValue.decodeBool sources b
 
-    let private fieldRange sources (b: Binding<RangePair>) =
-        BindingResolver.tryResolveFieldValue FieldValue.decodeRange sources b
-
-    let private fieldDateRange sources (b: Binding<DateTimeRangePair>) =
-        BindingResolver.tryResolveFieldValue FieldValue.decodeDateRange sources b
+    /// An end of a numeric pair as its input shows it: blank where nobody has given one.
+    let private endText (v: float) : string =
+        if System.Double.IsNaN v then "" else string v
 
     let private fieldTokens sources (b: Binding<string list>) =
         BindingResolver.tryResolveFieldValue FieldValue.decodeTokens sources b
@@ -2646,8 +2644,7 @@ module InputPlan =
         | FormFieldKind.Range(FieldView.Range v, _, _, _, _) ->
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.range)
 
-            let current: RangePair =
-                fieldRange sources v |> Option.defaultValue { Min = 0.0; Max = 0.0 }
+            let current = BindingResolver.rangeHeld sources v
 
             Plan.classChildren
                 "span"
@@ -2655,7 +2652,7 @@ module InputPlan =
                 [ input
                       "fuaran-field-range-min"
                       "number"
-                      ([ Prop.Value(string current.Min) ]
+                      ([ Prop.Value(endText current.Min) ]
                        @ ruleAttrs true field.Rule
                        @ [ change "min" ])
                   Plan.classText "span" Css.Class.FieldRangeSep "–"
@@ -2663,7 +2660,7 @@ module InputPlan =
                       "input"
                       [ Prop.Attr("class", "fuaran-field-range-max")
                         Prop.Attr("type", "number")
-                        Prop.Value(string current.Max)
+                        Prop.Value(endText current.Max)
                         change "max" ]
                       Content.Empty ]
         | FormFieldKind.TextArea(FieldView.Text v, _, rows) ->
@@ -2815,8 +2812,7 @@ module InputPlan =
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.dateTimeRange)
             let t = dateInputType variant
 
-            let current: DateTimeRangePair =
-                fieldDateRange sources v |> Option.defaultValue { From = ""; To = "" }
+            let current = BindingResolver.dateRangeHeld sources v
 
             Plan.classChildren
                 "span"
@@ -2955,8 +2951,7 @@ module InputPlan =
                                  (current = Some o.Value) ]
                 ))
         | FormFieldKind.Range(FieldView.Range v, _, _, _, _) ->
-            let current: RangePair =
-                fieldRange sources (auto v) |> Option.defaultValue { Min = 0.0; Max = 0.0 }
+            let current = BindingResolver.rangeHeld sources (auto v)
 
             Plan.element
                 "span"
@@ -2965,19 +2960,18 @@ module InputPlan =
                     [ input
                           [ Prop.Attr("class", Css.Class.FilterRangeMin)
                             Prop.Attr("type", "number")
-                            Prop.Value(string current.Min)
+                            Prop.Value(endText current.Min)
                             change "min" ]
                       Plan.classText "span" Css.Class.FilterRangeSep "–"
                       input
                           [ Prop.Attr("class", Css.Class.FilterRangeMax)
                             Prop.Attr("type", "number")
-                            Prop.Value(string current.Max)
+                            Prop.Value(endText current.Max)
                             change "max" ] ])
         | FormFieldKind.DateTimeRange(FieldView.DateRange v, _, variant, mn, mx, st) ->
             let t = dateInputType variant
 
-            let current: DateTimeRangePair =
-                fieldDateRange sources (auto v) |> Option.defaultValue { From = ""; To = "" }
+            let current = BindingResolver.dateRangeHeld sources (auto v)
 
             Plan.element
                 "span"

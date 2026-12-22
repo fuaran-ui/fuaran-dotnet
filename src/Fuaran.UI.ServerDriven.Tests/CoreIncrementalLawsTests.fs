@@ -379,7 +379,8 @@ let private transformParamReader (id: string) (key: string) : Node<obj> =
                         paramPipeline,
                         Some
                             [ { Name = "threshold"
-                                From = Binding.State(key, None) } ]
+                                From = Binding.State(key, None)
+                                Field = None } ]
                     )
                 ) }
 

@@ -280,7 +280,8 @@ let tests =
                                         [],
                                         Some
                                             [ { Name = "depts"
-                                                From = Binding.Filter("depts", None) } ]
+                                                From = Binding.Filter("depts", None)
+                                                Field = None } ]
                                     ) } ]
 
               let g = WiringGraph.project tree

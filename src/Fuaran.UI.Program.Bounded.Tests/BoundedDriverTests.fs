@@ -482,7 +482,8 @@ let tests =
 
               let regionParam: TransformParam =
                   { From = Binding.State("explorer.region", Some(Fuaran.Core.JStr "All"))
-                    Name = "region" }
+                    Name = "region"
+                    Field = None }
 
               let totalRevenue =
                   [ Fuaran.Compute.Filter regionScope

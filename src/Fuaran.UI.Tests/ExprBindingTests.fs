@@ -67,7 +67,10 @@ let private expectFloat (label: string) (expected: float) (r: BindingResolver.Re
     | BindingResolver.Resolved v -> Expect.equal v expected label
     | other -> failtestf "%s: expected Resolved %f, got %A" label expected other
 
-let private param (name: string) (from: Binding<Fuaran.Core.JVal>) : TransformParam = { From = from; Name = name }
+let private param (name: string) (from: Binding<Fuaran.Core.JVal>) : TransformParam =
+    { From = from
+      Name = name
+      Field = None }
 
 // ─── 1. Operator semantics — the demand census's four intents ───────────────
 

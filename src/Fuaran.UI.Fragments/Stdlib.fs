@@ -1144,7 +1144,8 @@ module Stdlib =
                   match List.tryFind (fun (q, _) -> q = p) s.Parameters with
                   | Some(_, from) ->
                       ({ Name = scenarioParamName side p
-                         From = from }
+                         From = from
+                         Field = None }
                       : TransformParam)
                   | Option.None -> () ]
 
@@ -1485,7 +1486,8 @@ module Stdlib =
         let parameters: TransformParam list =
             [ for c, _ in filterable ->
                   { Name = refinableFilterKey id c.Field
-                    From = Binding.Filter(refinableFilterKey id c.Field, Option.None) } ]
+                    From = Binding.Filter(refinableFilterKey id c.Field, Option.None)
+                    Field = None } ]
 
         let grid: DataGridSpec<'Msg> =
             { Defaults.dataGrid with

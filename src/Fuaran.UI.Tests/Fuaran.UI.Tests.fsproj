@@ -239,6 +239,7 @@
          param → env resolution, the unset-filter prune rule, and the derived
          Transform.paramsOf edge. -->
     <Compile Include="TransformParamTests.fs" />
+    <Compile Include="TransformParamFieldTests.fs" />
     <!-- TransformListParamTests pins Phase 610 LIST-valued Transform params:
          in/param substitution, the empty-selection prune, and the loud kind
          mismatch in both directions. -->

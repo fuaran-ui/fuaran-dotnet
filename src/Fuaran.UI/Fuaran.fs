@@ -467,22 +467,50 @@ module binding =
 
         Binding.Transform(TransformSource.Live(source, initial), pipeline, None)
 
+    /// One parameter of a `Transform` or an `Expr`: the name its steps read, and where the
+    /// value comes from.
+    let param (name: string) (from: Binding<JVal>) : TransformParam =
+        { From = from
+          Name = name
+          Field = None }
+
+    /// A parameter that takes one member of its source's value (Phase 3255, D93), so a
+    /// `DateTimeRange` control or a chart's selection, one pair under one key, filters by
+    /// either end: `paramField "since" "from" (binding.state "days")`. Unset while the
+    /// source is, or while the pair lacks that end, and its filter step is then skipped.
+    let paramField (name: string) (field: string) (from: Binding<JVal>) : TransformParam =
+        { From = from
+          Name = name
+          Field = Some field }
+
+    /// `transformWith` over parameters built with `param` and `paramField`.
+    let transformWithParams
+        (source: Fuaran.Core.DataSource)
+        (pipeline: Fuaran.Compute.Transform list)
+        (parameters: TransformParam list)
+        : Binding<obj seq> =
+        Binding.Transform(
+            TransformSource.Data source,
+            pipeline,
+            (if List.isEmpty parameters then None else Some parameters)
+        )
+
     /// A parameterised declarative dataframe transform (Phase 424). `parameters` binds each
     /// `ColExpr.Param` name the pipeline references to a scalar `Binding<JVal>` source (author a
     /// `binding.filter`/`binding.state`/`binding.static`), so a `filter` step comparing a `col`
     /// against a `param` scopes the rows by a live filter/state value with zero host code. The
     /// filter→consumer edge is derived from `Transform.paramsOf` — never separately declared.
     /// (`Binding<JVal>` since the swap — the typed verbatim carrier for the obj-erased position, D3.)
+    /// A parameter that takes one member of its source's value is `paramField`'s, given to
+    /// `transformWithParams`.
     let transformWith
         (source: Fuaran.Core.DataSource)
         (pipeline: Fuaran.Compute.Transform list)
         (parameters: (string * Binding<JVal>) list)
         : Binding<obj seq> =
-        let ps =
-            parameters
-            |> List.map (fun (name, fromB) -> ({ From = fromB; Name = name }: TransformParam))
-
-        Binding.Transform(TransformSource.Data source, pipeline, (if List.isEmpty ps then None else Some ps))
+        parameters
+        |> List.map (fun (name, fromB) -> param name fromB)
+        |> transformWithParams source pipeline
 
     /// Invoke a host-registered compute capability for a value (Phase 283 — the Compute layer's
     /// hard-stuff seam). `capabilityId` references a `Fuaran.Core.Capability` in the host registry;

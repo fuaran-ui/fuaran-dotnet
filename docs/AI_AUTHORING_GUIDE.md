@@ -1229,6 +1229,20 @@ Then any consumer scoped by the filter reads the **same** `Binding.Filter "q"` (
 
 A chip write re-evaluates the pipeline; an **unset** choice filter drops the constraint (shows all rows). The filter→consumer edge is derived from the pipeline – nothing to declare or keep in sync. **Division of labour:** embedded/declarative data → `Binding.Transform` + `params`; host-computed data (an opaque `Query`) → `Query` + `dependsOn`.
 
+**One key for a date range, a chart's window and a table (Phase 3255).** A `DateTimeRange` control keeps one object, `{ "from": …, "to": … }`, and a `Range` control `{ "min": …, "max": … }`. A param takes one member of it by `field`, and one `filter` step per end lets a range with one end filter by that end:
+
+```json
+"params": [ { "name": "since", "field": "from", "from": { "$type": "State", "key": "days" } },
+            { "name": "until", "field": "to",   "from": { "$type": "State", "key": "days" } } ]
+```
+
+A chart whose `viewportStateKey` or `brushStateKey` is that same key keeps the same object there: the reader picks dates and the chart zooms, or drags along the chart and the control and the table follow. A chart on dates, times or categories holds `from` and `to` (and `values`, the categories inside, for an `in` step); a `Scatter` or a `Histogram` holds `min` and `max`, and a `Scatter`'s selection `yMin` and `yMax` too. Match the control to it: `DateTimeRange` for a time axis, `Range` for a numeric one.
+
+- **Give the control no `defaultValue` to mean "everything".** While the key is unset, or an end is empty, that param is unset and its step is skipped, so every row shows. `{ "from": "", "to": "" }` is not empty: it is two texts to compare with.
+- **Write days as `YYYY-MM-DD`** and use the `Date` variant: the control, the `Temporal` axis and the text comparison agree, the last day included. For times of day write the column as the control does, `YYYY-MM-DDTHH:MM`; an `Instant` axis reads that as UTC. A column written with `Z` or an offset cannot share a key with a control, which shows such a text as blank: keep a key for each.
+- The control's `min`, `max` and `step` are its own. It shows a value the chart wrote between two steps as it stands.
+- `field` is one member's name, never a path, and never empty. A value that is not an object is an error.
+
 **Filter-scoped tables/charts over host-computed data (Phase 421).** When a consumer's rows come from an opaque host `Query` (the host owns the filtering), declare *which* filters scope it with `dependsOn` – you name the edge, the host still owns the predicate:
 
 ```json

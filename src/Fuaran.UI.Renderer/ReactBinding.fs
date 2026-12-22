@@ -347,6 +347,15 @@ type internal prop =
             if not (isNullOrUndefined value) && not (Double.IsNaN value) then
                 handler value)
 
+    /// A number input's value, `NaN` once a reader has emptied it. Text that is not yet a
+    /// number ("-") is not reported, as `onChange` over a float never reports it.
+    static member inline onNumberOrEmpty(handler: float -> unit) =
+        ReactInterop.mkAttr "onChange" (fun (ev: Event) ->
+            let unfinished: bool = !!ev.target?validity?badInput
+
+            if not unfinished then
+                handler (!!ev.target?valueAsNumber))
+
     /// Every file the element selected, in order.
     static member inline onChange(handler: File list -> unit) =
         ReactInterop.mkAttr "onChange" (fun (ev: Event) ->

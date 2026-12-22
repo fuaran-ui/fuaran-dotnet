@@ -101,6 +101,7 @@
     "style-observer": "covered",
     "teleport-decode": "covered",
     "teleport-reject": "covered",
+    "transform-params": "covered",
     "validate": "covered"
   },
   "tokens": []

@@ -6,20 +6,20 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:438e5054b63c317994da80d9945ef6ff012135c79de6af2187df0ad06d1717da",
-  "bytes": { "systemPrompt": 122653, "fewShot": 17345, "total": 139998 },
+  "variantSha256": "sha256:5c2d24c6b758bb06bf11223c7d96d5332ede53612191011c8754823acd11d798",
+  "bytes": { "systemPrompt": 124277, "fewShot": 17345, "total": 141622 },
   "source": {
     "pack": "docs/prompt-pack",
-    "systemPromptSha256": "sha256:f54c94658b7a73f185d43c0abd5ed359b4d128404e3d216ac08fad641dc00cd0",
+    "systemPromptSha256": "sha256:44b9caef8244c39f3fcebb6d9cddd386e656d60819de9e1834430f0f04f1b5c3",
     "fewShotSha256": "sha256:b7853442c364cd6fcbe06c308ac817eaa208e8127d81d850ad162fe94a1b0630"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:854777b2594f1591b4a6edfff854905e393d11c8bbfe7b1ba6f8f0685fd509f3"
+    "sha256": "sha256:fa1da4ac3099b998617a9084c8b3142d3bf9818ecb5061b2634d076957ea8047"
   },
   "dimensions": {
     "dialect": { "value": "canonical", "why": "no per-family dialect verdict on record \u2014 canonical is the default artifact" },
-    "sections": { "included": 37, "excluded": 0, "unknownDefaultedIn": 35 },
+    "sections": { "included": 38, "excluded": 0, "unknownDefaultedIn": 36 },
     "perHost": { "enabled": false, "why": "default OFF — no --host-manifest supplied" }
   },
   "alwaysCore": {
@@ -141,6 +141,14 @@
     },
     {
       "key": "Linked views \u2014 a click on a chart filters every view that reads it",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
+      "key": "A date range, a chart and a table on ONE key \u2014 \u0060field\u0060 takes an end of the pair",
       "decision": "included",
       "class": "unknown",
       "alwaysCore": false,

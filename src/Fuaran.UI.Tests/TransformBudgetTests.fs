@@ -152,7 +152,8 @@ let tests =
               // makes the param unbound and the filters prunable.
               let unsetParam: TransformParam =
                   { Name = "unset"
-                    From = Binding.Query("no-such-query", (fun (_: obj) -> JInt 0), None) }
+                    From = Binding.Query("no-such-query", (fun (_: obj) -> JInt 0), None)
+                    Field = None }
 
               let source =
                   Binding.Transform(TransformSource.Data(Embedded(tableOf 3)), unboundFilters, Some [ unsetParam ])

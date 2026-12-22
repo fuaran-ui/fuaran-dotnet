@@ -60,7 +60,8 @@ let private r42Binding: Binding<string> =
                       Some(Fuaran.Core.JStr "TCK-2041"),
                       Some "id"
                   )
-                Name = "ticketId" } ]
+                Name = "ticketId"
+                Field = None } ]
     )
 
 let private countBinding<'T> (severity: string) : Binding<'T> =

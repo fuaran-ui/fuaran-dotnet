@@ -153,7 +153,8 @@ let private declaredParams: TransformParam list =
     allChips
     |> List.map (fun c ->
         { Name = c
-          From = Binding.Filter(c, None) })
+          From = Binding.Filter(c, None)
+          Field = None })
 
 let private siteOf (table: Table) (reads: string list) (tail: Transform list) : GenSite =
     { Reads = Set.ofList reads
@@ -339,7 +340,8 @@ let tests =
                       Binary(Add, Param "x", Lit(Float 1.0)),
                       Some
                           [ { Name = "x"
-                              From = Binding.Filter("x", None) } ]
+                              From = Binding.Filter("x", None)
+                              Field = None } ]
                   )
 
               match BindingResolver.resolve<obj> sources expr with
