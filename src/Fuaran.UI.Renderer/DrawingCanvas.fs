@@ -1569,101 +1569,112 @@ module internal DrawingCanvas =
     [<Emit("(() => $0)")>]
     let private always (value: bool) : obj = jsNative
 
+    /// Whether a chart may be on a canvas. It may not in a server or string
+    /// render, nor in the first render over a server's markup, which is the
+    /// `<svg>`; nor is a drawing this page has once failed to paint.
+    type Availability =
+        { Mounted: bool
+          Refused: DrawingScene.Scene option
+          Refuse: DrawingScene.Scene -> unit }
+
+        member this.CanPaint(scene: DrawingScene.Scene) : bool =
+            this.Mounted
+            && (match this.Refused with
+                | Some refused -> not (obj.ReferenceEquals(refused, scene))
+                | None -> true)
+
+        /// No page to paint on.
+        static member none: Availability =
+            { Mounted = false
+              Refused = None
+              Refuse = ignore }
+
+    /// The hook a chart's component calls; a refusal redraws it.
+    let useAvailability () : Availability =
+        let refused, setRefused =
+            React.useStateWithUpdater (None: DrawingScene.Scene option)
+
+        { Mounted = useSyncExternalStore (neverChanges (), always true, always false)
+          Refused = refused
+          Refuse = fun scene -> setRefused (fun _ -> Some scene) }
+
     type Props =
         {| scene: DrawingScene.Scene
-           svg: unit -> RenderedElement
+           refuse: DrawingScene.Scene -> unit
            hostRef: IRefValue<HTMLElement option> option
            detailsId: string option
            pick: string -> unit |}
 
-    /// The chart on a canvas, or its `<svg>`: for a server or string render, for
-    /// the first render over a server's markup (which is the `<svg>`), and for a
-    /// page where the drawing cannot be painted.
+    /// The chart on its canvas.
     let private view (props: Props) : RenderedElement =
-        let mounted = useSyncExternalStore (neverChanges (), always true, always false)
-
-        let refused, setRefused =
-            React.useStateWithUpdater (None: DrawingScene.Scene option)
-
         let canvasRef = React.useElementRef ()
         let surface = React.useRef (None: Surface option)
-
-        let onCanvas =
-            mounted
-            && (match refused with
-                | Some scene -> not (obj.ReferenceEquals(scene, props.scene))
-                | None -> true)
 
         React.useLayoutEffect (
             (fun () ->
                 match canvasRef.current with
-                | Some canvas when onCanvas ->
-                    let attached =
-                        attach canvas props.scene (fun () -> setRefused (fun _ -> Some props.scene))
-
+                | Some canvas ->
+                    let attached = attach canvas props.scene (fun () -> props.refuse props.scene)
                     surface.current <- attached
 
                     fun () ->
                         surface.current <- None
                         attached |> Option.iter (fun s -> s.Dispose())
-                | _ -> (fun () -> ())),
-            [| box props.scene; box onCanvas |]
+                | None -> (fun () -> ())),
+            [| box props.scene |]
         )
 
-        if not onCanvas then
-            props.svg ()
-        else
-            let itemAt (ev: MouseEvent) =
-                surface.current |> Option.bind (fun s -> s.ItemAt ev.clientX ev.clientY)
+        let itemAt (ev: MouseEvent) =
+            surface.current |> Option.bind (fun s -> s.ItemAt ev.clientX ev.clientY)
 
-            // The native tooltip the `<svg>`'s `<title>` elements give, moved
-            // with the pointer: the element's text, else the drawing's title.
-            let showTip (ev: MouseEvent) =
-                match canvasRef.current with
-                | None -> ()
-                | Some canvas ->
-                    let tip =
-                        itemAt ev
-                        |> Option.map (fun item -> item.Tip)
-                        |> Option.defaultValue props.scene.Title
+        // The native tooltip the `<svg>`'s `<title>` elements give, moved
+        // with the pointer: the element's text, else the drawing's title.
+        let showTip (ev: MouseEvent) =
+            match canvasRef.current with
+            | None -> ()
+            | Some canvas ->
+                let tip =
+                    itemAt ev
+                    |> Option.map (fun item -> item.Tip)
+                    |> Option.defaultValue props.scene.Title
 
-                    if canvas.title <> tip then
-                        canvas.title <- tip
+                if canvas.title <> tip then
+                    canvas.title <- tip
 
-            Html.div
-                [ match props.hostRef with
-                  | Some r -> prop.ref r
-                  | None -> ()
-                  prop.children
-                      [ ReactInterop.createElement
-                            "canvas"
-                            [ prop.ref canvasRef
-                              prop.className (DrawingScene.classOf "")
-                              prop.role "img"
-                              match props.detailsId with
-                              | Some id -> prop.custom ("aria-details", id)
-                              | None -> ()
-                              match props.scene.Name with
-                              | Some name -> prop.custom ("aria-label", name)
-                              | None -> ()
-                              prop.custom ("data-fuaran-surface", "canvas")
-                              prop.style
-                                  [ style.width (length.percent 100)
-                                    // The `<svg>`'s size: its container's width,
-                                    // at the view box's proportion.
-                                    style.custom (
-                                        "aspectRatio",
-                                        DrawingSvg.formatNum props.scene.ViewBox.Width
-                                        + " / "
-                                        + DrawingSvg.formatNum props.scene.ViewBox.Height
-                                    ) ]
-                              prop.onClick (fun ev ->
-                                  match itemAt ev with
-                                  | Some item when item.MarkId <> "" -> props.pick item.MarkId
-                                  | _ -> ())
-                              prop.custom ("onMouseMove", showTip)
-                              prop.onMouseLeave (fun _ ->
-                                  canvasRef.current |> Option.iter (fun canvas -> canvas.removeAttribute "title")) ] ] ]
+        Html.div
+            [ match props.hostRef with
+              | Some r -> prop.ref r
+              | None -> ()
+              prop.children
+                  [ ReactInterop.createElement
+                        "canvas"
+                        [ prop.ref canvasRef
+                          prop.className (DrawingScene.classOf "")
+                          prop.role "img"
+                          match props.detailsId with
+                          | Some id -> prop.custom ("aria-details", id)
+                          | None -> ()
+                          match props.scene.Name with
+                          | Some name -> prop.custom ("aria-label", name)
+                          | None -> ()
+                          prop.custom ("data-fuaran-surface", "canvas")
+                          prop.style
+                              [ style.width (length.percent 100)
+                                // The `<svg>`'s size: its container's width,
+                                // at the view box's proportion.
+                                style.custom (
+                                    "aspectRatio",
+                                    DrawingSvg.formatNum props.scene.ViewBox.Width
+                                    + " / "
+                                    + DrawingSvg.formatNum props.scene.ViewBox.Height
+                                ) ]
+                          prop.onClick (fun ev ->
+                              match itemAt ev with
+                              | Some item when item.MarkId <> "" -> props.pick item.MarkId
+                              | _ -> ())
+                          prop.custom ("onMouseMove", showTip)
+                          prop.onMouseLeave (fun _ ->
+                              canvasRef.current |> Option.iter (fun canvas -> canvas.removeAttribute "title")) ] ] ]
 
     /// A chart's drawing on a canvas, by `Props`.
     let render (props: Props) : RenderedElement =

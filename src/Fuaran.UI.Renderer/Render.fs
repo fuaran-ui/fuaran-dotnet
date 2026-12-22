@@ -3067,14 +3067,24 @@ let private observeViewportResize (el: obj) (onResize: unit -> unit) : unit -> u
 let private observeChartWidth (el: obj) (onWidth: float -> unit) : unit -> unit = Fable.Core.Util.jsNative
 
 type private MeasuredChartProps =
-    {| render: Fuaran.UI.Charts.ChartLayout option -> IRefValue<Browser.Types.HTMLElement option> -> RenderedElement |}
+    {| layout: Fuaran.UI.Charts.ChartLayout option
+       render:
+           Fuaran.UI.Charts.ChartLayout option
+               -> DrawingCanvas.Availability
+               -> IRefValue<Browser.Types.HTMLElement option>
+               -> RenderedElement |}
 
 /// Phase 2777 (D87) — a chart that measures its container. The first render
 /// draws with no layout chosen (both drawings, the server's markup, so a
 /// hydrated page matches); once the container's width is known the chart is
 /// drawn in the layout that width chooses, and drawn again when a resize
 /// crosses `Charts.ChartLayout.compactBreakpoint`. A resize that stays on one
-/// side changes nothing. Mounted through `createComponent` for the reason the
+/// side changes nothing. A context that names a `layout` is drawn in it and
+/// measures nothing.
+///
+/// Phase 3125 — it also holds whether a canvas may be used (`DrawingCanvas`), so
+/// the element it measures is found again when the drawing changes from one kind
+/// of surface to the other. Mounted through `createComponent` for the reason the
 /// grid viewport below is: its hooks need a stable function component.
 let private renderMeasuredChart (props: MeasuredChartProps) : RenderedElement =
     let hostRef = React.useElementRef ()
@@ -3082,24 +3092,27 @@ let private renderMeasuredChart (props: MeasuredChartProps) : RenderedElement =
     let measured, setMeasured =
         React.useState (None: Fuaran.UI.Charts.ChartLayout option)
 
+    let canvas = DrawingCanvas.useAvailability ()
     let current = React.useRef measured
     current.current <- measured
 
     React.useEffect (
         (fun () ->
             match hostRef.current with
-            | None -> (fun () -> ())
-            | Some el ->
+            | Some el when props.layout.IsNone ->
                 observeChartWidth (box el) (fun width ->
                     let layout = Some(Fuaran.UI.Charts.ChartLayout.ofWidth width)
 
                     if width > 0.0 && layout <> current.current then
                         current.current <- layout
-                        setMeasured layout)),
-        [| box (Option.map Fuaran.UI.Charts.ChartLayout.name measured) |]
+                        setMeasured layout)
+            | _ -> (fun () -> ())),
+        [| box (Option.map Fuaran.UI.Charts.ChartLayout.name measured)
+           box canvas.Mounted
+           box canvas.Refused |]
     )
 
-    props.render measured hostRef
+    props.render (Option.orElse measured props.layout) canvas hostRef
 
 type private GridWindowViewportProps =
     {| offset: int
@@ -6389,9 +6402,13 @@ and private renderChartDrawing
             [ Fuaran.UI.Charts.ChartLayout.Wide; Fuaran.UI.Charts.ChartLayout.Compact ]
 
         let emitChart
+            (measured: Fuaran.UI.Charts.ChartLayout option)
+            (canvas: DrawingCanvas.Availability)
             (hostRef: IRefValue<Browser.Types.HTMLElement option> option)
-            (layouts: Fuaran.UI.Charts.ChartLayout list)
             =
+            let layouts =
+                measured |> Option.map List.singleton |> Option.defaultValue bothLayouts
+
             // A drawing with a mark on it was lowered within the point cap, so the
             // source is finite here.
             let pick (markId: string) =
@@ -6422,43 +6439,30 @@ and private renderChartDrawing
             // the answer wherever the canvas is not: a server or string render,
             // the first render over a served page, and a drawing or a page the
             // canvas cannot paint.
-            let drawingAt
-                (layout: Fuaran.UI.Charts.ChartLayout)
-                (reading: Fuaran.UI.Charts.StagedChart<'Msg>)
-                : ElementPlan.VisPlan.ChartDrawing<RenderedElement> =
-                let markup () =
-                    ElementPlan.VisPlan.ChartDrawing.Markup(svgAt layout reading)
-
+            let surfaceOf (reading: Fuaran.UI.Charts.StagedChart<'Msg>) : (string option -> RenderedElement) option =
 #if FABLE_COMPILER
                 match ctx.Policy.MarkSurface with
-                | MarkSurfacePolicy.SvgOnly -> markup ()
-                | MarkSurfacePolicy.CanvasAbove threshold ->
+                | MarkSurfacePolicy.CanvasAbove threshold when canvas.Mounted ->
                     let style =
-                        Fuaran.UI.Charts.ChartStyle.forLayout layout (Fuaran.UI.Charts.currentChartStyle ())
+                        Fuaran.UI.Charts.ChartStyle.forLayout
+                            (List.head layouts)
+                            (Fuaran.UI.Charts.currentChartStyle ())
 
                     match reading.Lower style with
                     | Ok drawing when DrawingSvg.marksExceed threshold drawing ->
-                        match ChartScene.ofDrawing ctx.Sources drawing with
-                        | None -> markup ()
-                        | Some scene ->
-                            ElementPlan.VisPlan.ChartDrawing.Surface(fun detailsId ->
-                                DrawingCanvas.render
-                                    {| scene = scene
-                                       svg =
-                                        fun () ->
-                                            let svg = svgAt layout reading
-
-                                            detailsId
-                                            |> Option.map (fun id -> DrawingSvg.withDetails id svg)
-                                            |> Option.defaultValue svg
-                                            |> ElementPlan.VisPlan.loweredChart
-                                            |> Emit.planWith attach
-                                       hostRef = hostRef
-                                       detailsId = detailsId
-                                       pick = pick |})
-                    | _ -> markup ()
+                        ChartScene.ofDrawing ctx.Sources drawing
+                        |> Option.filter canvas.CanPaint
+                        |> Option.map (fun scene detailsId ->
+                            DrawingCanvas.render
+                                {| scene = scene
+                                   refuse = canvas.Refuse
+                                   hostRef = hostRef
+                                   detailsId = detailsId
+                                   pick = pick |})
+                    | _ -> None
+                | _ -> None
 #else
-                markup ()
+                None
 #endif
 
             Emit.planWith
@@ -6471,26 +6475,19 @@ and private renderChartDrawing
                     (Fuaran.UI.Charts.isLowered spec.Kind)
                     (resolved.Force())
                     stageOf
-                    [ for layout in layouts -> Fuaran.UI.Charts.ChartLayout.name layout, drawingAt layout ]
+                    surfaceOf
+                    [ for layout in layouts -> Fuaran.UI.Charts.ChartLayout.name layout, svgAt layout ]
                     // Phase 2776 — the data table, under the context's policy.
                     Fuaran.UI.Charts.tableOfStaged)
 
-        match ctx.ChartLayout with
-        | Some layout -> emitChart None [ layout ]
-        | None ->
 #if FABLE_COMPILER
-            ReactInterop.createComponent
-                (box renderMeasuredChart)
-                (box
-                    {| render =
-                        fun (measured: Fuaran.UI.Charts.ChartLayout option) hostRef ->
-                            emitChart
-                                (Some hostRef)
-                                (match measured with
-                                 | Some layout -> [ layout ]
-                                 | None -> bothLayouts) |})
+        ReactInterop.createComponent
+            (box renderMeasuredChart)
+            (box
+                {| layout = ctx.ChartLayout
+                   render = fun measured canvas hostRef -> emitChart measured canvas (Some hostRef) |})
 #else
-            emitChart None bothLayouts
+        emitChart ctx.ChartLayout DrawingCanvas.Availability.none None
 #endif
 
 /// Hand a CSV document to the reader (Phase 1125).

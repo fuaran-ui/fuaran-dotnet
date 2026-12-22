@@ -38,6 +38,7 @@
     <Compile Include="ChildTreeTests.fs" />
     <Compile Include="FieldValueWidgetTests.fs" />
     <Compile Include="RatingHitLayerTests.fs" />
+    <Compile Include="DrawingCanvasTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
