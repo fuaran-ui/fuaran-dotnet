@@ -7896,6 +7896,43 @@ The normative rules are WIRE_FORMAT §3.6.45; the decision (canonical values, no
   pinned the module's assembly by reflection reads it from `Fuaran.UI.Renderer.Core.dll` now.
 - **Recompile.**
 
+### What rides this slot — Phase 3059 (one reading per chart, and a table's rows read off its columns)
+
+**Class: breaking.** On the wire nothing moves, and no output does either: every `chart-lowering` golden, every
+table-model golden and every parity vector is byte-unchanged, and the renderer benchmark surfaces' markup hashes are
+the pre-phase hashes. On the .NET surface it is breaking by the estate rule: `ElementPlan.VisPlan.chart` and the
+client's `Render.ChartLoweringMemo.Entry` change shape. Both changed in this slot already (Phase 2777), so they ride it.
+
+**What a consumer gains.**
+
+- **`Fuaran.UI.Charts` — `StagedChart<'Msg>`, `stage`, `stageWith`, `renderStagedSvgAt` and `tableOfStaged`.** A
+  chart READ ONCE: the caps applied, the rows put in drawing order and the series read, on first use; then each
+  style's drawing (`Lower`), the data table (`Table`) and the export's rows (`DrawnRows`) from that one reading. Each
+  answers what `tryLowerWithStyle`, `tableModelWith` and `sortedRows` answer over the same arguments.
+- **Both renderers read a chart once per render.** The server and the F# client resolve a chart's rows once and draw
+  both layouts, the data table and, for an exportable chart, the file from one reading; before, each layout, the
+  table and the export each read the rows again, and an exportable chart resolved its rows a second time.
+- **`BindingResolver.TableRows.Table`** — the table a carrier was read from (`TableRows.OfTable`), with its rows
+  read lazily; `None` for rows a caller built (`TableRows(schema, rows)`, unchanged). With it
+  **`BindingResolver.tableOfRows`**, **`rowsOfTableFor`** (a table's rows for named fields alone) and
+  **`numericColumnsOf`** (its numeric columns, off the column types). A chart over a table's rows is admitted off the
+  columns: the count is the table's, derived series are read in O(columns), and the rows it keeps hold its plotted
+  fields alone.
+- **The client lowering memo holds the reading.** Its key no longer carries the style, so the two layouts an
+  unmeasured chart draws no longer replace each other's entry on every render, and a table's rows are keyed by
+  identity.
+
+**What a consumer pays.**
+
+- **`VisPlan.chart`** takes the chart's resolution (`resolveRowsWithFields`), a `stage` function, the drawings as
+  `(layout name, 'Staged -> string)` pairs and the table as `'Staged -> ChartTable option`, in place of resolving
+  the rows itself and handing each drawing the rows.
+- **`ChartLoweringMemo`** — `Entry` holds `Staged` in place of `Style` and `Lowered`, and `lowerVia` is replaced by
+  `stageVia` (the reading, memoised on the tree's spec and the row source).
+- **`TableRows`'s primary constructor is private**; `TableRows(schema, rows)` and `TableRows.OfTable` are the two ways
+  to build one, as before.
+- **Recompile.**
+
 ---
 
 ## 0.123.0 (DRAFT — untagged) — the slot after 0.122.0, opened by Phase 2843 (the chart layout members `orientation` and `facetField`), whose change is breaking

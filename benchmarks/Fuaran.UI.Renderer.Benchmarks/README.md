@@ -49,7 +49,7 @@ each surface's first-render markup there as `<surface>.html`; the reading always
 
 `isolated` holds what the renderer does not expose in place, measured over the surface's own inputs: `keyWalks`,
 `contextCreate`, `fragmentExpansionCold`, `fragmentExpansionMemo`, `transformEvaluation`, `chartLowering`,
-`chartRerender`, `chartRerenderUnkeyed`, `chartRerenderControlLowerings`, `chartSinkSanitise`, `constructWhole`, `constructReaders` (the subtrees that depend on the write, under the
+`chartReadsSeparate`, `chartReadsStaged`, `chartRerender`, `chartRerenderUnkeyed`, `chartRerenderControlLowerings`, `chartSinkSanitise`, `constructWhole`, `constructReaders` (the subtrees that depend on the write, under the
 whole tree's context) and `constructWithoutCharts`, which calibrates the chart figures on `sites-24`.
 
 `checks` (Phase 2530) holds, per write operation, `plannedBoundaries` (what
@@ -83,13 +83,15 @@ refuses a run in which it is not.
 
 ## Chart lowering per re-render (Phase 2818)
 
-Two rows measure charts and they answer different questions. Do not read one for the other.
+The rows that measure charts answer different questions. Do not read one for another.
 
 | Key | What it is |
 |---|---|
 | `chartLowering` | The cost of lowering and drawing every chart on the surface ONCE, called directly (`Charts.renderSvg`), never through the renderer or its memo. It is the price of a lowering, not of a re-render |
 | `chartRerender` | One re-render of the whole surface through `Render.renderWithSources` with the inputs unchanged, after a first render has warmed the lowering memo (Phase 2068). It is what a host re-render pays; `null` on a surface with no chart |
-| `chartRerenderUnkeyed` | How many of the surface's charts the memo cannot key, so `ChartLoweringMemo.lowerVia` lowers them on every render. A chart that holds no memo entry after a render is counted here only if its row source, as the renderer is handed it, is `RowKey.Unkeyed`; any other absence stops the run |
+| `chartReadsSeparate` | Phase 3059 — what one render paid per chart before the phase, from its binding, under `ChartTablePolicy.Offer`: the rows resolved, both layouts drawn (the unmeasured render draws both), the data table and, for an exportable chart, the rows resolved again for the export's table and drawing order. Each pass reads the rows itself |
+| `chartReadsStaged` | The same work as one render does it now: the rows resolved once and read once (`Charts.stage`), both layouts, the table and the export's rows drawn from that reading. Measured in the same sample as `chartReadsSeparate`, over the same charts, so the two are compared within one reading |
+| `chartRerenderUnkeyed` | How many of the surface's charts the memo cannot key, so `ChartLoweringMemo.stageVia` reads them on every render. A chart that holds no memo entry after a render is counted here only if its row source, as the renderer is handed it, is `RowKey.Unkeyed`; any other absence stops the run |
 | `chartRerenderControlLowerings` | Lowerings counted on a keyed control, the surface's first chart over its rows held as a list, rendered alone with unchanged inputs. A lowering stores a new memo entry and a hit leaves the stored one, so the count is the number of renders after which the entry is not the one held before. Before it is read the control's entry is invalidated and the next render must register a lowering, so the counter is shown able to fail |
 
 `chartRerenderUnkeyed` is the memo's own rule applied to the surface (an unkeyed chart is never stored), not a
@@ -104,6 +106,12 @@ medians in milliseconds; `chartRerenderControlLowerings` is a count:
 | `sites-24` | 24 | 12.4 | 30.2 | 22.3 | 24 | 0 |
 | `catalog` | 7 | 3.2 | 11.6 | 9.6 | 7 | 0 |
 | `shell-40` | 40 | 26.4 | 42.5 | 35.7 | 40 | 0 |
+
+Phase 3059's reading (`reading-3059-before.json` on the base, `reading-3059-after.json` after): the control's count is
+1 before on every surface, because the two layouts an unmeasured chart draws replaced each other's memo entry, and 0
+after, the memo holding the chart's one reading; `sites-24`'s unkeyed count is 0 after, a `Transform` result being a
+table's rows, which the memo keys by identity and each render evaluates anew. `docs/CLIENT-RENDER-COST.md` reads the
+paired `chartReadsSeparate` / `chartReadsStaged` rows. The paragraph below is the Phase 2818 reading.
 
 Every chart on every surface resolves its rows through a `Transform` source, which is a lazy sequence, so the
 memo does not key any of them and a re-render lowers all of them again; the re-render figure is therefore no

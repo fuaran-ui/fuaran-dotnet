@@ -361,6 +361,11 @@ let private isolatedStages (surface: Surface) (samples: int) : obj =
     let resolved = charts |> List.map (fun spec -> spec, rowsOf spec)
     let textOf = BindingResolver.resolveTextSource sources
 
+    let readsLayouts =
+        [ Fuaran.UI.Charts.ChartLayout.Wide; Fuaran.UI.Charts.ChartLayout.Compact ]
+
+    let readsProvenance = Fuaran.UI.Charts.provenanceInForce None
+
     let drawn =
         resolved
         |> List.map (fun (spec, rows) -> Fuaran.UI.Charts.renderSvg sources textOf spec rows)
@@ -512,6 +517,50 @@ let private isolatedStages (surface: Surface) (samples: int) : obj =
               // Phase 2818 — what a RE-render of the whole surface pays through the client
               // renderer with unchanged inputs; the charts that lower on every render because
               // their rows cannot be keyed; and the lowerings a keyed chart paid, counted.
+              // Phase 3059 — what one render pays per chart under `ChartTablePolicy.Offer`,
+              // from its binding: the rows resolved, both layouts drawn while the width is
+              // unknown, the data table and, for an exportable chart, the export's rows. The
+              // two arms run in the same sample over the same charts, so they are compared
+              // within one reading. `chartReadsSeparate` is the passes the renderers made
+              // before the phase, each reading the rows itself (an exportable chart resolved
+              // them again); `chartReadsStaged` is the one reading they share now.
+              "chartReadsSeparate",
+              timed (fun () ->
+                  for spec in charts do
+                      match BindingResolver.resolveRowsWithFields sources spec.Source with
+                      | BindingResolver.Resolved rows, fields ->
+                          let titled = BindingResolver.FieldDisplay.withAxisTitles fields spec
+
+                          for layout in readsLayouts do
+                              Fuaran.UI.Charts.renderSvgWithAt layout readsProvenance sources textOf titled rows
+                              |> ignore
+
+                          Fuaran.UI.Charts.tableModel titled rows |> ignore
+
+                          if spec.Exportable then
+                              match fst (BindingResolver.resolveRowsWithFields sources spec.Source) with
+                              | BindingResolver.Resolved again ->
+                                  Fuaran.UI.Charts.tableModel spec again |> ignore
+                                  Fuaran.UI.Charts.sortedRows spec (List.ofSeq again) |> ignore
+                              | _ -> ()
+                      | _ -> ())
+              "chartReadsStaged",
+              timed (fun () ->
+                  for spec in charts do
+                      match BindingResolver.resolveRowsWithFields sources spec.Source with
+                      | BindingResolver.Resolved rows, fields ->
+                          let staged =
+                              Fuaran.UI.Charts.stage (BindingResolver.FieldDisplay.withAxisTitles fields spec) rows
+
+                          for layout in readsLayouts do
+                              Fuaran.UI.Charts.renderStagedSvgAt layout readsProvenance sources textOf staged
+                              |> ignore
+
+                          staged.Table |> ignore
+
+                          if spec.Exportable then
+                              staged.DrawnRows |> ignore
+                      | _ -> ())
               "chartRerender", rerenderMs
               "chartRerenderUnkeyed", (if charts.IsEmpty then nan else float unkeyedCount)
               "chartRerenderControlLowerings", controlCount

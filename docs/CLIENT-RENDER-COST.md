@@ -264,3 +264,46 @@ because chart lowering is their cost (above).
 
 **What is now the largest stage.** After the change, the kind plans are half the plain table's floor (1.4 ms over
 801 nodes). Neither of the shard's fast paths addresses it, and it is not priced further here.
+
+## One reading per chart, and a table's rows read off its columns (Phase 3059)
+
+Before the phase a renderer read a chart's rows once for each thing it drew from them: under the default
+`ChartTablePolicy.Offer`, with the width not yet measured, the wide drawing, the compact drawing and the data table
+each admitted, sorted and read the series again, and an exportable chart resolved its rows a second time for the
+file. A chart is now read once (`Charts.stage`), and rows read off a table are admitted off its columns: the count is
+the table's, derived series come off the column types, and the rows kept hold the plotted fields alone. Every chart
+golden, table-model golden and parity vector is byte-unchanged, and so is every benchmark surface's markup hash.
+
+**Where a chart's time goes.** The reading is not where a small chart spends its time. On a 12-row, one-series line
+the reading alone is 0.006 ms of a 0.7 ms render; the rest is the two layouts' geometry, text measurement and
+emission, which differ per layout and are not shared. The fusion is worth what the reading costs, so it pays where
+reading the rows is the cost: a wide table read for a few fields.
+
+`ChartTableTests` (`benchmark: one reading against the separate passes …`, Release, .NET 10, medians of 31; printed,
+not asserted, beside the byte-for-byte assertions):
+
+| Chart | Separate passes, listed rows | One reading, table rows | Ratio | The reading alone |
+|---|---|---|---|---|
+| 12 rows, one series | 0.706 ms | 0.684 ms | 1.03x | 0.006 ms |
+| 2,000 × 24 table, two series | 36.4 ms | 16.0 ms | 2.27x | 0.33 ms |
+| 2,000 × 24 table, derived series (12) | 60.9 ms | 55.4 ms | 1.10x | 5.1 ms |
+
+The derived case draws twelve series of 2,000 points twice; that drawing is the cost, and the reading is a tenth of it.
+
+**In the browser** (`benchmarks/Fuaran.UI.Renderer.Benchmarks`, Chromium 131 headless shell, 30 samples). The paired
+rows `chartReadsSeparate` and `chartReadsStaged` run in one sample over the same charts: 27.7 against 27.4 ms on
+`sites-24`, 3.1 against 2.8 on `catalog` and 49.6 against 48.3 on `shell-40`, whose charts hold 5 to 12 rows. Taken
+across separate sessions the other stages moved by up to a quarter in both directions, including stages the phase does
+not touch (`keyWalks`, `contextCreate`), so only the paired rows and the counts are read here.
+
+**What the counts say.** `chartRerenderControlLowerings` was 1 on every surface before and is 0 after: since Phase 2777
+an unmeasured chart draws both layouts, and the memo's one entry per spec, keyed on the style, was replaced by the
+other layout's on every render, so a keyed chart lowered on every re-render. The memo now holds the reading, keyed
+without the style. `chartRerenderUnkeyed` on `sites-24` is 0 (was 24): a `Transform` result is a table's rows, which
+the memo keys by identity; each render evaluates a new table, so those charts are still read on every render, and
+caching the evaluation is not this phase.
+
+**Phase 3057's observations, read against this.** `sites-24` redraws all 24 charts on a filter write or a root append,
+and still does: each render evaluates each chart's `Transform` afresh, so its rows are new and its reading is new.
+The 400 DOM changes on `table-200` and the 360 attribute writes on `shell-40` are not chart reading; the phase leaves
+them as they were.

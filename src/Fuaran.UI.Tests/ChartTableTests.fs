@@ -667,6 +667,92 @@ let oneReadingTests =
               Expect.equal staged.Lowerings 2 "each style is lowered once"
           }
 
+          test "benchmark: one reading against the separate passes, and the columnar read against listed rows" {
+              // What a render pays per chart under `ChartTablePolicy.Offer` with both layouts drawn:
+              // before, two lowerings and the table, each reading the rows (`separately`); now one
+              // reading (`readout`). Printed, never asserted: the bytes are what is asserted.
+              let median (work: unit -> unit) =
+                  for _ in 1..5 do
+                      work ()
+
+                  let times =
+                      [| for _ in 1..31 ->
+                             let clock = Diagnostics.Stopwatch.StartNew()
+                             work ()
+                             clock.Elapsed.TotalMilliseconds |]
+
+                  Array.sortInPlace times
+                  times[15]
+
+              let column name ty cells =
+                  Fuaran.Core.Column.ofCells name ty cells
+                  |> Result.defaultWith (fun e -> failwithf "column %s must build: %A" name e)
+
+              // A wide table: 2,000 rows, an x column, 12 numeric and 11 text columns.
+              let rowsN = 2000
+              let numeric = [ for j in 1..12 -> sprintf "m%02d" j ]
+              let text = [ for j in 1..11 -> sprintf "t%02d" j ]
+
+              let wide: Fuaran.Core.Table =
+                  { Schema =
+                      [ yield Fuaran.Core.Field.create "x" Fuaran.Core.StringType
+                        for n in numeric -> Fuaran.Core.Field.create n Fuaran.Core.FloatType
+                        for n in text -> Fuaran.Core.Field.create n Fuaran.Core.StringType ]
+                    Columns =
+                      [ yield
+                            column
+                                "x"
+                                Fuaran.Core.StringType
+                                [ for i in 1..rowsN -> Fuaran.Core.Str(sprintf "r%04d" i) ]
+                        for j, n in List.indexed numeric ->
+                            column
+                                n
+                                Fuaran.Core.FloatType
+                                [ for i in 1..rowsN -> Fuaran.Core.Float(float ((i * (j + 3)) % 97)) ]
+                        for n in text ->
+                            column
+                                n
+                                Fuaran.Core.StringType
+                                [ for i in 1..rowsN -> Fuaran.Core.Str(sprintf "%s-%d" n i) ] ] }
+
+              let small =
+                  [ for i in 1..12 -> Map.ofList [ "x", box (sprintf "p%d" i); "y", box (float ((i * 7) % 13)) ] ]
+
+              let line fields =
+                  { Defaults.chart<obj> with
+                      Kind = ChartKind.Line
+                      XField = "x"
+                      YFields = fields }
+
+              let report (name: string) (spec: ChartSpec<obj>) (before: unit -> Row seq) (after: unit -> Row seq) =
+                  Expect.equal (readout spec (Charts.stage spec (after ()))) (separately spec (before ())) name
+                  let separate = median (fun () -> separately spec (before ()) |> ignore)
+
+                  let staged =
+                      median (fun () -> readout spec (Charts.stage spec (after ())) |> ignore)
+
+                  let reads = median (fun () -> (Charts.stage spec (after ())).DrawnRows |> ignore)
+
+                  printfn
+                      "chart-reading benchmark (%s): separate passes %.3f ms, one reading %.3f ms (%.2fx); the reading alone %.3f ms"
+                      name
+                      separate
+                      staged
+                      (separate / staged)
+                      reads
+
+              report "12 rows, one series" (line [ "y" ]) (fun () -> small) (fun () -> small)
+
+              let listed () =
+                  BindingResolver.TableRows(wide.Schema, BindingResolver.TableRows.OfTable(wide).Rows) :> Row seq
+
+              let columnar () =
+                  BindingResolver.TableRows.OfTable wide :> Row seq
+
+              report "2,000 x 24 table, two series" (line [ "m01"; "m02" ]) listed columnar
+              report "2,000 x 24 table, derived series" (line []) listed columnar
+          }
+
           test "the server draws an exportable chart's two layouts, table and file from one reading" {
               let rows, reads =
                   counted [ for i in 1..6 -> Map.ofList [ "x", box (sprintf "q%d" i); "v", box (float i * 3.0) ] ]
