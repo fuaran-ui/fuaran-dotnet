@@ -211,6 +211,7 @@
     <Compile Include="HostOnlyEnvelopeTests.fs" />
     <Compile Include="StaticTableSourceTests.fs" />
     <Compile Include="IdlCopyTests.fs" />
+    <Compile Include="DialectVerifyReferencesTests.fs" />
     <!-- Phase 1772 — the node-kind near-miss table: each recorded token answered
          with its repair, and the byte-identity control that keeps every other
          token's refusal exactly as it was. Reads no corpus fixture: the subject
