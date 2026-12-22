@@ -7816,6 +7816,45 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.125.0 — the slot after 0.124.0 (DRAFT — untagged), opened by Phase 3125 (a chart with many marks), whose change is breaking
+
+- **The slot opened after 0.124.0 was released (tagged `v0.124.0` at fc4e4aad).** Phase 3125's entries follow.
+
+### What rides this slot — Phase 3125 (a canvas for a chart with many marks, and what an AG Charts host is handed)
+
+**Class: breaking.** On the wire nothing moves, and no golden or server markup does. On the .NET surface it is breaking
+by the record rule: `RenderPolicy` and `AgAdapterOptions` each gain a field. The decision is D89 (`docs/DECISIONS.md`).
+
+**What a consumer gains.**
+
+- **`Fuaran.UI.Renderer` (the F# client) paints a lowered chart of more than 5,000 marks on one `<canvas>`**, with the
+  `<svg>`'s name, data table, clicks and tooltips. `RenderPolicy.MarkSurface` sets it: `MarkSurfacePolicy.CanvasAbove n`
+  (5,000 by default, `MarkSurfacePolicy.CanvasMarkThreshold`) or `MarkSurfacePolicy.SvgOnly`. The server renderer emits
+  the `<svg>` whatever it says.
+- **An AG Charts host's charts draw, and answer a click.** The adapter handed AG the rows themselves, whose columns AG
+  cannot read, and a `nodeClick` listener that AG Charts 13 ignores. It now hands it plain values and `seriesNodeClick`.
+- **`AgChartPlan`** — what the adapter will tell AG Charts, as a value: `project` returns the options model, or every
+  `FallbackReason` for which the chart is the first-party lowering's instead. `AgAdapterOptions.ChartCapability` states
+  the package a host has loaded (`Community` by default).
+- **`DrawingSvg.marksExceed`, `DrawingSvg.accessibleName`, `DrawingSvg.paintAttributes`**, **`VisPlan.chartOn`** (`chart`
+  with a surface of the renderer's own) and **`Charts.presentValueOf`**, which were private or are new.
+- **A large `<svg>` chart is emitted in linear time in a browser.** 5,500 points took about half a minute, now a
+  fraction of a second; the bytes are the same.
+
+**What a consumer pays.**
+
+- **Record construction.** A `RenderPolicy` built as a full literal needs `MarkSurface`, and an `AgAdapterOptions` needs
+  `ChartCapability` (FS0764); `{ RenderPolicy.defaults with … }` and `{ AgAdapter.defaultOptions with … }` are
+  unaffected.
+- **`AgChartAdapter.renderChartWithReady`** takes the capability as its first argument. `renderChart` is unchanged.
+- **A browser test or stylesheet that reads a mark's element** finds none in a chart over the threshold. `SvgOnly` keeps
+  them.
+- **An AG Charts host sees some charts change hands.** A chart AG does not draw in full is now drawn by the first-party
+  lowering, the heatmap of a Community host among them, which AG drew as an empty box. The full list is in D89. A host
+  with AG Charts Enterprise states it, and registers Enterprise's modules itself: under `Enterprise` the adapter no
+  longer registers Community's.
+- **Recompile.**
+
 ## 0.124.0 (RELEASED — tagged v0.124.0 at fc4e4aad, 2026-12-22) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
 
 - **The slot opened after 0.123.0 was released (`fuaran#2777`, tagged `v0.123.0` at 83bbb335).** Phase 2777's entries follow.

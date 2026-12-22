@@ -307,3 +307,21 @@ caching the evaluation is not this phase.
 and still does: each render evaluates each chart's `Transform` afresh, so its rows are new and its reading is new.
 The 400 DOM changes on `table-200` and the 360 attribute writes on `shell-40` are not chart reading; the phase leaves
 them as they were.
+
+## A chart with thousands of marks (Phase 3125)
+
+Above `RenderPolicy.MarkSurface`'s threshold (5,000 marks by default) a lowered chart is painted on one `<canvas>`
+instead of being one SVG element a mark (D89). The reader keeps the name, the data table, the clicks and the tooltips;
+a host that needs the elements themselves sets `MarkSurfacePolicy.SvgOnly`.
+
+The canvas makes such a chart cheap. It does not make it readable, and the lowering refuses a series past 10,000 points
+on any surface. For a long ordered series, reduce the rows in the chart's own pipeline first:
+
+| The question the chart answers | Reduce with | What it keeps |
+|---|---|---|
+| What shape does the line have? | `lttb` (`x`, `y`, `threshold`) | About `threshold` whole rows, those whose removal would change the line's shape most |
+| How far did it swing, and when? | `envelopeBin` (`x`, `y`, `buckets`) | The first, least, greatest and last row of each of `buckets` equal spans, so no spike is lost |
+
+Either keeps rows the data holds, never an average, so a click on a point still finds its row. A few hundred to a
+thousand rows is enough for a chart 1,000 pixels wide. Both read an ordered column: a scatter is not one, and is
+better filtered, grouped, or drawn as a heatmap of counts.

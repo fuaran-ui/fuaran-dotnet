@@ -753,6 +753,43 @@ let agChartTests =
                               (sprintf "%A, %s, %s" kind channel label)
           }
 
+          test "every member of a chart has been weighed against what AG draws" {
+              // A member added to `ChartSpec` stops here until D89's table and
+              // `AgChartPlan.project` say what an AG host does with it.
+              Expect.equal
+                  (FSharp.Reflection.FSharpType.GetRecordFields typeof<ChartSpec<obj>>
+                   |> Array.map _.Name
+                   |> set)
+                  (set
+                      [ "Kind"
+                        "Source"
+                        "XField"
+                        "YFields"
+                        "Stacked"
+                        "Orientation"
+                        "SortBy"
+                        "Title"
+                        "Subtitle"
+                        "XTitle"
+                        "YTitle"
+                        "LegendPosition"
+                        "OnPointClick"
+                        // The table's export is the renderer's, beside any surface.
+                        "Exportable"
+                        // Declined, on some kind or package.
+                        "WithheldField"
+                        "PathField"
+                        "FacetField"
+                        "Interval"
+                        "SizeField"
+                        "XScale"
+                        "Annotations"
+                        "ValueFormat"
+                        "DataLabels"
+                        "Scale" ])
+                  "the members `project` reads"
+          }
+
           test "a community host's heatmap is the first-party lowering's to draw" {
               Expect.equal
                   (projected AgChartPlan.ChartBackendCapability.Community (base' ChartKind.Heatmap) heatRows)

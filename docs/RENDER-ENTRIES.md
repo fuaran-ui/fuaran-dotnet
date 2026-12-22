@@ -37,7 +37,7 @@ Adjust what you need with `with`. Do **not** spell the record out in full: a ful
 construction site that every new field breaks, and the builder is the one place a new field gets its
 default. `RenderContext.inScope scopeId ctx` renders under a runtime scope (below).
 
-The four settings that decide what a document may do, rather than what it shows, live in one
+The settings that decide what a document may do, rather than what it shows, live in one
 `Policy: RenderPolicy` record (`Fuaran.UI.Renderer.Core`), and the server's `ServerRenderContext`
 holds the same record, so a posture moves on both tiers together:
 
@@ -47,6 +47,7 @@ holds the same record, so a posture moves on both tiers together:
 | `CustomHashFloor` | This render's own `Custom` content-hash floor. Raise-only: the stricter of it and the process floor applies. | `None` (the process floor) |
 | `Csp` | The Content-Security-Policy posture: `Permissive` emits inline styles, `Strict nonce` emits generated classes. | `Csp.Permissive` |
 | `Scope` | The runtime scope this tree renders under. | `None` (the root scope) |
+| `MarkSurface` | What the client draws a chart with many marks on: `CanvasAbove n` paints one with more than `n` on a canvas, `SvgOnly` never does. No server render reads it. | `CanvasAbove 5000` |
 
 ## Subtree memoisation (Phase 2547)
 

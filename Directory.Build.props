@@ -935,8 +935,15 @@
          breaking for a consumer that constructs the record) and draws a
          server chart in two layouts, which a pre-1.0 line takes as the next
          minor: this number. An UNTAGGED DRAFT: changes of this class or lower
-         ride it. See STABILITY.md "0.124.0". -->
-    <Version>0.124.0</Version>
+         ride it. See STABILITY.md "0.124.0".
+         0.125.0 (Phase 3125, 2026-12-22) - v0.124.0 is RELEASED (tagged at
+         fc4e4aad), so nothing rides it. This slot is opened after it for
+         Phase 3125, which adds MarkSurface to RenderPolicy and
+         ChartCapability to AgAdapterOptions (a record field is breaking for
+         a consumer that constructs the record), which a pre-1.0 line takes
+         as the next minor: this number. An UNTAGGED DRAFT: changes of this
+         class or lower ride it. See STABILITY.md "0.125.0". -->
+    <Version>0.125.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

@@ -173,6 +173,7 @@ name.
 | `Render.fs` — `DataGrid` cell `Progress` fill | Continuous width | The F# server tier renders `DataGrid` as a placeholder and emits no cells at all, so this markup is created after hydration, not adopted from the document |
 | `RatingControl.fs` — the per-star `--fuaran-rating-fill` | Continuous fraction | The server's floor for `Rating` is a native radio group — deliberately different markup (`docs/SSR.md`), so again nothing to hydrate onto |
 | `AgGridAdapter.fs` (wrapper size, cell progress fill), `AgChartAdapter.fs` (wrapper size) | Token sizes (`100%`, `320px`, `200px`) and one continuous width | These wrap AG Grid / AG Charts, which **write inline styles themselves at runtime** on every element they own. A page that mounts one cannot be served nonce-only whatever this renderer does, so changing three wrapper declarations would buy nothing and would imply a guarantee that is not available |
+| `DrawingCanvas.fs` — the canvas a chart with many marks is painted on (Phase 3125) | `width: 100%` and the drawing's own proportion as `aspect-ratio` | Never in a server or string render, which draws the chart's `<svg>`; React and the probe set both through the style object, which `style-src` does not govern |
 
 **Not a style seam at all**, recorded because a reader will ask: `DrawingSvg` emits SVG
 **presentation attributes** (`fill=`, `stroke=`, `opacity=`), not a `style` attribute. Those are

@@ -10,6 +10,83 @@ consequence.
 
 ---
 
+## 2026-12-22 — D89: a chart of more than 5,000 marks is painted on one canvas in the browser, and an AG Charts host is handed only the charts AG draws in full
+
+**Decided (Phase 3125).** A lowered chart is one SVG element a mark. Past a few thousand, building, laying out and
+hovering over those elements costs a page more than the picture is worth, so the client renderers paint such a chart on
+one `<canvas>` and answer the pointer from an index of their own. The drawing is the same `Drawing` subtree, so there is
+no second lowering and nothing on the wire. Separately, the AG Charts adapter used to pass over whatever its library
+could not draw; it now decides that first, as a value, and declines the chart by name. Ten rulings follow.
+
+1. **Only a lowered chart, only in the client, strictly above the threshold.** `RenderPolicy.MarkSurface` is
+   `CanvasAbove 5000` (`MarkSurfacePolicy.CanvasMarkThreshold`) by default, another number, or `SvgOnly`. A mark is an
+   element the `<svg>` would create, chrome included; a group is not one. At the threshold and below, the markup is the
+   markup it was, byte for byte. An authored `Drawing` is an `<svg>` at any size: a host may style or address its
+   elements, and nothing lowered it. A server or string render never reads the member.
+2. **The first render over a served page is the served `<svg>`.** The canvas takes over after the page has mounted.
+3. **A canvas paints the drawing or does not try.** The scene is every leaf element in paint order with the attributes
+   it draws with. A drawing with a translucent group, a translucent element that both fills and strokes, a path stroked
+   by its group alone, or groups nested past the wire's depth limit is an `<svg>`; so is one whose elements a
+   stylesheet has filtered, blended, clipped, masked, transformed or filled with a `url()`, and every chart on a page
+   with no 2D context or no `ResizeObserver`. The whole chart falls back, never one element of it. No chart the
+   lowering draws today is declined for its own shapes.
+4. **Colours and fonts are the page's.** One hidden element for each distinct look is styled by the page and read back,
+   so a token, `currentColor`, a host's own rule and a forced palette resolve as they do for the `<svg>`. They are read
+   again when an ancestor's attributes, the head or a colour-scheme query changes, at most once a frame, and the
+   surface is painted again only when one moved; also for a new size, a new pixel density and a font arriving.
+5. **A canvas is the same thing to its reader.** It carries the `<svg>`'s role, name and `aria-details`, stands beside
+   the same data table and is measured for the same two layouts. A click identifies the mark an `<svg>` click would and
+   goes to the same decision (the host's handler, else the selection store). The text under the pointer is the mark's
+   `<title>`, set as the canvas's own `title`: the browser's tooltip, as before, and never markup.
+6. **The index is a uniform grid.** A cell is as wide and as tall as the mean element's box. The grid is then coarsened
+   until it has at most 4 cells an element. An element is listed in each cell its box touches, up to 64; one that spans
+   more (an axis, a gridline, a band) goes on a short list every query reads. So the index holds at most 64 entries an
+   element, and a query on 11,000 scattered points tests a few dozen. A candidate is then tested exactly, fill and
+   stroke, and the last painted one wins. The index is built on the first question, not on the first paint.
+7. **A print is the canvas at four times the density**, within the 16,384-pixel side and 16-megapixel limits browsers
+   hold a canvas to. Swapping in the `<svg>` was considered: a chart this size can be over the emitter's
+   million-character ceiling, where the `<svg>` is a refusal. Print-only colour rules are not applied to it.
+8. **A canvas makes a large chart cheap, not legible.** Ten thousand points hide each other on either surface. Reduce a
+   long ordered series before it is drawn, in its own pipeline: `Lttb` keeps the rows that carry a line's shape,
+   `EnvelopeBin` keeps each span's first, least, greatest and last row so no spike is lost. Use one past 10,000 rows,
+   where the lowering refuses a series in any case. Neither is for a scatter, whose rows have no order to keep.
+9. **AG Charts is asked for a chart only when it draws all of it.** The host states which package it has
+   (`AgAdapterOptions.ChartCapability`, `Community` unless it says `Enterprise`; it is never detected).
+   `AgChartPlan.project` answers with everything AG is told, or with every reason to decline, and a declined chart is
+   the first-party lowering's:
+
+   | What the chart declares | Community | Enterprise | Why |
+   |---|---|---|---|
+   | Line, Bar, Area, Pie, Scatter with none of the below | drawn | drawn | |
+   | Heatmap | `enterprise-series` | drawn; `incomplete-heatmap` with no row or value field | an Enterprise series |
+   | `interval` on a Bar or a Scatter | `enterprise-error-bars` | drawn | error bars are Enterprise's |
+   | `interval` on another kind | `interval-band` | `interval-band` | AG has no shaded band |
+   | `withheldField` | `withheld-field` | `withheld-field` | AG leaves a gap; a withheld value says so |
+   | `pathField`, `facetField` | `path-field`, `facet-field` | the same | AG has neither |
+   | `sizeField` | `size-field` | `size-field` | AG sizes by diameter between two bounds, not by area |
+   | `xScale: Temporal` | `temporal-axis` | `temporal-axis` | AG reads `Date` values the rows do not hold |
+   | `annotations` | `annotations` | `annotations` | a cross-line does not widen the axis to reach it |
+   | `valueFormat`, `dataLabels: Ends` | `value-format`, `data-labels` | the same | formatted and placed by other rules |
+   | `scale` | `declared-colour-scale` | the same | AG spreads its colours over the data's own extent |
+   | a category on two rows of a Bar, Line or Area | `repeated-category` | the same | AG draws both at one place |
+   | more derived series than a chart draws | `too-many-series` | the same | the lowering says so in its place |
+
+10. **AG is handed values, not rows.** Each datum is plain cells, read by the lowering's own number reader, with the
+    row beside them for a click to hand back. The adapter used to pass the rows themselves, whose columns AG cannot
+    read, and a click listener under a name AG Charts 13 ignores.
+
+**Rejected.** A canvas for every chart: a small chart loses its elements to a host's stylesheet, a test and a search,
+for no gain. A WebGL surface: a dependency and a second text renderer, for a mark count the lowering already caps.
+Reducing the rows silently inside the renderer: the reader would see fewer points than the document has, and the
+document would not say so. Painting what a canvas can and drawing the rest in an `<svg>` above it: two surfaces to keep
+in register, and paint order lost. Guessing AG's package from its exports: a host that loads both would change its
+charts by import order.
+
+**Consequence.** Every host that draws in a browser owes the same threshold, the same fallbacks and the same answers to
+a click; the two client renderers here have them. A channel added to `ChartSpec` is a row of the table above before
+an AG host may be handed it, and a test over the record's fields goes red until it is. The threshold is a count of
+elements, not of rows: a stacked bar of three series passes it at a third of the categories.
+
 ## 2026-12-22 — D88: a chart's lowering reports what it had to give up to fit — `ChartLayoutDiagnostics`, one set of formulas and thresholds on every host
 
 **Decided (Phase 3124).** A chart can be valid, lower without a fault and still not be readable: its labels turned on
