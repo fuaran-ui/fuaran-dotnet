@@ -230,6 +230,17 @@ let tests =
 
               let! overCap = post l "alice" (Some s.Token) None (Some 200L) (String('x', 200))
               Expect.equal overCap 413 "an over-cap body is refused 413"
+
+              let chunkedOversize =
+                  """{"nodeId":"go","event":"click","payload":{"pad":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"""
+
+              let! chunkedOverCap = post l "alice" (Some s.Token) None None chunkedOversize
+
+              Expect.equal
+                  chunkedOverCap
+                  413
+                  "Phase 3036 — a chunked body with no Content-Length over MaxBodyBytes is refused 413"
+
               let! malformed = post l "alice" (Some s.Token) None None "not json"
               Expect.equal malformed 400 "a malformed body is refused 400"
               Expect.isEmpty host.Events "neither reached the handler"

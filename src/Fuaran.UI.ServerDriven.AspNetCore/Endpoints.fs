@@ -1,7 +1,9 @@
 module Fuaran.UI.ServerDriven.AspNetCore.Endpoints
 
 open System
+open System.Buffers
 open System.IO
+open System.Text
 open System.Threading
 open System.Threading.Tasks
 open Microsoft.AspNetCore.Http
@@ -464,6 +466,72 @@ let private admit (conn: ILiveConnection) (ev: LiveEvent) : LiveAdmission =
         other.Handle ev
         LiveAdmission.Accepted
 
+/// Read `stream` up to `maxBytes` using pooled byte buffers (Phase 3036).
+/// Returns `Error ()` immediately when the stream exceeds `maxBytes` — closing
+/// the chunked / length-less request bypass without buffering past the cap.
+let private readBoundedBodyAsync
+    (stream: Stream)
+    (maxBytes: int64)
+    (ct: CancellationToken)
+    : Task<Result<string, unit>> =
+    if maxBytes < 0L then
+        Task.FromResult(Error())
+    else
+        task {
+            let chunk = ArrayPool<byte>.Shared.Rent 8192
+            let mutable acc: byte[] option = None
+            let mutable total = 0
+            let mutable overCap = false
+            let mutable eof = false
+            let maxIntCap = int (min (int64 (Int32.MaxValue - 64)) maxBytes)
+
+            try
+                while not eof && not overCap do
+                    let! read = stream.ReadAsync(Memory<byte>(chunk, 0, chunk.Length), ct)
+
+                    if read = 0 then
+                        eof <- true
+                    elif int64 total + int64 read > maxBytes || total + read > maxIntCap then
+                        overCap <- true
+                    else
+                        let needed = total + read
+
+                        let target =
+                            match acc with
+                            | Some existing when existing.Length >= needed -> existing
+                            | Some existing ->
+                                let nextCap = min maxIntCap (max needed (existing.Length * 2))
+                                let grown = ArrayPool<byte>.Shared.Rent nextCap
+                                Buffer.BlockCopy(existing, 0, grown, 0, total)
+                                ArrayPool<byte>.Shared.Return(existing, false)
+                                acc <- Some grown
+                                grown
+                            | None ->
+                                let initCap = min maxIntCap (max needed 4096)
+                                let fresh = ArrayPool<byte>.Shared.Rent initCap
+                                acc <- Some fresh
+                                fresh
+
+                        Buffer.BlockCopy(chunk, 0, target, total, read)
+                        total <- needed
+
+                if overCap then
+                    return Error()
+                else
+                    let text =
+                        match acc with
+                        | None -> ""
+                        | Some buf -> Encoding.UTF8.GetString(buf, 0, total)
+
+                    return Ok text
+            finally
+                ArrayPool<byte>.Shared.Return(chunk, false)
+
+                match acc with
+                | Some buf -> ArrayPool<byte>.Shared.Return(buf, false)
+                | None -> ()
+        }
+
 let private eventHandler
     (config: LiveAppConfig<'Model, 'Msg>)
     (registry: ConnectionRegistry)
@@ -483,36 +551,33 @@ let private eventHandler
         | Some _, Error() -> ctx.Response.StatusCode <- 400 // Bad Request — malformed tab id
         | Some id, Ok tab ->
             let connId = LiveReconnect.connectionKey id tab
-            // Guard against an unbounded buffered read: a single inbound live event
-            // is a small JSON envelope, so reject anything past a sane cap (1 MB)
-            // with 413 before allocating the body. A client that advertises an
-            // over-cap Content-Length is rejected outright; bodies with no declared
-            // length fall through to the read (the StreamReader path) — those are
-            // bounded by Kestrel's own MaxRequestBodySize.
+            // Phase 3036 — enforce `MaxBodyBytes` both pre-read (when `Content-Length`
+            // is advertised) AND during streaming (closing chunked / HTTP/2 bodies
+            // that omit or under-declare `Content-Length`).
             let maxBodyBytes = config.MaxBodyBytes
 
             match ctx.Request.ContentLength |> Option.ofNullable with
-            | Some len when len > maxBodyBytes -> ctx.Response.StatusCode <- 413 // Payload Too Large
+            | Some len when len > maxBodyBytes || len < 0L -> ctx.Response.StatusCode <- 413 // Payload Too Large
             | _ ->
-                use sr = new StreamReader(ctx.Request.Body)
-                let! body = sr.ReadToEndAsync()
+                match! readBoundedBodyAsync ctx.Request.Body maxBodyBytes ctx.RequestAborted with
+                | Error() -> ctx.Response.StatusCode <- 413 // Payload Too Large
+                | Ok body ->
+                    // Guarded parse (Phase 211, C2/M1): a malformed body is a clean 400,
+                    // never an unhandled exception; both transports share this seam.
+                    match Inbound.tryParseLiveEvent connId body with
+                    | None -> ctx.Response.StatusCode <- 400 // Bad Request — malformed body
+                    | Some ev ->
+                        let admitted =
+                            match registry.TryGet connId with
+                            | Some conn -> admit conn ev
+                            | None -> LiveAdmission.Accepted // no live connection for this id — drop (default-deny)
 
-                // Guarded parse (Phase 211, C2/M1): a malformed body is a clean 400,
-                // never an unhandled exception; both transports share this seam.
-                match Inbound.tryParseLiveEvent connId body with
-                | None -> ctx.Response.StatusCode <- 400 // Bad Request — malformed body
-                | Some ev ->
-                    let admitted =
-                        match registry.TryGet connId with
-                        | Some conn -> admit conn ev
-                        | None -> LiveAdmission.Accepted // no live connection for this id — drop (default-deny)
-
-                    // Phase 3119 — a connection that refuses the event (its queue
-                    // is full) is told to the client as 429, so it can back off.
-                    ctx.Response.StatusCode <-
-                        match admitted with
-                        | LiveAdmission.Accepted -> 204
-                        | LiveAdmission.Refused -> 429 // Too Many Requests
+                        // Phase 3119 — a connection that refuses the event (its queue
+                        // is full) is told to the client as 429, so it can back off.
+                        ctx.Response.StatusCode <-
+                            match admitted with
+                            | LiveAdmission.Accepted -> 204
+                            | LiveAdmission.Refused -> 429 // Too Many Requests
     }
     :> Task
 

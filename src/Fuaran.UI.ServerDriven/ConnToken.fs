@@ -12,7 +12,7 @@ module Fuaran.UI.ServerDriven.ConnToken
 //
 //  This module makes the connId **unforgeable and principal-bound by
 //  construction** (default-deny by shape, not by discipline). The cookie value
-//  is `connId "." base64url(HMAC-SHA256(secret, connId "|" principal))`:
+//  is `connId "." base64url(HMAC-SHA256(secret, len32be(connId) || connId || len32be(principal) || principal))`:
 //
 //   - The HMAC is keyed by a server secret the client never sees, so a forged /
 //     guessed `connId` carries no valid signature — `verify` returns `None` and
@@ -47,6 +47,7 @@ module Fuaran.UI.ServerDriven.ConnToken
 #if !FABLE_COMPILER
 
 open System
+open System.Buffers.Binary
 open System.Security.Cryptography
 open System.Text
 
@@ -57,10 +58,20 @@ open System.Text
 /// restart-stable / multi-node tokens supplies its own stable secret.
 let freshSecret () : byte[] = RandomNumberGenerator.GetBytes 32
 
-/// The base64url-encoded HMAC-SHA256 of `connId "|" principal` under `secret`.
+/// The base64url-encoded HMAC-SHA256 over the injective length-prefixed framing
+/// `len32be(utf8(connId)) || utf8(connId) || len32be(utf8(principal)) || utf8(principal)`
+/// under `secret` (Phase 3036 — closes delimiter-shift collisions when `connId`
+/// or `principal` contains separators such as `|`).
 let private mac (secret: byte[]) (connId: string) (principal: string) : string =
+    let connBytes = Encoding.UTF8.GetBytes connId
+    let principalBytes = Encoding.UTF8.GetBytes principal
+    let preimage = Array.zeroCreate<byte> (8 + connBytes.Length + principalBytes.Length)
+    BinaryPrimitives.WriteInt32BigEndian(preimage.AsSpan(0, 4), connBytes.Length)
+    Buffer.BlockCopy(connBytes, 0, preimage, 4, connBytes.Length)
+    BinaryPrimitives.WriteInt32BigEndian(preimage.AsSpan(4 + connBytes.Length, 4), principalBytes.Length)
+    Buffer.BlockCopy(principalBytes, 0, preimage, 8 + connBytes.Length, principalBytes.Length)
     use h = new HMACSHA256(secret)
-    let bytes = h.ComputeHash(Encoding.UTF8.GetBytes(connId + "|" + principal))
+    let bytes = h.ComputeHash preimage
     // base64url (cookie-safe: no '+' '/' '=' that need escaping).
     Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
 
@@ -76,17 +87,23 @@ let sign (secret: byte[]) (principal: string) (connId: string) : string =
 /// altered `connId`, a forged / absent signature, or a principal mismatch. The
 /// caller treats `None` as 401 (default-deny) and never routes the event.
 let verify (secret: byte[]) (principal: string) (token: string) : string option =
-    match token.LastIndexOf '.' with
-    | i when i > 0 ->
-        let connId = token.Substring(0, i)
-        let presented = token.Substring(i + 1)
-        let expected = mac secret connId principal
+    if isNull (box secret) || isNull (box principal) || isNull (box token) then
+        None
+    else
+        match token.LastIndexOf '.' with
+        | i when i > 0 ->
+            let connId = token.Substring(0, i)
+            let presented = token.Substring(i + 1)
+            let expected = mac secret connId principal
 
-        if
-            CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes presented, Encoding.UTF8.GetBytes expected)
-        then
-            Some connId
-        else
-            None
-    | _ -> None
+            if
+                CryptographicOperations.FixedTimeEquals(
+                    Encoding.UTF8.GetBytes presented,
+                    Encoding.UTF8.GetBytes expected
+                )
+            then
+                Some connId
+            else
+                None
+        | _ -> None
 #endif

@@ -63,4 +63,13 @@ let connTokenTests =
               let token = ConnToken.sign secret "" "conn-anon"
               Expect.equal (ConnToken.verify secret "" token) (Some "conn-anon") "anon token verifies"
               Expect.isNone (ConnToken.verify secret "" "conn-anon") "but a bare id under anon is still rejected"
+          }
+
+          test "Phase 3036 — pipe delimiter in principal or connId cannot forge a cross-principal token" {
+              let token = ConnToken.sign secret "b|c" "a"
+              let sigPart = token.Substring(token.LastIndexOf '.' + 1)
+
+              Expect.isNone
+                  (ConnToken.verify secret "c" ("a|b." + sigPart))
+                  "delimiter shift across connId and principal must never collide on the HMAC pre-image"
           } ]
