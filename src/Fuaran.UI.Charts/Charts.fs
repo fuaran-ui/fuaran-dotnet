@@ -1013,7 +1013,7 @@ module private Decades =
         let mutable p = 1.0
 
         if x >= 1.0 then
-            while p * 10.0 <= x do
+            while p * 10.0 <= x && k < 400 do
                 p <- p * 10.0
                 k <- k + 1
         else

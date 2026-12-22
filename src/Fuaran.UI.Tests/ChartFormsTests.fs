@@ -685,6 +685,16 @@ let tests =
                   "evenly spaced"
           }
 
+          test "values further apart than a number can say still end in a drawing" {
+              // The span is infinite, and no power of ten passes it: the search for its
+              // decade must stop by itself.
+              let far =
+                  { find "scale-fit" with
+                      Rows = List.map (fun v -> [ Some(JStr "Mon"); Some(JFloat v) ]) [ -1.7e308; 1.7e308 ] }
+
+              Expect.equal (lowered far).ViewBox (lowered (find "scale-fit")).ViewBox "the canvas"
+          }
+
           test "a value its axis cannot place refuses the chart, and a withheld one says nothing" {
               match (let case = find "scale-log-zero-refused" in Charts.tryLower case.Spec (rowsOf case)) with
               | Error(Charts.NonPositiveOnLog("load", "Tue", "0", 2)) -> ()
