@@ -875,7 +875,8 @@ let private staticListCount (binding: Binding<'t list>) : int =
 /// one per (row × column); every other kind carries no data of its own.
 let nodeDataCost (node: Node<obj>) : int =
     match node.Kind with
-    | NodeKind.Chart spec -> Budget.satMul (staticSeqCount spec.Source) (max 1 (List.length spec.YFields))
+    | NodeKind.Chart spec ->
+        Budget.satMul (staticSeqCount spec.Source) (max 1 (List.length (Fuaran.UI.ChartColumns.series spec)))
     | NodeKind.DataGrid spec -> Budget.satMul (staticSeqCount spec.Source) (max 1 (List.length spec.Columns))
     | NodeKind.Map spec -> staticListCount spec.Source
     | NodeKind.Sparkline spec -> staticListCount spec.Source
@@ -913,7 +914,15 @@ let queryReaders (node: Node<obj>) : QueryReader list =
     | NodeKind.Chart spec ->
         match slotOf spec.Source with
         | None -> []
-        | Some slot -> reader slot (spec.XField :: spec.YFields) false
+        | Some slot ->
+            let channels = Fuaran.UI.ChartColumns.channels spec |> List.map _.Column
+
+            reader
+                slot
+                (spec.XField :: Fuaran.UI.ChartColumns.series spec
+                 @ Option.toList spec.WithheldField
+                 @ channels)
+                false
 
     | _ -> []
 

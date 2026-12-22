@@ -650,6 +650,20 @@ type ChartStyle =
         /// or an `Area`: a wash under the series, below `AreaFillOpacity`'s
         /// own role as the series fill.
         IntervalBandOpacity: float
+
+        // ── Series roles (Phase 3126) ──
+        //
+        // A role is said in words wherever the series is named; these are how it
+        // also looks. The chart's wire carries the role alone.
+        /// The dash of a `Forecast` line: lengths of ink and of gap, in turn. A
+        /// line's ends are round, so each dash is longer than its length by the
+        /// stroke's width and each gap shorter by as much.
+        ForecastDash: float list
+        /// The opacity of a `Forecast` bar, and the share of an area's own fill
+        /// opacity a `Forecast` area takes. No stroke is added.
+        ForecastOpacity: float
+        /// The opacity of a `Comparison` mark, on the same terms, its line included.
+        ComparisonOpacity: float
     }
 
 /// Phase 2777 (D87) — the layout a chart is lowered for: the canvas and type
@@ -866,7 +880,10 @@ module ChartStyle =
           ScatterMinRadius = 2.0
           ScatterMaxRadius = 16.0
           IntervalCapWidth = 8.0
-          IntervalBandOpacity = 0.2 }
+          IntervalBandOpacity = 0.2
+          ForecastDash = [ 6.0; 6.0 ]
+          ForecastOpacity = 0.5
+          ComparisonOpacity = 0.4 }
 
     /// Phase 2777 (D87) — the compact layout over `style`: the canvas, margins,
     /// type sizes, title block, tick count, unit mode and legend placement of a
@@ -1691,6 +1708,11 @@ let private withheldWord = "withheld"
 /// Phase 2654 — the readout of an interval band (a series-level mark).
 let private intervalWord = "interval"
 
+/// Phase 3126 (D90) — the fact a mark was drawn from, on the marks that are one
+/// datum each: a bar or a stack's segment, a scatter point, a pie slice, a
+/// heatmap cell. A line or an area is one mark over many facts and carries none.
+let private withFact (fact: string option) (style: DrawStyle) : DrawStyle = { style with FactId = fact }
+
 /// Phase 2654 — the dash between an interval's two ends in a readout.
 let private intervalDash = " – "
 
@@ -1897,6 +1919,9 @@ type ChartRefusal =
     | TooManyPoints of atLeast: int * limit: int
     /// Phase 2843 (D86) — more distinct facet values than `MaxFacets`.
     | TooManyFacets of facets: int * limit: int
+    /// Phase 3126 (D90) — a `normalized` chart stacks this many negative values,
+    /// and a share of a total has no meaning below zero.
+    | NegativeShares of count: int
 
 module ChartLimits =
     /// The shipped defaults. 32 series exceeds any legible categorical palette
@@ -1924,6 +1949,11 @@ let describeRefusal (r: ChartRefusal) : string =
     | TooManyPoints(atLeast, limit) ->
         sprintf "Chart not rendered: at least %d data points exceeds the limit of %d per series." atLeast limit
     | TooManyFacets(facets, limit) -> sprintf "Chart not rendered: %d facets exceeds the limit of %d." facets limit
+    | NegativeShares count ->
+        sprintf
+            "Chart not rendered: %d negative %s; a share of a total has no meaning below zero."
+            count
+            (if count = 1 then "value" else "values")
 
 // ─── The accessible summary (Phase 921) ──────────────────────────────────────
 //
@@ -2024,19 +2054,6 @@ let private clampText (maxChars: int) (s: string) : string =
 
         s.Substring(0, cut) + TextMetrics.Ellipsis
 
-/// The chart's kind in words — the summary's opening clause. `Stacked` earns a
-/// word only on the two arms where it changes the geometry (the same rule the
-/// lowering itself applies), so a `Stacked = true` Line does not announce a
-/// stacking that was ignored.
-let private summaryKindWords (kind: ChartKind) (stacked: bool) : string =
-    match kind with
-    | ChartKind.Bar -> if stacked then "Stacked bar chart" else "Bar chart"
-    | ChartKind.Line -> "Line chart"
-    | ChartKind.Area -> if stacked then "Stacked area chart" else "Area chart"
-    | ChartKind.Scatter -> "Scatter chart"
-    | ChartKind.Pie -> "Pie chart"
-    | ChartKind.Heatmap -> "Heatmap chart"
-
 /// Phase 2809 (D38) — a value cell, or `None` when it is MISSING. Present is a
 /// finite number, an exact decimal the float range holds, or a boolean (1/0, as
 /// FUARAN087 and the Heatmap arm read it); everything else — an empty cell, a
@@ -2082,7 +2099,7 @@ let withheldValuesRemoved<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Row l
     | None -> rows
     | Some _ ->
         let seriesFields =
-            match spec.Kind, spec.YFields with
+            match spec.Kind, ChartColumns.series spec with
             | ChartKind.Heatmap, _ :: values -> values
             | ChartKind.Heatmap, [] -> []
             | _, fields -> fields
@@ -2092,9 +2109,9 @@ let withheldValuesRemoved<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Row l
         // order are positions, not readouts, and stay.
         let valueFields =
             seriesFields
-            @ (match spec.Interval with
-               | Some iv -> [ iv.Low; iv.High ]
-               | None -> [])
+            @ (Option.toList spec.Interval
+               @ (spec.Series |> Option.defaultValue [] |> List.choose _.Interval)
+               |> List.collect (fun iv -> [ iv.Low; iv.High ]))
             @ Option.toList spec.SizeField
 
         rows
@@ -2134,6 +2151,7 @@ let private presentRuns (n: int) (present: int -> bool) : (int * int) list =
 /// Scatter.
 let private intervalApplies<'Msg> (spec: ChartSpec<'Msg>) : bool =
     spec.Interval.IsSome
+    && spec.Series.IsNone
     && List.length spec.YFields = 1
     && (match spec.Kind with
         | ChartKind.Bar
@@ -2141,6 +2159,197 @@ let private intervalApplies<'Msg> (spec: ChartSpec<'Msg>) : bool =
         | ChartKind.Area
         | ChartKind.Scatter -> true
         | _ -> false)
+
+// ─── The series, stated one by one (Phase 3126, D90, WIRE_FORMAT §3.6.47) ──────
+//
+// A chart names its series in `YFields` or states them in `Series`. The lowering
+// reads one form: `statedSeries` settles a stated list once, at admission, and
+// `plottedSeries` gives every chart's series as the same records, a `YFields`
+// column being a series with nothing else said about it. No stage after them asks
+// which of the two the author wrote.
+
+/// The chart with its stated series settled, and `YFields` their columns: one
+/// series a column, and what the validator refuses by name neutralised rather than
+/// drawn in part. `Series` is read on a Bar, Line or Area alone (FUARAN172); an
+/// `Interval` belongs to the series that states it (FUARAN208); the right axis is
+/// drawn beside a left one and never in a facet grid (FUARAN209).
+let private statedSeries<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
+    match spec.Series, spec.Kind with
+    | None, _ -> spec
+    | Some _, (ChartKind.Pie | ChartKind.Scatter | ChartKind.Heatmap) -> { spec with Series = None }
+    | Some stated, _ ->
+        let stated = stated |> List.distinctBy _.Field
+
+        let oneAxis =
+            spec.FacetField.IsSome || stated |> List.forall ChartColumns.isSecondary
+
+        { spec with
+            YFields = stated |> List.map _.Field
+            Interval = None
+            Series =
+                stated
+                |> List.map (fun s -> if oneAxis then { s with Axis = None } else s)
+                |> Some }
+
+/// One series as every stage reads it.
+[<RequireQualifiedAccess>]
+type private PlottedSeries =
+    {
+        Field: string
+        /// The author's label, where there is one.
+        Label: TextSource option
+        /// The series in words: its label where that is literal text, else its
+        /// column, then its role and its axis where either needs saying. What the
+        /// tip, the summary, the data table and the legend call it.
+        Words: string
+        /// Whether `Words` says a role or an axis beside the name.
+        Qualified: bool
+        Kind: ChartSeriesKind
+        Secondary: bool
+        Role: ChartSeriesRole
+        Stacked: bool
+        StackGroup: string option
+        Interval: ChartInterval option
+        FactField: string option
+    }
+
+/// The chart's series in the order it states them. On a Pie, a Scatter or a
+/// Heatmap the `Kind` is not read.
+let private plottedSeries<'Msg> (spec: ChartSpec<'Msg>) : PlottedSeries array =
+    let stated =
+        match spec.Series with
+        | Some stated -> stated
+        | None ->
+            spec.YFields
+            |> List.map (fun field ->
+                { Fuaran.UI.Defaults.chartSeries field with
+                    Interval = if intervalApplies spec then spec.Interval else None })
+
+    stated
+    |> List.map (fun s ->
+        let secondary = ChartColumns.isSecondary s
+        let role = s.Role |> Option.defaultValue ChartSeriesRole.Actual
+
+        let said =
+            [ match role with
+              | ChartSeriesRole.Actual -> ()
+              | ChartSeriesRole.Forecast -> yield "forecast"
+              | ChartSeriesRole.Comparison -> yield "comparison"
+              if secondary then
+                  yield "right axis" ]
+
+        let name =
+            match s.Label with
+            | Some(TextSource.Literal text) when text <> "" -> text
+            | _ -> s.Field
+
+        ({ Field = s.Field
+           Label = s.Label
+           Words =
+             if List.isEmpty said then
+                 name
+             else
+                 name + " (" + String.concat ", " said + ")"
+           Qualified = not (List.isEmpty said)
+           Kind = ChartColumns.seriesKind spec.Kind s
+           Secondary = secondary
+           Role = role
+           Stacked = ChartColumns.isStacked spec s
+           StackGroup = s.StackGroup
+           // A stacked mark ends at a running sum, so an interval of the series'
+           // own value would be drawn away from it (FUARAN208).
+           Interval =
+             if spec.Series.IsSome && ChartColumns.isStacked spec s then
+                 None
+             else
+                 s.Interval
+           FactField = s.FactField |> Option.orElse spec.FactField }
+        : PlottedSeries))
+    |> List.toArray
+
+/// The opacity a series' role gives its marks; an `Actual` series states none.
+let private roleOpacity (style: ChartStyle) (s: PlottedSeries) : float option =
+    match s.Role with
+    | ChartSeriesRole.Actual -> None
+    | ChartSeriesRole.Forecast -> Some style.ForecastOpacity
+    | ChartSeriesRole.Comparison -> Some style.ComparisonOpacity
+
+/// A bar's paint, and a legend square's.
+let private fillStyle (style: ChartStyle) (s: PlottedSeries) (colour: string) : DrawStyle =
+    match roleOpacity style s with
+    | Some opacity -> styleFillOpacity colour opacity
+    | None -> styleFill colour
+
+/// An area's paint: its role takes its share of the opacity every area has.
+let private washStyle (style: ChartStyle) (s: PlottedSeries) (colour: string) : DrawStyle =
+    styleFillOpacity colour (style.AreaFillOpacity * (roleOpacity style s |> Option.defaultValue 1.0))
+
+/// A line's stroke, and an area's edge: a forecast is dashed at full strength, a
+/// comparison is faint and whole.
+let private lineStyle (style: ChartStyle) (s: PlottedSeries) (colour: string) : DrawStyle =
+    let stroke = styleStroke colour style.SeriesStrokeWidth
+
+    match s.Role with
+    | ChartSeriesRole.Actual -> stroke
+    | ChartSeriesRole.Forecast ->
+        { stroke with
+            StrokeDash = Some style.ForecastDash }
+    | ChartSeriesRole.Comparison ->
+        { stroke with
+            Opacity = Some(Binding.Static(Some style.ComparisonOpacity)) }
+
+/// Whether the left axis measures SHARES: `Normalized` on a chart whose every
+/// left-axis series is stacked, with nothing stacked on the right. Anywhere else
+/// it is FUARAN210's refusal, and the chart is drawn as if it were absent.
+let private normalizedApplies<'Msg> (spec: ChartSpec<'Msg>) (plotted: PlottedSeries array) : bool =
+    spec.Normalized
+    && (match spec.Kind with
+        | ChartKind.Bar
+        | ChartKind.Line
+        | ChartKind.Area -> true
+        | _ -> false)
+    && not (Array.isEmpty plotted)
+    && plotted |> Array.forall (fun s -> s.Stacked <> s.Secondary)
+
+/// The chart's kind in words — the summary's opening clause. `Stacked` earns a
+/// word only on the two arms where it changes the geometry (the same rule the
+/// lowering itself applies), so a `Stacked = true` Line does not announce a
+/// stacking that was ignored.
+///
+/// Phase 3126 — a chart whose series are of more than one kind names each, in the
+/// order they are painted, and a stack of shares says so.
+let private summaryKindWords (kind: ChartKind) (normalized: bool) (plotted: PlottedSeries array) : string =
+    let drawn (k: ChartSeriesKind) (word: string) : string list =
+        match plotted |> Array.filter (fun s -> s.Kind = k) with
+        | [||] -> []
+        | ofKind when ofKind |> Array.exists _.Stacked ->
+            [ (if normalized then "100% stacked " else "stacked ") + word ]
+        | _ -> [ word ]
+
+    match kind with
+    | ChartKind.Scatter -> "Scatter chart"
+    | ChartKind.Pie -> "Pie chart"
+    | ChartKind.Heatmap -> "Heatmap chart"
+    | ChartKind.Bar
+    | ChartKind.Line
+    | ChartKind.Area ->
+        match
+            drawn ChartSeriesKind.Area "area"
+            @ drawn ChartSeriesKind.Bar "bar"
+            @ drawn ChartSeriesKind.Line "line"
+        with
+        | [] ->
+            (match kind with
+             | ChartKind.Bar -> "Bar chart"
+             | ChartKind.Area -> "Area chart"
+             | _ -> "Line chart")
+        | [ one ] -> string (System.Char.ToUpperInvariant one.[0]) + one.Substring 1 + " chart"
+        | many ->
+            "Combined "
+            + String.concat ", " (List.truncate (many.Length - 1) many)
+            + " and "
+            + List.last many
+            + " chart"
 
 /// Whether a Scatter-only channel is read.
 let private scatterChannel<'Msg> (spec: ChartSpec<'Msg>) (field: string option) : string option =
@@ -2170,6 +2379,13 @@ let horizontalApplies<'Msg> (spec: ChartSpec<'Msg>) : bool =
     spec.Kind = ChartKind.Bar
     && spec.Orientation = Orientation.Horizontal
     && spec.XScale <> Some ChartXScale.Temporal
+    // Phase 3126 (D90) — a stated list is drawn across when it is bars on one axis.
+    && spec.Series
+       |> Option.forall (
+           List.forall (fun s ->
+               ChartColumns.seriesKind spec.Kind s = ChartSeriesKind.Bar
+               && not (ChartColumns.isSecondary s))
+       )
 
 /// Phase 2843 (D86) — the facet column, where the kind draws a facet grid; a Pie
 /// or a Heatmap is FUARAN172's refusal and draws one chart.
@@ -2263,10 +2479,10 @@ let private derivedSeriesFieldsOfTable (columns: string list) (xField: string) (
 /// The series a chart plots over `rows`: its authored `YFields`, or — when the
 /// list is empty — the columns `derivedSeriesFields` reads off the rows.
 let seriesFieldsOf<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : string list =
-    match spec.YFields with
-    | [] -> derivedSeriesFields spec.XField rows
-    | authored -> authored
-
+    if ChartColumns.isDerived spec then
+        derivedSeriesFields spec.XField rows
+    else
+        ChartColumns.series spec
 
 /// Phase 2655 — a heatmap cell's category key: the x key and the row key, joined
 /// by `|`. The mark id is `valueField|x|row`; `rowOfMarkId` splits at the FIRST
@@ -2419,21 +2635,35 @@ type private SeriesData =
     {
         Categories: string array
         N: int
-        YFields: string array
+        /// The series in the order the chart states them (Phase 3126).
+        Plotted: PlottedSeries array
         /// One value per series per row; `None` is a MISSING or a WITHHELD value
         /// (Phase 2809), which no domain, sum, share, peak or label reads.
         Series: float option array array
         /// Phase 2809 — whether each row is withheld (`isWithheldRow`).
         Withheld: bool array
         M: int
-        Stacked: bool
-        CumsFor: int -> float array
+        /// Phase 3126 — whether the left axis measures shares (`normalizedApplies`).
+        Normalized: bool
+        /// Phase 3126 — the bar slots of a category, in first-appearance order: the
+        /// series of one stack share one, and any other bar series has its own.
+        Slots: int array array
+        /// Phase 3126 — where each value is drawn from and to: `0` to the value, or
+        /// its stack's running sums either side of it, a share of the stack's total
+        /// under `Normalized`. `None` draws nothing: a value missing or withheld,
+        /// and a share of a total of zero.
+        Spans: (float * float) option array array
+        /// Phase 3126 — the number each value is read out as: itself, or its share.
+        Shown: float option array array
+        /// Phase 3126 — each value's fact id (`FactField`), as text: `None` where
+        /// the value is not drawn as a mark of its own, or its cell is empty.
+        Facts: string option array array
         IsPie: bool
         ReferenceLines: (float * TextSource option) array
-        /// Phase 2654 — each row's interval as `(low, high)`, normalised; `None`
-        /// where either end is missing, the row is withheld, or no interval is
-        /// read. Length `N`.
-        Intervals: (float * float) option array
+        /// Phase 2654 — each series' interval on each row as `(low, high)`,
+        /// normalised; `None` where either end is missing, the row is withheld, or
+        /// the series reads no interval.
+        Intervals: (float * float) option array array
         /// Phase 2654 — each row's present, non-negative size (`SizeField`), or
         /// `[||]` when no size is read.
         Sizes: float option array
@@ -2446,6 +2676,9 @@ type private SeriesData =
         ValueBands: (int * float * float * TextSource option) array
         DataMin: float
         DataMax: float
+        /// Phase 3126 — the extent the right axis must span, where a series is read
+        /// against one.
+        RightExtent: (float * float) option
     }
 
 /// Computes `SeriesData`.
@@ -2470,7 +2703,8 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
 
     let n = List.length rows
 
-    let yFields = List.toArray spec.YFields
+    let plotted = plottedSeries spec
+    let normalized = normalizedApplies spec plotted
 
     // Phase 2809 (D38) — a withheld row's values are never read, so they join
     // the missing ones as `None` here and every reader below treats them alike;
@@ -2478,31 +2712,62 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
     let withheld = rows |> List.map (isWithheldRow spec.WithheldField) |> List.toArray
 
     let series =
-        yFields
-        |> Array.map (fun yf ->
+        plotted
+        |> Array.map (fun s ->
             rows
-            |> List.mapi (fun i r -> if withheld.[i] then None else presentValueOf r yf)
+            |> List.mapi (fun i r -> if withheld.[i] then None else presentValueOf r s.Field)
             |> List.toArray)
 
     let m = Array.length series
 
-    // Stacking applies to Bar + Area only (Phase 637). Values stack as-is by
-    // plain cumulative sum per category — deterministic and total; a negative
-    // value simply lowers the running sum (mixed-sign stacks are a validation
-    // concern, not a lowering one).
-    let stacked =
-        spec.Stacked
-        && (match spec.Kind with
-            | ChartKind.Bar
-            | ChartKind.Area -> true
-            | _ -> false)
+    // Stacking applies to bars and areas only (Phase 637), and a stack is one
+    // mark's, on one axis, in one group (Phase 3126): series that name no group
+    // share the unnamed one. Values stack as-is by plain cumulative sum per
+    // category — deterministic and total; a negative value simply lowers the
+    // running sum (mixed-sign stacks are a validation concern, not a lowering one).
+    let stacks: int array array =
+        [| 0 .. m - 1 |]
+        |> Array.filter (fun j -> plotted.[j].Stacked)
+        |> Array.groupBy (fun j -> plotted.[j].Kind, plotted.[j].Secondary, plotted.[j].StackGroup)
+        |> Array.map snd
 
-    /// Per-category running sums across the series, INCLUDING the leading 0
-    /// baseline: `cumsFor i` has length m+1. A missing or withheld value adds
-    /// nothing (Phase 2809): the stack is a sum of what is drawn.
-    let cumsFor (i: int) : float[] =
-        Array.init m (fun j -> series.[j].[i] |> Option.defaultValue 0.0)
-        |> Array.scan (+) 0.0
+    let slots: int array array =
+        [| 0 .. m - 1 |]
+        |> Array.filter (fun j -> plotted.[j].Kind = ChartSeriesKind.Bar)
+        |> Array.groupBy (fun j ->
+            stacks
+            |> Array.tryFindIndex (Array.contains j)
+            |> Option.defaultValue (stacks.Length + j))
+        |> Array.map snd
+
+    let spans: (float * float) option array array =
+        series |> Array.map (Array.map (Option.map (fun v -> 0.0, v)))
+
+    let shown: float option array array = series |> Array.map Array.copy
+
+    // Per stack and category, the running sums across its series, from 0. A
+    // missing or withheld value adds nothing (Phase 2809): the stack is a sum of
+    // what is drawn. Under `Normalized` every sum is taken over the stack's total,
+    // so the last is 1 exactly, and a total of zero has no shares to draw.
+    for stack in stacks do
+        for i in 0 .. n - 1 do
+            let value (j: int) =
+                series.[j].[i] |> Option.defaultValue 0.0
+
+            let sums = stack |> Array.map value |> Array.scan (+) 0.0
+            let total = sums.[stack.Length]
+
+            stack
+            |> Array.iteri (fun k j ->
+                if Option.isSome series.[j].[i] then
+                    if not normalized then
+                        spans.[j].[i] <- Some(sums.[k], sums.[k + 1])
+                    elif total > 0.0 then
+                        spans.[j].[i] <- Some(sums.[k] / total, sums.[k + 1] / total)
+                        shown.[j].[i] <- Some(value j / total)
+                    else
+                        spans.[j].[i] <- None
+                        shown.[j].[i] <- None)
 
     // Hoisted here from the legend section (Phase 1490): the annotation slot
     // below is neutralised on the polar arm, so the answer is needed before the
@@ -2529,6 +2794,12 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
     // gate and not the first: what it buys is that a lowering handed one anyway
     // — through a construction site neither gate sits on — draws the chart it
     // can rather than taking `niceDomain`, every gridline and every mark to NaN.
+    // Phase 3126 — an axis of shares runs from 0 to 1, so an address outside it
+    // names no place on the chart and is dropped with the non-finite ones.
+    let addressable (v: float) =
+        not (System.Double.IsNaN v || System.Double.IsInfinity v)
+        && (not normalized || (v >= 0.0 && v <= 1.0))
+
     let referenceLines: (float * TextSource option)[] =
         if isPie then
             [||]
@@ -2537,10 +2808,7 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
             |> Option.defaultValue []
             |> List.choose (fun a ->
                 match a with
-                | ChartAnnotation.ReferenceLine(v, label) when
-                    not (System.Double.IsNaN v || System.Double.IsInfinity v)
-                    ->
-                    Some(v, label)
+                | ChartAnnotation.ReferenceLine(v, label) when addressable v -> Some(v, label)
                 | _ -> None)
             |> List.toArray
 
@@ -2583,14 +2851,7 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
         rangeBandsDeclared
         |> Array.choose (fun (i, range, label) ->
             match range with
-            | ChartAnnotationRange.ValueRange(a, b) when
-                not (
-                    System.Double.IsNaN a
-                    || System.Double.IsInfinity a
-                    || System.Double.IsNaN b
-                    || System.Double.IsInfinity b
-                )
-                ->
+            | ChartAnnotationRange.ValueRange(a, b) when addressable a && addressable b ->
                 Some(i, min a b, max a b, label)
             | _ -> None)
 
@@ -2604,17 +2865,36 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
         |> List.mapi (fun i r -> if withheld.[i] then None else presentValueOf r field)
         |> List.toArray
 
-    let intervals: (float * float) option array =
-        match spec.Interval with
-        | Some iv when intervalApplies spec ->
-            Array.map2
-                (fun lo hi ->
-                    match lo, hi with
-                    | Some a, Some b -> Some(min a b, max a b)
-                    | _ -> None)
-                (readChannel iv.Low)
-                (readChannel iv.High)
-        | _ -> Array.create n None
+    let intervals: (float * float) option array array =
+        plotted
+        |> Array.map (fun s ->
+            match s.Interval with
+            | Some iv ->
+                Array.map2
+                    (fun lo hi ->
+                        match lo, hi with
+                        | Some a, Some b -> Some(min a b, max a b)
+                        | _ -> None)
+                    (readChannel iv.Low)
+                    (readChannel iv.High)
+            | None -> Array.create n None)
+
+    // Phase 3126 — a drawn value's fact id: its fact cell as the text a category is
+    // read as. An empty cell names no fact, and a value with no mark of its own
+    // (missing, withheld, a share of nothing) carries none.
+    let facts: string option array array =
+        plotted
+        |> Array.mapi (fun j s ->
+            match s.FactField with
+            | None -> Array.create n None
+            | Some field ->
+                rows
+                |> List.mapi (fun i r ->
+                    match spans.[j].[i], BindingResolver.projectRowFieldString r field with
+                    | None, _
+                    | _, "" -> None
+                    | Some _, fact -> Some fact)
+                |> List.toArray)
 
     let sizes: float option array =
         match scatterChannel spec spec.SizeField with
@@ -2647,14 +2927,17 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
             |> List.toArray
         | _ -> [||]
 
+    /// What the series of one axis are drawn across: both ends of every value,
+    /// and — Phase 2654 — of every interval, on the rule the annotations below
+    /// state: an error bar that ran off the axis would end where the data did not.
+    let drawnOn (secondary: bool) : float list =
+        [ for j in 0 .. m - 1 do
+              if plotted.[j].Secondary = secondary then
+                  for ends in Array.append (Array.choose id spans.[j]) (Array.choose id intervals.[j]) do
+                      yield! [ fst ends; snd ends ] ]
+
     let allValues =
-        let vs =
-            if stacked then
-                [ for i in 0 .. n - 1 do
-                      yield! cumsFor i ]
-            else
-                [ for s in series do
-                      yield! Array.choose id s ]
+        let vs = drawnOn false
 
         // §4l rule 3 — AN ADDRESS PARTICIPATES IN THE DOMAIN IT ADDRESSES, on
         // the same terms the series data does, and BEFORE `niceDomain` runs. A
@@ -2675,15 +2958,6 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
             @ [ for _, lo, hi, _ in valueBands do
                     yield! [ lo; hi ] ]
 
-        // Phase 2654 — an interval's ends join the domain on the same rule: an
-        // error bar that ran off the axis would end where the data did not.
-        let vs =
-            vs
-            @ [ for iv in intervals do
-                    match iv with
-                    | Some(lo, hi) -> yield! [ lo; hi ]
-                    | None -> () ]
-
         match vs with
         | [] -> [ 0.0 ]
         | vs -> vs
@@ -2691,14 +2965,25 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
     let dataMin = List.min allValues
     let dataMax = List.max allValues
 
+    // The right axis spans its own series alone: an annotation addresses the left.
+    let rightExtent =
+        if plotted |> Array.exists _.Secondary then
+            let vs = 0.0 :: drawnOn true
+            Some(List.min vs, List.max vs)
+        else
+            None
+
     { Categories = categories
       N = n
-      YFields = yFields
+      Plotted = plotted
       Series = series
       Withheld = withheld
       M = m
-      Stacked = stacked
-      CumsFor = cumsFor
+      Normalized = normalized
+      Slots = slots
+      Spans = spans
+      Shown = shown
+      Facts = facts
       IsPie = isPie
       ReferenceLines = referenceLines
       Intervals = intervals
@@ -2708,7 +2993,8 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
       RangeBandsDeclared = rangeBandsDeclared
       ValueBands = valueBands
       DataMin = dataMin
-      DataMax = dataMax }
+      DataMax = dataMax
+      RightExtent = rightExtent }
 
 /// The value (y) axis in data space: the nice domain and its ticks, the display unit, and the one
 /// formatter every tick, data label and tooltip writes a value through.
@@ -2727,26 +3013,46 @@ type private ValueAxis =
         /// Phase 2654 — an interval's readout: "Series · Category · low – high".
         IntervalTip: string -> string -> float -> float -> DrawStyle -> DrawStyle
         SeriesTip: string -> DrawStyle -> DrawStyle
+        /// Phase 3126 — the right axis, where a series is read against one: the
+        /// same record in its own format, its zero at the height of this one's.
+        Right: ValueAxis option
     }
 
-/// Computes `ValueAxis`.
-let private valueAxis<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (data: SeriesData) : ValueAxis =
-    let dataMin = data.DataMin
-    let dataMax = data.DataMax
+/// Phase 3126 (D90) — two axes on one set of gridlines. Each keeps its own nice
+/// step, and both take the larger count of steps above zero and the larger count
+/// below it, so zero is at one height and every tick of either is level with a
+/// tick of the other. The ticks are whole steps, unrounded: a rate's step is
+/// often finer than the two decimals `niceDomain` rounds its own to.
+let private levelledDomains
+    (left: float * float * float * float list)
+    (right: float * float * float * float list)
+    : (float * float * float * float list) * (float * float * float * float list) =
+    let steps (niceLo: float, niceHi: float, step: float, _: float list) =
+        int (System.Math.Round(-niceLo / step)), int (System.Math.Round(niceHi / step))
 
-    // Bars + lines share a zero-anchored domain — deterministic + honest for
-    // bars. Stacked domains come from the cumulative partial sums, so the axis
-    // covers the stack totals, never a single series' range.
-    let niceLo, niceHi, yStep, ticks =
-        niceDomain style.TargetTickCount (min 0.0 dataMin) (max 0.0 dataMax)
+    let belowLeft, aboveLeft = steps left
+    let belowRight, aboveRight = steps right
+    let below = max belowLeft belowRight
+    let above = max aboveLeft aboveRight
 
+    let levelled (_: float, _: float, step: float, _: float list) =
+        -(float below) * step, float above * step, step, [ for i in -below .. above -> float i * step ]
+
+    levelled left, levelled right
+
+/// One value axis over a settled domain, writing through `valueFormat`. With
+/// `shares` it measures them, and a readout gives one to a tenth of a percent.
+let private axisOver
+    (style: ChartStyle)
+    (valueFormat: Format option)
+    (shares: bool)
+    (niceLo: float, niceHi: float, yStep: float, ticks: float list)
+    : ValueAxis =
     // ── Value-axis number formatting (Phase 876) ──
     // The declared meaning (`ChartSpec.ValueFormat`) chooses the arms; the
     // style chooses whether a large magnitude is stated once as a display unit;
     // the tick STEP chooses the precision. The unit is resolved from the
     // PRINTED magnitude, so a `Percent` axis is measured after its ×100.
-    let valueFormat = spec.ValueFormat
-
     let yDisplayUnit =
         resolveDisplayUnit style valueFormat (max (abs niceLo) (abs niceHi) * formatValueScale valueFormat)
 
@@ -2780,15 +3086,22 @@ let private valueAxis<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (data: S
     // Everything else is the shared formatter (`formatValue`), so thousands
     // grouping, the round-half-up rule, the `%` suffix and the sign placement
     // are one implementation across ticks, labels and tips.
-    let tipValueText (v: float) : string = exactValueText valueFormat v
+    //
+    // Phase 3126 — a SHARE is a quotient, with no precision of its own to give,
+    // so its readout states one: a tenth of a percent.
+    let tipValueText (v: float) : string =
+        if shares then
+            exactValueText (Some(Format.Percent(Some 1))) v
+        else
+            exactValueText valueFormat v
 
     /// The readout for a PER-DATUM mark (a bar, a stack segment, a wedge, a
     /// scatter point): "Series · Category · value". Both leading parts are
     /// untrusted strings straight off the data feed — the renderer's XML escape
     /// is what makes that safe, and it is audited (SANITIZATION.md).
     ///
-    /// The series name is the FIELD name, matching the legend and `MarkId`
-    /// rather than the capitalised axis title: the legend is what a reader
+    /// The series name is the one the LEGEND gives it (`PlottedSeries.Words`),
+    /// not the capitalised axis title: the legend is what a reader
     /// cross-references a colour against, so the tip agrees with the legend.
     let datumTip (seriesField: string) (categoryKey: string) (v: float) (style: DrawStyle) : DrawStyle =
         withTip (seriesField + tipSeparator + categoryKey + tipSeparator + tipValueText v) style
@@ -2834,7 +3147,44 @@ let private valueAxis<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (data: S
       DatumTip = datumTip
       DatumTipWith = datumTipWith
       IntervalTip = intervalTip
-      SeriesTip = seriesTip }
+      SeriesTip = seriesTip
+      Right = None }
+
+/// Computes `ValueAxis`.
+let private valueAxis<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (data: SeriesData) : ValueAxis =
+    // Bars + lines share a zero-anchored domain — deterministic + honest for
+    // bars. Stacked domains come from the cumulative partial sums, so the axis
+    // covers the stack totals, never a single series' range. An axis of shares is
+    // 0 to 1 whatever was drawn on it.
+    let nice (lo: float) (hi: float) =
+        niceDomain style.TargetTickCount (min 0.0 lo) (max 0.0 hi)
+
+    let left =
+        if data.Normalized then
+            nice 0.0 1.0
+        else
+            nice data.DataMin data.DataMax
+
+    let leftFormat =
+        if data.Normalized then
+            Some(Format.Percent None)
+        else
+            spec.ValueFormat
+
+    match data.RightExtent with
+    | None -> axisOver style leftFormat data.Normalized left
+    | Some(lo, hi) ->
+        let left, right = levelledDomains left (nice lo hi)
+        let axis = axisOver style leftFormat data.Normalized left
+
+        { axis with
+            // No tick, and so no gridline, stands for a share that cannot be.
+            Ticks =
+                if data.Normalized then
+                    axis.Ticks |> List.filter (fun t -> t >= 0.0 && t <= 1.0)
+                else
+                    axis.Ticks
+            Right = Some(axisOver style spec.Y2Format false right) }
 
 /// The x axis in data space: which of the three x readings applies (band, linear numeric, temporal),
 /// the day values and x-anchored annotations of a temporal axis, and the x domain, ticks and tick text.
@@ -3113,6 +3463,11 @@ type private Frame =
         MarginTop: float
         YTickLabelText: float -> string
         PlotX0: float
+        /// Phase 3126 — the right axis's title, its tick text as drawn, and the
+        /// width its ticks and title take beside the plot: 0 with no right axis.
+        Y2Title: TextSource option
+        Y2TickLabelText: float -> string
+        Y2Band: float
         /// The pie's values, one per category; `None` is missing or withheld
         /// (Phase 2809) and takes no share of the total.
         PieValues: float option array
@@ -3172,19 +3527,30 @@ let private frame<'Msg>
         else
             axisTitleOf spec.XTitle spec.XField
 
-    // The y fallback is the capitalised FIRST y-field. It is the honest answer
+    // The y fallback is the capitalised FIRST y-field (Phase 3126: the first
+    // series read against that axis, by its label where it has one; and on an
+    // axis of shares, which measures no series, what it does measure). It is the honest answer
     // to "what is on this axis", where the retired `"Value"` literal named
     // neither the measure nor its unit — and it makes ONE rule cover both axes
     // rather than a rule for x and a constant for y. The multi-series chart is
     // the case it serves least well; there the legend already names every
     // series, and an author plotting genuinely different measures should
     // declare `YTitle`, which is precisely why the field exists.
+    let titleOn (secondary: bool) (declared: TextSource option) : TextSource option =
+        match data.Plotted |> Array.tryFind (fun s -> s.Secondary = secondary) with
+        | Some first -> axisTitleOf (declared |> Option.orElse first.Label) first.Field
+        | None -> declared
+
     let yTitle =
-        axisTitleOf
-            spec.YTitle
-            (match spec.YFields with
-             | f :: _ -> f
-             | [] -> "")
+        if data.Normalized then
+            axisTitleOf spec.YTitle "Share of total"
+        else
+            titleOn false spec.YTitle
+
+    let y2Title =
+        match valueAxis.Right with
+        | Some _ -> titleOn true spec.Y2Title
+        | None -> None
 
     // ── Top margin ──
     // A subtitle takes one line under the visible title, and EVERYTHING below
@@ -3213,16 +3579,20 @@ let private frame<'Msg>
     // runs vertically and is bounded against the plot height further down. That
     // is what keeps this acyclic — exactly the shape Phase 879 gave the x-axis
     // title's line in the bottom margin.
-    let yTitleBand =
-        match yTitle with
+    let titleBandOf (title: TextSource option) : float =
+        match title with
         | Some _ -> lineHeight + style.AxisLabelPadding
         | None -> 0.0
 
-    let tickTextBudget =
-        max 0.0 (leftCeiling - style.TickLabelGap - style.AxisLabelPadding - yTitleBand)
+    let yTitleBand = titleBandOf yTitle
 
-    let yTickLabelText (v: float) : string =
-        TextMetrics.truncateToWidth tickSize tickTextBudget (yTickText v)
+    let boundedTickText (titleBand: float) (tickText: float -> string) (v: float) : string =
+        let budget =
+            max 0.0 (leftCeiling - style.TickLabelGap - style.AxisLabelPadding - titleBand)
+
+        TextMetrics.truncateToWidth tickSize budget (tickText v)
+
+    let yTickLabelText = boundedTickText yTitleBand yTickText
 
     let requiredLeft =
         style.TickLabelGap
@@ -3233,6 +3603,25 @@ let private frame<'Msg>
     let marginLeft = r2 (max style.MarginLeft (min leftCeiling requiredLeft))
 
     let plotX0 = marginLeft
+
+    // ── The right axis's band (Phase 3126, D90) ──
+    // The left margin's own rule turned: the ticks clear the spine and the outer
+    // edge by the same constants, the title takes one line outboard of them, and
+    // the same ceiling truncates a column that would eat the plot.
+    let y2TickLabelText, y2Band =
+        match valueAxis.Right with
+        | None -> (fun _ -> ""), 0.0
+        | Some right ->
+            let titleBand = titleBandOf y2Title
+            let text = boundedTickText titleBand right.YTickText
+
+            let required =
+                style.TickLabelGap
+                + widestOf (right.Ticks |> List.map text)
+                + style.AxisLabelPadding
+                + titleBand
+
+            text, r2 (min leftCeiling required)
 
     // ── Legend placement (Phase 880; BAND overflow fallback 2026-08-18) ──────
     //
@@ -3284,6 +3673,9 @@ let private frame<'Msg>
       MarginTop = marginTop
       YTickLabelText = yTickLabelText
       PlotX0 = plotX0
+      Y2Title = y2Title
+      Y2TickLabelText = y2TickLabelText
+      Y2Band = y2Band
       PieValues = pieValues
       PieRefused = pieRefused
       PieFractions = pieFractions }
@@ -3294,6 +3686,13 @@ let private frame<'Msg>
 type private LegendLayout =
     {
         LegendEntries: (string * string) array
+        /// Phase 3126 — the entries drawn as a label whose text is not known here
+        /// (a bound or a translated one), index-aligned: it is drawn as authored,
+        /// and measured by the column's name.
+        LegendLabels: TextSource option array
+        /// Phase 3126 — whether each entry's swatch is a short line in the series'
+        /// own stroke rather than a square.
+        LineSwatches: bool array
         /// Phase 2809 — each entry's swatch paint, index-aligned with
         /// `LegendEntries`: the entry's colour, or, for a WITHHELD pie category,
         /// the outlined placeholder carrying that datum's mark and readout.
@@ -3316,8 +3715,7 @@ let private legendLayout<'Msg>
     (frame: Frame)
     : LegendLayout =
     let categories = data.Categories
-    let yFields = data.YFields
-    let m = data.M
+    let plotted = data.Plotted
     let isPie = data.IsPie
     let tickSize = frame.TickSize
     let lineHeight = frame.LineHeight
@@ -3334,10 +3732,18 @@ let private legendLayout<'Msg>
     /// and a single-series bar does not. Before this phase these were two
     /// separate emitters with two separate constant sets, and only one of them
     /// could honour a position.
+    // Phase 3126 — a series is legended when there is another beside it, or when
+    // its name must say a role or an axis. Where the chart draws more than one kind
+    // of mark, or a role a line shows by its stroke, a line's swatch is a line.
     // Phase 2809 (D38) — on the pie a MISSING category has no entry at all (a
     // `0%` entry would be the zero the gap rule removes), and a WITHHELD one has
     // the entry `name (withheld)`, whose outlined swatch IS the datum's
     // placeholder: the polar arm has no zero line to centre one on.
+    let lineSwatches =
+        not isPie
+        && (plotted |> Array.distinctBy _.Kind |> Array.length > 1
+            || plotted |> Array.exists (fun s -> s.Role <> ChartSeriesRole.Actual))
+
     let entriesWithSwatches: ((string * string) * DrawStyle)[] =
         if isPie then
             if pieRefused then
@@ -3349,8 +3755,8 @@ let private legendLayout<'Msg>
                         Some(
                             (colourFor style i, sprintf "%s (%s)" categories.[i] withheldWord),
                             withheldStyle style
-                            |> withMark yFields.[0] categories.[i]
-                            |> withheldTip yFields.[0] categories.[i]
+                            |> withMark plotted.[0].Field categories.[i]
+                            |> withheldTip plotted.[0].Words categories.[i]
                         )
                     elif Option.isNone frame.PieValues.[i] then
                         None
@@ -3366,8 +3772,14 @@ let private legendLayout<'Msg>
                             styleFill (colourFor style i)
                         ))
                 |> Array.choose id
-        elif m > 1 then
-            Array.init m (fun j -> (colourFor style j, yFields.[j]), styleFill (colourFor style j))
+        elif plotted.Length > 1 || plotted |> Array.exists _.Qualified then
+            plotted
+            |> Array.mapi (fun j s ->
+                (colourFor style j, s.Words),
+                if lineSwatches && s.Kind = ChartSeriesKind.Line then
+                    lineStyle style s (colourFor style j)
+                else
+                    fillStyle style s (colourFor style j))
         else
             [||]
 
@@ -3399,7 +3811,7 @@ let private legendLayout<'Msg>
     /// and it is the PLOT's width rather than the canvas-minus-declared-margins
     /// width: the band packs from `plotX0`, the autosized left margin, not from
     /// `style.MarginLeft`.
-    let bandAvailableW = style.Width - style.MarginRight - plotX0
+    let bandAvailableW = style.Width - max style.MarginRight frame.Y2Band - plotX0
 
     /// **The BAND overflow rule (operator decision, 2026-08-18).** An explicit
     /// `Top` or `Bottom` legend whose entries do not pack into one band row
@@ -3482,7 +3894,19 @@ let private legendLayout<'Msg>
         | ChartLegendPosition.Bottom -> r2 (lineHeight + style.AxisLabelPadding)
         | _ -> 0.0
 
+    let ofSeries (absent: 'T) (read: PlottedSeries -> 'T) : 'T array =
+        legendEntries
+        |> Array.mapi (fun j _ -> if isPie then absent else read plotted.[j])
+
     { LegendEntries = legendEntries
+      LegendLabels =
+        ofSeries None (fun s ->
+            match s.Label with
+            | Some(TextSource.Literal _)
+            | None -> None
+            | Some _ when s.Qualified -> None
+            | Some label -> Some label)
+      LineSwatches = ofSeries false (fun s -> lineSwatches && s.Kind = ChartSeriesKind.Line)
       SwatchStyles = entriesWithSwatches |> Array.map snd
       BandEntryWidth = bandEntryWidth
       BandOverflow = bandOverflow
@@ -3495,19 +3919,23 @@ let private legendLayout<'Msg>
 /// margin it needs, and `yScale` / `xScale` from data space to canvas coordinates.
 [<RequireQualifiedAccess>]
 type private PlotArea =
-    { PlotX1: float
-      PlotW: float
-      BandW: float
-      CentreX: int -> float
-      BoundaryX: int -> float
-      TiltDegrees: float
-      XLabelTexts: string array
-      PlotY0: float
-      PlotY1: float
-      PlotH: float
-      YScale: float -> float
-      XScaleRaw: float -> float
-      XScale: float -> float }
+    {
+        PlotX1: float
+        PlotW: float
+        BandW: float
+        CentreX: int -> float
+        BoundaryX: int -> float
+        TiltDegrees: float
+        XLabelTexts: string array
+        PlotY0: float
+        PlotY1: float
+        PlotH: float
+        YScale: float -> float
+        /// Phase 3126 — the right axis's scale; the left's own with no right axis.
+        Y2Scale: float -> float
+        XScaleRaw: float -> float
+        XScale: float -> float
+    }
 
 /// Computes `PlotArea`.
 let private plotArea<'Msg>
@@ -3542,7 +3970,13 @@ let private plotArea<'Msg>
     // label and the canvas edge, exactly as it was the clearance to the plot
     // before. Every other placement leaves `legendColumnW = 0`, so the pre-880
     // rectangle is recovered term-for-term.
-    let plotX1 = style.Width - style.MarginRight - legendColumnW
+    // Phase 3126 — a right axis's band sits between the plot and that column, or,
+    // with no column, takes the place of the margin it is wider than.
+    let plotX1 =
+        match legendLayout.LegendPos with
+        | ChartLegendPosition.Right -> style.Width - style.MarginRight - frame.Y2Band - legendColumnW
+        | _ -> style.Width - max style.MarginRight frame.Y2Band
+
     let plotW = plotX1 - plotX0
 
     let bandW = if n > 0 then plotW / float n else plotW
@@ -3708,8 +4142,15 @@ let private plotArea<'Msg>
     let plotY1 = style.Height - marginBottom
     let plotH = plotY1 - plotY0
 
-    let yScale (v: float) : float =
-        r2 (plotY1 - (v - niceLo) / (niceHi - niceLo) * plotH)
+    let scaleOver (lo: float) (hi: float) (v: float) : float =
+        r2 (plotY1 - (v - lo) / (hi - lo) * plotH)
+
+    let yScale = scaleOver niceLo niceHi
+
+    let y2Scale =
+        match valueAxis.Right with
+        | Some right -> scaleOver right.NiceLo right.NiceHi
+        | None -> yScale
 
     /// The x-scale before rounding. Split out by Phase 882 so the bar arms can
     /// derive an UNROUNDED slot origin from it: rounding a centre and then
@@ -3731,6 +4172,7 @@ let private plotArea<'Msg>
       PlotY1 = plotY1
       PlotH = plotH
       YScale = yScale
+      Y2Scale = y2Scale
       XScaleRaw = xScaleRaw
       XScale = xScale }
 
@@ -3789,9 +4231,19 @@ let private axisChrome<'Msg>
     // ── Axes + gridlines ──
     let axisStyle = styleStrokeInk style style.AxisOpacity style.AxisStrokeWidth
 
+    // Phase 3126 (D90) — the right axis has a spine, ticks, labels and a title of
+    // its own, and no gridline: a reader traces every mark on the left axis's, and
+    // the two sets of ticks are level (`levelledDomains`).
     let axes =
-        [ Shape.Line(r2 plotX0, r2 plotY0, r2 plotX0, r2 plotY1, axisStyle)
-          Shape.Line(r2 plotX0, r2 plotY1, r2 plotX1, r2 plotY1, axisStyle) ]
+        [ yield Shape.Line(r2 plotX0, r2 plotY0, r2 plotX0, r2 plotY1, axisStyle)
+          yield Shape.Line(r2 plotX0, r2 plotY1, r2 plotX1, r2 plotY1, axisStyle)
+          if valueAxis.Right.IsSome then
+              yield Shape.Line(r2 plotX1, r2 plotY0, r2 plotX1, r2 plotY1, axisStyle) ]
+
+    let rightTicks =
+        match valueAxis.Right with
+        | Some right -> right.Ticks |> List.map (fun t -> plot.Y2Scale t, frame.Y2TickLabelText t)
+        | None -> []
 
     let gridStyle = styleStrokeInk style style.GridOpacity style.GridStrokeWidth
 
@@ -3861,7 +4313,11 @@ let private axisChrome<'Msg>
                 elif n = 0 then []
                 else [ for i in 0..n -> xAt (boundaryX i) ]
 
-            yMarks @ xMarks
+            let y2Marks =
+                rightTicks
+                |> List.map (fun (y, _) -> Shape.Line(r2 plotX1, y, r2 (plotX1 + style.TickMarkLength), y, axisStyle))
+
+            yMarks @ xMarks @ y2Marks
 
     // y-axis tick labels — right-anchored (End) so the number column sits cleanly
     // in the left margin, ending just before the axis. The text is the
@@ -3876,6 +4332,16 @@ let private axisChrome<'Msg>
                 r2 (yScale t + style.TickLabelBaselineDy),
                 TextSource.Literal(yTickLabelText t),
                 textStyle style (Some style.LabelOpacity) TextAnchor.End tickSize Emphasis.Normal
+            ))
+
+    let y2TickLabels =
+        rightTicks
+        |> List.map (fun (y, text) ->
+            Shape.Label(
+                r2 (plotX1 + style.TickLabelGap),
+                r2 (y + style.TickLabelBaselineDy),
+                TextSource.Literal text,
+                textStyle style (Some style.LabelOpacity) TextAnchor.Start tickSize Emphasis.Normal
             ))
 
     // x-axis labels — band arms label each category under its band centre;
@@ -4018,14 +4484,48 @@ let private axisChrome<'Msg>
                   axisTitleStyle TextAnchor.Start
               ) ]
 
-    let axisTitles = xTitleShapes @ yTitleShapes @ unitSlotShapes
+    // Phase 3126 — the right axis's title and unit mirror the left's about the
+    // plot: the title turned the other way, so its glyphs stand towards the canvas
+    // edge as the left's do, and the unit ending where the left's begins. A
+    // subtitle does not suppress THIS unit: it states the chart's one unit, and a
+    // chart with a right axis has two.
+    let y2TitleShapes =
+        match valueAxis.Right with
+        | None -> []
+        | Some right ->
+            let outerX =
+                match legendLayout.LegendPos with
+                | ChartLegendPosition.Right -> plotX1 + frame.Y2Band
+                | _ -> style.Width
+
+            [ match frame.Y2Title with
+              | Some t ->
+                  yield
+                      Shape.Label(
+                          r2 (outerX - style.YAxisTitleOffsetX),
+                          r2 ((plotY0 + plotY1) / 2.0),
+                          boundText tickSize plotH t,
+                          { axisTitleStyle TextAnchor.Middle with
+                              Rotation = Some(r2 style.YAxisTitleDegrees) }
+                      )
+              | None -> ()
+              if right.YDisplayUnit.Label <> "" then
+                  yield
+                      Shape.Label(
+                          r2 (outerX - style.AxisTitleLeftX),
+                          r2 (plotY0 - style.AxisTitleTopOffset),
+                          TextSource.Literal right.YDisplayUnit.Label,
+                          axisTitleStyle TextAnchor.End
+                      ) ]
+
+    let axisTitles = xTitleShapes @ yTitleShapes @ unitSlotShapes @ y2TitleShapes
 
     { Axes = axes
       Gridlines = gridlines
       XGridlines = xGridlines
       ZeroLine = zeroLine
       TickMarks = tickMarks
-      YTickLabels = yTickLabels
+      YTickLabels = yTickLabels @ y2TickLabels
       XLabels = xLabels
       AxisTitles = axisTitles }
 
@@ -4033,13 +4533,18 @@ let private axisChrome<'Msg>
 /// the data labels and annotations place against.
 [<RequireQualifiedAccess>]
 type private SeriesMarks =
-    { XCentre: int -> float
-      StackedBarW: float
-      StackedBarX: int -> float
-      GroupedSubW: float
-      GroupedBarW: float
-      GroupedBarX: int -> int -> float
-      SeriesShapes: Shape list }
+    {
+        XCentre: int -> float
+        /// Phase 3126 — whether the chart's bars are one stack to a category, which
+        /// takes the band's middle rather than a slot of a group.
+        OneStack: bool
+        /// The distance between two slots' centres: the band's own for `OneStack`.
+        SlotPitch: float
+        SlotW: float
+        /// The left edge of a category's bar in a slot (`SeriesData.Slots`).
+        SlotX: int -> int -> float
+        SeriesShapes: Shape list
+    }
 
 /// Computes `SeriesMarks`.
 let private seriesMarks<'Msg>
@@ -4053,12 +4558,11 @@ let private seriesMarks<'Msg>
     : SeriesMarks =
     let categories = data.Categories
     let n = data.N
-    let yFields = data.YFields
+    let plotted = data.Plotted
     let series = data.Series
     let m = data.M
-    let stacked = data.Stacked
-    let cumsFor = data.CumsFor
-    let datumTip = valueAxis.DatumTip
+    let slots = data.Slots
+    let spans = data.Spans
     let seriesTip = valueAxis.SeriesTip
     let isTemporal = categoryAxis.IsTemporal
     let xValues = categoryAxis.XValues
@@ -4112,32 +4616,33 @@ let private seriesMarks<'Msg>
 
     // ── Bar geometry ──
     //
-    // Hoisted out of the two Bar arms (Phase 881) because the cap labels have to
-    // land on the SAME caps the rectangles draw: one expression per quantity, so
-    // a label and its bar cannot disagree about where the bar is. The arithmetic
-    // is character-for-character what the arms computed inline before, which is
-    // why every golden is unmoved.
+    // Stated once (Phase 881) because the cap labels have to land on the SAME
+    // caps the rectangles draw: one expression per quantity, so a label and its
+    // bar cannot disagree about where the bar is. A category's bars stand in
+    // SLOTS (Phase 3126, `SeriesData.Slots`), the group's width split between
+    // them; a chart whose only slot is a stack has no group to split.
     let barGroupW = bandW * style.BarGroupWidthFraction
 
-    /// The single capped bar of a STACKED category.
-    let stackedBarW =
-        r2 (min (barGroupW * style.BarWidthFraction) style.BarMaxThickness)
+    let oneStack = slots.Length = 1 && plotted.[slots.[0].[0]].Stacked
 
-    let stackedBarX (i: int) : float =
-        r2 (slotOriginX i + (bandW - stackedBarW) / 2.0)
+    /// A slot's share of the group, and its bar's capped thickness.
+    let slotSubW =
+        if slots.Length > 0 then
+            barGroupW / float slots.Length
+        else
+            barGroupW
 
-    /// A grouped bar's own sub-slot within the band, and its capped thickness.
-    let groupedSubW = if m > 0 then barGroupW / float m else barGroupW
+    let slotW = r2 (min (slotSubW * style.BarWidthFraction) style.BarMaxThickness)
 
-    let groupedBarW =
-        r2 (min (groupedSubW * style.BarWidthFraction) style.BarMaxThickness)
+    let slotX (i: int) (slot: int) : float =
+        if oneStack then
+            r2 (slotOriginX i + (bandW - slotW) / 2.0)
+        else
+            // Centre the (possibly capped) bar in its own sub-slot, so a cap takes
+            // air off BOTH sides and the group stays symmetric about the band centre.
+            let origin = slotOriginX i + (bandW - barGroupW) / 2.0 + float slot * slotSubW
 
-    let groupedBarX (i: int) (j: int) : float =
-        // Centre the (possibly capped) bar in its own sub-slot, so a cap takes
-        // air off BOTH sides and the group stays symmetric about the band centre.
-        let slotX = slotOriginX i + (bandW - barGroupW) / 2.0 + float j * groupedSubW
-
-        r2 (slotX + (groupedSubW - groupedBarW) / 2.0)
+            r2 (origin + (slotSubW - slotW) / 2.0)
 
     // ── The WITHHELD placeholder (Phase 2809, D38) ──
     //
@@ -4149,25 +4654,39 @@ let private seriesMarks<'Msg>
     let withheldSide = style.WithheldMarkSize
     let zeroY = yScale 0.0
 
-    let withheldMark (x: float) (w: float) (seriesField: string) (categoryKey: string) : Shape =
+    let withheldMark (x: float) (y: float) (w: float) (s: PlottedSeries) (categoryKey: string) : Shape =
         Shape.Rectangle(
             r2 x,
-            r2 (zeroY - withheldSide / 2.0),
+            r2 (y - withheldSide / 2.0),
             r2 w,
             withheldSide,
             None,
             withheldStyle style
-            |> withMark seriesField categoryKey
-            |> withheldTip seriesField categoryKey
+            |> withMark s.Field categoryKey
+            |> withheldTip s.Words categoryKey
         )
 
-    /// One square per series, side by side and centred on `cx` (the point arms).
+    /// The series with no bar slot, whose placeholders stand at the point.
+    let pointSeries = plotted |> Array.filter (fun s -> s.Kind <> ChartSeriesKind.Bar)
+
+    // Phase 3126 — beside bars, whose own placeholders are on the zero line, the
+    // point placeholders stand one square above it, so neither hides the other.
+    let stripY =
+        if Array.isEmpty slots then
+            zeroY
+        else
+            zeroY - withheldSide - style.StackSegmentGap
+
+    /// One square per such series, side by side and centred on `cx`.
     let withheldStrip (cx: float) (categoryKey: string) : Shape list =
-        [ for j in 0 .. m - 1 ->
+        let k = float pointSeries.Length
+
+        [ for j in 0 .. pointSeries.Length - 1 ->
               withheldMark
-                  (cx - float m * withheldSide / 2.0 + float j * withheldSide)
+                  (cx - k * withheldSide / 2.0 + float j * withheldSide)
+                  stripY
                   withheldSide
-                  yFields.[j]
+                  pointSeries.[j]
                   categoryKey ]
 
     /// The point arms' placeholders, after their series (painter's order).
@@ -4178,88 +4697,102 @@ let private seriesMarks<'Msg>
                   | Some cx -> yield! withheldStrip cx (keyOf i)
                   | None -> () ]
 
-    let present (values: float option array) (i: int) = Option.isSome values.[i]
+    let present (values: 'V option array) (i: int) = Option.isSome values.[i]
     let valueAt (values: float option array) (i: int) = values.[i] |> Option.defaultValue 0.0
+
+    /// Phase 3126 — the scale and the readouts of the axis a series is read against.
+    let scaleOf (j: int) : float -> float =
+        if plotted.[j].Secondary then plot.Y2Scale else yScale
+
+    let axisOf (j: int) : ValueAxis =
+        match valueAxis.Right with
+        | Some right when plotted.[j].Secondary -> right
+        | _ -> valueAxis
+
+    let spanAt (j: int) (i: int) : float * float =
+        spans.[j].[i] |> Option.defaultValue (0.0, 0.0)
 
     // ── The interval (Phase 2654, D39) ──
     //
-    // An ERROR BAR on the per-datum arms (Bar, Scatter): a stem from the low end
+    // An ERROR BAR on the per-datum marks (Bar, Scatter): a stem from the low end
     // to the high end and a cap of `IntervalCapWidth` at each, in the axis ink,
-    // after the mark it qualifies. A BAND on the series arms (Line, Area): one
+    // after the mark it qualifies. A BAND on the series marks (Line, Area): one
     // translucent polygon per run of present intervals, in the series colour,
-    // BEHIND the series. A row with no interval draws neither.
+    // behind the one series of a chart that declares it, and over the lines where a
+    // series states its own (Phase 3126). A row with no interval draws neither.
     let intervals = data.Intervals
 
     let intervalInk = styleStrokeInk style style.AxisOpacity style.ReferenceStrokeWidth
 
-    let errorBar (cx: float) (i: int) : Shape list =
-        match intervals.[i] with
+    let errorBar (j: int) (cx: float) (i: int) : Shape list =
+        match intervals.[j].[i] with
         | None -> []
         | Some(lo, hi) ->
             let x = r2 cx
-            let yLo = yScale lo
-            let yHi = yScale hi
+            let yLo = scaleOf j lo
+            let yHi = scaleOf j hi
             let half = style.IntervalCapWidth / 2.0
-            let ink = intervalInk |> valueAxis.IntervalTip yFields.[0] categories.[i] lo hi
+
+            let ink =
+                intervalInk |> (axisOf j).IntervalTip plotted.[j].Words categories.[i] lo hi
 
             [ Shape.Line(x, yHi, x, yLo, ink)
               Shape.Line(r2 (cx - half), yLo, r2 (cx + half), yLo, ink)
               Shape.Line(r2 (cx - half), yHi, r2 (cx + half), yHi, ink) ]
 
     let intervalBands: Shape list =
-        if m <> 1 || n = 0 then
-            []
-        else
-            let yf = yFields.[0]
+        [ for j in 0 .. m - 1 do
+              if plotted.[j].Kind <> ChartSeriesKind.Bar then
+                  let ends (i: int) =
+                      intervals.[j].[i] |> Option.defaultValue (0.0, 0.0)
 
-            [ for first, last in presentRuns n (fun i -> Option.isSome intervals.[i]) do
-                  let upper =
-                      [ for i in first..last ->
-                            dp (xCentre i) (yScale (intervals.[i] |> Option.map snd |> Option.defaultValue 0.0)) ]
+                  for first, last in presentRuns n (present intervals.[j]) do
+                      let upper = [ for i in first..last -> dp (xCentre i) (scaleOf j (snd (ends i))) ]
 
-                  let lower =
-                      [ for i in last .. -1 .. first ->
-                            dp (xCentre i) (yScale (intervals.[i] |> Option.map fst |> Option.defaultValue 0.0)) ]
+                      let lower =
+                          [ for i in last .. -1 .. first -> dp (xCentre i) (scaleOf j (fst (ends i))) ]
 
-                  yield
-                      Shape.Polygon(
-                          upper @ lower,
-                          styleFillOpacity (colourFor style 0) style.IntervalBandOpacity
-                          |> withTip (yf + tipSeparator + intervalWord)
-                      ) ]
+                      yield
+                          Shape.Polygon(
+                              upper @ lower,
+                              styleFillOpacity (colourFor style j) style.IntervalBandOpacity
+                              |> withTip (plotted.[j].Words + tipSeparator + intervalWord)
+                          ) ]
 
-    // ── Series geometry ──
-    let seriesShapes =
-        match spec.Kind with
-        | ChartKind.Bar when stacked ->
-            // One capped bar per category, centred in its band; series stack as
-            // segments between consecutive cumulative sums (Phase 637), each
-            // shortened by `StackSegmentGap` on the side facing the next segment
-            // so the boundaries read as gaps rather than colour changes
-            // (Phase 875).
-            let bw = stackedBarW
+    // ── Bars (Phase 637, 875; by slot since Phase 3126) ──
+    //
+    // A bar runs from its span's start to its end: zero to the value, or a stack's
+    // running sums either side of it. In a stack each segment is shortened by
+    // `StackSegmentGap` on the side facing the next one, so the boundaries read as
+    // gaps rather than colour changes (Phase 875) — and only where another DRAWN
+    // segment follows (Phase 2809: a missing one draws nothing), so the stack's
+    // outer tip keeps its full height and the total stays honest. `max 0.0` covers
+    // a segment thinner than the gap. A withheld category's slot is split evenly
+    // between its series (Phase 2809).
+    let barShapes: Shape list =
+        [ for slot in 0 .. slots.Length - 1 do
+              let members = slots.[slot]
 
-            [ for i in 0 .. n - 1 do
-                  let bx = stackedBarX i
-                  let cums = cumsFor i
+              for i in 0 .. n - 1 do
+                  let bx = slotX i slot
 
-                  if withheld.[i] then
-                      // Phase 2809 — the stack's slot split evenly between its series.
-                      for j in 0 .. m - 1 do
-                          yield withheldMark (bx + float j * bw / float m) (bw / float m) yFields.[j] categories.[i]
-                  else
-                      for j in 0 .. m - 1 do
-                          match series.[j].[i] with
+                  for k in 0 .. members.Length - 1 do
+                      let j = members.[k]
+                      let s = plotted.[j]
+
+                      if withheld.[i] then
+                          let w = slotW / float members.Length
+                          yield withheldMark (bx + float k * slotW / float members.Length) zeroY w s categories.[i]
+                      else
+                          match spans.[j].[i] with
                           | None -> ()
-                          | Some v ->
-                              let y0 = yScale cums.[j]
-                              let y1 = yScale cums.[j + 1]
-                              // The gap comes off the far side from the baseline, and
-                              // only where another DRAWN segment follows (Phase 2809:
-                              // a missing one draws nothing) — so the stack's outer
-                              // tip keeps its full height and the total stays honest.
-                              // `max 0.0` covers a segment thinner than the gap.
-                              let followed = seq { j + 1 .. m - 1 } |> Seq.exists (fun k -> present series.[k] i)
+                          | Some(lower, upper) ->
+                              let y0 = scaleOf j lower
+                              let y1 = scaleOf j upper
+
+                              let followed =
+                                  seq { k + 1 .. members.Length - 1 }
+                                  |> Seq.exists (fun next -> present spans.[members.[next]] i)
 
                               let gap = if followed then style.StackSegmentGap else 0.0
                               let top = r2 (min y0 y1 + (if y1 < y0 then gap else 0.0))
@@ -4269,7 +4802,7 @@ let private seriesMarks<'Msg>
                                   Shape.Rectangle(
                                       bx,
                                       top,
-                                      bw,
+                                      slotW,
                                       hgt,
                                       None,
                                       // Phase 883 — a stack SEGMENT's tip carries its OWN
@@ -4279,143 +4812,99 @@ let private seriesMarks<'Msg>
                                       // nothing else (an interior number is unreadable
                                       // against the segment above it) and pointed here for
                                       // the rest.
-                                      styleFill (colourFor style j)
-                                      |> withMark yFields.[j] categories.[i]
-                                      |> datumTip yFields.[j] categories.[i] v
-                                  )
+                                      fillStyle style s (colourFor style j)
+                                      |> withMark s.Field categories.[i]
+                                      |> withFact data.Facts.[j].[i]
+                                      |> (axisOf j).DatumTip s.Words categories.[i] (valueAt data.Shown.[j] i)
+                                  ) ]
 
-              // Phase 2654 — the error bars, after every bar (one series).
-              for i in 0 .. n - 1 do
-                  yield! errorBar (stackedBarX i + bw / 2.0) i ]
-        | ChartKind.Bar ->
-            let bw = groupedBarW
-            let baseY = yScale 0.0
+    // ── Areas (Phase 637) ──
+    //
+    // One band per run of present values (Phase 2809), under a full-strength edge:
+    // closed on the baseline, or in a stack on the boundary below it. Painted in
+    // series order, later over earlier; the translucent fill keeps an overlap
+    // legible, and the edge keeps each series distinct.
+    let areaShapes: Shape list =
+        [ for j in 0 .. m - 1 do
+              let s = plotted.[j]
 
-            [ for j in 0 .. m - 1 do
-                  let colour = colourFor style j
-                  let values = series.[j]
+              if s.Kind = ChartSeriesKind.Area then
+                  for first, last in presentRuns n (present spans.[j]) do
+                      let edge = [ for i in first..last -> dp (xCentre i) (scaleOf j (snd (spanAt j i))) ]
 
-                  for i in 0 .. n - 1 do
-                      if withheld.[i] then
-                          yield withheldMark (groupedBarX i j) bw yFields.[j] categories.[i]
-                      else
-                          match values.[i] with
-                          | None -> ()
-                          | Some v ->
-                              let bx = groupedBarX i j
-                              let vy = yScale v
-                              let top = min vy baseY
-                              let hgt = r2 (abs (vy - baseY))
+                      let band =
+                          if s.Stacked then
+                              edge
+                              @ [ for i in last .. -1 .. first -> dp (xCentre i) (scaleOf j (fst (spanAt j i))) ]
+                          else
+                              (dp (xCentre first) zeroY :: edge) @ [ dp (xCentre last) zeroY ]
 
-                              yield
-                                  Shape.Rectangle(
-                                      bx,
-                                      top,
-                                      bw,
-                                      hgt,
-                                      None,
-                                      styleFill colour
-                                      |> withMark yFields.[j] categories.[i]
-                                      |> datumTip yFields.[j] categories.[i] v
-                                  )
-
-              // Phase 2654 — the error bars, after every bar (one series).
-              for i in 0 .. n - 1 do
-                  yield! errorBar (groupedBarX i 0 + bw / 2.0) i ]
-        | ChartKind.Area when stacked ->
-            // Cumulative bands, bottom band first (painter's order): band j fills
-            // between boundary j (below) and boundary j+1 (above); its upper
-            // boundary carries the full-strength series edge (Phase 637).
-            if n = 0 then
-                []
-            else
-                let cums = Array.init n cumsFor
-
-                [ yield! intervalBands
-
-                  for j in 0 .. m - 1 do
-                      let colour = colourFor style j
-                      let yf = yFields.[j]
-
-                      // Phase 2809 — one band per run of present values.
-                      for first, last in presentRuns n (present series.[j]) do
-                          let upper = [ for i in first..last -> dp (xCentre i) (yScale cums.[i].[j + 1]) ]
-
-                          let lower = [ for i in last .. -1 .. first -> dp (xCentre i) (yScale cums.[i].[j]) ]
-
-                          yield
-                              Shape.Polygon(
-                                  upper @ lower,
-                                  styleFillOpacity colour style.AreaFillOpacity
-                                  |> withSeriesMark yf
-                                  |> seriesTip yf
-                              )
-
-                          yield
-                              Shape.Polyline(
-                                  upper,
-                                  styleStroke colour style.SeriesStrokeWidth |> withSeriesMark yf |> seriesTip yf
-                              )
-
-                  yield! withheldStrips (xCentre >> Some) (fun i -> categories.[i]) ]
-        | ChartKind.Area ->
-            // Overlaid baseline-closed bands in palette order (painter's order:
-            // later series draw over earlier); the translucent fill keeps the
-            // overlap legible, the Polyline edge keeps each series distinct.
-            if n = 0 then
-                []
-            else
-                let baseY = yScale 0.0
-
-                [ yield! intervalBands
-
-                  for j in 0 .. m - 1 do
-                      let colour = colourFor style j
-                      let values = series.[j]
-                      let yf = yFields.[j]
-
-                      // Phase 2809 — one baseline-closed band per run of present values.
-                      for first, last in presentRuns n (present values) do
-                          let points = [ for i in first..last -> dp (xCentre i) (yScale (valueAt values i)) ]
-
-                          let band = (dp (xCentre first) baseY :: points) @ [ dp (xCentre last) baseY ]
-
-                          yield
-                              Shape.Polygon(
-                                  band,
-                                  styleFillOpacity colour style.AreaFillOpacity
-                                  |> withSeriesMark yf
-                                  |> seriesTip yf
-                              )
-
-                          yield
-                              Shape.Polyline(
-                                  points,
-                                  styleStroke colour style.SeriesStrokeWidth |> withSeriesMark yf |> seriesTip yf
-                              )
-
-                  yield! withheldStrips (xCentre >> Some) (fun i -> categories.[i]) ]
-        | ChartKind.Line ->
-            [ yield! intervalBands
-
-              for j in 0 .. m - 1 do
-                  let colour = colourFor style j
-                  let values = series.[j]
-
-                  // Phase 2809 — one polyline per run of present values: a gap
-                  // BREAKS the line rather than dropping it to zero.
-                  for first, last in presentRuns n (present values) do
-                      let points = [ for i in first..last -> dp (xCentre i) (yScale (valueAt values i)) ]
+                      yield
+                          Shape.Polygon(
+                              band,
+                              washStyle style s (colourFor style j)
+                              |> withSeriesMark s.Field
+                              |> seriesTip s.Words
+                          )
 
                       yield
                           Shape.Polyline(
-                              points,
-                              styleStroke colour style.SeriesStrokeWidth
-                              |> withSeriesMark yFields.[j]
-                              |> seriesTip yFields.[j]
-                          )
+                              edge,
+                              lineStyle style s (colourFor style j)
+                              |> withSeriesMark s.Field
+                              |> seriesTip s.Words
+                          ) ]
 
-              yield! withheldStrips (xCentre >> Some) (fun i -> categories.[i]) ]
+    // ── Lines ──
+    //
+    // One polyline per run of present values (Phase 2809): a gap BREAKS the line
+    // rather than dropping it to zero.
+    let lineShapes: Shape list =
+        [ for j in 0 .. m - 1 do
+              let s = plotted.[j]
+
+              if s.Kind = ChartSeriesKind.Line then
+                  for first, last in presentRuns n (present spans.[j]) do
+                      yield
+                          Shape.Polyline(
+                              [ for i in first..last -> dp (xCentre i) (scaleOf j (snd (spanAt j i))) ],
+                              lineStyle style s (colourFor style j)
+                              |> withSeriesMark s.Field
+                              |> seriesTip s.Words
+                          ) ]
+
+    let pointPlaceholders = withheldStrips (xCentre >> Some) (fun i -> categories.[i])
+
+    let errorBars: Shape list =
+        [ for slot in 0 .. slots.Length - 1 do
+              for j in slots.[slot] do
+                  for i in 0 .. n - 1 do
+                      yield! errorBar j (slotX i slot + slotW / 2.0) i ]
+
+    // ── Series geometry ──
+    let seriesShapes =
+        match spec.Kind with
+        | ChartKind.Bar
+        | ChartKind.Line
+        | ChartKind.Area ->
+            // Phase 3126 (D90) — ONE painter's order whatever the chart draws:
+            // areas, then bars, then lines, then the placeholders of the series that
+            // have no bar slot. A bar never hides a line and an area never washes
+            // over a bar, however the list was written; within a kind the list's own
+            // order holds. The intervals follow, except that a band the CHART
+            // declares (`Interval` over `YFields`) stays behind its one series.
+            let statedOneByOne = spec.Series.IsSome
+
+            [ if not statedOneByOne then
+                  yield! intervalBands
+              yield! areaShapes
+              yield! barShapes
+              yield! lineShapes
+              yield! pointPlaceholders
+              if statedOneByOne then
+                  yield! intervalBands
+              // Phase 2654 — the error bars, after every bar.
+              yield! errorBars ]
         | ChartKind.Scatter ->
             // Fixed-radius point marks per datum (Phase 636). A missing x or
             // y cell draws NO point (Phase 2809, D38) — a point at 0.0 would be
@@ -4463,7 +4952,7 @@ let private seriesMarks<'Msg>
             [ for j in 0 .. m - 1 do
                   let colour = colourFor style j
                   let values = series.[j]
-                  let yf = yFields.[j]
+                  let yf = plotted.[j].Field
 
                   let vertex (k: int) =
                       xPresent pathOrder.[k] && present values pathOrder.[k]
@@ -4481,12 +4970,16 @@ let private seriesMarks<'Msg>
               for j in 0 .. m - 1 do
                   let colour = colourFor style j
                   let values = series.[j]
-                  let yf = yFields.[j]
+                  let yf = plotted.[j].Field
+                  let datumTip = valueAxis.DatumTip
 
                   for i in 0 .. n - 1 do
                       match radiusOf i with
                       | Some radius when xPresent i && present values i ->
-                          let markStyle = styleFill colour |> withMark yf (DrawingSvg.formatNum xValues.[i])
+                          let markStyle =
+                              styleFill colour
+                              |> withMark yf (DrawingSvg.formatNum xValues.[i])
+                              |> withFact data.Facts.[j].[i]
 
                           yield
                               Shape.Circle(
@@ -4510,10 +5003,11 @@ let private seriesMarks<'Msg>
                               )
                       | _ -> ()
 
-              // Phase 2654 — the error bars, after the points (one series).
-              for i in 0 .. n - 1 do
-                  if xPresent i then
-                      yield! errorBar (xScale xValues.[i]) i
+              // Phase 2654 — the error bars, after the points.
+              for j in 0 .. m - 1 do
+                  for i in 0 .. n - 1 do
+                      if xPresent i then
+                          yield! errorBar j (xScale xValues.[i]) i
 
               // A withheld row keys its placeholder as its point would have been
               // keyed, and a row with no x has no position to draw one at.
@@ -4523,11 +5017,10 @@ let private seriesMarks<'Msg>
         | _ -> []
 
     { XCentre = xCentre
-      StackedBarW = stackedBarW
-      StackedBarX = stackedBarX
-      GroupedSubW = groupedSubW
-      GroupedBarW = groupedBarW
-      GroupedBarX = groupedBarX
+      OneStack = oneStack
+      SlotPitch = (if oneStack then bandW else slotSubW)
+      SlotW = slotW
+      SlotX = slotX
       SeriesShapes = seriesShapes }
 
 /// The box a drawn label occupies (Phase 3194): `X0..X1` along x, and from one
@@ -4539,6 +5032,20 @@ type private LabelBox =
       Y0: float
       X1: float
       Y1: float }
+
+/// Every bar's cap: its series, its slot's middle and the value it ends at. A
+/// stack has one, its TOTAL — the value the whole bar's height means — and a
+/// category with no drawn segment (Phase 2809) has none. A stack of shares always
+/// ends at 100%, so it has no cap to write (Phase 3126).
+let private barCaps (data: SeriesData) (marks: SeriesMarks) : (int * float * float) list =
+    [ for slot in 0 .. data.Slots.Length - 1 do
+          let members = data.Slots.[slot]
+
+          if not (data.Normalized && data.Plotted.[members.[0]].Stacked) then
+              for i in 0 .. data.N - 1 do
+                  match members |> Array.choose (fun j -> data.Spans.[j].[i]) |> Array.tryLast with
+                  | Some(_, cap) -> yield members.[0], marks.SlotX i slot + marks.SlotW / 2.0, cap
+                  | None -> () ]
 
 /// The selective data labels: bar caps and line or area endpoints, each gated on the text fitting.
 let private dataLabels<'Msg>
@@ -4553,22 +5060,21 @@ let private dataLabels<'Msg>
     (annotationLabelBoxes: LabelBox list)
     : Shape list =
     let n = data.N
-    let series = data.Series
     let m = data.M
-    let stacked = data.Stacked
-    let cumsFor = data.CumsFor
-    let yTickText = valueAxis.YTickText
+    let plotted = data.Plotted
+    let spans = data.Spans
     let plotX1 = plot.PlotX1
     let bandW = plot.BandW
     let plotY0 = plot.PlotY0
     let plotY1 = plot.PlotY1
-    let yScale = plot.YScale
     let xCentre = marks.XCentre
-    let stackedBarW = marks.StackedBarW
-    let stackedBarX = marks.StackedBarX
-    let groupedSubW = marks.GroupedSubW
-    let groupedBarW = marks.GroupedBarW
-    let groupedBarX = marks.GroupedBarX
+
+    /// Phase 3126 — the scale and the tick text of the axis a series is read
+    /// against: a label is written as its own axis writes a value.
+    let axisOf (j: int) : (float -> float) * (float -> string) =
+        match valueAxis.Right with
+        | Some right when plotted.[j].Secondary -> plot.Y2Scale, right.YTickText
+        | _ -> plot.YScale, valueAxis.YTickText
 
     // ── Data labels (Phase 881) — the values, written selectively ────────────
     //
@@ -4609,11 +5115,6 @@ let private dataLabels<'Msg>
     // to the pre-881 layout, and it is also the honest posture — a value that
     // cannot be written legibly is still on the axis and still under the
     // pointer, where a clipped or overlapping one is a wrong picture.
-    let dataLabelsOn =
-        match spec.DataLabels with
-        | Some ChartDataLabels.Ends -> true
-        | _ -> false
-
     let dataLabelSize = style.DataLabelFontSize
 
     let dataLabelLine = TextMetrics.lineHeight dataLabelSize style.TextLineHeightFactor
@@ -4647,7 +5148,9 @@ let private dataLabels<'Msg>
     //
     // And a data label never overlaps an annotation label: the annotation
     // labels are drawn last and are the authored words, so a data label whose
-    // box (grown by the padding) meets one is suppressed.
+    // box (grown by the padding) meets one is suppressed. Phase 3126 — on a chart
+    // that draws bars beside its lines or areas, an END label yields in the same
+    // way to every bar and every cap label.
     let topBandBottom =
         [ if Option.isSome spec.Title then
               style.TitleBaselineY
@@ -4659,14 +5162,17 @@ let private dataLabels<'Msg>
               max
                   (style.LegendSwatchY + frame.SubtitleBand + style.LegendSwatchSize)
                   (style.LegendLabelBaselineY + frame.SubtitleBand)
-          if valueAxis.YDisplayUnit.Label <> "" && Option.isNone spec.Subtitle then
+          if
+              valueAxis.YDisplayUnit.Label <> "" && Option.isNone spec.Subtitle
+              || valueAxis.Right |> Option.exists (fun right -> right.YDisplayUnit.Label <> "")
+          then
               plotY0 - style.AxisTitleTopOffset ]
         |> List.fold max 0.0
 
     let ceiling = r2 (min topBandBottom plotY0 + style.DataLabelPadding)
 
-    /// Whether a label's box, grown by the padding, meets an annotation label's.
-    let meetsAnnotation (anchor: TextAnchor) (x: float) (baseline: float) (text: string) : bool =
+    /// The box a label occupies, grown by the padding.
+    let paddedBox (anchor: TextAnchor) (x: float) (baseline: float) (text: string) : LabelBox =
         let w = TextMetrics.width dataLabelSize text
 
         let x0 =
@@ -4676,13 +5182,15 @@ let private dataLabels<'Msg>
             | _ -> x
 
         let pad = style.DataLabelPadding
-        let bx0 = x0 - pad
-        let bx1 = x0 + w + pad
-        let by0 = baseline - dataLabelLine - pad
-        let by1 = baseline + pad
 
-        annotationLabelBoxes
-        |> List.exists (fun b -> bx0 < b.X1 && b.X0 < bx1 && by0 < b.Y1 && b.Y0 < by1)
+        { X0 = x0 - pad
+          Y0 = baseline - dataLabelLine - pad
+          X1 = x0 + w + pad
+          Y1 = baseline + pad }
+
+    let meetsAny (obstacles: LabelBox list) (box: LabelBox) : bool =
+        obstacles
+        |> List.exists (fun b -> box.X0 < b.X1 && b.X0 < box.X1 && box.Y0 < b.Y1 && b.Y0 < box.Y1)
 
     /// The single fit gate: `TextMetrics.fitsBox` (Phase 879) against the room
     /// the placement actually has. No fit, no label — never a clip, never an
@@ -4690,31 +5198,34 @@ let private dataLabels<'Msg>
     /// bar reads as part of the bar's colour, and the whole point of the cap
     /// placement is that the number sits on the surface, not on the ink).
     let dataLabel
+        (obstacles: LabelBox list)
         (anchor: TextAnchor)
         (x: float)
         (baseline: float)
         (maxWidth: float)
         (maxHeight: float)
         (text: string)
-        : Shape list =
+        : (Shape * LabelBox) option =
         let lx = r2 x
         let lb = r2 baseline
+        let box = paddedBox anchor lx lb text
 
         if
             TextMetrics.fitsBox dataLabelSize style.TextLineHeightFactor maxWidth maxHeight text
-            && not (meetsAnnotation anchor lx lb text)
+            && not (meetsAny obstacles box)
         then
-            [ Shape.Label(lx, lb, TextSource.Literal text, dataLabelStyle anchor) ]
+            Some(Shape.Label(lx, lb, TextSource.Literal text, dataLabelStyle anchor), box)
         else
-            []
+            None
 
     /// A value at a bar's cap, centred on `cx`. `pitch` is the distance to the
     /// NEXT label's centre — the neighbouring bar's slot — so the width budget
     /// is what separates two labels rather than what fits one bar: a label may
     /// legitimately be wider than the bar it caps, and may not be wider than
     /// the room between it and its neighbour.
-    let capLabel (cx: float) (pitch: float) (v: float) : Shape list =
-        let capY = yScale v
+    let capLabel (j: int) (cx: float) (pitch: float) (v: float) : (Shape * LabelBox) option =
+        let scale, text = axisOf j
+        let capY = scale v
         let maxWidth = max 0.0 (pitch - 2.0 * style.DataLabelPadding)
 
         // The room in the direction the label goes, less the cap clearance:
@@ -4724,39 +5235,36 @@ let private dataLabels<'Msg>
         // drift from the other.
         if v < 0.0 then
             dataLabel
+                annotationLabelBoxes
                 TextAnchor.Middle
                 cx
                 (capY + style.DataLabelOffsetY + dataLabelSize)
                 maxWidth
                 (plotY1 - capY - style.DataLabelOffsetY - style.DataLabelPadding)
-                (yTickText v)
+                (text v)
         else
             dataLabel
+                annotationLabelBoxes
                 TextAnchor.Middle
                 cx
                 (capY - style.DataLabelOffsetY)
                 maxWidth
                 (capY - style.DataLabelOffsetY - ceiling)
-                (yTickText v)
+                (text v)
 
-    /// The series-endpoint labels, in series order. Two gates, and the second
+    /// The series-endpoint labels, in series order, each a baseline and its text. Two gates, and the second
     /// is the vertical analogue of the cap labels' pitch: every endpoint label
     /// shares one x, so the thing they can collide with is each other. A label
     /// is admitted only when its line clears every ALREADY-ADMITTED label's by
     /// the padding — series order decides who yields, which makes the outcome
     /// deterministic and the earlier series the one that keeps its number.
-    let endpointLabels (valueAt: int -> float option) : Shape list =
+    let endpointLabels (obstacles: LabelBox list) (labels: (float * string) list) : Shape list =
         if n = 0 then
             []
         else
             let px = xCentre (n - 1)
 
-            // Phase 2809 — a series whose LAST value is missing or withheld has
-            // no endpoint to label: the label sits at the last row's x, and a
-            // number there would belong to no mark.
-            let values = List.init m valueAt |> List.choose id
-
-            /// The separation gate over the values in series order: a value is
+            /// The separation gate over the labels in series order: a label is
             /// offered to `admit` (its baseline, its text) only when its line
             /// clears every label already admitted, and `admit` says whether it
             /// is drawn.
@@ -4764,15 +5272,13 @@ let private dataLabels<'Msg>
                 let mutable admitted: float list = []
                 let mutable drawn: 'T list = []
 
-                for v in values do
-                    let baseline = yScale v - style.DataLabelEndNudgeY
-
+                for baseline, text in labels do
                     let separated =
                         admitted
                         |> List.forall (fun b -> abs (b - baseline) >= dataLabelLine + style.DataLabelPadding)
 
                     if separated then
-                        match admit baseline (yTickText v) with
+                        match admit baseline text with
                         | Some d ->
                             admitted <- baseline :: admitted
                             drawn <- drawn @ [ d ]
@@ -4816,53 +5322,79 @@ let private dataLabels<'Msg>
                     TextAnchor.End, leftX, max 0.0 (leftX - frame.PlotX0 - style.DataLabelPadding)
 
             admitInOrder (fun baseline text ->
-                List.tryHead (dataLabel anchor labelX baseline maxWidth (heightRoom baseline) text))
+                dataLabel obstacles anchor labelX baseline maxWidth (heightRoom baseline) text
+                |> Option.map fst)
+
+    let caps = barCaps data marks
+
+    // Rule 3 — ONE WIDTH DECISION for the grouped caps, made on the widest label
+    // of the chart against the slot pitch. Tested one label at a time, the narrow
+    // numbers fitted and the wide ones did not, so the picture labelled the small
+    // values and hid the large ones. Now either every cap label passes the width
+    // test or none is drawn; the height test stays per label. One stack to a
+    // category is not a group: its labels are a band apart, and each is tested.
+    let capsFit =
+        marks.OneStack
+        || (let widest =
+                caps
+                |> List.map (fun (j, _, v) -> TextMetrics.width dataLabelSize (snd (axisOf j) v))
+                |> List.fold max 0.0
+
+            widest <= max 0.0 (marks.SlotPitch - 2.0 * style.DataLabelPadding))
+
+    /// Each line's and each area's label at the last row, on its own drawn edge. A
+    /// stacked area's is the cumulative value there — the edge that was drawn, not
+    /// the series' own datum, which is nowhere on the picture — and a share's is
+    /// the share itself, at the middle of its band (Phase 3126). A series whose
+    /// LAST value is missing or withheld has no endpoint to label (Phase 2809): a
+    /// number at the last row's x would belong to no mark.
+    let ends: (float * string) list =
+        [ if n > 0 then
+              for j in 0 .. m - 1 do
+                  let scale, text = axisOf j
+
+                  match spans.[j].[n - 1], data.Shown.[j].[n - 1] with
+                  | Some(lower, upper), Some share when
+                      plotted.[j].Kind <> ChartSeriesKind.Bar
+                      && data.Normalized
+                      && plotted.[j].Stacked
+                      ->
+                      yield scale ((lower + upper) / 2.0) + style.TickLabelBaselineDy, text share
+                  | Some(_, upper), _ when plotted.[j].Kind <> ChartSeriesKind.Bar ->
+                      yield scale upper - style.DataLabelEndNudgeY, text upper
+                  | _ -> () ]
 
     let dataLabelShapes =
-        if not dataLabelsOn then
-            []
-        else
-            match spec.Kind with
-            | ChartKind.Bar when stacked ->
-                // The TOTAL at the stack cap, once per category — `cumsFor i`'s
-                // last entry is the stack's own top, which is the value the
-                // whole bar's height means.
-                // A category with no drawn segment (Phase 2809) has no cap.
-                [ for i in 0 .. n - 1 do
-                      if series |> Array.exists (fun s -> Option.isSome s.[i]) then
-                          let cums = cumsFor i
-                          yield! capLabel (stackedBarX i + stackedBarW / 2.0) bandW cums.[m] ]
-            | ChartKind.Bar ->
-                // Rule 3 — ONE WIDTH DECISION for the grouped caps, made on the
-                // widest label of the chart against the slot pitch. Tested one
-                // label at a time, the narrow numbers fitted and the wide ones
-                // did not, so the picture labelled the small values and hid the
-                // large ones. Now either every cap label passes the width test
-                // or none is drawn; the height test stays per label.
-                let widest =
-                    [ for j in 0 .. m - 1 do
-                          for i in 0 .. n - 1 do
-                              match series.[j].[i] with
-                              | Some v -> TextMetrics.width dataLabelSize (yTickText v)
-                              | None -> () ]
-                    |> List.fold max 0.0
-
-                if widest <= max 0.0 (groupedSubW - 2.0 * style.DataLabelPadding) then
-                    [ for j in 0 .. m - 1 do
-                          for i in 0 .. n - 1 do
-                              match series.[j].[i] with
-                              | Some v -> yield! capLabel (groupedBarX i j + groupedBarW / 2.0) groupedSubW v
-                              | None -> () ]
+        match spec.DataLabels, spec.Kind with
+        | Some ChartDataLabels.Ends, (ChartKind.Bar | ChartKind.Line | ChartKind.Area) ->
+            let capLabels =
+                if capsFit then
+                    caps |> List.choose (fun (j, cx, v) -> capLabel j cx marks.SlotPitch v)
                 else
                     []
-            | ChartKind.Area when stacked ->
-                // The band's own UPPER boundary is the edge that was drawn, so
-                // it is the cumulative value there — not the series' own datum,
-                // which is nowhere on the picture.
-                endpointLabels (fun j -> series.[j].[n - 1] |> Option.map (fun _ -> (cumsFor (n - 1)).[j + 1]))
-            | ChartKind.Line
-            | ChartKind.Area -> endpointLabels (fun j -> series.[j].[n - 1])
-            | _ -> []
+
+            // The placeholders stand with the bars here; with no bar drawn an end
+            // label reads against the annotation labels alone, as it always has.
+            let bars =
+                if Array.isEmpty data.Slots then
+                    []
+                else
+                    marks.SeriesShapes
+                    |> List.choose (fun shape ->
+                        match shape with
+                        | Shape.Rectangle(x, y, w, h, _, _) ->
+                            Some(
+                                { X0 = x
+                                  Y0 = y
+                                  X1 = x + w
+                                  Y1 = y + h }
+                                : LabelBox
+                            )
+                        | _ -> None)
+
+            List.map fst capLabels
+            @ endpointLabels (annotationLabelBoxes @ bars @ List.map snd capLabels) ends
+        | _ -> []
 
     dataLabelShapes
 
@@ -5262,6 +5794,19 @@ let private legendAndTitles<'Msg>
     let plotW = plot.PlotW
     let plotY0 = plot.PlotY0
 
+    let legendLabel (j: int) : TextSource =
+        legendLayout.LegendLabels.[j]
+        |> Option.defaultValue (TextSource.Literal legendTexts.[j])
+
+    let legendSwatch (x: float) (y: float) (j: int) : Shape =
+        let size = style.LegendSwatchSize
+
+        if legendLayout.LineSwatches.[j] then
+            let middle = r2 (y + size / 2.0)
+            Shape.Line(x, middle, r2 (x + size), middle, legendLayout.SwatchStyles.[j])
+        else
+            Shape.Rectangle(x, y, size, size, Some style.LegendSwatchCornerRadius, legendLayout.SwatchStyles.[j])
+
     // ── Legend (Phase 880) — one entry list, four placements ──
     //
     // COLUMN (`Right`, the shipped default): one row per entry, each a swatch
@@ -5295,18 +5840,11 @@ let private legendAndTitles<'Msg>
         textStyle style (Some style.LabelOpacity) TextAnchor.Start tickSize Emphasis.Normal
 
     let legendRow (swatchX: float) (rowTop: float) (j: int) : Shape list =
-        [ Shape.Rectangle(
-              r2 swatchX,
-              r2 rowTop,
-              style.LegendSwatchSize,
-              style.LegendSwatchSize,
-              Some style.LegendSwatchCornerRadius,
-              legendLayout.SwatchStyles.[j]
-          )
+        [ legendSwatch (r2 swatchX) (r2 rowTop) j
           Shape.Label(
               r2 (swatchX + style.LegendLabelOffsetX),
               r2 (rowTop + style.LegendLabelBaselineDy),
-              TextSource.Literal legendTexts.[j],
+              legendLabel j,
               legendLabelStyle
           ) ]
 
@@ -5314,7 +5852,7 @@ let private legendAndTitles<'Msg>
         match legendPos with
         | ChartLegendPosition.None -> []
         | ChartLegendPosition.Right ->
-            let swatchX = plotX1 + style.LegendColumnGap
+            let swatchX = plotX1 + frame.Y2Band + style.LegendColumnGap
 
             [ for j in 0 .. legendEntries.Length - 1 do
                   yield! legendRow swatchX (plotY0 + style.LegendRowPitchY * float j) j ]
@@ -5341,23 +5879,9 @@ let private legendAndTitles<'Msg>
             [ for j in 0 .. legendEntries.Length - 1 do
                   let lx = r2 xs.[j]
 
-                  yield
-                      Shape.Rectangle(
-                          lx,
-                          r2 swatchY,
-                          style.LegendSwatchSize,
-                          style.LegendSwatchSize,
-                          Some style.LegendSwatchCornerRadius,
-                          legendLayout.SwatchStyles.[j]
-                      )
+                  yield legendSwatch lx (r2 swatchY) j
 
-                  yield
-                      Shape.Label(
-                          r2 (lx + style.LegendLabelOffsetX),
-                          r2 baselineY,
-                          TextSource.Literal legendTexts.[j],
-                          legendLabelStyle
-                      ) ]
+                  yield Shape.Label(r2 (lx + style.LegendLabelOffsetX), r2 baselineY, legendLabel j, legendLabelStyle) ]
 
     // ── Visible title (a Label — bigger + emphasised) + the a11y Title ──
     let titleX, titleAnchor =
@@ -5404,7 +5928,6 @@ let private pieMarks
     : unit -> Shape list =
     let categories = data.Categories
     let n = data.N
-    let yFields = data.YFields
     let datumTip = valueAxis.DatumTip
     let plotX0 = frame.PlotX0
     let pieValues = frame.PieValues
@@ -5473,7 +5996,7 @@ let private pieMarks
             let halfGap = style.WedgeGapDegrees * System.Math.PI / 360.0
 
             let segs =
-                let yf = yFields.[0]
+                let yf = data.Plotted.[0].Field
 
                 [ for i in 0 .. n - 1 do
                       let f = pieFractions.[i]
@@ -5484,6 +6007,7 @@ let private pieMarks
                           let markStyle =
                               styleFill colour
                               |> withMark yf categories.[i]
+                              |> withFact data.Facts.[0].[i]
                               // The wedge's own VALUE, not its share. The share
                               // is already stated, once, in the legend entry
                               // (`name (NN%)`); restating it here would make the
@@ -5528,10 +6052,8 @@ let private accessibleSummaryOf<'Msg>
     : string option =
     let categories = data.Categories
     let n = data.N
-    let yFields = data.YFields
-    let series = data.Series
+    let plotted = data.Plotted
     let m = data.M
-    let stacked = data.Stacked
     let referenceLines = data.ReferenceLines
     let valueBands = data.ValueBands
     let yDisplayUnit = valueAxis.YDisplayUnit
@@ -5561,9 +6083,9 @@ let private accessibleSummaryOf<'Msg>
             None
         else
             let namedSeries =
-                yFields
+                plotted
                 |> Array.truncate summaryMaxSeriesNamed
-                |> Array.map (clampText summaryMaxNameChars)
+                |> Array.map (fun s -> clampText summaryMaxNameChars s.Words)
                 |> String.concat ", "
 
             let seriesClause =
@@ -5630,34 +6152,44 @@ let private accessibleSummaryOf<'Msg>
             // The unit suffix is hoisted out of this clause (Phase 1494)
             // because the annotation clauses below print numbers on the same
             // axis and must say the same thing about their magnitude.
-            let unitSuffix =
-                if yDisplayUnit.Label = "" then
-                    ""
-                else
-                    " " + yDisplayUnit.Label
+            let unitSuffixOf (unit: DisplayUnit) =
+                if unit.Label = "" then "" else " " + unit.Label
+
+            let unitSuffix = unitSuffixOf yDisplayUnit
 
             // Phase 2809 — over PRESENT values only: a missing or withheld
             // value is no datum, and a chart with none has no peak clause.
-            let peakClause =
+            //
+            // Phase 3126 — one peak an AXIS: two axes measure two things, and the
+            // larger of a revenue and a rate says nothing. The right axis's peak is
+            // written as that axis writes a value, and a share is a share.
+            let peakOn (secondary: bool) (tickText: float -> string) (suffix: string) : string list =
                 let mutable best: (int * int * float) option = None
 
                 for i in 0 .. n - 1 do
                     for j in 0 .. m - 1 do
-                        match series.[j].[i], best with
-                        | Some v, None -> best <- Some(i, j, v)
-                        | Some v, Some(_, _, bv) when v > bv -> best <- Some(i, j, v)
-                        | _ -> ()
+                        if plotted.[j].Secondary = secondary then
+                            match data.Shown.[j].[i], best with
+                            | Some v, None -> best <- Some(i, j, v)
+                            | Some v, Some(_, _, bv) when v > bv -> best <- Some(i, j, v)
+                            | _ -> ()
 
                 match best with
                 | None -> []
                 | Some(bi, bj, bv) ->
                     [ "Peak "
-                      + clampText summaryMaxNameChars yFields.[bj]
+                      + clampText summaryMaxNameChars plotted.[bj].Words
                       + " at "
                       + clampText summaryMaxNameChars categories.[bi]
                       + ", "
-                      + yTickText bv
-                      + unitSuffix ]
+                      + tickText bv
+                      + suffix ]
+
+            let peakClause =
+                peakOn false yTickText unitSuffix
+                @ (match valueAxis.Right with
+                   | Some right -> peakOn true right.YTickText (unitSuffixOf right.YDisplayUnit)
+                   | None -> [])
 
             // Phase 2809 (D38) — the withheld clause: every series value of a
             // withheld row, counted. A chart with nothing withheld gains no
@@ -5793,9 +6325,16 @@ let private accessibleSummaryOf<'Msg>
             let named (f: string) = clampText summaryMaxNameChars f
 
             let channelClauses =
-                [ match spec.Interval with
-                  | Some iv when intervalApplies spec -> yield "Interval " + named iv.Low + " to " + named iv.High
-                  | _ -> ()
+                [ for s in plotted do
+                      match s.Interval with
+                      | Some iv ->
+                          yield
+                              "Interval "
+                              + named iv.Low
+                              + " to "
+                              + named iv.High
+                              + (if spec.Series.IsSome then " on " + named s.Words else "")
+                      | None -> ()
                   match scatterChannel spec spec.SizeField with
                   | Some f -> yield "Sized by " + named f
                   | None -> ()
@@ -5813,7 +6352,9 @@ let private accessibleSummaryOf<'Msg>
                   | None -> () ]
 
             let clauses =
-                [ summaryKindWords spec.Kind stacked; seriesClause; extentClause ]
+                [ summaryKindWords spec.Kind data.Normalized plotted
+                  seriesClause
+                  extentClause ]
                 @ peakClause
                 @ withheldClause
                 @ referenceClause
@@ -5885,6 +6426,9 @@ type private HeatmapGrid =
         /// Phase 2810 — the (column, row) pairs whose first row is WITHHELD
         /// (`isWithheldRow`); their values are never read.
         Withheld: Set<int * int>
+        /// Phase 3126 — (column, row) → the fact id of the row a PRESENT cell was
+        /// read from, where that row has one.
+        Facts: Map<int * int, string>
     }
 
 /// Read the grid: keys in first-appearance order, the first row of a pair wins.
@@ -5933,7 +6477,21 @@ let private heatmapGrid<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Heatmap
       XKeys = xKeys
       RowKeys = rowKeys
       Cells = cells
-      Withheld = withheld }
+      Withheld = withheld
+      Facts =
+        match spec.FactField with
+        | None -> Map.empty
+        | Some field ->
+            keyed
+            |> List.distinctBy (fun (x, y, _) -> x, y)
+            |> List.choose (fun (x, y, r) ->
+                let at = xIndex.[x], rowIndex.[y]
+
+                match BindingResolver.projectRowFieldString r field with
+                | "" -> None
+                | fact when cells.ContainsKey at -> Some(at, fact)
+                | _ -> None)
+            |> Map.ofList }
 
 /// A declared bound, or the data's own when it is absent or non-finite.
 let private boundOr (declared: float option) (fallback: float) : float =
@@ -6073,16 +6631,30 @@ let private truncatedCount (authored: string seq) (drawn: string seq) : int =
     Seq.zip authored drawn |> Seq.filter (fun (a, d) -> a <> d) |> Seq.length
 
 /// The data labels `DataLabels = Ends` declares for a series chart: a value per
-/// bar, a total per stack, the last value of each line or area.
+/// bar, a total per stack (none for a stack of shares, which ends at 100%), the
+/// last value of each line or area.
 let private declaredDataLabels<'Msg> (spec: ChartSpec<'Msg>) (data: SeriesData) : int =
-    let present (i: int) =
-        data.Series |> Array.filter (fun s -> Option.isSome s.[i]) |> Array.length
+    let drawn (j: int) (i: int) = Option.isSome data.Spans.[j].[i]
 
     match spec.DataLabels, spec.Kind with
-    | Some ChartDataLabels.Ends, ChartKind.Bar when data.Stacked ->
-        Seq.init data.N present |> Seq.filter (fun c -> c > 0) |> Seq.length
-    | Some ChartDataLabels.Ends, ChartKind.Bar -> Seq.init data.N present |> Seq.sum
-    | Some ChartDataLabels.Ends, (ChartKind.Line | ChartKind.Area) when data.N > 0 -> present (data.N - 1)
+    | Some ChartDataLabels.Ends, (ChartKind.Bar | ChartKind.Line | ChartKind.Area) ->
+        let caps =
+            data.Slots
+            |> Array.filter (fun members -> not (data.Normalized && data.Plotted.[members.[0]].Stacked))
+            |> Array.sumBy (fun members ->
+                Seq.init data.N id
+                |> Seq.filter (fun i -> members |> Array.exists (fun j -> drawn j i))
+                |> Seq.length)
+
+        let ends =
+            if data.N = 0 then
+                0
+            else
+                Seq.init data.M id
+                |> Seq.filter (fun j -> data.Plotted.[j].Kind <> ChartSeriesKind.Bar && drawn j (data.N - 1))
+                |> Seq.length
+
+        caps + ends
     | _ -> 0
 
 /// The annotation labels a chart declares: one per labelled annotation that
@@ -6169,6 +6741,12 @@ let private verticalMeasures<'Msg>
             truncatedCount
                 (valueAxis.Ticks |> List.map valueAxis.YTickText)
                 (valueAxis.Ticks |> List.map frame.YTickLabelText)
+            + (match valueAxis.Right with
+               | Some right ->
+                   truncatedCount
+                       (right.Ticks |> List.map right.YTickText)
+                       (right.Ticks |> List.map frame.Y2TickLabelText)
+               | None -> 0)
 
         if categoryAxis.IsContinuousX then
             let ticks = List.length categoryAxis.XTicks
@@ -6354,6 +6932,7 @@ module ChartLayoutDiagnostics =
             | TooManySeries(series, limit) -> "too-many-series", series, limit
             | TooManyPoints(atLeast, limit) -> "too-many-points", atLeast, limit
             | TooManyFacets(facets, limit) -> "too-many-facets", facets, limit
+            | NegativeShares count -> "negative-shares", count, 0
 
         JObj [ "refusal", JObj [ "code", JStr code; "limit", JInt limit; "observed", JInt observed ] ]
 
@@ -6508,6 +7087,7 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
                           None,
                           styleFill (fillOf v)
                           |> withMark grid.ValueField (heatmapCellKey xKey rowKey)
+                          |> withFact (Map.tryFind (i, j) grid.Facts)
                           |> withTip (
                               rowKey
                               + tipSeparator
@@ -6704,7 +7284,7 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
         [ yield
               sprintf
                   "%s of %s by %s and %s"
-                  (summaryKindWords ChartKind.Heatmap false)
+                  (summaryKindWords ChartKind.Heatmap false [||])
                   (name grid.ValueField)
                   (name spec.XField)
                   (name grid.RowField)
@@ -7013,7 +7593,6 @@ let private lowerHorizontalBar<'Msg>
     (layoutClauses: string list)
     : Lowered =
     let n = data.N
-    let m = data.M
     let tickSize = frame.TickSize
     let lineHeight = frame.LineHeight
     let niceLo = valueAxis.NiceLo
@@ -7087,6 +7666,7 @@ let private lowerHorizontalBar<'Msg>
           PlotY1 = plotY1
           PlotH = plotH
           YScale = valueX
+          Y2Scale = valueX
           XScaleRaw = valueXRaw
           XScale = valueX }
 
@@ -7270,16 +7850,8 @@ let private lowerHorizontalBar<'Msg>
                 else
                     []
 
-            if data.Stacked then
-                [ for i in 0 .. n - 1 do
-                      if data.Series |> Array.exists (fun s -> Option.isSome s.[i]) then
-                          yield! label (data.CumsFor i).[m] (marks.StackedBarX i + marks.StackedBarW / 2.0) bandH ]
-            else
-                [ for j in 0 .. m - 1 do
-                      for i in 0 .. n - 1 do
-                          match data.Series.[j].[i] with
-                          | Some v -> yield! label v (marks.GroupedBarX i j + marks.GroupedBarW / 2.0) marks.GroupedSubW
-                          | None -> () ]
+            barCaps data marks
+            |> List.collect (fun (_, cy, cap) -> label cap cy marks.SlotPitch)
         | _ -> []
 
     let titles = legendAndTitles style spec frame legendLayout plot axisChrome
@@ -7559,24 +8131,13 @@ type private Admitted<'Msg> =
     | Heatmap of ChartSpec<'Msg> * Row list * HeatmapGrid
 
 /// Phase 3059 — every field a chart's lowering, data table and export read off a
-/// row: the x field, the series, the withheld flag, the interval's ends, the size,
-/// the path order, the sort field and the facet field. A heatmap's row and value
-/// fields are its series.
+/// row: the x field, the series, the withheld flag and every column a channel names
+/// (`ChartColumns.channels`). A heatmap's row and value fields are its series.
 let private plottedFields<'Msg> (spec: ChartSpec<'Msg>) : string list =
     [ yield spec.XField
       yield! spec.YFields
       yield! Option.toList spec.WithheldField
-      match spec.Interval with
-      | Some iv ->
-          yield iv.Low
-          yield iv.High
-      | None -> ()
-      yield! Option.toList spec.SizeField
-      yield! Option.toList spec.PathField
-      match spec.SortBy with
-      | Some sort -> yield sort.Field
-      | None -> ()
-      yield! Option.toList spec.FacetField ]
+      yield! ChartColumns.channels spec |> List.map _.Column ]
 
 /// Apply the cost caps. The row source is read at most
 /// `MaxPointsPerSeries + 1` deep, so an over-budget — or unbounded — sequence is
@@ -7594,6 +8155,7 @@ let private admit<'Msg>
     (rows: Row seq)
     : Result<Admitted<'Msg>, ChartRefusal> =
     let table = BindingResolver.tableOfRows rows
+    let spec = statedSeries spec
 
     // The source read no deeper than the cap reads it, on first use: a table's
     // count, or the listed rows and their count.
@@ -7660,6 +8222,32 @@ let private admit<'Msg>
             | None -> Ok admitted
         | Admitted.Heatmap _ -> Ok admitted
 
+    // Phase 3126 (D90) — a share of a total is read off values that add up to it,
+    // so a chart of shares holding a negative value is refused, never drawn.
+    let capShares (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
+        match admitted with
+        | Admitted.Series(spec, rows) ->
+            let plotted = plottedSeries spec
+
+            if normalizedApplies spec plotted then
+                let released = rows |> List.filter (isWithheldRow spec.WithheldField >> not)
+
+                let negatives =
+                    plotted
+                    |> Array.filter _.Stacked
+                    |> Array.sumBy (fun s ->
+                        released
+                        |> List.filter (fun r -> presentValueOf r s.Field |> Option.exists (fun v -> v < 0.0))
+                        |> List.length)
+
+                if negatives > 0 then
+                    Error(NegativeShares negatives)
+                else
+                    Ok admitted
+            else
+                Ok admitted
+        | Admitted.Heatmap _ -> Ok admitted
+
     let admitted =
         match spec.Kind, spec.YFields with
         // Phase 2655 — a heatmap's work is its CELL GRID (every column × every row,
@@ -7683,7 +8271,7 @@ let private admit<'Msg>
         // truncation to the first `MaxSeries` columns.
         // Phase 2976 — the order is read off the source before it is capped: the
         // capped copy is a plain list.
-        | _, [] ->
+        | _, [] when spec.Series.IsNone ->
             match table with
             | Some t ->
                 // The point cap first, as below; the rows are read once the series are.
@@ -7703,7 +8291,7 @@ let private admit<'Msg>
             |> Result.bind (fun _ -> capRows ())
             |> Result.map (fun capped -> Admitted.Series(spec, capped))
 
-    admitted |> Result.bind capFacets
+    admitted |> Result.bind capFacets |> Result.bind capShares
 
 /// Phase 3059 — an admitted chart READ ONCE: a series chart's spec as admitted and
 /// with its layout neutralised, its rows in drawing order and the series read off
@@ -7843,9 +8431,9 @@ let lower<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : DrawingSpec =
 let tableRowLimit = ElementPlan.VisPlan.BoundGridRowLimit
 
 /// The caption a table carries: the chart's title, or one minted from its kind.
-let private tableCaption<'Msg> (spec: ChartSpec<'Msg>) (stacked: bool) : TextSource =
+let private tableCaption<'Msg> (spec: ChartSpec<'Msg>) (normalized: bool) (plotted: PlottedSeries array) : TextSource =
     spec.Title
-    |> Option.defaultWith (fun () -> TextSource.Literal(summaryKindWords spec.Kind stacked + " data"))
+    |> Option.defaultWith (fun () -> TextSource.Literal(summaryKindWords spec.Kind normalized plotted + " data"))
 
 /// A value cell: "withheld", the exact readout, or empty when missing.
 let private tableCell (fmt: Format option) (withheld: bool) (value: float option) : string =
@@ -7859,18 +8447,30 @@ let private tableCell (fmt: Format option) (withheld: bool) (value: float option
 /// The table of a series chart (every kind but `Heatmap`), over the rows the
 /// caps admitted, in drawing order, and the series read off them (`read`).
 let private seriesTable<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) (data: SeriesData) : Accessibility.ChartTable =
-    let fmt = spec.ValueFormat
     let withheld (i: int) = data.Withheld.[i]
 
+    // Phase 3126 — each series in the words the chart calls it, its values as the
+    // rows hold them (never a share of a total) in its own axis's format.
+    let formatOf (j: int) =
+        if data.Plotted.[j].Secondary then
+            spec.Y2Format
+        else
+            spec.ValueFormat
+
     let series =
-        [ for j in 0 .. data.M - 1 -> data.YFields.[j], (fun i -> tableCell fmt (withheld i) data.Series.[j].[i]) ]
+        [ for j in 0 .. data.M - 1 ->
+              data.Plotted.[j].Words,
+              data.Plotted.[j].Field,
+              (fun i -> tableCell (formatOf j) (withheld i) data.Series.[j].[i]) ]
 
     let interval =
-        match spec.Interval with
-        | Some iv when intervalApplies spec ->
-            [ iv.Low, (fun i -> tableCell fmt (withheld i) (data.Intervals.[i] |> Option.map fst))
-              iv.High, (fun i -> tableCell fmt (withheld i) (data.Intervals.[i] |> Option.map snd)) ]
-        | _ -> []
+        [ for j in 0 .. data.M - 1 do
+              match data.Plotted.[j].Interval with
+              | Some iv ->
+                  let ends = data.Intervals.[j]
+                  yield iv.Low, (fun i -> tableCell (formatOf j) (withheld i) (ends.[i] |> Option.map fst))
+                  yield iv.High, (fun i -> tableCell (formatOf j) (withheld i) (ends.[i] |> Option.map snd))
+              | None -> () ]
 
     let size =
         match scatterChannel spec spec.SizeField with
@@ -7892,18 +8492,19 @@ let private seriesTable<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) (data: Se
             [ f, (fun i -> keys.[i]) ]
         | None -> []
 
+    let named = List.map (fun (field, cell) -> field, field, cell)
+
     let columns =
-        ((spec.XField, (fun i -> data.Categories.[i])) :: facet)
+        named ((spec.XField, (fun i -> data.Categories.[i])) :: facet)
         @ series
-        @ interval
-        @ size
-        @ path
+        @ named (interval @ size @ path)
 
     let shown = min data.N tableRowLimit
 
-    { Caption = tableCaption spec data.Stacked
-      Columns = columns |> List.map fst
-      Rows = [ for i in 0 .. shown - 1 -> columns |> List.map (fun (_, cell) -> cell i) ]
+    { Caption = tableCaption spec data.Normalized data.Plotted
+      Columns = columns |> List.map (fun (header, _, _) -> header)
+      Fields = columns |> List.map (fun (_, field, _) -> field)
+      Rows = [ for i in 0 .. shown - 1 -> columns |> List.map (fun (_, _, cell) -> cell i) ]
       RowCount = data.N }
 
 /// The table of a heatmap: one row per drawn cell, in data order.
@@ -7923,8 +8524,9 @@ let private heatmapTable<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) (grid: H
               y
               tableCell spec.ValueFormat (grid.Withheld.Contains at) (grid.Cells.TryFind at) ])
 
-    { Caption = tableCaption spec false
+    { Caption = tableCaption spec false [||]
       Columns = [ spec.XField; grid.RowField; grid.ValueField ]
+      Fields = [ spec.XField; grid.RowField; grid.ValueField ]
       Rows = List.truncate tableRowLimit cells
       RowCount = List.length cells }
 

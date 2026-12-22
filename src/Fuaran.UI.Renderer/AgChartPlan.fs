@@ -29,6 +29,7 @@ module Fuaran.UI.Renderer.AgChartPlan
 //    sortBy        the rows in the declared order
 //    exportable    not the adapter's: the control sits around the drawing
 //    onPointClick  not the model's: the adapter's one listener
+//    y2Title/y2Format  read with `series` alone, which AG is not asked for
 //    the rest      a `FallbackReason`
 // ============================================================================
 
@@ -82,6 +83,14 @@ type FallbackReason =
     | RepeatedCategory
     /// A heatmap without a row field and a value field.
     | IncompleteHeatmap
+    /// Series stated one by one (Phase 3126): a mark, an axis, a stack and a role
+    /// each, the axis and the role told in words AG has no place for.
+    | StatedSeries
+    /// Shares of a total (Phase 3126): AG measures them too, but draws an axis
+    /// that states its own numbers and shares a category whose total is unknown.
+    | NormalizedStack
+    /// A fact id on each mark (Phase 3126): AG paints a canvas, which holds none.
+    | FactField
     /// More numeric columns than a chart draws series, where none was declared:
     /// the lowering says so in the chart's place.
     | TooManySeries of found: int
@@ -105,6 +114,9 @@ module FallbackReason =
         | FallbackReason.DeclaredColourScale -> "declared-colour-scale"
         | FallbackReason.RepeatedCategory -> "repeated-category"
         | FallbackReason.IncompleteHeatmap -> "incomplete-heatmap"
+        | FallbackReason.StatedSeries -> "stated-series"
+        | FallbackReason.NormalizedStack -> "normalized-stack"
+        | FallbackReason.FactField -> "fact-field"
         | FallbackReason.TooManySeries _ -> "too-many-series"
 
 /// The columns an error bar's two ends are read from.
@@ -175,10 +187,13 @@ let project<'Msg>
 
     // Phase 2568 — an empty `YFields` reads its series off the rows: the set and
     // the order the first-party lowering derives (Phase 2976).
+    let derived = ChartColumns.isDerived spec
+
     let yFields =
-        match spec.YFields with
-        | [] -> Charts.derivedSeriesFieldsIn stated spec.XField rows
-        | declared -> declared
+        if derived then
+            Charts.derivedSeriesFieldsIn stated spec.XField rows
+        else
+            ChartColumns.series spec
 
     let reasons =
         [ match spec.Kind with
@@ -211,6 +226,12 @@ let project<'Msg>
               FallbackReason.DataLabels
           if spec.Scale.IsSome then
               FallbackReason.DeclaredColourScale
+          if spec.Series.IsSome then
+              FallbackReason.StatedSeries
+          if spec.Normalized then
+              FallbackReason.NormalizedStack
+          if spec.FactField.IsSome then
+              FallbackReason.FactField
           match spec.Kind with
           | ChartKind.Bar
           | ChartKind.Line
@@ -222,10 +243,7 @@ let project<'Msg>
               if (Set.ofList categories).Count < List.length categories then
                   FallbackReason.RepeatedCategory
           | _ -> ()
-          if
-              spec.YFields.IsEmpty
-              && List.length yFields > Charts.ChartLimits.defaults.MaxSeries
-          then
+          if derived && List.length yFields > Charts.ChartLimits.defaults.MaxSeries then
               FallbackReason.TooManySeries(List.length yFields) ]
 
     match reasons with

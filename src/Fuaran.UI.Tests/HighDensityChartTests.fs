@@ -594,7 +594,18 @@ let private changes: (string * (ChartSpec<obj> -> ChartSpec<obj>)) list =
       (fun s ->
           { s with
               LegendPosition = Some ChartLegendPosition.None })
-      "series read off the rows", (fun s -> { s with YFields = [] }) ]
+      "series read off the rows", (fun s -> { s with YFields = [] })
+      "series stated one by one",
+      (fun s ->
+          { s with
+              YFields = []
+              Series = Some(s.YFields |> List.map Defaults.chartSeries) })
+      "shares",
+      (fun s ->
+          { s with
+              Stacked = true
+              Normalized = true })
+      "fact ids", (fun s -> { s with FactField = Some "x" }) ]
 
 let private agCases: (string * ChartSpec<obj> * Row list) list =
     [ for kind in kinds do
@@ -776,7 +787,13 @@ let agChartTests =
                         "OnPointClick"
                         // The table's export is the renderer's, beside any surface.
                         "Exportable"
+                        // Read with `Series` alone, which is declined.
+                        "Y2Title"
+                        "Y2Format"
                         // Declined, on some kind or package.
+                        "Series"
+                        "Normalized"
+                        "FactField"
                         "WithheldField"
                         "PathField"
                         "FacetField"
