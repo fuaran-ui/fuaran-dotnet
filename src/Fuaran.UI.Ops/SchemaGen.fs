@@ -641,6 +641,9 @@ let private defs: (string * J) list =
       "ChartLegendPosition", enumDef [ "Top"; "Right"; "Bottom"; "None" ]
       "ChartDataLabels", enumDef [ "Off"; "Ends" ]
       "ChartXScale", enumDef [ "Category"; "Temporal" ]
+      "ChartSeriesKind", enumDef [ "Bar"; "Line"; "Area" ]
+      "ChartSeriesAxis", enumDef [ "Primary"; "Secondary" ]
+      "ChartSeriesRole", enumDef [ "Actual"; "Forecast"; "Comparison" ]
       "LiveRegionKind", enumDef [ "polite"; "assertive"; "off" ]
       "HashStrictness", enumDef [ "StrictReplay"; "AdvisoryWarning"; "Enforced" ]
       // Locale-aware formatting enums (Phase 102).
@@ -1630,6 +1633,10 @@ let private defs: (string * J) list =
             "fontFamily", str
             // Phase 642 — keyed mark identity, optional.
             "markId", str
+            // Phase 3126 (D90) — the drawn fact's identity and the stroke's dash,
+            // both optional.
+            "factId", str
+            "strokeDash", arrayOf number
             // Phase 877 — `Label` text rotation in degrees, optional.
             "rotation", number
             // Phase 883 — the shape's hover readout, emitted as an SVG
@@ -2123,7 +2130,7 @@ let private defs: (string * J) list =
             // The mark channels (Phase 2654, D39). Each is optional; which kinds
             // admit each, and whether the named columns exist, is the
             // validator's (FUARAN172-FUARAN174, FUARAN086), not the schema's.
-            "interval", record [ "low"; "high" ] [ "low", str; "high", str ]
+            "interval", ref "ChartInterval"
             "sizeField", str
             "sortBy", record [ "field"; "direction" ] [ "field", str; "direction", enumDef [ "asc"; "desc" ] ]
             "pathField", str
@@ -2133,7 +2140,29 @@ let private defs: (string * J) list =
             "facetField", str
             // Phase 2768 — the grid's export affordance, on the chart.
             "exportable", boolean
+            // The stated series and what reads them (Phase 3126, D90). Which of
+            // them a chart may carry together is the validator's (FUARAN172,
+            // FUARAN207-FUARAN210), not the schema's.
+            "series", arrayOf (ref "ChartSeriesSpec")
+            "normalized", boolean
+            "y2Title", ref "TextSource"
+            "y2Format", ref "Format"
+            "factField", str
             "onPointClick", closure ]
+
+      "ChartInterval", record [ "low"; "high" ] [ "low", str; "high", str ]
+
+      "ChartSeriesSpec",
+      record
+          [ "field" ]
+          [ "field", str
+            "label", ref "TextSource"
+            "kind", ref "ChartSeriesKind"
+            "axis", ref "ChartSeriesAxis"
+            "stackGroup", str
+            "interval", ref "ChartInterval"
+            "role", ref "ChartSeriesRole"
+            "factField", str ]
 
       // Phase 1490 (§4l) — the closed annotation union. `value` takes
       // `finiteNumber`, NOT the sentinel-widened `number` every other float slot

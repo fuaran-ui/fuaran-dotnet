@@ -1844,6 +1844,20 @@ and ChartInterval = Generated.ChartInterval
 /// column whose numeric value orders the rows before layout, and the direction.
 and ChartSort = Generated.ChartSort
 
+/// Phase 3126 (D90) — one series of a `Bar`, `Line` or `Area` chart, stated in
+/// `ChartSpec.Series` with its own mark, axis, stack, interval, role and fact.
+and ChartSeriesSpec = Generated.ChartSeriesSpec
+
+/// Phase 3126 (D90) — a series' mark: `Bar`, `Line` or `Area`.
+and ChartSeriesKind = Generated.ChartSeriesKind
+
+/// Phase 3126 (D90) — a series' value axis: `Primary` (left) or `Secondary`.
+and ChartSeriesAxis = Generated.ChartSeriesAxis
+
+/// Phase 3126 (D90) — what a series' values are: `Actual`, `Forecast` or
+/// `Comparison`.
+and ChartSeriesRole = Generated.ChartSeriesRole
+
 /// Author-facing carrier for a **static read-only table** (Phase 393). No longer a
 /// `VisKind` case of its own — `Fuaran.table` lowers it into the read-only mode of
 /// `NodeKind.DataGrid` (`GridSpec.StaticRows`), so one tabular kind owns both the

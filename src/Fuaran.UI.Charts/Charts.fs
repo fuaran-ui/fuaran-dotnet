@@ -1649,18 +1649,7 @@ module Temporal =
 // Every builder that emits a colour, an opacity, a width or a font takes the
 // `ChartStyle` — there is no ambient styling constant left in this module.
 
-let private baseStyle: DrawStyle =
-    { Fill = None
-      Stroke = None
-      StrokeWidth = None
-      Opacity = None
-      TextAnchor = None
-      FontSize = None
-      Emphasis = None
-      FontFamily = None
-      MarkId = None
-      Rotation = None
-      Tip = None }
+let private baseStyle: DrawStyle = Defaults.drawStyle
 
 /// Phase 883 — the separator between the three parts of a hover readout. A
 /// middle dot with hair spaces of its own: it is not a character any series or

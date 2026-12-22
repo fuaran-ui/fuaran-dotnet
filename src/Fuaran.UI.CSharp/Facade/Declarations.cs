@@ -65,6 +65,49 @@ public sealed record ChartInterval
 }
 
 /// <summary>
+/// One series of a bar, line or area chart (Phase 3126). Only <see cref="Field"/>
+/// is required; every other member left unset means what <c>YFields</c> means.
+/// </summary>
+public sealed record ChartSeriesSpec
+{
+    /// <summary>The column the series plots; a chart names it once.</summary>
+    public required string Field { get; init; }
+
+    /// <summary>The series' name wherever it is written. Unset means the field.</summary>
+    public Text? Label { get; init; }
+
+    /// <summary>The series' mark. Unset means the chart's own kind.</summary>
+    public ChartSeriesKind? Kind { get; init; }
+
+    /// <summary>The value axis it is read against. Unset means the left one.</summary>
+    public ChartSeriesAxis? Axis { get; init; }
+
+    /// <summary>The stack it belongs to, among bars or areas on the same axis.</summary>
+    public string? StackGroup { get; init; }
+
+    /// <summary>The columns holding each datum's low and high ends.</summary>
+    public ChartInterval? Interval { get; init; }
+
+    /// <summary>What the values are. Unset means measured values.</summary>
+    public ChartSeriesRole? Role { get; init; }
+
+    /// <summary>The column identifying the fact each mark draws; it wins over the chart's.</summary>
+    public string? FactField { get; init; }
+
+    internal FsGen.ChartSeriesSpec Inner =>
+        // Generated ChartSeriesSpec ctor is declaration order.
+        new(
+            Field,
+            Label is { } l ? Fs.Some(l.Inner) : Fs.None<FsGen.TextSource>(),
+            Kind is { } k ? Fs.Some(k.ToFs()) : Fs.None<FsGen.ChartSeriesKind>(),
+            Axis is { } a ? Fs.Some(a.ToFs()) : Fs.None<FsGen.ChartSeriesAxis>(),
+            StackGroup is { } g ? Fs.Some(g) : Fs.None<string>(),
+            Interval is { } i ? Fs.Some(i.Inner) : Fs.None<FsGen.ChartInterval>(),
+            Role is { } r ? Fs.Some(r.ToFs()) : Fs.None<FsGen.ChartSeriesRole>(),
+            FactField is { } f ? Fs.Some(f) : Fs.None<string>());
+}
+
+/// <summary>
 /// A chart's declared row order (Phase 2654): the column whose numeric value
 /// orders the rows before layout, and the direction. Rows whose value is
 /// missing, and withheld rows, follow in source order.

@@ -1432,6 +1432,38 @@ slider field '{fieldId}' on node '{nodeId}' has static value {value} outside [{m
 horizontal bar chart '{nodeId}' declares {declared} — a horizontal bar lays its categories down the left and draws no date axis, event marker or range band there, so this chart would draw without it; drop it, or drop the Horizontal orientation (Phase 2843)
 ```
 
+#### `FUARAN208` — Error
+
+`ChartSeriesShape` (Phase 3126)
+
+```text
+chart '{nodeId}' {problem} (Phase 3126)
+```
+
+#### `FUARAN209` — Error
+
+`ChartSecondaryAxisShape` (Phase 3126)
+
+```text
+chart '{nodeId}' {problem} (Phase 3126)
+```
+
+#### `FUARAN210` — Error
+
+`ChartNormalizedShape` (Phase 3126)
+
+```text
+normalized chart '{nodeId}' {problem} (Phase 3126)
+```
+
+#### `FUARAN211` — Error
+
+`DrawingStrokeDashInvalid` (Phase 3126)
+
+```text
+drawing '{nodeId}' has a strokeDash that {problem} — a dash is one to eight finite, positive lengths in drawing units; fix it, or drop it for a solid stroke (Phase 3126)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

@@ -234,7 +234,7 @@ let private queryBoundRefsOfNode (n: Node<'Msg>) : QueryBoundRef list =
                   Sink = chartXClass spec
                   NodeId = nid }
 
-            for yf in spec.YFields do
+            for yf in ChartColumns.series spec do
                 acc.Add
                     { Column = yf
                       Sink = BindingSinkClass.Numeric

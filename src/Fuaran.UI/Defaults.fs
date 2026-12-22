@@ -592,8 +592,25 @@ let chart<'Msg> : ChartSpec<'Msg> =
       Orientation = Orientation.Vertical
       FacetField = Option.None
       Exportable = false
+      Series = Option.None
+      Normalized = false
+      Y2Title = Option.None
+      Y2Format = Option.None
+      FactField = Option.None
       OnPointClick = Option.None
       Stacked = false }
+
+/// Phase 3126 — one series of a chart's `Series`: `field`, drawn as the chart's
+/// own kind against the left axis.
+let chartSeries (field: string) : ChartSeriesSpec =
+    { Field = field
+      Label = Option.None
+      Kind = Option.None
+      Axis = Option.None
+      StackGroup = Option.None
+      Interval = Option.None
+      Role = Option.None
+      FactField = Option.None }
 
 let table<'Msg> : TableSpec<'Msg> =
     { Headers = []

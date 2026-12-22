@@ -418,9 +418,10 @@ module PageProjection =
             | ProjectionOperand.Field name -> Ok name
             | ProjectionOperand.Series index ->
                 let series =
-                    match chart.YFields with
-                    | [] -> ChartSeries.derivedIn columns chart.XField rows
-                    | stated -> stated
+                    if ChartColumns.isDerived chart then
+                        ChartSeries.derivedIn columns chart.XField rows
+                    else
+                        ChartColumns.series chart
 
                 match List.tryItem index series with
                 | Some name -> Ok name

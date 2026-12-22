@@ -385,6 +385,47 @@ public enum ChartXScale
 }
 
 /// <summary>
+/// The mark one series of a bar, line or area chart is drawn with (Phase 3126) —
+/// maps to the F# <c>ChartSeriesKind</c>.
+/// </summary>
+public enum ChartSeriesKind
+{
+    /// <summary>A bar for each category.</summary>
+    Bar,
+    /// <summary>A line through the categories.</summary>
+    Line,
+    /// <summary>A line with the band under it filled.</summary>
+    Area,
+}
+
+/// <summary>
+/// Which value axis a chart series is read against (Phase 3126) — maps to the F#
+/// <c>ChartSeriesAxis</c>.
+/// </summary>
+public enum ChartSeriesAxis
+{
+    /// <summary>The left axis, which the gridlines belong to.</summary>
+    Primary,
+    /// <summary>A second axis on the right, with its own scale.</summary>
+    Secondary,
+}
+
+/// <summary>
+/// What a chart series' values are (Phase 3126) — maps to the F#
+/// <c>ChartSeriesRole</c>. The style draws the difference and the chart also says
+/// it in words.
+/// </summary>
+public enum ChartSeriesRole
+{
+    /// <summary>Measured values.</summary>
+    Actual,
+    /// <summary>Projected values.</summary>
+    Forecast,
+    /// <summary>Values to compare against, such as last year's.</summary>
+    Comparison,
+}
+
+/// <summary>
 /// Which direction of a metric's trend is GOOD (Phase 867) — maps to the F#
 /// <c>TrendPolarity</c>. <c>HigherIsBetter</c> is the default and is omitted on
 /// the wire. There is deliberately no <c>Neutral</c> member: the wire RESERVES

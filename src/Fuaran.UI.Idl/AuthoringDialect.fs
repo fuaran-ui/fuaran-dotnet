@@ -189,6 +189,21 @@ let structuralChildren: DialectElement list =
           "Chart.annotations"
           "the ReferenceLineX arm; `value` is in the continuous x axis's own units"
           [ "value"; "label" ]
+      // Phase 3126 — one series of a combo chart. `interval-low` + `interval-high`
+      // flatten its interval exactly as they do on <Chart>.
+      child
+          "Series"
+          "Chart.series"
+          "one ChartSeriesSpec; `interval-low` + `interval-high` flatten its interval"
+          [ "field"
+            "label"
+            "kind"
+            "axis"
+            "stack-group"
+            "interval-low"
+            "interval-high"
+            "role"
+            "fact-field" ]
       child "Prop" "Custom.props" "rename — one entry of the props map, authored as name/value" [ "name"; "value" ]
 
       // Node-valued slots — the child element names the slot.
@@ -368,7 +383,10 @@ let notChildAuthorable: (string * string) list =
       "Select.groups", "GAP — no VB spelling"
       // Phase 2655 — a Heatmap's declared colour scale. A union-valued member
       // with no element spelling yet; authored from F# or the wire.
-      "Chart.scale", "GAP — no VB spelling" ]
+      "Chart.scale", "GAP — no VB spelling"
+      // Phase 3126 — the right axis's format; the `value-format-*` family spells
+      // the left axis's alone.
+      "Chart.y2Format", "GAP — no VB spelling" ]
 
 /// One C# veneer enum and the IDL enum it mirrors. The C# DECLARATION stays
 /// hand-authored, because it carries per-member public documentation the IDL
@@ -437,6 +455,9 @@ let csharpEnums: CSharpEnumMirror list =
       mirror "ChartLegendPosition" "ChartLegendPosition"
       mirror "ChartDataLabels" "ChartDataLabels"
       mirror "ChartXScale" "ChartXScale"
+      mirror "ChartSeriesKind" "ChartSeriesKind"
+      mirror "ChartSeriesAxis" "ChartSeriesAxis"
+      mirror "ChartSeriesRole" "ChartSeriesRole"
       mirror "TimeGrain" "TimeGrain"
       mirror "DurationUnit" "DurationUnit"
       mirror "DurationStyle" "DurationStyle"

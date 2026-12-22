@@ -1958,6 +1958,32 @@ type PreEmitDefect =
     /// Carries the node id and what was declared.
     | ChartHorizontalUnsupported of nodeId: string * declared: string
 
+    /// **FUARAN208 (Error)**. A `Chart` states its `series` in a shape no chart
+    /// has (Phase 3126, D90): an empty list, a column named twice (a mark's
+    /// identity is its column and its category), `yFields` or a chart-level
+    /// `interval` beside it, or an interval on a stacked series, whose drawn
+    /// height is not its value. Carries the node id and the problem.
+    | ChartSeriesShape of nodeId: string * problem: string
+
+    /// **FUARAN209 (Error)**. A `Chart` misuses the right axis (Phase 3126, D90):
+    /// every series is read against it, so the left one measures nothing;
+    /// `y2Title` or `y2Format` describes it and no series is read against it; or
+    /// a facet grid, whose panels share one value scale, has a series on it.
+    /// Carries the node id and the problem.
+    | ChartSecondaryAxisShape of nodeId: string * problem: string
+
+    /// **FUARAN210 (Error)**. A `normalized` `Chart` whose shares have no meaning
+    /// (Phase 3126, D90): nothing is stacked, a left-axis series stands outside
+    /// every stack, a stack is read against the right axis, or a static row holds
+    /// a negative value. Carries the node id and the problem.
+    | ChartNormalizedShape of nodeId: string * problem: string
+
+    /// **FUARAN211 (Error)**. A shape's `strokeDash` is not a dash (Phase 3126,
+    /// D90): it holds no length, more than eight, or one that is not a finite
+    /// positive number. Every host draws the stroke solid. Carries the node id
+    /// and the problem.
+    | DrawingStrokeDashInvalid of nodeId: string * problem: string
+
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
     ///
@@ -2271,6 +2297,24 @@ and [<RequireQualifiedAccess>] AutoAdvanceDefect =
     /// it already is.
     | NotEnoughCases
 
+/// Every style in a drawing, the spec's own default included, and through `Group`
+/// children: a `Group`'s style applies to the subtree, so what is declared there
+/// reaches emission exactly as a leaf's does.
+let private drawingStyles (spec: DrawingSpec) : DrawStyle list =
+    let rec shapeStyles (shape: Shape) : DrawStyle list =
+        match shape with
+        | Shape.Group(children, style) -> style :: (children |> List.collect shapeStyles)
+        | Shape.Rectangle(_, _, _, _, _, style)
+        | Shape.Line(_, _, _, _, style)
+        | Shape.Polyline(_, style)
+        | Shape.Polygon(_, style)
+        | Shape.Curve(_, style)
+        | Shape.Circle(_, _, _, style)
+        | Shape.Ellipse(_, _, _, _, style)
+        | Shape.Label(_, _, _, style) -> [ style ]
+
+    spec.Style :: (spec.Shapes |> List.collect shapeStyles)
+
 /// The emission-grammar findings for ONE node (FUARAN142-146, Phase 1523).
 ///
 /// Pure and node-local: it reads only this node's own kind spec, so it can be
@@ -2374,22 +2418,7 @@ let private emissionGrammarDefects (n: Node<'Msg>) : PreEmitDefect list =
                     )
         | None -> ()
     | NodeKind.Drawing spec ->
-        // Every style in the drawing, the spec's own default included, and
-        // through `Group` children — a `Group`'s style applies to the subtree,
-        // so a paint declared there reaches emission exactly as a leaf's does.
-        let rec shapeStyles (shape: Shape) : DrawStyle list =
-            match shape with
-            | Shape.Group(children, style) -> style :: (children |> List.collect shapeStyles)
-            | Shape.Rectangle(_, _, _, _, _, style)
-            | Shape.Line(_, _, _, _, style)
-            | Shape.Polyline(_, style)
-            | Shape.Polygon(_, style)
-            | Shape.Curve(_, style)
-            | Shape.Circle(_, _, _, style)
-            | Shape.Ellipse(_, _, _, _, style)
-            | Shape.Label(_, _, _, style) -> [ style ]
-
-        for style in spec.Style :: (spec.Shapes |> List.collect shapeStyles) do
+        for style in drawingStyles spec do
             checkPaint "fill" style.Fill
             checkPaint "stroke" style.Stroke
     | _ -> ()
@@ -3482,6 +3511,28 @@ module DefectCodes =
               Severity.Error,
               "horizontal bar chart '{nodeId}' declares {declared} — a horizontal bar lays its categories down the left and draws no date axis, event marker or range band there, so this chart would draw without it; drop it, or drop the Horizontal orientation (Phase 2843)",
               "Phase 2843"
+          )
+          row ("ChartSeriesShape", "FUARAN208", Severity.Error, "chart '{nodeId}' {problem} (Phase 3126)", "Phase 3126")
+          row (
+              "ChartSecondaryAxisShape",
+              "FUARAN209",
+              Severity.Error,
+              "chart '{nodeId}' {problem} (Phase 3126)",
+              "Phase 3126"
+          )
+          row (
+              "ChartNormalizedShape",
+              "FUARAN210",
+              Severity.Error,
+              "normalized chart '{nodeId}' {problem} (Phase 3126)",
+              "Phase 3126"
+          )
+          row (
+              "DrawingStrokeDashInvalid",
+              "FUARAN211",
+              Severity.Error,
+              "drawing '{nodeId}' has a strokeDash that {problem} — a dash is one to eight finite, positive lengths in drawing units; fix it, or drop it for a solid stroke (Phase 3126)",
+              "Phase 3126"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4230,6 +4281,13 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
     | PreEmitDefect.DuplicateBoxKeyBinding(nodeId, key) -> "DuplicateBoxKeyBinding", [ "nodeId", nodeId; "key", key ]
     | PreEmitDefect.ChartHorizontalUnsupported(nodeId, declared) ->
         "ChartHorizontalUnsupported", [ "nodeId", nodeId; "declared", declared ]
+    | PreEmitDefect.ChartSeriesShape(nodeId, problem) -> "ChartSeriesShape", [ "nodeId", nodeId; "problem", problem ]
+    | PreEmitDefect.ChartSecondaryAxisShape(nodeId, problem) ->
+        "ChartSecondaryAxisShape", [ "nodeId", nodeId; "problem", problem ]
+    | PreEmitDefect.ChartNormalizedShape(nodeId, problem) ->
+        "ChartNormalizedShape", [ "nodeId", nodeId; "problem", problem ]
+    | PreEmitDefect.DrawingStrokeDashInvalid(nodeId, problem) ->
+        "DrawingStrokeDashInvalid", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, reason) ->
         "SliderInvalidBounds", [ "nodeId", nodeId; "fieldId", fieldId; "reason", reason ]
     | PreEmitDefect.SliderValueOutOfRange(nodeId, fieldId, value, mn, mx) ->
@@ -5918,6 +5976,186 @@ let private bindingCaseName (b: Binding<'T>) : string =
 /// `Chart`: schema grounding of fields and annotations against the source it lowers.
 module private ChartRules =
 
+    /// Phase 3126 (D90) — what a chart's `series` may say: FUARAN172 for a member
+    /// a series' own mark does not read, FUARAN208 for the list's shape, FUARAN209
+    /// for the right axis, FUARAN210 for shares.
+    let private seriesShape (ctx: WalkContext) (nodeId: string) (kindName: string) (spec: ChartSpec<'Msg>) : unit =
+        let defects = ctx.Defects
+        let series = spec.Series |> Option.defaultValue []
+        let kindOf = ChartColumns.seriesKind spec.Kind
+
+        let cartesian =
+            match spec.Kind with
+            | ChartKind.Bar
+            | ChartKind.Line
+            | ChartKind.Area -> true
+            | ChartKind.Pie
+            | ChartKind.Scatter
+            | ChartKind.Heatmap -> false
+
+        let shape problem =
+            defects.Add(PreEmitDefect.ChartSeriesShape(nodeId, problem))
+
+        if spec.Series.IsSome then
+            if List.isEmpty series then
+                shape "states an empty series list, which plots nothing; name a series, or drop the member"
+
+            if not (List.isEmpty spec.YFields) then
+                shape "names its series in both yFields and series; a chart uses one of them, so drop yFields"
+
+            if spec.Interval.IsSome then
+                shape
+                    "declares interval beside series; an interval goes on the series it belongs to, so move it to series[i].interval"
+
+        series
+        |> List.countBy _.Field
+        |> List.iter (fun (field, count) ->
+            if count > 1 then
+                shape (
+                    sprintf
+                        "names '%s' in %d series; a mark is known by its column and its category, so a chart plots a column once"
+                        field
+                        count
+                ))
+
+        // The fact column, where nothing the chart draws is one datum: a line or an
+        // area is one mark over every row.
+        let drawsData =
+            match spec.Series, spec.Kind with
+            | _, (ChartKind.Pie | ChartKind.Scatter | ChartKind.Heatmap) -> true
+            | None, kind -> kind = ChartKind.Bar
+            | Some _, _ -> series |> List.exists (fun s -> kindOf s = ChartSeriesKind.Bar)
+
+        if spec.FactField.IsSome && not drawsData then
+            defects.Add(
+                PreEmitDefect.ChartChannelKindUnsupported(
+                    nodeId,
+                    "factField",
+                    kindName,
+                    "a bar, a scatter point, a pie slice and a heatmap cell"
+                )
+            )
+
+            locateLast ctx "factField"
+
+        series
+        |> List.iteri (fun i s ->
+            let at = sprintf "series[%d]." i
+            let kind = kindOf s
+
+            let kindText =
+                match kind with
+                | ChartSeriesKind.Bar -> "Bar"
+                | ChartSeriesKind.Line -> "Line"
+                | ChartSeriesKind.Area -> "Area"
+
+            let refuse slot accepts =
+                defects.Add(PreEmitDefect.ChartChannelKindUnsupported(nodeId, at + slot, kindText, accepts))
+                locateLast ctx (at + slot)
+
+            if s.StackGroup.IsSome && kind = ChartSeriesKind.Line then
+                refuse "stackGroup" "Bar and Area series"
+
+            if s.FactField.IsSome && kind <> ChartSeriesKind.Bar then
+                refuse "factField" "Bar series"
+
+            if s.Interval.IsSome && ChartColumns.isStacked spec s then
+                shape (
+                    sprintf
+                        "draws an interval on '%s', which is stacked, so its ends are not where its mark ends; drop the interval, or unstack the series"
+                        s.Field
+                )
+
+                locateLast ctx (at + "interval"))
+
+        let secondary = series |> List.filter ChartColumns.isSecondary
+
+        let axis problem =
+            defects.Add(PreEmitDefect.ChartSecondaryAxisShape(nodeId, problem))
+
+        if cartesian then
+            if List.isEmpty secondary then
+                for name, declared in [ "y2Title", spec.Y2Title.IsSome; "y2Format", spec.Y2Format.IsSome ] do
+                    if declared then
+                        axis (
+                            sprintf
+                                "declares %s and reads no series against the right axis; set a series' axis to Secondary, or drop %s"
+                                name
+                                name
+                        )
+
+                        locateLast ctx name
+            else
+                if secondary.Length = series.Length then
+                    axis "reads every series against the right axis; keep one on the left, whose gridlines they share"
+
+                if spec.FacetField.IsSome then
+                    axis
+                        "reads a series against the right axis in a facet grid, whose panels share one value scale; drop facetField, or read every series against the left axis"
+
+        if spec.Normalized && cartesian then
+            let share problem =
+                defects.Add(PreEmitDefect.ChartNormalizedShape(nodeId, problem))
+
+            let stacked, loose =
+                match spec.Series with
+                | Some _ -> series |> List.partition (ChartColumns.isStacked spec)
+                | None -> [], []
+
+            let anyStack =
+                match spec.Series with
+                | Some _ -> not (List.isEmpty stacked)
+                | None -> spec.Stacked && spec.Kind <> ChartKind.Line
+
+            if not anyStack then
+                share
+                    "stacks nothing, so there is no total to take a share of; set stacked, or give its bars or areas a stackGroup"
+            else
+                for s in loose |> List.filter (ChartColumns.isSecondary >> not) do
+                    share (
+                        sprintf
+                            "reads '%s' against the left axis, which measures shares, without stacking it; stack it, or read it against the right axis"
+                            s.Field
+                    )
+
+                for s in stacked |> List.filter ChartColumns.isSecondary do
+                    share (
+                        sprintf
+                            "stacks '%s' on the right axis; shares are drawn on the left axis alone, so read it there, or drop its stack"
+                            s.Field
+                    )
+
+                // Only STATIC rows are judged: a bound column's values are not
+                // known here, and the lowering refuses the picture when they come.
+                match spec.Source with
+                | Binding.Static(Some rows) ->
+                    let fields =
+                        match spec.Series with
+                        | Some _ -> stacked |> List.map _.Field
+                        | None -> spec.YFields
+
+                    let withheld (row: Row) =
+                        match spec.WithheldField with
+                        | Some f -> HostPrelude.RowProjection.value row f = CellValue.Bool true
+                        | None -> false
+
+                    for field in fields do
+                        rows
+                        |> Seq.filter (withheld >> not)
+                        |> Seq.tryPick (fun row ->
+                            match HostPrelude.RowProjection.value row field with
+                            | CellValue.Numeric v when v < 0.0 -> Some(sprintf "%g" v)
+                            | CellValue.Decimal text when float text < 0.0 -> Some text
+                            | _ -> None)
+                        |> Option.iter (fun text ->
+                            share (
+                                sprintf
+                                    "holds the negative value %s in '%s'; a share of a total has no meaning below zero, so drop normalized"
+                                    text
+                                    field
+                            ))
+                | _ -> ()
+
     let check (ctx: WalkContext) (n: Node<'Msg>) (spec: ChartSpec<'Msg>) : unit =
         let defects = ctx.Defects
         let producedSchemaOf = ctx.ProducedSchemaOf
@@ -5938,10 +6176,10 @@ module private ChartRules =
 
         // FUARAN168 — an empty YFields derives its series from a Query's rows
         // (Phase 2568) and is admitted over nothing else.
-        (match spec.YFields, spec.Source with
-         | [], Binding.Query _ -> ()
-         | [], other -> defects.Add(PreEmitDefect.ChartSeriesUnnamed(nodeIdStr, bindingCaseName other))
-         | _ -> ())
+        (match ChartColumns.isDerived spec, spec.Source with
+         | true, Binding.Query _
+         | false, _ -> ()
+         | true, other -> defects.Add(PreEmitDefect.ChartSeriesUnnamed(nodeIdStr, bindingCaseName other)))
 
         // FUARAN088 — pie needs exactly one series (the 638 lowering
         // refuses multi-series geometry rather than truncating). A derived list
@@ -5963,7 +6201,7 @@ module private ChartRules =
         // order (Phase 2655). An EMPTY list is FUARAN168's or a Query's, judged
         // above, never a heatmap grid.
         (match spec.Kind with
-         | ChartKind.Heatmap when spec.YFields.Length <> 2 ->
+         | ChartKind.Heatmap when spec.Series.IsNone && spec.YFields.Length <> 2 ->
              defects.Add(PreEmitDefect.ChartHeatmapFieldShape(nodeIdStr, spec.YFields.Length))
          | _ -> ())
 
@@ -6009,6 +6247,14 @@ module private ChartRules =
             [ ChartKind.Bar; ChartKind.Line; ChartKind.Area; ChartKind.Scatter ]
             "Bar, Line, Area and Scatter"
 
+        // Phase 3126 (D90) — `series` and what reads it are a Cartesian chart's
+        // over one category axis; a pie, a scatter and a heatmap own their frame.
+        let cartesian = [ ChartKind.Bar; ChartKind.Line; ChartKind.Area ]
+        channelOn "series" spec.Series.IsSome cartesian "Bar, Line and Area"
+        channelOn "normalized" spec.Normalized cartesian "Bar, Line and Area"
+        channelOn "y2Title" spec.Y2Title.IsSome cartesian "Bar, Line and Area"
+        channelOn "y2Format" spec.Y2Format.IsSome cartesian "Bar, Line and Area"
+
         // FUARAN207 — what a horizontal Bar's transposed frame does not draw.
         (match spec.Kind, spec.Orientation with
          | ChartKind.Bar, Orientation.Horizontal ->
@@ -6034,11 +6280,36 @@ module private ChartRules =
 
              if spec.XScale = Some ChartXScale.Temporal then
                  defects.Add(PreEmitDefect.ChartHorizontalUnsupported(nodeIdStr, "a temporal x axis"))
+
+             // Phase 3126 (D90) — a transposed frame draws bars from one value
+             // axis: a line or an area through a ranked list joins rows that have
+             // no order, and a second value axis would have no side to stand on.
+             for s in spec.Series |> Option.defaultValue [] do
+                 (match ChartColumns.seriesKind spec.Kind s with
+                  | ChartSeriesKind.Bar -> ()
+                  | ChartSeriesKind.Line ->
+                      defects.Add(
+                          PreEmitDefect.ChartHorizontalUnsupported(nodeIdStr, sprintf "the line series '%s'" s.Field)
+                      )
+                  | ChartSeriesKind.Area ->
+                      defects.Add(
+                          PreEmitDefect.ChartHorizontalUnsupported(nodeIdStr, sprintf "the area series '%s'" s.Field)
+                      ))
+
+                 if ChartColumns.isSecondary s then
+                     defects.Add(
+                         PreEmitDefect.ChartHorizontalUnsupported(
+                             nodeIdStr,
+                             sprintf "the right-axis series '%s'" s.Field
+                         )
+                     )
          | _ -> ())
+
+        seriesShape ctx n.Id kindName spec
 
         // FUARAN173 — an interval belongs to exactly one series.
         (match spec.Interval with
-         | Some _ when spec.YFields.Length <> 1 ->
+         | Some _ when spec.Series.IsNone && spec.YFields.Length <> 1 ->
              defects.Add(PreEmitDefect.ChartIntervalSeriesShape(nodeIdStr, spec.YFields.Length))
          | _ -> ())
 
@@ -6048,10 +6319,16 @@ module private ChartRules =
          | _ -> ())
 
         // FUARAN089 — Stacked is dead intent outside Bar/Area.
+        let stacks =
+            spec.Series
+            |> Option.defaultValue []
+            |> List.exists (ChartColumns.isStacked spec)
+
         (match spec.Kind with
          | ChartKind.Line
          | ChartKind.Scatter
-         | ChartKind.Pie when spec.Stacked -> defects.Add(PreEmitDefect.ChartStackedMeaningless(nodeIdStr, kindName))
+         | ChartKind.Pie when spec.Stacked && not stacks ->
+             defects.Add(PreEmitDefect.ChartStackedMeaningless(nodeIdStr, kindName))
          | _ -> ())
 
         // FUARAN137 — a non-finite annotation
@@ -6390,11 +6667,17 @@ module private ChartRules =
                              locateLast ctx "xField"
                          | _ -> ()
 
-                 spec.YFields
+                 let seriesAt (i: int) =
+                     if spec.Series.IsSome then
+                         sprintf "series[%d].field" i
+                     else
+                         sprintf "yFields[%d]" i
+
+                 ChartColumns.series spec
                  |> List.iteri (fun i yf ->
                      if not (SchemaWalk.has yf produced) then
                          defects.Add(PreEmitDefect.ChartFieldUngrounded(nodeIdStr, yf, schemaColumns))
-                         locateLast ctx (sprintf "yFields[%d]" i)
+                         locateLast ctx (seriesAt i)
                      // On a Heatmap, yFields[0] is the categorical row field (FUARAN170) and only
                      // yFields[1] is the numeric value field, so FUARAN087 exempts yFields[0] while
                      // FUARAN086 above still grounds it against the closed schema.
@@ -6402,7 +6685,7 @@ module private ChartRules =
                          match colType yf with
                          | Some t when not (numeric t) ->
                              defects.Add(PreEmitDefect.ChartFieldTypeMismatch(nodeIdStr, yf, ColumnType.tag t))
-                             locateLast ctx (sprintf "yFields[%d]" i)
+                             locateLast ctx (seriesAt i)
                          | _ -> ())
 
                  // Phase 2809 (D38) — the withheld flag column is grounded like
@@ -6421,44 +6704,23 @@ module private ChartRules =
                           defects.Add(PreEmitDefect.ChartWithheldFieldNotBoolean(nodeIdStr, wf, ColumnType.tag t))
                           locateLast ctx "withheldField")
 
-                 // Phase 2654 (D39) — every column a mark channel names is
-                 // grounded like the series (FUARAN086), and each is read as a
-                 // NUMBER (the interval ends, the size, the sort key, the path
-                 // order), so a decidable non-numeric type is FUARAN087.
-                 let channelFields =
-                     [ match spec.Interval with
-                       | Some iv ->
-                           yield iv.Low, "interval.low"
-                           yield iv.High, "interval.high"
-                       | None -> ()
-                       match spec.SizeField with
-                       | Some f -> yield f, "sizeField"
-                       | None -> ()
-                       match spec.SortBy with
-                       | Some sb -> yield sb.Field, "sortBy.field"
-                       | None -> ()
-                       match spec.PathField with
-                       | Some f -> yield f, "pathField"
-                       | None -> () ]
-
-                 // Phase 2843 (D86) — the facet column is grounded like every
-                 // other chart field (FUARAN086); it is read as the text a
-                 // category is, so any type is admitted.
-                 (match spec.FacetField with
-                  | Some f when not (SchemaWalk.has f produced) ->
-                      defects.Add(PreEmitDefect.ChartFieldUngrounded(nodeIdStr, f, schemaColumns))
-                      locateLast ctx "facetField"
-                  | _ -> ())
-
-                 for field, at in channelFields do
-                     if not (SchemaWalk.has field produced) then
-                         defects.Add(PreEmitDefect.ChartFieldUngrounded(nodeIdStr, field, schemaColumns))
-                         locateLast ctx at
+                 // Phase 2654 (D39) — every column another member names is
+                 // grounded like the series (FUARAN086). One read as a NUMBER (an
+                 // interval's end, the size, the sort key, the path order) is
+                 // judged for type too (FUARAN087); a facet or a fact is read as
+                 // text, so any type is admitted.
+                 for channel in ChartColumns.channels spec do
+                     if not (SchemaWalk.has channel.Column produced) then
+                         defects.Add(PreEmitDefect.ChartFieldUngrounded(nodeIdStr, channel.Column, schemaColumns))
+                         locateLast ctx channel.At
                      else
-                         match colType field with
-                         | Some t when not (numeric t) ->
-                             defects.Add(PreEmitDefect.ChartFieldTypeMismatch(nodeIdStr, field, ColumnType.tag t))
-                             locateLast ctx at
+                         match colType channel.Column with
+                         | Some t when channel.Numeric && not (numeric t) ->
+                             defects.Add(
+                                 PreEmitDefect.ChartFieldTypeMismatch(nodeIdStr, channel.Column, ColumnType.tag t)
+                             )
+
+                             locateLast ctx channel.At
                          | _ -> ()
          | _ -> ())
 
@@ -6589,6 +6851,14 @@ module private ContentRules =
             not (System.Double.IsNaN v) && not (System.Double.IsInfinity v)
 
         let defects = ctx.Defects
+
+        // Phase 3126 (D90) — FUARAN211, once per distinct problem: a drawing whose
+        // shapes share one bad dash has one thing to repair.
+        drawingStyles spec
+        |> List.choose (_.StrokeDash >> Option.bind EmissionGrammar.strokeDashProblem)
+        |> List.distinct
+        |> List.iter (fun problem -> defects.Add(PreEmitDefect.DrawingStrokeDashInvalid(n.Id, problem)))
+
         let vb = spec.ViewBox
 
         let isViewBoxDegenerate =
@@ -8341,16 +8611,18 @@ let projectionDefects
         match bound with
         | None -> [ PreEmitDefect.ProjectionSourceUnbound(key, p.Node, p.Source) ]
         | Some spec ->
+            let series = ChartColumns.series spec
+
             let judge (numeric: bool) (operand: ProjectionOperand) =
                 match operand with
-                | ProjectionOperand.Field name when name = spec.XField && not (List.contains name spec.YFields) ->
+                | ProjectionOperand.Field name when name = spec.XField && not (List.contains name series) ->
                     if numeric then
                         [ PreEmitDefect.ProjectionFieldNotNumeric(key, p.Node, name, kindName p.Kind) ]
                     else
                         []
-                | ProjectionOperand.Field name when not (List.contains name spec.YFields) ->
+                | ProjectionOperand.Field name when not (List.contains name series) ->
                     [ PreEmitDefect.ProjectionFieldUndeclared(key, p.Node, name) ]
-                | ProjectionOperand.Series index when not (List.isEmpty spec.YFields) && index >= spec.YFields.Length ->
+                | ProjectionOperand.Series index when not (List.isEmpty series) && index >= series.Length ->
                     [ PreEmitDefect.ProjectionFieldUndeclared(key, p.Node, sprintf "series[%d]" index) ]
                 | _ -> []
 

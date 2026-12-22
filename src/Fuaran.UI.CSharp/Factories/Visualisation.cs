@@ -77,6 +77,16 @@ public static partial class Fuaran
                 options.FacetField is { } ff ? Fs.Some(ff) : Fs.None<string>(),
                 // Phase 2768 — the reader may take the plotted values as a CSV.
                 options.Exportable,
+                // Phase 3126 — the series stated one by one, and what reads them. A
+                // null `Series` omits the slot; an empty one is a document the
+                // validator refuses, so the two stay apart here.
+                options.Series is { } series
+                    ? Fs.Some(Fs.List(series.Select(s => s.Inner)))
+                    : Fs.None<Microsoft.FSharp.Collections.FSharpList<FsGen.ChartSeriesSpec>>(),
+                options.Normalized,
+                options.Y2Title is { } y2t ? Fs.Some(y2t.Inner) : Fs.None<FsGen.TextSource>(),
+                options.Y2Format is { } y2f ? Fs.Some(y2f.Inner) : Fs.None<FsGen.Format>(),
+                options.FactField is { } fact ? Fs.Some(fact) : Fs.None<string>(),
                 Fs.None<Microsoft.FSharp.Core.FSharpFunc<FsRow, FsAction>>())));
 
     /// <summary>A static (non-data-bound) HTML table.</summary>
@@ -278,6 +288,36 @@ public sealed record ChartOptions
 
     /// <summary>The y-axis field keys.</summary>
     public IEnumerable<string>? YFields { get; init; }
+
+    /// <summary>
+    /// The chart's series stated one by one (Phase 3126), each with its own mark,
+    /// axis, stack, interval, role and fact column. A chart uses this or
+    /// <see cref="YFields"/>, never both. Read by bar, line and area charts.
+    /// </summary>
+    public IEnumerable<ChartSeriesSpec>? Series { get; init; }
+
+    /// <summary>
+    /// Draw each stack as shares of its category's total, on an axis that reads 0%
+    /// to 100% (Phase 3126). Needs stacked bars or areas and no negative value.
+    /// </summary>
+    public bool Normalized { get; init; }
+
+    /// <summary>
+    /// The right axis's title (Phase 3126). Absent falls back to the name of the
+    /// first series read against it.
+    /// </summary>
+    public Text? Y2Title { get; init; }
+
+    /// <summary>The right axis's number format (Phase 3126), as <see cref="ValueFormat"/>
+    /// is the left axis's.</summary>
+    public LocaleFormat? Y2Format { get; init; }
+
+    /// <summary>
+    /// The column whose text identifies the fact each mark draws (Phase 3126),
+    /// emitted as <c>data-fuaran-fact</c> on a bar, a scatter point, a pie slice or a
+    /// heatmap cell.
+    /// </summary>
+    public string? FactField { get; init; }
 
     /// <summary>
     /// An interval on the single series (Phase 2654): the columns holding each
