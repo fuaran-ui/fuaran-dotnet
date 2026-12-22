@@ -152,3 +152,14 @@ let replayHead
     match DagFold.replayRecords initial records head with
     | Ok tree -> tree
     | Error e -> failwithf "replayHead: %A" e
+
+/// Releasing one test's SQLite database, and no other's.
+module SqlitePool =
+    open Microsoft.Data.Sqlite
+
+    /// Closes the pooled connections to the database at `path`, and to no other. The suites
+    /// run in parallel, and clearing EVERY pool closes a connection another test is using.
+    /// A pool belongs to a connection string: the stores under test open `Data Source=<path>`.
+    let release (path: string) : unit =
+        use connection = new SqliteConnection(sprintf "Data Source=%s" path)
+        SqliteConnection.ClearPool connection

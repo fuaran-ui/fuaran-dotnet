@@ -22,7 +22,6 @@ module Fuaran.UI.OpStream.Tests.CoreSnapshotTests
 open System
 open System.IO
 open Expecto
-open Microsoft.Data.Sqlite
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
@@ -66,15 +65,17 @@ let private appendAll (sink: IOpStreamCheckpointSink<TestMsg>) (records: OpRecor
         sink.Append r |> Async.RunSynchronously
 
 /// Run `body` with the path of a fresh SQLite file in a test temp directory
-/// (`TempDir`, which deletes it); the pools are cleared first so the file is
-/// released.
+/// (`TempDir`, which deletes it); its connection pool is cleared first so the
+/// file is released.
 let private withDb (body: string -> unit) =
     use tmp = Fuaran.UI.Testing.TempDir.create "core-snapshot"
 
+    let path = Path.Combine(tmp.Path, "store.db")
+
     try
-        body (Path.Combine(tmp.Path, "store.db"))
+        body path
     finally
-        SqliteConnection.ClearAllPools()
+        SqlitePool.release path
 
 /// Run `body` over both durable stores (the SQLite one with the reference node
 /// codec, so a snapshot reads back).

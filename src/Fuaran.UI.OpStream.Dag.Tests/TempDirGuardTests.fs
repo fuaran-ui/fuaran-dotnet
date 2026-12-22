@@ -132,4 +132,18 @@ let tests =
               Expect.isEmpty
                   stale
                   (sprintf "these files no longer reach the temp root; delete their grandfathered entries: %A" stale)
+          }
+
+          test "no test source clears every SQLite connection pool" {
+              // Suites run in parallel: it closes a connection another test is using. The name is
+              // assembled from fragments so this file's own text does not match.
+              let clearsEveryPool = "ClearAll" + "Pools"
+
+              let offenders =
+                  testSources ()
+                  |> List.filter (fun rel -> File.ReadAllText(Path.Combine(repoRoot, rel)).Contains clearsEveryPool)
+
+              Expect.isEmpty
+                  offenders
+                  (sprintf "clear only the test's own pool, with `SqlitePool.release path`: %A" offenders)
           } ]

@@ -21,13 +21,29 @@
 // This is why the dialect drift gate is a separate Build-dependent FAKE target
 // (`AuthoringPackDialect`) rather than part of the build-free `AuthoringPack` one.
 
+// The list is the WHOLE reference closure, not only what this script opens. An F# assembly that a
+// listed one references and the list omits is loaded by the compiler part-way through its parallel
+// import, and that nested load can deadlock: `dotnet fsi` then never returns and prints nothing.
+// `DialectVerifyReferencesTests` (in `Fuaran.UI.JsonDecode.Tests`) fails on an omission.
 #I "../../src/Fuaran.UI.JsonDecode.Tests/bin/Release/net10.0"
+#r "Fuaran.Core.Text.dll"
+#r "Fuaran.Core.Unit.dll"
 #r "Fuaran.Core.Column.dll"
-#r "Fuaran.Compute.DataFrame.dll"
+#r "Fuaran.Core.Relation.dll"
+#r "Fuaran.Core.Propagation.dll"
+#r "Fuaran.Core.Validator.dll"
+#r "Fuaran.Core.OpStream.dll"
 #r "Fuaran.Core.Function.dll"
 #r "Fuaran.Core.Ops.dll"
 #r "Fuaran.Core.Tree.dll"
 #r "Fuaran.Core.Wire.dll"
+#r "Fuaran.Compute.Solvers.dll"
+#r "Fuaran.Compute.Elementary.dll"
+#r "Fuaran.Compute.LinearAlgebra.dll"
+#r "Fuaran.Compute.Distributions.dll"
+#r "Fuaran.Compute.Regression.dll"
+#r "Fuaran.Compute.DataFrame.dll"
+#r "Fuaran.Program.Bounded.dll"
 #r "Fuaran.UI.dll"
 #r "Fuaran.UI.Ops.Abstractions.dll"
 #r "Fuaran.UI.Ops.dll"

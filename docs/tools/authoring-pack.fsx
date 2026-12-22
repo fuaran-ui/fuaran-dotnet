@@ -2561,7 +2561,11 @@ let private buildDialectFewShotJsonl () =
 
 /// How long the decoder proof may run. Its normal run is a few seconds; this is
 /// generous enough for a cold machine and still ends a stall.
-let private dialectProofTimeout = TimeSpan.FromMinutes 10.0
+let private dialectProofTimeout = TimeSpan.FromMinutes 2.0
+
+/// The exit code for a proof that did not finish. The pack was then NOT compared, so it
+/// is not the drift verdict's 1; `PackDrift` (Build.fs) reads it to name the right fault.
+let private dialectProofTimedOutExit = 5
 
 /// The decoder proof: spawn dialect-verify.fsx over the collected pairs and
 /// return the per-pair verdicts (label → ok | lossy | canonical-fail |
@@ -2624,9 +2628,13 @@ let private runDialectProof () : Map<string, string> =
         with _ ->
             ()
 
-        failwith
-            $"dialect emission REFUSED: dialect-verify timed out after {dialectProofTimeout.TotalSeconds}s \
-              and was killed with its process tree (pairs kept at {tmp})"
+        eprintfn
+            "dialect-verify timed out after %.0fs and was killed with its process tree (pairs kept at %s). \
+             The lenient pack was NOT compared: this says nothing about whether it matches."
+            dialectProofTimeout.TotalSeconds
+            tmp
+
+        exit dialectProofTimedOutExit
 
     // Bounded as well: a grandchild that inherited the redirected pipes would
     // otherwise hold the readers open after the child itself has exited.

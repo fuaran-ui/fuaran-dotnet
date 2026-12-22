@@ -1294,12 +1294,32 @@ let private registerTargets (args: string array) =
         |> fun r -> r.ExitCode
 
     Target.create "PackDrift" (fun _ ->
-        let stale =
+        let failed =
             [ for name, extra in packProjections do
                   Trace.log (sprintf "pack drift: checking %s" name)
+                  let code = runAuthoringPack "--check" extra
 
-                  if runAuthoringPack "--check" extra <> 0 then
-                      yield name ]
+                  if code <> 0 then
+                      yield name, code ]
+
+        // Exit 5 is authoring-pack.fsx's own "the decoder proof timed out": red, but nothing
+        // was compared, so naming the projection stale would send the reader to PackRegen.
+        let timedOut, stale =
+            failed
+            |> List.partition (fun (_, code) -> code = 5)
+            |> fun (t, s) -> List.map fst t, List.map fst s
+
+        if not timedOut.IsEmpty then
+            Trace.traceError (
+                sprintf "pack drift: timed out, not compared: %s. Run PackDrift again." (String.concat "; " timedOut)
+            )
+
+            if stale.IsEmpty then
+                failwithf
+                    "%d of %d pack projections timed out and were not compared: %s"
+                    timedOut.Length
+                    packProjections.Length
+                    (String.concat "; " timedOut)
 
         if not stale.IsEmpty then
             failwithf

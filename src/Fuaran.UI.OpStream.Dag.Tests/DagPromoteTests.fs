@@ -162,7 +162,7 @@ let private perBackend (name: string) (body: IDagOpStreamSink<TestMsg> -> unit) 
 /// SHA-256 over the database file and any sidecar beside it, with its pooled
 /// connections released first so nothing is mid-write.
 let private fileDigest (path: string) : string =
-    TempDb.releasePool path
+    SqlitePool.release path
 
     [ path; path + "-wal"; path + "-shm" ]
     |> List.filter File.Exists
