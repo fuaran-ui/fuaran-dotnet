@@ -3618,6 +3618,16 @@ let visKinds: IdlKind list =
             opt "innerRadius" TFloat
             opt "centreLabel" TS
             opt "binEndField" TStr
+            // Phase 3128 (D92) — where a reader's window over the x axis and a
+            // reader's selection along it are held, and whether the whole axis is
+            // drawn small below the plot. Each key is a PREFIX: an end is a scalar of
+            // its own (`<key>.from`, `<key>.to`), which is what a `Transform` can
+            // read. Each is absent by default and OMITS on the wire, and none moves
+            // the drawing; what each needs beside it is the validator's (FUARAN172,
+            // FUARAN207, FUARAN215).
+            opt "viewportStateKey" TStr
+            opt "brushStateKey" TStr
+            omit "showNavigator" TBool (VBool false)
             opt "onPointClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Map"
         Category = "Visualisation"
@@ -4690,6 +4700,12 @@ let private docs: (string * string) list =
       "What a `Donut`'s total measures, written in its hole over the sum of its slices. Refused where a slice is withheld, whose value the total would give away (FUARAN214). Absent leaves the hole empty."
       "kind-field:Chart.binEndField",
       "The column holding where each bin of a `Histogram` ends; `xField` holds where it starts, and the one `yFields` column its value. A bin holds its start and not its end. The rows are already binned, in ascending order and in equal widths: this language never bins raw rows (FUARAN213)."
+      "kind-field:Chart.viewportStateKey",
+      "The State key a reader's zoom is held under: the window's ends at `<key>.from` and `<key>.to`, each a number, an instant as the x column writes it, or a category. The chart is drawn over that window, and over its whole axis while either end is absent or names no place on it. Charts naming one key share a window and a crosshair. Not for a pie, a donut, a heatmap, a faceted or a horizontal chart (FUARAN172, FUARAN207)."
+      "kind-field:Chart.brushStateKey",
+      "The State key a reader's selection along the x axis is held under, for the rest of the page to filter by: `<key>.from` and `<key>.to` as `viewportStateKey` has them, with `<key>.values` listing the categories inside it on a category axis and `<key>.yFrom` and `<key>.yTo` bounding the values on a `Scatter`. Clearing it removes them. Refused where `viewportStateKey` is."
+      "kind-field:Chart.showNavigator",
+      "Draw the whole axis small below the plot, with the zoomed window on it to move and resize. Needs `viewportStateKey` (FUARAN215). Omitted means `false`."
       "kind-field:Chart.onPointClick",
       "An in-process handler called with the clicked point's row; it travels on the wire only as a `\"<closure>\"` sentinel."
       "kind:CodeBlock",

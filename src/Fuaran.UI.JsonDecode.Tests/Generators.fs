@@ -1230,6 +1230,10 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
         let! innerRadius = genOption genFiniteFloat
         let! centreLabel = genOption genTextSource
         let! binEndField = genOption genNonEmptyString
+        // Phase 3128 — the reader's window, selection and navigator, over any chart.
+        let! viewportStateKey = genOption genNonEmptyString
+        let! brushStateKey = genOption genNonEmptyString
+        let! showNavigator = genBool
         // Phase 2568 — a query-bound source beside the inline one. `genSmallList`
         // already draws the empty `yFields` a quarter of the time; over a `Query`
         // that empty list is the derived-series form (WIRE_FORMAT §3.6.29), so the
@@ -1275,6 +1279,9 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
                 InnerRadius = innerRadius
                 CentreLabel = centreLabel
                 BinEndField = binEndField
+                ViewportStateKey = viewportStateKey
+                BrushStateKey = brushStateKey
+                ShowNavigator = showNavigator
                 Stacked = stacked }
     }
 

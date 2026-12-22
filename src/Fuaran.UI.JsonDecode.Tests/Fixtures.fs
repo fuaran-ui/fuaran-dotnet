@@ -5279,6 +5279,25 @@ let chartHistogram: Node<obj> =
         ))
         None
 
+/// Phase 3128 (D92) — what a reader may do to a chart, and where it is held: the window
+/// the axis is drawn over, the selection along it, and the navigator.
+[<NodeFixture "Visualisation/Chart (Phase 3128 — viewportStateKey, brushStateKey and showNavigator)">]
+let chartExploration: Node<obj> =
+    node
+        "chart-exploration"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("traffic", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Line
+                XField = "day"
+                YFields = [ "sessions" ]
+                XScale = Some ChartXScale.Temporal
+                ViewportStateKey = Some "traffic.window"
+                BrushStateKey = Some "traffic.selection"
+                ShowNavigator = true }
+        ))
+        None
+
 /// Phase 881 — `dataLabels`: whether the values are written onto the picture.
 /// The PRESENT half of the pair; every other chart fixture pins the absent
 /// half, which means `Off` — and `Off` is also the default, so an absent field

@@ -623,6 +623,15 @@ let private changes: (string * (ChartSpec<obj> -> ChartSpec<obj>)) list =
           { s with
               Curve = Some CurveMethod.MonotoneCubic })
       "marked", (fun s -> { s with Markers = true })
+      "zoomable",
+      (fun s ->
+          { s with
+              ViewportStateKey = Some "window" })
+      "brushable",
+      (fun s ->
+          { s with
+              BrushStateKey = Some "selection" })
+      "navigated", (fun s -> { s with ShowNavigator = true })
       "names at the ends",
       (fun s ->
           { s with
@@ -840,7 +849,10 @@ let agChartTests =
                         "Scale"
                         "YScale"
                         "Curve"
-                        "Markers" ])
+                        "Markers"
+                        "ViewportStateKey"
+                        "BrushStateKey"
+                        "ShowNavigator" ])
                   "the members `project` reads"
           }
 

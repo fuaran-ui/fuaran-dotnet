@@ -12,6 +12,7 @@
     <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable\" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="ChartExploration.fs" />
     <Compile Include="Charts.fs" />
   </ItemGroup>
   <ItemGroup>

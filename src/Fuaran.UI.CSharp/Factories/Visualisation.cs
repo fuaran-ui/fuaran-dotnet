@@ -96,6 +96,10 @@ public static partial class Fuaran
                 options.InnerRadius is { } ir ? Fs.Some(ir) : Fs.None<double>(),
                 options.CentreLabel is { } cl ? Fs.Some(cl.Inner) : Fs.None<FsGen.TextSource>(),
                 options.BinEndField is { } be ? Fs.Some(be) : Fs.None<string>(),
+                // Phase 3128 — where a reader's window and selection are held.
+                options.ViewportStateKey is { } vk ? Fs.Some(vk) : Fs.None<string>(),
+                options.BrushStateKey is { } bk ? Fs.Some(bk) : Fs.None<string>(),
+                options.ShowNavigator,
                 Fs.None<Microsoft.FSharp.Core.FSharpFunc<FsRow, FsAction>>())));
 
     /// <summary>A static (non-data-bound) HTML table.</summary>
@@ -357,6 +361,19 @@ public sealed record ChartOptions
     /// <summary>The column holding where each bin of a histogram ends (Phase 3127);
     /// <see cref="XField"/> holds where it starts. The rows are already binned.</summary>
     public string? BinEndField { get; init; }
+
+    /// <summary>The State key a reader's zoom along the x axis is held under (Phase 3128),
+    /// at <c>.from</c> and <c>.to</c>. Charts naming one key share a window. Unset means
+    /// the chart does not zoom.</summary>
+    public string? ViewportStateKey { get; init; }
+
+    /// <summary>The State key a reader's selection along the x axis is held under
+    /// (Phase 3128), for other nodes to filter by. Unset means nothing is selected.</summary>
+    public string? BrushStateKey { get; init; }
+
+    /// <summary>Draw the whole axis small below the plot, with the zoomed window on it
+    /// (Phase 3128). Needs <see cref="ViewportStateKey"/>.</summary>
+    public bool ShowNavigator { get; init; }
 
     /// <summary>
     /// An interval on the single series (Phase 2654): the columns holding each

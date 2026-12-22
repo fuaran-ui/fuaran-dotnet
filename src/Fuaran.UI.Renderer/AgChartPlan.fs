@@ -106,6 +106,13 @@ type FallbackReason =
     | Donut
     /// Rows that are already bins (Phase 3127); AG's histogram bins raw rows itself.
     | Histogram
+    /// A window over the x axis held in State and shared (Phase 3128): AG zooms its own
+    /// chart alone, in its own terms.
+    | ViewportState
+    /// A selection along the x axis written to State (Phase 3128).
+    | BrushState
+    /// A navigator over that window (Phase 3128), read out in words.
+    | Navigator
     /// More numeric columns than a chart draws series, where none was declared:
     /// the lowering says so in the chart's place.
     | TooManySeries of found: int
@@ -138,6 +145,9 @@ module FallbackReason =
         | FallbackReason.EndsWithSeries -> "ends-with-series"
         | FallbackReason.Donut -> "donut"
         | FallbackReason.Histogram -> "histogram"
+        | FallbackReason.ViewportState -> "viewport-state"
+        | FallbackReason.BrushState -> "brush-state"
+        | FallbackReason.Navigator -> "navigator"
         | FallbackReason.TooManySeries _ -> "too-many-series"
 
 /// The columns an error bar's two ends are read from.
@@ -254,6 +264,12 @@ let project<'Msg>
               FallbackReason.Markers
           if spec.LegendPosition = Some ChartLegendPosition.EndsWithSeries then
               FallbackReason.EndsWithSeries
+          if spec.ViewportStateKey.IsSome then
+              FallbackReason.ViewportState
+          if spec.BrushStateKey.IsSome then
+              FallbackReason.BrushState
+          if spec.ShowNavigator then
+              FallbackReason.Navigator
           match spec.Annotations with
           | None
           | Some [] -> ()

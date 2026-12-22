@@ -2008,6 +2008,13 @@ type PreEmitDefect =
     /// one away. Carries the node id and the problem.
     | ChartDonutShape of nodeId: string * problem: string
 
+    /// **FUARAN215 (Error)**. A `Chart` holds a reader's window or selection where it
+    /// cannot (Phase 3128, D92): `viewportStateKey` or `brushStateKey` is empty or
+    /// host-reserved, the two are one key, so a selection would be a zoom, or
+    /// `showNavigator` asks for a window the chart has no key for. Carries the node id
+    /// and the problem.
+    | ChartStateKeys of nodeId: string * problem: string
+
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
     ///
@@ -3572,7 +3579,8 @@ module DefectCodes =
               Severity.Error,
               "donut chart '{nodeId}' {problem} (Phase 3127)",
               "Phase 3127"
-          ) ]
+          )
+          row ("ChartStateKeys", "FUARAN215", Severity.Error, "chart '{nodeId}' {problem} (Phase 3128)", "Phase 3128") ]
 
     let private byVariant: Map<string, DefectCodeRow> =
         table |> List.map (fun r -> r.Variant, r) |> Map.ofList
@@ -4329,6 +4337,7 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
     | PreEmitDefect.ChartHistogramShape(nodeId, problem) ->
         "ChartHistogramShape", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.ChartDonutShape(nodeId, problem) -> "ChartDonutShape", [ "nodeId", nodeId; "problem", problem ]
+    | PreEmitDefect.ChartStateKeys(nodeId, problem) -> "ChartStateKeys", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.DrawingStrokeDashInvalid(nodeId, problem) ->
         "DrawingStrokeDashInvalid", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, reason) ->
@@ -6410,6 +6419,60 @@ module private ChartRules =
                 "writes its total in the centre while a slice is withheld; the total would give that slice's value away, so drop centreLabel"
         | _ -> ()
 
+    /// Phase 3128 (D92) — the keys a reader's window and selection are held under: which
+    /// chart has an axis for one (FUARAN172, FUARAN207), and what a key may be (FUARAN215).
+    let private stateKeys (ctx: WalkContext) (nodeId: string) (kindName: string) (spec: ChartSpec<'Msg>) : unit =
+        let refuse at problem =
+            ctx.Defects.Add(PreEmitDefect.ChartStateKeys(nodeId, problem))
+            locateLast ctx at
+
+        for at, key in
+            [ "viewportStateKey", spec.ViewportStateKey
+              "brushStateKey", spec.BrushStateKey ] do
+            match key with
+            | None -> ()
+            | Some key ->
+                (match ChartColumns.noWindow spec with
+                 | None -> ()
+                 | Some _ when spec.Kind = ChartKind.Bar && spec.Orientation = Orientation.Horizontal ->
+                     ctx.Defects.Add(PreEmitDefect.ChartHorizontalUnsupported(nodeId, at))
+                     locateLast ctx at
+                 | Some _ ->
+                     ctx.Defects.Add(
+                         PreEmitDefect.ChartChannelKindUnsupported(
+                             nodeId,
+                             at,
+                             kindName,
+                             "a Bar, Line, Area, Scatter or Histogram of one panel"
+                         )
+                     )
+
+                     locateLast ctx at)
+
+                if System.String.IsNullOrWhiteSpace key then
+                    refuse at (sprintf "declares an empty %s; name the State key it is held under" at)
+                elif StateKeyPolicy.isHostReserved key then
+                    refuse
+                        at
+                        (sprintf
+                            "declares %s '%s'; a key under 'host.' is the host's own, so a reader's gesture would be refused"
+                            at
+                            key)
+
+        (match spec.ViewportStateKey, spec.BrushStateKey with
+         | Some viewport, Some brush when viewport = brush && viewport <> "" ->
+             refuse
+                 "brushStateKey"
+                 (sprintf
+                     "holds its window and its selection both under '%s', so selecting would zoom; name two keys"
+                     brush)
+         | _ -> ())
+
+        if spec.ShowNavigator && spec.ViewportStateKey.IsNone then
+            refuse
+                "showNavigator"
+                "declares showNavigator without viewportStateKey; the navigator moves a window, so name the State key it is held under"
+
     let check (ctx: WalkContext) (n: Node<'Msg>) (spec: ChartSpec<'Msg>) : unit =
         let defects = ctx.Defects
         let producedSchemaOf = ctx.ProducedSchemaOf
@@ -6613,6 +6676,7 @@ module private ChartRules =
          | _ -> ())
 
         seriesShape ctx n.Id kindName spec
+        stateKeys ctx n.Id kindName spec
         valueScales ctx n.Id spec
 
         (match spec.Kind with

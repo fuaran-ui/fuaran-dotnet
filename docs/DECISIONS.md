@@ -10,6 +10,87 @@ consequence.
 
 ---
 
+## 2026-12-22 — D92: a reader steps through a chart, mutes its series, and zooms and selects along its x axis, and a zoom is state another chart can share
+
+**Decided (Phase 3128).** A chart answered a hover with one mark's tooltip and nothing else. A browser host now gives
+every chart with an x axis a rule at the nearest place that holds data, with each series' value there, and gives every
+legend buttons. Two optional members let a reader zoom and select: `ChartSpec` gains `viewportStateKey`,
+`brushStateKey` and `showNavigator`, omitted when absent. No drawing moves for any of it. Seventeen rulings follow;
+`chart-lowering/exploration/` pins what every host reads, writes and draws.
+
+1. **The lowering says where things are.** Beside a drawing it publishes a READOUT: the plot's box, a stop for each
+   place along the x axis that holds a row, each series' value there and where it is drawn, the legend's entries, and
+   the window. A client reads that. It never recovers a scale from drawn shapes, and never writes a second one.
+2. **A stop is a place that has a row.** The rule goes to the nearest, so it never stands between two days and never
+   names a value nobody measured. The card names the place, then each series in the legend's order with its colour. A
+   value is written by the formatter its tooltip is written by, interval and size included. One that is missing says
+   `no value`; a withheld one says `withheld`, and nothing about it is in the page.
+3. **Bars, lines, areas, their mixes, histograms and scatters have a rule**, whatever they declare. A pie, a donut, a
+   heatmap, a grid of panels and a horizontal bar have no one x axis across the plot: they keep each mark's own tooltip
+   and the table.
+4. **One tab stop a plot.** Left and Right step along the axis, Up and Down through the series, Home and End go to the
+   ends, Enter is a click on the datum where the chart answers one, and Escape puts the rule away. A polite live region
+   says each step in one sentence. `View as table` stays the whole of the data in words.
+5. **A legend entry is a button.** A click mutes its series and a second click brings it back; Shift with the click, or
+   with Enter or Space, shows that series alone, and again shows all. The last series shown cannot be muted. Where the
+   names stand at the ends of the lines (`EndsWithSeries`) the buttons stand there; while one is muted its line has no
+   end, so the names are in the legend. A pie's slices are parts of a whole and are not muted.
+6. **A muted chart is lowered again, not hidden.** Its stacks, shares, totals and axis are those of the series shown,
+   and the summary says how many those are. The muted series keeps its slot, its colour and its place in the legend,
+   which draws it hollow, so no other series changes colour or moves aside. An axis all of whose series are muted keeps
+   the scale it had. Muting is the reader's own, held in the page and never on the wire.
+7. **No view gives a withheld value away.** A withheld row is read as no value for every series before anything is
+   computed, so a stack, a share, a total or an axis cannot differ between any two sets of muted series by it. A test
+   compares every one.
+8. **A declared key is a prefix, and each end is a scalar.** A window is held at `<key>.from` and `<key>.to`. A
+   `Transform` parameter is a scalar or a list; a pair under one key would be an error in it, and a filter whose
+   parameter is unset is pruned. So `where day >= from and day <= to` cross-filters a sibling as the vocabulary stands,
+   and shows everything once the selection is cleared. Clearing REMOVES the keys: a null is a value to compare with.
+9. **A window is in the data's own terms**: numbers, instants as the x column writes them, or the first and last
+   category; for a histogram the first bin's start and the last bin's end. Never pixels, which another chart does not
+   share, and never row numbers, which the next refresh moves. Both ends are inside it, and a gesture's ends are always
+   places that hold a row. On a category axis `<key>.values` lists the names inside, for an `in` filter, since the order
+   of an axis is not the order of its names. A selection on a scatter bounds both axes, `<key>.yFrom` and `<key>.yTo`
+   being the least and greatest value selected.
+10. **A window that names no place is no window.** An end that is absent, null, of another shape, reversed, or not on
+    the axis, and a stretch that holds no row, draw the whole axis. One that reaches past the data is drawn as it
+    stands, so two charts sharing a key line up over different spans.
+11. **A zoom is lowered, never scaled.** The axis runs from one end of the window to the other with its own ticks, and
+    text and strokes stay their size. Marks are cut at the plot's edges: a line runs on to its next point outside, and a
+    bar's width is what of it is inside.
+12. **The value axis stays where it was.** Two windows of one chart can then be compared by eye, a bar keeps its zero,
+    and nothing moves up and down as a reader pans.
+13. **A page scrolls over a chart.** The wheel zooms only with focus inside the chart or with Ctrl, Alt or Cmd held,
+    which is the rule a manipulated drawing follows (D69). Otherwise the event is not cancelled and the page scrolls.
+    Touch scrolls the page up and down; a tap or a sideways drag moves the rule, and a press held still, then dragged,
+    draws a span.
+14. **A drag along the plot selects where `brushStateKey` is declared, and zooms where it is not.** Where both are, the
+    zoom is the wheel's, the `+`, `-` and `0` keys', the pinch's and the navigator's, and a drag with Alt. A drag with
+    Shift pans. Shift with Left and Right grows a selection by a stop, Ctrl with them moves it, and Delete clears it. A
+    press that does not move is still a click on the datum. While a chart is zoomed it shows `Reset zoom`, and while
+    something is selected `Clear selection`.
+15. **State is written when a gesture ends**, never for each movement of the pointer: a store's writes re-render the
+    page. Charts naming one `viewportStateKey` share the window through state, and the rule through the page alone.
+16. **The navigator is the whole axis, small, under the plot**, with the window on it between two sliders. It needs a
+    key to move (FUARAN215). A window or a selection is refused on a chart with no x axis for it (FUARAN172,
+    FUARAN207), and a key is refused empty, under `host.`, or doing both jobs (FUARAN215).
+17. **A server draws the window and nothing else.** With a window in state before the first render, every host that
+    lowers over one draws it, so a page does not jump when it wakes. The controls appear once the page is live: static
+    output holds none, and is byte for byte what it was without the members. A host that draws static pages only draws
+    the whole axis and says so.
+
+**Rejected.** One payload `{from, to}` under the key itself: a filter cannot read it. Pixel positions turned back into
+values: a second scale in every client, and ends at values no row holds. Fitting the value axis to the window: the
+heights of two windows stop being comparable, and a bar's zero leaves the plot. Muting by hiding shapes: stacks keep the
+gap and shares stop adding up. Writing the crosshair to state: a store write for each pixel. Muting on the wire: an
+author who does not want a series leaves it out.
+
+**Consequence.** A browser host that lowers charts owes the readout, the views and the steps, certified by
+`chart-lowering/exploration/`. A static host owes the codec, and either the window or a sentence that it does not draw
+one. A host with its own interactive surface declines it for a chart that declares any of the three members (D89).
+
+---
+
 ## 2026-12-22 — D91: a value axis may be fitted or logarithmic, a time axis may hold the time of day, a line may curve and carry its name, and a chart may be a donut or a histogram
 
 **Decided (Phase 3127).** A latency chart needs a logarithm, a share price an axis that does not start at zero, a
@@ -223,6 +304,7 @@ could not draw; it now decides that first, as a value, and declines the chart by
    | `curve`, `markers` | `curve-method`, `markers` | the same | AG bridges and marks by other rules |
    | `legendPosition: EndsWithSeries` | `ends-with-series` | the same | AG has no names at the lines' ends |
    | Donut, Histogram | `donut`, `histogram` | the same | AG bins raw rows itself, and totals a withheld slice |
+   | `viewportStateKey`, `brushStateKey`, `showNavigator` | `viewport-state`, `brush-state`, `navigator` | the same | AG keeps its zoom to itself, in its own terms (D92) |
    | a category on two rows of a Bar, Line or Area | `repeated-category` | the same | AG draws both at one place |
    | more derived series than a chart draws | `too-many-series` | the same | the lowering says so in its place |
 

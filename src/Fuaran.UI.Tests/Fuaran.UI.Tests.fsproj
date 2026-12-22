@@ -377,6 +377,7 @@
     <Compile Include="ChartGoldens.fs" />
     <Compile Include="ChartSeriesTests.fs" />
     <Compile Include="ChartFormsTests.fs" />
+    <Compile Include="ChartExplorationTests.fs" />
     <!-- Phase 1098 — the `Sparkline → Drawing` lowering: the cross-host goldens,
          the byte-compatibility proof against the retired renderer formula, and
          the emitted-markup assertions. -->

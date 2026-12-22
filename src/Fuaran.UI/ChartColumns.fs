@@ -50,6 +50,35 @@ module ChartColumns =
         seriesKind spec.Kind series <> ChartSeriesKind.Line
         && (spec.Stacked || series.StackGroup.IsSome)
 
+    /// The state a chart's window or brush is held in (Phase 3128, D92): scalars at keys
+    /// derived from the declared one. A `Transform` parameter is a scalar or a list,
+    /// so a filter reads each end where it stands and prunes when it is unset; a pair
+    /// under one key would be an error there.
+    module WindowKey =
+        let from (key: string) : string = key + ".from"
+        let ``to`` (key: string) : string = key + ".to"
+
+        /// The names inside the window on a category axis, for an `in` filter.
+        let values (key: string) : string = key + ".values"
+        let yFrom (key: string) : string = key + ".yFrom"
+        let yTo (key: string) : string = key + ".yTo"
+
+        /// Every key a chart may write under a declared one.
+        let all (key: string) : string list =
+            [ from key; ``to`` key; values key; yFrom key; yTo key ]
+
+    /// Why a chart has no x axis for a window or a brush to lie along (Phase 3128,
+    /// D92), or `None` where it has one.
+    let noWindow (spec: ChartSpec<'Msg>) : string option =
+        match spec.Kind with
+        | ChartKind.Pie -> Some "a pie has no x axis"
+        | ChartKind.Donut -> Some "a donut has no x axis"
+        | ChartKind.Heatmap -> Some "a heatmap is a grid of cells"
+        | _ when spec.FacetField.IsSome -> Some "a faceted chart has an x axis in every panel"
+        | ChartKind.Bar when spec.Orientation = Orientation.Horizontal ->
+            Some "a horizontal chart's categories run down it"
+        | _ -> None
+
     /// What a value axis must start at zero for (Phase 3127, D91): the first series
     /// read against it that is a bar or an area, whose length or height IS its value,
     /// or the shares of a normalized chart. `None` where every mark on the axis is a

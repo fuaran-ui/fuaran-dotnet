@@ -604,6 +604,9 @@ let chart<'Msg> : ChartSpec<'Msg> =
       InnerRadius = Option.None
       CentreLabel = Option.None
       BinEndField = Option.None
+      ViewportStateKey = Option.None
+      BrushStateKey = Option.None
+      ShowNavigator = false
       OnPointClick = Option.None
       Stacked = false }
 

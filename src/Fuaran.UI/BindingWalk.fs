@@ -2531,6 +2531,16 @@ let private walkTree<'Msg>
         | NodeKind.Chart c ->
             record inUses readerId (tagSourceSite "source" None c.Source (rowFeed c.Source))
             recordTextOpt inUses readerId c.Title
+
+            // Phase 3128 (D92) — the window and the selection are read back to draw
+            // them and written as the reader makes them, each at the keys its declared
+            // one stands for.
+            for key in List.choose id [ c.ViewportStateKey; c.BrushStateKey ] do
+                for at in ChartColumns.WindowKey.all key do
+                    noteStateRead inUses at
+
+                    if analysis then
+                        stateWriteKeys.Add at |> ignore
         | NodeKind.Map m ->
             record inUses readerId (tagSourceSite "source" None m.Source (usesOfBindingIn referencedOnly m.Source))
             record inUses readerId (markerLabelUses referencedOnly m.Source)

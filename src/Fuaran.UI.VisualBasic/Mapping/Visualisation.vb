@@ -44,6 +44,9 @@ Friend Module VisualisationMapping
                 .InnerRadius = OptDoubleAttr(el, "inner-radius"),
                 .CentreLabel = OptText(el, "centre-label"),
                 .BinEndField = OptStr(el, "bin-end-field"),
+                .ViewportStateKey = OptStr(el, "viewport-state-key"),
+                .BrushStateKey = OptStr(el, "brush-state-key"),
+                .ShowNavigator = AttrBool(el, "show-navigator"),
                 .Stacked = AttrBool(el, "stacked")})
 
         d("Table") = Function(el) Csharp.Fuaran.Table(

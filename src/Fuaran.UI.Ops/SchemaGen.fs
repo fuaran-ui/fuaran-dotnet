@@ -2157,6 +2157,11 @@ let private defs: (string * J) list =
             "innerRadius", number
             "centreLabel", ref "TextSource"
             "binEndField", str
+            // Phase 3128 (D92). What each needs beside it is the validator's
+            // (FUARAN172, FUARAN207, FUARAN215), not the schema's.
+            "viewportStateKey", str
+            "brushStateKey", str
+            "showNavigator", boolean
             "onPointClick", closure ]
 
       "ChartInterval", record [ "low"; "high" ] [ "low", str; "high", str ]

@@ -560,6 +560,9 @@ internal sealed class ChartBuilder : NodeBuilder
                 Fs.None<double>(),
                 Fs.None<Generated.TextSource>(),
                 Fs.None<string>(),
+                Fs.None<string>(),
+                Fs.None<string>(),
+                false,
                 Fs.None<FSharpFunc<FSharpMap<string, object>, FsAction>>()));
     }
 }

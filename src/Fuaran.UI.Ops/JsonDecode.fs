@@ -9887,6 +9887,20 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             | _, _, _, _, Error e, _
             | _, _, _, _, _, Error e -> Error e
 
+        // The reader's window, selection and navigator (Phase 3128, D92): absent by
+        // default, and which chart may carry them is the validator's (FUARAN172,
+        // FUARAN207, FUARAN215).
+        let explorationR =
+            match
+                optString "viewportStateKey",
+                optString "brushStateKey",
+                fieldOrDefault fields "showNavigator" false (requireBool (path + ".showNavigator"))
+            with
+            | Ok viewport, Ok brush, Ok navigator -> Ok(viewport, brush, navigator)
+            | Error e, _, _
+            | _, Error e, _
+            | _, _, Error e -> Error e
+
         // `stacked` (Phase 126, restated Phase 1585): OMIT-AT-DEFAULT. The IDL
         // declares it `omitDefault false`, so the encoder emits it only when it
         // is `true` and absence means `false` BY CONTRACT — not, as this note
@@ -9928,7 +9942,8 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             withheldFieldR,
             channelsR,
             combinationR,
-            formR
+            formR,
+            explorationR
         with
         | Ok kind,
           Ok source,
@@ -9947,7 +9962,8 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
           Ok withheldField,
           Ok(interval, sizeField, sortBy, pathField, orientation, facetField),
           Ok(series, normalized, y2Title, y2Format, factField),
-          Ok((yScale, y2Scale), curve, markers, innerRadius, centreLabel, binEndField) ->
+          Ok((yScale, y2Scale), curve, markers, innerRadius, centreLabel, binEndField),
+          Ok(viewportStateKey, brushStateKey, showNavigator) ->
             Ok
                 { Source = source
                   Kind = kind
@@ -9983,26 +9999,30 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
                   InnerRadius = innerRadius
                   CentreLabel = centreLabel
                   BinEndField = binEndField
+                  ViewportStateKey = viewportStateKey
+                  BrushStateKey = brushStateKey
+                  ShowNavigator = showNavigator
                   OnPointClick = onPointClick
                   Stacked = stacked }
-        | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e -> Error e
+        | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e -> Error e
 
 let private decodeMapSpec (path: string) (j: Json) : Result<MapSpec<obj>, DecodeError> =
     match requireObject path j with
