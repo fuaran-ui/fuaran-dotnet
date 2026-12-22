@@ -226,7 +226,7 @@ let tests =
               finally
                   // WAL leaves the pooled connection holding the file; the repo's
                   // other Sqlite tests clear the pool for exactly this reason.
-                  Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
+                  Fuaran.UI.OpStream.TestSupport.SqlitePool.release path
 
                   if File.Exists path then
                       File.Delete path

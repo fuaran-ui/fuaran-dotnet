@@ -82,7 +82,7 @@ let tests =
                       sink.Append r1 |> Async.RunSynchronously
                       sink.Append r2 |> Async.RunSynchronously
 
-                  Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
+                  SqlitePool.release path
 
                   // Second sink against the same file.
                   let reopened: IOpStreamSink<TestMsg> = SqliteSink.create connStr testCodec
@@ -98,7 +98,7 @@ let tests =
                   | Ok() -> ()
                   | Error e -> failtestf "Hash chain failed after reopen: %A" e
               finally
-                  Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
+                  SqlitePool.release path
 
                   try
                       File.Delete path
@@ -124,7 +124,7 @@ let tests =
                   let streams = sink.Streams() |> Async.RunSynchronously |> List.sort
                   Expect.equal streams [ "stream-a"; "stream-b" ] "Two distinct stream ids"
               finally
-                  Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
+                  SqlitePool.release path
 
                   try
                       File.Delete path
@@ -147,7 +147,7 @@ let tests =
                       (fun () -> sink.Append record |> Async.RunSynchronously)
                       "Duplicate (StreamId, Sequence) raises via SQLITE_CONSTRAINT"
               finally
-                  Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
+                  SqlitePool.release path
 
                   try
                       File.Delete path

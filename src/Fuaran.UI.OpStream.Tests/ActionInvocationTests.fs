@@ -367,7 +367,7 @@ let durabilityTests =
                   [ "tree-declared"; "renderer-synthesised"; "agent-operation" ]
                   "a log already on disk keeps decoding: the older tokens did not move"
 
-              Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
+              Fuaran.UI.OpStream.TestSupport.SqlitePool.release path
 
               try
                   File.Delete path

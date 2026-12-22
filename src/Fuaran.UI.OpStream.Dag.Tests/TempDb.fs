@@ -9,15 +9,8 @@ module Fuaran.UI.OpStream.Dag.Tests.TempDb
 
 open System
 open System.IO
-open Microsoft.Data.Sqlite
 open Fuaran.UI.Testing
-
-/// Closes the pooled connections to the database at `path`, and to no other. The suites
-/// run in parallel, and clearing EVERY pool closes a connection another test is using.
-/// A pool belongs to a connection string: every store here opens `Data Source=<path>`.
-let releasePool (path: string) : unit =
-    use connection = new SqliteConnection(sprintf "Data Source=%s" path)
-    SqliteConnection.ClearPool connection
+open Fuaran.UI.OpStream.TestSupport
 
 /// `store.db` inside a fresh `fuaran-<name>-<guid>` directory; `Dispose` releases its connection pool
 /// and deletes the directory with the database and any sidecar files beside it.
@@ -31,7 +24,7 @@ type TempDb(name: string) =
 
     interface IDisposable with
         member _.Dispose() =
-            releasePool path
+            SqlitePool.release path
             (dir :> IDisposable).Dispose()
 
 /// A fresh database the caller disposes (`use db = TempDb.create "name"`).
