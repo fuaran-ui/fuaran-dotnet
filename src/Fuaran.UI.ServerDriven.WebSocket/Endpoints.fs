@@ -1,7 +1,8 @@
 module Fuaran.UI.ServerDriven.WebSocket.Endpoints
 
 open System
-open System.IO
+open System.Buffers
+open System.Collections.Generic
 open System.Net.WebSockets
 open System.Text
 open System.Threading
@@ -83,18 +84,44 @@ let defaultResolvePrincipal (ctx: HttpContext) : string =
 /// body cap (`LiveLimits.defaultMaxInboundBytes`, the one place the two
 /// transports' budgets are written down). Exceeding it closes the socket with
 /// `MessageTooBig` (1009).
+/// Phase 3036 — default WebSocket connection and idle budgets.
+[<RequireQualifiedAccess>]
+module LiveWsDefaults =
+    [<Literal>]
+    let MaxConnections = 4096
+
+    [<Literal>]
+    let MaxConnectionsPerIp = 64
+
+    let IdleTimeout = TimeSpan.FromMinutes 2.0
+
 type LiveWsConfig<'Model, 'Msg> =
-    { Path: string
-      TokenPath: string
-      CookieName: string
-      Secret: byte[]
-      ResolvePrincipal: HttpContext -> string
-      MaxMessageBytes: int64
-      MakeSession: unit -> LiveSession<'Model, 'Msg> }
+    {
+        Path: string
+        TokenPath: string
+        CookieName: string
+        Secret: byte[]
+        ResolvePrincipal: HttpContext -> string
+        MaxMessageBytes: int64
+        /// Phase 3036 — explicit `Origin` allowlist (`scheme://host[:port]`). When
+        /// empty (default), any request carrying an `Origin` header must match the
+        /// request's own `Scheme` + `Host` (closing sibling-subdomain CSWSH where
+        /// `SameSite=Strict` cookies still travel across `*.example.com`). When
+        /// non-empty, `Origin` is required and must match one of the configured entries.
+        AllowedOrigins: string list
+        /// Phase 3036 — maximum concurrent active WebSocket upgrades across the endpoint.
+        MaxConnections: int
+        /// Phase 3036 — maximum concurrent active WebSocket upgrades from one client IP.
+        MaxConnectionsPerIp: int
+        /// Phase 3036 — maximum idle period without inbound or outbound socket frames.
+        IdleTimeout: TimeSpan
+        MakeSession: unit -> LiveSession<'Model, 'Msg>
+    }
 
 /// Default WS path (`/live/ws`) + token mint path (`/live/ws-token`) + cookie
 /// (`fuaran-conn-ws`) + a fresh per-process HMAC secret + the default principal
-/// resolver + the SSE path's 1 MB message cap.
+/// resolver + the SSE path's 1 MB message cap + same-origin CSWSH enforcement +
+/// connection/idle limits.
 let defaultWsConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveWsConfig<'Model, 'Msg> =
     { Path = "/live/ws"
       TokenPath = "/live/ws-token"
@@ -102,6 +129,10 @@ let defaultWsConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveWsCon
       Secret = ConnToken.freshSecret ()
       ResolvePrincipal = defaultResolvePrincipal
       MaxMessageBytes = LiveLimits.defaultMaxInboundBytes
+      AllowedOrigins = []
+      MaxConnections = LiveWsDefaults.MaxConnections
+      MaxConnectionsPerIp = LiveWsDefaults.MaxConnectionsPerIp
+      IdleTimeout = LiveWsDefaults.IdleTimeout
       MakeSession = makeSession }
 
 /// Phase 2170 — `defaultWsConfig` for a host that maps with
@@ -175,25 +206,136 @@ let private boundId (config: LiveWsConfig<'Model, 'Msg>) (principal: string) (ct
 /// (Phase 2819, as an SSE stream naming its tab does since Phase 1928), so the
 /// tabs of one browser share one principal-bound id and are told apart by their
 /// tab; a tabless request mints a fresh id. A malformed tab id is refused 400.
+/// Canonicalize an HTTP(S) origin to `scheme://host[:nonDefaultPort]` (Phase 3036).
+/// Rejects `"null"`, relative strings, userinfo, non-root paths, queries and fragments.
+let private tryNormalizeOrigin (raw: string) : string option =
+    if String.IsNullOrWhiteSpace raw then
+        None
+    else
+        let trimmed = raw.Trim()
+
+        if String.Equals(trimmed, "null", StringComparison.OrdinalIgnoreCase) then
+            None
+        else
+            match Uri.TryCreate(trimmed, UriKind.Absolute) with
+            | true, NonNull uri when
+                (String.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase)
+                 || String.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+                && String.IsNullOrEmpty uri.UserInfo
+                && uri.AbsolutePath = "/"
+                && String.IsNullOrEmpty uri.Query
+                && String.IsNullOrEmpty uri.Fragment
+                && not (String.IsNullOrWhiteSpace uri.Host)
+                ->
+                let scheme = uri.Scheme.ToLowerInvariant()
+                let host = uri.Host.ToLowerInvariant()
+
+                if uri.IsDefaultPort then
+                    Some(sprintf "%s://%s" scheme host)
+                else
+                    Some(sprintf "%s://%s:%d" scheme host uri.Port)
+            | _ -> None
+
+let private requestOrigin (ctx: HttpContext) : string option =
+    if not ctx.Request.Host.HasValue || String.IsNullOrWhiteSpace ctx.Request.Scheme then
+        None
+    else
+        tryNormalizeOrigin (sprintf "%s://%s" ctx.Request.Scheme ctx.Request.Host.Value)
+
+/// Phase 3036 — validate the request's `Origin` header against `config.AllowedOrigins`
+/// (or against the request's own `Scheme` + `Host` when `AllowedOrigins` is empty).
+let private isOriginAllowed (config: LiveWsConfig<'Model, 'Msg>) (ctx: HttpContext) : bool =
+    let hasOrigin, values = ctx.Request.Headers.TryGetValue "Origin"
+
+    if hasOrigin && values.Count > 1 then
+        false
+    else
+        let presented =
+            if hasOrigin && values.Count = 1 then
+                Some(string values)
+            else
+                None
+
+        match config.AllowedOrigins with
+        | [] ->
+            match presented with
+            | None -> true
+            | Some raw ->
+                match tryNormalizeOrigin raw, requestOrigin ctx with
+                | Some origin, Some expected -> String.Equals(origin, expected, StringComparison.Ordinal)
+                | _ -> false
+        | configured ->
+            let allowSet = configured |> List.choose tryNormalizeOrigin |> Set.ofList
+
+            match presented |> Option.bind tryNormalizeOrigin with
+            | Some origin -> allowSet.Contains origin
+            | None -> false
+
+/// Phase 3036 — active WebSocket connection gate enforcing global and per-IP caps.
+/// Per-IP entries are removed when their count returns to zero so IP churn never grows memory.
+[<Sealed>]
+type private WsConnectionLimiter(maxConnections: int, maxConnectionsPerIp: int) =
+    let gate = obj ()
+    let mutable activeGlobal = 0
+    let perIp = Dictionary<string, int>(StringComparer.Ordinal)
+
+    let clientKey (ctx: HttpContext) : string =
+        match ctx.Connection.RemoteIpAddress with
+        | null -> "<in-process>"
+        | ip when ip.IsIPv4MappedToIPv6 -> ip.MapToIPv4().ToString()
+        | ip -> ip.ToString()
+
+    member _.TryAcquire(ctx: HttpContext) : (unit -> unit) option =
+        if maxConnections <= 0 || maxConnectionsPerIp <= 0 then
+            None
+        else
+            let ip = clientKey ctx
+
+            lock gate (fun () ->
+                let currentIp =
+                    match perIp.TryGetValue ip with
+                    | true, n -> n
+                    | false, _ -> 0
+
+                if activeGlobal >= maxConnections || currentIp >= maxConnectionsPerIp then
+                    None
+                else
+                    activeGlobal <- activeGlobal + 1
+                    perIp[ip] <- currentIp + 1
+                    let mutable released = 0
+
+                    Some(fun () ->
+                        if Interlocked.Exchange(&released, 1) = 0 then
+                            lock gate (fun () ->
+                                activeGlobal <- max 0 (activeGlobal - 1)
+
+                                match perIp.TryGetValue ip with
+                                | true, n when n > 1 -> perIp[ip] <- n - 1
+                                | true, _ -> perIp.Remove ip |> ignore
+                                | false, _ -> ())))
+
 let private tokenHandler (config: LiveWsConfig<'Model, 'Msg>) (ctx: HttpContext) : Task =
     task {
-        match tryTab ctx with
-        | Error() -> ctx.Response.StatusCode <- 400 // Bad Request — malformed tab id
-        | Ok tab ->
-            let principal = config.ResolvePrincipal ctx
+        if not (isOriginAllowed config ctx) then
+            ctx.Response.StatusCode <- 403 // Forbidden — cross-origin token mint refused
+        else
+            match tryTab ctx with
+            | Error() -> ctx.Response.StatusCode <- 400 // Bad Request — malformed tab id
+            | Ok tab ->
+                let principal = config.ResolvePrincipal ctx
 
-            let connId =
-                match tab, boundId config principal ctx with
-                | Some _, Some id -> id
-                | _ -> Guid.NewGuid().ToString("N")
+                let connId =
+                    match tab, boundId config principal ctx with
+                    | Some _, Some id -> id
+                    | _ -> Guid.NewGuid().ToString("N")
 
-            ctx.Response.Cookies.Append(
-                config.CookieName,
-                ConnToken.sign config.Secret principal connId,
-                CookieOptions(HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict)
-            )
+                ctx.Response.Cookies.Append(
+                    config.CookieName,
+                    ConnToken.sign config.Secret principal connId,
+                    CookieOptions(HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict)
+                )
 
-            ctx.Response.StatusCode <- 204
+                ctx.Response.StatusCode <- 204
     }
     :> Task
 
@@ -238,6 +380,22 @@ let private pump
     task {
         use lifetime = CancellationTokenSource.CreateLinkedTokenSource ctx.RequestAborted
         let token = lifetime.Token
+        let enforceIdle = config.IdleTimeout > TimeSpan.Zero
+        use idleCts = new CancellationTokenSource()
+
+        use recvLinked =
+            CancellationTokenSource.CreateLinkedTokenSource(token, idleCts.Token)
+
+        let recvToken = if enforceIdle then recvLinked.Token else token
+
+        let touchIdle () =
+            if enforceIdle then
+                try
+                    idleCts.CancelAfter config.IdleTimeout
+                with :? ObjectDisposedException ->
+                    ()
+
+        touchIdle ()
 
         let sendPump =
             task {
@@ -264,6 +422,7 @@ let private pump
                                     let bytes = Encoding.UTF8.GetBytes(FrameWire.encodeJson frame)
 
                                     do! ws.SendAsync(ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, token)
+                                    touchIdle ()
                                 | false, _ -> pending <- false
                         else
                             pumping <- false // queue completed — end the pump
@@ -276,90 +435,137 @@ let private pump
 
         let recvLoop =
             task {
-                let buffer = Array.zeroCreate<byte> 8192
-                // Accumulate fragmented frames here until EndOfMessage; a single
-                // logical message can arrive across multiple ReceiveAsync chunks.
-                use ms = new MemoryStream()
+                // Phase 3036 — rent both the per-read chunk buffer and any multi-fragment
+                // accumulator from `ArrayPool<byte>.Shared`, returning the accumulator on
+                // `EndOfMessage` so single-frame messages copy nothing and large fragmented
+                // messages never leave a retained LOH `MemoryStream` on an open socket.
+                let buffer = ArrayPool<byte>.Shared.Rent 8192
+                let mutable acc: byte[] option = None
+                let mutable accLen = 0
+
+                let maxIntCap =
+                    int (min (int64 (Int32.MaxValue - 64)) (max 0L config.MaxMessageBytes))
+
+                let releaseAcc () =
+                    match acc with
+                    | Some rented ->
+                        acc <- None
+                        accLen <- 0
+                        ArrayPool<byte>.Shared.Return(rented, false)
+                    | None -> accLen <- 0
 
                 try
-                    let mutable go = true
+                    try
+                        let mutable go = true
 
-                    while go && not token.IsCancellationRequested do
-                        let! result = ws.ReceiveAsync(ArraySegment<byte>(buffer), token)
+                        while go && not token.IsCancellationRequested do
+                            touchIdle ()
+                            let! result = ws.ReceiveAsync(ArraySegment<byte>(buffer, 0, 8192), recvToken)
+                            touchIdle ()
 
-                        if result.MessageType = WebSocketMessageType.Close then
-                            go <- false
-                        elif ms.Length + int64 result.Count > config.MaxMessageBytes then
-                            // Phase 787 — bound the accumulator. Checked BEFORE the
-                            // write, so the over-cap chunk is never buffered: a client
-                            // streaming endless fragments is closed at the budget, not
-                            // one chunk past it. `MessageTooBig` (1009) is the typed
-                            // reason, so a client sees a protocol-level cause rather
-                            // than a bare disconnect. This is the SSE path's 1 MB
-                            // `413` expressed in the vocabulary this transport has.
-                            eprintfn
-                                "[Fuaran] WebSocket inbound message exceeded %d bytes on conn %s; closing"
-                                config.MaxMessageBytes
-                                connId
+                            if result.MessageType = WebSocketMessageType.Close then
+                                go <- false
+                            elif
+                                config.MaxMessageBytes < 0L
+                                || int64 accLen + int64 result.Count > config.MaxMessageBytes
+                                || accLen + result.Count > maxIntCap
+                            then
+                                // Phase 787 — bound the accumulator. Checked BEFORE the
+                                // write, so the over-cap chunk is never buffered.
+                                releaseAcc ()
 
-                            do!
-                                closeOutput
-                                    ws
-                                    WebSocketCloseStatus.MessageTooBig
-                                    "inbound message exceeds the configured budget"
-                                    token
+                                eprintfn
+                                    "[Fuaran] WebSocket inbound message exceeded %d bytes on conn %s; closing"
+                                    config.MaxMessageBytes
+                                    connId
 
-                            go <- false
-                        else
-                            ms.Write(buffer, 0, result.Count)
+                                do!
+                                    closeOutput
+                                        ws
+                                        WebSocketCloseStatus.MessageTooBig
+                                        "inbound message exceeds the configured budget"
+                                        token
 
-                            // Only decode + parse once the full message has arrived.
-                            if result.EndOfMessage then
-                                let json = Encoding.UTF8.GetString(ms.GetBuffer(), 0, int ms.Length)
-                                ms.SetLength 0L // reset for the next message
+                                go <- false
+                            else
+                                let messageJson =
+                                    if accLen = 0 && result.EndOfMessage then
+                                        Some(Encoding.UTF8.GetString(buffer, 0, result.Count))
+                                    else
+                                        let needed = accLen + result.Count
 
-                                // A malformed payload must not tear down the receive
-                                // loop. The shared guarded parse (Phase 211) returns
-                                // None for a non-JSON body — skip it, keep the socket
-                                // alive; both transports fail identically here. The
-                                // try/with stays as defence-in-depth for a downstream
-                                // Handle throw; cancellation still propagates.
-                                let refused =
-                                    try
-                                        match Inbound.tryParseLiveEvent connId json with
-                                        | Some ev -> handle ev = LiveAdmission.Refused
-                                        | None ->
+                                        let target =
+                                            match acc with
+                                            | Some existing when existing.Length >= needed -> existing
+                                            | Some existing ->
+                                                let nextCap = min maxIntCap (max needed (existing.Length * 2))
+                                                let grown = ArrayPool<byte>.Shared.Rent nextCap
+                                                Buffer.BlockCopy(existing, 0, grown, 0, accLen)
+                                                ArrayPool<byte>.Shared.Return(existing, false)
+                                                acc <- Some grown
+                                                grown
+                                            | None ->
+                                                let initCap = min maxIntCap (max needed 8192)
+                                                let fresh = ArrayPool<byte>.Shared.Rent initCap
+                                                acc <- Some fresh
+                                                fresh
+
+                                        Buffer.BlockCopy(buffer, 0, target, accLen, result.Count)
+                                        accLen <- needed
+
+                                        if result.EndOfMessage then
+                                            let decoded = Encoding.UTF8.GetString(target, 0, accLen)
+                                            releaseAcc ()
+                                            Some decoded
+                                        else
+                                            None
+
+                                match messageJson with
+                                | None -> ()
+                                | Some json ->
+                                    // A malformed payload must not tear down the receive
+                                    // loop. The shared guarded parse (Phase 211) returns
+                                    // None for a non-JSON body — skip it, keep the socket
+                                    // alive; both transports fail identically here.
+                                    let refused =
+                                        try
+                                            match Inbound.tryParseLiveEvent connId json with
+                                            | Some ev -> handle ev = LiveAdmission.Refused
+                                            | None ->
+                                                eprintfn
+                                                    "[Fuaran] WebSocket inbound parse failed for conn %s; skipping malformed message"
+                                                    connId
+
+                                                false
+                                        with ex when not (ex :? OperationCanceledException) ->
                                             eprintfn
-                                                "[Fuaran] WebSocket inbound parse failed for conn %s; skipping malformed message"
+                                                "[Fuaran] WebSocket inbound handling failed for conn %s; skipping message: %s"
                                                 connId
+                                                ex.Message
 
                                             false
-                                    with ex when not (ex :? OperationCanceledException) ->
+
+                                    if refused then
                                         eprintfn
-                                            "[Fuaran] WebSocket inbound handling failed for conn %s; skipping message: %s"
+                                            "[Fuaran] WebSocket inbound event refused by the connection on conn %s; closing"
                                             connId
-                                            ex.Message
 
-                                        false
-
-                                // Phase 3119 — the connection refused the event (its
-                                // queue is full). A socket has no per-message answer,
-                                // so the refusal is told the way the byte cap is: a
-                                // typed close, `1013` (try again later). The
-                                // connection stays registered for its grace, so the
-                                // client's reconnect re-attaches and catches up.
-                                if refused then
-                                    eprintfn
-                                        "[Fuaran] WebSocket inbound event refused by the connection on conn %s; closing"
-                                        connId
-
-                                    do! closeOutput ws TryAgainLater "the connection refused the event" token
-                                    go <- false
-                with
-                | :? OperationCanceledException -> ()
-                // A receive from a peer that dropped without a close frame
-                // fails here; it ends the loop as a close does.
-                | :? WebSocketException -> ()
+                                        do! closeOutput ws TryAgainLater "the connection refused the event" token
+                                        go <- false
+                    with
+                    | :? OperationCanceledException when
+                        enforceIdle
+                        && idleCts.IsCancellationRequested
+                        && not token.IsCancellationRequested
+                        ->
+                        do! closeOutput ws WebSocketCloseStatus.NormalClosure "idle timeout" CancellationToken.None
+                    | :? OperationCanceledException -> ()
+                    // A receive from a peer that dropped without a close frame
+                    // fails here; it ends the loop as a close does.
+                    | :? WebSocketException -> ()
+                finally
+                    releaseAcc ()
+                    ArrayPool<byte>.Shared.Return(buffer, false)
             }
 
         // Whichever loop ended first, end the other (Phase 1928): close THIS
@@ -389,6 +595,7 @@ let private serveReattached
     (stream: obj)
     (conn: WsConnection)
     (lastSeq: int)
+    (releaseSlot: unit -> unit)
     : Task =
     task {
         try
@@ -397,6 +604,7 @@ let private serveReattached
             do! pump config ctx ws key queue conn.Handle
         finally
             registry.Detach(key, stream)
+            releaseSlot ()
     }
     :> Task
 
@@ -514,6 +722,7 @@ let private openFresh
     (tab: string option)
     (stream: obj)
     (lastSeq: int option)
+    (releaseSlot: unit -> unit)
     : Task =
     let relay = RelayChannel(fun () -> WsChannel())
     let lifetime = new CancellationTokenSource()
@@ -530,9 +739,12 @@ let private openFresh
           Lifetime = lifetime.Token }
 
     task {
-        match! opener ctx request with
-        | None -> evict () // the client went away before its connection existed
-        | Some conn -> do! serveFresh config registry ctx request tab stream relay evict conn
+        try
+            match! opener ctx request with
+            | None -> evict () // the client went away before its connection existed
+            | Some conn -> do! serveFresh config registry ctx request tab stream relay evict conn
+        finally
+            releaseSlot ()
     }
     :> Task
 
@@ -543,6 +755,7 @@ let private handle
     (config: LiveWsConfig<'Model, 'Msg>)
     (opener: Opener)
     (registry: LiveConnectionRegistry<WsConnection>)
+    (limiter: WsConnectionLimiter)
     (ctx: HttpContext)
     : Task =
     let refuse (status: int) =
@@ -551,54 +764,41 @@ let private handle
 
     if not ctx.WebSockets.IsWebSocketRequest then
         refuse 400
+    elif not (isOriginAllowed config ctx) then
+        refuse 403 // Forbidden — cross-origin / sibling-subdomain CSWSH refused pre-accept
     else
         match tryTab ctx with
         | Error() -> refuse 400 // Bad Request — malformed tab id
         | Ok tab ->
-            // Verify the signed connId token against the request principal
-            // (Phase 787) BEFORE accepting the socket. Refusing pre-accept is
-            // load-bearing: once `AcceptWebSocketAsync` has run the response
-            // has been committed as a 101 and there is no status code left to
-            // send, so a post-accept check can only close an
-            // already-established socket. The same ordering lesson the Go
-            // helper's Origin check records — validate while the response is
-            // still yours to write.
-            //
-            // A missing / forged / cross-principal cookie yields no connId and
-            // is refused 401, never upgraded — and never re-attached. The
-            // connId is then TAKEN FROM THE TOKEN rather than freshly minted,
-            // which is what binds this socket to the principal the token was
-            // issued to; the tab scopes it (Phase 2819).
             let principal = config.ResolvePrincipal ctx
 
             match boundId config principal ctx with
             | None -> refuse 401 // Unauthorized — unbound / forged connId
             | Some id ->
-                let key = LiveReconnect.connectionKey id tab
-                let lastSeq = lastSeqOf ctx
-                let stream = obj ()
+                match limiter.TryAcquire ctx with
+                | None -> refuse 429 // Too Many Requests — global or per-IP connection cap reached
+                | Some releaseSlot ->
+                    let key = LiveReconnect.connectionKey id tab
+                    let lastSeq = lastSeqOf ctx
+                    let stream = obj ()
 
-                // Phase 2819 — a reconnect re-attaches to the session the
-                // client had: `lastSeq` present, the cookie re-verified, and
-                // that id (scoped by the tab) registered. A tabless reconnect
-                // takes over only a connection no socket holds. No session is
-                // opened for it: the client's own is still here.
-                let reattach =
-                    lastSeq
-                    |> Option.bind (fun last ->
-                        registry.TryReattach(key, stream, tab.IsSome, (fun _ -> true))
-                        |> Option.map (fun conn -> conn, last))
+                    let reattach =
+                        lastSeq
+                        |> Option.bind (fun last ->
+                            registry.TryReattach(key, stream, tab.IsSome, (fun _ -> true))
+                            |> Option.map (fun conn -> conn, last))
 
-                match reattach with
-                | Some(conn, last) -> serveReattached config registry ctx key stream conn last
-                | None -> openFresh config opener registry ctx principal key tab stream lastSeq
+                    match reattach with
+                    | Some(conn, last) -> serveReattached config registry ctx key stream conn last releaseSlot
+                    | None -> openFresh config opener registry ctx principal key tab stream lastSeq releaseSlot
 
 /// The two endpoints every map shares, over `opener`.
 let private mapWith (app: IEndpointRouteBuilder) (config: LiveWsConfig<'Model, 'Msg>) (opener: Opener) =
     let registry = LiveConnectionRegistry<WsConnection>()
+    let limiter = WsConnectionLimiter(config.MaxConnections, config.MaxConnectionsPerIp)
     app.MapGet(config.TokenPath, RequestDelegate(tokenHandler config)) |> ignore
 
-    app.MapGet(config.Path, RequestDelegate(handle config opener registry))
+    app.MapGet(config.Path, RequestDelegate(handle config opener registry limiter))
     |> ignore
 
     registry

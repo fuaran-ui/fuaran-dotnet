@@ -89,6 +89,18 @@ let guardedParseTests =
               match Inbound.tryParseLiveEvent "c" """{"nodeId":"n","event":"click","lastSeq":9999999999999}""" with
               | Some ev -> Expect.equal ev.LastSeq 0 "out-of-range → 0, still Some"
               | None -> failtest "out-of-range lastSeq is not a parse failure — expected Some"
+          }
+
+          test "Phase 3036 — 1e500 numeric payload degrades safely without throwing or producing non-finite float" {
+              let json =
+                  """{"nodeId":"n","event":"change","payload":{"x":1e500,"y":-1e500,"ok":42.5}}"""
+
+              match Inbound.tryParseLiveEvent "c" json with
+              | Some ev ->
+                  Expect.equal (Map.find "x" ev.Payload) LiveValue.Null "1e500 degrades to LiveValue.Null"
+                  Expect.equal (Map.find "y" ev.Payload) LiveValue.Null "-1e500 degrades to LiveValue.Null"
+                  Expect.equal (Map.find "ok" ev.Payload) (LiveValue.Num 42.5) "finite numbers still parse"
+              | None -> failtest "overflowing numeric payload must not crash or drop valid JSON envelope"
           } ]
 
 // A trivial ILiveConnection stub recording the events routed to it.

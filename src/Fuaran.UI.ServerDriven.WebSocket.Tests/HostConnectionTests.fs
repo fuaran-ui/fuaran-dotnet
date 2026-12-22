@@ -276,4 +276,205 @@ let tests =
               Expect.isTrue ended "the request ends with its client"
               Expect.isFalse s.Upgrade.WasAccepted "no socket was accepted"
               Expect.equal l.Registry.Count 0 "and nothing is registered"
+          }
+
+          testTask "Phase 3036 — cross-origin and sibling-subdomain WebSocket upgrades are refused 403 pre-accept" {
+              let host = RecordingHost()
+              let l = hosted host
+              let! token = mint l "alice" None None
+
+              for badOrigin in
+                  [ "https://evil.example.com"
+                    "https://app.example.com:8443"
+                    "http://app.example.com"
+                    "null" ] do
+                  let server, _ = socketPair ()
+                  let ctx = requestAs l "alice" (Some token) None None
+                  ctx.Request.Scheme <- "https"
+                  ctx.Request.Host <- HostString "app.example.com"
+                  ctx.Request.Headers["Origin"] <- badOrigin
+                  let upgrade = SocketUpgrade server
+                  ctx.Features.Set<IHttpWebSocketFeature> upgrade
+                  let! ended = within (l.Socket.Invoke ctx)
+                  Expect.isTrue ended "the refused upgrade request ends"
+                  Expect.equal ctx.Response.StatusCode 403 $"cross-origin '{badOrigin}' must be refused 403"
+                  Expect.isFalse upgrade.WasAccepted $"cross-origin '{badOrigin}' socket must never be accepted"
+
+              Expect.isEmpty host.Requests "cross-origin upgrades never invoke the host session factory"
+
+              // Explicit AllowedOrigins admits configured origin and refuses missing or non-matching origin.
+              let explicitCfg =
+                  { defaultWsAsyncConfig<int, Msg> () with
+                      ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+                      AllowedOrigins = [ "https://portal.example.com" ] }
+
+              let explicitApp = WebApplication.CreateBuilder().Build()
+              let _ = mapFuaranLiveWebSocketHosted explicitApp explicitCfg host.Connect
+              let explicitSocket = delegateAt explicitApp explicitCfg.Path
+
+              let explicitToken =
+                  ConnToken.sign explicitCfg.Secret "alice" (Guid.NewGuid().ToString "N")
+
+              let missingOriginCtx = DefaultHttpContext()
+              missingOriginCtx.Request.Headers[userHeader] <- "alice"
+
+              missingOriginCtx.Request.Headers["Cookie"] <-
+                  $"{explicitCfg.CookieName}={Uri.EscapeDataString explicitToken}"
+
+              let sMissing, _ = socketPair ()
+              let upMissing = SocketUpgrade sMissing
+              missingOriginCtx.Features.Set<IHttpWebSocketFeature> upMissing
+              let! _ = within (explicitSocket.Invoke missingOriginCtx)
+              Expect.equal missingOriginCtx.Response.StatusCode 403 "explicit AllowedOrigins refuses missing Origin"
+              Expect.isFalse upMissing.WasAccepted "missing Origin is never accepted under explicit allowlist"
+          }
+
+          testTask "Phase 3036 — per-IP and global connection caps refuse excess sockets 429 and release slots on close" {
+              let host = RecordingHost()
+
+              let config =
+                  { defaultWsAsyncConfig<int, Msg> () with
+                      ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+                      MaxConnections = 2
+                      MaxConnectionsPerIp = 1 }
+
+              let app = WebApplication.CreateBuilder().Build()
+              let registry = mapFuaranLiveWebSocketHosted app config host.Connect
+
+              let l =
+                  { App = app
+                    Token = delegateAt app config.TokenPath
+                    Socket = delegateAt app config.Path
+                    Registry = registry
+                    Config = config
+                    SessionsMade = ref 0
+                    Models = ConcurrentQueue() }
+
+              let! token1 = mint l "alice" None (Some "t1")
+              let! token2 = mint l "alice" (Some token1) (Some "t2")
+              let ip1 = Net.IPAddress.Parse "203.0.113.10"
+              let ip2 = Net.IPAddress.Parse "203.0.113.11"
+              let ip3 = Net.IPAddress.Parse "203.0.113.12"
+
+              let openFrom (ip: Net.IPAddress) (tok: string) (tab: string) =
+                  let server, client = socketPair ()
+                  let abort = new CancellationTokenSource()
+                  let ctx = requestAs l "alice" (Some tok) (Some tab) None
+                  ctx.Connection.RemoteIpAddress <- ip
+                  ctx.RequestAborted <- abort.Token
+                  let upgrade = SocketUpgrade server
+                  ctx.Features.Set<IHttpWebSocketFeature> upgrade
+                  let run = l.Socket.Invoke ctx
+
+                  { Client = client
+                    Upgrade = upgrade
+                    Ctx = ctx
+                    Run = run
+                    Abort = abort }
+
+              let s1 = openFrom ip1 token1 "t1"
+              let! ok1 = within s1.Upgrade.Accepted
+              Expect.isTrue ok1 "first socket from ip1 accepted"
+
+              // Second socket from the SAME ip1 exceeds MaxConnectionsPerIp = 1 -> refused 429.
+              let s1Dup = openFrom ip1 token2 "t2"
+              let! dupEnded = within s1Dup.Run
+              Expect.isTrue dupEnded "per-IP excess upgrade ends immediately"
+              Expect.equal s1Dup.Ctx.Response.StatusCode 429 "per-IP cap refuses with 429"
+              Expect.isFalse s1Dup.Upgrade.WasAccepted "per-IP excess socket not accepted"
+
+              // Socket from ip2 is admitted up to MaxConnections = 2.
+              let s2 = openFrom ip2 token2 "t2"
+              let! ok2 = within s2.Upgrade.Accepted
+              Expect.isTrue ok2 "first socket from ip2 accepted (global = 2)"
+
+              // Socket from ip3 hits MaxConnections = 2 -> refused 429.
+              let! token3 = mint l "alice" (Some token1) (Some "t3")
+              let s3 = openFrom ip3 token3 "t3"
+              let! globalEnded = within s3.Run
+              Expect.isTrue globalEnded "global excess upgrade ends immediately"
+              Expect.equal s3.Ctx.Response.StatusCode 429 "global cap refuses with 429"
+              Expect.isFalse s3.Upgrade.WasAccepted "global excess socket not accepted"
+
+              // Dropping s1 releases both its ip1 slot and one global slot.
+              do! drop s1
+              let s1Reopen = openFrom ip1 token1 "t1"
+              let! okReopen = within s1Reopen.Upgrade.Accepted
+              Expect.isTrue okReopen "slot released on close allows ip1 to reconnect"
+
+              do! drop s1Reopen
+              do! drop s2
+          }
+
+          testTask "Phase 3036 — idle timeout closes quiet socket and multi-fragment pooled buffer reassembles frames" {
+              let host = RecordingHost()
+
+              let config =
+                  { defaultWsAsyncConfig<int, Msg> () with
+                      ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+                      MaxMessageBytes = 65_536L
+                      IdleTimeout = TimeSpan.FromMilliseconds 120.0 }
+
+              let app = WebApplication.CreateBuilder().Build()
+              let registry = mapFuaranLiveWebSocketHosted app config host.Connect
+
+              let l =
+                  { App = app
+                    Token = delegateAt app config.TokenPath
+                    Socket = delegateAt app config.Path
+                    Registry = registry
+                    Config = config
+                    SessionsMade = ref 0
+                    Models = ConcurrentQueue() }
+
+              let! token = mint l "alice" None None
+              let! s = opened l "alice" token None None
+
+              // Multi-fragment message (>8 KB across 3 fragments) reassembles cleanly via pooled buffer.
+              let bigVal = String('z', 10_000)
+
+              let fullJson =
+                  sprintf """{"nodeId":"go","event":"click","payload":{"blob":"%s"}}""" bigVal
+
+              let bytes = Encoding.UTF8.GetBytes fullJson
+              let mid1 = 4000
+              let mid2 = 8500
+
+              do!
+                  s.Client.SendAsync(
+                      ArraySegment<byte>(bytes, 0, mid1),
+                      WebSocketMessageType.Text,
+                      false,
+                      CancellationToken.None
+                  )
+
+              do!
+                  s.Client.SendAsync(
+                      ArraySegment<byte>(bytes, mid1, mid2 - mid1),
+                      WebSocketMessageType.Text,
+                      false,
+                      CancellationToken.None
+                  )
+
+              do!
+                  s.Client.SendAsync(
+                      ArraySegment<byte>(bytes, mid2, bytes.Length - mid2),
+                      WebSocketMessageType.Text,
+                      true,
+                      CancellationToken.None
+                  )
+
+              let! reached = within (host.Reached 1)
+              Expect.isTrue reached "multi-fragment message reassembled and delivered"
+
+              let _, delivered = host.Events |> List.exactlyOne
+              Expect.equal (Map.find "blob" delivered.Payload) (LiveValue.Str bigVal) "payload reassembled intact"
+
+              // Leaving the socket idle past IdleTimeout (120ms) closes it with NormalClosure.
+              do! closed s
+
+              Expect.equal
+                  s.Client.CloseStatus
+                  (Nullable WebSocketCloseStatus.NormalClosure)
+                  "idle socket closed cleanly"
           } ]

@@ -1,6 +1,7 @@
 module Fuaran.UI.ServerDriven.Inbound
 
 #if !FABLE_COMPILER
+open System
 open System.Text.Json
 open Fuaran.UI.ServerDriven.Validation
 
@@ -26,10 +27,19 @@ open Fuaran.UI.ServerDriven.Validation
 // ============================================================================
 
 /// Map one JSON value to the closure-free `LiveValue` payload subset.
+/// Phase 3036: JSON numbers outside finite `Double` range (e.g. `1e500`, which
+/// `GetDouble` maps to `Infinity` or throws on) degrade cleanly to `LiveValue.Null`.
 let parseLiveValue (el: JsonElement) : LiveValue =
     match el.ValueKind with
     | JsonValueKind.String -> LiveValue.Str(el.GetString() |> Unchecked.nonNull)
-    | JsonValueKind.Number -> LiveValue.Num(el.GetDouble())
+    | JsonValueKind.Number ->
+        try
+            match el.TryGetDouble() with
+            | true, n when Double.IsFinite n -> LiveValue.Num n
+            | _ -> LiveValue.Null
+        with
+        | :? FormatException
+        | :? OverflowException -> LiveValue.Null
     | JsonValueKind.True -> LiveValue.Bool true
     | JsonValueKind.False -> LiveValue.Bool false
     | _ -> LiveValue.Null
@@ -76,11 +86,16 @@ let private fromRoot (connId: string) (root: JsonElement) : LiveEvent =
 /// out-of-range `lastSeq`) is NOT malformed — it parses to a safe-empty
 /// `LiveEvent` the G1 boundary then rejects.
 let tryParseLiveEvent (connId: string) (json: string) : LiveEvent option =
-    try
-        use doc = JsonDocument.Parse json
-        Some(fromRoot connId doc.RootElement)
-    with :? JsonException ->
+    if isNull (box json) then
         None
+    else
+        try
+            use doc = JsonDocument.Parse json
+            Some(fromRoot connId doc.RootElement)
+        with
+        | :? JsonException
+        | :? FormatException
+        | :? OverflowException -> None
 
 /// Parse a client event body into a `LiveEvent`, throwing `JsonException` on a
 /// malformed body. Retained for callers that have already validated the body is
