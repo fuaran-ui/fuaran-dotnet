@@ -8924,6 +8924,13 @@ let private diagnosedChannel (name: string) (case: ChannelCase) : DiagnosticsCas
       Spec = channelSpecOf case rows
       Rows = rows }
 
+let private diagnosedDerived (name: string) (case: DerivedCase) : DiagnosticsCase =
+    { Name = name
+      Input = derivedInputJson case
+      Style = Charts.ChartStyle.defaults
+      Spec = derivedSpecWith case []
+      Rows = derivedRows case }
+
 let private diagnosedHeatmap (name: string) (case: HeatmapCase) : DiagnosticsCase =
     { Name = name
       Input = heatmapInputJson case
@@ -9027,9 +9034,7 @@ let private diagnosticsCases: DiagnosticsCase list =
                   List.init 84 (fun i -> i, isoRun "2026-02-01" 1 6)
                   |> List.map (fun (i, days) -> days[i % 6], [ float (10 + i % 7) ]) }
       corpus "pie" "pie-quarters"
-      diagnosedChart
-          "refused-over-cap"
-          (seriesBars "refused-over-cap" (List.init 33 (fun j -> sprintf "s%02d" (j + 1))) [ "Q1" ])
+      diagnosedDerived "refused-over-cap" (derivedCases |> List.find (fun c -> c.Name = "derived-over-series-cap"))
       diagnosedChannel "horizontal-bar" (layoutCases |> List.find (fun c -> c.Name = "bar-horizontal-ranked"))
       diagnosedChannel "faceted-bar" (layoutCases |> List.find (fun c -> c.Name = "bar-facets"))
       diagnosedChannel "faceted-scatter" (layoutCases |> List.find (fun c -> c.Name = "scatter-facets"))
@@ -9056,6 +9061,7 @@ let private diagnosticsCases: DiagnosticsCase list =
 let private everyDiagnosed: DiagnosticsCase list =
     [ yield! diagnosticsCases
       yield! cases |> List.map (fun c -> diagnosedChart c.Name c)
+      yield! derivedCases |> List.map (fun c -> diagnosedDerived c.Name c)
       yield! channelCases @ layoutCases |> List.map (fun c -> diagnosedChannel c.Name c)
       yield! heatmapCases |> List.map (fun c -> diagnosedHeatmap c.Name c) ]
 

@@ -57,7 +57,7 @@ reports them: `Charts.tryLowerWithDiagnostics` gives the drawing and a `ChartLay
    full: one missing value is already a chart that does not say what it was asked to. A tilt is not a finding, because
    a 30-degree label still reads; a label on end does not, for the reason the ladder tries it last. A temporal axis
    that labels every fifth day has chosen its calendar step, not failed, so the stride is reported and never found.
-   **0.2 of the canvas** was measured: across the 114 charts of the lowering suite the plot runs from 0.24 to 0.60, so
+   **0.2 of the canvas** was measured: across the 119 charts of the lowering suite the plot runs from 0.24 to 0.60, so
    none of them is called starved, while the margins at their ceilings with a full legend column leave 0.17 and a
    nine-panel facet grid leaves 0.13, each panel's plot 30 units high. **A quarter of the marks** is where a cloud
    stops showing its count: points spread evenly at random over the shipped plot reach it at about 1,300, and a
