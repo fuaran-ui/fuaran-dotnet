@@ -372,7 +372,8 @@ let private cases: Case list =
           [ [ t "Q1"; n 30.0; n 28.0; t "North"; t "f1" ]
             [ t "Q2"; n 45.0; n 40.0; t "North"; t "f2" ]
             [ t "Q1"; n 22.0; n 25.0; t "South"; t "f3" ]
-            [ t "Q3"; n 41.0; n 30.0; t "South"; t "f4" ] ] }
+            [ t "Q2"; n 31.0; n 27.0; t "South"; t "f4" ]
+            [ t "Q3"; n 41.0; n 30.0; t "South"; t "f5" ] ] }
       // What the validator refuses is drawn as if it were absent: every series
       // on the right is every series on the left, a chart's own interval is no
       // series', a column is plotted once and shares need a stack.
@@ -405,7 +406,7 @@ let private cases: Case list =
                 s "west" |> onRight |> labelled "West & \"beyond\" <all>" ]
         Columns = quarterly
         Rows = quarterlyRows }
-      // A right margin that would eat the plot is truncated, and says so.
+      // Long names at the top: each takes a row, and the plot starts below both.
       { Name = "right-axis-crowded"
         Spec =
           { bySeries
@@ -416,7 +417,8 @@ let private cases: Case list =
                   |> drawnAs ChartSeriesKind.Line
                   |> onRight
                   |> labelled "Exposure after netting and collateral" ] with
-              Title = lit "Crowded" }
+              Title = lit "Crowded"
+              LegendPosition = Some ChartLegendPosition.Top }
         Columns = [ "region"; "notional"; "exposure" ]
         Rows = [ [ t "North"; n 1.0e18; n 2.0e18 ]; [ t "South"; n 3.0e18; n 4.5e18 ] ] }
       // The fact each mark was drawn from: a bar's by the chart's column, by its
@@ -864,6 +866,56 @@ let tests =
               Expect.containsAll (labelTexts drawing) [ "50"; "52"; "57"; "60"; "63"; "36" ] "a total each"
           }
 
+          test "a label gives way to a line" {
+              // Q3's bars are both 40 and the target runs through what is written
+              // over them; Q4's end label stands on a bar.
+              let texts = labelTexts (lowered (find "stack-beside-bar"))
+
+              let written =
+                  texts
+                  |> List.filter (fun text -> List.contains text [ "50"; "10"; "70"; "5"; "48"; "24" ])
+
+              Expect.equal written [ "50"; "70"; "48"; "10"; "5"; "24" ] "the caps clear of the line"
+
+              // Two lines on two axes end a label's height apart: the one the other
+              // runs through is left out.
+              let ends = labelTexts (lowered (find "temporal-two-lines"))
+              Expect.contains ends "1.8%" "the upper line's end"
+              Expect.isFalse (List.contains "£1.6" ends) "the lower one's would be struck through"
+          }
+
+          test "a long name is cut before its axis is" {
+              Expect.contains
+                  (labelTexts (lowered (find "labels-translated")))
+                  "West & \"beyon… (right axis)"
+                  "the legend"
+          }
+
+          test "a narrow chart with two axes keeps its plot and its words" {
+              for name, words in
+                  [ "bar-line-right-axis", [ "Revenue"; "Margin (right axis)" ]
+                    "interval-by-series", [ "effect"; "control"; "rate (right axis)" ]
+                    "roles-on-every-mark",
+                    [ "This year"
+                      "Last year (comparison)"
+                      "outlook (forecast)"
+                      "peer (comparison)" ] ] do
+                  let case = find name
+
+                  match
+                      Charts.tryLowerWithDiagnostics
+                          limits
+                          Charts.ChartStyle.compact
+                          { case.Spec with LegendPosition = None }
+                          (rowsOf case)
+                  with
+                  | Error refusal -> failtestf "%s: %A" name refusal
+                  | Ok(drawing, diagnostics) ->
+                      Expect.containsAll (labelTexts drawing) words (sprintf "%s: the legend, whole" name)
+                      Expect.equal diagnostics.LegendPlacement ChartLegendPosition.Top (sprintf "%s: at the top" name)
+                      Expect.isGreaterThan diagnostics.PlotAreaFraction 0.3 (sprintf "%s: the plot's share" name)
+          }
+
           test "shares of a total: the last is the whole, the tip says the share, the table keeps the value" {
               let case = find "bar-normalized"
               let drawing = lowered case
@@ -979,7 +1031,10 @@ let tests =
                   [ "h1"; "h2"; "h4" ]
                   "a present cell each"
 
-              Expect.equal (facts "facets" |> List.map snd) [ "f1"; "f2"; "f3"; "f4" ] "a panel's bars, and no line's"
+              Expect.equal
+                  (facts "facets" |> List.map snd)
+                  [ "f1"; "f2"; "f3"; "f4"; "f5" ]
+                  "a panel's bars, and no line's"
           }
 
           test "a hostile fact id is an attribute's text and nothing else" {

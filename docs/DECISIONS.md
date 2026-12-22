@@ -29,9 +29,13 @@ no form on the wire. `ChartSpec` gains `series`, a list of `ChartSeriesSpec` (`f
    otherwise.
 3. **What a colour says is also said in words.** A series on the right, a forecast and a comparison are named so in the
    legend, the tip, the summary and the data table: `Margin (right axis)`, `Users (forecast)`. A label the host has yet to
-   translate is drawn in the legend where there is nothing to add to it; anywhere else its column names it.
+   translate is drawn in the legend where there is nothing to add to it; anywhere else its column names it. Where a
+   legend entry is too long, its name is cut and those words are not. A `Top` or `Bottom` legend holding such words takes
+   up to three rows before it falls back to the column, so a narrow chart with two axes keeps its plot.
 4. **Paint order is the mark's, not the author's.** Areas, then bars, then lines, then intervals and annotations; within
-   one kind, the stated order. The palette and the legend follow the stated order.
+   one kind, the stated order. The palette and the legend follow the stated order. On a chart of more than one mark, or of
+   two axes, a data label that a line would strike through is left out, and so is a line's end label that would stand on a
+   bar: each is still in the tip and the table.
 5. **A stack is an axis and a group.** `stackGroup` names a stack of bars, or of areas; under the chart's own `stacked`,
    a bar or an area with no group is in one more. Each bar stack, and each bar outside one, is a slot of its category,
    and a stack is labelled with its own total. A line is never stacked.

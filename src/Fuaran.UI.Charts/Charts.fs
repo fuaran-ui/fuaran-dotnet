@@ -664,6 +664,9 @@ type ChartStyle =
         ForecastOpacity: float
         /// The opacity of a `Comparison` mark, on the same terms, its line included.
         ComparisonOpacity: float
+        /// Phase 3126 — the rows a `Top` or `Bottom` legend may take when its names
+        /// say a role or an axis, before it falls back to the column.
+        LegendBandMaxRows: int
     }
 
 /// Phase 2777 (D87) — the layout a chart is lowered for: the canvas and type
@@ -883,7 +886,8 @@ module ChartStyle =
           IntervalBandOpacity = 0.2
           ForecastDash = [ 6.0; 6.0 ]
           ForecastOpacity = 0.5
-          ComparisonOpacity = 0.4 }
+          ComparisonOpacity = 0.5
+          LegendBandMaxRows = 3 }
 
     /// Phase 2777 (D87) — the compact layout over `style`: the canvas, margins,
     /// type sizes, title block, tick count, unit mode and legend placement of a
@@ -2202,8 +2206,8 @@ type private PlottedSeries =
         /// column, then its role and its axis where either needs saying. What the
         /// tip, the summary, the data table and the legend call it.
         Words: string
-        /// Whether `Words` says a role or an axis beside the name.
-        Qualified: bool
+        /// What `Words` says after the name: ` (forecast, right axis)`, or nothing.
+        Qualifier: string
         Kind: ChartSeriesKind
         Secondary: bool
         Role: ChartSeriesRole
@@ -2243,14 +2247,16 @@ let private plottedSeries<'Msg> (spec: ChartSpec<'Msg>) : PlottedSeries array =
             | Some(TextSource.Literal text) when text <> "" -> text
             | _ -> s.Field
 
+        let qualifier =
+            if List.isEmpty said then
+                ""
+            else
+                " (" + String.concat ", " said + ")"
+
         ({ Field = s.Field
            Label = s.Label
-           Words =
-             if List.isEmpty said then
-                 name
-             else
-                 name + " (" + String.concat ", " said + ")"
-           Qualified = not (List.isEmpty said)
+           Words = name + qualifier
+           Qualifier = qualifier
            Kind = ChartColumns.seriesKind spec.Kind s
            Secondary = secondary
            Role = role
@@ -2365,12 +2371,6 @@ let private sortApplies<'Msg> (spec: ChartSpec<'Msg>) : ChartSort option =
     | Some sort, (ChartKind.Bar | ChartKind.Line | ChartKind.Area | ChartKind.Pie), _ -> Some sort
     | _ -> None
 
-/// Phase 2654 (D39) — the rows in the declared `SortBy` order. The key is the
-/// row's PRESENT numeric value in the sort column (the 2809 reader); rows whose
-/// key is missing, and every WITHHELD row (whose position must not say what its
-/// value is), follow the ordered rows in source order. The sort is STABLE, so
-/// equal keys keep their source order and every host orders alike. A chart that
-/// declares no order, or whose kind does not read one, keeps its source order.
 /// Phase 2843 (D86) — whether a HORIZONTAL frame is drawn: a `Bar` that declares
 /// `Horizontal` over a category axis. Anywhere else the member is FUARAN172's or
 /// FUARAN207's refusal, and the lowering neutralises it (D39 ruling 3). Public
@@ -2403,6 +2403,12 @@ let private facetKeyOf (field: string) (row: Row) : string =
 let private facetKeysOf (field: string) (rows: Row list) : string list =
     rows |> List.map (facetKeyOf field) |> List.distinct
 
+/// Phase 2654 (D39) — the rows in the declared `SortBy` order. The key is the
+/// row's PRESENT numeric value in the sort column (the 2809 reader); rows whose
+/// key is missing, and every WITHHELD row (whose position must not say what its
+/// value is), follow the ordered rows in source order. The sort is STABLE, so
+/// equal keys keep their source order and every host orders alike. A chart that
+/// declares no order, or whose kind does not read one, keeps its source order.
 let sortedRows<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Row list =
     match sortApplies spec with
     | None -> rows
@@ -3697,7 +3703,10 @@ type private LegendLayout =
         /// `LegendEntries`: the entry's colour, or, for a WITHHELD pie category,
         /// the outlined placeholder carrying that datum's mark and readout.
         SwatchStyles: DrawStyle array
-        BandEntryWidth: string -> float
+        /// Each entry's row and x in a band.
+        BandPlaces: (int * float) array
+        /// What a `Top` band's rows past the first add to the top margin.
+        LegendTopRowsH: float
         /// The width a declared band's entries pack to and the width it had,
         /// when they did not fit and the legend fell back to the column.
         BandOverflow: (float * float) option
@@ -3772,7 +3781,7 @@ let private legendLayout<'Msg>
                             styleFill (colourFor style i)
                         ))
                 |> Array.choose id
-        elif plotted.Length > 1 || plotted |> Array.exists _.Qualified then
+        elif plotted.Length > 1 || plotted |> Array.exists (fun s -> s.Qualifier <> "") then
             plotted
             |> Array.mapi (fun j s ->
                 (colourFor style j, s.Words),
@@ -3813,6 +3822,21 @@ let private legendLayout<'Msg>
     /// `style.MarginLeft`.
     let bandAvailableW = style.Width - max style.MarginRight frame.Y2Band - plotX0
 
+    /// A name cut to `budget`. Phase 3126 — it is the NAME that is cut: what
+    /// follows it says which axis or role the colour stands for, and nothing else
+    /// in the legend does.
+    let boundedName (budget: float) (j: int) (t: string) : string =
+        let qualifier = if isPie then "" else plotted.[j].Qualifier
+
+        if qualifier = "" || TextMetrics.width tickSize t <= budget then
+            TextMetrics.truncateToWidth tickSize budget t
+        else
+            TextMetrics.truncateToWidth
+                tickSize
+                (max 0.0 (budget - TextMetrics.width tickSize qualifier))
+                (t.Substring(0, t.Length - qualifier.Length))
+            + qualifier
+
     /// **The BAND overflow rule (operator decision, 2026-08-18).** An explicit
     /// `Top` or `Bottom` legend whose entries do not pack into one band row
     /// FALLS BACK TO THE RIGHT-HAND COLUMN. A band's width is the SUM of its
@@ -3836,10 +3860,43 @@ let private legendLayout<'Msg>
     /// whose clearance would not is treated as overflowing. Strict `>`, so an
     /// exact fit stays a band. And the fallback is UNIFORM: the whole legend
     /// moves, never a split across two edges.
+    ///
+    /// Phase 3126 — a legend whose names say a role or an axis wraps before it
+    /// falls back: such names are long, and the column they would need takes the
+    /// room a right axis has already taken from the plot. The entries fill each row
+    /// in turn, up to `LegendBandMaxRows`; a name longer than a row is cut to it.
+    let bandNames, bandPlaces, bandWraps =
+        let wraps = not isPie && plotted |> Array.exists (fun s -> s.Qualifier <> "")
+
+        let names =
+            legendEntries
+            |> Array.mapi (fun j (_, t) ->
+                if wraps then
+                    boundedName (bandAvailableW - style.LegendLabelOffsetX) j t
+                else
+                    t)
+
+        let places, _ =
+            names
+            |> Array.mapFold
+                (fun (row, x) t ->
+                    let w = bandEntryWidth t
+
+                    let row, x =
+                        if wraps && x > 0.0 && x + w > bandAvailableW then
+                            row + 1, 0.0
+                        else
+                            row, x
+
+                    (row, plotX0 + x), (row, x + w))
+                (0, 0.0)
+
+        names, places, wraps && Array.forall (fun (row, _) -> row < style.LegendBandMaxRows) places
+
     let bandOverflow =
         match requestedPos with
         | ChartLegendPosition.Top
-        | ChartLegendPosition.Bottom ->
+        | ChartLegendPosition.Bottom when not bandWraps ->
             let packed = legendEntries |> Array.sumBy (fun (_, t) -> bandEntryWidth t)
 
             if packed > bandAvailableW then
@@ -3868,16 +3925,19 @@ let private legendLayout<'Msg>
              - style.LegendColumnGap)
 
     let legendTexts =
-        legendEntries
-        |> Array.map (fun (_, t) ->
-            match legendPos with
-            | ChartLegendPosition.Right -> TextMetrics.truncateToWidth tickSize legendNameBudget t
-            // A BAND arm packs at each entry's NATURAL width and never
-            // truncates: the overflow it can suffer is in the SUM, not in one
-            // name, so truncating would cost information without fixing
-            // anything. A band that cannot pack falls back to the column above
-            // — and then this arm is `Right`, so the budget applies after all.
-            | _ -> t)
+        match legendPos with
+        | ChartLegendPosition.Right -> legendEntries |> Array.mapi (fun j (_, t) -> boundedName legendNameBudget j t)
+        // A BAND arm packs at each entry's NATURAL width and never
+        // truncates: the overflow it can suffer is in the SUM, not in one
+        // name, so truncating would cost information without fixing
+        // anything. A band that cannot pack falls back to the column above
+        // — and then this arm is `Right`, so the budget applies after all.
+        | _ -> bandNames
+
+    /// The height of a band's rows past the first.
+    let bandRowsH =
+        style.LegendRowPitchY
+        * float (bandPlaces |> Array.fold (fun last (row, _) -> max last row) 0)
 
     let legendColumnW =
         match legendPos with
@@ -3891,7 +3951,7 @@ let private legendLayout<'Msg>
     /// that shifts the whole band, present only when the arm is.
     let legendBandH =
         match legendPos with
-        | ChartLegendPosition.Bottom -> r2 (lineHeight + style.AxisLabelPadding)
+        | ChartLegendPosition.Bottom -> r2 (lineHeight + style.AxisLabelPadding + bandRowsH)
         | _ -> 0.0
 
     let ofSeries (absent: 'T) (read: PlottedSeries -> 'T) : 'T array =
@@ -3904,11 +3964,16 @@ let private legendLayout<'Msg>
             match s.Label with
             | Some(TextSource.Literal _)
             | None -> None
-            | Some _ when s.Qualified -> None
+            | Some _ when s.Qualifier <> "" -> None
             | Some label -> Some label)
       LineSwatches = ofSeries false (fun s -> lineSwatches && s.Kind = ChartSeriesKind.Line)
       SwatchStyles = entriesWithSwatches |> Array.map snd
-      BandEntryWidth = bandEntryWidth
+      BandPlaces = bandPlaces
+      LegendTopRowsH =
+        if legendPos = ChartLegendPosition.Top then
+            bandRowsH
+        else
+            0.0
       BandOverflow = bandOverflow
       LegendPos = legendPos
       LegendTexts = legendTexts
@@ -4138,7 +4203,7 @@ let private plotArea<'Msg>
     let marginBottom =
         r2 (legendBandH + max style.MarginBottom (min bottomCeiling requiredBottom))
 
-    let plotY0 = marginTop
+    let plotY0 = r2 (marginTop + legendLayout.LegendTopRowsH)
     let plotY1 = style.Height - marginBottom
     let plotH = plotY1 - plotY0
 
@@ -5149,8 +5214,9 @@ let private dataLabels<'Msg>
     // And a data label never overlaps an annotation label: the annotation
     // labels are drawn last and are the authored words, so a data label whose
     // box (grown by the padding) meets one is suppressed. Phase 3126 — on a chart
-    // that draws bars beside its lines or areas, an END label yields in the same
-    // way to every bar and every cap label.
+    // that draws more than one kind of mark, or measures against two axes, a label
+    // yields in the same way to every line, and an END label to every bar and
+    // every cap label too.
     let topBandBottom =
         [ if Option.isSome spec.Title then
               style.TitleBaselineY
@@ -5159,9 +5225,9 @@ let private dataLabels<'Msg>
           if Option.isSome spec.Subtitle then
               style.SubtitleBaselineY
           if legendLayout.LegendPos = ChartLegendPosition.Top then
-              max
-                  (style.LegendSwatchY + frame.SubtitleBand + style.LegendSwatchSize)
-                  (style.LegendLabelBaselineY + frame.SubtitleBand)
+              legendLayout.LegendTopRowsH
+              + frame.SubtitleBand
+              + max (style.LegendSwatchY + style.LegendSwatchSize) style.LegendLabelBaselineY
           if
               valueAxis.YDisplayUnit.Label <> "" && Option.isNone spec.Subtitle
               || valueAxis.Right |> Option.exists (fun right -> right.YDisplayUnit.Label <> "")
@@ -5192,6 +5258,34 @@ let private dataLabels<'Msg>
         obstacles
         |> List.exists (fun b -> box.X0 < b.X1 && b.X0 < box.X1 && box.Y0 < b.Y1 && b.Y0 < box.Y1)
 
+    /// The drawn lines and area edges, where a label must keep clear of them.
+    let edges: (DrawPoint * DrawPoint) list =
+        let kinds = plotted |> Array.distinctBy _.Kind |> Array.length
+
+        if kinds > 1 || plotted |> Array.exists _.Secondary then
+            marks.SeriesShapes
+            |> List.collect (fun shape ->
+                match shape with
+                | Shape.Polyline(points, _) -> List.pairwise points
+                | _ -> [])
+        else
+            []
+
+    /// Whether a line runs through the box: its height at the two ends of the
+    /// box's width, or of its own where it is the shorter, spans the box's.
+    let crossed (box: LabelBox) : bool =
+        edges
+        |> List.exists (fun (a, b) ->
+            let a, b = if a.X <= b.X then a, b else b, a
+            let x0 = max a.X box.X0
+            let x1 = min b.X box.X1
+
+            x0 < x1
+            && (let height x =
+                    a.Y + (b.Y - a.Y) * (x - a.X) / (b.X - a.X)
+
+                min (height x0) (height x1) < box.Y1 && max (height x0) (height x1) > box.Y0))
+
     /// The single fit gate: `TextMetrics.fitsBox` (Phase 879) against the room
     /// the placement actually has. No fit, no label — never a clip, never an
     /// overlap, and never a fallback placement inside the bar (a label inside a
@@ -5213,6 +5307,7 @@ let private dataLabels<'Msg>
         if
             TextMetrics.fitsBox dataLabelSize style.TextLineHeightFactor maxWidth maxHeight text
             && not (meetsAny obstacles box)
+            && not (crossed box)
         then
             Some(Shape.Label(lx, lb, TextSource.Literal text, dataLabelStyle anchor), box)
         else
@@ -5786,7 +5881,6 @@ let private legendAndTitles<'Msg>
     let subtitleBand = frame.SubtitleBand
     let plotX0 = frame.PlotX0
     let legendEntries = legendLayout.LegendEntries
-    let bandEntryWidth = legendLayout.BandEntryWidth
     let legendPos = legendLayout.LegendPos
     let legendTexts = legendLayout.LegendTexts
     let legendBandH = legendLayout.LegendBandH
@@ -5870,18 +5964,22 @@ let private legendAndTitles<'Msg>
                     rowTop, rowTop + style.LegendLabelBaselineDy
                 | _ -> style.LegendSwatchY + subtitleBand, style.LegendLabelBaselineY + subtitleBand
 
-            // Prefix sums — entry j starts where every earlier entry ended, at
-            // the same `bandEntryWidth` the overflow rule measured against.
-            let xs =
-                Array.init legendEntries.Length id
-                |> Array.scan (fun acc j -> acc + bandEntryWidth legendTexts.[j]) plotX0
-
+            // Entry j starts where every earlier entry of its row ended, at the
+            // same `bandEntryWidth` the overflow rule measured against.
             [ for j in 0 .. legendEntries.Length - 1 do
-                  let lx = r2 xs.[j]
+                  let row, x = legendLayout.BandPlaces.[j]
+                  let lx = r2 x
+                  let down = style.LegendRowPitchY * float row
 
-                  yield legendSwatch lx (r2 swatchY) j
+                  yield legendSwatch lx (r2 (swatchY + down)) j
 
-                  yield Shape.Label(r2 (lx + style.LegendLabelOffsetX), r2 baselineY, legendLabel j, legendLabelStyle) ]
+                  yield
+                      Shape.Label(
+                          r2 (lx + style.LegendLabelOffsetX),
+                          r2 (baselineY + down),
+                          legendLabel j,
+                          legendLabelStyle
+                      ) ]
 
     // ── Visible title (a Label — bigger + emphasised) + the a11y Title ──
     let titleX, titleAnchor =
@@ -7639,7 +7737,7 @@ let private lowerHorizontalBar<'Msg>
             + max style.MarginBottom (min (style.MarginBottomMaxShare * style.Height) requiredBottom)
         )
 
-    let plotY0 = frame.MarginTop
+    let plotY0 = r2 (frame.MarginTop + legendLayout.LegendTopRowsH)
     let plotY1 = style.Height - marginBottom
     let plotH = plotY1 - plotY0
     let bandH = if n > 0 then plotH / float n else plotH
@@ -8008,7 +8106,12 @@ let private lowerFaceted<'Msg>
 
         let gridY0 =
             if headed then
-                r2 (frame.SubtitleBand + style.LegendLabelBaselineY + style.AxisLabelPadding)
+                r2 (
+                    frame.SubtitleBand
+                    + legendLayout.LegendTopRowsH
+                    + style.LegendLabelBaselineY
+                    + style.AxisLabelPadding
+                )
             else
                 0.0
 
