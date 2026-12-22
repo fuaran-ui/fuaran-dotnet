@@ -983,3 +983,25 @@ let findSrcDocUnsafeReason (html: string) : string option =
                         pos <- pos + 1
 
         reason
+
+/// The most lengths one dash holds (Phase 3126).
+[<Literal>]
+let maxStrokeDashLengths = 8
+
+/// Phase 3126 (D90) — why `DrawStyle.strokeDash` is not a dash a host may draw,
+/// or `None` when it is. SVG reads a malformed list as no dash and a canvas
+/// throws on one, so every host asks here first and draws the stroke solid when
+/// the answer is a reason.
+let strokeDashProblem (lengths: float list) : string option =
+    if List.isEmpty lengths then
+        Some "holds no length"
+    elif lengths.Length > maxStrokeDashLengths then
+        Some(sprintf "holds %d lengths" lengths.Length)
+    else
+        lengths
+        |> List.tryFind (fun v -> System.Double.IsNaN v || System.Double.IsInfinity v || v <= 0.0)
+        |> Option.map (fun v ->
+            if System.Double.IsNaN v || System.Double.IsInfinity v then
+                "holds a length that is not a finite number"
+            else
+                sprintf "holds the length %g" v)

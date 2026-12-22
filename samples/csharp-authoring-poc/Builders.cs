@@ -548,6 +548,11 @@ internal sealed class ChartBuilder : NodeBuilder
                 Generated.Orientation.Vertical,
                 Fs.None<string>(),
                 false,
+                Fs.None<FSharpList<Generated.ChartSeriesSpec>>(),
+                false,
+                Fs.None<Generated.TextSource>(),
+                Fs.None<Generated.Format>(),
+                Fs.None<string>(),
                 Fs.None<FSharpFunc<FSharpMap<string, object>, FsAction>>()));
     }
 }

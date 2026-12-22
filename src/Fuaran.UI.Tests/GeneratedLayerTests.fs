@@ -1269,9 +1269,11 @@ let decoderSubstrateTests =
               let specs =
                   typeof<Generated.CollectingDecoders>.GetProperties()
                   |> Array.map _.Name
-                  // `FilterSpec` is a record a kind holds (Filters' chips), not a
-                  // kind spec, so it has no per-kind entry.
-                  |> Array.filter (fun name -> name.EndsWith "Spec" && name <> "FilterSpec")
+                  // `FilterSpec` (Filters' chips) and `ChartSeriesSpec` (a Chart's
+                  // series) are records a kind holds, not kind specs, so neither
+                  // has a per-kind entry.
+                  |> Array.filter (fun name ->
+                      name.EndsWith "Spec" && name <> "FilterSpec" && name <> "ChartSeriesSpec")
 
               Expect.isNonEmpty specs "the collecting record holds a field per kind spec"
 

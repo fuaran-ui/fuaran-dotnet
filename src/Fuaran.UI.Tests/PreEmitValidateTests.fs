@@ -2318,6 +2318,334 @@ let tests =
               Expect.equal row.Code "FUARAN207" "the code"
           }
 
+          // ── Phase 3126 (D90) — the stated series, the right axis, shares and facts ──
+
+          test "a chart's series: what each member refuses, by code and by name" {
+              let bar field =
+                  { Defaults.chartSeries field with
+                      Kind = Some ChartSeriesKind.Bar }
+
+              let line field =
+                  { Defaults.chartSeries field with
+                      Kind = Some ChartSeriesKind.Line }
+
+              let right (s: ChartSeriesSpec) =
+                  { s with
+                      Axis = Some ChartSeriesAxis.Secondary }
+
+              let ends: ChartInterval option = Some { Low = "lo"; High = "hi" }
+
+              let chart: ChartSpec<Msg> =
+                  { Defaults.chart<Msg> with
+                      Kind = ChartKind.Bar
+                      XField = "x"
+                      Series = Some [ bar "a"; right (line "b") ] }
+
+              let ofYFields =
+                  { chart with
+                      YFields = [ "a"; "b" ]
+                      Series = None }
+
+              let found (spec: ChartSpec<Msg>) =
+                  match PreEmitValidate.validate (Fuaran.chart "c" spec) with
+                  | Ok() -> []
+                  | Error defects ->
+                      defects
+                      |> List.map PreEmitValidate.describe
+                      |> List.map (fun (code, _, message) -> code, message)
+                      // The empty static source every case here carries has no
+                      // column to ground, and says so of none.
+                      |> List.filter (fun (code, _) -> code <> "FUARAN086")
+
+              let refused (code: string) (words: string) (spec: ChartSpec<Msg>) =
+                  Expect.isTrue
+                      (found spec
+                       |> List.exists (fun (c, message) -> c = code && message.Contains words))
+                      (sprintf "%s naming '%s' — found %A" code words (found spec))
+
+              let admitted (what: string) (spec: ChartSpec<Msg>) = Expect.isEmpty (found spec) what
+
+              admitted "a bar with a line on the right axis" chart
+              admitted "yFields as they were" ofYFields
+
+              for kind in [ ChartKind.Pie; ChartKind.Scatter; ChartKind.Heatmap ] do
+                  refused "FUARAN172" "series" { chart with Kind = kind }
+
+                  refused
+                      "FUARAN172"
+                      "normalized"
+                      { chart with
+                          Kind = kind
+                          Normalized = true }
+
+              refused
+                  "FUARAN172"
+                  "series[1].stackGroup"
+                  { chart with
+                      Series = Some [ bar "a"; { line "b" with StackGroup = Some "g" } ] }
+
+              refused
+                  "FUARAN172"
+                  "series[1].factField"
+                  { chart with
+                      Series = Some [ bar "a"; { line "b" with FactField = Some "f" } ] }
+
+              refused
+                  "FUARAN172"
+                  "factField"
+                  { ofYFields with
+                      Kind = ChartKind.Line
+                      FactField = Some "f" }
+
+              refused
+                  "FUARAN172"
+                  "factField"
+                  { chart with
+                      Series = Some [ line "a" ]
+                      FactField = Some "f" }
+
+              admitted "a fact on a chart with a bar in it" { chart with FactField = Some "f" }
+
+              refused "FUARAN208" "empty series list" { chart with Series = Some [] }
+              refused "FUARAN208" "both yFields and series" { chart with YFields = [ "a" ] }
+
+              refused
+                  "FUARAN208"
+                  "'a' in 2 series"
+                  { chart with
+                      Series = Some [ bar "a"; line "a" ] }
+
+              refused "FUARAN208" "interval beside series" { chart with Interval = ends }
+
+              admitted
+                  "an interval on each series"
+                  { chart with
+                      Series = Some [ { bar "a" with Interval = ends }; { line "b" with Interval = ends } ] }
+
+              refused
+                  "FUARAN208"
+                  "'a', which is stacked"
+                  { chart with
+                      Series =
+                          Some
+                              [ { bar "a" with
+                                    Interval = ends
+                                    StackGroup = Some "g" }
+                                bar "b" ] }
+
+              refused
+                  "FUARAN209"
+                  "y2Title"
+                  { ofYFields with
+                      Y2Title = Some(TextSource.Literal "Rate") }
+
+              refused
+                  "FUARAN209"
+                  "y2Format"
+                  { chart with
+                      Series = Some [ bar "a" ]
+                      Y2Format = Some(Format.Percent(Some 1)) }
+
+              refused
+                  "FUARAN209"
+                  "every series"
+                  { chart with
+                      Series = Some [ right (bar "a"); right (line "b") ] }
+
+              refused "FUARAN209" "facet grid" { chart with FacetField = Some "g" }
+
+              refused
+                  "FUARAN207"
+                  "the line series 'b'"
+                  { chart with
+                      Orientation = Orientation.Horizontal
+                      Series = Some [ bar "a"; line "b" ] }
+
+              refused
+                  "FUARAN207"
+                  "the right-axis series 'b'"
+                  { chart with
+                      Orientation = Orientation.Horizontal
+                      Series = Some [ bar "a"; right (bar "b") ] }
+
+              admitted
+                  "a horizontal chart of bars"
+                  { chart with
+                      Orientation = Orientation.Horizontal
+                      Series = Some [ bar "a"; bar "b" ] }
+
+              refused "FUARAN210" "stacks nothing" { chart with Normalized = true }
+              refused "FUARAN210" "stacks nothing" { ofYFields with Normalized = true }
+
+              admitted
+                  "shares of a stacked chart"
+                  { ofYFields with
+                      Normalized = true
+                      Stacked = true }
+
+              admitted
+                  "shares with a line on the right axis"
+                  { chart with
+                      Normalized = true
+                      Stacked = true
+                      Series = Some [ bar "a"; bar "c"; right (line "b") ] }
+
+              refused
+                  "FUARAN210"
+                  "'b' against the left axis"
+                  { chart with
+                      Normalized = true
+                      Stacked = true
+                      Series = Some [ bar "a"; line "b" ] }
+
+              refused
+                  "FUARAN210"
+                  "'b' on the right axis"
+                  { chart with
+                      Normalized = true
+                      Stacked = true
+                      Series = Some [ bar "a"; right (bar "b") ] }
+
+              let rows value withheld =
+                  Binding.Static(
+                      Some(
+                          seq {
+                              Map.ofList
+                                  [ "x", ("q" :> obj)
+                                    "a", (1.0 :> obj)
+                                    "b", ((value: float) :> obj)
+                                    "w", ((withheld: bool) :> obj) ]
+                          }
+                      )
+                  )
+
+              let shares =
+                  { ofYFields with
+                      Normalized = true
+                      Stacked = true
+                      WithheldField = Some "w" }
+
+              refused "FUARAN210" "-3 in 'b'" { shares with Source = rows -3.0 false }
+
+              refused
+                  "FUARAN210"
+                  "at 50, which is no share"
+                  { shares with
+                      Annotations = Some [ ChartAnnotation.ReferenceLine(50.0, None) ] }
+
+              refused
+                  "FUARAN210"
+                  "at 1.2, which is no share"
+                  { shares with
+                      Annotations = Some [ ChartAnnotation.RangeBand(ChartAnnotationRange.ValueRange(0.9, 1.2), None) ] }
+
+              admitted
+                  "a line at a half and an event of the x axis"
+                  { ofYFields with
+                      Normalized = true
+                      Stacked = true
+                      Annotations =
+                          Some
+                              [ ChartAnnotation.ReferenceLine(0.5, None)
+                                ChartAnnotation.RangeBand(ChartAnnotationRange.ValueRange(0.0, 1.0), None) ] }
+
+              Expect.isFalse
+                  (found { shares with Source = rows -3.0 true }
+                   |> List.exists (fun (c, _) -> c = "FUARAN210"))
+                  "a withheld row's value is not judged, nor named"
+
+              Expect.isFalse
+                  (found
+                      { chart with
+                          Kind = ChartKind.Line
+                          Stacked = true
+                          Series = Some [ bar "a"; bar "b" ] }
+                   |> List.exists (fun (c, _) -> c = "FUARAN089"))
+                  "stacked is read by a Line chart's bars"
+          }
+
+          test "a series' columns are grounded where they are named (FUARAN086, FUARAN087)" {
+              let table: Fuaran.Core.Table =
+                  { Schema =
+                      [ Fuaran.Core.Field.create "x" Fuaran.Core.ColumnType.StringType
+                        Fuaran.Core.Field.create "y" Fuaran.Core.ColumnType.FloatType ]
+                    Columns = [] }
+
+              let spec: ChartSpec<Msg> =
+                  { Defaults.chart<Msg> with
+                      Kind = ChartKind.Bar
+                      XField = "x"
+                      Source = Binding.Transform(TransformSource.Data(Fuaran.Core.DataSource.Embedded table), [], None)
+                      FactField = Some "nope"
+                      Series =
+                          Some
+                              [ { Defaults.chartSeries "y" with
+                                    Interval = Some { Low = "x"; High = "y" }
+                                    FactField = Some "x" }
+                                Defaults.chartSeries "gone" ] }
+
+              match PreEmitValidate.validate (Fuaran.chart "c" spec) with
+              | Ok() -> failtest "expected ungrounded columns"
+              | Error defects ->
+                  let ungrounded =
+                      defects
+                      |> List.choose (function
+                          | PreEmitDefect.ChartFieldUngrounded(_, f, _) -> Some f
+                          | _ -> None)
+
+                  Expect.equal
+                      (Set.ofList ungrounded)
+                      (Set.ofList [ "nope"; "gone" ])
+                      "both missing columns, and no other"
+
+                  Expect.contains
+                      defects
+                      (PreEmitDefect.ChartFieldTypeMismatch("c", "x", "string"))
+                      "an interval's end is read as a number"
+          }
+
+          test "FUARAN211: a strokeDash that is not a dash, through a group, once for one problem" {
+              let shape dash =
+                  Shape.Line(
+                      0.0,
+                      0.0,
+                      1.0,
+                      1.0,
+                      { Defaults.drawStyle with
+                          StrokeDash = Some dash }
+                  )
+
+              let problems shapes =
+                  match
+                      PreEmitValidate.validate (
+                          Fuaran.drawing
+                              "d"
+                              { MinX = 0.0
+                                MinY = 0.0
+                                Width = 1.0
+                                Height = 1.0 }
+                              shapes
+                      )
+                  with
+                  | Ok() -> []
+                  | Error defects ->
+                      defects
+                      |> List.choose (function
+                          | PreEmitDefect.DrawingStrokeDashInvalid("d", p) -> Some p
+                          | _ -> None)
+
+              Expect.isEmpty (problems [ shape [ 6.0; 4.0 ]; shape [ 1.0 ] ]) "two dashes"
+
+              Expect.equal
+                  (problems [ shape []; Shape.Group([ shape [] ], Defaults.drawStyle) ])
+                  [ "holds no length" ]
+                  "empty, once"
+
+              Expect.equal (problems [ shape (List.replicate 9 1.0) ]) [ "holds 9 lengths" ] "too many"
+              Expect.equal (problems [ shape [ 4.0; 0.0 ] ]) [ "holds the length 0" ] "zero"
+              Expect.equal (problems [ shape [ nan ] ]) [ "holds a length that is not a finite number" ] "not finite"
+          }
+
           test "a facet column is grounded (FUARAN086), of any type" {
               let table: Fuaran.Core.Table =
                   { Schema =

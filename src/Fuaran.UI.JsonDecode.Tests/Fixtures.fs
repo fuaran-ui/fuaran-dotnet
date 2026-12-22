@@ -1188,6 +1188,50 @@ let private labelTextStyle: DrawStyle =
         Emphasis = Some Emphasis.Loud
         FontFamily = Some "system-ui, sans-serif" }
 
+/// Phase 3126 (D90) — `DrawStyle.strokeDash` and `DrawStyle.factId`: a dashed
+/// line, and marks that name the facts they were drawn from, one of them in text
+/// an emitter must escape.
+[<NodeFixture "Display/Drawing (Phase 3126 — strokeDash and factId)">]
+let drawingDashAndFact: Node<obj> =
+    node
+        "drawing-dash-and-fact"
+        (NodeKind.Drawing(
+            { Defaults.drawing with
+                ViewBox =
+                    { MinX = 0.0
+                      MinY = 0.0
+                      Width = 100.0
+                      Height = 50.0 }
+                Shapes =
+                    [ Shape.Rectangle(
+                          10.0,
+                          10.0,
+                          20.0,
+                          30.0,
+                          None,
+                          { bareDrawStyle with
+                              MarkId = Some "sales|Q1"
+                              FactId = Some "fact-1" }
+                      )
+                      Shape.Rectangle(
+                          40.0,
+                          20.0,
+                          20.0,
+                          20.0,
+                          None,
+                          { bareDrawStyle with
+                              MarkId = Some "sales|Q2"
+                              FactId = Some "\"<a&b>'" }
+                      )
+                      Shape.Polyline(
+                          [ { X = 20.0; Y = 10.0 }; { X = 50.0; Y = 20.0 } ],
+                          { bareDrawStyle with
+                              Stroke = Some(Binding.Static(Some "#102040"))
+                              StrokeDash = Some [ 6.0; 2.5 ] }
+                      ) ] }
+        ))
+        None
+
 [<NodeFixture "Display/Drawing (all shapes + curve commands + styled bindings)">]
 let drawing: Node<obj> =
     // Phase 524 — exercises Group nesting + every Shape case + all CurveCommand
@@ -5098,6 +5142,60 @@ let chartLegendPosition: Node<obj> =
                 YFields = [ "sales"; "target" ]
                 Title = Some(TextSource.Literal "Sales vs target")
                 LegendPosition = Some ChartLegendPosition.Bottom }
+        ))
+        None
+
+/// Phase 3126 (D90) — `series` and the members that read it: every slot of a
+/// `ChartSeriesSpec` present once, the chart's own fact column and its right
+/// axis' title and format.
+[<NodeFixture "Visualisation/Chart (Phase 3126 — series stated one by one: mark, axis, stack, interval, role and fact)">]
+let chartSeries: Node<obj> =
+    node
+        "chart-series"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("trading", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Bar
+                XField = "month"
+                Series =
+                    Some
+                        [ { Defaults.chartSeries "home" with
+                              Label = Some(TextSource.Literal "Home")
+                              StackGroup = Some "sales" }
+                          { Defaults.chartSeries "away" with
+                              StackGroup = Some "sales"
+                              FactField = Some "away_id" }
+                          { Defaults.chartSeries "outlook" with
+                              Kind = Some ChartSeriesKind.Area
+                              Axis = Some ChartSeriesAxis.Primary
+                              Role = Some ChartSeriesRole.Forecast }
+                          { Defaults.chartSeries "margin" with
+                              Kind = Some ChartSeriesKind.Line
+                              Axis = Some ChartSeriesAxis.Secondary
+                              Interval =
+                                  Some
+                                      { Low = "margin_low"
+                                        High = "margin_high" }
+                              Role = Some ChartSeriesRole.Comparison } ]
+                Y2Title = Some(TextSource.Literal "Margin")
+                Y2Format = Some(Format.Percent(Some 1))
+                FactField = Some "id" }
+        ))
+        None
+
+/// Phase 3126 (D90) — `normalized`: a chart's stacks as shares of 100%.
+[<NodeFixture "Visualisation/Chart (Phase 3126 — normalized: stacks drawn as shares)">]
+let chartNormalized: Node<obj> =
+    node
+        "chart-normalized"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("orders", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Area
+                XField = "month"
+                YFields = [ "home"; "away" ]
+                Stacked = true
+                Normalized = true }
         ))
         None
 

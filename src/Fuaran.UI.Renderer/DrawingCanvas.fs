@@ -58,6 +58,7 @@ module internal DrawingScene =
             Fill: string option
             Stroke: string option
             StrokeWidth: float option
+            StrokeDash: float list option
             Opacity: float option
             TextAnchor: string option
             FontFamily: string option
@@ -200,6 +201,7 @@ module internal DrawingScene =
         { Fill = Option.orElse outer.Fill own.Fill
           Stroke = Option.orElse outer.Stroke own.Stroke
           StrokeWidth = Option.orElse outer.StrokeWidth own.StrokeWidth
+          StrokeDash = Option.orElse outer.StrokeDash own.StrokeDash
           // Not inherited: an ancestor's opacity is composited over the group.
           Opacity = own.Opacity
           TextAnchor = Option.orElse outer.TextAnchor own.TextAnchor
@@ -304,6 +306,7 @@ module internal DrawingScene =
                       part look.Fill
                       part look.Stroke
                       number look.StrokeWidth
+                      part (Option.map DrawingSvg.dashText look.StrokeDash)
                       number look.Opacity
                       part look.TextAnchor
                       part look.FontFamily
@@ -346,6 +349,7 @@ module internal DrawingScene =
                           Fill = paint.Fill
                           Stroke = paint.Stroke
                           StrokeWidth = paint.StrokeWidth
+                          StrokeDash = paint.StrokeDash
                           Opacity = paint.Opacity
                           TextAnchor = paint.TextAnchor
                           FontFamily = paint.FontFamily
@@ -960,6 +964,7 @@ module internal DrawingCanvas =
         (fill: string option)
         (stroke: string option)
         (strokeWidth: float option)
+        (strokeDash: float list option)
         (opacity: float option)
         (anchor: string option)
         (family: string option)
@@ -972,6 +977,7 @@ module internal DrawingCanvas =
         some "fill" fill
         @ some "stroke" stroke
         @ some "stroke-width" (Option.map DrawingSvg.formatNum strokeWidth)
+        @ some "stroke-dasharray" (Option.map DrawingSvg.dashText strokeDash)
         @ some "opacity" (Option.map DrawingSvg.formatNum opacity)
         @ some "text-anchor" anchor
         @ some "font-family" family
@@ -1099,6 +1105,7 @@ module internal DrawingCanvas =
                  scene.Root.Fill
                  scene.Root.Stroke
                  scene.Root.StrokeWidth
+                 scene.Root.StrokeDash
                  None
                  scene.Root.TextAnchor
                  scene.Root.FontFamily
@@ -1126,6 +1133,7 @@ module internal DrawingCanvas =
                          look.Fill
                          look.Stroke
                          look.StrokeWidth
+                         look.StrokeDash
                          look.Opacity
                          look.TextAnchor
                          look.FontFamily

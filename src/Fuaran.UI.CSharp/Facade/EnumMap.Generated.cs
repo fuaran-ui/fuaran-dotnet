@@ -339,6 +339,32 @@ internal static class EnumMap
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ChartXScale case"),
         };
 
+    internal static FsGen.ChartSeriesKind ToFs(this ChartSeriesKind v) =>
+        v switch
+        {
+            ChartSeriesKind.Bar => FsGen.ChartSeriesKind.Bar,
+            ChartSeriesKind.Line => FsGen.ChartSeriesKind.Line,
+            ChartSeriesKind.Area => FsGen.ChartSeriesKind.Area,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ChartSeriesKind case"),
+        };
+
+    internal static FsGen.ChartSeriesAxis ToFs(this ChartSeriesAxis v) =>
+        v switch
+        {
+            ChartSeriesAxis.Primary => FsGen.ChartSeriesAxis.Primary,
+            ChartSeriesAxis.Secondary => FsGen.ChartSeriesAxis.Secondary,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ChartSeriesAxis case"),
+        };
+
+    internal static FsGen.ChartSeriesRole ToFs(this ChartSeriesRole v) =>
+        v switch
+        {
+            ChartSeriesRole.Actual => FsGen.ChartSeriesRole.Actual,
+            ChartSeriesRole.Forecast => FsGen.ChartSeriesRole.Forecast,
+            ChartSeriesRole.Comparison => FsGen.ChartSeriesRole.Comparison,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ChartSeriesRole case"),
+        };
+
     internal static FsGen.TimeGrain ToFs(this TimeGrain v) =>
         v switch
         {

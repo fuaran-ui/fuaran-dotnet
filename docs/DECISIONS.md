@@ -10,6 +10,73 @@ consequence.
 
 ---
 
+## 2026-12-22 — D90: a chart may state its series one by one: the mark, the axis, the stack, the interval and the role of each
+
+**Decided (Phase 3126).** `yFields` lists the columns a chart plots, all in one mark, on one axis, in one stack. A chart
+of revenue bars with a margin line, of a plan beside an actual, or of a forecast that carries on from what happened, had
+no form on the wire. `ChartSpec` gains `series`, a list of `ChartSeriesSpec` (`field`, `label`, `kind`, `axis`,
+`stackGroup`, `interval`, `role`, `factField`), with `normalized`, `y2Title`, `y2Format` and `factField` beside it;
+`DrawStyle` gains `strokeDash` and `factId`. Eleven rulings follow, and `chart-lowering/series/` pins them.
+
+1. **`yFields` is the shorthand, and is unchanged.** A chart uses one list or the other (FUARAN208). `series` of plain
+   fields draws the bytes `yFields` of the same fields draws. A field appears once: a mark's identity is its field and its
+   category. `kind`, where a series omits it, is the chart's; `series` is read on a `Bar`, a `Line` and an `Area` alone
+   (FUARAN172).
+2. **Two axes share one zero and one set of gridlines.** `axis: Secondary` reads a series against the right edge, which
+   has its own spine, ticks, unit and title. Each axis keeps its own round step, both take the larger count of steps above
+   zero and the larger count below it, and the gridlines are the left axis'. At least one series stays on the left
+   (FUARAN209). A reference line or a band addresses the left axis, as it always has: a chart has no way to say
+   otherwise.
+3. **What a colour says is also said in words.** A series on the right, a forecast and a comparison are named so in the
+   legend, the tip, the summary and the data table: `Margin (right axis)`, `Users (forecast)`. A label the host has yet to
+   translate is drawn in the legend where there is nothing to add to it; anywhere else its column names it. Where a
+   legend entry is too long, its name is cut and those words are not. A `Top` or `Bottom` legend holding such words takes
+   up to three rows before it falls back to the column, so a narrow chart with two axes keeps its plot.
+4. **Paint order is the mark's, not the author's.** Areas, then bars, then lines, then intervals and annotations; within
+   one kind, the stated order. The palette and the legend follow the stated order. On a chart of more than one mark, or of
+   two axes, a data label that a line would strike through is left out, and so is a line's end label that would stand on a
+   bar: each is still in the tip and the table.
+5. **A stack is an axis and a group.** `stackGroup` names a stack of bars, or of areas; under the chart's own `stacked`,
+   a bar or an area with no group is in one more. Each bar stack, and each bar outside one, is a slot of its category,
+   and a stack is labelled with its own total. A line is never stacked.
+6. **`normalized` draws shares of a total.** It reads the stacks of the left axis, which then runs from 0% to 100%. Every
+   left-axis series is stacked, and none on the right is (FUARAN210); a line on the right axis is welcome beside them. A
+   tip and a label give the share; the data table and the download keep the value. A stack of shares has no label at its
+   end, which is always 100%, and an area's label stands in the middle of its band. An annotation outside 0 to 1 is
+   refused, and is dropped if it is drawn.
+7. **A share is drawn only where it is known.** A missing value adds nothing to its total, the rule every stack has. A
+   withheld one makes the total unknown, so its category draws its placeholder and no share. A category whose total is
+   zero draws nothing. A negative value has no share of anything: FUARAN210 on static rows, and a refusal in place of the
+   picture (`negative-shares`) on rows that come later.
+8. **A role is paint and a word, never a number.** `Forecast` dashes a line or an area's edge and thins a fill;
+   `Comparison` thins every mark. A translucent bar has no outline: a mark that both fills and strokes under one opacity
+   is the one a canvas cannot paint (D89). The dash and the two opacities are `ChartStyle`'s. On the wire a dash is a list
+   of one to eight finite, positive lengths (FUARAN211), and any other list is a solid stroke.
+9. **An interval belongs to a series.** Bars take error bars and lines and areas a band, on the series' own axis. A
+   stacked series takes none (FUARAN208): its mark ends at a running sum and its interval would not. The chart's own
+   `interval` stays, for the one series of a `yFields` chart.
+10. **A mark can name the fact it was drawn from.** `factField` is the column that holds a row's identifier, a series'
+    own before the chart's. Its text is `DrawStyle.factId`, written as `data-fuaran-fact` straight after
+    `data-fuaran-mark` and escaped as that is. A bar, a scatter point, a pie slice and a heatmap cell have one; a line and
+    an area are drawn from many rows and have none (FUARAN172), nor does a withheld row's placeholder. An identifier is
+    not a plotted value, so the data table and the download leave it out. A canvas has no element to carry it: there, a
+    click still finds the row.
+11. **What the frame cannot hold is refused by name, and neutralised when it is drawn anyway.** A horizontal chart takes
+    bars on the left axis alone (FUARAN207); any other mix is drawn upright. A facet grid takes a mix of marks and no
+    right axis, since its panels share one value scale (FUARAN209); such a series is read against the left one.
+
+**Rejected.** A `Combo` chart kind: the kind would name what the series already say, and a chart that gained a line would
+change its kind. Parallel lists beside `yFields` (`kinds`, `axes`): their lengths can disagree. An independent zero for
+the right axis: a series would appear to cross the other's zero where nothing happens. Gridlines for both axes: two sets
+no reader can tell apart. Ranges typed into the axes: a cropped bar misstates its value. A `Target` role: a target is a
+line, and reads as one. Shares computed by the author's query: the table would hold the shares and the values would be
+lost. Refusing a mixed list whole on a horizontal chart: D39's rule is to draw the chart without the member.
+
+**Consequence.** Every host that lowers charts owes `chart-lowering/series/`: each case's input is the chart as it is on
+the wire with its rows, and beside it stand the drawing, D88's diagnostics (which now measure both axes' ticks and the
+right margin) and the data table. A host that lowers some kinds lists the cases it does not lower, in a test that fails
+when the list is stale. AG Charts declines all three members, by the rows added to D89's table.
+
 ## 2026-12-22 — D89: a chart of more than 5,000 marks is painted on one canvas in the browser, and an AG Charts host is handed only the charts AG draws in full
 
 **Decided (Phase 3125).** A lowered chart is one SVG element a mark. Past a few thousand, building, laying out and
@@ -68,6 +135,9 @@ could not draw; it now decides that first, as a value, and declines the chart by
    | `annotations` | `annotations` | `annotations` | a cross-line does not widen the axis to reach it |
    | `valueFormat`, `dataLabels: Ends` | `value-format`, `data-labels` | the same | formatted and placed by other rules |
    | `scale` | `declared-colour-scale` | the same | AG spreads its colours over the data's own extent |
+   | `series` | `stated-series` | the same | drawn by this contract's own rules for axes, stacks and roles (D90) |
+   | `normalized` | `normalized-stack` | the same | AG shares out a total holding a withheld value, or a negative one |
+   | `factField` | `fact-field` | the same | AG paints a canvas, which has no element to carry it |
    | a category on two rows of a Bar, Line or Area | `repeated-category` | the same | AG draws both at one place |
    | more derived series than a chart draws | `too-many-series` | the same | the lowering says so in its place |
 

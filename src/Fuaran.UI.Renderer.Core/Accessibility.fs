@@ -404,9 +404,14 @@ type ChartTable =
         /// every chart text slot, or a `Literal` the lowering mints from the
         /// chart's kind when the chart has no title.
         Caption: TextSource
-        /// One header per plotted field, in the field's declared name: the x
-        /// field first, then each series, then each channel a mark read.
+        /// One header per plotted field, in the name the chart gives it: the x
+        /// field first, then each series, then each channel a mark read. A series
+        /// stated with a label, a role or a right axis (Phase 3126) says so here;
+        /// anything else is the field's declared name.
         Columns: string list
+        /// Phase 3126 — the field each of `Columns` is read from, index-aligned: a
+        /// row's own column name, which is what a file of the data is headed by.
+        Fields: string list
         /// One row per plotted row, in the order the marks were drawn, each
         /// cell the text the column's values read as. At most the table's row
         /// limit; `RowCount` says how many there were.

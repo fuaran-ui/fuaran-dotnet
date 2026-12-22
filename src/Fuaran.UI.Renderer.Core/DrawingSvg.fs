@@ -209,14 +209,19 @@ let private emitPathD (e: Emitter) (commands: CurveCommand list) : unit =
 /// the same drawing on another surface reads one resolution and one sanitiser. A
 /// `None` is an attribute the element does not carry, which it therefore inherits.
 type PaintAttributes =
-    { Fill: string option
-      Opacity: float option
-      Stroke: string option
-      StrokeWidth: float option
-      TextAnchor: string option
-      FontFamily: string option
-      FontSize: float option
-      FontWeight: string option }
+    {
+        Fill: string option
+        Opacity: float option
+        Stroke: string option
+        StrokeWidth: float option
+        /// The stroke's dash (Phase 3126), or `None` for a solid one. A list that is
+        /// not a dash (FUARAN211) resolves to `None` too.
+        StrokeDash: float list option
+        TextAnchor: string option
+        FontFamily: string option
+        FontSize: float option
+        FontWeight: string option
+    }
 
 /// Resolve the `DrawStyle` bindings to SVG presentation attributes.
 /// `defaultFillNone` makes the open shapes (`Polyline` / `Curve`) not fill by
@@ -247,6 +252,9 @@ let paintAttributes
       Opacity = resolve style.Opacity
       Stroke = resolve style.Stroke |> Option.map Sanitize.sanitizePaintValue
       StrokeWidth = resolve style.StrokeWidth
+      StrokeDash =
+        style.StrokeDash
+        |> Option.filter (Fuaran.UI.EmissionGrammar.strokeDashProblem >> Option.isNone)
       TextAnchor =
         style.TextAnchor
         |> Option.map (function
@@ -262,10 +270,15 @@ let paintAttributes
             | Emphasis.Normal -> "400"
             | Emphasis.Loud -> "700") }
 
+/// A dash as the `stroke-dasharray` value every host writes.
+let dashText (lengths: float list) : string =
+    lengths |> List.map formatNum |> String.concat " "
+
 /// The style's attribute run, in the one order every host emits: fill, opacity,
-/// stroke, stroke-width, then the text-only attributes (Phase 528.1 — applied to
-/// `<text>`, ignored by SVG on non-text shapes), then Phase 642's keyed mark
-/// identity, which makes a data-bearing shape addressable (object constancy).
+/// stroke, stroke-width, stroke-dasharray (Phase 3126), then the text-only
+/// attributes (Phase 528.1 — applied to `<text>`, ignored by SVG on non-text
+/// shapes), then Phase 642's keyed mark identity, which makes a data-bearing shape
+/// addressable (object constancy), then Phase 3126's identity of the fact it draws.
 let private styleAttrs (sources: BindingResolver.BindingSources) (defaultFillNone: bool) (style: DrawStyle) : string =
     let sb = StringBuilder()
     let paint = paintAttributes sources defaultFillNone style
@@ -278,11 +291,13 @@ let private styleAttrs (sources: BindingResolver.BindingSources) (defaultFillNon
     attribute "opacity" (Option.map formatNum paint.Opacity)
     attribute "stroke" (Option.map escape paint.Stroke)
     attribute "stroke-width" (Option.map formatNum paint.StrokeWidth)
+    attribute "stroke-dasharray" (Option.map dashText paint.StrokeDash)
     attribute "text-anchor" paint.TextAnchor
     attribute "font-family" (Option.map escape paint.FontFamily)
     attribute "font-size" (paint.FontSize |> Option.map (fun n -> formatNum n + "px"))
     attribute "font-weight" paint.FontWeight
     attribute "data-fuaran-mark" (Option.map escape style.MarkId)
+    attribute "data-fuaran-fact" (Option.map escape style.FactId)
 
     sb.ToString()
 

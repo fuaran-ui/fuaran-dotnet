@@ -19,7 +19,7 @@ internal static partial class Vocabulary
     /// <summary>Structural child elements — children of a kind, not kinds themselves.</summary>
     public static readonly ImmutableHashSet<string> Structural = ImmutableHashSet.Create(
         StringComparer.Ordinal,
-        "Body", "Case", "Cell", "Child", "Column", "Default", "EventMarker", "Fallback", "Field", "Filter", "Header", "Item", "Marker", "Option", "Prop", "RangeBand", "ReferenceLine", "ReferenceLineX", "Row", "Source", "Tone", "Track", "TreeItem");
+        "Body", "Case", "Cell", "Child", "Column", "Default", "EventMarker", "Fallback", "Field", "Filter", "Header", "Item", "Marker", "Option", "Prop", "RangeBand", "ReferenceLine", "ReferenceLineX", "Row", "Series", "Source", "Tone", "Track", "TreeItem");
 
     /// <summary>Attributes every element admits: node-envelope traits rather than fields of any one kind.</summary>
     private static readonly ImmutableHashSet<string> Universal =
@@ -39,7 +39,7 @@ internal static partial class Vocabulary
         Add("Callout", "body", "dismissable", "heading", "icon", "id");
         Add("Card", "heading", "id");
         Add("Case", "match");
-        Add("Chart", "data-labels", "exportable", "facet-field", "id", "interval-high", "interval-low", "kind", "legend-position", "orientation", "path-field", "size-field", "sort-by", "sort-direction", "source", "stacked", "subtitle", "title", "value-format-currency", "value-format-number", "value-format-percent", "x-field", "x-scale", "x-title", "y-fields", "y-title");
+        Add("Chart", "data-labels", "exportable", "facet-field", "fact-field", "id", "interval-high", "interval-low", "kind", "legend-position", "normalized", "orientation", "path-field", "size-field", "sort-by", "sort-direction", "source", "stacked", "subtitle", "title", "value-format-currency", "value-format-number", "value-format-percent", "x-field", "x-scale", "x-title", "y-fields", "y-title", "y2-title");
         Add("CodeBlock", "code", "copyable", "id", "language", "line-numbers");
         Add("Column", "default-tone", "editable", "field", "label", "sortable", "tone-field", "type");
         Add("Custom", "component-id", "exposed-node-ids", "id", "module-id");
@@ -83,6 +83,7 @@ internal static partial class Vocabulary
         Add("ReferenceLineX", "label", "value");
         Add("ScrollArea", "follow-end", "id", "max-height", "max-width", "orientation");
         Add("Select", "id", "label", "placeholder", "value");
+        Add("Series", "axis", "fact-field", "field", "interval-high", "interval-low", "kind", "label", "role", "stack-group");
         Add("Skeleton", "id", "rows");
         Add("Sparkline", "id", "source");
         Add("SplitPanel", "id", "weight");

@@ -397,6 +397,24 @@ let private chartDataLabels = Declare.enumOf "ChartDataLabels" [ "Off"; "Ends" ]
 /// a continuous temporal scale. Declared, never inferred.
 let private chartXScale = Declare.enumOf "ChartXScale" [ "Category"; "Temporal" ]
 
+/// Phase 3126 (D90) — the mark one series of a Cartesian chart is drawn with. Its
+/// own closed enum and not `ChartKind`: a series is a bar, a line or an area over
+/// the chart's one category axis, and the kinds that own their whole frame (Pie,
+/// Scatter, Heatmap) cannot be one series of another chart.
+let private chartSeriesKind =
+    Declare.enumOf "ChartSeriesKind" [ "Bar"; "Line"; "Area" ]
+
+/// Phase 3126 (D90) — which value axis a series is read against: the left one, or
+/// a second one on the right with its own scale.
+let private chartSeriesAxis =
+    Declare.enumOf "ChartSeriesAxis" [ "Primary"; "Secondary" ]
+
+/// Phase 3126 (D90) — what a series' values ARE: measured, projected, or a
+/// reference to compare against. The wire says the meaning; `ChartStyle` picks the
+/// dash and the opacity, and the lowering also says it in words.
+let private chartSeriesRole =
+    Declare.enumOf "ChartSeriesRole" [ "Actual"; "Forecast"; "Comparison" ]
+
 let private hashStrictness =
     Declare.enumOf "HashStrictness" [ "StrictReplay"; "AdvisoryWarning"; "Enforced" ]
 
@@ -3566,6 +3584,22 @@ let visKinds: IdlKind list =
             // (`GridExport`); omitted at `false`, so every earlier fixture is
             // byte-unchanged.
             omit "exportable" TBool (VBool false)
+            // Phase 3126 (D90) — the series, stated one by one. `series` and
+            // `yFields` are two spellings of one thing and a chart uses one of
+            // them: `yFields` names columns that all take the chart's kind and
+            // the left axis; `series` gives each its own mark, axis, stack,
+            // interval, role and fact column. `normalized` reads each stack as
+            // shares of its category's total. `y2Title` and `y2Format` are the
+            // right axis's `yTitle` and `valueFormat`. `factField` names the
+            // column whose text travels on each datum's mark. Each is absent by
+            // default and OMITS on the wire, so every pre-3126 fixture is
+            // byte-unchanged; what each needs beside it is the validator's
+            // (FUARAN172, FUARAN207-FUARAN210).
+            opt "series" (TList(TRecord("ChartSeriesSpec", [])))
+            omit "normalized" TBool (VBool false)
+            opt "y2Title" TS
+            opt "y2Format" (TUnion("Format", []))
+            opt "factField" TStr
             opt "onPointClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Map"
         Category = "Visualisation"
@@ -3621,6 +3655,11 @@ let private drawStyle =
     { Name = "DrawStyle"
       Fields =
         [ opt "emphasis" (TEnum "Emphasis")
+          // Phase 3126 (D90) — the identity of the FACT a data-bearing shape
+          // draws, as text the host chose (`ChartSpec.factField`), emitted as
+          // `data-fuaran-fact` after the mark id. Opaque here: nothing in this
+          // language reads it.
+          opt "factId" TStr
           opt "fill" (bindingOf TStr)
           opt "fontFamily" TStr
           opt "fontSize" TFloat
@@ -3635,6 +3674,11 @@ let private drawStyle =
           // tilted category tick). Omitted when absent.
           opt "rotation" TFloat
           opt "stroke" (bindingOf TStr)
+          // Phase 3126 (D90) — the stroke's dash: alternating drawn and blank
+          // lengths in drawing units. One to eight finite, positive lengths;
+          // anything else is refused before emission (FUARAN211) and emitted as
+          // a solid stroke by every host, never partly.
+          opt "strokeDash" (TList TFloat)
           opt "strokeWidth" (bindingOf TFloat)
           opt "textAnchor" (TEnum "TextAnchor")
           // Phase 883 — the mark's hover tip. A TextSource, so it carries the
@@ -3970,6 +4014,26 @@ let private chartSortRecord =
       Inline = false
       Params = [] }
 
+/// Phase 3126 (D90) — ONE SERIES of a `Bar`, `Line` or `Area` chart. `field` is
+/// the column it plots and the first half of its marks' identity, so a chart names
+/// it once. Every other member is optional and absence is what `yFields` means:
+/// the chart's own kind, the left axis, the chart's own stacking, measured values,
+/// and the field as its name.
+let private chartSeriesSpecRecord =
+    { Name = "ChartSeriesSpec"
+      Fields =
+        [ req "field" TStr
+          opt "label" TS
+          opt "kind" (TEnum "ChartSeriesKind")
+          opt "axis" (TEnum "ChartSeriesAxis")
+          opt "stackGroup" TStr
+          opt "interval" (TRecord("ChartInterval", []))
+          opt "role" (TEnum "ChartSeriesRole")
+          opt "factField" TStr ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
+
 /// Phase 679 — a `Switch` case: the match string plus the node it selects. The
 /// tier holds this as a `(string * Node) tuple list`, which the IDL has no type
 /// for; on the wire it is a two-field record, so that is what is modelled.
@@ -4273,6 +4337,9 @@ let private declared: Idl =
           chartLegendPosition
           chartDataLabels
           chartXScale
+          chartSeriesKind
+          chartSeriesAxis
+          chartSeriesRole
           hashStrictness
           hostEffect
           determinismSource
@@ -4310,6 +4377,7 @@ let private declared: Idl =
           defaultSortRecord
           chartIntervalRecord
           chartSortRecord
+          chartSeriesSpecRecord
           staticRowsRecord
           compareRuleRecord
           fieldRuleRecord
@@ -4532,7 +4600,7 @@ let private docs: (string * string) list =
       "kind-field:Chart.xScale",
       "What the x column means: discrete categories, or dates on a continuous temporal scale. Absent means `Category`; `Temporal` over a non-date column is refused before emission (FUARAN097)."
       "kind-field:Chart.annotations",
-      "Data-addressed annotations drawn over the chart, such as reference lines. Omitted means none."
+      "Data-addressed annotations drawn over the chart, such as reference lines. A value address is read against the left axis, and on a `normalized` chart it is a share (0.5 is 50%). Omitted means none."
       "kind-field:Chart.scale",
       "The declared colour scale of a `Heatmap`'s value field: sequential or diverging. Absent means sequential over the data's extent; any other kind carrying it is refused before emission (FUARAN169)."
       "kind-field:Chart.withheldField",
@@ -4551,6 +4619,16 @@ let private docs: (string * string) list =
       "The column whose distinct values each draw one panel of the chart, in a grid under shared value and category scales and one legend, in the order the values first appear. Read by `Bar`, `Line`, `Area` and `Scatter`. Absent means one panel."
       "kind-field:Chart.exportable",
       "Offer the reader a control that downloads the values the chart plotted (the x field and every field a mark reads, after its pipeline, one row per plotted row, in drawing order) as an RFC 4180 CSV file of canonical values; nothing is written back to the tree. Omitted on the wire at `false`."
+      "kind-field:Chart.series",
+      "The chart's series stated one by one, each with its own mark, axis, stack, interval, role and fact column; `yFields` is then empty. Read by `Bar`, `Line` and `Area`; an empty list, a repeated field, or a chart that also names `yFields` is refused before emission (FUARAN208). Absent means the series are `yFields`."
+      "kind-field:Chart.normalized",
+      "Draw each stack as shares of its category's total, on an axis that reads 0% to 100%; the data table keeps the real values. Needs stacked bars or areas and no negative value (FUARAN210). Omitted means `false`."
+      "kind-field:Chart.y2Title",
+      "The right axis's name. Absent falls back to the name of the first series read against it. Refused where no series is (FUARAN209)."
+      "kind-field:Chart.y2Format",
+      "The number format of the right axis and its series' readouts, in the `Format` vocabulary. Absent means the chart's default rendering. Refused where no series is read against that axis (FUARAN209)."
+      "kind-field:Chart.factField",
+      "The column whose text identifies the fact each mark draws, emitted as `data-fuaran-fact` on a bar, a scatter point, a pie slice or a heatmap cell. A line or an area draws many facts as one mark and carries none; neither does a withheld or empty cell. Absent means none."
       "kind-field:Chart.onPointClick",
       "An in-process handler called with the clicked point's row; it travels on the wire only as a `\"<closure>\"` sentinel."
       "kind:CodeBlock",
@@ -5866,6 +5944,19 @@ let private docs: (string * string) list =
       lines
           [ "Discrete categories, one band per row, in row order (the shipped"
             "default, and what an absent field means)." ]
+      "enum:ChartSeriesKind", "The mark one series of a `Bar`, `Line` or `Area` chart is drawn with."
+      "enum-case:ChartSeriesKind.Bar", "A bar for each category."
+      "enum-case:ChartSeriesKind.Line", "A line through the categories."
+      "enum-case:ChartSeriesKind.Area", "A line through the categories with the band under it filled."
+      "enum:ChartSeriesAxis", "Which value axis a chart series is read against."
+      "enum-case:ChartSeriesAxis.Primary", "The left axis, which the gridlines and the annotations belong to."
+      "enum-case:ChartSeriesAxis.Secondary",
+      "A second axis on the right, with its own scale, title and format. Its zero stands at the left axis's height."
+      "enum:ChartSeriesRole",
+      "What a chart series' values are. The style draws the difference, and the legend, the tips, the summary and the data table say it in words."
+      "enum-case:ChartSeriesRole.Actual", "Measured values."
+      "enum-case:ChartSeriesRole.Forecast", "Projected values: a dashed line, or a translucent bar."
+      "enum-case:ChartSeriesRole.Comparison", "Values to compare against, such as last year's: drawn fainter."
       "enum-case:ChartXScale.Temporal",
       lines
           [ "Dates: the x column carries canonical ISO-8601 dates (`YYYY-MM-DD`, or a"
@@ -6179,9 +6270,25 @@ let private docs: (string * string) list =
       "record:DrawPoint", "A point in a `Drawing`'s user-space coordinate system."
       "record-field:DrawPoint.x", "The horizontal coordinate, in `ViewBox` user space."
       "record-field:DrawPoint.y", "The vertical coordinate, in `ViewBox` user space."
+      "record:ChartSeriesSpec", "One series of a `Bar`, `Line` or `Area` chart."
+      "record-field:ChartSeriesSpec.field",
+      "The row column the series plots, and the first half of its marks' identity; a chart names it once."
+      "record-field:ChartSeriesSpec.label",
+      "The series' name in the legend, the tips, the summary and the data table. Absent means the field."
+      "record-field:ChartSeriesSpec.kind", "The series' mark. Absent means the chart's own kind."
+      "record-field:ChartSeriesSpec.axis", "The value axis the series is read against. Absent means `Primary`."
+      "record-field:ChartSeriesSpec.stackGroup",
+      "The stack the series belongs to: series of one kind on one axis that name the same group are stacked together, and each group is its own bar. Absent means the chart's one shared stack when it is `stacked`, else no stack. Read by `Bar` and `Area` series."
+      "record-field:ChartSeriesSpec.interval",
+      "The columns holding each datum's low and high ends, drawn as an error bar on a bar and a band on a line or an area. Refused on a series that is stacked. Absent means none."
+      "record-field:ChartSeriesSpec.role", "What the series' values are. Absent means `Actual`."
+      "record-field:ChartSeriesSpec.factField",
+      "The column identifying the fact each of this series' marks draws; it wins over the chart's `factField`. Absent means the chart's."
       "record:DrawStyle",
       "The style of one `Drawing` shape: fill, stroke, opacity, text settings, rotation, mark identity and hover tip. Every member is optional, so `{}` is a valid style."
       "record-field:DrawStyle.emphasis", "The mark's semantic emphasis. Omitted means the default."
+      "record-field:DrawStyle.factId",
+      "The identity of the fact a data-bearing shape draws, as opaque text emitted as `data-fuaran-fact`. Omitted means none."
       "record-field:DrawStyle.fill", "The fill colour, possibly bound. Omitted means the host default."
       "record-field:DrawStyle.fontFamily", "The font family for text shapes. Omitted means the host default."
       "record-field:DrawStyle.fontSize",
@@ -6192,6 +6299,8 @@ let private docs: (string * string) list =
       "record-field:DrawStyle.rotation",
       "The shape's rotation in degrees, e.g. for a tilted axis label. Omitted means no rotation."
       "record-field:DrawStyle.stroke", "The stroke colour, possibly bound. Omitted means the host default."
+      "record-field:DrawStyle.strokeDash",
+      "The stroke's dash: one to eight finite, positive lengths in drawing units, alternately drawn and blank. Omitted means a solid stroke."
       "record-field:DrawStyle.strokeWidth", "The stroke width, possibly bound. Omitted means the host default."
       "record-field:DrawStyle.textAnchor",
       "How a text shape aligns to its position: start, middle or end. Omitted means the host default."

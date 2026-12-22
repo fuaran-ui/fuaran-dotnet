@@ -366,8 +366,8 @@ let canonicalCell (value: CellValue) : string =
 let withheldValue = "withheld"
 
 /// A chart's file as a header record and its rows, or `None` when the chart
-/// offers none. `table` is `Charts.tableModel spec rows` (its columns are the
-/// file's columns, and its absence is a chart the caps refuse or one with no
+/// offers none. `table` is `Charts.tableModel spec rows` (its fields are the
+/// file's columns, under the rows' own names for them, and its absence is a chart the caps refuse or one with no
 /// rows); `sorted` is `Charts.sortedRows spec rows`, the rows in drawing order.
 /// The header comment above records what a chart exports and why.
 let chartRecords<'Msg>
@@ -393,7 +393,7 @@ let chartRecords<'Msg>
             if withheld row then withheldValue else cell row field
 
         let records =
-            match spec.Kind, table.Columns with
+            match spec.Kind, table.Fields with
             | ChartKind.Heatmap, [ xField; rowField; valueField ] ->
                 // One record per drawn cell: the first row of each (x, row)
                 // pair, in data order, which is the row the cell draws.
@@ -409,10 +409,10 @@ let chartRecords<'Msg>
 
                 sorted
                 |> List.map (fun r ->
-                    table.Columns
+                    table.Fields
                     |> List.map (fun f -> if positional.Contains f then cell r f else valueCell r f))
 
-        Some(table.Columns, records)
+        Some(table.Fields, records)
 
 /// A data-bound grid's file: each data column's label, then one record per row
 /// in the order given, each cell the column's own value projection through the

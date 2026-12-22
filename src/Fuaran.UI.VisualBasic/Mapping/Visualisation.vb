@@ -35,6 +35,10 @@ Friend Module VisualisationMapping
                 .Orientation = AsEnum(Of Csharp.Orientation)(el, "orientation", Csharp.Orientation.Vertical),
                 .FacetField = If(HasAttr(el, "facet-field"), Attr(el, "facet-field"), Nothing),
                 .Exportable = AttrBool(el, "exportable"),
+                .Series = ReadSeries(el),
+                .Normalized = AttrBool(el, "normalized"),
+                .Y2Title = OptText(el, "y2-title"),
+                .FactField = OptStr(el, "fact-field"),
                 .Stacked = AttrBool(el, "stacked")})
 
         d("Table") = Function(el) Csharp.Fuaran.Table(
@@ -132,11 +136,32 @@ Friend Module VisualisationMapping
         If Not hasLow AndAlso Not hasHigh Then Return Nothing
         If hasLow <> hasHigh Then
             Throw New ArgumentException(
-                "<Chart> carries one of 'interval-low' and 'interval-high' — an interval has two ends, so give both or neither.")
+                "<" & el.Name.LocalName & "> carries one of 'interval-low' and 'interval-high' — an interval has two ends, so give both or neither.")
         End If
         Return New Csharp.ChartInterval With {
             .Low = Attr(el, "interval-low"),
             .High = Attr(el, "interval-high")}
+    End Function
+
+    ''' <summary>
+    ''' Phase 3126 — the chart's series, one &lt;Series field="margin" kind="Line"
+    ''' axis="Secondary"/&gt; child each. No child means an ABSENT slot, whose series
+    ''' are then `y-fields`, exactly as for the annotations below.
+    ''' </summary>
+    Private Function ReadSeries(el As XElement) As IEnumerable(Of Csharp.ChartSeriesSpec)
+        Dim series = ChildElements(el, "Series").Select(
+            Function(s) New Csharp.ChartSeriesSpec With {
+                .Field = Attr(s, "field"),
+                .Label = OptText(s, "label"),
+                .Kind = OptEnum(Of Csharp.ChartSeriesKind)(s, "kind"),
+                .Axis = OptEnum(Of Csharp.ChartSeriesAxis)(s, "axis"),
+                .StackGroup = OptStr(s, "stack-group"),
+                .Interval = ReadInterval(s),
+                .Role = OptEnum(Of Csharp.ChartSeriesRole)(s, "role"),
+                .FactField = OptStr(s, "fact-field")}).ToList()
+
+        If series.Count = 0 Then Return Nothing
+        Return series
     End Function
 
     ''' <summary>

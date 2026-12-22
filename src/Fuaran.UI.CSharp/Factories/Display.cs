@@ -351,13 +351,15 @@ public static partial class Fuaran
                 Fs.List((options.Handles ?? Enumerable.Empty<DrawingHandleOptions>()).Select(MapDrawingHandle)),
                 MapDrawingManipulation(options.Manipulation),
                 Fs.List(options.Shapes ?? Enumerable.Empty<FsGen.Shape>()),
-                // Generated DrawStyle declaration order: Emphasis, Fill, FontFamily, FontSize,
+                // Generated DrawStyle declaration order: Emphasis, FactId (Phase 3126 —
+                // inherited default: none), Fill, FontFamily, FontSize,
                 // MarkId (Phase 642 — inherited default: none), Opacity, Rotation (Phase 877 —
                 // Label text rotation in degrees; inherited default: upright), Stroke,
-                // StrokeWidth, TextAnchor, Tip (Phase 883 — the hover readout emitted as an SVG
+                // StrokeDash (Phase 3126 — inherited default: solid), StrokeWidth, TextAnchor, Tip (Phase 883 — the hover readout emitted as an SVG
                 // <title> child; inherited default: untipped).
                 new FsGen.DrawStyle(
                     Fs.None<FsGen.Emphasis>(),
+                    Fs.None<string>(),
                     Fs.None<global::Fuaran.UI.Generated.Binding<string>>(),
                     Fs.None<string>(),
                     Fs.None<double>(),
@@ -365,6 +367,7 @@ public static partial class Fuaran
                     Fs.None<global::Fuaran.UI.Generated.Binding<double>>(),
                     Fs.None<double>(),
                     Fs.None<global::Fuaran.UI.Generated.Binding<string>>(),
+                    Fs.None<Microsoft.FSharp.Collections.FSharpList<double>>(),
                     Fs.None<global::Fuaran.UI.Generated.Binding<double>>(),
                     Fs.None<FsGen.TextAnchor>(),
                     Fs.None<FsGen.TextSource>()),

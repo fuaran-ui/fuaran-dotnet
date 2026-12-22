@@ -527,6 +527,12 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
               "YFields"
               (Some(boxNN (String.concat ", " spec.YFields)))
               (Some "string list (comma-joined for the wire)")
+          // Phase 3126 — the columns of series stated one by one, where they are.
+          entry
+              "SeriesColumns"
+              (spec.Series
+               |> Option.map (fun series -> boxNN (series |> List.map _.Field |> String.concat ", ")))
+              (Some "ChartSeriesSpec list option (its columns)")
           (match spec.Title with
            | Some t -> textEntry "Title" t
            | None -> entry "Title" None (Some "TextSource option"))

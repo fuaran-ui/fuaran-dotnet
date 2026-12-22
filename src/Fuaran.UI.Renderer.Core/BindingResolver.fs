@@ -2157,6 +2157,10 @@ module FieldDisplay =
     /// column title: x from `XField`, y from the first of `YFields` (the field
     /// the capitalised fallback names). A filled title is a STATED one, so it
     /// draws on a temporal x axis too. A declared title, whatever its arm, wins.
+    ///
+    /// Phase 3126 — where the series are stated one by one, each value axis is
+    /// named from the first series read against it, whose own label wins as a
+    /// title does. An axis of shares measures no column, so none names it.
     let withAxisTitles (fields: Fuaran.Core.Field list) (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
         if List.isEmpty fields then
             spec
@@ -2166,9 +2170,20 @@ module FieldDisplay =
                 | Some _ -> declared
                 | None -> field |> Option.bind (titleOf fields) |> Option.map TextSource.Literal
 
+            let firstOn (secondary: bool) : string option =
+                match spec.Series with
+                | None when secondary -> None
+                | None -> List.tryHead spec.YFields
+                | Some series ->
+                    series
+                    |> List.tryFind (fun s -> Fuaran.UI.ChartColumns.isSecondary s = secondary)
+                    |> Option.filter (fun s -> s.Label.IsNone)
+                    |> Option.map _.Field
+
             { spec with
                 XTitle = fill spec.XTitle (Some spec.XField)
-                YTitle = fill spec.YTitle (List.tryHead spec.YFields) }
+                YTitle = fill spec.YTitle (if spec.Normalized then None else firstOn false)
+                Y2Title = fill spec.Y2Title (firstOn true) }
 
     /// The unit a read VALUE carries: the bound field's unit text, where the
     /// slot's format does not state a unit of its own. `Currency`, `Percent`,

@@ -1124,6 +1124,35 @@ let private genChartScale: Gen<ChartScale> =
               return ChartScale.Diverging(midpoint, min, max)
           } ]
 
+let private genChartInterval: Gen<ChartInterval> =
+    Gen.map2 (fun low high -> { Low = low; High = high }) genNonEmptyString genNonEmptyString
+
+// Phase 3126 — one stated series, every optional member drawn both ways.
+let private genChartSeriesSpec: Gen<ChartSeriesSpec> =
+    gen {
+        let! field = genNonEmptyString
+        let! label = genOption genTextSource
+        let! kind = genOption (Gen.elements [ ChartSeriesKind.Bar; ChartSeriesKind.Line; ChartSeriesKind.Area ])
+        let! axis = genOption (Gen.elements [ ChartSeriesAxis.Primary; ChartSeriesAxis.Secondary ])
+        let! stackGroup = genOption genNonEmptyString
+        let! interval = genOption genChartInterval
+
+        let! role =
+            genOption (Gen.elements [ ChartSeriesRole.Actual; ChartSeriesRole.Forecast; ChartSeriesRole.Comparison ])
+
+        let! factField = genOption genNonEmptyString
+
+        return
+            { Field = field
+              Label = label
+              Kind = kind
+              Axis = axis
+              StackGroup = stackGroup
+              Interval = interval
+              Role = role
+              FactField = factField }
+    }
+
 let private genChartSpec: Gen<ChartSpec<obj>> =
     gen {
         let! kind = genChartKind
@@ -1157,13 +1186,7 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
         // Phase 2809 — the withheld flag column (absent = nothing withheld).
         let! withheldField = genOption genNonEmptyString
         // Phase 2654 — the mark channels, each absent by default.
-        let! interval =
-            genOption (
-                Gen.map2
-                    (fun low high -> ({ Low = low; High = high }: ChartInterval))
-                    genNonEmptyString
-                    genNonEmptyString
-            )
+        let! interval = genOption genChartInterval
 
         let! sizeField = genOption genNonEmptyString
 
@@ -1183,6 +1206,13 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
         // Phase 2768 — the export affordance omits at `false`, so both matter.
         let! exportable = genBool
         let! stacked = genBool
+        // Phase 3126 — the stated series and what reads them. The codec carries
+        // any combination; which a chart may use together is the validator's.
+        let! series = genOption (genSmallList genChartSeriesSpec)
+        let! normalized = genBool
+        let! y2Title = genOption genTextSource
+        let! y2Format = genOption genFormat
+        let! factField = genOption genNonEmptyString
         // Phase 2568 — a query-bound source beside the inline one. `genSmallList`
         // already draws the empty `yFields` a quarter of the time; over a `Query`
         // that empty list is the derived-series form (WIRE_FORMAT §3.6.29), so the
@@ -1216,6 +1246,11 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
                 Orientation = orientation
                 FacetField = facetField
                 Exportable = exportable
+                Series = series
+                Normalized = normalized
+                Y2Title = y2Title
+                Y2Format = y2Format
+                FactField = factField
                 Stacked = stacked }
     }
 
