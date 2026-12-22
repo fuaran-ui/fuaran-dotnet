@@ -23,7 +23,6 @@ open System
 open System.IO
 open System.Security.Cryptography
 open Expecto
-open Microsoft.Data.Sqlite
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
@@ -160,10 +159,10 @@ let private perBackend (name: string) (body: IDagOpStreamSink<TestMsg> -> unit) 
                       store.Cleanup.Dispose()
               } ]
 
-/// SHA-256 over the database file and any sidecar beside it, with every pooled
-/// connection released first so nothing is mid-write.
+/// SHA-256 over the database file and any sidecar beside it, with its pooled
+/// connections released first so nothing is mid-write.
 let private fileDigest (path: string) : string =
-    SqliteConnection.ClearAllPools()
+    TempDb.releasePool path
 
     [ path; path + "-wal"; path + "-shm" ]
     |> List.filter File.Exists
