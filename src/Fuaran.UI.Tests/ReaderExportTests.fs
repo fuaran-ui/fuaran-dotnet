@@ -159,6 +159,21 @@ let tests =
                         (Some(bom + "k,v\r\nc,2\r\na,1\r\nb,withheld"))
                         "descending by the present values, the withheld row after them, its number never written"
                 }
+                test "a histogram's withheld bin keeps both its bounds and loses its count" {
+                    let rows =
+                        [ row [ "from", o 0.0; "to", o 10.0; "n", o 4.0; "w", o false ]
+                          row [ "from", o 10.0; "to", o 20.0; "n", o 5.0; "w", o true ] ]
+
+                    let spec =
+                        { chartOf ChartKind.Histogram "from" [ "n" ] rows with
+                            BinEndField = Some "to"
+                            WithheldField = Some "w" }
+
+                    Expect.equal
+                        (chartFile spec rows)
+                        (Some(bom + "from,to,n\r\n0,10,4\r\n10,20,withheld"))
+                        "where the bin stands is no secret; what is in it is"
+                }
                 test "a heatmap exports one record per drawn cell" {
                     let rows =
                         [ row [ "x", o "a"; "y", o "r1"; "v", o 1.0 ]

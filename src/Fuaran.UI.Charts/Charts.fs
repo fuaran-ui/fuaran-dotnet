@@ -667,6 +667,18 @@ type ChartStyle =
         /// Phase 3126 — the rows a `Top` or `Bottom` legend may take when its names
         /// say a role or an axis, before it falls back to the column.
         LegendBandMaxRows: int
+        /// A `Donut`'s hole as a share of `PieRadius`, where the chart states none
+        /// (Phase 3127, D91).
+        DonutInnerRatio: float
+        /// The type size of the total written in a `Donut`'s hole (Phase 3127); its
+        /// label is written at `TickFontSize`.
+        CentreValueFontSize: float
+        /// The space between two bars of a `Histogram` (Phase 3127): enough to part
+        /// them, too little to read as a gap in the scale.
+        HistogramBarGap: float
+        /// The opacity of the line that joins a name to its series' last point where
+        /// the name was moved away from it (Phase 3127).
+        SeriesEndLeaderOpacity: float
     }
 
 /// Phase 2777 (D87) — the layout a chart is lowered for: the canvas and type
@@ -887,7 +899,11 @@ module ChartStyle =
           ForecastDash = [ 6.0; 6.0 ]
           ForecastOpacity = 0.5
           ComparisonOpacity = 0.5
-          LegendBandMaxRows = 3 }
+          LegendBandMaxRows = 3
+          DonutInnerRatio = 0.6
+          CentreValueFontSize = 24.0
+          HistogramBarGap = 1.0
+          SeriesEndLeaderOpacity = 0.6 }
 
     /// Phase 2777 (D87) — the compact layout over `style`: the canvas, margins,
     /// type sizes, title block, tick count, unit mode and legend placement of a
@@ -927,6 +943,7 @@ module ChartStyle =
             LegendColumnGap = 12.0
             DataLabelFontSize = 12.0
             AnnotationLabelFontSize = 12.0
+            CentreValueFontSize = 18.0
             PieRadius = 88.0 }
 
     /// `compactOf ChartStyle.defaults` — the corpus-pinned compact layout the
@@ -975,14 +992,75 @@ let private colourFor (style: ChartStyle) (i: int) : string =
 /// (avoids banker's-rounding / platform float-print divergence).
 let private r2 (x: float) : float = floor (x * 100.0 + 0.5) / 100.0
 
+/// Powers of ten and logarithms by `+ - * /` alone (Phase 3127, D91). A host's own
+/// `log10` and `pow` are not required to agree with another's in the last bit, and a
+/// tick that lands on a decade in one host and just short of it in the next is a
+/// different picture. These agree because IEEE arithmetic does.
+module private Decades =
+
+    /// `10^k`, exact for `|k| <= 22` going up and correctly rounded going down.
+    let pow10 (k: int) : float =
+        let mutable p = 1.0
+
+        for _ in 1 .. abs k do
+            p <- p * 10.0
+
+        if k < 0 then 1.0 / p else p
+
+    /// The greatest whole `k` with `10^k <= x`, for a finite `x` above zero.
+    let decadeOf (x: float) : int =
+        let mutable k = 0
+        let mutable p = 1.0
+
+        if x >= 1.0 then
+            while p * 10.0 <= x do
+                p <- p * 10.0
+                k <- k + 1
+        else
+            while 1.0 / p > x && k > -400 do
+                p <- p * 10.0
+                k <- k - 1
+
+        k
+
+    [<Literal>]
+    let private Ln2 = 0.6931471805599453
+
+    [<Literal>]
+    let private Ln10 = 2.302585092994046
+
+    /// `log10 x` for a finite `x` above zero: the decade, and the logarithm of what is
+    /// left of it by the area-tangent series, whose eighteenth term is below a `float`'s
+    /// last bit once the mantissa is under two.
+    let log10 (x: float) : float =
+        if not (x > 0.0) then
+            -400.0
+        else
+            let decade = decadeOf x
+            let mutable m = x / pow10 decade
+            let mutable halvings = 0
+
+            while m >= 2.0 do
+                m <- m / 2.0
+                halvings <- halvings + 1
+
+            let t = (m - 1.0) / (m + 1.0)
+            let t2 = t * t
+            let mutable sum = 0.0
+
+            for n in 18..-1..0 do
+                sum <- sum * t2 + 1.0 / float (2 * n + 1)
+
+            float decade + (float halvings * Ln2 + 2.0 * t * sum) / Ln10
+
 /// A "nice" number ≥ (or ≤, when not rounding) the magnitude of `x` — the
 /// classic {1,2,5}·10ⁿ selection used for axis ticks.
 let private niceNum (x: float) (roundIt: bool) : float =
     if x <= 0.0 then
         0.0
     else
-        let exp = floor (log10 x)
-        let f = x / (10.0 ** exp)
+        let magnitude = Decades.pow10 (Decades.decadeOf x)
+        let f = x / magnitude
 
         let nf =
             if roundIt then
@@ -999,7 +1077,7 @@ let private niceNum (x: float) (roundIt: bool) : float =
             else
                 10.0
 
-        nf * (10.0 ** exp)
+        nf * magnitude
 
 /// A nice value domain + its TICK STEP + its tick values for `[lo, hi]`,
 /// targeting `targetTicks` ticks (`ChartStyle.TargetTickCount`). The step is
@@ -1012,9 +1090,10 @@ let private niceDomain (targetTicks: float) (lo: float) (hi: float) : float * fl
     let niceLo = floor (lo / step) * step
     let niceHi = ceil (hi / step) * step
     // Enumerate ticks by integer count (float accumulation would drift).
+    let first = System.Math.Round(niceLo / step)
     let count = int (System.Math.Round((niceHi - niceLo) / step))
 
-    let ticks = [ for i in 0..count -> r2 (niceLo + float i * step) ]
+    let ticks = [ for i in 0..count -> (first + float i) * step ]
 
     niceLo, niceHi, step, ticks
 
@@ -1482,13 +1561,7 @@ module Temporal =
     /// Division truncates toward zero — the operands are biased so that is the
     /// only convention needed (rule 1).
     let daysFromCivil (year: int) (month: int) (day: int) : int =
-        let y = if month <= 2 then year - 1 else year
-        let era = (if y >= 0 then y else y - 399) / 400
-        let yoe = y - era * 400 // [0, 399]
-        let mp = if month > 2 then month - 3 else month + 9 // March-based month
-        let doy = (153 * mp + 2) / 5 + day - 1 // [0, 365]
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy // [0, 146096]
-        era * 146097 + doe - 719468
+        HostPrelude.IsoDate.daysFromCivil year month day
 
     /// Days since 1970-01-01 → `(y, m, d)`. Hinnant's `civil_from_days`, the
     /// exact inverse of `daysFromCivil`.
@@ -1665,6 +1738,130 @@ module Temporal =
         elif nominal > 27.0 then mmm + " " + yy
         else pad 2 d + " " + mmm + " " + yy
 
+/// The `Instant` x-axis (Phase 3127, D91): the same calendar as `Temporal`, to the
+/// millisecond and in UTC. An instant is a whole number of milliseconds since
+/// 1970-01-01 in a `float`, which holds every one of them exactly. Below a day the
+/// ticks stand on whole multiples of a clock step; from a day up they are
+/// `Temporal`'s own, over whole UTC days. No host date type, no locale, no reader's
+/// time zone.
+[<RequireQualifiedAccess>]
+module Instants =
+
+    let private dayMs = HostPrelude.IsoDate.dayMs
+
+    [<Literal>]
+    let HourMs = 3600000.0
+
+    /// The clock steps under a day, in milliseconds.
+    let clockSteps: float list =
+        [ 1.0; 2.0; 5.0; 10.0; 20.0; 50.0; 100.0; 200.0; 500.0 ]
+        @ [ for seconds in [ 1.0; 2.0; 5.0; 10.0; 15.0; 30.0 ] -> seconds * 1000.0 ]
+        @ [ for minutes in [ 1.0; 2.0; 5.0; 10.0; 15.0; 30.0 ] -> minutes * 60000.0 ]
+        @ [ for hours in [ 1.0; 2.0; 3.0; 6.0; 12.0 ] -> hours * HourMs ]
+
+    /// How far apart the ticks stand: a clock step in milliseconds, or one of the
+    /// calendar's.
+    [<RequireQualifiedAccess>]
+    type Step =
+        | Clock of ms: float
+        | Calendar of Temporal.Step
+
+    /// The UTC day an instant falls on, in days since 1970-01-01.
+    let dayOf (ms: float) : int = int (floor (ms / dayMs))
+
+    /// The whole UTC days whose midnights lie inside `[lo, hi]`.
+    let private midnights (lo: float) (hi: float) : int * int =
+        int (ceil (lo / dayMs)), int (floor (hi / dayMs))
+
+    // A `float`, since a month of milliseconds is more than an `int` counts to.
+    let private tickCount (lo: float) (hi: float) (step: Step) : float =
+        match step with
+        | Step.Clock ms -> floor (hi / ms) - ceil (lo / ms) + 1.0
+        | Step.Calendar step ->
+            let first, last = midnights lo hi
+            float (Temporal.tickCount step first last)
+
+    /// The instants the axis is ticked at under `step`, all inside `[lo, hi]`.
+    let ticks (step: Step) (lo: float) (hi: float) : float list =
+        match step with
+        | Step.Clock ms ->
+            let first = ceil (lo / ms)
+            [ for i in 0 .. int (tickCount lo hi step) - 1 -> (first + float i) * ms ]
+        | Step.Calendar step ->
+            let first, last = midnights lo hi
+            Temporal.ticks step first last |> List.map (fun day -> float day * dayMs)
+
+    /// The finest step that ticks the domain at most `maxTicks` times.
+    let chooseStep (maxTicks: int) (lo: float) (hi: float) : Step =
+        List.map Step.Clock clockSteps @ List.map Step.Calendar Temporal.ladder
+        |> List.tryFind (fun step -> tickCount lo hi step <= float maxTicks)
+        |> Option.defaultWith (fun () -> Step.Calendar(List.last Temporal.ladder))
+
+    /// The axis's domain: exactly the instants it holds. One instant is given the hour
+    /// after it, so that it has a scale to stand on.
+    let domain (instants: float[]) : float * float =
+        if instants.Length = 0 then
+            0.0, HourMs
+        else
+            let lo = Array.min instants
+            let hi = Array.max instants
+            if hi = lo then lo, lo + HourMs else lo, hi
+
+    let private two (v: int) : string = (if v < 10 then "0" else "") + string v
+
+    /// The time of day under `step`: hours and minutes, and seconds and milliseconds
+    /// only where the ticks stand that close.
+    let timeText (stepMs: float) (ms: float) : string =
+        let inDay = int (ms - float (dayOf ms) * dayMs)
+        let hoursAndMinutes = two (inDay / 3600000) + ":" + two (inDay / 60000 % 60)
+
+        if stepMs >= 60000.0 then
+            hoursAndMinutes
+        else
+            let seconds = hoursAndMinutes + ":" + two (inDay / 1000 % 60)
+
+            if stepMs >= 1000.0 then
+                seconds
+            else
+                let millis = inDay % 1000
+                seconds + "." + (if millis < 100 then "0" else "") + two millis
+
+    let private oneDay: Temporal.Step = { Unit = Temporal.Unit.Days; Count = 1 }
+
+    /// The day an instant falls on, as a daily tick writes it.
+    let dayText (ms: float) : string = Temporal.label oneDay (dayOf ms)
+
+    /// An instant written alone, to the precision the axis is ticked at.
+    let label (step: Step) (ms: float) : string =
+        match step with
+        | Step.Clock stepMs -> dayText ms + " " + timeText stepMs ms
+        | Step.Calendar step -> Temporal.label step (dayOf ms)
+
+/// Whether a chart's x axis is a continuous run of dates or of instants.
+let private isTimeScale (scale: ChartXScale option) : bool =
+    match scale with
+    | Some ChartXScale.Temporal
+    | Some ChartXScale.Instant -> true
+    | Some ChartXScale.Category
+    | None -> false
+
+/// Whether the chart draws its x column on such an axis: a slice has none, and a bin
+/// has its own.
+let private drawsTimeAxis<'Msg> (spec: ChartSpec<'Msg>) : bool =
+    match spec.Kind with
+    | ChartKind.Pie
+    | ChartKind.Donut
+    | ChartKind.Histogram -> false
+    | _ -> isTimeScale spec.XScale
+
+/// Where such an axis puts a date: a day on a `Temporal` axis, which discards the time
+/// of day, and a millisecond on an `Instant` one, which keeps it.
+let private timePlace<'Msg> (spec: ChartSpec<'Msg>) (iso: string) : float option =
+    if spec.XScale = Some ChartXScale.Instant then
+        HostPrelude.IsoDate.tryInstant iso
+    else
+        Temporal.tryParseDay iso |> Option.map float
+
 // ─── DrawStyle builders ──────────────────────────────────────────────────────
 //
 // Every builder that emits a colour, an opacity, a width or a font takes the
@@ -1818,6 +2015,12 @@ let private boundText (fontSize: float) (extent: float) (t: TextSource) : TextSo
     | TextSource.Literal s -> TextSource.Literal(TextMetrics.truncateToWidth fontSize extent s)
     | other -> other
 
+/// `boundText` for words with a suffix that is kept whole when they are cut.
+let private boundTextWith (fontSize: float) (extent: float) (suffix: string) (t: TextSource) : TextSource =
+    match boundText fontSize (max 0.0 (extent - TextMetrics.width fontSize suffix)) t with
+    | TextSource.Literal s -> TextSource.Literal(s + suffix)
+    | other -> other
+
 /// Phase 2777 (D87) — a title's lines under the style's `TitleMaxLines`. With
 /// one line (the shipped default) the title is the one `TextSource` it always
 /// was: never wrapped and never bounded. With more, a `Literal` is packed
@@ -1873,6 +2076,46 @@ let private titleLabels
     titleLines style.TitleMaxLines titleSize extent t
     |> List.mapi (fun i line -> Shape.Label(x, r2 (style.TitleBaselineY + float i * lineHeight), line, titleStyle))
 
+/// A refused chart's marks (Phase 3127, D91): its title, and under it the words of the
+/// refusal in the text ink, wrapped to the canvas. A refusal drawn as an empty box says
+/// nothing to a reader who can see it.
+let private refusalShapes (style: ChartStyle) (title: TextSource option) (words: string) : Shape list =
+    let inset = style.MarginRight
+    let extent = style.Width - 2.0 * inset
+
+    let lineHeight =
+        TextMetrics.lineHeight style.TickFontSize style.TextLineHeightFactor
+
+    let titled =
+        match title with
+        | Some t ->
+            titleLabels
+                style
+                (r2 inset)
+                extent
+                (textStyle style None TextAnchor.Start style.TitleFontSize Emphasis.Loud)
+                style.TitleFontSize
+                t
+        | None -> []
+
+    let below =
+        if List.isEmpty titled then
+            0.0
+        else
+            style.TitleBaselineY
+            + float (titled.Length - 1)
+              * TextMetrics.lineHeight style.TitleFontSize style.TextLineHeightFactor
+
+    titled
+    @ (titleLines System.Int32.MaxValue style.TickFontSize extent (TextSource.Literal words)
+       |> List.mapi (fun i line ->
+           Shape.Label(
+               r2 inset,
+               r2 (below + lineHeight * float (i + 2)),
+               line,
+               textStyle style None TextAnchor.Start style.TickFontSize Emphasis.Normal
+           )))
+
 // ─── Data extraction (over the resolved rows) ────────────────────────────────
 
 /// The `ChartKind`s this module lowers to a real `Drawing`. The render
@@ -1886,7 +2129,9 @@ let isLowered (kind: ChartKind) : bool =
     | ChartKind.Area
     | ChartKind.Scatter
     | ChartKind.Pie
-    | ChartKind.Heatmap -> true
+    | ChartKind.Heatmap
+    | ChartKind.Donut
+    | ChartKind.Histogram -> true
 
 // ─── Cost bounds (Phase 790) ─────────────────────────────────────────────────
 //
@@ -1926,6 +2171,15 @@ type ChartRefusal =
     /// Phase 3126 (D90) — a `normalized` chart stacks this many negative values,
     /// and a share of a total has no meaning below zero.
     | NegativeShares of count: int
+    /// Phase 3127 (D91) — values at or below zero on a logarithmic axis, which has no
+    /// place for them: how many, and the first of them with its series and its place.
+    | NonPositiveOnLog of series: string * category: string * value: string * count: int
+    /// Phase 3127 (D91) — the first of a histogram's bins that is no bin, by its place
+    /// in the rows counted from one.
+    | BadBin of bin: int * bins: int * problem: ChartBins.Problem
+    /// Phase 3127 (D91) — x values an `Instant` axis cannot place: how many, and the
+    /// first of them.
+    | NotAnInstant of text: string * count: int
 
 module ChartLimits =
     /// The shipped defaults. 32 series exceeds any legible categorical palette
@@ -1958,6 +2212,24 @@ let describeRefusal (r: ChartRefusal) : string =
             "Chart not rendered: %d negative %s; a share of a total has no meaning below zero."
             count
             (if count = 1 then "value" else "values")
+    | NonPositiveOnLog(series, category, value, count) ->
+        sprintf
+            "Chart not rendered: '%s' holds %s at '%s', and a logarithmic axis has no place for a value at or below zero%s."
+            series
+            value
+            category
+            (if count = 1 then "" else sprintf " (%d such values)" count)
+    | BadBin(bin, bins, problem) ->
+        sprintf
+            "Chart not rendered: bin %d of %d %s; a histogram's bins are in order, do not overlap and are all one width."
+            bin
+            bins
+            (ChartBins.words problem)
+    | NotAnInstant(text, count) ->
+        sprintf
+            "Chart not rendered: %s is not a timestamp the time axis can place%s; write one as 2026-03-01T09:30Z."
+            (if text = "" then "an empty cell" else sprintf "'%s'" text)
+            (if count = 1 then "" else sprintf " (%d such values)" count)
 
 // ─── The accessible summary (Phase 921) ──────────────────────────────────────
 //
@@ -2180,7 +2452,8 @@ let private intervalApplies<'Msg> (spec: ChartSpec<'Msg>) : bool =
 let private statedSeries<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
     match spec.Series, spec.Kind with
     | None, _ -> spec
-    | Some _, (ChartKind.Pie | ChartKind.Scatter | ChartKind.Heatmap) -> { spec with Series = None }
+    | Some _, (ChartKind.Pie | ChartKind.Donut | ChartKind.Scatter | ChartKind.Heatmap | ChartKind.Histogram) ->
+        { spec with Series = None }
     | Some stated, _ ->
         let stated = stated |> List.distinctBy _.Field
 
@@ -2194,6 +2467,42 @@ let private statedSeries<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
                 stated
                 |> List.map (fun s -> if oneAxis then { s with Axis = None } else s)
                 |> Some }
+
+/// The chart with Phase 3127's members (D91) kept only where they are drawn, and
+/// otherwise as if they had not been stated: a scale nothing on the axis can be read
+/// on (FUARAN212), a curve, markers or names at the ends where no mark is a line
+/// (FUARAN172), and a hole or a centre that is not one (FUARAN214).
+let private appliedMembers<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
+    let scale (declared: ChartYScale option) (secondary: bool) =
+        match declared with
+        | None
+        | Some ChartYScale.IncludeZero -> None
+        | Some(ChartYScale.SymLog threshold) when not (threshold > 0.0) || System.Double.IsInfinity threshold -> None
+        | Some _ when (ChartColumns.zeroBased spec secondary).IsSome -> None
+        | applied -> applied
+
+    let lines = ChartColumns.drawsLines spec
+    let donut = spec.Kind = ChartKind.Donut
+    let histogram = spec.Kind = ChartKind.Histogram
+
+    { spec with
+        YScale = scale spec.YScale false
+        Y2Scale = scale spec.Y2Scale true
+        Curve = if lines then spec.Curve else None
+        Markers = lines && spec.Markers
+        LegendPosition =
+            (match spec.LegendPosition with
+             | Some ChartLegendPosition.EndsWithSeries when not (ChartColumns.onlyLines spec) || spec.FacetField.IsSome ->
+                 None
+             | position -> position)
+        XScale = if histogram then None else spec.XScale
+        InnerRadius = spec.InnerRadius |> Option.filter (fun r -> donut && r > 0.0 && r < 1.0)
+        CentreLabel = if donut then spec.CentreLabel else None
+        BinEndField = if histogram then spec.BinEndField else None }
+
+/// A `Histogram` row's two bounds (Phase 3127, D91): `xField`'s and `binEndField`'s.
+let private binBounds<'Msg> (spec: ChartSpec<'Msg>) (row: Row) : float option * float option =
+    presentValueOf row spec.XField, spec.BinEndField |> Option.bind (presentValueOf row)
 
 /// One series as every stage reads it.
 [<RequireQualifiedAccess>]
@@ -2335,6 +2644,8 @@ let private summaryKindWords (kind: ChartKind) (normalized: bool) (plotted: Plot
     match kind with
     | ChartKind.Scatter -> "Scatter chart"
     | ChartKind.Pie -> "Pie chart"
+    | ChartKind.Donut -> "Donut chart"
+    | ChartKind.Histogram -> "Histogram"
     | ChartKind.Heatmap -> "Heatmap chart"
     | ChartKind.Bar
     | ChartKind.Line
@@ -2366,9 +2677,9 @@ let private scatterChannel<'Msg> (spec: ChartSpec<'Msg>) (field: string option) 
 /// Whether the chart's `SortBy` is read: a Bar, Line, Area or Pie whose x is not
 /// temporal (a temporal axis places each row at its date).
 let private sortApplies<'Msg> (spec: ChartSpec<'Msg>) : ChartSort option =
-    match spec.SortBy, spec.Kind, spec.XScale with
-    | _, _, Some ChartXScale.Temporal -> None
-    | Some sort, (ChartKind.Bar | ChartKind.Line | ChartKind.Area | ChartKind.Pie), _ -> Some sort
+    match spec.SortBy, spec.Kind with
+    | _ when isTimeScale spec.XScale -> None
+    | Some sort, (ChartKind.Bar | ChartKind.Line | ChartKind.Area | ChartKind.Pie | ChartKind.Donut) -> Some sort
     | _ -> None
 
 /// Phase 2843 (D86) — whether a HORIZONTAL frame is drawn: a `Bar` that declares
@@ -2378,7 +2689,7 @@ let private sortApplies<'Msg> (spec: ChartSpec<'Msg>) : ChartSort option =
 let horizontalApplies<'Msg> (spec: ChartSpec<'Msg>) : bool =
     spec.Kind = ChartKind.Bar
     && spec.Orientation = Orientation.Horizontal
-    && spec.XScale <> Some ChartXScale.Temporal
+    && not (isTimeScale spec.XScale)
     // Phase 3126 (D90) — a stated list is drawn across when it is bars on one axis.
     && spec.Series
        |> Option.forall (
@@ -2530,13 +2841,7 @@ let private unfacetedMarkKeys<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : st
         |> List.map (fun r -> BindingResolver.projectRowFieldString r spec.XField)
         |> List.toArray
 
-    let isTemporal =
-        (match spec.XScale with
-         | Some ChartXScale.Temporal -> true
-         | _ -> false)
-        && (match spec.Kind with
-            | ChartKind.Pie -> false
-            | _ -> true)
+    let isTemporal = drawsTimeAxis spec
 
     match spec.Kind with
     // Scatter alone keys its marks by the CANONICAL NUMERIC x rather than the
@@ -2548,7 +2853,7 @@ let private unfacetedMarkKeys<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : st
     | ChartKind.Scatter ->
         let xValues =
             if isTemporal then
-                categories |> Array.map (fun c -> float (Temporal.dayOf c))
+                categories |> Array.map (timePlace spec >> Option.defaultValue 0.0)
             else
                 rowList
                 |> List.map (fun r -> presentValueOf r spec.XField |> Option.defaultValue nan)
@@ -2665,6 +2970,12 @@ type private SeriesData =
         /// the value is not drawn as a mark of its own, or its cell is empty.
         Facts: string option array array
         IsPie: bool
+        /// What each category is called in words: its key, or a `Histogram` bin's two
+        /// bounds.
+        Names: string array
+        /// Phase 3127 (D91) — each `Histogram` bin's start and end; empty for any other
+        /// kind.
+        Bins: (float * float) array
         ReferenceLines: (float * TextSource option) array
         /// Phase 2654 — each series' interval on each row as `(low, high)`,
         /// normalised; `None` where either end is missing, the row is withheld, or
@@ -2780,8 +3091,29 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
     // value domain rather than after it.
     let isPie =
         match spec.Kind with
-        | ChartKind.Pie -> true
+        | ChartKind.Pie
+        | ChartKind.Donut -> true
         | _ -> false
+
+    let isHistogram = spec.Kind = ChartKind.Histogram
+
+    let bins =
+        if isHistogram then
+            rows
+            |> List.map (fun r ->
+                let lo, hi = binBounds spec r
+                Option.defaultValue nan lo, Option.defaultValue nan hi)
+            |> List.toArray
+        else
+            [||]
+
+    let names =
+        match spec.BinEndField with
+        | Some endField ->
+            rows
+            |> List.mapi (fun i r -> categories.[i] + intervalDash + BindingResolver.projectRowFieldString r endField)
+            |> List.toArray
+        | None -> categories
 
     // ── Data-addressed annotations (Phase 1490 — §4l) ────────────────────────
     //
@@ -2805,6 +3137,7 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
     let addressable (v: float) =
         not (System.Double.IsNaN v || System.Double.IsInfinity v)
         && (not normalized || (v >= 0.0 && v <= 1.0))
+        && (spec.YScale <> Some ChartYScale.Log10 || v > 0.0)
 
     let referenceLines: (float * TextSource option)[] =
         if isPie then
@@ -2918,9 +3251,10 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
     // A vertical line at a NUMERIC x: read on a Scatter whose x is numeric. A
     // temporal Scatter's x is a date, which `EventMarker` addresses.
     let referenceLinesX: (float * TextSource option)[] =
-        match spec.Kind, spec.XScale with
-        | ChartKind.Scatter, Some ChartXScale.Temporal -> [||]
-        | ChartKind.Scatter, _ ->
+        match spec.Kind with
+        | ChartKind.Scatter when isTimeScale spec.XScale -> [||]
+        | ChartKind.Scatter
+        | ChartKind.Histogram ->
             spec.Annotations
             |> Option.defaultValue []
             |> List.choose (fun a ->
@@ -2936,11 +3270,30 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
     /// What the series of one axis are drawn across: both ends of every value,
     /// and — Phase 2654 — of every interval, on the rule the annotations below
     /// state: an error bar that ran off the axis would end where the data did not.
+    // An axis that starts at zero spans where each mark starts as well as where it
+    // ends. One scaled any other way (Phase 3127, D91) carries lines and points alone,
+    // whose value is their one end.
     let drawnOn (secondary: bool) : float list =
+        let fromZero = (if secondary then spec.Y2Scale else spec.YScale).IsNone
+
         [ for j in 0 .. m - 1 do
               if plotted.[j].Secondary = secondary then
-                  for ends in Array.append (Array.choose id spans.[j]) (Array.choose id intervals.[j]) do
-                      yield! [ fst ends; snd ends ] ]
+                  if fromZero then
+                      for ends in Array.append (Array.choose id spans.[j]) (Array.choose id intervals.[j]) do
+                          yield! [ fst ends; snd ends ]
+                  else
+                      yield! Array.choose id series.[j]
+
+                      for ends in Array.choose id intervals.[j] do
+                          yield! [ fst ends; snd ends ] ]
+
+    // What an axis with nothing on it spans: a decade where it is logarithmic.
+    let extentOr (scale: ChartYScale option) (values: float list) : float * float =
+        match values, scale with
+        | [], Some ChartYScale.Log10 -> 1.0, 10.0
+        | [], Some ChartYScale.FitData -> 0.0, 1.0
+        | [], _ -> 0.0, 0.0
+        | values, _ -> List.min values, List.max values
 
     let allValues =
         let vs = drawnOn false
@@ -2964,18 +3317,14 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
             @ [ for _, lo, hi, _ in valueBands do
                     yield! [ lo; hi ] ]
 
-        match vs with
-        | [] -> [ 0.0 ]
-        | vs -> vs
+        vs
 
-    let dataMin = List.min allValues
-    let dataMax = List.max allValues
+    let dataMin, dataMax = extentOr spec.YScale allValues
 
     // The right axis spans its own series alone: an annotation addresses the left.
     let rightExtent =
         if plotted |> Array.exists _.Secondary then
-            let vs = 0.0 :: drawnOn true
-            Some(List.min vs, List.max vs)
+            Some(extentOr spec.Y2Scale (drawnOn true))
         else
             None
 
@@ -2991,6 +3340,8 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
       Shown = shown
       Facts = facts
       IsPie = isPie
+      Names = names
+      Bins = bins
       ReferenceLines = referenceLines
       Intervals = intervals
       Sizes = sizes
@@ -3001,6 +3352,162 @@ let private seriesData<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesDa
       DataMin = dataMin
       DataMax = dataMax
       RightExtent = rightExtent }
+
+/// Phase 3127 (D91) — how a value axis is scaled: its domain, its ticks and where a
+/// value stands on it. A scale here is one `appliedMembers` has let through, and
+/// `None` is the linear axis from zero.
+module private ValueScale =
+
+    /// The logarithm-like coordinate of a `SymLog` axis: linear inside the threshold,
+    /// where one unit is the threshold, and one unit a decade beyond it. The two meet
+    /// at the threshold, so the scale has no jump there.
+    let private symLog (threshold: float) (v: float) : float =
+        let size = abs v / threshold
+
+        if size <= 1.0 then v / threshold
+        elif v < 0.0 then -1.0 - Decades.log10 size
+        else 1.0 + Decades.log10 size
+
+    /// Where a value stands along the axis, in units a linear rule can place.
+    let place (scale: ChartYScale option) : float -> float =
+        match scale with
+        | Some ChartYScale.Log10 -> Decades.log10
+        | Some(ChartYScale.SymLog threshold) -> symLog threshold
+        | Some ChartYScale.IncludeZero
+        | Some ChartYScale.FitData
+        | None -> id
+
+    /// How many decades one tick may stand from the next, so that `decades` of them
+    /// carry at most twice the ticks a linear axis aims at.
+    let private stride (targetTicks: float) (decades: int) : int =
+        max 1 (int (ceil (float decades / (2.0 * targetTicks))))
+
+    /// `[lo, hi]` padded where it is one value, which has no extent of its own.
+    let private padded (lo: float) (hi: float) : float * float =
+        if hi > lo then
+            lo, hi
+        else
+            let room = if lo = 0.0 then 0.5 else abs lo * 0.1
+            lo - room, hi + room
+
+    /// The ticks of a logarithmic axis over `[lo, hi]`, both above zero. Data within a
+    /// hundredfold is ticked at 1, 2 and 5 of each decade and the axis ends on such a
+    /// tick; wider data is ticked at whole decades and ends on one. Each tick is a digit
+    /// times a power of ten, never a sum, so none of them drifts.
+    let private decadeTicks (targetTicks: float) (lo: float) (hi: float) : float list =
+        let first = Decades.decadeOf lo
+        let last = Decades.decadeOf hi
+
+        if hi < 100.0 * lo then
+            let steps =
+                [ for k in first - 1 .. last + 1 do
+                      for digit in [ 1.0; 2.0; 5.0 ] -> digit * Decades.pow10 k ]
+
+            let below = steps |> List.filter (fun t -> t <= lo) |> List.last
+            let above = steps |> List.find (fun t -> t >= hi)
+            let inside = steps |> List.filter (fun t -> t >= below && t <= above)
+
+            match inside with
+            | [ only ] ->
+                // One value, standing on a tick: the axis runs to the next one each way.
+                let at = List.findIndex (fun t -> t = only) steps
+                [ steps.[at - 1]; only; steps.[at + 1] ]
+            | _ -> inside
+        else
+            let top = if Decades.pow10 last >= hi then last else last + 1
+            let step = stride targetTicks (top - first)
+            let count = (top - first + step - 1) / step
+            [ for i in 0..count -> Decades.pow10 (first + i * step) ]
+
+    /// The ticks of a `SymLog` axis: zero always, and on each side that holds data the
+    /// threshold and its decades out to one that covers it.
+    let private symLogTicks (targetTicks: float) (threshold: float) (lo: float) (hi: float) : float list =
+        // How many decades beyond the threshold a side runs; none where it holds nothing.
+        let reach (size: float) : int option =
+            if size <= 0.0 then
+                None
+            else
+                Seq.initInfinite id
+                |> Seq.find (fun k -> threshold * Decades.pow10 k >= size * (1.0 - 1e-12) || k = 400)
+                |> Some
+
+        let up, down =
+            match reach hi, reach -lo with
+            | None, None -> Some 0, None
+            | sides -> sides
+
+        let step =
+            stride targetTicks (Option.defaultValue 0 up + Option.defaultValue 0 down)
+
+        let side (reach: int option) : float list =
+            match reach with
+            | None -> []
+            | Some decades -> [ for i in 0 .. (decades + step - 1) / step -> threshold * Decades.pow10 (i * step) ]
+
+        (side down |> List.map (~-) |> List.rev) @ [ 0.0 ] @ side up
+
+    /// The axis's two ends, the step its numbers are written to and its ticks.
+    let domain
+        (targetTicks: float)
+        (scale: ChartYScale option)
+        (lo: float)
+        (hi: float)
+        : float * float * float * float list =
+        let ended (ticks: float list) =
+            List.head ticks, List.last ticks, 1.0, ticks
+
+        match scale with
+        | Some ChartYScale.FitData ->
+            let lo, hi = padded lo hi
+            niceDomain targetTicks lo hi
+        | Some ChartYScale.Log10 -> ended (decadeTicks targetTicks lo hi)
+        | Some(ChartYScale.SymLog threshold) -> ended (symLogTicks targetTicks threshold lo hi)
+        | Some ChartYScale.IncludeZero
+        | None -> niceDomain targetTicks (min 0.0 lo) (max 0.0 hi)
+
+/// A number on a logarithmic axis (Phase 3127, D91), where one step's precision fits
+/// no two ticks: three significant figures and no trailing zeros, with the decimals
+/// the chart's format declares as the fewest. `lettered` gives each value of a
+/// thousand or more its own letter, for an axis tall enough to need them. A value
+/// under a millionth is written with its exponent.
+let private decadeTickText (fmt: Format option) (lettered: bool) (v: float) : string =
+    let scaled = abs (v * formatValueScale fmt)
+
+    if scaled = 0.0 then
+        formatValue fmt 1.0 false 1.0 v
+    else
+        let decade = Decades.decadeOf scaled
+
+        if decade < -6 then
+            let mantissa = r2 (scaled / Decades.pow10 decade)
+            let body = DrawingSvg.formatNum mantissa + "e" + string decade
+
+            let signed = (if v < 0.0 then "-" else "") + formatUnitSymbol fmt + body
+
+            match fmt with
+            | Some(Format.Percent _) -> signed + "%"
+            | _ -> signed
+        else
+            let exponent =
+                match fmt with
+                | Some(Format.Percent _) -> 0
+                | _ when lettered && decade >= 3 -> min 15 (decade / 3 * 3)
+                | _ -> 0
+
+            let divisor = Decades.pow10 exponent
+            let places = max 0 (2 - (decade - exponent))
+            let unit = Decades.pow10 places
+            let rounded = floor (scaled / divisor * unit + 0.5) / unit
+            let needed = min places (dpsOfStep rounded)
+
+            let widened =
+                match fmt with
+                | Some(Format.Number(Some d)) -> Some(Format.Number(Some(max d needed)))
+                | Some(Format.Percent(Some d)) -> Some(Format.Percent(Some(max d needed)))
+                | other -> other
+
+            formatValue widened divisor false (rounded * divisor / formatValueScale fmt) v
+            + unitCompact exponent
 
 /// The value (y) axis in data space: the nice domain and its ticks, the display unit, and the one
 /// formatter every tick, data label and tooltip writes a value through.
@@ -3022,6 +3529,16 @@ type private ValueAxis =
         /// Phase 3126 — the right axis, where a series is read against one: the
         /// same record in its own format, its zero at the height of this one's.
         Right: ValueAxis option
+        /// Phase 3127 (D91) — the scale it is drawn on; `None` is the linear axis from
+        /// zero.
+        Scale: ChartYScale option
+        /// Where a value stands along the axis, in units a linear rule can place: the
+        /// value itself, or its logarithm.
+        Place: float -> float
+        /// Whether zero stands at one height on this axis and the right one (D90), so
+        /// that one line may mark it. False where either is scaled any other way than
+        /// from zero (D91).
+        SharedZero: bool
     }
 
 /// Phase 3126 (D90) — two axes on one set of gridlines. Each keeps its own nice
@@ -3052,19 +3569,48 @@ let private axisOver
     (style: ChartStyle)
     (valueFormat: Format option)
     (shares: bool)
+    (scale: ChartYScale option)
     (niceLo: float, niceHi: float, yStep: float, ticks: float list)
     : ValueAxis =
+    let logarithmic =
+        match scale with
+        | Some ChartYScale.Log10
+        | Some(ChartYScale.SymLog _) -> true
+        | _ -> false
+
     // ── Value-axis number formatting (Phase 876) ──
     // The declared meaning (`ChartSpec.ValueFormat`) chooses the arms; the
     // style chooses whether a large magnitude is stated once as a display unit;
     // the tick STEP chooses the precision. The unit is resolved from the
     // PRINTED magnitude, so a `Percent` axis is measured after its ×100.
     let yDisplayUnit =
-        resolveDisplayUnit style valueFormat (max (abs niceLo) (abs niceHi) * formatValueScale valueFormat)
+        let unit =
+            resolveDisplayUnit style valueFormat (max (abs niceLo) (abs niceHi) * formatValueScale valueFormat)
+
+        // A logarithmic axis has no one unit its ticks share. A fitted one may span so
+        // little of its values' size that the unit would take three decimals to tell two
+        // ticks apart, and then the plain numbers are shorter (Phase 3127, D91).
+        if
+            logarithmic
+            || scale = Some ChartYScale.FitData
+               && dpsOfStep (yStep * formatValueScale valueFormat / unit.Divisor) > 2
+        then
+            noDisplayUnit
+        else
+            unit
+
+    let sharedUnits =
+        logarithmic
+        && style.AxisUnitMode <> ChartAxisUnitMode.Off
+        && resolveDisplayUnit style valueFormat (max (abs niceLo) (abs niceHi) * formatValueScale valueFormat)
+           <> noDisplayUnit
 
     let yTickText (v: float) : string =
-        formatValue valueFormat yDisplayUnit.Divisor yDisplayUnit.DropSymbol yStep v
-        + yDisplayUnit.TickSuffix
+        if logarithmic then
+            decadeTickText valueFormat sharedUnits v
+        else
+            formatValue valueFormat yDisplayUnit.Divisor yDisplayUnit.DropSymbol yStep v
+            + yDisplayUnit.TickSuffix
 
     // ── Hover readout (Phase 883) ────────────────────────────────────────────
     //
@@ -3154,7 +3700,10 @@ let private axisOver
       DatumTipWith = datumTipWith
       IntervalTip = intervalTip
       SeriesTip = seriesTip
-      Right = None }
+      Right = None
+      Scale = scale
+      Place = ValueScale.place scale
+      SharedZero = true }
 
 /// Computes `ValueAxis`.
 let private valueAxis<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (data: SeriesData) : ValueAxis =
@@ -3162,14 +3711,14 @@ let private valueAxis<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (data: S
     // bars. Stacked domains come from the cumulative partial sums, so the axis
     // covers the stack totals, never a single series' range. An axis of shares is
     // 0 to 1 whatever was drawn on it.
-    let nice (lo: float) (hi: float) =
-        niceDomain style.TargetTickCount (min 0.0 lo) (max 0.0 hi)
+    let nice (scale: ChartYScale option) (lo: float) (hi: float) =
+        ValueScale.domain style.TargetTickCount scale lo hi
 
     let left =
         if data.Normalized then
-            nice 0.0 1.0
+            nice None 0.0 1.0
         else
-            nice data.DataMin data.DataMax
+            nice spec.YScale data.DataMin data.DataMax
 
     let leftFormat =
         if data.Normalized then
@@ -3178,10 +3727,20 @@ let private valueAxis<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (data: S
             spec.ValueFormat
 
     match data.RightExtent with
-    | None -> axisOver style leftFormat data.Normalized left
+    | None -> axisOver style leftFormat data.Normalized spec.YScale left
     | Some(lo, hi) ->
-        let left, right = levelledDomains left (nice lo hi)
-        let axis = axisOver style leftFormat data.Normalized left
+        let right = nice spec.Y2Scale lo hi
+        let sharedZero = spec.YScale.IsNone && spec.Y2Scale.IsNone
+
+        // Two axes that both run from zero meet at it. Where either is scaled another
+        // way there is no zero for them to share, so each keeps its own ticks.
+        let left, right =
+            if sharedZero then
+                levelledDomains left right
+            else
+                left, right
+
+        let axis = axisOver style leftFormat data.Normalized spec.YScale left
 
         { axis with
             // No tick, and so no gridline, stands for a share that cannot be.
@@ -3190,22 +3749,32 @@ let private valueAxis<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (data: S
                     axis.Ticks |> List.filter (fun t -> t >= 0.0 && t <= 1.0)
                 else
                     axis.Ticks
-            Right = Some(axisOver style spec.Y2Format false right) }
+            SharedZero = sharedZero
+            Right = Some(axisOver style spec.Y2Format false spec.Y2Scale right) }
 
 /// The x axis in data space: which of the three x readings applies (band, linear numeric, temporal),
 /// the day values and x-anchored annotations of a temporal axis, and the x domain, ticks and tick text.
 [<RequireQualifiedAccess>]
 type private CategoryAxis =
-    { IsScatter: bool
-      IsTemporal: bool
-      EventMarkers: (int * TextSource option) array
-      XBands: (int * int * int * TextSource option) array
-      IsContinuousX: bool
-      XValues: float array
-      XNiceLo: float
-      XNiceHi: float
-      XTicks: float list
-      XTickText: float -> string }
+    {
+        /// A `Scatter`'s or a `Histogram`'s axis: continuous, over numbers.
+        IsNumericX: bool
+        /// A continuous axis over dates, or over instants (Phase 3127, D91).
+        IsTemporal: bool
+        /// Each marker's place: a category's index, or a day or an instant in the axis's
+        /// own units. `XBands` is addressed the same way.
+        EventMarkers: (float * TextSource option) array
+        XBands: (int * float * float * TextSource option) array
+        IsContinuousX: bool
+        XValues: float array
+        XNiceLo: float
+        XNiceHi: float
+        XTicks: float list
+        XTickText: float -> string
+        /// Phase 3127 (D91) — for an `Instant` axis ticked within the day, a tick's time
+        /// and its day apart, so the day can be written once under the ticks it covers.
+        XClock: ((float -> string) * (float -> string)) option
+    }
 
 /// Computes `CategoryAxis`.
 let private categoryAxis<'Msg>
@@ -3222,9 +3791,10 @@ let private categoryAxis<'Msg>
     // first non-band x-scale arm). The domain is NOT zero-anchored — a scatter's
     // x range carries no baseline semantics (the y domain stays zero-anchored
     // with the other arms, deliberately: one shared y-domain rule).
-    let isScatter =
+    let isNumericX =
         match spec.Kind with
-        | ChartKind.Scatter -> true
+        | ChartKind.Scatter
+        | ChartKind.Histogram -> true
         | _ -> false
 
     // ── Temporal x-scale (Phase 882 — the SECOND non-band x-scale) ──
@@ -3243,22 +3813,18 @@ let private categoryAxis<'Msg>
     // Pie is excluded because it HAS no x axis: a temporal declaration there is
     // dead intent the polar arm cannot honour, and neutralising it here keeps
     // the pie geometry free of a scale it never reads.
-    let isTemporal =
-        (match spec.XScale with
-         | Some ChartXScale.Temporal -> true
-         | _ -> false)
-        && (match spec.Kind with
-            | ChartKind.Pie -> false
-            | _ -> true)
+    let isTemporal = drawsTimeAxis spec
 
     /// Each row's x as a DAY NUMBER, read off the same string projection the
     /// band arms label with — which is exactly the canonical ISO-8601 form a
     /// `Cell.Date` / `Cell.Timestamp` carries through the row bridge. So the
     /// mark identity below keeps the ISO string while the geometry uses the
     /// integer, and neither has to be derived from the other.
-    let dayValues: int[] =
+    let isInstant = spec.XScale = Some ChartXScale.Instant
+
+    let timeValues: float[] =
         if isTemporal then
-            categories |> Array.map Temporal.dayOf
+            categories |> Array.map (timePlace spec >> Option.defaultValue 0.0)
         else
             [||]
 
@@ -3293,12 +3859,13 @@ let private categoryAxis<'Msg>
     // the non-finite filter above already draws.
     let bandX =
         not isTemporal
-        && not isScatter
+        && not isNumericX
         && (match spec.Kind with
-            | ChartKind.Pie -> false
+            | ChartKind.Pie
+            | ChartKind.Donut -> false
             | _ -> true)
 
-    let eventMarkers: (int * TextSource option)[] =
+    let eventMarkers: (float * TextSource option)[] =
         spec.Annotations
         |> Option.defaultValue []
         |> List.choose (fun a ->
@@ -3306,9 +3873,9 @@ let private categoryAxis<'Msg>
             | ChartAnnotation.EventMarker(ChartAnnotationX.Category key, label) when bandX ->
                 categories
                 |> Array.tryFindIndex (fun c -> c = key)
-                |> Option.map (fun i -> i, label)
+                |> Option.map (fun i -> float i, label)
             | ChartAnnotation.EventMarker(ChartAnnotationX.Date iso, label) when isTemporal ->
-                Temporal.tryParseDay iso |> Option.map (fun d -> d, label)
+                timePlace spec iso |> Option.map (fun at -> at, label)
             | _ -> Option.None)
         |> List.toArray
 
@@ -3325,11 +3892,12 @@ let private categoryAxis<'Msg>
     /// The pair is NORMALISED (`min`/`max`) on `valueBands`' argument: an
     /// unordered pair is refused by two gates upstream, and a lowering handed
     /// one anyway draws the region named rather than an inverted rectangle.
-    let xBands: (int * int * int * TextSource option)[] =
-        let resolve (at: ChartAnnotationX) : int option =
+    let xBands: (int * float * float * TextSource option)[] =
+        let resolve (at: ChartAnnotationX) : float option =
             match at with
-            | ChartAnnotationX.Category key when bandX -> categories |> Array.tryFindIndex (fun c -> c = key)
-            | ChartAnnotationX.Date iso when isTemporal -> Temporal.tryParseDay iso
+            | ChartAnnotationX.Category key when bandX ->
+                categories |> Array.tryFindIndex (fun c -> c = key) |> Option.map float
+            | ChartAnnotationX.Date iso when isTemporal -> timePlace spec iso
             | _ -> Option.None
 
         rangeBandsDeclared
@@ -3355,14 +3923,14 @@ let private categoryAxis<'Msg>
     /// This does NOT reopen §4h's no-nicing rule: the marker's day joins the
     /// data whose extent the domain is, and the domain is still not snapped
     /// outward to a calendar boundary.
-    let domainDays: int[] =
+    let domainTimes: float[] =
         if isTemporal then
             // Phase 1492 — a temporal BAND's two days join the extent on the
             // same rule, and it is the sharper case: a recession band whose end
             // lies past the last datum would otherwise be silently truncated at
             // the plot's right edge, which reads as the recession ENDING there.
             Array.concat
-                [ dayValues
+                [ timeValues
                   eventMarkers |> Array.map fst
                   xBands |> Array.collect (fun (_, a, b, _) -> [| a; b |]) ]
         else
@@ -3373,12 +3941,14 @@ let private categoryAxis<'Msg>
     /// tick marks AT the value, vertical gridlines, marks placed by value rather
     /// than by band index — follows from that one property rather than from a
     /// list of kinds.
-    let isContinuousX = isScatter || isTemporal
+    let isContinuousX = isNumericX || isTemporal
 
     let xValues =
         if isTemporal then
-            dayValues |> Array.map float
-        elif isScatter then
+            timeValues
+        elif spec.Kind = ChartKind.Histogram then
+            data.Bins |> Array.map (fun (lo, hi) -> (lo + hi) / 2.0)
+        elif isNumericX then
             // A MISSING x (Phase 2809) has no position: it is NaN here, read by
             // nothing but the domain's filter below and the marks' skip.
             rows
@@ -3390,34 +3960,47 @@ let private categoryAxis<'Msg>
     /// The chosen calendar rung, on a temporal axis only. ONE value decides both
     /// the tick positions and the label format, so the two cannot disagree about
     /// the axis's granularity.
-    let temporalStep: Temporal.Step option =
+    let temporalStep: Instants.Step option =
         if isTemporal then
             // `domainDays`, not `dayValues` — the extent the ticks are chosen
             // for includes any event marker's own date (§4l rule 3), so a rung
             // is picked for the axis the reader will actually see.
-            let lo, hi = Temporal.domain domainDays
-            Some(Temporal.chooseStep (int style.TargetTickCount + 1) lo hi)
+            let maxTicks = int style.TargetTickCount + 1
+
+            if isInstant then
+                let lo, hi = Instants.domain domainTimes
+                Some(Instants.chooseStep maxTicks lo hi)
+            else
+                let lo, hi = Temporal.domain (Array.map int domainTimes)
+                Some(Instants.Step.Calendar(Temporal.chooseStep maxTicks lo hi))
         else
             None
 
     let xNiceLo, xNiceHi, xStep, xTicks =
         match temporalStep with
-        | Some step ->
+        | Some step when isInstant ->
+            let lo, hi = Instants.domain domainTimes
+            lo, hi, 1.0, Instants.ticks step lo hi
+        | Some(Instants.Step.Calendar step) ->
             // The domain is the data's own extent (rule 2) — deliberately NOT
             // nice-d outward — and the ticks are the calendar-aligned instants
             // inside it. `xStep` carries the rung's NOMINAL length, which is
             // what the label format reads.
-            let lo, hi = Temporal.domain domainDays
+            let lo, hi = Temporal.domain (Array.map int domainTimes)
 
             float lo, float hi, Temporal.nominalDays step, (Temporal.ticks step lo hi |> List.map float)
-        | None ->
-            if isScatter then
+        | _ ->
+            if isNumericX then
                 // Phase 2654 — an x reference line's value joins the x domain,
                 // §4l rule 3 on the x axis: a quadrant line beyond every point is
                 // still drawn, and the axis says so.
                 let presentXs =
                     Array.append
-                        (xValues |> Array.filter (fun x -> not (System.Double.IsNaN x)))
+                        ((if spec.Kind = ChartKind.Histogram then
+                              data.Bins |> Array.collect (fun (lo, hi) -> [| lo; hi |])
+                          else
+                              xValues)
+                         |> Array.filter (fun x -> not (System.Double.IsNaN x)))
                         (data.ReferenceLinesX |> Array.map fst)
 
                 if Array.isEmpty presentXs then
@@ -3439,10 +4022,16 @@ let private categoryAxis<'Msg>
     // formatter has nothing true to say about a date.
     let xTickText (v: float) : string =
         match temporalStep with
-        | Some step -> Temporal.label step (int v)
-        | None -> formatValue None 1.0 false xStep v
+        | Some step when isInstant -> Instants.label step v
+        | Some(Instants.Step.Calendar step) -> Temporal.label step (int v)
+        | _ -> formatValue None 1.0 false xStep v
 
-    { IsScatter = isScatter
+    let xClock =
+        match temporalStep with
+        | Some(Instants.Step.Clock stepMs) -> Some(Instants.timeText stepMs, Instants.dayText)
+        | _ -> None
+
+    { IsNumericX = isNumericX
       IsTemporal = isTemporal
       EventMarkers = eventMarkers
       XBands = xBands
@@ -3451,7 +4040,8 @@ let private categoryAxis<'Msg>
       XNiceLo = xNiceLo
       XNiceHi = xNiceHi
       XTicks = xTicks
-      XTickText = xTickText }
+      XTickText = xTickText
+      XClock = xClock }
 
 /// The frame the plot sits in, as far as it can be decided before the legend: the text sizes, the axis
 /// titles and subtitle band, the top and left margins, and the pie arm's values and refusal.
@@ -3465,6 +4055,11 @@ type private Frame =
         WidestOf: string seq -> float
         XTitle: TextSource option
         YTitle: TextSource option
+        /// Phase 3127 (D91) — what each title says of its axis, after its own words and
+        /// kept when they are cut: the scale, or that the times are UTC.
+        XTitleSuffix: string
+        YTitleSuffix: string
+        Y2TitleSuffix: string
         SubtitleBand: float
         MarginTop: float
         YTickLabelText: float -> string
@@ -3481,6 +4076,16 @@ type private Frame =
         PieFractions: float array
     }
 
+/// What an axis's title says of its scale (Phase 3127, D91): a logarithmic axis read as
+/// a linear one is misread, and its ticks alone are easily missed.
+let private scaleWords (axis: ValueAxis) : string =
+    match axis.Scale with
+    | Some ChartYScale.Log10 -> " (log scale)"
+    | Some(ChartYScale.SymLog _) -> " (symmetric log scale)"
+    | Some ChartYScale.IncludeZero
+    | Some ChartYScale.FitData
+    | None -> ""
+
 /// Computes `Frame`.
 let private frame<'Msg>
     (style: ChartStyle)
@@ -3495,6 +4100,7 @@ let private frame<'Msg>
     let ticks = valueAxis.Ticks
     let yTickText = valueAxis.YTickText
     let isTemporal = categoryAxis.IsTemporal
+    let isInstant = isTemporal && spec.XScale = Some ChartXScale.Instant
 
     // ── Text-metric layout (Phase 879) ───────────────────────────────────────
     //
@@ -3528,7 +4134,9 @@ let private frame<'Msg>
     /// nothing before 882 could tell a date column from a string one, which is
     /// why 878 recorded the rule instead of shipping it.
     let xTitle =
-        if isTemporal && Option.isNone spec.XTitle then
+        if isInstant && Option.isNone spec.XTitle then
+            Some(TextSource.Literal "UTC")
+        elif isTemporal && Option.isNone spec.XTitle then
             None
         else
             axisTitleOf spec.XTitle spec.XField
@@ -3675,6 +4283,9 @@ let private frame<'Msg>
       WidestOf = widestOf
       XTitle = xTitle
       YTitle = yTitle
+      XTitleSuffix = (if isInstant && spec.XTitle.IsSome then " (UTC)" else "")
+      YTitleSuffix = scaleWords valueAxis
+      Y2TitleSuffix = valueAxis.Right |> Option.map scaleWords |> Option.defaultValue ""
       SubtitleBand = subtitleBand
       MarginTop = marginTop
       YTickLabelText = yTickLabelText
@@ -3722,6 +4333,7 @@ let private legendLayout<'Msg>
     (spec: ChartSpec<'Msg>)
     (data: SeriesData)
     (frame: Frame)
+    (endsAdmitted: bool)
     : LegendLayout =
     let categories = data.Categories
     let plotted = data.Plotted
@@ -3803,7 +4415,14 @@ let private legendLayout<'Msg>
         if Array.isEmpty legendEntries then
             ChartLegendPosition.None
         else
-            spec.LegendPosition |> Option.defaultValue style.LegendPosition
+            let ends = ChartLegendPosition.EndsWithSeries
+
+            // Where names cannot stand at the ends of lines, the style's own legend has
+            // them, or the column where the style too says the ends.
+            match spec.LegendPosition |> Option.defaultValue style.LegendPosition with
+            | position when position <> ends || endsAdmitted && ChartColumns.onlyLines spec -> position
+            | _ when style.LegendPosition <> ends -> style.LegendPosition
+            | _ -> ChartLegendPosition.Right
 
     /// A BAND entry's PITCH: the swatch's label offset, the label's own natural
     /// width, and the gap before the next entry. Read by the overflow predicate
@@ -3926,7 +4545,9 @@ let private legendLayout<'Msg>
 
     let legendTexts =
         match legendPos with
-        | ChartLegendPosition.Right -> legendEntries |> Array.mapi (fun j (_, t) -> boundedName legendNameBudget j t)
+        | ChartLegendPosition.Right
+        | ChartLegendPosition.EndsWithSeries ->
+            legendEntries |> Array.mapi (fun j (_, t) -> boundedName legendNameBudget j t)
         // A BAND arm packs at each entry's NATURAL width and never
         // truncates: the overflow it can suffer is in the SUM, not in one
         // name, so truncating would cost information without fixing
@@ -3942,6 +4563,7 @@ let private legendLayout<'Msg>
     let legendColumnW =
         match legendPos with
         | ChartLegendPosition.Right -> r2 (style.LegendColumnGap + style.LegendLabelOffsetX + widestOf legendTexts)
+        | ChartLegendPosition.EndsWithSeries -> r2 (style.LegendColumnGap + widestOf legendTexts)
         | _ -> 0.0
 
     /// The `Bottom` band's height — one line plus its padding, reserved BELOW
@@ -3998,6 +4620,10 @@ type private PlotArea =
         YScale: float -> float
         /// Phase 3126 — the right axis's scale; the left's own with no right axis.
         Y2Scale: float -> float
+        /// Phase 3127 (D91) — the labels the x axis was to write before any was cut, and
+        /// the days written in a second row under the times, each with its place.
+        XLabelsAuthored: string array
+        XDays: (float * string) list
         XScaleRaw: float -> float
         XScale: float -> float
     }
@@ -4016,7 +4642,7 @@ let private plotArea<'Msg>
     let n = data.N
     let niceLo = valueAxis.NiceLo
     let niceHi = valueAxis.NiceHi
-    let isScatter = categoryAxis.IsScatter
+    let isNumericX = categoryAxis.IsNumericX
     let isTemporal = categoryAxis.IsTemporal
     let xNiceLo = categoryAxis.XNiceLo
     let xNiceHi = categoryAxis.XNiceHi
@@ -4040,11 +4666,25 @@ let private plotArea<'Msg>
     let plotX1 =
         match legendLayout.LegendPos with
         | ChartLegendPosition.Right -> style.Width - style.MarginRight - frame.Y2Band - legendColumnW
+        | ChartLegendPosition.EndsWithSeries when valueAxis.Right.IsNone ->
+            style.Width - style.MarginRight - legendColumnW
         | _ -> style.Width - max style.MarginRight frame.Y2Band
 
     let plotW = plotX1 - plotX0
 
-    let bandW = if n > 0 then plotW / float n else plotW
+    // Phase 3127 (D91) — how far across the plot the marks run. Names at the lines'
+    // ends stand outside the plot, unless a right axis is there: then they stand inside
+    // it, between the last marks and the axis, whose numbers they would cover.
+    let marksW =
+        if
+            legendLayout.LegendPos = ChartLegendPosition.EndsWithSeries
+            && valueAxis.Right.IsSome
+        then
+            plotW - legendColumnW - style.AxisLabelPadding
+        else
+            plotW
+
+    let bandW = if n > 0 then marksW / float n else marksW
     let centreX (i: int) : float = r2 (plotX0 + bandW * (float i + 0.5))
 
     /// The `i`th BAND BOUNDARY — `n` bands have `n+1` of them, boundary `0` at
@@ -4058,10 +4698,11 @@ let private plotArea<'Msg>
     // those must contribute NO drop, or their bottom margin — and with it the
     // pie's centre — would move for a decision they never take.
     let drawsCategoryLabels =
-        not isScatter
+        not isNumericX
         && not isTemporal
         && (match spec.Kind with
-            | ChartKind.Pie -> false
+            | ChartKind.Pie
+            | ChartKind.Donut -> false
             | _ -> true)
 
     // Phase 882 — a TEMPORAL axis labels its TICKS, and the ladder applies to
@@ -4102,10 +4743,66 @@ let private plotArea<'Msg>
                     List.zip (List.truncate (ts.Length - 1) ts) (List.tail ts)
                     |> List.fold (fun acc (a, b) -> min acc (b - a)) span
 
-                plotW * minGap / span
+                marksW * minGap / span
+
+    /// The x-scale before rounding. Split out by Phase 882 so the bar arms can
+    /// derive an UNROUNDED slot origin from it: rounding a centre and then
+    /// subtracting half a width would round twice, and the band arms' goldens
+    /// pin the single-rounding form.
+    let xScaleRaw (v: float) : float =
+        plotX0 + (v - xNiceLo) / (xNiceHi - xNiceLo) * marksW
+
+    // Phase 3127 (D91) — times within a day take two rows: the times, and under the
+    // first of each day the day's name, so no two midnights look alike. A time is never
+    // cut or turned: where they would run together, every second tick is labelled, or
+    // every third, and so on. An unlabelled tick keeps its place, with no words.
+    let xClockRows: (string array * (float * string) list) option =
+        categoryAxis.XClock
+        |> Option.map (fun (timeText, dayText) ->
+            let place (text: string) (at: float) : float =
+                let half = TextMetrics.width tickSize text / 2.0
+                r2 (min (style.Width - half) (max half (xScaleRaw at)))
+
+            let apart (row: (float * string) list) : bool =
+                List.pairwise row
+                |> List.forall (fun ((a, textA), (b, textB)) ->
+                    (TextMetrics.width tickSize textA + TextMetrics.width tickSize textB) / 2.0
+                    + style.AxisLabelPadding
+                    <= b - a)
+
+            let rowsAt (stride: int) =
+                let labelled =
+                    xTicks
+                    |> List.mapi (fun k at -> k, at)
+                    |> List.filter (fun (k, _) -> k % stride = 0)
+
+                let times = labelled |> List.map (fun (_, at) -> xScaleRaw at, timeText at)
+
+                let named =
+                    ("", 0.0) :: (labelled |> List.map (fun (_, at) -> dayText at, at))
+                    |> List.pairwise
+                    |> List.choose (fun ((before, _), (day, at)) ->
+                        if day = before then None else Some(place day at, day))
+
+                times, named
+
+            let stride =
+                Seq.initInfinite (fun k -> k + 1)
+                |> Seq.find (fun stride ->
+                    let times, named = rowsAt stride
+                    stride >= xTicks.Length || apart times && apart named)
+
+            xTicks
+            |> List.mapi (fun k at -> if k % stride = 0 then timeText at else "")
+            |> List.toArray,
+            snd (rowsAt stride))
 
     /// The labels the ladder decides on, AS AUTHORED (see below).
-    let xLabelsAsAuthored = if isTemporal then temporalTickTexts else categories
+    let xLabelsAsAuthored =
+        match xClockRows with
+        | Some(times, _) -> times
+        | None when isTemporal -> temporalTickTexts
+        | None -> categories
 
     // A rotated label's footprint ALONG the axis is its width's horizontal
     // projection plus the line height's: `w·cos θ + h·sin θ`. At 0° that is the
@@ -4138,7 +4835,12 @@ let private plotArea<'Msg>
         alongAxisFootprint deg widestXLabel <= xLabelPitch
 
     let tiltDegrees =
-        if not drawsXAxisLabels || n = 0 || style.LabelTiltDegrees <= 0.0 then
+        if
+            not drawsXAxisLabels
+            || n = 0
+            || style.LabelTiltDegrees <= 0.0
+            || xClockRows.IsSome
+        then
             // `LabelTiltDegrees = 0` is FLAT-ALWAYS, not "the ladder with a
             // flat rung": a host that zeroed the tilt angle named the one
             // rotation the ladder is allowed to use, and escalating past that
@@ -4192,6 +4894,7 @@ let private plotArea<'Msg>
     let requiredBottom =
         style.CategoryLabelOffsetY
         + sinTilt * widestOf xLabelTexts
+        + (if xClockRows.IsSome then lineHeight else 0.0)
         + style.AxisLabelPadding
         + lineHeight
         + style.AxisTitleBottomOffset
@@ -4210,19 +4913,15 @@ let private plotArea<'Msg>
     let scaleOver (lo: float) (hi: float) (v: float) : float =
         r2 (plotY1 - (v - lo) / (hi - lo) * plotH)
 
-    let yScale = scaleOver niceLo niceHi
+    let scaleOf (axis: ValueAxis) : float -> float =
+        axis.Place >> scaleOver (axis.Place axis.NiceLo) (axis.Place axis.NiceHi)
+
+    let yScale = scaleOf valueAxis
 
     let y2Scale =
         match valueAxis.Right with
-        | Some right -> scaleOver right.NiceLo right.NiceHi
+        | Some right -> scaleOf right
         | None -> yScale
-
-    /// The x-scale before rounding. Split out by Phase 882 so the bar arms can
-    /// derive an UNROUNDED slot origin from it: rounding a centre and then
-    /// subtracting half a width would round twice, and the band arms' goldens
-    /// pin the single-rounding form.
-    let xScaleRaw (v: float) : float =
-        plotX0 + (v - xNiceLo) / (xNiceHi - xNiceLo) * plotW
 
     let xScale (v: float) : float = r2 (xScaleRaw v)
 
@@ -4238,6 +4937,8 @@ let private plotArea<'Msg>
       PlotH = plotH
       YScale = yScale
       Y2Scale = y2Scale
+      XLabelsAuthored = xLabelsAsAuthored
+      XDays = xClockRows |> Option.map snd |> Option.defaultValue []
       XScaleRaw = xScaleRaw
       XScale = xScale }
 
@@ -4270,7 +4971,7 @@ let private axisChrome<'Msg>
     let niceHi = valueAxis.NiceHi
     let ticks = valueAxis.Ticks
     let yDisplayUnit = valueAxis.YDisplayUnit
-    let isScatter = categoryAxis.IsScatter
+    let isNumericX = categoryAxis.IsNumericX
     let isTemporal = categoryAxis.IsTemporal
     let isContinuousX = categoryAxis.IsContinuousX
     let xTicks = categoryAxis.XTicks
@@ -4341,7 +5042,7 @@ let private axisChrome<'Msg>
     // domain does not cross zero the axis spine already IS the baseline and a
     // second rule at the same strength would be noise.
     let zeroLine =
-        if niceLo < 0.0 && niceHi > 0.0 then
+        if niceLo < 0.0 && niceHi > 0.0 && valueAxis.SharedZero then
             let y = yScale 0.0
             [ Shape.Line(r2 plotX0, y, r2 plotX1, y, axisStyle) ]
         else
@@ -4447,7 +5148,7 @@ let private axisChrome<'Msg>
             textStyle style (Some style.LabelOpacity) TextAnchor.Middle tickSize Emphasis.Normal
 
     let xLabels =
-        if isScatter then
+        if isNumericX && categoryAxis.XClock.IsNone then
             xTicks
             |> List.map (fun t ->
                 Shape.Label(
@@ -4458,8 +5159,19 @@ let private axisChrome<'Msg>
                 ))
         elif isTemporal then
             List.zip xTicks (List.ofArray xLabelTexts)
+            |> List.filter (fun (_, text) -> text <> "")
             |> List.map (fun (t, text) ->
                 Shape.Label(xScale t, r2 (plotY1 + style.CategoryLabelOffsetY), TextSource.Literal text, xLabelStyle))
+            |> fun times ->
+                times
+                @ (plot.XDays
+                   |> List.map (fun (x, day) ->
+                       Shape.Label(
+                           x,
+                           r2 (plotY1 + style.CategoryLabelOffsetY + frame.LineHeight),
+                           TextSource.Literal day,
+                           xLabelStyle
+                       )))
         else
             xLabelTexts
             |> Array.mapi (fun i c ->
@@ -4518,7 +5230,7 @@ let private axisChrome<'Msg>
                   // `legendBandH` is 0 on every other arm, so the pre-880
                   // baseline is unchanged.
                   r2 (style.Height - legendBandH - style.AxisTitleBottomOffset),
-                  boundText tickSize plotW t,
+                  boundTextWith tickSize plotW frame.XTitleSuffix t,
                   axisTitleStyle TextAnchor.Middle
               ) ]
         | None -> []
@@ -4535,7 +5247,12 @@ let private axisChrome<'Msg>
             // names, whatever its length. The x is measured from the CANVAS
             // edge, not the autosized margin, so the title does not slide as
             // tick widths change.
-            [ Shape.Label(r2 style.YAxisTitleOffsetX, r2 ((plotY0 + plotY1) / 2.0), boundText tickSize plotH t, rotated) ]
+            [ Shape.Label(
+                  r2 style.YAxisTitleOffsetX,
+                  r2 ((plotY0 + plotY1) / 2.0),
+                  boundTextWith tickSize plotH frame.YTitleSuffix t,
+                  rotated
+              ) ]
         | None -> []
 
     let unitSlotShapes =
@@ -4569,7 +5286,7 @@ let private axisChrome<'Msg>
                       Shape.Label(
                           r2 (outerX - style.YAxisTitleOffsetX),
                           r2 ((plotY0 + plotY1) / 2.0),
-                          boundText tickSize plotH t,
+                          boundTextWith tickSize plotH frame.Y2TitleSuffix t,
                           { axisTitleStyle TextAnchor.Middle with
                               Rotation = Some(r2 style.YAxisTitleDegrees) }
                       )
@@ -4593,6 +5310,126 @@ let private axisChrome<'Msg>
       YTickLabels = yTickLabels @ y2TickLabels
       XLabels = xLabels
       AxisTitles = axisTitles }
+
+/// How a line runs through its points (Phase 3127, D91): through straight segments, or
+/// through cubics. A step IS straight segments, with a corner more to each point.
+[<RequireQualifiedAccess>]
+type private Trace =
+    | Straight of DrawPoint list
+    | Smooth of start: DrawPoint * (DrawPoint * DrawPoint * DrawPoint) list
+
+/// A line or an area's edge through one run of points, and the shapes made of it. The
+/// curve is laid over the points as they are DRAWN, so it passes through the very marks
+/// a reader sees, and two areas that share an edge share its curve.
+module private Trace =
+
+    /// The trace of one run. A smooth one takes the slopes of the language's own
+    /// monotone cubic (`CurveModel.slopes`), which holds each segment between the two
+    /// points it joins. Under three points, or where the points do not run left to
+    /// right, there is nothing to smooth.
+    let through (method: CurveMethod option) (points: DrawPoint list) : Trace =
+        match method with
+        | Some CurveMethod.Step ->
+            Trace.Straight(
+                List.truncate 1 points
+                @ (List.pairwise points |> List.collect (fun (a, b) -> [ dp b.X a.Y; b ]))
+            )
+        | Some CurveMethod.MonotoneCubic when
+            List.length points > 2
+            && List.pairwise points |> List.forall (fun (a, b) -> b.X > a.X)
+            ->
+            let slopes = CurveModel.slopes (points |> List.map (fun p -> p.X, p.Y))
+
+            Trace.Smooth(
+                List.head points,
+                List.pairwise points
+                |> List.mapi (fun k (a, b) ->
+                    let third = (b.X - a.X) / 3.0
+
+                    dp (r2 (a.X + third)) (r2 (a.Y + slopes.[k] * third)),
+                    dp (r2 (b.X - third)) (r2 (b.Y - slopes.[k + 1] * third)),
+                    b)
+            )
+        | _ -> Trace.Straight points
+
+    let private cubics (segments: (DrawPoint * DrawPoint * DrawPoint) list) : CurveCommand list =
+        segments |> List.map CurveCommand.CubicTo
+
+    let private backwards (start: DrawPoint) (segments: (DrawPoint * DrawPoint * DrawPoint) list) =
+        let starts = start :: List.map (fun (_, _, p) -> p) segments
+
+        List.zip (List.truncate segments.Length starts) segments
+        |> List.rev
+        |> List.map (fun (from, (c1, c2, _)) -> c2, c1, from)
+
+    let line (trace: Trace) (style: DrawStyle) : Shape =
+        match trace with
+        | Trace.Straight points -> Shape.Polyline(points, style)
+        | Trace.Smooth(start, segments) -> Shape.Curve(CurveCommand.MoveTo start :: cubics segments, style)
+
+    /// The band between an edge and the edge under it, which was traced the same way.
+    let band (upper: Trace) (lower: Trace) (style: DrawStyle) : Shape =
+        match upper, lower with
+        | Trace.Smooth(start, above), Trace.Smooth(under, below) ->
+            let _, _, corner = List.last below
+
+            Shape.Curve(
+                CurveCommand.MoveTo start :: cubics above
+                @ CurveCommand.LineTo corner :: cubics (backwards under below)
+                @ [ CurveCommand.Close ],
+                style
+            )
+        | Trace.Straight above, Trace.Straight below -> Shape.Polygon(above @ List.rev below, style)
+        // Two edges over the same places are traced alike, so neither of these is met.
+        | Trace.Smooth(start, _), Trace.Straight _
+        | Trace.Straight(start :: _), Trace.Smooth _ -> Shape.Polygon([ start ], style)
+        | Trace.Straight [], Trace.Smooth _ -> Shape.Polygon([], style)
+
+    /// The band between an edge and a level line, drawn from the level line up.
+    let bandOn (baseline: float) (upper: Trace) (style: DrawStyle) : Shape =
+        match upper with
+        | Trace.Straight [] -> Shape.Polygon([], style)
+        | Trace.Straight above ->
+            Shape.Polygon((dp above.Head.X baseline :: above) @ [ dp (List.last above).X baseline ], style)
+        | Trace.Smooth(start, above) ->
+            let _, _, last = List.last above
+
+            Shape.Curve(
+                [ CurveCommand.MoveTo(dp start.X baseline); CurveCommand.LineTo start ]
+                @ cubics above
+                @ [ CurveCommand.LineTo(dp last.X baseline); CurveCommand.Close ],
+                style
+            )
+
+    /// The straight pieces a drawn line is near enough to, for asking whether a label
+    /// stands on it.
+    let pieces (shape: Shape) : (DrawPoint * DrawPoint) list =
+        match shape with
+        | Shape.Polyline(points, _) -> List.pairwise points
+        | Shape.Curve(CurveCommand.MoveTo start :: commands, _) when
+            commands
+            |> List.forall (function
+                | CurveCommand.CubicTo _ -> true
+                | _ -> false)
+            ->
+            commands
+            |> List.scan
+                (fun (_, from: DrawPoint) command ->
+                    match command with
+                    | CurveCommand.CubicTo(c1, c2, last) ->
+                        let at (t: float) =
+                            let u = 1.0 - t
+
+                            let mix a b c d =
+                                u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
+
+                            dp (mix from.X c1.X c2.X last.X) (mix from.Y c1.Y c2.Y last.Y)
+
+                        [ from; at 0.25; at 0.5; at 0.75; last ], last
+                    | _ -> [], from)
+                ([], start)
+            |> List.collect (fst >> List.pairwise)
+        | _ -> []
 
 /// The data marks of the cartesian kinds (`Bar`, `Line`, `Area`, `Scatter`), with the slot geometry
 /// the data labels and annotations place against.
@@ -4697,10 +5534,16 @@ let private seriesMarks<'Msg>
         else
             barGroupW
 
-    let slotW = r2 (min (slotSubW * style.BarWidthFraction) style.BarMaxThickness)
+    // A `Histogram`'s bar is as wide as its bin, less a hairline (Phase 3127, D91).
+    let slotW =
+        match Array.tryHead data.Bins with
+        | Some(lo, hi) -> r2 (max 1.0 (xScaleRaw hi - xScaleRaw lo - style.HistogramBarGap))
+        | None -> r2 (min (slotSubW * style.BarWidthFraction) style.BarMaxThickness)
 
     let slotX (i: int) (slot: int) : float =
-        if oneStack then
+        if data.Bins.Length > 0 then
+            r2 (xScaleRaw (fst data.Bins.[i]) + style.HistogramBarGap / 2.0)
+        elif oneStack then
             r2 (slotOriginX i + (bandW - slotW) / 2.0)
         else
             // Centre the (possibly capped) bar in its own sub-slot, so a cap takes
@@ -4717,19 +5560,29 @@ let private seriesMarks<'Msg>
     // one square per series side by side on the point arms. It carries the
     // datum's OWN mark identity, so a click on it resolves the withheld row.
     let withheldSide = style.WithheldMarkSize
-    let zeroY = yScale 0.0
 
-    let withheldMark (x: float) (y: float) (w: float) (s: PlottedSeries) (categoryKey: string) : Shape =
+    /// Where a mark with no value of its own stands on an axis: at zero, or at the foot
+    /// of the plot where the axis does not hold zero (Phase 3127, D91).
+    let baselineOn (axis: ValueAxis) (scale: float -> float) : float =
+        if axis.NiceLo <= 0.0 && axis.NiceHi >= 0.0 && axis.Scale <> Some ChartYScale.Log10 then
+            scale 0.0
+        else
+            r2 plot.PlotY1
+
+    let zeroY = baselineOn valueAxis yScale
+
+    let withheldAt (x: float) (y: float) (w: float) (s: PlottedSeries) (key: string) (name: string) : Shape =
         Shape.Rectangle(
             r2 x,
             r2 (y - withheldSide / 2.0),
             r2 w,
             withheldSide,
             None,
-            withheldStyle style
-            |> withMark s.Field categoryKey
-            |> withheldTip s.Words categoryKey
+            withheldStyle style |> withMark s.Field key |> withheldTip s.Words name
         )
+
+    let withheldMark (x: float) (y: float) (w: float) (s: PlottedSeries) (i: int) : Shape =
+        withheldAt x y w s categories.[i] data.Names.[i]
 
     /// The series with no bar slot, whose placeholders stand at the point.
     let pointSeries = plotted |> Array.filter (fun s -> s.Kind <> ChartSeriesKind.Bar)
@@ -4747,11 +5600,12 @@ let private seriesMarks<'Msg>
         let k = float pointSeries.Length
 
         [ for j in 0 .. pointSeries.Length - 1 ->
-              withheldMark
+              withheldAt
                   (cx - k * withheldSide / 2.0 + float j * withheldSide)
                   stripY
                   withheldSide
                   pointSeries.[j]
+                  categoryKey
                   categoryKey ]
 
     /// The point arms' placeholders, after their series (painter's order).
@@ -4812,17 +5666,17 @@ let private seriesMarks<'Msg>
                       intervals.[j].[i] |> Option.defaultValue (0.0, 0.0)
 
                   for first, last in presentRuns n (present intervals.[j]) do
-                      let upper = [ for i in first..last -> dp (xCentre i) (scaleOf j (snd (ends i))) ]
-
-                      let lower =
-                          [ for i in last .. -1 .. first -> dp (xCentre i) (scaleOf j (fst (ends i))) ]
+                      let edge (pick: float * float -> float) =
+                          Trace.through
+                              spec.Curve
+                              [ for i in first..last -> dp (xCentre i) (scaleOf j (pick (ends i))) ]
 
                       yield
-                          Shape.Polygon(
-                              upper @ lower,
-                              styleFillOpacity (colourFor style j) style.IntervalBandOpacity
-                              |> withTip (plotted.[j].Words + tipSeparator + intervalWord)
-                          ) ]
+                          Trace.band
+                              (edge snd)
+                              (edge fst)
+                              (styleFillOpacity (colourFor style j) style.IntervalBandOpacity
+                               |> withTip (plotted.[j].Words + tipSeparator + intervalWord)) ]
 
     // ── Bars (Phase 637, 875; by slot since Phase 3126) ──
     //
@@ -4847,7 +5701,14 @@ let private seriesMarks<'Msg>
 
                       if withheld.[i] then
                           let w = slotW / float members.Length
-                          yield withheldMark (bx + float k * slotW / float members.Length) zeroY w s categories.[i]
+
+                          yield
+                              withheldMark
+                                  (bx + float k * slotW / float members.Length)
+                                  (baselineOn (axisOf j) (scaleOf j))
+                                  w
+                                  s
+                                  i
                       else
                           match spans.[j].[i] with
                           | None -> ()
@@ -4880,7 +5741,7 @@ let private seriesMarks<'Msg>
                                       fillStyle style s (colourFor style j)
                                       |> withMark s.Field categories.[i]
                                       |> withFact data.Facts.[j].[i]
-                                      |> (axisOf j).DatumTip s.Words categories.[i] (valueAt data.Shown.[j] i)
+                                      |> (axisOf j).DatumTip s.Words data.Names.[i] (valueAt data.Shown.[j] i)
                                   ) ]
 
     // ── Areas (Phase 637) ──
@@ -4889,36 +5750,41 @@ let private seriesMarks<'Msg>
     // closed on the baseline, or in a stack on the boundary below it. Painted in
     // series order, later over earlier; the translucent fill keeps an overlap
     // legible, and the edge keeps each series distinct.
+    /// A run's points as drawn, along one end of each point's span.
+    let edgeOf (j: int) (pick: float * float -> float) (first: int, last: int) : Trace =
+        Trace.through spec.Curve [ for i in first..last -> dp (xCentre i) (scaleOf j (pick (spanAt j i))) ]
+
+    /// The runs a series' line or edge is drawn over. One point is no line: it is
+    /// `pointMarkers`' alone (Phase 3127, D91).
+    let drawnRuns (j: int) : (int * int) list =
+        presentRuns n (present spans.[j])
+        |> List.filter (fun (first, last) -> last > first)
+
     let areaShapes: Shape list =
         [ for j in 0 .. m - 1 do
               let s = plotted.[j]
 
               if s.Kind = ChartSeriesKind.Area then
-                  for first, last in presentRuns n (present spans.[j]) do
-                      let edge = [ for i in first..last -> dp (xCentre i) (scaleOf j (snd (spanAt j i))) ]
+                  for run in drawnRuns j do
+                      let edge = edgeOf j snd run
 
-                      let band =
-                          if s.Stacked then
+                      let wash =
+                          washStyle style s (colourFor style j)
+                          |> withSeriesMark s.Field
+                          |> seriesTip s.Words
+
+                      yield
+                          (if s.Stacked then
+                               Trace.band edge (edgeOf j fst run) wash
+                           else
+                               Trace.bandOn (baselineOn (axisOf j) (scaleOf j)) edge wash)
+
+                      yield
+                          Trace.line
                               edge
-                              @ [ for i in last .. -1 .. first -> dp (xCentre i) (scaleOf j (fst (spanAt j i))) ]
-                          else
-                              (dp (xCentre first) zeroY :: edge) @ [ dp (xCentre last) zeroY ]
-
-                      yield
-                          Shape.Polygon(
-                              band,
-                              washStyle style s (colourFor style j)
-                              |> withSeriesMark s.Field
-                              |> seriesTip s.Words
-                          )
-
-                      yield
-                          Shape.Polyline(
-                              edge,
-                              lineStyle style s (colourFor style j)
-                              |> withSeriesMark s.Field
-                              |> seriesTip s.Words
-                          ) ]
+                              (lineStyle style s (colourFor style j)
+                               |> withSeriesMark s.Field
+                               |> seriesTip s.Words) ]
 
     // ── Lines ──
     //
@@ -4929,14 +5795,37 @@ let private seriesMarks<'Msg>
               let s = plotted.[j]
 
               if s.Kind = ChartSeriesKind.Line then
-                  for first, last in presentRuns n (present spans.[j]) do
+                  for run in drawnRuns j do
                       yield
-                          Shape.Polyline(
-                              [ for i in first..last -> dp (xCentre i) (scaleOf j (snd (spanAt j i))) ],
-                              lineStyle style s (colourFor style j)
-                              |> withSeriesMark s.Field
-                              |> seriesTip s.Words
-                          ) ]
+                          Trace.line
+                              (edgeOf j snd run)
+                              (lineStyle style s (colourFor style j)
+                               |> withSeriesMark s.Field
+                               |> seriesTip s.Words) ]
+
+    // ── Markers (Phase 3127, D91) ──
+    //
+    // A point with no neighbour is ALWAYS marked: a line through it has no length and
+    // an area under it no width, so it was a value the chart held and did not show.
+    // `markers` asks for the rest. Each is one datum's mark, so it says its own value
+    // and a click on it finds its row, as a scatter point's does.
+    let pointMarkers: Shape list =
+        [ for j in 0 .. m - 1 do
+              let s = plotted.[j]
+
+              if s.Kind <> ChartSeriesKind.Bar then
+                  for first, last in presentRuns n (present spans.[j]) do
+                      if first = last || spec.Markers then
+                          for i in first..last do
+                              yield
+                                  Shape.Circle(
+                                      xCentre i,
+                                      scaleOf j (snd (spanAt j i)),
+                                      style.ScatterPointRadius,
+                                      fillStyle style s (colourFor style j)
+                                      |> withMark s.Field categories.[i]
+                                      |> (axisOf j).DatumTip s.Words categories.[i] (valueAt data.Shown.[j] i)
+                                  ) ]
 
     let pointPlaceholders = withheldStrips (xCentre >> Some) (fun i -> categories.[i])
 
@@ -4965,6 +5854,7 @@ let private seriesMarks<'Msg>
               yield! areaShapes
               yield! barShapes
               yield! lineShapes
+              yield! pointMarkers
               yield! pointPlaceholders
               if statedOneByOne then
                   yield! intervalBands
@@ -5079,11 +5969,15 @@ let private seriesMarks<'Msg>
               yield!
                   withheldStrips (fun i -> if xPresent i then Some(xScale xValues.[i]) else None) (fun i ->
                       DrawingSvg.formatNum xValues.[i]) ]
+        | ChartKind.Histogram -> barShapes
         | _ -> []
 
     { XCentre = xCentre
       OneStack = oneStack
-      SlotPitch = (if oneStack then bandW else slotSubW)
+      SlotPitch =
+        (if data.Bins.Length > 0 then slotW
+         elif oneStack then bandW
+         else slotSubW)
       SlotW = slotW
       SlotX = slotX
       SeriesShapes = seriesShapes }
@@ -5262,12 +6156,12 @@ let private dataLabels<'Msg>
     let edges: (DrawPoint * DrawPoint) list =
         let kinds = plotted |> Array.distinctBy _.Kind |> Array.length
 
-        if kinds > 1 || plotted |> Array.exists _.Secondary then
-            marks.SeriesShapes
-            |> List.collect (fun shape ->
-                match shape with
-                | Shape.Polyline(points, _) -> List.pairwise points
-                | _ -> [])
+        if
+            kinds > 1
+            || plotted |> Array.exists _.Secondary
+            || legendLayout.LegendPos = ChartLegendPosition.EndsWithSeries
+        then
+            marks.SeriesShapes |> List.collect Trace.pieces
         else
             []
 
@@ -5407,7 +6301,12 @@ let private dataLabels<'Msg>
             // collision the gate exists to refuse. On the left it runs to the
             // plot's left edge.
             let rightX = px + style.DataLabelEndOffsetX
-            let rightRoom = max 0.0 (plotX1 - rightX - style.DataLabelPadding)
+            // A name at the line's end has that side (Phase 3127, D91).
+            let rightRoom =
+                if legendLayout.LegendPos = ChartLegendPosition.EndsWithSeries then
+                    0.0
+                else
+                    max 0.0 (plotX1 - rightX - style.DataLabelPadding)
 
             let anchor, labelX, maxWidth =
                 if widest <= rightRoom then
@@ -5678,9 +6577,9 @@ let private annotationMarks
              |> Array.map (fun (i, a, b, label) ->
                  let x0, x1 =
                      if isTemporal then
-                         xScale (float a), xScale (float b)
+                         xScale a, xScale b
                      else
-                         boundaryX a, boundaryX (b + 1)
+                         boundaryX (int a), boundaryX (int b + 1)
 
                  i, x0, r2 plotY0, x1, r2 plotY1, label))
         |> Array.sortBy (fun (i, _, _, _, _, _) -> i)
@@ -5717,7 +6616,7 @@ let private annotationMarks
     /// CONTINUOUS axis has positions, so the marker sits at the mapped value.
     let eventMarkerX (i: int) : float =
         let at, _ = eventMarkers[i]
-        if isTemporal then xScale (float at) else centreX at
+        if isTemporal then xScale at else centreX (int at)
 
     let eventMarkerShapes: Shape list =
         [ for i in 0 .. eventMarkers.Length - 1 do
@@ -5944,7 +6843,8 @@ let private legendAndTitles<'Msg>
 
     let legend =
         match legendPos with
-        | ChartLegendPosition.None -> []
+        | ChartLegendPosition.None
+        | ChartLegendPosition.EndsWithSeries -> []
         | ChartLegendPosition.Right ->
             let swatchX = plotX1 + frame.Y2Band + style.LegendColumnGap
 
@@ -6016,9 +6916,125 @@ let private legendAndTitles<'Msg>
       TitleShapes = titleShapes
       SubtitleShapes = subtitleShapes }
 
-/// The `Pie` arm's wedges, deferred: the emitter runs only when the kind is `Pie`.
-let private pieMarks
+/// The names a chart of lines asked for at its lines' ends (Phase 3127, D91), each in its
+/// series' colour beside the last point the series draws; `None` where they do not all
+/// fit whole, and then the legend has them.
+///
+/// The names stand in one column, a line apart, as near the points they name as that
+/// allows: names that would overlap share out the space they need about the middle of
+/// where they were. One that ends up away from its point is joined to it by a thin line.
+let private seriesEnds
     (style: ChartStyle)
+    (data: SeriesData)
+    (valueAxis: ValueAxis)
+    (frame: Frame)
+    (legendLayout: LegendLayout)
+    (plot: PlotArea)
+    (marks: SeriesMarks)
+    : Shape list option =
+    let pitch = frame.LineHeight
+
+    let lastPoint (j: int) : DrawPoint option =
+        let scale =
+            if valueAxis.Right.IsSome && data.Plotted.[j].Secondary then
+                plot.Y2Scale
+            else
+                plot.YScale
+
+        Seq.init data.N (fun back -> data.N - 1 - back)
+        |> Seq.tryPick (fun i -> data.Spans.[j].[i] |> Option.map (fun (_, v) -> dp (marks.XCentre i) (scale v)))
+
+    let ends =
+        [ for j in 0 .. data.M - 1 do
+              match lastPoint j with
+              | Some at -> yield j, at
+              | None -> () ]
+        |> List.sortBy (fun (j, at) -> at.Y, j)
+
+    let count = List.length ends
+
+    let cut =
+        Array.exists2 (fun (_, name) drawn -> name <> drawn) legendLayout.LegendEntries legendLayout.LegendTexts
+
+    if cut || count < data.M || float count * pitch > plot.PlotH then
+        None
+    else
+        let labelX =
+            r2 ((ends |> List.map (fun (_, at) -> at.X) |> List.max) + style.LegendColumnGap)
+
+        // Each name's place less the places above it is the one number that must not
+        // fall from a name to the next. Neighbours that fall are pooled at their mean.
+        let pooled =
+            ends
+            |> List.mapi (fun k (_, at) -> at.Y - float k * pitch)
+            |> List.fold
+                (fun (pools: (float * int) list) place ->
+                    let rec settle (total: float, size: int) (above: (float * int) list) =
+                        match above with
+                        | (aboveTotal, aboveSize) :: rest when aboveTotal / float aboveSize > total / float size ->
+                            settle (aboveTotal + total, aboveSize + size) rest
+                        | _ -> (total, size) :: above
+
+                    settle (place, 1) pools)
+                []
+            |> List.rev
+            |> List.collect (fun (total, size) -> List.replicate size (total / float size))
+
+        let top = plot.PlotY0 + pitch / 2.0
+        let lowest = plot.PlotY1 - pitch / 2.0 - float (count - 1) * pitch
+
+        List.zip ends pooled
+        |> List.mapi (fun k ((j, at), place) ->
+            let y = r2 (max top (min lowest place) + float k * pitch)
+            let colour = colourFor style j
+
+            [ if abs (y - at.Y) > pitch / 2.0 || at.X + style.LegendColumnGap < labelX then
+                  yield
+                      Shape.Line(
+                          r2 (at.X + style.DataLabelPadding + style.ScatterPointRadius),
+                          at.Y,
+                          r2 (labelX - style.ScatterPointRadius),
+                          y,
+                          { styleStroke colour style.AxisStrokeWidth with
+                              Opacity = Some(Binding.Static(Some style.SeriesEndLeaderOpacity)) }
+                      )
+
+              yield
+                  Shape.Label(
+                      labelX,
+                      r2 (y + style.TickLabelBaselineDy),
+                      legendLayout.LegendLabels.[j]
+                      |> Option.defaultValue (TextSource.Literal legendLayout.LegendTexts.[j]),
+                      { textStyle style None TextAnchor.Start style.TickFontSize Emphasis.Normal with
+                          Fill = Some(Binding.Static(Some colour)) }
+                  ) ])
+        |> List.concat
+        |> Some
+
+/// Why a `Pie` or a `Donut` draws no slices, in words (Phase 3127, D91). Read off the
+/// released values alone: a withheld one is neither counted nor hinted at.
+let private pieRefusalWords<'Msg> (spec: ChartSpec<'Msg>) (data: SeriesData) (pieValues: float option array) : string =
+    let negatives =
+        pieValues |> Array.filter (Option.exists (fun v -> v < 0.0)) |> Array.length
+
+    let kind = if spec.Kind = ChartKind.Donut then "donut" else "pie"
+
+    if data.M <> 1 then
+        sprintf "Chart not rendered: a %s draws one value column and this one has %d." kind data.M
+    elif negatives > 0 then
+        sprintf
+            "Chart not rendered: %d negative %s; a slice is a share of a total, which has no meaning below zero."
+            negatives
+            (if negatives = 1 then "value" else "values")
+    elif data.N = 0 then
+        "Chart not rendered: there are no rows to draw."
+    else
+        "Chart not rendered: no value that can be shown is above zero, so there are no slices to draw."
+
+/// The `Pie` and `Donut` arm's wedges, deferred: the emitter runs only for those kinds.
+let private pieMarks<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
     (data: SeriesData)
     (valueAxis: ValueAxis)
     (frame: Frame)
@@ -6059,17 +7075,18 @@ let private pieMarks
     // legend's width is layout input.
     let pieShapes () : Shape list =
         if pieRefused then
-            []
+            refusalShapes style spec.Title (pieRefusalWords spec data pieValues)
         else
             let cx = r2 ((plotX0 + plotX1) / 2.0)
             let cy = r2 ((plotY0 + plotY1) / 2.0)
             let radius = style.PieRadius
 
-            let pt (a: float) : DrawPoint =
+            let pt (radius: float) (a: float) : DrawPoint =
                 dp (r2 (cx + radius * cos a)) (r2 (cy + radius * sin a))
 
-            let arcCubics (a0: float) (a1: float) : CurveCommand list =
-                let segments = max 1 (int (ceil ((a1 - a0) / (System.Math.PI / 2.0) - 1e-9)))
+            // Backwards where `a1` is before `a0`, which is how a ring's inner edge runs.
+            let arcCubics (radius: float) (a0: float) (a1: float) : CurveCommand list =
+                let segments = max 1 (int (ceil (abs (a1 - a0) / (System.Math.PI / 2.0) - 1e-9)))
 
                 [ for s in 0 .. segments - 1 do
                       let t0 = a0 + (a1 - a0) * float s / float segments
@@ -6082,7 +7099,36 @@ let private pieMarks
                       let c2 =
                           dp (r2 (cx + radius * (cos t1 + k * sin t1))) (r2 (cy + radius * (sin t1 - k * cos t1)))
 
-                      CurveCommand.CubicTo(c1, c2, pt t1) ]
+                      CurveCommand.CubicTo(c1, c2, pt radius t1) ]
+
+            // Phase 3127 (D91) — a `Donut` is a pie with a hole: the same wedges, each
+            // closed along the hole's edge instead of through the centre.
+            let hole =
+                if spec.Kind = ChartKind.Donut then
+                    Some(radius * (spec.InnerRadius |> Option.defaultValue style.DonutInnerRatio))
+                else
+                    None
+
+            let wedge (a0: float) (a1: float) : CurveCommand list =
+                match hole with
+                | None ->
+                    [ CurveCommand.MoveTo(dp cx cy); CurveCommand.LineTo(pt radius a0) ]
+                    @ arcCubics radius a0 a1
+                    @ [ CurveCommand.Close ]
+                | Some inner ->
+                    CurveCommand.MoveTo(pt radius a0) :: arcCubics radius a0 a1
+                    @ CurveCommand.LineTo(pt inner a1) :: arcCubics inner a1 a0
+                    @ [ CurveCommand.Close ]
+
+            // A whole ring has no ends to close it: its hole is a second outline, run
+            // the other way so that no painter fills it.
+            let ring (inner: float) (a0: float) : CurveCommand list =
+                let a1 = a0 + 2.0 * System.Math.PI
+
+                CurveCommand.MoveTo(pt radius a0) :: arcCubics radius a0 a1
+                @ [ CurveCommand.Close; CurveCommand.MoveTo(pt inner a1) ]
+                @ arcCubics inner a1 a0
+                @ [ CurveCommand.Close ]
 
             let starts = pieFractions |> Array.scan (+) 0.0
             let top = -System.Math.PI / 2.0
@@ -6117,7 +7163,10 @@ let private pieMarks
                           if f >= 1.0 - 1e-9 then
                               // A lone 100% category is a circle — there is no
                               // neighbour to separate from, so no padding.
-                              yield Shape.Circle(cx, cy, radius, markStyle)
+                              yield
+                                  (match hole with
+                                   | None -> Shape.Circle(cx, cy, radius, markStyle)
+                                   | Some inner -> Shape.Curve(ring inner top, markStyle))
                           else
                               let a0 = top + 2.0 * System.Math.PI * starts.[i] + halfGap
                               let a1 = top + 2.0 * System.Math.PI * starts.[i + 1] - halfGap
@@ -6127,14 +7176,86 @@ let private pieMarks
                               // a sliver sweeping the wrong way round the
                               // circle, which is a wrong picture, not a small one.
                               if a1 > a0 then
-                                  let cmds =
-                                      [ CurveCommand.MoveTo(dp cx cy); CurveCommand.LineTo(pt a0) ]
-                                      @ arcCubics a0 a1
-                                      @ [ CurveCommand.Close ]
+                                  yield Shape.Curve(wedge a0 a1, markStyle) ]
 
-                                  yield Shape.Curve(cmds, markStyle) ]
+            // The total, and what it measures, in the hole (Phase 3127, D91). Each line
+            // is as wide as the hole is at that height, less a margin. A cut label keeps
+            // its words in its tip, and a total too long for the hole is written to three
+            // figures, then set smaller. Where a slice is withheld the total would give it away, so the
+            // hole says that instead.
+            let centre =
+                match hole, spec.CentreLabel with
+                | Some inner, Some label ->
+                    let valueSize = style.CentreValueFontSize
+                    let labelSize = style.TickFontSize
+                    let labelY = cy - labelSize * 0.6
+                    let valueY = cy + valueSize * 0.8
 
-            segs
+                    let room (height: float) : float =
+                        max
+                            0.0
+                            (2.0
+                             * (sqrt (max 0.0 (inner * inner - height * height)) - style.AxisLabelPadding))
+
+                    let valueRoom = room (valueY - cy)
+
+                    let exact, short =
+                        if data.Withheld |> Array.exists id then
+                            withheldWord, withheldWord
+                        else
+                            let total = pieValues |> Array.sumBy (Option.defaultValue 0.0)
+
+                            exactValueText spec.ValueFormat (floor (total * 1e6 + 0.5) / 1e6),
+                            decadeTickText spec.ValueFormat true total
+
+                    let text =
+                        if TextMetrics.width valueSize exact <= valueRoom then
+                            exact
+                        else
+                            short
+
+                    // Set smaller before anything is lost, and never as part of a number.
+                    let size =
+                        r2 (
+                            max
+                                labelSize
+                                (min valueSize (floor (valueSize * valueRoom / TextMetrics.width valueSize text)))
+                        )
+
+                    let text =
+                        if TextMetrics.width size text <= valueRoom then
+                            text
+                        else
+                            "…"
+
+                    let valueStyle = textStyle style None TextAnchor.Middle size Emphasis.Loud
+
+                    let labelRoom = room (cy - labelY + labelSize * 0.8)
+
+                    let labelStyle =
+                        textStyle style (Some style.LabelOpacity) TextAnchor.Middle labelSize Emphasis.Normal
+
+                    [ Shape.Label(
+                          cx,
+                          r2 labelY,
+                          boundText labelSize labelRoom label,
+                          (match label with
+                           | TextSource.Literal words when TextMetrics.width labelSize words > labelRoom ->
+                               withTip words labelStyle
+                           | _ -> labelStyle)
+                      )
+                      Shape.Label(
+                          cx,
+                          r2 valueY,
+                          TextSource.Literal text,
+                          (if text = exact then
+                               valueStyle
+                           else
+                               withTip exact valueStyle)
+                      ) ]
+                | _ -> []
+
+            segs @ centre
 
     pieShapes
 
@@ -6208,7 +7329,15 @@ let private accessibleSummaryOf<'Msg>
             // and the summary can never disagree with the picture about how a
             // date is written.
             let extentClause =
-                if isContinuousX then
+                if spec.Kind = ChartKind.Histogram then
+                    if n = 0 then
+                        "no bins"
+                    else
+                        (if n = 1 then "1 bin: " else string n + " bins: ")
+                        + DrawingSvg.formatNum (fst data.Bins.[0])
+                        + " to "
+                        + DrawingSvg.formatNum (snd data.Bins.[n - 1])
+                elif isContinuousX then
                     if n = 0 then
                         "no points"
                     else
@@ -6278,7 +7407,7 @@ let private accessibleSummaryOf<'Msg>
                     [ "Peak "
                       + clampText summaryMaxNameChars plotted.[bj].Words
                       + " at "
-                      + clampText summaryMaxNameChars categories.[bi]
+                      + clampText summaryMaxNameChars data.Names.[bi]
                       + ", "
                       + tickText bv
                       + suffix ]
@@ -6371,11 +7500,11 @@ let private accessibleSummaryOf<'Msg>
             /// already stated how this axis writes a date, and a summary that
             /// wrote it two ways would disagree with the picture about one of
             /// them.
-            let xAddressWords (i: int) : string =
+            let xAddressWords (at: float) : string =
                 if isTemporal then
-                    xTickText (float i)
-                elif i >= 0 && i < categories.Length then
-                    clampText summaryMaxNameChars categories.[i]
+                    xTickText at
+                elif at >= 0.0 && int at < categories.Length then
+                    clampText summaryMaxNameChars categories.[int at]
                 else
                     ""
 
@@ -6449,10 +7578,31 @@ let private accessibleSummaryOf<'Msg>
                              | SortDirection.Desc -> ", descending")
                   | None -> () ]
 
+            // Phase 3127 (D91) — a scale other than the linear one from zero is said
+            // before any value read on it.
+            let scaleClause =
+                let words (axis: string) (scale: ChartYScale option) : string list =
+                    match scale with
+                    | Some ChartYScale.FitData -> [ axis + " does not start at zero" ]
+                    | Some ChartYScale.Log10 -> [ axis + " is logarithmic" ]
+                    | Some(ChartYScale.SymLog threshold) ->
+                        [ axis
+                          + " is symmetric logarithmic, linear within "
+                          + DrawingSvg.formatNum threshold
+                          + " of zero" ]
+                    | Some ChartYScale.IncludeZero
+                    | None -> []
+
+                words "Value axis" valueAxis.Scale
+                @ (match valueAxis.Right with
+                   | Some right -> words "Right axis" right.Scale
+                   | None -> [])
+
             let clauses =
                 [ summaryKindWords spec.Kind data.Normalized plotted
                   seriesClause
                   extentClause ]
+                @ scaleClause
                 @ peakClause
                 @ withheldClause
                 @ referenceClause
@@ -6713,6 +7863,9 @@ type internal LayoutMeasures =
         LegendPlacement: ChartLegendPosition
         LegendBandOverflow: (float * float) option
         HiddenLegendEntries: int
+        /// Phase 3127 — the names a chart asked for at its lines' ends and has in the
+        /// legend instead, because they did not all fit there.
+        UnplacedSeriesLabels: int
         /// The plot rectangle's area, in square canvas units.
         PlotUnits: float
         ScatterMarks: int
@@ -6810,6 +7963,7 @@ let private sharedMeasures<'Msg>
       LegendPlacement = legendLayout.LegendPos
       LegendBandOverflow = legendLayout.BandOverflow
       HiddenLegendEntries = hidden
+      UnplacedSeriesLabels = 0
       PlotUnits = max 0.0 plot.PlotW * max 0.0 plot.PlotH
       ScatterMarks = 0
       ScatterCells = 0 }
@@ -6827,13 +7981,16 @@ let private verticalMeasures<'Msg>
     (seriesShapes: Shape list)
     (dataLabelShapes: Shape list)
     (annotationLabelShapes: Shape list)
+    (unplacedSeriesLabels: int)
     : LayoutMeasures =
     let shared =
-        sharedMeasures style spec data categoryAxis legendLayout plot dataLabelShapes annotationLabelShapes
+        { sharedMeasures style spec data categoryAxis legendLayout plot dataLabelShapes annotationLabelShapes with
+            UnplacedSeriesLabels = unplacedSeriesLabels }
 
     match spec.Kind with
     // Polar: no axis is drawn, and its categories are its legend's entries.
-    | ChartKind.Pie -> shared
+    | ChartKind.Pie
+    | ChartKind.Donut -> shared
     | _ ->
         let truncatedValueTicks =
             truncatedCount
@@ -6847,7 +8004,11 @@ let private verticalMeasures<'Msg>
                | None -> 0)
 
         if categoryAxis.IsContinuousX then
-            let ticks = List.length categoryAxis.XTicks
+            // The ticks that carry a label: all of them, but where times are thinned.
+            let ticks =
+                match categoryAxis.XClock with
+                | Some _ -> plot.XLabelTexts |> Array.filter (fun text -> text <> "") |> Array.length
+                | None -> List.length categoryAxis.XTicks
 
             let positions =
                 categoryAxis.XValues
@@ -6869,9 +8030,7 @@ let private verticalMeasures<'Msg>
                         max 1 ((positions + ticks - 1) / ticks)
                     else
                         1
-                TruncatedTickLabels =
-                    truncatedValueTicks
-                    + truncatedCount (categoryAxis.XTicks |> List.map categoryAxis.XTickText) plot.XLabelTexts
+                TruncatedTickLabels = truncatedValueTicks + truncatedCount plot.XLabelsAuthored plot.XLabelTexts
                 ScatterMarks = marks
                 ScatterCells = cells }
         else
@@ -6942,6 +8101,7 @@ type ChartLayoutDiagnostics internal (style: ChartStyle, measures: LayoutMeasure
           | Some(packed, available) -> yield ChartLayoutFinding("legend-band-overflowed", r2 packed, r2 available)
           | None -> ()
           yield! any "legend-entries-hidden" measures.HiddenLegendEntries
+          yield! any "series-labels-unplaced" measures.UnplacedSeriesLabels
           if plotAreaFraction < minimumPlotAreaFraction then
               yield ChartLayoutFinding("plot-area-starved", plotAreaFraction, minimumPlotAreaFraction)
           yield! above "scatter-overplotted" maximumOverplotRatio overplotRatio ]
@@ -6997,6 +8157,7 @@ module ChartLayoutDiagnostics =
         | ChartLegendPosition.Top -> "Top"
         | ChartLegendPosition.Right -> "Right"
         | ChartLegendPosition.Bottom -> "Bottom"
+        | ChartLegendPosition.EndsWithSeries -> "EndsWithSeries"
 
     /// The diagnostics as a JSON value.
     let toJson (diagnostics: ChartLayoutDiagnostics) : JVal =
@@ -7031,6 +8192,17 @@ module ChartLayoutDiagnostics =
             | TooManyPoints(atLeast, limit) -> "too-many-points", atLeast, limit
             | TooManyFacets(facets, limit) -> "too-many-facets", facets, limit
             | NegativeShares count -> "negative-shares", count, 0
+            | NonPositiveOnLog(_, _, _, count) -> "non-positive-on-log", count, 0
+            | NotAnInstant(_, count) -> "not-an-instant", count, 0
+            | BadBin(bin, bins, problem) ->
+                (match problem with
+                 | ChartBins.Problem.Unbounded -> "bin-unbounded"
+                 | ChartBins.Problem.Empty -> "bin-empty"
+                 | ChartBins.Problem.OutOfOrder -> "bin-out-of-order"
+                 | ChartBins.Problem.Overlapping -> "bin-overlapping"
+                 | ChartBins.Problem.Unequal -> "bin-unequal"),
+                bin,
+                bins
 
         JObj [ "refusal", JObj [ "code", JStr code; "limit", JInt limit; "observed", JInt observed ] ]
 
@@ -7428,6 +8600,7 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
                  | Some ChartDataLabels.Ends -> List.length values - List.length cellLabels
                  | _ -> 0)
               SuppressedAnnotationLabels = 0
+              UnplacedSeriesLabels = 0
               LegendPlacement =
                 (if List.isEmpty legend then
                      ChartLegendPosition.None
@@ -7461,20 +8634,37 @@ let private lowerVertical<'Msg>
     (frame: Frame)
     (layoutClauses: string list)
     : Lowered =
-    let legendLayout = legendLayout style spec data frame
-    let plot = plotArea style spec data valueAxis categoryAxis frame legendLayout
+    // Names at the lines' ends are tried first where they are asked for. Where they do
+    // not all fit, the legend takes them: a name is never dropped (Phase 3127).
+    let laidOut (endsAdmitted: bool) =
+        let legendLayout = legendLayout style spec data frame endsAdmitted
+        let plot = plotArea style spec data valueAxis categoryAxis frame legendLayout
+        legendLayout, plot, seriesMarks style spec data valueAxis categoryAxis frame plot
+
+    let atEnds, endsPlot, endsMarks = laidOut true
+
+    let seriesEnds =
+        if atEnds.LegendPos = ChartLegendPosition.EndsWithSeries then
+            seriesEnds style data valueAxis frame atEnds endsPlot endsMarks
+        else
+            Some []
+
+    let legendLayout, plot, marks =
+        if seriesEnds.IsSome then
+            atEnds, endsPlot, endsMarks
+        else
+            laidOut false
 
     let axisChrome =
         axisChrome style spec data valueAxis categoryAxis frame legendLayout plot
 
-    let marks = seriesMarks style spec data valueAxis categoryAxis frame plot
     let annotations = annotationMarks style data categoryAxis frame plot
 
     let dataLabelShapes =
         dataLabels style spec data valueAxis frame legendLayout plot marks annotations.AnnotationLabelBoxes
 
     let titles = legendAndTitles style spec frame legendLayout plot axisChrome
-    let pieShapes = pieMarks style data valueAxis frame plot
+    let pieShapes = pieMarks style spec data valueAxis frame plot
 
     // Pie is polar — no axes/gridlines/tick chrome; every other arm assembles
     // the shared cartesian chrome in painter's order: gridlines (h then v), the
@@ -7483,7 +8673,10 @@ let private lowerVertical<'Msg>
     // the same slot — geometry, then legend, then titles.
     let shapes =
         match spec.Kind with
-        | ChartKind.Pie -> pieShapes () @ titles.Legend @ titles.TitleShapes @ titles.SubtitleShapes
+        | ChartKind.Pie
+        | ChartKind.Donut when frame.PieRefused -> pieShapes ()
+        | ChartKind.Pie
+        | ChartKind.Donut -> pieShapes () @ titles.Legend @ titles.TitleShapes @ titles.SubtitleShapes
         | _ ->
             // Phase 1492 (§4l rung 1) — the RANGE BANDS, first of everything:
             // behind the series, and behind the grid and axes with it. This is
@@ -7507,6 +8700,7 @@ let private lowerVertical<'Msg>
             @ axisChrome.XLabels
             @ axisChrome.AxisTitles
             @ marks.SeriesShapes
+            @ Option.defaultValue [] seriesEnds
             // Phase 881 — the values sit ON the series, so they are painted
             // straight after it and before the legend: over their own marks,
             // under nothing that would obscure them.
@@ -7556,7 +8750,11 @@ let private lowerVertical<'Msg>
                 plot
                 marks.SeriesShapes
                 dataLabelShapes
-                annotations.AnnotationLabelShapes }
+                annotations.AnnotationLabelShapes
+                (if seriesEnds.IsNone then
+                     legendLayout.LegendEntries.Length
+                 else
+                     0) }
 
 // ═══ The layout members (Phase 2843, D86) ═══════════════════════════════════
 //
@@ -7719,7 +8917,7 @@ let private lowerHorizontalBar<'Msg>
 
     let plotX0 = r2 (max style.MarginLeft (min leftCeiling requiredLeft))
     let frame = { frame with PlotX0 = plotX0 }
-    let legendLayout = legendLayout style spec data frame
+    let legendLayout = legendLayout style spec data frame false
     let plotX1 = style.Width - style.MarginRight - legendLayout.LegendColumnW
     let plotW = plotX1 - plotX0
 
@@ -7760,6 +8958,8 @@ let private lowerHorizontalBar<'Msg>
           BoundaryX = boundaryY
           TiltDegrees = 0.0
           XLabelTexts = categoryTexts
+          XLabelsAuthored = data.Categories
+          XDays = []
           PlotY0 = plotY0
           PlotY1 = plotY1
           PlotH = plotH
@@ -8026,7 +9226,8 @@ let private lowerSortedWith<'Msg>
                 XNiceLo = s.Axis.XNiceLo
                 XNiceHi = s.Axis.XNiceHi
                 XTicks = s.Axis.XTicks
-                XTickText = s.Axis.XTickText }
+                XTickText = s.Axis.XTickText
+                XClock = s.Axis.XClock }
         | _ -> categoryAxis
 
     let frame = frame style spec data valueAxis categoryAxis
@@ -8076,7 +9277,7 @@ let private lowerFaceted<'Msg>
         let valueAxis = valueAxis style spec data
         let categoryAxis = categoryAxis style spec rows data
         let frame = frame style spec data valueAxis categoryAxis
-        let legendLayout = legendLayout style spec data frame
+        let legendLayout = legendLayout style spec data frame false
         let plot = plotArea style spec data valueAxis categoryAxis frame legendLayout
 
         let titles =
@@ -8213,7 +9414,7 @@ let refusalDrawingWithStyle<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (r
           MinY = 0.0
           Width = style.Width
           Height = style.Height }
-      Shapes = []
+      Shapes = refusalShapes style spec.Title (describeRefusal refusal)
       Style = emptyStyle
       Title = spec.Title
       Description = Some(TextSource.Literal(describeRefusal refusal))
@@ -8258,7 +9459,7 @@ let private admit<'Msg>
     (rows: Row seq)
     : Result<Admitted<'Msg>, ChartRefusal> =
     let table = BindingResolver.tableOfRows rows
-    let spec = statedSeries spec
+    let spec = statedSeries spec |> appliedMembers
 
     // The source read no deeper than the cap reads it, on first use: a table's
     // count, or the listed rows and their count.
@@ -8301,6 +9502,10 @@ let private admit<'Msg>
     let capRows () =
         underCap () |> Result.map (fun () -> rowsFor spec)
 
+    // A bin's end says where a value stands, as `xField` does; it is not a series.
+    let derived (fields: string list) : string list =
+        fields |> List.filter (fun field -> Some field <> spec.BinEndField)
+
     let capSeries (fields: string list) =
         let seriesCount = List.length fields
 
@@ -8327,19 +9532,20 @@ let private admit<'Msg>
 
     // Phase 3126 (D90) — a share of a total is read off values that add up to it,
     // so a chart of shares holding a negative value is refused, never drawn.
+    let released (spec: ChartSpec<'Msg>) (rows: Row list) : Row list =
+        rows |> List.filter (isWithheldRow spec.WithheldField >> not)
+
     let capShares (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
         match admitted with
         | Admitted.Series(spec, rows) ->
             let plotted = plottedSeries spec
 
             if normalizedApplies spec plotted then
-                let released = rows |> List.filter (isWithheldRow spec.WithheldField >> not)
-
                 let negatives =
                     plotted
                     |> Array.filter _.Stacked
                     |> Array.sumBy (fun s ->
-                        released
+                        released spec rows
                         |> List.filter (fun r -> presentValueOf r s.Field |> Option.exists (fun v -> v < 0.0))
                         |> List.length)
 
@@ -8350,6 +9556,67 @@ let private admit<'Msg>
             else
                 Ok admitted
         | Admitted.Heatmap _ -> Ok admitted
+
+    // Phase 3127 (D91) — a value its axis has no place for refuses the chart by name: a
+    // point left out would be a gap that says nothing, and one drawn at the foot of the
+    // plot would be a lie. A withheld value is neither read nor counted.
+    let capLogarithms (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
+        match admitted with
+        | Admitted.Series(spec, rows) when spec.YScale = Some ChartYScale.Log10 || spec.Y2Scale = Some ChartYScale.Log10 ->
+            let unplaced =
+                [ for s in plottedSeries spec do
+                      let scale, format =
+                          if s.Secondary then
+                              spec.Y2Scale, spec.Y2Format
+                          else
+                              spec.YScale, spec.ValueFormat
+
+                      if scale = Some ChartYScale.Log10 then
+                          let fields =
+                              s.Field
+                              :: (match s.Interval with
+                                  | Some iv -> [ iv.Low; iv.High ]
+                                  | None -> [])
+
+                          for r in released spec rows do
+                              for field in fields do
+                                  match presentValueOf r field with
+                                  | Some v when v <= 0.0 -> yield s, r, exactValueText format v
+                                  | _ -> () ]
+
+            match unplaced with
+            | [] -> Ok admitted
+            | (s, r, value) :: _ ->
+                Error(
+                    NonPositiveOnLog(
+                        clampText summaryMaxNameChars s.Words,
+                        clampText summaryMaxNameChars (BindingResolver.projectRowFieldString r spec.XField),
+                        value,
+                        List.length unplaced
+                    )
+                )
+        | _ -> Ok admitted
+
+    let capBins (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
+        match admitted with
+        | Admitted.Series(spec, rows) when spec.Kind = ChartKind.Histogram ->
+            match spec.YFields, rows |> List.map (binBounds spec) |> ChartBins.firstProblem with
+            | [ _ ], Some(at, problem) -> Error(BadBin(at + 1, List.length rows, problem))
+            | [ _ ], None -> Ok admitted
+            | fields, _ -> Error(TooManySeries(List.length fields, 1))
+        | _ -> Ok admitted
+
+    let capInstants (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
+        match admitted with
+        | Admitted.Series(spec, rows) when drawsTimeAxis spec && spec.XScale = Some ChartXScale.Instant ->
+            match
+                rows
+                |> List.map (fun r -> BindingResolver.projectRowFieldString r spec.XField)
+                |> List.filter (timePlace spec >> Option.isNone)
+            with
+            | [] -> Ok admitted
+            | first :: _ as unplaced -> Error(NotAnInstant(clampText summaryMaxNameChars first, List.length unplaced))
+        | _ -> Ok admitted
 
     let admitted =
         match spec.Kind, spec.YFields with
@@ -8380,21 +9647,26 @@ let private admit<'Msg>
                 // The point cap first, as below; the rows are read once the series are.
                 underCap ()
                 |> Result.bind (fun () ->
-                    capSeries (derivedSeriesFieldsOfTable (BindingResolver.statedColumns rows) spec.XField t))
+                    capSeries (derived (derivedSeriesFieldsOfTable (BindingResolver.statedColumns rows) spec.XField t)))
                 |> Result.map (fun fields ->
                     let spec = { spec with YFields = fields }
                     Admitted.Series(spec, rowsFor spec))
             | None ->
                 capRows ()
                 |> Result.bind (fun capped ->
-                    capSeries (derivedSeriesFieldsIn (BindingResolver.statedColumns rows) spec.XField capped)
+                    capSeries (derived (derivedSeriesFieldsIn (BindingResolver.statedColumns rows) spec.XField capped))
                     |> Result.map (fun fields -> Admitted.Series({ spec with YFields = fields }, capped)))
         | _, authored ->
             capSeries authored
             |> Result.bind (fun _ -> capRows ())
             |> Result.map (fun capped -> Admitted.Series(spec, capped))
 
-    admitted |> Result.bind capFacets |> Result.bind capShares
+    admitted
+    |> Result.bind capFacets
+    |> Result.bind capBins
+    |> Result.bind capInstants
+    |> Result.bind capShares
+    |> Result.bind capLogarithms
 
 /// Phase 3059 — an admitted chart READ ONCE: a series chart's spec as admitted and
 /// with its layout neutralised, its rows in drawing order and the series read off
@@ -8595,10 +9867,22 @@ let private seriesTable<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) (data: Se
             [ f, (fun i -> keys.[i]) ]
         | None -> []
 
+    // A histogram's row is a bin, so both its bounds lead (Phase 3127).
+    let binEnd =
+        match spec.BinEndField with
+        | Some f ->
+            let ends =
+                rows
+                |> List.map (fun r -> BindingResolver.projectRowFieldString r f)
+                |> List.toArray
+
+            [ f, (fun i -> ends.[i]) ]
+        | None -> []
+
     let named = List.map (fun (field, cell) -> field, field, cell)
 
     let columns =
-        named ((spec.XField, (fun i -> data.Categories.[i])) :: facet)
+        named ((spec.XField, (fun i -> data.Categories.[i])) :: binEnd @ facet)
         @ series
         @ named (interval @ size @ path)
 

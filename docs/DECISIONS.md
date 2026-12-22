@@ -10,6 +10,87 @@ consequence.
 
 ---
 
+## 2026-12-22 — D91: a value axis may be fitted or logarithmic, a time axis may hold the time of day, a line may curve and carry its name, and a chart may be a donut or a histogram
+
+**Decided (Phase 3127).** A latency chart needs a logarithm, a share price an axis that does not start at zero, a
+server's load the hour as well as the day, and a distribution bars as wide as its bins. None had a form on the wire.
+`ChartSpec` gains `yScale`, `y2Scale`, `curve`, `markers`, `innerRadius`, `centreLabel` and `binEndField`; `ChartKind`
+gains `Donut` and `Histogram`, `ChartXScale` gains `Instant` and `ChartLegendPosition` gains `EndsWithSeries`. Every
+member is optional and no chart drawn before it moves for it. Thirteen rulings follow, and `chart-lowering/forms/` pins
+them.
+
+1. **A mark measured from zero keeps its zero.** `yScale` is `IncludeZero` (the axis every chart has, and what an absent
+   member means), `FitData`, `Log10`, or `SymLog` with its `linearThreshold`; `y2Scale` is the right axis' own. A bar, an
+   area and a histogram's bin are as long as their value, which is true only from zero, so any scale but `IncludeZero` is
+   refused on an axis that carries one, naming the series (FUARAN212). A line and a scatter's points are read by their
+   place, and take any. A stack and an axis of shares take none.
+2. **A logarithm has no place for zero, and says so.** A value at or below zero on a `Log10` axis refuses the chart: on
+   static rows before it is emitted (FUARAN212), and otherwise in place of the picture (`non-positive-on-log`), naming
+   the first such value and counting the rest. It is never left out, which would read as missing, and never drawn at the
+   foot of the plot, which would read as small. A reference line or a band there is refused too, and dropped if it is
+   drawn. A withheld value is neither read nor counted.
+3. **A logarithmic axis is ticked at its decades.** Values spanning less than a hundredfold are ticked at 1, 2 and 5 of
+   each decade, wider ones at whole decades, or at every second or third where there are many. `SymLog` is linear within
+   its threshold of zero and logarithmic beyond, continuous where the two meet, and ticks zero, the threshold and its
+   decades. Each tick is written on its own to three figures: one step's precision fits no two of them.
+4. **The logarithm is the contract's own.** Hosts' `log10` may differ in the last bit, and a value on a decade in one
+   host and just short of it in another is a different picture. The decade is found by multiplying by ten, and the rest
+   by a fixed series, in `+ - * /` alone, which IEEE 754 makes the same everywhere.
+5. **A scale is said in words.** The title of a logarithmic axis ends in `(log scale)` or `(symmetric log scale)`, kept
+   when the title is cut, and the summary says so of either axis, and says of a fitted one that it does not start at
+   zero.
+6. **Two axes share a zero only while both start from it.** D90's levelled zero holds for two linear axes from zero.
+   Where either is scaled another way each keeps its own round ticks, the gridlines stay the left axis', and no line is
+   drawn for a zero the two do not share.
+7. **A tick is a whole number of steps.** The ticks of a linear axis were rounded to two places, so an axis of steps of
+   0.002 drew every tick at one of two numbers. They are the step times a whole number now, as D90's levelled ones were.
+   No pinned picture whose step is 0.01 or more moves.
+8. **`Instant` is time to the millisecond, in UTC.** `Temporal` stays an axis of days and draws what it drew. `Instant`
+   is declared, never inferred. A timestamp with an offset is converted, and one without is read as UTC, as is a bare
+   date, which is its midnight. No host's date type, locale or time zone is asked. Ticks stand on whole clock steps, or
+   on `Temporal`'s calendar from a day up. Times within a day are written in two rows, the time and, under the first of
+   each day, the date, so no two midnights look alike; where they would run together every second or third tick is
+   labelled, and none is cut or turned. The title says UTC. An event marker and a time band take an instant there. An x
+   value that is no instant refuses the chart (`not-an-instant`).
+9. **A curve never passes its points.** `curve` is the method a drawing's own curves have (`Linear`, `MonotoneCubic`,
+   `Step`), for all of a chart's lines and area edges at once. The monotone cubic stays between the two values each piece
+   joins. A missing or withheld value ends one curve and the next begins after it, and both edges of a stacked area, and
+   of an interval's band, take the one method.
+10. **A point with no neighbour is always marked.** A line through one point has no length, so a value between two gaps
+    was held and not shown. It has a circle now on every line and area, whatever `markers` says; `markers` asks for one
+    at every point. Four pinned pictures move for it.
+11. **A name may stand at its line's end.** `EndsWithSeries` writes each series' name in its colour beside the last point
+    it draws, a line apart from its neighbours, joined by a thin line where it had to move. With a right axis the names
+    stand inside the plot, clear of that axis' numbers. It is for a chart of lines and areas alone (FUARAN172). Where the
+    names do not all fit whole, all of them are in the legend instead, and `ChartLayoutDiagnostics` says so
+    (`series-labels-unplaced`): a name is never cut there and never left out.
+12. **A donut is a pie with a hole, and a histogram is given its bins.** A `Donut` is the pie's own slices, rules and
+    words, closed along the hole. `innerRadius` is the hole's share of the radius, between 0 and 1 and neither
+    (FUARAN214). `centreLabel` writes its words and the total in the hole; with a withheld slice the total would give that
+    slice away, so the member is refused there, and `withheld` is drawn if it arrives. A `Histogram` reads each row as one
+    bin, from `xField` up to `binEndField`, with one value column. It never bins raw rows: how a column is cut into bins
+    is a choice about the data, and belongs in the query that makes them. Bins are in order, half open and do not
+    overlap; the space between two of them stays empty. **Bins of unequal width are refused**: a bar's height would then
+    say one thing and its area another. FUARAN213 names the first bin that is no bin, as the refused picture does.
+13. **A refused chart says why, in the picture.** The words were in the drawing's description alone, so a reader who can
+    see the chart saw an empty box. They are drawn now under its title, wrapped to the canvas in the text's own colour,
+    for every refusal, a pie's among them, which until now had no words at all.
+
+**Rejected.** An axis fitted to its data by default: a chart nobody asked to crop would exaggerate. Ranges typed into the
+axes, which D90 rejected, for the same reason still. Clamping or dropping a zero under a logarithm. Base two, or a base
+the author states: ticks no reader can place. Inferring `Instant` from the rows, which would redraw every date axis. A
+time zone on the axis: hosts carry different zone tables. A curve for each series: no two lines on one chart want
+different ones, and a stack must agree. Density for bins of unequal width: a second quantity on the axis, which the
+author did not ask for and the table does not hold. Binning in the chart. Cutting a name at a line's end. A `Donut` as a
+member of `Pie`: a host that did not know the member would draw a whole pie under a hole's total.
+
+**Consequence.** Every host that lowers charts owes `chart-lowering/forms/`: each case is the chart, its picture, its
+picture for a narrow column, its layout diagnostics and its data table. Nine pinned pictures move: five refusals gain
+their words, and four charts a circle at a lone point. An AG Charts host is told of each form it does not draw by these
+rules (D89).
+
+---
+
 ## 2026-12-22 — D90: a chart may state its series one by one: the mark, the axis, the stack, the interval and the role of each
 
 **Decided (Phase 3126).** `yFields` lists the columns a chart plots, all in one mark, on one axis, in one stack. A chart
@@ -131,13 +212,17 @@ could not draw; it now decides that first, as a value, and declines the chart by
    | `withheldField` | `withheld-field` | `withheld-field` | AG leaves a gap; a withheld value says so |
    | `pathField`, `facetField` | `path-field`, `facet-field` | the same | AG has neither |
    | `sizeField` | `size-field` | `size-field` | AG sizes by diameter between two bounds, not by area |
-   | `xScale: Temporal` | `temporal-axis` | `temporal-axis` | AG reads `Date` values the rows do not hold |
+   | `xScale: Temporal`, `Instant` | `temporal-axis` | `temporal-axis` | AG reads `Date` values the rows do not hold |
    | `annotations` | `annotations` | `annotations` | a cross-line does not widen the axis to reach it |
    | `valueFormat`, `dataLabels: Ends` | `value-format`, `data-labels` | the same | formatted and placed by other rules |
    | `scale` | `declared-colour-scale` | the same | AG spreads its colours over the data's own extent |
    | `series` | `stated-series` | the same | drawn by this contract's own rules for axes, stacks and roles (D90) |
    | `normalized` | `normalized-stack` | the same | AG shares out a total holding a withheld value, or a negative one |
    | `factField` | `fact-field` | the same | AG paints a canvas, which has no element to carry it |
+   | `yScale`, `y2Scale` other than `IncludeZero` | `value-scale` | the same | AG clamps or drops what a logarithm cannot place (D91) |
+   | `curve`, `markers` | `curve-method`, `markers` | the same | AG bridges and marks by other rules |
+   | `legendPosition: EndsWithSeries` | `ends-with-series` | the same | AG has no names at the lines' ends |
+   | Donut, Histogram | `donut`, `histogram` | the same | AG bins raw rows itself, and totals a withheld slice |
    | a category on two rows of a Bar, Line or Area | `repeated-category` | the same | AG draws both at one place |
    | more derived series than a chart draws | `too-many-series` | the same | the lowering says so in its place |
 

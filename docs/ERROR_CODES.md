@@ -1464,6 +1464,30 @@ normalized chart '{nodeId}' {problem} (Phase 3126)
 drawing '{nodeId}' has a strokeDash that {problem} — a dash is one to eight finite, positive lengths in drawing units; fix it, or drop it for a solid stroke (Phase 3126)
 ```
 
+#### `FUARAN212` — Error
+
+`ChartValueScale` (Phase 3127)
+
+```text
+chart '{nodeId}' {problem} (Phase 3127)
+```
+
+#### `FUARAN213` — Error
+
+`ChartHistogramShape` (Phase 3127)
+
+```text
+histogram '{nodeId}' {problem} (Phase 3127)
+```
+
+#### `FUARAN214` — Error
+
+`ChartDonutShape` (Phase 3127)
+
+```text
+donut chart '{nodeId}' {problem} (Phase 3127)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

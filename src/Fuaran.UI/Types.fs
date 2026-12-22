@@ -1836,6 +1836,13 @@ and ChartAnnotationRange = Generated.ChartAnnotationRange
 /// `Heatmap` only; any other kind carrying it is refused pre-emit (FUARAN169).
 and ChartScale = Generated.ChartScale
 
+/// Phase 3127 (D91) — how a value axis is SCALED (`ChartSpec.YScale`, and
+/// `Y2Scale` for the right one): `IncludeZero` (the default), `FitData`, `Log10`
+/// or `SymLog` with its linear threshold. Any but the first is for lines and
+/// scatter points; a bar or an area read against one is refused pre-emit
+/// (FUARAN212).
+and ChartYScale = Generated.ChartYScale
+
 /// Phase 2654 (D39) — a chart's INTERVAL channel (`ChartSpec.Interval`): the
 /// columns holding each datum's low and high ends, on the single series.
 and ChartInterval = Generated.ChartInterval

@@ -386,7 +386,10 @@ let notChildAuthorable: (string * string) list =
       "Chart.scale", "GAP — no VB spelling"
       // Phase 3126 — the right axis's format; the `value-format-*` family spells
       // the left axis's alone.
-      "Chart.y2Format", "GAP — no VB spelling" ]
+      "Chart.y2Format", "GAP — no VB spelling"
+      // Phase 3127 — a value scale is a union-valued member, as `Chart.scale` is.
+      "Chart.yScale", "GAP — no VB spelling"
+      "Chart.y2Scale", "GAP — no VB spelling" ]
 
 /// One C# veneer enum and the IDL enum it mirrors. The C# DECLARATION stays
 /// hand-authored, because it carries per-member public documentation the IDL
@@ -455,6 +458,7 @@ let csharpEnums: CSharpEnumMirror list =
       mirror "ChartLegendPosition" "ChartLegendPosition"
       mirror "ChartDataLabels" "ChartDataLabels"
       mirror "ChartXScale" "ChartXScale"
+      mirror "CurveMethod" "CurveMethod"
       mirror "ChartSeriesKind" "ChartSeriesKind"
       mirror "ChartSeriesAxis" "ChartSeriesAxis"
       mirror "ChartSeriesRole" "ChartSeriesRole"

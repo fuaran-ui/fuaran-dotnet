@@ -340,6 +340,8 @@ type PreEmitDefect =
     /// outside `Scatter`, or `sortBy` on a `Scatter` or a `Heatmap`. The layout
     /// members ride the same refusal (Phase 2843, D86): a `Horizontal`
     /// orientation outside `Bar`, and a `facetField` on a `Pie` or a `Heatmap`.
+    /// So do Phase 3127's (D91): a value scale, a curve, markers, names at the
+    /// lines' ends, a hole and a bin's end, each where nothing is drawn by it.
     /// No lowering reads the member there, so the emission carries a promise
     /// nothing keeps.
     /// Carries the node id, the channel, the kind and the kinds that read it.
@@ -1985,6 +1987,27 @@ type PreEmitDefect =
     /// and the problem.
     | DrawingStrokeDashInvalid of nodeId: string * problem: string
 
+    /// **FUARAN212 (Error)**. A `Chart` scales a value axis in a way what is read
+    /// against it cannot take (Phase 3127, D91). A bar, an area or a share is its
+    /// value only on a linear axis from zero, so `FitData`, `Log10` and `SymLog` are
+    /// refused where one stands on the axis; `Log10` has no place for a static value,
+    /// an interval end or an annotation at or below zero; and a `SymLog` threshold is
+    /// finite and above zero. Carries the node id and the problem.
+    | ChartValueScale of nodeId: string * problem: string
+
+    /// **FUARAN213 (Error)**. A `Histogram` whose bins are no bins (Phase 3127,
+    /// D91): it names no `binEndField`, or other than one value column, or declares
+    /// an `xScale`; or a static row's bin has no bounds, is empty, is out of order,
+    /// overlaps the one ahead of it or differs in width. Carries the node id and the
+    /// problem.
+    | ChartHistogramShape of nodeId: string * problem: string
+
+    /// **FUARAN214 (Error)**. A `Donut` whose hole cannot be drawn as declared
+    /// (Phase 3127, D91): `innerRadius` is not above 0 and below 1, or `centreLabel`
+    /// asks for the total of slices one of which is withheld, which would give that
+    /// one away. Carries the node id and the problem.
+    | ChartDonutShape of nodeId: string * problem: string
+
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
     ///
@@ -3534,6 +3557,21 @@ module DefectCodes =
               Severity.Error,
               "drawing '{nodeId}' has a strokeDash that {problem} — a dash is one to eight finite, positive lengths in drawing units; fix it, or drop it for a solid stroke (Phase 3126)",
               "Phase 3126"
+          )
+          row ("ChartValueScale", "FUARAN212", Severity.Error, "chart '{nodeId}' {problem} (Phase 3127)", "Phase 3127")
+          row (
+              "ChartHistogramShape",
+              "FUARAN213",
+              Severity.Error,
+              "histogram '{nodeId}' {problem} (Phase 3127)",
+              "Phase 3127"
+          )
+          row (
+              "ChartDonutShape",
+              "FUARAN214",
+              Severity.Error,
+              "donut chart '{nodeId}' {problem} (Phase 3127)",
+              "Phase 3127"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4287,6 +4325,10 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
         "ChartSecondaryAxisShape", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.ChartNormalizedShape(nodeId, problem) ->
         "ChartNormalizedShape", [ "nodeId", nodeId; "problem", problem ]
+    | PreEmitDefect.ChartValueScale(nodeId, problem) -> "ChartValueScale", [ "nodeId", nodeId; "problem", problem ]
+    | PreEmitDefect.ChartHistogramShape(nodeId, problem) ->
+        "ChartHistogramShape", [ "nodeId", nodeId; "problem", problem ]
+    | PreEmitDefect.ChartDonutShape(nodeId, problem) -> "ChartDonutShape", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.DrawingStrokeDashInvalid(nodeId, problem) ->
         "DrawingStrokeDashInvalid", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, reason) ->
@@ -5991,8 +6033,10 @@ module private ChartRules =
             | ChartKind.Line
             | ChartKind.Area -> true
             | ChartKind.Pie
+            | ChartKind.Donut
             | ChartKind.Scatter
-            | ChartKind.Heatmap -> false
+            | ChartKind.Heatmap
+            | ChartKind.Histogram -> false
 
         let shape problem =
             defects.Add(PreEmitDefect.ChartSeriesShape(nodeId, problem))
@@ -6023,7 +6067,7 @@ module private ChartRules =
         // area is one mark over every row.
         let drawsData =
             match spec.Series, spec.Kind with
-            | _, (ChartKind.Pie | ChartKind.Scatter | ChartKind.Heatmap) -> true
+            | _, (ChartKind.Pie | ChartKind.Donut | ChartKind.Scatter | ChartKind.Heatmap | ChartKind.Histogram) -> true
             | None, kind -> kind = ChartKind.Bar
             | Some _, _ -> series |> List.exists (fun s -> kindOf s = ChartSeriesKind.Bar)
 
@@ -6033,7 +6077,7 @@ module private ChartRules =
                     nodeId,
                     "factField",
                     kindName,
-                    "a bar, a scatter point, a pie slice and a heatmap cell"
+                    "a bar, a scatter point, a slice and a heatmap cell"
                 )
             )
 
@@ -6076,7 +6120,12 @@ module private ChartRules =
 
         if cartesian then
             if List.isEmpty secondary then
-                for name, declared in [ "y2Title", spec.Y2Title.IsSome; "y2Format", spec.Y2Format.IsSome ] do
+                let describing =
+                    [ "y2Title", spec.Y2Title.IsSome
+                      "y2Format", spec.Y2Format.IsSome
+                      "y2Scale", spec.Y2Scale.IsSome ]
+
+                for name, declared in describing do
                     if declared then
                         axis (
                             sprintf
@@ -6175,6 +6224,192 @@ module private ChartRules =
                             ))
                 | _ -> ()
 
+    /// The numbers a STATIC table draws from one column, each with the text a defect
+    /// names it by. A withheld row's value is its own secret and is never read, so no
+    /// defect can state it.
+    let private drawnNumbers (spec: ChartSpec<'Msg>) (field: string) : (float * string) list =
+        match spec.Source with
+        | Binding.Static(Some rows) ->
+            let withheld (row: Row) =
+                match spec.WithheldField with
+                | Some f -> HostPrelude.RowProjection.value row f = CellValue.Bool true
+                | None -> false
+
+            rows
+            |> Seq.filter (withheld >> not)
+            |> Seq.choose (fun row ->
+                match HostPrelude.RowProjection.value row field with
+                | CellValue.Numeric v -> Some(v, sprintf "%g" v)
+                | CellValue.Decimal text -> Some(float text, text)
+                | _ -> None)
+            |> List.ofSeq
+        | _ -> []
+
+    /// Phase 3127 (D91) — FUARAN212: what a value axis may be scaled by.
+    let private valueScales (ctx: WalkContext) (nodeId: string) (spec: ChartSpec<'Msg>) : unit =
+        let axis (name: string) (side: string) (scale: ChartYScale option) (secondary: bool) =
+            let refuse problem =
+                ctx.Defects.Add(PreEmitDefect.ChartValueScale(nodeId, problem))
+                locateLast ctx name
+
+            let named =
+                match scale with
+                | Some ChartYScale.FitData -> "FitData"
+                | Some ChartYScale.Log10 -> "Log10"
+                | Some(ChartYScale.SymLog _) -> "SymLog"
+                | Some ChartYScale.IncludeZero
+                | None -> ""
+
+            (match scale with
+             | Some(ChartYScale.SymLog threshold) when not (threshold > 0.0) || System.Double.IsInfinity threshold ->
+                 refuse (
+                     sprintf
+                         "declares a %s SymLog whose linearThreshold is %g; it is a distance from zero, so state a finite number above 0"
+                         name
+                         threshold
+                 )
+             | _ -> ())
+
+            if named <> "" then
+                match ChartColumns.zeroBased spec secondary with
+                | Some(field, what) ->
+                    let subject = if field = "" then what else sprintf "'%s', %s" field what
+
+                    refuse (
+                        sprintf
+                            "declares %s %s and reads %s against the %s axis, which shows its value only on a linear axis from zero; draw it as a line, or drop %s"
+                            name
+                            named
+                            subject
+                            side
+                            name
+                    )
+                | None -> ()
+
+            if scale = Some ChartYScale.Log10 then
+                let columns =
+                    match spec.Series with
+                    | Some stated ->
+                        stated
+                        |> List.filter (fun s -> ChartColumns.isSecondary s = secondary)
+                        |> List.collect (fun s ->
+                            s.Field
+                            :: (s.Interval
+                                |> Option.map (fun iv -> [ iv.Low; iv.High ])
+                                |> Option.defaultValue []))
+                    | None ->
+                        spec.YFields
+                        @ (spec.Interval
+                           |> Option.map (fun iv -> [ iv.Low; iv.High ])
+                           |> Option.defaultValue [])
+
+                columns
+                |> List.tryPick (fun field ->
+                    drawnNumbers spec field
+                    |> List.tryPick (fun (v, text) -> if v <= 0.0 then Some(field, text) else None))
+                |> Option.iter (fun (field, text) ->
+                    refuse (
+                        sprintf
+                            "holds %s in '%s', which has no place on the %s axis's logarithmic scale; a logarithm needs a value above zero, so use SymLog, or leave the row out"
+                            text
+                            field
+                            side
+                    ))
+
+                // An annotation is read against the left axis.
+                if not secondary then
+                    spec.Annotations
+                    |> Option.defaultValue []
+                    |> List.collect (fun a ->
+                        match a with
+                        | ChartAnnotation.ReferenceLine(value, _) -> [ value ]
+                        | ChartAnnotation.RangeBand(ChartAnnotationRange.ValueRange(a, b), _) -> [ a; b ]
+                        | _ -> [])
+                    |> List.tryFind (fun v -> v <= 0.0)
+                    |> Option.iter (fun v ->
+                        refuse (
+                            sprintf
+                                "annotates its logarithmic value axis at %g, which has no place on it; state a value above zero, or drop the annotation"
+                                v
+                        ))
+
+        if
+            spec.Kind = ChartKind.Scatter
+            || spec.Kind = ChartKind.Line
+            || spec.Kind = ChartKind.Bar
+            || spec.Kind = ChartKind.Area
+        then
+            axis "yScale" "left" spec.YScale false
+
+            if spec.Kind <> ChartKind.Scatter then
+                axis "y2Scale" "right" spec.Y2Scale true
+
+    /// Phase 3127 (D91) — FUARAN213: a histogram draws bins it is given.
+    let private histogramShape (ctx: WalkContext) (nodeId: string) (spec: ChartSpec<'Msg>) : unit =
+        let refuse at problem =
+            ctx.Defects.Add(PreEmitDefect.ChartHistogramShape(nodeId, problem))
+            locateLast ctx at
+
+        if spec.XScale.IsSome then
+            refuse "xScale" "declares xScale; its scale is its bins', so drop it"
+
+        if spec.Series.IsNone && spec.YFields.Length <> 1 then
+            refuse
+                "yFields"
+                (sprintf
+                    "names %d value columns; a bin has one bar, so name the one column that holds each bin's value"
+                    spec.YFields.Length)
+
+        match spec.BinEndField, spec.Source with
+        | None, _ ->
+            refuse
+                "xField"
+                "names no binEndField; its rows are already binned, so name the column that holds where each bin ends, as xField names where it starts"
+        | Some endField, Binding.Static(Some rows) ->
+            let bound (row: Row) (field: string) =
+                match HostPrelude.RowProjection.value row field with
+                | CellValue.Numeric v -> Some v
+                | CellValue.Decimal text -> Some(float text)
+                | _ -> None
+
+            rows
+            |> Seq.map (fun row -> bound row spec.XField, bound row endField)
+            |> List.ofSeq
+            |> ChartBins.firstProblem
+            |> Option.iter (fun (i, problem) ->
+                refuse
+                    "xField"
+                    (sprintf
+                        "has a bin %d that %s; the bins come in ascending order, side by side or apart, and all one width"
+                        (i + 1)
+                        (ChartBins.words problem)))
+        | _ -> ()
+
+    /// Phase 3127 (D91) — FUARAN214: what a donut's hole may be and hold.
+    let private donutShape (ctx: WalkContext) (nodeId: string) (spec: ChartSpec<'Msg>) : unit =
+        let refuse at problem =
+            ctx.Defects.Add(PreEmitDefect.ChartDonutShape(nodeId, problem))
+            locateLast ctx at
+
+        match spec.InnerRadius with
+        | Some r when not (r > 0.0 && r < 1.0) ->
+            refuse
+                "innerRadius"
+                (sprintf
+                    "declares innerRadius %g; it is the hole's share of the radius, so state a number above 0 and below 1"
+                    r)
+        | _ -> ()
+
+        match spec.CentreLabel, spec.WithheldField, spec.Source with
+        | Some _, Some field, Binding.Static(Some rows) when
+            rows
+            |> Seq.exists (fun row -> HostPrelude.RowProjection.value row field = CellValue.Bool true)
+            ->
+            refuse
+                "centreLabel"
+                "writes its total in the centre while a slice is withheld; the total would give that slice's value away, so drop centreLabel"
+        | _ -> ()
+
     let check (ctx: WalkContext) (n: Node<'Msg>) (spec: ChartSpec<'Msg>) : unit =
         let defects = ctx.Defects
         let producedSchemaOf = ctx.ProducedSchemaOf
@@ -6184,6 +6419,25 @@ module private ChartRules =
         // silently flat/empty chart.
         let nodeIdStr = n.Id
 
+        // A continuous axis of dates, or of instants (Phase 3127, D91).
+        let temporalX =
+            match spec.XScale with
+            | Some ChartXScale.Temporal
+            | Some ChartXScale.Instant -> true
+            | Some ChartXScale.Category
+            | None -> false
+
+        // Where the axis puts a date address, in its own units: a `Temporal` axis
+        // discards the time of day and an `Instant` one keeps it.
+        let placeOf (iso: string) : float option =
+            if spec.XScale = Some ChartXScale.Instant then
+                HostPrelude.IsoDate.tryInstant iso
+            else
+                HostPrelude.IsoDate.tryParts iso
+                |> Option.map (fun (y, m, d) -> float (HostPrelude.IsoDate.daysFromCivil y m d))
+
+        let placeable (iso: string) : bool = (placeOf iso).IsSome
+
         let kindName =
             match spec.Kind with
             | ChartKind.Line -> "Line"
@@ -6192,6 +6446,8 @@ module private ChartRules =
             | ChartKind.Pie -> "Pie"
             | ChartKind.Scatter -> "Scatter"
             | ChartKind.Heatmap -> "Heatmap"
+            | ChartKind.Donut -> "Donut"
+            | ChartKind.Histogram -> "Histogram"
 
         // FUARAN168 — an empty YFields derives its series from a Query's rows
         // (Phase 2568) and is admitted over nothing else.
@@ -6206,7 +6462,8 @@ module private ChartRules =
         // so it is not judged here: the lowering refuses a pie it derives
         // other than one series for.
         (match spec.Kind with
-         | ChartKind.Pie when spec.YFields.Length > 1 ->
+         | ChartKind.Pie
+         | ChartKind.Donut when spec.YFields.Length > 1 ->
              defects.Add(PreEmitDefect.ChartPieSeriesShape(nodeIdStr, spec.YFields.Length))
          | _ -> ())
 
@@ -6247,13 +6504,22 @@ module private ChartRules =
 
         channelOn "sizeField" spec.SizeField.IsSome [ ChartKind.Scatter ] "Scatter"
         channelOn "pathField" spec.PathField.IsSome [ ChartKind.Scatter ] "Scatter"
-        channelOn "a ReferenceLineX annotation" referenceXDeclared [ ChartKind.Scatter ] "Scatter"
+
+        channelOn
+            "a ReferenceLineX annotation"
+            referenceXDeclared
+            [ ChartKind.Scatter; ChartKind.Histogram ]
+            "Scatter and Histogram"
 
         channelOn
             "sortBy"
             spec.SortBy.IsSome
-            [ ChartKind.Bar; ChartKind.Line; ChartKind.Area; ChartKind.Pie ]
-            "Bar, Line, Area and Pie"
+            [ ChartKind.Bar
+              ChartKind.Line
+              ChartKind.Area
+              ChartKind.Pie
+              ChartKind.Donut ]
+            "Bar, Line, Area, Pie and Donut"
 
         // Phase 2843 (D86) — the LAYOUT members ride the same refusal: a
         // horizontal frame is a Bar's, and a facet grid shares a value and a
@@ -6273,6 +6539,28 @@ module private ChartRules =
         channelOn "normalized" spec.Normalized cartesian "Bar, Line and Area"
         channelOn "y2Title" spec.Y2Title.IsSome cartesian "Bar, Line and Area"
         channelOn "y2Format" spec.Y2Format.IsSome cartesian "Bar, Line and Area"
+        channelOn "y2Scale" spec.Y2Scale.IsSome cartesian "Bar, Line and Area"
+        channelOn "yScale" spec.YScale.IsSome (ChartKind.Scatter :: cartesian) "Bar, Line, Area and Scatter"
+        channelOn "innerRadius" spec.InnerRadius.IsSome [ ChartKind.Donut ] "Donut"
+        channelOn "centreLabel" spec.CentreLabel.IsSome [ ChartKind.Donut ] "Donut"
+        channelOn "binEndField" spec.BinEndField.IsSome [ ChartKind.Histogram ] "Histogram"
+
+        // Phase 3127 (D91) — what a LINE is drawn by: refused where no mark is one.
+        let onLines (channel: string) (at: string) (declared: bool) (reads: bool) (accepts: string) =
+            if declared && not reads then
+                defects.Add(PreEmitDefect.ChartChannelKindUnsupported(nodeIdStr, channel, kindName, accepts))
+                locateLast ctx at
+
+        let lines = ChartColumns.drawsLines spec
+        onLines "curve" "curve" spec.Curve.IsSome lines "Line and Area series"
+        onLines "markers" "markers" spec.Markers lines "Line and Area series"
+
+        onLines
+            "legendPosition 'EndsWithSeries'"
+            "legendPosition"
+            (spec.LegendPosition = Some ChartLegendPosition.EndsWithSeries)
+            (ChartColumns.onlyLines spec && spec.FacetField.IsNone)
+            "a chart of one panel whose every series is a line or an area"
 
         // FUARAN207 — what a horizontal Bar's transposed frame does not draw.
         (match spec.Kind, spec.Orientation with
@@ -6297,7 +6585,7 @@ module private ChartRules =
              then
                  defects.Add(PreEmitDefect.ChartHorizontalUnsupported(nodeIdStr, "a RangeBand annotation"))
 
-             if spec.XScale = Some ChartXScale.Temporal then
+             if temporalX then
                  defects.Add(PreEmitDefect.ChartHorizontalUnsupported(nodeIdStr, "a temporal x axis"))
 
              // Phase 3126 (D90) — a transposed frame draws bars from one value
@@ -6325,6 +6613,12 @@ module private ChartRules =
          | _ -> ())
 
         seriesShape ctx n.Id kindName spec
+        valueScales ctx n.Id spec
+
+        (match spec.Kind with
+         | ChartKind.Histogram -> histogramShape ctx n.Id spec
+         | ChartKind.Donut -> donutShape ctx n.Id spec
+         | _ -> ())
 
         // FUARAN173 — an interval belongs to exactly one series.
         (match spec.Interval with
@@ -6333,9 +6627,8 @@ module private ChartRules =
          | _ -> ())
 
         // FUARAN174 — a temporal axis orders its rows by date already.
-        (match spec.SortBy, spec.XScale with
-         | Some _, Some ChartXScale.Temporal -> defects.Add(PreEmitDefect.ChartSortByTemporal nodeIdStr)
-         | _ -> ())
+        if spec.SortBy.IsSome && temporalX then
+            defects.Add(PreEmitDefect.ChartSortByTemporal nodeIdStr)
 
         // FUARAN089 — Stacked is dead intent outside Bar/Area.
         let stacks =
@@ -6346,7 +6639,9 @@ module private ChartRules =
         (match spec.Kind with
          | ChartKind.Line
          | ChartKind.Scatter
-         | ChartKind.Pie when spec.Stacked && not stacks ->
+         | ChartKind.Pie
+         | ChartKind.Donut
+         | ChartKind.Histogram when spec.Stacked && not stacks ->
              defects.Add(PreEmitDefect.ChartStackedMeaningless(nodeIdStr, kindName))
          | _ -> ())
 
@@ -6425,13 +6720,9 @@ module private ChartRules =
         // fired on one would be reporting the absence of a space rather than
         // a defect in the document.
         (match spec.Kind with
-         | ChartKind.Pie -> ()
+         | ChartKind.Pie
+         | ChartKind.Donut -> ()
          | _ ->
-             let temporalX =
-                 match spec.XScale with
-                 | Some ChartXScale.Temporal -> true
-                 | _ -> false
-
              // The x is a BAND axis on exactly the arms the lowering draws
              // bands on: not Scatter, whose x is a
              // continuous numeric measure, and not a temporal declaration,
@@ -6441,7 +6732,8 @@ module private ChartRules =
              let bandX =
                  not temporalX
                  && (match spec.Kind with
-                     | ChartKind.Scatter -> false
+                     | ChartKind.Scatter
+                     | ChartKind.Histogram -> false
                      | _ -> true)
 
              let axisForm =
@@ -6496,7 +6788,7 @@ module private ChartRules =
                      // does not parse AND sits under a band axis has two
                      // separate repairs, and naming one would leave the
                      // author fixing it twice.
-                     if not (HostPrelude.IsoDate.isValid iso) then
+                     if not (placeable iso) then
                          defects.Add(PreEmitDefect.ChartAnnotationDateUnparseable(nodeIdStr, subject, iso))
 
                      if not temporalX then
@@ -6555,7 +6847,7 @@ module private ChartRules =
                      // name, so the order is decided without a day-number
                      // conversion the validator would otherwise have to own
                      // a second copy of.
-                     match HostPrelude.IsoDate.tryParts ia, HostPrelude.IsoDate.tryParts ib with
+                     match placeOf ia, placeOf ib with
                      | Some pa, Some pb -> pa > pb
                      | _ -> false
                  | _ -> false
@@ -6649,11 +6941,6 @@ module private ChartRules =
                  // discarded by the lowering, which is a documented narrowing,
                  // not a mismatch); anything else cannot parse as a date, so
                  // every row's x would read as the epoch.
-                 let temporalX =
-                     match spec.XScale with
-                     | Some ChartXScale.Temporal -> true
-                     | _ -> false
-
                  let dated (t: ColumnType) : bool =
                      match t with
                      | ColumnType.DateType

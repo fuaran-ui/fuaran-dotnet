@@ -87,6 +87,15 @@ public static partial class Fuaran
                 options.Y2Title is { } y2t ? Fs.Some(y2t.Inner) : Fs.None<FsGen.TextSource>(),
                 options.Y2Format is { } y2f ? Fs.Some(y2f.Inner) : Fs.None<FsGen.Format>(),
                 options.FactField is { } fact ? Fs.Some(fact) : Fs.None<string>(),
+                // Phase 3127 — the value scales, the line's shape, a donut's hole and
+                // a histogram's second column.
+                options.YScale is { } ys ? Fs.Some(ys.Inner) : Fs.None<FsGen.ChartYScale>(),
+                options.Y2Scale is { } y2s ? Fs.Some(y2s.Inner) : Fs.None<FsGen.ChartYScale>(),
+                options.Curve is { } curve ? Fs.Some(curve.ToFs()) : Fs.None<FsGen.CurveMethod>(),
+                options.Markers,
+                options.InnerRadius is { } ir ? Fs.Some(ir) : Fs.None<double>(),
+                options.CentreLabel is { } cl ? Fs.Some(cl.Inner) : Fs.None<FsGen.TextSource>(),
+                options.BinEndField is { } be ? Fs.Some(be) : Fs.None<string>(),
                 Fs.None<Microsoft.FSharp.Core.FSharpFunc<FsRow, FsAction>>())));
 
     /// <summary>A static (non-data-bound) HTML table.</summary>
@@ -314,10 +323,40 @@ public sealed record ChartOptions
 
     /// <summary>
     /// The column whose text identifies the fact each mark draws (Phase 3126),
-    /// emitted as <c>data-fuaran-fact</c> on a bar, a scatter point, a pie slice or a
-    /// heatmap cell.
+    /// emitted as <c>data-fuaran-fact</c> on a bar, a scatter point, a pie or donut
+    /// slice, a histogram bar or a heatmap cell.
     /// </summary>
     public string? FactField { get; init; }
+
+    /// <summary>
+    /// How the value axis is scaled (Phase 3127). Unset runs it from zero; any other
+    /// scale is for a chart of lines or of scatter points.
+    /// </summary>
+    public ChartYScale? YScale { get; init; }
+
+    /// <summary>How the right axis is scaled (Phase 3127), as <see cref="YScale"/> is
+    /// the left one's.</summary>
+    public ChartYScale? Y2Scale { get; init; }
+
+    /// <summary>How a line, or an area's edge, runs between its points (Phase 3127).
+    /// Unset means straight.</summary>
+    public CurveMethod? Curve { get; init; }
+
+    /// <summary>Draw a marker at every point of a line or an area (Phase 3127). A point
+    /// with no neighbour is marked either way.</summary>
+    public bool Markers { get; init; }
+
+    /// <summary>The hole of a donut chart as a share of its radius, above 0 and below 1
+    /// (Phase 3127). Unset takes the host style's default.</summary>
+    public double? InnerRadius { get; init; }
+
+    /// <summary>What a donut's total measures, written in its hole over that total
+    /// (Phase 3127). Unset leaves the hole empty.</summary>
+    public Text? CentreLabel { get; init; }
+
+    /// <summary>The column holding where each bin of a histogram ends (Phase 3127);
+    /// <see cref="XField"/> holds where it starts. The rows are already binned.</summary>
+    public string? BinEndField { get; init; }
 
     /// <summary>
     /// An interval on the single series (Phase 2654): the columns holding each

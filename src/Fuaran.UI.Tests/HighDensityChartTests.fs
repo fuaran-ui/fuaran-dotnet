@@ -605,7 +605,28 @@ let private changes: (string * (ChartSpec<obj> -> ChartSpec<obj>)) list =
           { s with
               Stacked = true
               Normalized = true })
-      "fact ids", (fun s -> { s with FactField = Some "x" }) ]
+      "fact ids", (fun s -> { s with FactField = Some "x" })
+      "instants",
+      (fun s ->
+          { s with
+              XScale = Some ChartXScale.Instant })
+      "from zero, said",
+      (fun s ->
+          { s with
+              YScale = Some ChartYScale.IncludeZero })
+      "logarithmic",
+      (fun s ->
+          { s with
+              YScale = Some ChartYScale.Log10 })
+      "curved",
+      (fun s ->
+          { s with
+              Curve = Some CurveMethod.MonotoneCubic })
+      "marked", (fun s -> { s with Markers = true })
+      "names at the ends",
+      (fun s ->
+          { s with
+              LegendPosition = Some ChartLegendPosition.EndsWithSeries }) ]
 
 let private agCases: (string * ChartSpec<obj> * Row list) list =
     [ for kind in kinds do
@@ -626,6 +647,14 @@ let private agCases: (string * ChartSpec<obj> * Row list) list =
           "Bar, more numeric columns than a chart draws"
           (chart ChartKind.Bar [])
           [ Map.ofList (("x", box "p") :: [ for i in 1..40 -> sprintf "c%02d" i, box (float i) ]) ]
+
+      agCase "Donut" (base' ChartKind.Donut) agRows
+
+      agCase
+          "Histogram"
+          { chart ChartKind.Histogram [ "n" ] with
+              BinEndField = Some "hi" }
+          agRows
 
       agCase
           "Bar, two channels AG has none of"
@@ -790,6 +819,11 @@ let agChartTests =
                         // Read with `Series` alone, which is declined.
                         "Y2Title"
                         "Y2Format"
+                        "Y2Scale"
+                        // A donut's and a histogram's, which are declined as kinds.
+                        "InnerRadius"
+                        "CentreLabel"
+                        "BinEndField"
                         // Declined, on some kind or package.
                         "Series"
                         "Normalized"
@@ -803,7 +837,10 @@ let agChartTests =
                         "Annotations"
                         "ValueFormat"
                         "DataLabels"
-                        "Scale" ])
+                        "Scale"
+                        "YScale"
+                        "Curve"
+                        "Markers" ])
                   "the members `project` reads"
           }
 

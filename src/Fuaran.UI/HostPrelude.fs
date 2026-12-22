@@ -500,6 +500,96 @@ module IsoDate =
     /// place. The predicate half of `tryParts`, for the callers that only refuse.
     let isValid (text: string) : bool = (tryParts text).IsSome
 
+    /// `(y, m, d)` → days since 1970-01-01. Hinnant's `days_from_civil`: exact
+    /// for every proleptic-Gregorian date, no leap table, integer-only.
+    /// Division truncates toward zero — the operands are biased so that is the
+    /// only convention needed.
+    let daysFromCivil (year: int) (month: int) (day: int) : int =
+        let y = if month <= 2 then year - 1 else year
+        let era = (if y >= 0 then y else y - 399) / 400
+        let yoe = y - era * 400 // [0, 399]
+        let mp = if month > 2 then month - 3 else month + 9 // March-based month
+        let doy = (153 * mp + 2) / 5 + day - 1 // [0, 365]
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy // [0, 146096]
+        era * 146097 + doe - 719468
+
+    /// The milliseconds in a day.
+    let dayMs = 86400000.0
+
+    /// The instant a timestamp names, as whole milliseconds since 1970-01-01 UTC
+    /// (Phase 3127, D91). `YYYY-MM-DD`, or that and `THH:MM`, with seconds, a
+    /// fraction of a second (cut to the millisecond) and an offset (`Z`, `±HH:MM`)
+    /// each optional. An offset is converted; without one the time is read as UTC,
+    /// and a bare date is that day's midnight. `None` for everything else: no locale
+    /// spelling, no `24:00`, no sixty-first second.
+    ///
+    /// Plain arithmetic, so every host reads one text as one instant. The result is
+    /// a whole number in a `float`, exact over every year the date part admits.
+    let tryInstant (text: string) : float option =
+        let n = text.Length
+
+        let digitAt (i: int) =
+            i < n && text[i] >= '0' && text[i] <= '9'
+
+        let two (start: int) (most: int) : int option =
+            if digitAt start && digitAt (start + 1) then
+                let v = (int text[start] - int '0') * 10 + (int text[start + 1] - int '0')
+                if v <= most then Some v else None
+            else
+                None
+
+        let isAt (i: int) (c: char) = i < n && text[i] = c
+
+        match tryParts text with
+        | None -> None
+        | Some(y, m, d) ->
+            let midnight = float (daysFromCivil y m d) * dayMs
+
+            if n = 10 then
+                Some midnight
+            else
+                match two 11 23, isAt 13 ':', two 14 59 with
+                | Some hour, true, Some minute ->
+                    let second, afterSecond = if isAt 16 ':' then two 17 59, 19 else Some 0, 16
+
+                    let mutable at = afterSecond
+                    let mutable millis = 0
+                    let mutable ok = true
+
+                    if afterSecond = 19 && isAt 19 '.' then
+                        at <- 20
+                        ok <- digitAt 20
+                        let mutable place = 100
+
+                        while digitAt at do
+                            millis <- millis + (int text[at] - int '0') * place
+                            place <- place / 10
+                            at <- at + 1
+
+                    // Minutes east of UTC.
+                    let offset =
+                        if at = n then
+                            Some 0
+                        elif isAt at 'Z' && at + 1 = n then
+                            Some 0
+                        elif (isAt at '+' || isAt at '-') && at + 6 = n && isAt (at + 3) ':' then
+                            match two (at + 1) 23, two (at + 4) 59 with
+                            | Some hh, Some mm ->
+                                let minutes = hh * 60 + mm
+                                Some(if text[at] = '-' then -minutes else minutes)
+                            | _ -> None
+                        else
+                            None
+
+                    match second, offset with
+                    | Some second, Some offset when ok ->
+                        Some(
+                            midnight
+                            + float ((hour * 60 + minute - offset) * 60000 + second * 1000 + millis)
+                        )
+                    | _ -> None
+                | _ -> None
+
 // ─── Row-field projection (promoted by Phase 1491). The row-key / band-label
 //     floor: what STRING a named field of a `Row` presents as. It lived in the
 //     renderer's binding resolver, which is downstream of the pre-emit

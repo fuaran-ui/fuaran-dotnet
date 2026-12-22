@@ -2404,7 +2404,9 @@ let private decodeChartKind (path: string) (j: Json) : Result<ChartKind, DecodeE
     | JString "Pie" -> Ok ChartKind.Pie
     | JString "Scatter" -> Ok ChartKind.Scatter
     | JString "Heatmap" -> Ok ChartKind.Heatmap
-    | JString s -> unknownEnumCase path s "Line | Bar | Area | Pie | Scatter | Heatmap"
+    | JString "Donut" -> Ok ChartKind.Donut
+    | JString "Histogram" -> Ok ChartKind.Histogram
+    | JString s -> unknownEnumCase path s "Line | Bar | Area | Pie | Scatter | Heatmap | Donut | Histogram"
     | _ -> wrongType path "JSON string (ChartKind)"
 
 /// A `DataGrid`'s `pageSize`: an integer of 1 or more (Phase 2965: one rule, read by the grid
@@ -2473,7 +2475,8 @@ let private decodeChartLegendPosition (path: string) (j: Json) : Result<ChartLeg
     | JString "Right" -> Ok ChartLegendPosition.Right
     | JString "Bottom" -> Ok ChartLegendPosition.Bottom
     | JString "None" -> Ok ChartLegendPosition.None
-    | JString s -> unknownEnumCase path s "Top | Right | Bottom | None"
+    | JString "EndsWithSeries" -> Ok ChartLegendPosition.EndsWithSeries
+    | JString s -> unknownEnumCase path s "Top | Right | Bottom | None | EndsWithSeries"
     | _ -> wrongType path "JSON string (ChartLegendPosition)"
 
 let private decodeChartDataLabels (path: string) (j: Json) : Result<ChartDataLabels, DecodeError> =
@@ -2487,7 +2490,8 @@ let private decodeChartXScale (path: string) (j: Json) : Result<ChartXScale, Dec
     match j with
     | JString "Category" -> Ok ChartXScale.Category
     | JString "Temporal" -> Ok ChartXScale.Temporal
-    | JString s -> unknownEnumCase path s "Category | Temporal"
+    | JString "Instant" -> Ok ChartXScale.Instant
+    | JString s -> unknownEnumCase path s "Category | Temporal | Instant"
     | _ -> wrongType path "JSON string (ChartXScale)"
 
 let private decodeChartSeriesKind (path: string) (j: Json) : Result<ChartSeriesKind, DecodeError> =
@@ -9493,6 +9497,23 @@ let private decodeChartScale (path: string) (j: Json) : Result<ChartScale, Decod
             | _, _, Error e -> Error e
         | Ok other -> unknownDuCase path other "Sequential | Diverging"
 
+/// Phase 3127 (D91) — how a value axis is scaled. Whether the chart admits the
+/// scale, and whether a threshold is one, is the validator's (FUARAN212).
+let private decodeChartYScale (path: string) (j: Json) : Result<ChartYScale, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        match requireDiscriminator path fields with
+        | Error e -> Error e
+        | Ok "IncludeZero" -> Ok ChartYScale.IncludeZero
+        | Ok "FitData" -> Ok ChartYScale.FitData
+        | Ok "Log10" -> Ok ChartYScale.Log10
+        | Ok "SymLog" ->
+            requireField path fields "linearThreshold" "symmetric-log threshold (a JSON number)"
+            |> Result.bind (requireFloat (path + ".linearThreshold"))
+            |> Result.map ChartYScale.SymLog
+        | Ok other -> unknownDuCase path other "IncludeZero | FitData | Log10 | SymLog"
+
 let private decodeChartAnnotation (path: string) (j: Json) : Result<ChartAnnotation, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
@@ -9830,6 +9851,42 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             | _, _, _, Error e, _
             | _, _, _, _, Error e -> Error e
 
+        // The value scales, the line's shape, a donut's hole and a histogram's
+        // second column (Phase 3127, D91). Each is absent by default and OMITS on
+        // the wire; what each needs beside it is the validator's (FUARAN172,
+        // FUARAN209, FUARAN212-FUARAN214).
+        let optional
+            (name: string)
+            (decode: string -> Json -> Result<'v, DecodeError>)
+            : Result<'v option, DecodeError> =
+            match tryField fields name with
+            | None -> Ok None
+            | Some v -> decode (path + "." + name) v |> Result.map Some
+
+        let scalesR: Result<ChartYScale option * ChartYScale option, DecodeError> =
+            match optional "yScale" decodeChartYScale, optional "y2Scale" decodeChartYScale with
+            | Ok yScale, Ok y2Scale -> Ok(yScale, y2Scale)
+            | Error e, _
+            | _, Error e -> Error e
+
+        let formR =
+            match
+                scalesR,
+                optional "curve" decodeCurveMethod,
+                fieldOrDefault fields "markers" false (requireBool (path + ".markers")),
+                optional "innerRadius" requireFloat,
+                optTextSourceR "centreLabel",
+                optString "binEndField"
+            with
+            | Ok scales, Ok curve, Ok markers, Ok innerRadius, Ok centreLabel, Ok binEndField ->
+                Ok(scales, curve, markers, innerRadius, centreLabel, binEndField)
+            | Error e, _, _, _, _, _
+            | _, Error e, _, _, _, _
+            | _, _, Error e, _, _, _
+            | _, _, _, Error e, _, _
+            | _, _, _, _, Error e, _
+            | _, _, _, _, _, Error e -> Error e
+
         // `stacked` (Phase 126, restated Phase 1585): OMIT-AT-DEFAULT. The IDL
         // declares it `omitDefault false`, so the encoder emits it only when it
         // is `true` and absence means `false` BY CONTRACT — not, as this note
@@ -9870,7 +9927,8 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             scaleR,
             withheldFieldR,
             channelsR,
-            combinationR
+            combinationR,
+            formR
         with
         | Ok kind,
           Ok source,
@@ -9888,7 +9946,8 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
           Ok scale,
           Ok withheldField,
           Ok(interval, sizeField, sortBy, pathField, orientation, facetField),
-          Ok(series, normalized, y2Title, y2Format, factField) ->
+          Ok(series, normalized, y2Title, y2Format, factField),
+          Ok((yScale, y2Scale), curve, markers, innerRadius, centreLabel, binEndField) ->
             Ok
                 { Source = source
                   Kind = kind
@@ -9917,25 +9976,33 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
                   Y2Title = y2Title
                   Y2Format = y2Format
                   FactField = factField
+                  YScale = yScale
+                  Y2Scale = y2Scale
+                  Curve = curve
+                  Markers = markers
+                  InnerRadius = innerRadius
+                  CentreLabel = centreLabel
+                  BinEndField = binEndField
                   OnPointClick = onPointClick
                   Stacked = stacked }
-        | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e -> Error e
+        | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e -> Error e
 
 let private decodeMapSpec (path: string) (j: Json) : Result<MapSpec<obj>, DecodeError> =
     match requireObject path j with
@@ -12354,6 +12421,12 @@ module Coerce =
         viaJsonOpt (listOf decodeChartAnnotation) v
 
     let internal tryChartScaleOption (v: obj) : Result<ChartScale option, DecodeError> = viaJsonOpt decodeChartScale v
+
+    let internal tryChartYScaleOption (v: obj) : Result<ChartYScale option, DecodeError> =
+        viaJsonOpt decodeChartYScale v
+
+    let internal tryCurveMethodOption (v: obj) : Result<CurveMethod option, DecodeError> =
+        viaJsonOpt decodeCurveMethod v
 
     let internal tryChartIntervalOption (v: obj) : Result<ChartInterval option, DecodeError> =
         viaJsonOpt decodeChartInterval v

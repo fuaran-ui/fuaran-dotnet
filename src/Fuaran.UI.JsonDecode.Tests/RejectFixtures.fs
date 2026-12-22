@@ -2470,6 +2470,43 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.shapes[0].style.strokeDash"
         IsOp = false
         Description = "A DrawStyle strokeDash in SVG's own spelling, a STRING, not a list of lengths (Phase 3126)" }
+      // Phase 3127 (D91) — a chart's scales, its curve and a donut's hole.
+      { Id = "reject-chart-yscale-string"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Line","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"],"yScale":"Log10"},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.yScale"
+        IsOp = false
+        Description =
+          "A Chart yScale spelled as a bare STRING. SymLog has a member of its own, so every scale is a tagged object (Phase 3127)" }
+      { Id = "reject-chart-yscale-unknown-case"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Line","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"],"yScale":{"$type":"Log2"}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.yScale.$type"
+        IsOp = false
+        Description = "A Chart yScale no axis has: a logarithm is to base ten (Phase 3127)" }
+      { Id = "reject-chart-symlog-missing-threshold"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Line","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"],"yScale":{"$type":"SymLog"}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.yScale.linearThreshold"
+        IsOp = false
+        Description = "A SymLog with no linearThreshold, which is the part of the axis it draws to scale (Phase 3127)" }
+      { Id = "reject-chart-curve-unknown"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","curve":"Bezier","kind":"Line","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.curve"
+        IsOp = false
+        Description = "A Chart curve no line has (Phase 3127)" }
+      { Id = "reject-chart-innerradius-string"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","innerRadius":"60%","kind":"Donut","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.innerRadius"
+        IsOp = false
+        Description = "A Donut innerRadius written as a percentage, not as a share of the radius (Phase 3127)" }
       // ─── Phase 1122 — the timed-advance interval's POSITIVE floor ─────
       //
       // Three vectors, and each pins a different way the slot can be got

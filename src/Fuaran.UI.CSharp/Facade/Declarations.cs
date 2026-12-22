@@ -65,6 +65,31 @@ public sealed record ChartInterval
 }
 
 /// <summary>
+/// How a chart's value axis is scaled (Phase 3127). A chart that states none runs
+/// its axis from zero, which is <see cref="IncludeZero"/>.
+/// </summary>
+public sealed record ChartYScale
+{
+    private ChartYScale(FsGen.ChartYScale inner) => Inner = inner;
+
+    internal FsGen.ChartYScale Inner { get; }
+
+    /// <summary>A linear axis that runs from zero, or through it.</summary>
+    public static ChartYScale IncludeZero { get; } = new(FsGen.ChartYScale.IncludeZero);
+
+    /// <summary>A linear axis fitted to the values drawn. For lines and scatter points.</summary>
+    public static ChartYScale FitData { get; } = new(FsGen.ChartYScale.FitData);
+
+    /// <summary>A logarithmic axis. Every value read against it must be above zero.</summary>
+    public static ChartYScale Log10 { get; } = new(FsGen.ChartYScale.Log10);
+
+    /// <summary>Logarithmic away from zero on both sides, and linear within
+    /// <paramref name="linearThreshold"/> of it: finite and above zero.</summary>
+    public static ChartYScale SymLog(double linearThreshold) =>
+        new(FsGen.ChartYScale.NewSymLog(linearThreshold));
+}
+
+/// <summary>
 /// One series of a bar, line or area chart (Phase 3126). Only <see cref="Field"/>
 /// is required; every other member left unset means what <c>YFields</c> means.
 /// </summary>

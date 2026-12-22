@@ -39,6 +39,11 @@ Friend Module VisualisationMapping
                 .Normalized = AttrBool(el, "normalized"),
                 .Y2Title = OptText(el, "y2-title"),
                 .FactField = OptStr(el, "fact-field"),
+                .Curve = OptEnum(Of Csharp.CurveMethod)(el, "curve"),
+                .Markers = AttrBool(el, "markers"),
+                .InnerRadius = OptDoubleAttr(el, "inner-radius"),
+                .CentreLabel = OptText(el, "centre-label"),
+                .BinEndField = OptStr(el, "bin-end-field"),
                 .Stacked = AttrBool(el, "stacked")})
 
         d("Table") = Function(el) Csharp.Fuaran.Table(

@@ -5199,6 +5199,86 @@ let chartNormalized: Node<obj> =
         ))
         None
 
+/// Phase 3127 (D91) — a line chart over instants, its left axis fitted and its right
+/// one logarithmic, smoothed, marked and named at its lines' ends.
+[<NodeFixture "Visualisation/Chart (Phase 3127 — yScale, y2Scale, Instant, curve, markers and EndsWithSeries)">]
+let chartScalesAndCurve: Node<obj> =
+    node
+        "chart-scales-and-curve"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("latency", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Line
+                XField = "at"
+                XScale = Some ChartXScale.Instant
+                Series =
+                    Some
+                        [ Defaults.chartSeries "p50"
+                          { Defaults.chartSeries "requests" with
+                              Axis = Some ChartSeriesAxis.Secondary } ]
+                YScale = Some ChartYScale.FitData
+                Y2Scale = Some ChartYScale.Log10
+                Curve = Some CurveMethod.MonotoneCubic
+                Markers = true
+                LegendPosition = Some ChartLegendPosition.EndsWithSeries
+                Annotations =
+                    Some
+                        [ ChartAnnotation.EventMarker(
+                              ChartAnnotationX.Date "2026-03-01T09:45Z",
+                              Some(TextSource.Literal "Deploy")
+                          ) ] }
+        ))
+        None
+
+/// Phase 3127 (D91) — `SymLog`, the one scale with a member of its own, and the curve
+/// that is straight lines, said aloud.
+[<NodeFixture "Visualisation/Chart (Phase 3127 — a symmetric logarithmic scale and its threshold, and a linear curve)">]
+let chartSymLog: Node<obj> =
+    node
+        "chart-symlog"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("ledger", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Line
+                XField = "day"
+                YFields = [ "balance" ]
+                Curve = Some CurveMethod.Linear
+                YScale = Some(ChartYScale.SymLog 0.5) }
+        ))
+        None
+
+/// Phase 3127 (D91) — a `Donut`: the hole's share of the radius, and what its total
+/// measures.
+[<NodeFixture "Visualisation/Chart (Phase 3127 — Donut: innerRadius and centreLabel)">]
+let chartDonut: Node<obj> =
+    node
+        "chart-donut"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("spend", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Donut
+                XField = "channel"
+                YFields = [ "amount" ]
+                InnerRadius = Some 0.7
+                CentreLabel = Some(TextSource.Literal "Spend") }
+        ))
+        None
+
+/// Phase 3127 (D91) — a `Histogram`: rows that are already bins, by their two bounds.
+[<NodeFixture "Visualisation/Chart (Phase 3127 — Histogram: binEndField)">]
+let chartHistogram: Node<obj> =
+    node
+        "chart-histogram"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("ages", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Histogram
+                XField = "from"
+                BinEndField = Some "to"
+                YFields = [ "people" ] }
+        ))
+        None
+
 /// Phase 881 — `dataLabels`: whether the values are written onto the picture.
 /// The PRESENT half of the pair; every other chart fixture pins the absent
 /// half, which means `Off` — and `Off` is also the default, so an absent field

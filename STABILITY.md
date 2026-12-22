@@ -7887,6 +7887,36 @@ decision is D90 (`docs/DECISIONS.md`).
   `ChartColumns.series`.
 - **Recompile.**
 
+### What rides this slot — Phase 3127 (value scales, time to the millisecond, curves, names at the lines' ends, donuts and histograms)
+
+**Class: breaking.** On the wire every member is new and optional. On the .NET surface it is breaking by the record rule:
+`ChartSpec` gains seven fields, `ChartStyle` four, and six closed unions gain cases. The decision is D91
+(`docs/DECISIONS.md`).
+
+**What a consumer gains.**
+
+- **`ChartSpec.YScale`** and **`Y2Scale`** — `ChartYScale.FitData`, `Log10` or `SymLog threshold`, for lines and scatter
+  points; `None` is the axis from zero every chart had. A logarithmic chart that holds a value at or below zero is refused:
+  `ChartRefusal.NonPositiveOnLog`.
+- **`ChartXScale.Instant`** — an x axis of timestamps to the millisecond, in UTC. **`Charts.Instants`** is its calendar.
+- **`ChartSpec.Curve`** and **`Markers`** — how lines and area edges run between their points, and a circle at each.
+- **`ChartLegendPosition.EndsWithSeries`** — each series' name beside its last point; the legend where they do not fit.
+- **`ChartKind.Donut`** with **`InnerRadius`** and **`CentreLabel`**, and **`ChartKind.Histogram`** with
+  **`BinEndField`**, over rows that are already bins.
+- **A refused chart shows why.** The words that were in its description alone are drawn under its title.
+- **FUARAN212** to **FUARAN214** refuse what no chart draws, and FUARAN086, FUARAN087, FUARAN088, FUARAN089, FUARAN097,
+  FUARAN172 and FUARAN209 judge the new members too.
+
+**What a consumer pays.**
+
+- **Record construction.** A full literal of `ChartSpec` or `ChartStyle` needs the new fields (FS0764); one built from
+  `Defaults.chart` or `ChartStyle.defaults` is unaffected.
+- **Exhaustive matches** on `ChartKind`, `ChartXScale`, `ChartLegendPosition`, `PreEmitDefect`, `ChartRefusal` or
+  `AgChartPlan`'s `FallbackReason` gain cases.
+- **Some charts look different.** A line or an area that holds a value between two gaps now marks it with a circle, a
+  refused chart shows its words, and an axis whose step is under 0.01 has its true ticks.
+- **Recompile.**
+
 ## 0.124.0 (RELEASED — tagged v0.124.0 at fc4e4aad, 2026-12-22) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
 
 - **The slot opened after 0.123.0 was released (`fuaran#2777`, tagged `v0.123.0` at 83bbb335).** Phase 2777's entries follow.

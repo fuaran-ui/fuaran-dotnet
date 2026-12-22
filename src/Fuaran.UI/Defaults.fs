@@ -597,6 +597,13 @@ let chart<'Msg> : ChartSpec<'Msg> =
       Y2Title = Option.None
       Y2Format = Option.None
       FactField = Option.None
+      YScale = Option.None
+      Y2Scale = Option.None
+      Curve = Option.None
+      Markers = false
+      InnerRadius = Option.None
+      CentreLabel = Option.None
+      BinEndField = Option.None
       OnPointClick = Option.None
       Stacked = false }
 

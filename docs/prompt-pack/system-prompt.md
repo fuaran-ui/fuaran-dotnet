@@ -324,7 +324,7 @@ InputKind =
 | Select { label:TextSource; source:Binding_list_SelectOption; affordance?:Affordance; disabled?:Binding_bool; groups?:SelectOptionGroup[]; multiple?:bool; placeholder?:TextSource; value?:Binding_str_choice; values?:Binding_list_str }
 VisKind =
 | DataGrid { columns:ColumnErased[]; source:Binding_hosted; defaultSort?:{ column:int; direction:"asc"|"desc" }; editOpKey?:str; editStateKey?:str; editable?:bool; exportable?:bool; keepRowsTogether?:bool; pageSize?:int; pageStateKey?:str; reorderable?:bool; repeatHeader?:bool; rowKeyField?:str; rowTotal?:Binding_int; sortStateKey?:str; staticRows?:{ headers:TextSource[]; rows:TextSource[][]; citations?:TableCitation[]; defaultSort?:{ column:int; direction:"asc"|"desc" }; sortable?:bool }; transferInKey?:str; transferOutKey?:str; windowStateKey?:str }
-| Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; dataLabels?:"Off"|"Ends"; exportable?:bool; facetField?:str; factField?:str; interval?:ChartInterval; legendPosition?:"Top"|"Right"|"Bottom"|"None"; normalized?:bool; orientation?:Orientation; pathField?:str; scale?:ChartScale; series?:ChartSeriesSpec[]; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; withheldField?:str; xScale?:"Category"|"Temporal"; xTitle?:TextSource; y2Format?:Format; y2Title?:TextSource; yTitle?:TextSource }
+| Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"|"Donut"|"Histogram"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; binEndField?:str; centreLabel?:TextSource; curve?:CurveMethod; dataLabels?:"Off"|"Ends"; exportable?:bool; facetField?:str; factField?:str; innerRadius?:num; interval?:ChartInterval; legendPosition?:"Top"|"Right"|"Bottom"|"None"|"EndsWithSeries"; markers?:bool; normalized?:bool; orientation?:Orientation; pathField?:str; scale?:ChartScale; series?:ChartSeriesSpec[]; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; withheldField?:str; xScale?:"Category"|"Temporal"|"Instant"; xTitle?:TextSource; y2Format?:Format; y2Scale?:ChartYScale; y2Title?:TextSource; yScale?:ChartYScale; yTitle?:TextSource }
 | Map { centreLatitude:num; centreLongitude:num; source:Binding_list_MapMarker; zoom:int }
 TreeOp =
 | EditNode { newKind:NodeKind; target:str }
@@ -599,6 +599,11 @@ ChartAnnotationX =
 ChartScale =
 | Sequential { max?:num; min?:num }
 | Diverging { max?:num; midpoint?:num; min?:num }
+ChartYScale =
+| IncludeZero
+| FitData
+| Log10
+| SymLog { linearThreshold:num }
 ColumnWidth =
 | Auto
 | Fixed { pixels:int }
@@ -625,7 +630,7 @@ FormFieldKind =
 | Rating { max:int; allowHalf?:bool; value?:Binding_float }
 | Color { value?:Binding_str }
 | Tokens { allowFreeText?:bool; suggestions?:Binding_list_SelectOption; value?:Binding_list_str }
-| Curve { x:{ max:num; min:num }; y:{ max:num; min:num }; method?:"linear"|"step"|"monotoneCubic"; value?:Binding_list_list_float }
+| Curve { x:{ max:num; min:num }; y:{ max:num; min:num }; method?:CurveMethod; value?:Binding_list_list_float }
 | Slider { max:num; min:num; step?:num; unit?:str; value?:Binding_float }
 Format =
 | Number { decimals?:int }
@@ -745,6 +750,7 @@ TreeItem { id:str; label:TextSource; children?:TreeItem[]; icon?:str }
 ViewBox { height:num; minX:num; minY:num; width:num }
 AggFn = "sum"|"mean"|"min"|"max"|"count"|"median"|"stddev"|"first"|"last"|"countDistinct"
 Appearance = "Auto"|"Plain"|"Subtle"|"Outline"|"Solid"
+CurveMethod = "linear"|"step"|"monotoneCubic"
 DateTimeVariant = "Date"|"Time"|"DateTime"
 DurationStyle = "Compact"|"Clock"|"Long"
 DurationUnit = "Seconds"|"Minutes"|"Hours"

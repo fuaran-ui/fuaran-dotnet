@@ -637,10 +637,10 @@ let private defs: (string * J) list =
       // `auto` is the identity and is omitted at it, but it stays spellable so a
       // document may state the default explicitly.
       "TextDirection", enumDef [ "auto"; "ltr"; "rtl" ]
-      "ChartKind", enumDef [ "Line"; "Bar"; "Area"; "Pie"; "Scatter"; "Heatmap" ]
-      "ChartLegendPosition", enumDef [ "Top"; "Right"; "Bottom"; "None" ]
+      "ChartKind", enumDef [ "Line"; "Bar"; "Area"; "Pie"; "Scatter"; "Heatmap"; "Donut"; "Histogram" ]
+      "ChartLegendPosition", enumDef [ "Top"; "Right"; "Bottom"; "None"; "EndsWithSeries" ]
       "ChartDataLabels", enumDef [ "Off"; "Ends" ]
-      "ChartXScale", enumDef [ "Category"; "Temporal" ]
+      "ChartXScale", enumDef [ "Category"; "Temporal"; "Instant" ]
       "ChartSeriesKind", enumDef [ "Bar"; "Line"; "Area" ]
       "ChartSeriesAxis", enumDef [ "Primary"; "Secondary" ]
       "ChartSeriesRole", enumDef [ "Actual"; "Forecast"; "Comparison" ]
@@ -2148,6 +2148,15 @@ let private defs: (string * J) list =
             "y2Title", ref "TextSource"
             "y2Format", ref "Format"
             "factField", str
+            // Phase 3127 (D91). What each needs beside it is the validator's
+            // (FUARAN172, FUARAN209, FUARAN212-FUARAN214), not the schema's.
+            "yScale", ref "ChartYScale"
+            "y2Scale", ref "ChartYScale"
+            "curve", ref "CurveMethod"
+            "markers", boolean
+            "innerRadius", number
+            "centreLabel", ref "TextSource"
+            "binEndField", str
             "onPointClick", closure ]
 
       "ChartInterval", record [ "low"; "high" ] [ "low", str; "high", str ]
@@ -2223,6 +2232,15 @@ let private defs: (string * J) list =
       union
           [ duCase "Sequential" [] [ "min", number; "max", number ]
             duCase "Diverging" [] [ "midpoint", number; "min", number; "max", number ] ]
+
+      // Phase 3127 (D91) — how a value axis is scaled. The threshold belongs to the
+      // one case that reads it; whether it is one is the validator's (FUARAN212).
+      "ChartYScale",
+      union
+          [ duCase "IncludeZero" [] []
+            duCase "FitData" [] []
+            duCase "Log10" [] []
+            duCase "SymLog" [ "linearThreshold" ] [ "linearThreshold", number ] ]
 
       "MapMarker",
       record [ "label"; "latitude"; "longitude" ] [ "label", ref "TextSource"; "latitude", number; "longitude", number ]

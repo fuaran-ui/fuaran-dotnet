@@ -333,6 +333,10 @@ public enum ChartKind
     Scatter,
     /// <summary>The <c>Heatmap</c> value of <see cref="ChartKind"/>.</summary>
     Heatmap,
+    /// <summary>The <c>Donut</c> value of <see cref="ChartKind"/>.</summary>
+    Donut,
+    /// <summary>The <c>Histogram</c> value of <see cref="ChartKind"/>.</summary>
+    Histogram,
 }
 
 /// <summary>
@@ -351,6 +355,9 @@ public enum ChartLegendPosition
     Bottom,
     /// <summary>The <c>None</c> value of <see cref="ChartLegendPosition"/>.</summary>
     None,
+    /// <summary>The <c>EndsWithSeries</c> value of <see cref="ChartLegendPosition"/>:
+    /// each name beside its own line's last point (Phase 3127).</summary>
+    EndsWithSeries,
 }
 
 /// <summary>
@@ -382,6 +389,24 @@ public enum ChartXScale
     Category,
     /// <summary>The <c>Temporal</c> value of <see cref="ChartXScale"/>.</summary>
     Temporal,
+    /// <summary>The <c>Instant</c> value of <see cref="ChartXScale"/>: timestamps, placed
+    /// to the millisecond and written in UTC (Phase 3127).</summary>
+    Instant,
+}
+
+/// <summary>
+/// How a chart's lines, and its areas' edges, run between their points (Phase
+/// 3127) — maps to the F# <c>CurveMethod</c>. Leaving <c>ChartOptions.Curve</c>
+/// unset means <c>Linear</c>.
+/// </summary>
+public enum CurveMethod
+{
+    /// <summary>Straight segments between neighbouring points.</summary>
+    Linear,
+    /// <summary>A flat step from each point to the next.</summary>
+    Step,
+    /// <summary>A smooth curve that never overshoots its points.</summary>
+    MonotoneCubic,
 }
 
 /// <summary>

@@ -175,10 +175,10 @@ let private queryRef (b: Binding<'T>) : string option =
     | _ -> None
 
 /// The sink class of a chart's X field, by chart kind, agreeing with the
-/// validator's grounding rules on the same field. A temporal declaration
-/// (`XScale = Temporal`) reads its X as dates, on any kind (FUARAN097). A
-/// scatter otherwise plots X on a numeric scale (FUARAN087's x arm). Every
-/// other kind lays X out as a category.
+/// validator's grounding rules on the same field. A time scale (`XScale =
+/// Temporal` or `Instant`) reads its X as dates, on any kind (FUARAN097). A
+/// scatter otherwise plots X on a numeric scale, and a histogram's X is where
+/// each bin starts (FUARAN087). Every other kind lays X out as a category.
 ///
 /// Phase 2042: X was `Categorical` on every kind, so a scatter over a float X
 /// raised FUARAN066 here while FUARAN087 required exactly that float. One
@@ -187,8 +187,8 @@ let private queryRef (b: Binding<'T>) : string option =
 /// admits int and float only, as it does for every numeric sink.
 let chartXClass (spec: ChartSpec<'Msg>) : BindingSinkClass =
     match spec.XScale, spec.Kind with
-    | Some ChartXScale.Temporal, _ -> BindingSinkClass.Temporal
-    | _, ChartKind.Scatter -> BindingSinkClass.Numeric
+    | Some(ChartXScale.Temporal | ChartXScale.Instant), _ -> BindingSinkClass.Temporal
+    | _, (ChartKind.Scatter | ChartKind.Histogram) -> BindingSinkClass.Numeric
     | _ -> BindingSinkClass.Categorical
 
 let private queryBoundRefsOfNode (n: Node<'Msg>) : QueryBoundRef list =

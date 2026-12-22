@@ -553,6 +553,13 @@ internal sealed class ChartBuilder : NodeBuilder
                 Fs.None<Generated.TextSource>(),
                 Fs.None<Generated.Format>(),
                 Fs.None<string>(),
+                Fs.None<Generated.ChartYScale>(),
+                Fs.None<Generated.ChartYScale>(),
+                Fs.None<Generated.CurveMethod>(),
+                false,
+                Fs.None<double>(),
+                Fs.None<Generated.TextSource>(),
+                Fs.None<string>(),
                 Fs.None<FSharpFunc<FSharpMap<string, object>, FsAction>>()));
     }
 }

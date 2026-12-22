@@ -148,7 +148,10 @@
     "FUARAN208",
     "FUARAN209",
     "FUARAN210",
-    "FUARAN211"
+    "FUARAN211",
+    "FUARAN212",
+    "FUARAN213",
+    "FUARAN214"
   ],
   "abstentionDefault": "Not applicable — the reference implements the whole vocabulary by definition.",
   "abstained": {},

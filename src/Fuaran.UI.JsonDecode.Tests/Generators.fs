@@ -161,20 +161,23 @@ let private genChartKind =
           ChartKind.Area
           ChartKind.Pie
           ChartKind.Scatter
-          ChartKind.Heatmap ]
+          ChartKind.Heatmap
+          ChartKind.Donut
+          ChartKind.Histogram ]
 
 let private genChartLegendPosition =
     Gen.elements
         [ ChartLegendPosition.Top
           ChartLegendPosition.Right
           ChartLegendPosition.Bottom
-          ChartLegendPosition.None ]
+          ChartLegendPosition.None
+          ChartLegendPosition.EndsWithSeries ]
 
 let private genChartDataLabels =
     Gen.elements [ ChartDataLabels.Off; ChartDataLabels.Ends ]
 
 let private genChartXScale =
-    Gen.elements [ ChartXScale.Category; ChartXScale.Temporal ]
+    Gen.elements [ ChartXScale.Category; ChartXScale.Temporal; ChartXScale.Instant ]
 
 let private genAriaRole: Gen<AriaRole> =
     Gen.oneof
@@ -1153,6 +1156,11 @@ let private genChartSeriesSpec: Gen<ChartSeriesSpec> =
               FactField = factField }
     }
 
+let private genChartYScale: Gen<ChartYScale> =
+    Gen.oneof
+        [ Gen.elements [ ChartYScale.IncludeZero; ChartYScale.FitData; ChartYScale.Log10 ]
+          Gen.map ChartYScale.SymLog genFiniteFloat ]
+
 let private genChartSpec: Gen<ChartSpec<obj>> =
     gen {
         let! kind = genChartKind
@@ -1213,6 +1221,15 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
         let! y2Title = genOption genTextSource
         let! y2Format = genOption genFormat
         let! factField = genOption genNonEmptyString
+        // Phase 3127 — the scales, the curve and the two kinds' own members, over any
+        // chart, on the same terms.
+        let! yScale = genOption genChartYScale
+        let! y2Scale = genOption genChartYScale
+        let! curve = genOption (Gen.elements [ CurveMethod.Linear; CurveMethod.MonotoneCubic; CurveMethod.Step ])
+        let! markers = genBool
+        let! innerRadius = genOption genFiniteFloat
+        let! centreLabel = genOption genTextSource
+        let! binEndField = genOption genNonEmptyString
         // Phase 2568 — a query-bound source beside the inline one. `genSmallList`
         // already draws the empty `yFields` a quarter of the time; over a `Query`
         // that empty list is the derived-series form (WIRE_FORMAT §3.6.29), so the
@@ -1251,6 +1268,13 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
                 Y2Title = y2Title
                 Y2Format = y2Format
                 FactField = factField
+                YScale = yScale
+                Y2Scale = y2Scale
+                Curve = curve
+                Markers = markers
+                InnerRadius = innerRadius
+                CentreLabel = centreLabel
+                BinEndField = binEndField
                 Stacked = stacked }
     }
 

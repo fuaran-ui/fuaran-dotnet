@@ -310,6 +310,8 @@ internal static class EnumMap
             ChartKind.Pie => FsGen.ChartKind.Pie,
             ChartKind.Scatter => FsGen.ChartKind.Scatter,
             ChartKind.Heatmap => FsGen.ChartKind.Heatmap,
+            ChartKind.Donut => FsGen.ChartKind.Donut,
+            ChartKind.Histogram => FsGen.ChartKind.Histogram,
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ChartKind case"),
         };
 
@@ -320,6 +322,7 @@ internal static class EnumMap
             ChartLegendPosition.Right => FsGen.ChartLegendPosition.Right,
             ChartLegendPosition.Bottom => FsGen.ChartLegendPosition.Bottom,
             ChartLegendPosition.None => FsGen.ChartLegendPosition.None,
+            ChartLegendPosition.EndsWithSeries => FsGen.ChartLegendPosition.EndsWithSeries,
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ChartLegendPosition case"),
         };
 
@@ -336,7 +339,17 @@ internal static class EnumMap
         {
             ChartXScale.Category => FsGen.ChartXScale.Category,
             ChartXScale.Temporal => FsGen.ChartXScale.Temporal,
+            ChartXScale.Instant => FsGen.ChartXScale.Instant,
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ChartXScale case"),
+        };
+
+    internal static FsGen.CurveMethod ToFs(this CurveMethod v) =>
+        v switch
+        {
+            CurveMethod.Linear => FsGen.CurveMethod.Linear,
+            CurveMethod.Step => FsGen.CurveMethod.Step,
+            CurveMethod.MonotoneCubic => FsGen.CurveMethod.MonotoneCubic,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared CurveMethod case"),
         };
 
     internal static FsGen.ChartSeriesKind ToFs(this ChartSeriesKind v) =>

@@ -283,7 +283,23 @@ let all: Vector list =
       v
           "validate-drawing-dash-of-zero-length"
           "A Drawing with a strokeDash holding a zero (FUARAN211). SVG draws such a list one way and a canvas another, so a dash is one to eight positive lengths. Two shapes share the bad dash and it is one finding, on the drawing."
-          """{"id":"d","kind":{"$type":"Drawing","shapes":[{"$type":"Line","style":{"strokeDash":[4,0]},"x1":0,"x2":10,"y1":0,"y2":10},{"$type":"Line","style":{"strokeDash":[4,0]},"x1":10,"x2":0,"y1":0,"y2":10}],"style":{},"viewBox":{"height":10,"minX":0,"minY":0,"width":10}}}""" ]
+          """{"id":"d","kind":{"$type":"Drawing","shapes":[{"$type":"Line","style":{"strokeDash":[4,0]},"x1":0,"x2":10,"y1":0,"y2":10},{"$type":"Line","style":{"strokeDash":[4,0]},"x1":10,"x2":0,"y1":0,"y2":10}],"style":{},"viewBox":{"height":10,"minX":0,"minY":0,"width":10}}}"""
+      v
+          "validate-chart-log-scale-under-bars"
+          "A Chart whose bars stand on a logarithmic axis (FUARAN212): a bar is as long as its value only from zero, which that axis does not have. The finding is on the chart, at $."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"Static","value":[{"away":2,"home":1,"month":"Jan"}]},"xField":"month","yFields":["home"],"yScale":{"$type":"Log10"}}}"""
+      v
+          "validate-chart-log-scale-holding-zero"
+          "A Chart that draws a zero on a logarithmic axis (FUARAN212). The row is static, so it is refused before it is drawn."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Line","source":{"$type":"Static","value":[{"home":3,"month":"Jan"},{"home":0,"month":"Feb"}]},"xField":"month","yFields":["home"],"yScale":{"$type":"Log10"}}}"""
+      v
+          "validate-histogram-overlapping-bins"
+          "A Histogram whose second bin starts inside its first (FUARAN213): the values they share would be counted twice."
+          """{"id":"c","kind":{"$type":"Chart","binEndField":"to","kind":"Histogram","source":{"$type":"Static","value":[{"from":0,"people":4,"to":10},{"from":5,"people":9,"to":15}]},"xField":"from","yFields":["people"]}}"""
+      v
+          "validate-donut-without-a-hole"
+          "A Donut whose hole is as wide as the ring (FUARAN214), which leaves nothing to draw."
+          """{"id":"c","kind":{"$type":"Chart","innerRadius":1,"kind":"Donut","source":{"$type":"Static","value":[{"amount":3,"channel":"Search"}]},"xField":"channel","yFields":["amount"]}}""" ]
 
 /// Every node object in a canonical document, in document order, with its
 /// JSONPath. A node is the root or an object at a position that holds one

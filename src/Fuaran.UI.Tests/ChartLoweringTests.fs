@@ -1780,6 +1780,9 @@ let private xAxisTitleY (ds: DrawingSpec) : float =
             Some y
         | _ -> None)
 
+/// A chart's kind as the wire writes it.
+let private kindToken (kind: ChartKind) : string = sprintf "%A" kind
+
 /// The neutral input contract (for the Phase 527 cross-host hosts).
 let private inputJson (case: Case) : string =
     let esc (s: string) =
@@ -1806,14 +1809,7 @@ let private inputJson (case: Case) : string =
             "{" + String.concat "," cells + "}")
         |> String.concat ","
 
-    let kind =
-        match case.Kind with
-        | ChartKind.Bar -> "Bar"
-        | ChartKind.Line -> "Line"
-        | ChartKind.Area -> "Area"
-        | ChartKind.Pie -> "Pie"
-        | ChartKind.Scatter -> "Scatter"
-        | ChartKind.Heatmap -> "Heatmap"
+    let kind = kindToken case.Kind
 
     // Phase 1143 — a `TextSource` in canonical wire JSON. The `Literal` arm is
     // the BARE STRING (0.2.0 canonical form, WIRE_FORMAT 16), so every pre-1143
@@ -5661,14 +5657,7 @@ let private derivedInputJson (case: DerivedCase) : string =
             | :? float as f -> DrawingSvg.formatNum f
             | other -> failwithf "a derived-series cell is a string, float, bool or null, not %A" other
 
-    let kind =
-        match case.Kind with
-        | ChartKind.Bar -> "Bar"
-        | ChartKind.Line -> "Line"
-        | ChartKind.Area -> "Area"
-        | ChartKind.Pie -> "Pie"
-        | ChartKind.Scatter -> "Scatter"
-        | ChartKind.Heatmap -> "Heatmap"
+    let kind = kindToken case.Kind
 
     let rows =
         case.Rows
@@ -7071,14 +7060,7 @@ let private withheldInputJson (case: WithheldCase) : string =
         | WNull -> Some "null"
         | WAbsent -> None
 
-    let kind =
-        match case.Kind with
-        | ChartKind.Bar -> "Bar"
-        | ChartKind.Line -> "Line"
-        | ChartKind.Area -> "Area"
-        | ChartKind.Pie -> "Pie"
-        | ChartKind.Scatter -> "Scatter"
-        | ChartKind.Heatmap -> "Heatmap"
+    let kind = kindToken case.Kind
 
     let rows =
         case.Rows
@@ -7207,13 +7189,15 @@ let withheldTests =
                      |> List.filter (fun sh ->
                          match sh with
                          | Shape.Polyline(_, s) -> s.MarkId = Some series
+                         // A run of one point is a marker (Phase 3127).
+                         | Shape.Circle(_, _, _, s) -> s.MarkId = Some(series + "|09")
                          | _ -> false)
                      |> List.length
 
                  Expect.equal (runs "line-missing" "trial") 2 "W1-W2, then W4-W5"
                  Expect.equal (runs "line-missing" "paid") 1 "W1-W4, the missing W5 shortens it"
                  Expect.equal (runs "area-missing" "users") 2 "Mon-Tue, then Thu-Fri"
-                 Expect.equal (runs "area-stacked-missing" "search") 2 "09, then 11-12"
+                 Expect.equal (runs "area-stacked-missing" "search") 2 "09 alone, then 11-12"
              }
 
              test "a withheld datum draws an outlined placeholder with its own mark and a 'withheld' readout" {
@@ -7831,14 +7815,7 @@ let private channelInputJson (case: ChannelCase) : string =
         | WNull -> Some "null"
         | WAbsent -> None
 
-    let kind =
-        match case.Kind with
-        | ChartKind.Bar -> "Bar"
-        | ChartKind.Line -> "Line"
-        | ChartKind.Area -> "Area"
-        | ChartKind.Pie -> "Pie"
-        | ChartKind.Scatter -> "Scatter"
-        | ChartKind.Heatmap -> "Heatmap"
+    let kind = kindToken case.Kind
 
     let rows =
         case.Rows

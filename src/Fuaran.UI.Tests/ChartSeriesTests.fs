@@ -26,22 +26,7 @@ open Fuaran.UI.Types
 open Fuaran.UI.Ops
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.Renderer
-
-type private Case =
-    {
-        Name: string
-        Spec: ChartSpec<obj>
-        Columns: string list
-        /// The cells of each row, in column order. A missing one is left out.
-        Rows: JVal option list list
-    }
-
-let private n (v: float) = Some(JFloat v)
-let private t (s: string) = Some(JStr s)
-let private flag (b: bool) = Some(JBool b)
-let private none: JVal option = None
-
-let private lit (s: string) = Some(TextSource.Literal s)
+open Fuaran.UI.Tests.ChartGoldens
 
 let private bySeries (kind: ChartKind) (x: string) (series: ChartSeriesSpec list) : ChartSpec<obj> =
     { Defaults.chart with
@@ -490,169 +475,14 @@ let private cases: Case list =
           [ [ t "Q1"; n 3.0; t "\"><script>alert(1)</script>" ]
             [ t "Q2"; n 5.0; t "a&b 'c' <d> é" ] ] } ]
 
-let private cellOf (cell: JVal) : obj =
-    match cell with
-    | JStr text -> box text
-    | JFloat v -> box v
-    | JBool b -> box b
-    | other -> failwithf "not a cell: %A" other
-
-let private cellsOf (case: Case) (cells: JVal option list) : (string * JVal) list =
-    List.zip case.Columns cells
-    |> List.choose (fun (column, cell) -> cell |> Option.map (fun v -> column, v))
-
-let private rowsOf (case: Case) : Row list =
-    case.Rows
-    |> List.map (
-        cellsOf case
-        >> List.map (fun (column, cell) -> column, cellOf cell)
-        >> Map.ofList
-    )
-
-let private inputJson (case: Case) : string =
-    let onTheWire =
-        { case.Spec with
-            Source = Binding.Query("rows", (fun raw -> unbox raw), None) }
-
-    let data = JArr [ for cells in case.Rows -> JObj(cellsOf case cells) ]
-
-    "{\"data\":"
-    + Canonical.write Rendering.CrossHost data
-    + ",\"node\":"
-    + CanonicalJson.encodeNode (Fuaran.chart ("chart-" + case.Name) onTheWire)
-    + "}"
-
-let private limits = Charts.ChartLimits.defaults
-
-let private diagnosed (case: Case) =
-    Charts.tryLowerWithDiagnostics limits Charts.ChartStyle.defaults case.Spec (rowsOf case)
-
-let private lowered (case: Case) : DrawingSpec = Charts.lower case.Spec (rowsOf case)
-
-let private drawingJson (name: string) (drawing: DrawingSpec) : string =
-    let node: Node<obj> = Fuaran.drawingSpec ("chart-" + name) drawing
-    CanonicalJson.encodeNode node
-
-/// The four files of a case, by the suffix each takes.
-let private filesOf (case: Case) : (string * string) list =
-    [ ".input.json", inputJson case
-      ".expected.json", drawingJson case.Name (lowered case)
-      ".diagnostics.json", (diagnosed case |> Result.map snd |> Charts.ChartLayoutDiagnostics.encode)
-      ".table.json", ChartTableTests.tableJson (Charts.tableModel case.Spec (rowsOf case)) ]
-
 let private find (name: string) : Case =
     cases |> List.find (fun c -> c.Name = name)
 
-// ── Readers of a drawing ─────────────────────────────────────────────────────
-
-let private styleOf (shape: Shape) : DrawStyle =
-    match shape with
-    | Shape.Group(_, s)
-    | Shape.Rectangle(_, _, _, _, _, s)
-    | Shape.Line(_, _, _, _, s)
-    | Shape.Polyline(_, s)
-    | Shape.Polygon(_, s)
-    | Shape.Curve(_, s)
-    | Shape.Circle(_, _, _, s)
-    | Shape.Ellipse(_, _, _, _, s)
-    | Shape.Label(_, _, _, s) -> s
-
-let private wordsOf (text: TextSource option) : string =
-    match text with
-    | Some(TextSource.Literal words) -> words
-    | _ -> ""
-
-let private labels (drawing: DrawingSpec) : (float * float * string * DrawStyle) list =
-    drawing.Shapes
-    |> List.choose (fun shape ->
-        match shape with
-        | Shape.Label(x, y, text, style) -> Some(x, y, wordsOf (Some text), style)
-        | _ -> None)
-
-let private labelTexts (drawing: DrawingSpec) : string list =
-    labels drawing |> List.map (fun (_, _, text, _) -> text)
-
-/// Each datum's bar: its mark, its box and its style.
-let private bars (drawing: DrawingSpec) : (string * (float * float * float * float) * DrawStyle) list =
-    drawing.Shapes
-    |> List.choose (fun shape ->
-        match shape with
-        | Shape.Rectangle(x, y, w, h, _, style) -> style.MarkId |> Option.map (fun mark -> mark, (x, y, w, h), style)
-        | _ -> None)
-
-let private lineOf (field: string) (drawing: DrawingSpec) : (DrawPoint list * DrawStyle) list =
-    drawing.Shapes
-    |> List.choose (fun shape ->
-        match shape with
-        | Shape.Polyline(points, style) when style.MarkId = Some field -> Some(points, style)
-        | _ -> None)
-
-let private opacityOf (style: DrawStyle) : float option =
-    match style.Opacity with
-    | Some(Binding.Static opacity) -> opacity
-    | _ -> None
-
-let private lower (spec: ChartSpec<obj>) (rows: Row list) = Charts.lower spec rows
-
-let private json (spec: ChartSpec<obj>) (rows: Row list) = drawingJson "same" (lower spec rows)
-
 [<Tests>]
 let tests =
-    let fixtureTests =
-        match Fuaran.Tests.CorpusRoot.tryFind () with
-        | None ->
-            [ test "series fixtures absent — skipped (standalone checkout)" {
-                  Expect.isTrue true "wire-format-fixtures/ not found"
-              } ]
-        | Some root ->
-            let dir = Path.Combine(root, "chart-lowering", "series")
-
-            if Environment.GetEnvironmentVariable "FUARAN_EMIT_CHART_LOWERING" = "1" then
-                Directory.CreateDirectory dir |> ignore
-
-                for case in cases do
-                    for suffix, text in filesOf case do
-                        File.WriteAllText(Path.Combine(dir, case.Name + suffix), text)
-
-            [ test "every case reads byte-identically to its committed files, and there are no others" {
-                  for case in cases do
-                      for suffix, text in filesOf case do
-                          let path = Path.Combine(dir, case.Name + suffix)
-
-                          Expect.isTrue
-                              (File.Exists path)
-                              (sprintf "%s%s: missing (FUARAN_EMIT_CHART_LOWERING=1 writes it)" case.Name suffix)
-
-                          Expect.equal text (File.ReadAllText path) (sprintf "%s%s drifted" case.Name suffix)
-
-                  Expect.equal
-                      (Directory.GetFiles dir |> Array.map Path.GetFileName |> set)
-                      (set
-                          [ for case in cases do
-                                for suffix, _ in filesOf case -> case.Name + suffix ])
-                      "no stray file"
-              }
-
-              test "a case's chart comes back off the wire as the chart that was lowered" {
-                  // The family's promise to another host: the input is all it needs.
-                  for case in cases do
-                      let wire = CanonicalJson.encodeNode (Fuaran.chart "c" case.Spec)
-
-                      match JsonDecode.decodeNodeObj wire with
-                      | Error e -> failtestf "%s: %A" case.Name e
-                      | Ok node ->
-                          match node.Kind with
-                          | NodeKind.Chart decoded ->
-                              Expect.equal
-                                  (json decoded (rowsOf case))
-                                  (json case.Spec (rowsOf case))
-                                  (sprintf "%s: decoded, it draws the same" case.Name)
-                          | _ -> failtestf "%s: not a chart" case.Name
-              } ]
-
     testList
         "Chart lowering — series stated one by one (Phase 3126)"
-        [ yield! fixtureTests
+        [ yield! fixtureTests "series" filesOf cases
 
           test "a list of plain columns is the chart `yFields` draws, on every kind and channel" {
               let rows = rowsOf { find "facets" with Name = "same" }
@@ -974,7 +804,13 @@ let tests =
               | other -> failtestf "expected NegativeShares 2, got %A" other
 
               let drawing = lowered case
-              Expect.isEmpty drawing.Shapes "no picture"
+
+              Expect.equal
+                  (labelTexts drawing |> String.concat " ")
+                  (wordsOf drawing.Description)
+                  "its words and no marks"
+
+              Expect.equal (labels drawing).Length drawing.Shapes.Length "nothing but words"
               Expect.stringContains (wordsOf drawing.Description) "2 negative values" "and why"
               Expect.isNone (Charts.tableModel case.Spec (rowsOf case)) "nor a table"
 

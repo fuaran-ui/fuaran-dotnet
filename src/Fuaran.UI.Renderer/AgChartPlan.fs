@@ -29,7 +29,9 @@ module Fuaran.UI.Renderer.AgChartPlan
 //    sortBy        the rows in the declared order
 //    exportable    not the adapter's: the control sits around the drawing
 //    onPointClick  not the model's: the adapter's one listener
-//    y2Title/y2Format  read with `series` alone, which AG is not asked for
+//    y2Title/y2Format/y2Scale  read with `series` alone, which AG is not asked for
+//    innerRadius/centreLabel/binEndField  a Donut's or a Histogram's, which AG is
+//                  not asked for
 //    the rest      a `FallbackReason`
 // ============================================================================
 
@@ -65,7 +67,7 @@ type FallbackReason =
     /// Points sized by AREA from zero; AG's bubble size is a diameter between two
     /// bounds.
     | SizeField
-    /// A calendar axis over the row's own date cells, which AG reads only as
+    /// A calendar axis over the row's own date or timestamp cells, which AG reads only as
     /// `Date` values the row does not hold.
     | TemporalAxis
     /// A reference line, range or event: AG's cross-lines do not widen the value
@@ -91,6 +93,19 @@ type FallbackReason =
     | NormalizedStack
     /// A fact id on each mark (Phase 3126): AG paints a canvas, which holds none.
     | FactField
+    /// An axis that does not run from zero by equal steps (Phase 3127): AG has the
+    /// scales, but not the refusal of a value one cannot place.
+    | ValueScale
+    /// A curve through the points (Phase 3127), which every host lays the same way.
+    | CurveMethod
+    /// A marker on every point (Phase 3127), each its own value's mark.
+    | Markers
+    /// Each series named at the end of its line (Phase 3127), clear of the others.
+    | EndsWithSeries
+    /// A ring of slices (Phase 3127), its total withheld where a slice is.
+    | Donut
+    /// Rows that are already bins (Phase 3127); AG's histogram bins raw rows itself.
+    | Histogram
     /// More numeric columns than a chart draws series, where none was declared:
     /// the lowering says so in the chart's place.
     | TooManySeries of found: int
@@ -117,6 +132,12 @@ module FallbackReason =
         | FallbackReason.StatedSeries -> "stated-series"
         | FallbackReason.NormalizedStack -> "normalized-stack"
         | FallbackReason.FactField -> "fact-field"
+        | FallbackReason.ValueScale -> "value-scale"
+        | FallbackReason.CurveMethod -> "curve-method"
+        | FallbackReason.Markers -> "markers"
+        | FallbackReason.EndsWithSeries -> "ends-with-series"
+        | FallbackReason.Donut -> "donut"
+        | FallbackReason.Histogram -> "histogram"
         | FallbackReason.TooManySeries _ -> "too-many-series"
 
 /// The columns an error bar's two ends are read from.
@@ -199,6 +220,8 @@ let project<'Msg>
         [ match spec.Kind with
           | ChartKind.Heatmap when not enterprise -> FallbackReason.EnterpriseSeries spec.Kind
           | ChartKind.Heatmap when List.length yFields < 2 -> FallbackReason.IncompleteHeatmap
+          | ChartKind.Donut -> FallbackReason.Donut
+          | ChartKind.Histogram -> FallbackReason.Histogram
           | _ -> ()
           if spec.WithheldField.IsSome then
               FallbackReason.WithheldField
@@ -214,8 +237,23 @@ let project<'Msg>
           | Some _, _ -> FallbackReason.IntervalBand
           if spec.SizeField.IsSome then
               FallbackReason.SizeField
-          if spec.XScale = Some ChartXScale.Temporal then
-              FallbackReason.TemporalAxis
+          match spec.XScale with
+          | Some ChartXScale.Temporal
+          | Some ChartXScale.Instant -> FallbackReason.TemporalAxis
+          | Some ChartXScale.Category
+          | None -> ()
+          match spec.YScale with
+          | Some ChartYScale.FitData
+          | Some ChartYScale.Log10
+          | Some(ChartYScale.SymLog _) -> FallbackReason.ValueScale
+          | Some ChartYScale.IncludeZero
+          | None -> ()
+          if spec.Curve.IsSome then
+              FallbackReason.CurveMethod
+          if spec.Markers then
+              FallbackReason.Markers
+          if spec.LegendPosition = Some ChartLegendPosition.EndsWithSeries then
+              FallbackReason.EndsWithSeries
           match spec.Annotations with
           | None
           | Some [] -> ()
@@ -274,7 +312,9 @@ let project<'Msg>
             | ChartKind.Pie, [] -> []
             | ChartKind.Heatmap, row :: value :: _ ->
                 [ AgSeries.Heatmap(spec.XField, row, value, List.ofSeq (Charts.currentChartStyle ()).SequentialRamp) ]
-            | ChartKind.Heatmap, _ -> []
+            | ChartKind.Heatmap, _
+            | ChartKind.Donut, _
+            | ChartKind.Histogram, _ -> []
 
         // A horizontal bar's categories run up the side, so its x axis is AG's `y`.
         let axis key axisType (title: TextSource option) =
@@ -323,6 +363,7 @@ let project<'Msg>
                  | Some ChartLegendPosition.Bottom -> Some "bottom"
                  | Some ChartLegendPosition.Top -> Some "top"
                  | Some ChartLegendPosition.Right -> Some "right"
+                 | Some ChartLegendPosition.EndsWithSeries
                  | Some ChartLegendPosition.None -> None)
               Axes = axes
               Series = series

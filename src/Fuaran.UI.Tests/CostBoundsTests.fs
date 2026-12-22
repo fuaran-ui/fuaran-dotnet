@@ -152,11 +152,18 @@ let tests =
               let drawing =
                   Charts.lowerWith limits (specOf ChartKind.Bar 1 false) (Seq.ofList (rowsOf 50 1))
 
-              Expect.isEmpty drawing.Shapes "the refusal emits no geometry"
+              // Phase 3127 — the words are drawn as well as described, and nothing else is.
+              let drawn =
+                  drawing.Shapes
+                  |> List.map (fun shape ->
+                      match shape with
+                      | Shape.Label(_, _, TextSource.Literal words, _) -> words
+                      | other -> failtestf "the refusal emits no geometry, and drew %A" other)
 
               match drawing.Description with
               | Some(TextSource.Literal text) ->
                   Expect.stringContains text "not rendered" "the refusal says it did not render"
+                  Expect.equal (String.concat " " drawn) text "and shows the reader the same words"
               | other -> failtestf "expected a refusal description, got %A" other
           }
 

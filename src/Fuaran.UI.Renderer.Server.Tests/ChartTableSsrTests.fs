@@ -37,19 +37,21 @@ open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 open Fuaran.UI.Renderer.Server
 
-/// The pre-phase server render of each case, as SHA-256 over its UTF-8 bytes.
+/// The pre-phase server render of each case, as SHA-256 over its UTF-8 bytes. Phase
+/// 3127 (D91) re-cut two: `line-temporal`'s last point stands alone after a gap and is a
+/// circle now, and `bar-refused-series` draws the words of its refusal.
 let private prePhaseDigests: Map<string, string> =
     Map.ofList
         [ "bar-single", "c6123aa053d2232bcb6a9eb82340c1be85a681818c56d2f4f1a7e00f4c8deddd"
           "bar-stacked-currency", "4db349babb5d7bc129486b7fe62a0cfa786863a660c27c99bc8c8ce6fdbbc213"
-          "line-temporal", "081f3b920bef6cc244838b21321bd462306b2c3278aa94b91696b9fdc20e6330"
+          "line-temporal", "a2839a419c60dc76ab2d7b135b3a1488a0f4fca96968502e4af018a5251c522c"
           "pie-percent", "620dd41763c0df6c01667276ffbf61b5b182cba93e58b6d1063ed456ec9459a1"
           "scatter-channels", "2d7a5842dc3c40e507437342582da5d3ebc965e0c524f8d870372d8ddaebb2b1"
           "bar-withheld-sorted", "943ec1b8a1b86a18d37521837beccf54c2b6b2cbf065344a32787c44d3493661"
           "heatmap-withheld", "fb64f167e9960295faf943e0ebfbb23d9de16e5144e0633e0911bac829d5baf1"
           "bar-derived-series", "b599865032bfbbf1e0b13e96bfd98507eb917d89e8026f7fe38fa0e73c98f2b7"
           "bar-no-rows", "2a35ada3fe4e020523a3d23d359d1299e866cb87653f084145dadd6cdc3bcbdd"
-          "bar-refused-series", "4d2ab9df168d29b5283c167ef513e82ba913be33a7d03aa77dd1db2a53196d33" ]
+          "bar-refused-series", "986a6a49b6e1bb3b90c59ade0665122883f2b45cf4a2ebd734a60102cdec29f0" ]
 
 let private sha256 (text: string) : string =
     SHA256.HashData(Encoding.UTF8.GetBytes text)

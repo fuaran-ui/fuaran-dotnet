@@ -381,12 +381,13 @@ let private durationStyle =
 let private iconSize = Declare.enumOf "IconSize" [ "Small"; "Medium"; "Large" ]
 
 let private chartKind =
-    Declare.enumOf "ChartKind" [ "Line"; "Bar"; "Area"; "Pie"; "Scatter"; "Heatmap" ]
+    Declare.enumOf "ChartKind" [ "Line"; "Bar"; "Area"; "Pie"; "Scatter"; "Heatmap"; "Donut"; "Histogram" ]
 
 /// Phase 880 — which edge of the chart the series legend occupies, or `None`,
-/// which suppresses it entirely.
+/// which suppresses it entirely. `EndsWithSeries` (Phase 3127, D91) writes each
+/// name beside its own line's last point instead of in a box.
 let private chartLegendPosition =
-    Declare.enumOf "ChartLegendPosition" [ "Top"; "Right"; "Bottom"; "None" ]
+    Declare.enumOf "ChartLegendPosition" [ "Top"; "Right"; "Bottom"; "None"; "EndsWithSeries" ]
 
 /// Phase 881 — whether a chart writes its values onto the picture, and where.
 /// Deliberately two cases: there is no all-points case, because a number on
@@ -394,8 +395,11 @@ let private chartLegendPosition =
 let private chartDataLabels = Declare.enumOf "ChartDataLabels" [ "Off"; "Ends" ]
 
 /// Phase 882 — what the chart's x axis MEANS: discrete categories, or dates on
-/// a continuous temporal scale. Declared, never inferred.
-let private chartXScale = Declare.enumOf "ChartXScale" [ "Category"; "Temporal" ]
+/// a continuous temporal scale. Declared, never inferred. `Instant` (Phase 3127,
+/// D91) is a case of its own because `Temporal` promises to discard the time of
+/// day: a document that relies on that promise keeps its picture.
+let private chartXScale =
+    Declare.enumOf "ChartXScale" [ "Category"; "Temporal"; "Instant" ]
 
 /// Phase 3126 (D90) — the mark one series of a Cartesian chart is drawn with. Its
 /// own closed enum and not `ChartKind`: a series is a bar, a line or an area over
@@ -3600,6 +3604,20 @@ let visKinds: IdlKind list =
             opt "y2Title" TS
             opt "y2Format" (TUnion("Format", []))
             opt "factField" TStr
+            // Phase 3127 (D91) — how each value axis is scaled, how a line runs
+            // between its points and whether each point is marked, a `Donut`'s
+            // hole and the label over its total, and the second of a
+            // `Histogram`'s two bound columns (`xField` is the first). Each is
+            // absent by default and OMITS on the wire, so every pre-3127 fixture
+            // is byte-unchanged; what each needs beside it is the validator's
+            // (FUARAN172, FUARAN212-FUARAN214).
+            opt "yScale" (TUnion("ChartYScale", []))
+            opt "y2Scale" (TUnion("ChartYScale", []))
+            opt "curve" (TEnum "CurveMethod")
+            omit "markers" TBool (VBool false)
+            opt "innerRadius" TFloat
+            opt "centreLabel" TS
+            opt "binEndField" TStr
             opt "onPointClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Map"
         Category = "Visualisation"
@@ -3992,6 +4010,33 @@ let private chartScale =
       TagRule = UnionTagRule.CaseName
       Discrimination = UnionDiscrimination.Tagged }
 
+/// Phase 3127 (D91) — how a value axis is scaled. Absence means `IncludeZero`,
+/// which is what every value axis was before this union. The threshold is a field
+/// of the one case that reads it, so no other scale can carry one.
+let private chartYScale =
+    { Name = "ChartYScale"
+      Params = []
+      Cases =
+        [ { Tag = "IncludeZero"
+            Fields = []
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "FitData"
+            Fields = []
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "Log10"
+            Fields = []
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "SymLog"
+            Fields = [ req "linearThreshold" TFloat ]
+            Annotations = Annotations.Empty
+            Hosted = None } ]
+      Annotations = Annotations.Empty
+      TagRule = UnionTagRule.CaseName
+      Discrimination = UnionDiscrimination.Tagged }
+
 /// Phase 2654 (D39) — a mark's INTERVAL: the two columns holding each datum's
 /// low and high ends, in the value axis's own units. A row whose either end is
 /// missing draws no interval (the 2809 gap rule); an end pair written backwards
@@ -4301,7 +4346,8 @@ let private declared: Idl =
           chartAnnotationX
           chartAnnotationRange
           chartAnnotation
-          chartScale ]
+          chartScale
+          chartYScale ]
       Enums =
         [ linkProtection
           orientation
@@ -4579,11 +4625,12 @@ let private docs: (string * string) list =
       "kind-field:Callout.heading", "An optional title shown above the body. Omitted means no heading."
       "kind-field:Callout.icon", "An optional icon name shown beside the message. Omitted means no icon."
       "kind:Chart", "Visualisation kind (§4b): a chart of bound rows, plotting `yFields` against `xField`."
-      "kind-field:Chart.kind", "The chart type: line, bar, area, pie, scatter or heatmap."
+      "kind-field:Chart.kind", "The chart type: line, bar, area, pie, scatter, heatmap, donut or histogram."
       "kind-field:Chart.source",
       "The binding that resolves to the rows the chart plots, each row a map of column name to value."
       "kind-field:Chart.stacked", "Whether series are stacked rather than drawn side by side. Omitted means `false`."
-      "kind-field:Chart.xField", "The row column plotted on the x axis."
+      "kind-field:Chart.xField",
+      "The row column plotted on the x axis. On a `Histogram` it holds where each bin starts."
       "kind-field:Chart.yFields",
       "The row columns plotted as series. An empty list, admitted only over a `Query` source, plots every numeric column but `xField` (§3.6.29)."
       "kind-field:Chart.title", "An optional chart title. Omitted means no title."
@@ -4595,10 +4642,10 @@ let private docs: (string * string) list =
       "kind-field:Chart.subtitle",
       "A muted line under the title, the natural place to state units; when present the chart does not add its own display-unit note."
       "kind-field:Chart.legendPosition",
-      "Where the legend sits, or `None` for no legend. Absent means the host style's default position (the right edge), not \"no legend\"."
+      "Where the legend sits, or `None` for no legend. Absent means the host style's default position (the right edge), not \"no legend\". `EndsWithSeries` writes each series' name beside its last point, on a chart of lines and areas."
       "kind-field:Chart.dataLabels", "Whether each value is written onto the plot beside its mark. Absent means `Off`."
       "kind-field:Chart.xScale",
-      "What the x column means: discrete categories, or dates on a continuous temporal scale. Absent means `Category`; `Temporal` over a non-date column is refused before emission (FUARAN097)."
+      "What the x column means: discrete categories, or dates or instants on a continuous temporal scale. Absent means `Category`; `Temporal` or `Instant` over a non-date column is refused before emission (FUARAN097)."
       "kind-field:Chart.annotations",
       "Data-addressed annotations drawn over the chart, such as reference lines. A value address is read against the left axis, and on a `normalized` chart it is a share (0.5 is 50%). Omitted means none."
       "kind-field:Chart.scale",
@@ -4628,7 +4675,21 @@ let private docs: (string * string) list =
       "kind-field:Chart.y2Format",
       "The number format of the right axis and its series' readouts, in the `Format` vocabulary. Absent means the chart's default rendering. Refused where no series is read against that axis (FUARAN209)."
       "kind-field:Chart.factField",
-      "The column whose text identifies the fact each mark draws, emitted as `data-fuaran-fact` on a bar, a scatter point, a pie slice or a heatmap cell. A line or an area draws many facts as one mark and carries none; neither does a withheld or empty cell. Absent means none."
+      "The column whose text identifies the fact each mark draws, emitted as `data-fuaran-fact` on a bar, a scatter point, a pie or donut slice, a histogram bar or a heatmap cell. A line or an area draws many facts as one mark and carries none; neither does a withheld or empty cell. Absent means none."
+      "kind-field:Chart.yScale",
+      "How the value axis is scaled. Absent means `IncludeZero`: a linear axis that runs from zero. Any other scale is read by a chart of lines or of scatter points, and refused where a bar, an area or a share is read against the axis (FUARAN212)."
+      "kind-field:Chart.y2Scale",
+      "How the right axis is scaled, as `yScale` is the left one's. Refused where no series is read against that axis (FUARAN209)."
+      "kind-field:Chart.curve",
+      "How a line, or an area's edge, runs between its points. Read by `Line` and `Area` series; a missing or withheld value ends one curve and the next begins after it. Absent means `linear`."
+      "kind-field:Chart.markers",
+      "Draw a marker at every point of a line or an area. A point with no neighbour is marked whatever this says, since a line through it has no length. Omitted means `false`."
+      "kind-field:Chart.innerRadius",
+      "The hole of a `Donut`, as a share of its radius: above 0 and below 1 (FUARAN214). Absent means the host style's default."
+      "kind-field:Chart.centreLabel",
+      "What a `Donut`'s total measures, written in its hole over the sum of its slices. Refused where a slice is withheld, whose value the total would give away (FUARAN214). Absent leaves the hole empty."
+      "kind-field:Chart.binEndField",
+      "The column holding where each bin of a `Histogram` ends; `xField` holds where it starts, and the one `yFields` column its value. A bin holds its start and not its end. The rows are already binned, in ascending order and in equal widths: this language never bins raw rows (FUARAN213)."
       "kind-field:Chart.onPointClick",
       "An in-process handler called with the clicked point's row; it travels on the wire only as a `\"<closure>\"` sentinel."
       "kind:CodeBlock",
@@ -5506,9 +5567,20 @@ let private docs: (string * string) list =
       "An x-axis address for a chart annotation: a category key on a band axis or a date on a temporal axis. The form is declared, never inferred, and a form that does not match the chart's x scale is refused."
       "case:ChartAnnotationX.Category", "Addresses a category band on a band x axis."
       "case-field:ChartAnnotationX.Category.key", "The category key naming the band."
-      "case:ChartAnnotationX.Date", "Addresses an instant on a temporal x axis (`XScale = Temporal`)."
+      "case:ChartAnnotationX.Date", "Addresses a date on a `Temporal` x axis, or an instant on an `Instant` one."
       "case-field:ChartAnnotationX.Date.iso",
-      "The instant as an ISO-8601 date string. An unparseable date is refused by the decoder."
+      "The date or timestamp as an ISO-8601 string. A `Temporal` axis discards the time of day and an `Instant` one keeps it. An unparseable date is refused by the decoder."
+      "union:ChartYScale", "How a chart's value axis is scaled."
+      "case:ChartYScale.IncludeZero",
+      "A linear axis that runs from zero, or through it. The default, and what an absent field means."
+      "case:ChartYScale.FitData",
+      "A linear axis fitted to the values drawn, which need not reach zero. For a change that a zero-based axis would flatten; a bar or an area cut off at the axis would misstate its value, so they are refused."
+      "case:ChartYScale.Log10",
+      "A logarithmic axis: equal steps are equal ratios, and the ticks are powers of ten. It has no place for a value at or below zero, so a chart holding one is refused."
+      "case:ChartYScale.SymLog",
+      "Logarithmic away from zero on both sides and linear between the thresholds, for values of both signs that span orders of magnitude."
+      "case-field:ChartYScale.SymLog.linearThreshold",
+      "The distance from zero within which the axis is linear: finite and above zero, in the values' own units."
       "union:ChartScale",
       "The declared colour scale of a chart's value field: the author states what the value means, and the lowering picks and validates the colours. No colour crosses the wire."
       "case:ChartScale.Sequential", "Light to dark from a floor to a ceiling, for a quantity with a natural low end."
@@ -5898,6 +5970,9 @@ let private docs: (string * string) list =
       "enum-case:ChartKind.Pie", "A pie chart."
       "enum-case:ChartKind.Scatter", "A scatter plot."
       "enum-case:ChartKind.Heatmap", "A heatmap."
+      "enum-case:ChartKind.Donut", "A pie chart with a hole, which can hold the total."
+      "enum-case:ChartKind.Histogram",
+      "Bars over the bins of a continuous scale. The rows are already binned; see `binEndField`."
       "enum:ChartLegendPosition",
       lines
           [ "Which edge of the chart the series legend occupies — or `None`, which"
@@ -5923,6 +5998,8 @@ let private docs: (string * string) list =
             "by the column's width. The shipped default." ]
       "enum-case:ChartLegendPosition.Bottom", "The same horizontal row, mirrored below the x-axis title."
       "enum-case:ChartLegendPosition.None", "No legend box at all."
+      "enum-case:ChartLegendPosition.EndsWithSeries",
+      "Each series' name beside its last drawn point, in the series' colour. For lines and areas only; where the names cannot all be placed, the chart draws the `Right` column instead."
       "enum:ChartXScale",
       lines
           [ "What a chart's x axis MEANS — the scale its x column is read on (Phase 882)."
@@ -5963,6 +6040,13 @@ let private docs: (string * string) list =
             "timestamp whose time-of-day is discarded) and the axis is CONTINUOUS —"
             "points sit at their date, ticks land on calendar boundaries, and the"
             "tick labels adapt to the data's granularity." ]
+      "enum-case:ChartXScale.Instant",
+      lines
+          [ "Instants: the x column carries ISO-8601 timestamps and the axis is CONTINUOUS,"
+            "placed to the millisecond. A timestamp with an offset is converted to UTC; one"
+            "without an offset, and a bare date, are read as UTC. The axis is written in UTC"
+            "and never in a reader's own time zone, and its labels name the day where the"
+            "day changes (Phase 3127)." ]
       "enum:CompareOp", "The comparison a cross-field `FieldRule` makes against one operand; lower-case on the wire."
       "enum-case:CompareOp.Eq", "Equal to."
       "enum-case:CompareOp.Neq", "Not equal to."
@@ -5971,7 +6055,7 @@ let private docs: (string * string) list =
       "enum-case:CompareOp.Gt", "Greater than."
       "enum-case:CompareOp.Gte", "Greater than or equal to."
       "enum:CurveMethod",
-      "The interpolation a `Curve` form field draws with; the tokens are the `Interpolate` expression's own `kind` tags."
+      "The interpolation a `Curve` form field, or a chart's lines and areas, draw with; the tokens are the `Interpolate` expression's own `kind` tags."
       "enum-case:CurveMethod.Linear", "Straight segments between neighbouring knots."
       "enum-case:CurveMethod.Step", "A flat step from each knot to the next."
       "enum-case:CurveMethod.MonotoneCubic", "A smooth curve that never overshoots its knots."

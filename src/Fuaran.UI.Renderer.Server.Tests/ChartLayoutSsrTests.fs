@@ -103,7 +103,7 @@ let private labelExtents (svg: string) : (string * float * float * float * float
             text, x0, y - 0.8 * size, x0 + w, y + 0.2 * size)
     |> List.ofSeq
 
-/// The cases with a lowered drawing (a refused chart draws none).
+/// The cases with a lowered drawing. A refused chart has one since Phase 3127: its words.
 let private drawnCases =
     ChartTableCases.cases
     |> List.filter (fun (_, node) -> not (List.isEmpty (drawings (renderAt wide node))))
@@ -223,7 +223,8 @@ let chartLayoutSsrTests =
           }
 
           test "the doubled markup costs at most twice the single wide chart (measured 1.63x to 1.87x)" {
-              for name, node in drawnCases do
+              // A refused chart is a line of words, shorter than the container round them.
+              for name, node in drawnCases |> List.filter (fun (name, _) -> name <> "bar-refused-series") do
                   let single = (renderAt wide node).Length
                   let both = (renderBoth node).Length
                   let ratio = float both / float single
