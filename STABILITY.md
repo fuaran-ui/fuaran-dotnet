@@ -7917,6 +7917,42 @@ decision is D90 (`docs/DECISIONS.md`).
   refused chart shows its words, and an axis whose step is under 0.01 has its true ticks.
 - **Recompile.**
 
+### What rides this slot — Phase 3128 (a chart read, muted, zoomed and brushed in the page)
+
+**Class: breaking.** On the wire three members are new and optional. On the .NET surface it is breaking by the record rule:
+`ChartSpec` gains three fields and two closed unions gain cases. No drawing and no server markup moves for a chart that
+declares none of them. The decision is D92 (`docs/DECISIONS.md`).
+
+**What a consumer gains.**
+
+- **Every lowered chart with an x axis, or with series to mute, is explored in the page**, with nothing declared: a rule and
+  a card follow the pointer, a finger and the arrow keys, and the legend's entries are buttons. The F# client and the
+  embedded TypeScript client (`Fuaran.UI.Renderer.Web`) do the same, over the `<svg>` and over a canvas.
+- **`ChartSpec.ViewportStateKey`** — the State keys the drawn stretch of the x axis is held under, which adds zooming.
+  Charts that name one share it. **`BrushStateKey`** — the same for a reader's selection, which a `Transform` elsewhere
+  filters by. **`ShowNavigator`** — the whole axis, small, under a chart that zooms.
+- **`ChartColumns.WindowKey`** names the keys a declared key stands for, and **`ChartColumns.noWindow`** says why a chart
+  has no stretch of an x axis to name.
+- **`Fuaran.UI.ChartExploration`** — a chart's readout, a reader's view of it, and every step between two views, for a
+  renderer of your own. **`StagedChart.LowerView`** and **`StagedChart.Readout`** give them; **`Charts.renderStagedViewAt`**
+  draws a view, and **`Charts.viewInState`** is the one state holds.
+- **`BindingResolver.stateJVal`**, which was private: the value a State key holds, as wire data.
+- **The server draws a window that is in its sources' state.**
+- **FUARAN215** refuses a key that is empty, reserved or names both jobs, and a navigator with nothing to move. FUARAN172 and
+  FUARAN207 refuse a window or a selection on a chart with no x axis for it.
+
+**What a consumer pays.**
+
+- **Record construction.** A full literal of `ChartSpec` needs the new fields (FS0764); one built from `Defaults.chart` is
+  unaffected.
+- **Exhaustive matches** on `PreEmitDefect` or `AgChartPlan`'s `FallbackReason` gain cases.
+- **In a live page a chart's drawing stands inside `.fuaran-chart-explore`**, and the plot is one tab stop. A stylesheet or
+  a browser test that named the drawing as a direct child of its container no longer finds it there. The layer over the
+  plot takes the pointer, so a mark's own `<title>` tooltip no longer opens; a click still reaches the mark.
+- **The reference stylesheet** gains the layer's classes and the vocabulary fingerprint moves to `fv1:8629c6758f8a9b6e`. A
+  host serving its own stylesheet adds them, or the layer has no size.
+- **Recompile.**
+
 ## 0.124.0 (RELEASED — tagged v0.124.0 at fc4e4aad, 2026-12-22) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
 
 - **The slot opened after 0.123.0 was released (`fuaran#2777`, tagged `v0.123.0` at 83bbb335).** Phase 2777's entries follow.
