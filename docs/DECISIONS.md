@@ -85,7 +85,7 @@ author did not ask for and the table does not hold. Binning in the chart. Cuttin
 member of `Pie`: a host that did not know the member would draw a whole pie under a hole's total.
 
 **Consequence.** Every host that lowers charts owes `chart-lowering/forms/`: each case is the chart, its picture, its
-picture for a narrow column, its layout diagnostics and its data table. Nine pinned pictures move: five refusals gain
+picture for a narrow column, its layout diagnostics and its data table. Eight pinned pictures move: four refusals gain
 their words, and four charts a circle at a lone point. An AG Charts host is told of each form it does not draw by these
 rules (D89).
 

@@ -6967,11 +6967,17 @@ module private ChartRules =
                          // FUARAN097 above is the rule that governs it. Without the
                          // narrowing a correctly-authored time-series scatter would
                          // raise a mismatch about the very column it declared.
-                         match spec.Kind with
-                         | ChartKind.Scatter when not (numeric t) && not temporalX ->
+                         // A histogram's x is where each bin starts, a number whatever
+                         // the chart declares its x to mean (Phase 3127).
+                         let numericX =
+                             match spec.Kind with
+                             | ChartKind.Histogram -> true
+                             | ChartKind.Scatter -> not temporalX
+                             | _ -> false
+
+                         if numericX && not (numeric t) then
                              defects.Add(PreEmitDefect.ChartFieldTypeMismatch(nodeIdStr, spec.XField, ColumnType.tag t))
                              locateLast ctx "xField"
-                         | _ -> ()
 
                  let seriesAt (i: int) =
                      if spec.Series.IsSome then

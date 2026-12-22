@@ -1913,6 +1913,26 @@ let tests =
                       (PreEmitDefect.ChartFieldTypeMismatch("cht2", "name", "string"))
                       "string scatter x flagged"
               | Ok() -> failtest "Expected ChartFieldTypeMismatch for the scatter x"
+
+              // Phase 3127 — a histogram's x is where each bin starts, a number too.
+              let badHistogramX: Node<Msg> =
+                  Fuaran.chart
+                      "cht3"
+                      { Defaults.chart<Msg> with
+                          Kind = ChartKind.Histogram
+                          Source =
+                              Binding.Transform(TransformSource.Data(Fuaran.Core.DataSource.Embedded table), [], None)
+                          XField = "name"
+                          BinEndField = Some "score"
+                          YFields = [ "score" ] }
+
+              match PreEmitValidate.validate badHistogramX with
+              | Error defects ->
+                  Expect.contains
+                      defects
+                      (PreEmitDefect.ChartFieldTypeMismatch("cht3", "name", "string"))
+                      "string bin start flagged"
+              | Ok() -> failtest "Expected ChartFieldTypeMismatch for the bin start"
           }
 
           test "a withheld field is grounded (FUARAN086) and must be boolean (FUARAN171)" {
