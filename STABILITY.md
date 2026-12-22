@@ -7873,7 +7873,8 @@ decision is D90 (`docs/DECISIONS.md`).
 - **`ChartSpec.FactField`** and **`DrawStyle.FactId`** — the identifier of the row behind a mark, emitted as
   `data-fuaran-fact`. **`DrawStyle.StrokeDash`** — a dashed stroke, on any drawing.
 - **`Fuaran.UI.ChartColumns`** — the columns a chart reads, whichever member names them, and what a series resolves to.
-- **`ChartStyle.ForecastDash`**, **`ForecastOpacity`** and **`ComparisonOpacity`** set how a role is painted.
+- **`ChartStyle.ForecastDash`**, **`ForecastOpacity`** and **`ComparisonOpacity`** set how a role is painted, and
+  **`LegendBandMaxRows`** how many rows a top or bottom legend that says roles and axes may take.
 - **FUARAN208** to **FUARAN211** refuse what no chart draws, and FUARAN086, FUARAN087, FUARAN172 and FUARAN207 judge the
   new members too.
 
