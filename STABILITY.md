@@ -7816,7 +7816,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.124.0 (DRAFT — untagged) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
+## 0.124.0 (RELEASED — tagged v0.124.0 at fc4e4aad, 2026-12-22) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
 
 - **The slot opened after 0.123.0 was released (`fuaran#2777`, tagged `v0.123.0` at 83bbb335).** Phase 2777's entries follow.
 
@@ -7952,9 +7952,15 @@ golden and parity vector is byte-unchanged. The decision, with every formula and
 
 **What a consumer pays.** Nothing. The existing entry points keep their signatures and compute none of this.
 
+### Also on this slot — Phase 3232 (the compute pin at 0.55.0, and the two downsampling steps)
+
+Phase 3232 landed after `v0.123.0` was tagged, so its change is not in that release; it is released with this slot.
+
+- **`Fuaran.UI.Ops` (`JsonDecode`, the published `TransformStep` schema) — the compute pin raised 0.54.0 -> 0.55.0, the pinned mathematics 0.55.0 -> 0.57.0 (`fuaran#3232`, additive on the wire).** Compute 0.55.0 corrects `round` (the fraction is read exactly), a rolling mean whose window total leaves the float range, and `abs` of the least int32 (refused), so a pipeline this tier evaluates through `Fuaran.Compute.DataFrame` answers those as the reference now does. It also adds two `Transform` steps, `lttb` and `envelopeBin` (Largest-Triangle-Three-Buckets and the envelope of equal `x` spans): the decoder reads them through compute's codec, the expression bound passes them (they carry no expression), and `schema.json` with both prompt-pack schemas spells them (`x`, `y` and the count required, `withheld` optional). Every pre-existing document decodes and encodes byte-for-byte as it did. **What a consumer pays:** a match over `Fuaran.Compute.Transform` gains the two cases (FS0025 until the arms are added); the class rides this slot, already breaking, so the number does not advance.
+
 ---
 
-## 0.123.0 (DRAFT — untagged) — the slot after 0.122.0, opened by Phase 2843 (the chart layout members `orientation` and `facetField`), whose change is breaking
+## 0.123.0 (RELEASED — tagged v0.123.0 at 83bbb335, 2026-12-19) — the slot after 0.122.0, opened by Phase 2843 (the chart layout members `orientation` and `facetField`), whose change is breaking
 
 - **The slot opened after 0.122.0 was released (`fuaran#2843`).** Phase 2843's entries follow as they land.
 
@@ -8002,10 +8008,6 @@ The decision is D86 (`docs/DECISIONS.md`); the normative rules are WIRE_FORMAT �
 Phase 3236 landed after `v0.122.0` was tagged, so its change is not in that release; it is released with this slot.
 
 - **`Fuaran.UI.Renderer.Core` — `BindingResolver.resultRows` (`fuaran#3236`, additive; no signature changes, no wire bytes move).** `resultRows : obj -> Result<Row list * string list, string>` reads a result a host stored as the rows a page projection is computed over and the column order the result states, exactly as a chart reads the same result: a `TableRows` carrier states its schema's order, any other sequence of rows states none (`[]`), and anything else (no value, a `Fuaran.Core.Table` not read as rows, a scalar or text, a sequence holding a non-row) is refused with the reason, never read as empty. It is the `rowsOf` argument `PageDocument.project` and `PageDocument.reResolve` take. **What a host does:** pass `BindingResolver.resultRows` where it wrote its own reading; nothing otherwise. See `docs/PAGE-DOCUMENT.md`, Projections.
-
-### Also on this slot — Phase 3232 (the compute pin at 0.55.0, and the two downsampling steps)
-
-- **`Fuaran.UI.Ops` (`JsonDecode`, the published `TransformStep` schema) — the compute pin raised 0.54.0 -> 0.55.0, the pinned mathematics 0.55.0 -> 0.57.0 (`fuaran#3232`, additive on the wire).** Compute 0.55.0 corrects `round` (the fraction is read exactly), a rolling mean whose window total leaves the float range, and `abs` of the least int32 (refused), so a pipeline this tier evaluates through `Fuaran.Compute.DataFrame` answers those as the reference now does. It also adds two `Transform` steps, `lttb` and `envelopeBin` (Largest-Triangle-Three-Buckets and the envelope of equal `x` spans): the decoder reads them through compute's codec, the expression bound passes them (they carry no expression), and `schema.json` with both prompt-pack schemas spells them (`x`, `y` and the count required, `withheld` optional). Every pre-existing document decodes and encodes byte-for-byte as it did. **What a consumer pays:** a match over `Fuaran.Compute.Transform` gains the two cases (FS0025 until the arms are added); the class rides this slot, already breaking, so the number does not advance.
 
 ---
 
