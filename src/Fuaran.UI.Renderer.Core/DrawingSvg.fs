@@ -126,13 +126,19 @@ type private Emitter(limit: int) =
     let sb = StringBuilder()
     let mutable overflowed = false
 
+    // Counted here (Phase 3125): under Fable `StringBuilder.Length` sums every
+    // piece appended so far, so asking it on each append is quadratic, and a
+    // 5,500-point chart took half a minute to emit in a browser.
+    let mutable written = 0
+
     member _.Overflowed = overflowed
 
     member _.Add(s: string) : unit =
         if not overflowed then
-            if sb.Length + s.Length > limit then
+            if written + s.Length > limit then
                 overflowed <- true
             else
+                written <- written + s.Length
                 sb.Append s |> ignore
 
     member _.Result = sb.ToString()

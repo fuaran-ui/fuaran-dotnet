@@ -1004,7 +1004,13 @@ module internal DrawingCanvas =
             else
                 value
 
-        let fill = paint "fill" look.Fill "#000"
+        // A line has no inside: the fill it inherits paints nothing.
+        let fill =
+            if look.Element = "line" then
+                ""
+            else
+                paint "fill" look.Fill "#000"
+
         let stroke = paint "stroke" look.Stroke "none"
 
         let opacity =
