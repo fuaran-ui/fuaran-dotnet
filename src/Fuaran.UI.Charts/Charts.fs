@@ -2061,7 +2061,7 @@ let private summaryKindWords (kind: ChartKind) (stacked: bool) : string =
 /// exact decimal becomes a float: a chart maps a value to a screen coordinate,
 /// which is a display projection of the number, not the number, and the row it
 /// came from is untouched.
-let private presentValueOf (row: Row) (field: string) : float option =
+let presentValueOf (row: Row) (field: string) : float option =
     match BindingResolver.projectRowFieldValue row field with
     | CellValue.Numeric n when System.Double.IsNaN n || System.Double.IsInfinity n -> None
     | CellValue.Numeric n -> Some n

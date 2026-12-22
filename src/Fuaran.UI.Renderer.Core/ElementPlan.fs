@@ -3329,6 +3329,17 @@ module VisPlan =
     let loweredChart (svg: string) : Plan<'E> =
         Plan.element "div" [ Prop.Behaviour(Attach.ChartPointClick, "") ] (Content.InnerHtml svg)
 
+    /// How one layout of a chart is drawn (Phase 3125).
+    [<RequireQualifiedAccess>]
+    type ChartDrawing<'E> =
+        /// The Drawing SVG's markup.
+        | Markup of svg: string
+        /// An element the renderer draws itself, in place of the whole
+        /// `loweredChart` container, handed the id of the data table's
+        /// disclosure when the chart has one. It is a chart too large to draw
+        /// beside another layout, so it is always drawn alone.
+        | Surface of draw: (string option -> 'E)
+
     /// Phase 2777 (D87) — the most characters the first drawing of a chart may
     /// hold for the others to be emitted beside it. A chart drawn as several
     /// layouts carries each drawing in full, so a large one would be sent
@@ -3963,7 +3974,10 @@ module VisPlan =
     /// and `table` is the data table read off it (Phase 2776), so no layout and no table reads the rows again.
     /// Phase 2777 (D87) — several layouts are drawn side by side (`loweredChartLayouts`) while the first drawing
     /// is within `ResponsiveChartCeiling`, and the first alone above it; the others are not drawn at all then.
-    let chart
+    ///
+    /// Phase 3125 — each drawing is a `ChartDrawing`: markup, or an element of the renderer's own (`Surface`),
+    /// which is drawn alone for the ceiling's reason. `chart` is this with every drawing markup.
+    let chartOn
         (pc: PlanContext<'Msg, 'E>)
         (policy: RenderPolicy)
         (state: StateBehaviour<'Msg> option)
@@ -3971,7 +3985,7 @@ module VisPlan =
         (lowered: bool)
         (resolved: BindingResolver.Resolution<Row seq> * Fuaran.Core.Field list)
         (stage: ChartSpec<'Msg> -> Row seq -> 'Staged)
-        (drawings: (string * ('Staged -> string)) list)
+        (drawings: (string * ('Staged -> ChartDrawing<'E>)) list)
         (table: 'Staged -> Accessibility.ChartTable option)
         : Plan<'E> =
         // Phase 2209 — the rows and the schema they were read from come from ONE
@@ -3986,16 +4000,30 @@ module VisPlan =
             | BindingResolver.Resolved rows when lowered ->
                 let staged = stage (BindingResolver.FieldDisplay.withAxisTitles fields spec) rows
 
-                let drawn =
-                    match drawings with
-                    | [] -> []
-                    | (firstName, first) :: others ->
-                        let firstSvg = first staged
+                // The drawings, named or not by the disclosure they are drawn
+                // beside. A `Surface` among the others is left out: two
+                // layouts of one chart have one mark count, so it does not arise.
+                let drawn (detailsId: string option) : Plan<'E> =
+                    let details (svg: string) =
+                        match detailsId with
+                        | Some id -> DrawingSvg.withDetails id svg
+                        | None -> svg
 
-                        if firstSvg.Length > ResponsiveChartCeiling then
-                            [ firstName, firstSvg ]
-                        else
-                            (firstName, firstSvg) :: [ for name, draw in others -> name, draw staged ]
+                    match drawings with
+                    | [] -> loweredChartLayouts []
+                    | (firstName, first) :: others ->
+                        match first staged with
+                        | ChartDrawing.Surface draw -> Plan.Host(draw detailsId)
+                        | ChartDrawing.Markup firstSvg when firstSvg.Length > ResponsiveChartCeiling ->
+                            loweredChartLayouts [ firstName, details firstSvg ]
+                        | ChartDrawing.Markup firstSvg ->
+                            loweredChartLayouts (
+                                (firstName, details firstSvg)
+                                :: [ for name, draw in others do
+                                         match draw staged with
+                                         | ChartDrawing.Markup svg -> name, details svg
+                                         | ChartDrawing.Surface _ -> () ]
+                            )
 
                 // Phase 2776 — the data table, when the policy offers it and the
                 // lowering has values to give: the drawing and its disclosure in
@@ -4003,21 +4031,42 @@ module VisPlan =
                 // policy `Off` the table is never computed and the markup is the
                 // drawing alone, byte for byte.
                 match policy.ChartTable with
-                | ChartTablePolicy.Off -> loweredChartLayouts drawn
+                | ChartTablePolicy.Off -> drawn None
                 | ChartTablePolicy.Offer ->
                     match table staged with
-                    | None -> loweredChartLayouts drawn
+                    | None -> drawn None
                     | Some model ->
                         let disclosureId = Accessibility.chartTableId pc.NodeId
 
                         Plan.classChildren
                             "div"
                             "fuaran-chart-table-host"
-                            [ loweredChartLayouts
-                                  [ for name, svg in drawn -> name, DrawingSvg.withDetails disclosureId svg ]
-                              ChartTablePlan.plan pc.Sources disclosureId model ]
+                            [ drawn (Some disclosureId); ChartTablePlan.plan pc.Sources disclosureId model ]
             | BindingResolver.Resolved rows -> chartPlaceholder pc.Sources spec (Seq.length rows)
             | _ -> chartPlaceholder pc.Sources spec 0
+
+    /// `chartOn` with every drawing the Drawing SVG's markup: what the server renderer emits.
+    let chart
+        (pc: PlanContext<'Msg, 'E>)
+        (policy: RenderPolicy)
+        (state: StateBehaviour<'Msg> option)
+        (spec: ChartSpec<'Msg>)
+        (lowered: bool)
+        (resolved: BindingResolver.Resolution<Row seq> * Fuaran.Core.Field list)
+        (stage: ChartSpec<'Msg> -> Row seq -> 'Staged)
+        (drawings: (string * ('Staged -> string)) list)
+        (table: 'Staged -> Accessibility.ChartTable option)
+        : Plan<'E> =
+        chartOn
+            pc
+            policy
+            state
+            spec
+            lowered
+            resolved
+            stage
+            [ for name, draw in drawings -> name, draw >> ChartDrawing.Markup ]
+            table
 
     /// A `Map` (R12): its state slots, else the placeholder with the marker
     /// count and, when markers resolve, the marker list; a marker's click is

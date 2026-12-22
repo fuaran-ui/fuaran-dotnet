@@ -142,11 +142,17 @@
          files that hold one (Render.fs and MathEnhance.fs). Depends on
          Renderer.Core's Sanitize and nothing else in this project. -->
     <Compile Include="TrustedTypes.fs" />
+    <!-- Phase 3125 (D89) - a chart with many marks, painted on a canvas: the pure
+         scene and its point index, and the component Render.fs mounts. -->
+    <Compile Include="DrawingCanvas.fs" />
     <Compile Include="Render.fs" />
     <Compile Include="Hydration.fs" />
     <Compile Include="MathEnhance.fs" />
     <Compile Include="Resume.fs" />
     <Compile Include="AgGridAdapter.fs" />
+    <!-- Phase 3125 - what the AG Charts adapter draws, and what it declines, as
+         pure data the .NET suite can run. -->
+    <Compile Include="AgChartPlan.fs" />
     <Compile Include="AgChartAdapter.fs" />
     <Compile Include="AgAdapter.fs" />
   </ItemGroup>

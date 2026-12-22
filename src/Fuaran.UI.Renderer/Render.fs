@@ -427,6 +427,26 @@ module ChartLoweringMemo =
 
                 staged
 
+/// Phase 3125 (D89) — the drawing as the scene a canvas paints, or `None` for one
+/// it would not paint faithfully. Reading ten thousand marks is most of what a
+/// re-render of an unchanged chart would cost, so a drawing whose every value is
+/// written in it is read once, for as long as the lowering memo holds it.
+[<RequireQualifiedAccess>]
+module internal ChartScene =
+    let private table = WeakTable.create ()
+
+    let ofDrawing (sources: BindingResolver.BindingSources) (drawing: DrawingSpec) : DrawingScene.Scene option =
+        let read () =
+            DrawingScene.ofDrawing sources (BindingResolver.resolveTextSource sources) drawing
+
+        match WeakTable.tryGet table (box drawing) with
+        | Some held -> unbox<DrawingScene.Scene option ref> held |> _.Value
+        | None when DrawingScene.isStatic drawing ->
+            let scene = read ()
+            WeakTable.set table (box drawing) (box (ref scene))
+            scene
+        | None -> read ()
+
 // ─── Accessibility-attribute emission ──────────────────────────────────────
 //
 // The `(key, value)` HTML-attribute projection of a `Node`'s `Accessibility`
@@ -6372,8 +6392,13 @@ and private renderChartDrawing
             (hostRef: IRefValue<Browser.Types.HTMLElement option> option)
             (layouts: Fuaran.UI.Charts.ChartLayout list)
             =
-            Emit.planWith
-                (fun point _ ->
+            // A drawing with a mark on it was lowered within the point cap, so the
+            // source is finite here.
+            let pick (markId: string) =
+                chartPointClick (runAction ctx) parentNodeId spec (List.ofSeq drawn.Value) markId
+
+            let attach: Emit.Attach =
+                fun point _ ->
                     match point with
                     | ElementPlan.Attach.ChartPointClick ->
                         [ match hostRef with
@@ -6389,16 +6414,56 @@ and private renderChartDrawing
                                   let markId = marked.getAttribute "data-fuaran-mark"
 
                                   if not (isNull markId) then
-                                      // A drawing with a mark on it was lowered within the
-                                      // point cap, so the source is finite here.
-                                      chartPointClick
-                                          (runAction ctx)
-                                          parentNodeId
-                                          spec
-                                          (List.ofSeq drawn.Value)
-                                          markId) ]
-                    | _ -> [])
-                (ElementPlan.VisPlan.chart
+                                      pick markId) ]
+                    | _ -> []
+
+            // Phase 3125 (D89) — a drawing past the policy's threshold is painted
+            // on a canvas, decided before any markup is built. The markup stays
+            // the answer wherever the canvas is not: a server or string render,
+            // the first render over a served page, and a drawing or a page the
+            // canvas cannot paint.
+            let drawingAt
+                (layout: Fuaran.UI.Charts.ChartLayout)
+                (reading: Fuaran.UI.Charts.StagedChart<'Msg>)
+                : ElementPlan.VisPlan.ChartDrawing<RenderedElement> =
+                let markup () =
+                    ElementPlan.VisPlan.ChartDrawing.Markup(svgAt layout reading)
+
+#if FABLE_COMPILER
+                match ctx.Policy.MarkSurface with
+                | MarkSurfacePolicy.SvgOnly -> markup ()
+                | MarkSurfacePolicy.CanvasAbove threshold ->
+                    let style =
+                        Fuaran.UI.Charts.ChartStyle.forLayout layout (Fuaran.UI.Charts.currentChartStyle ())
+
+                    match reading.Lower style with
+                    | Ok drawing when DrawingSvg.marksExceed threshold drawing ->
+                        match ChartScene.ofDrawing ctx.Sources drawing with
+                        | None -> markup ()
+                        | Some scene ->
+                            ElementPlan.VisPlan.ChartDrawing.Surface(fun detailsId ->
+                                DrawingCanvas.render
+                                    {| scene = scene
+                                       svg =
+                                        fun () ->
+                                            let svg = svgAt layout reading
+
+                                            detailsId
+                                            |> Option.map (fun id -> DrawingSvg.withDetails id svg)
+                                            |> Option.defaultValue svg
+                                            |> ElementPlan.VisPlan.loweredChart
+                                            |> Emit.planWith attach
+                                       hostRef = hostRef
+                                       detailsId = detailsId
+                                       pick = pick |})
+                    | _ -> markup ()
+#else
+                markup ()
+#endif
+
+            Emit.planWith
+                attach
+                (ElementPlan.VisPlan.chartOn
                     (planContext ctx parentNodeId)
                     ctx.Policy
                     (Some state)
@@ -6406,7 +6471,7 @@ and private renderChartDrawing
                     (Fuaran.UI.Charts.isLowered spec.Kind)
                     (resolved.Force())
                     stageOf
-                    [ for layout in layouts -> Fuaran.UI.Charts.ChartLayout.name layout, svgAt layout ]
+                    [ for layout in layouts -> Fuaran.UI.Charts.ChartLayout.name layout, drawingAt layout ]
                     // Phase 2776 — the data table, under the context's policy.
                     Fuaran.UI.Charts.tableOfStaged)
 

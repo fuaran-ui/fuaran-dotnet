@@ -198,16 +198,30 @@ let private emitPathD (e: Emitter) (commands: CurveCommand list) : unit =
         first <- false
         rest <- List.tail rest
 
-/// Resolve the `DrawStyle` bindings to SVG presentation attributes (in Ordinal
-/// attribute order: fill, opacity, stroke, stroke-width). `defaultFillNone`
-/// makes the open shapes (`Polyline` / `Curve`) not fill by default.
-let private styleAttrs (sources: BindingResolver.BindingSources) (defaultFillNone: bool) (style: DrawStyle) : string =
-    let sb = StringBuilder()
+/// A `DrawStyle` resolved to the SVG presentation attributes its shape carries
+/// (Phase 3125): what `styleAttrs` writes, as values, so a renderer that paints
+/// the same drawing on another surface reads one resolution and one sanitiser. A
+/// `None` is an attribute the element does not carry, which it therefore inherits.
+type PaintAttributes =
+    { Fill: string option
+      Opacity: float option
+      Stroke: string option
+      StrokeWidth: float option
+      TextAnchor: string option
+      FontFamily: string option
+      FontSize: float option
+      FontWeight: string option }
 
-    let fill =
-        match style.Fill with
-        | Some b -> BindingResolver.tryResolve sources b
-        | None -> if defaultFillNone then Some "none" else None
+/// Resolve the `DrawStyle` bindings to SVG presentation attributes.
+/// `defaultFillNone` makes the open shapes (`Polyline` / `Curve`) not fill by
+/// default.
+let paintAttributes
+    (sources: BindingResolver.BindingSources)
+    (defaultFillNone: bool)
+    (style: DrawStyle)
+    : PaintAttributes =
+    let resolve binding =
+        binding |> Option.bind (BindingResolver.tryResolve sources)
 
     // Phase 1523 — a paint is a CLOSED colour grammar, not a free string.
     // `escape` makes a value safe as MARKUP; it says nothing about what the
@@ -219,59 +233,50 @@ let private styleAttrs (sources: BindingResolver.BindingSources) (defaultFillNon
     // rather than an empty value: an empty `fill` INHERITS the enclosing
     // group's paint, so it would silently paint the shape a different colour
     // instead of leaving it unpainted.
-    fill
-    |> Option.iter (fun v ->
-        sb.Append(" fill=\"").Append(escape (Sanitize.sanitizePaintValue v)).Append("\"")
-        |> ignore)
-
-    style.Opacity
-    |> Option.bind (BindingResolver.tryResolve sources)
-    |> Option.iter (fun v -> sb.Append(" opacity=\"").Append(formatNum v).Append("\"") |> ignore)
-
-    style.Stroke
-    |> Option.bind (BindingResolver.tryResolve sources)
-    |> Option.iter (fun v ->
-        sb.Append(" stroke=\"").Append(escape (Sanitize.sanitizePaintValue v)).Append("\"")
-        |> ignore)
-
-    style.StrokeWidth
-    |> Option.bind (BindingResolver.tryResolve sources)
-    |> Option.iter (fun v -> sb.Append(" stroke-width=\"").Append(formatNum v).Append("\"") |> ignore)
-
-    // Text-only presentation attributes (Phase 528.1) — applied to `<text>`;
-    // ignored by SVG on non-text shapes. Fixed emit order for cross-host parity:
-    // text-anchor, font-family, font-size, font-weight.
-    style.TextAnchor
-    |> Option.iter (fun a ->
-        let v =
-            match a with
+    { Fill =
+        (match style.Fill with
+         | Some _ -> resolve style.Fill
+         | None -> if defaultFillNone then Some "none" else None)
+        |> Option.map Sanitize.sanitizePaintValue
+      Opacity = resolve style.Opacity
+      Stroke = resolve style.Stroke |> Option.map Sanitize.sanitizePaintValue
+      StrokeWidth = resolve style.StrokeWidth
+      TextAnchor =
+        style.TextAnchor
+        |> Option.map (function
             | TextAnchor.Start -> "start"
             | TextAnchor.Middle -> "middle"
-            | TextAnchor.End -> "end"
-
-        sb.Append(" text-anchor=\"").Append(v).Append("\"") |> ignore)
-
-    style.FontFamily
-    |> Option.iter (fun f -> sb.Append(" font-family=\"").Append(escape f).Append("\"") |> ignore)
-
-    style.FontSize
-    |> Option.iter (fun n -> sb.Append(" font-size=\"").Append(formatNum n).Append("px\"") |> ignore)
-
-    style.Emphasis
-    |> Option.iter (fun e ->
-        let w =
-            match e with
+            | TextAnchor.End -> "end")
+      FontFamily = style.FontFamily
+      FontSize = style.FontSize
+      FontWeight =
+        style.Emphasis
+        |> Option.map (function
             | Emphasis.Quiet -> "300"
             | Emphasis.Normal -> "400"
-            | Emphasis.Loud -> "700"
+            | Emphasis.Loud -> "700") }
 
-        sb.Append(" font-weight=\"").Append(w).Append("\"") |> ignore)
+/// The style's attribute run, in the one order every host emits: fill, opacity,
+/// stroke, stroke-width, then the text-only attributes (Phase 528.1 — applied to
+/// `<text>`, ignored by SVG on non-text shapes), then Phase 642's keyed mark
+/// identity, which makes a data-bearing shape addressable (object constancy).
+let private styleAttrs (sources: BindingResolver.BindingSources) (defaultFillNone: bool) (style: DrawStyle) : string =
+    let sb = StringBuilder()
+    let paint = paintAttributes sources defaultFillNone style
 
-    // Phase 642 — keyed mark identity: a data-bearing shape's derivation-based
-    // id rides into the emitted SVG so marks are addressable (object
-    // constancy) — last in the fixed attribute order.
-    style.MarkId
-    |> Option.iter (fun m -> sb.Append(" data-fuaran-mark=\"").Append(escape m).Append("\"") |> ignore)
+    let attribute (name: string) (value: string option) =
+        value
+        |> Option.iter (fun v -> sb.Append(" ").Append(name).Append("=\"").Append(v).Append("\"") |> ignore)
+
+    attribute "fill" (Option.map escape paint.Fill)
+    attribute "opacity" (Option.map formatNum paint.Opacity)
+    attribute "stroke" (Option.map escape paint.Stroke)
+    attribute "stroke-width" (Option.map formatNum paint.StrokeWidth)
+    attribute "text-anchor" paint.TextAnchor
+    attribute "font-family" (Option.map escape paint.FontFamily)
+    attribute "font-size" (paint.FontSize |> Option.map (fun n -> formatNum n + "px"))
+    attribute "font-weight" paint.FontWeight
+    attribute "data-fuaran-mark" (Option.map escape style.MarkId)
 
     sb.ToString()
 
@@ -478,6 +483,21 @@ let rec private emitShape
                 e.Add(escape (textOf text))
                 e.Add "</text>"
 
+// ─── The element count (Phase 3125) ──────────────────────────────────────────
+
+/// Whether the drawing's `<svg>` would hold strictly more than `threshold` leaf
+/// elements (every shape but a `Group`), which is what a page pays to lay out,
+/// style and hit-test. Stops counting one past the threshold, and builds nothing.
+let marksExceed (threshold: int) (spec: DrawingSpec) : bool =
+    let rec count (found: int) (shapes: Shape list) : int =
+        match shapes with
+        | [] -> found
+        | _ when found > threshold -> found
+        | Shape.Group(children, _) :: rest -> count (count found children) rest
+        | _ :: rest -> count (found + 1) rest
+
+    count 0 spec.Shapes > threshold
+
 // ─── The root's announced accessible name (Phase 921) ────────────────────────
 //
 // `role="img"` (Phase 532's R3) presents the drawing as ONE graphic, and that is
@@ -524,19 +544,26 @@ let private terminateTitle (t: string) : string =
         | '?' -> t
         | _ -> t + "."
 
-/// The composed accessible name, or `""` when the root emits no `aria-label`.
+/// The composed name (Phase 921), or `None` for a drawing with no description,
+/// which its `<title>` already names.
+let private composedName (textOf: TextSource -> string) (title: TextSource option) (description: TextSource option) =
+    description
+    |> Option.map (fun d ->
+        match title |> Option.map (textOf >> terminateTitle) with
+        | Some t when t <> "" -> t + " " + textOf d
+        | _ -> textOf d)
+
+/// The accessible name the drawing's root carries, however it is drawn
+/// (Phase 3125): the composed name, else the title that names it alone.
+let accessibleName (textOf: TextSource -> string) (spec: DrawingSpec) : string option =
+    match composedName textOf spec.Title spec.Description with
+    | Some name -> Some name
+    | None -> spec.Title |> Option.map textOf
+
 let private rootAriaLabel (textOf: TextSource -> string) (title: TextSource option) (description: TextSource option) =
-    match description with
+    match composedName textOf title description with
     | None -> ""
-    | Some d ->
-        let descText = textOf d
-
-        let composed =
-            match title |> Option.map (textOf >> terminateTitle) with
-            | Some t when t <> "" -> t + " " + descText
-            | _ -> descText
-
-        " aria-label=\"" + escape composed + "\""
+    | Some composed -> " aria-label=\"" + escape composed + "\""
 
 let private viewBoxAttr (vb: ViewBox) : string =
     formatNum vb.MinX

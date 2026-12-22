@@ -73,6 +73,30 @@ type ReaderExportPolicy =
     /// data, whatever the document declares.
     | Refuse
 
+/// What a lowered chart with many marks is drawn on by the CLIENT renderer
+/// (Phase 3125). A chart's drawing is one SVG element per mark, and a page pays
+/// for each: past a few thousand, layout and hover cost more than the picture is
+/// worth. Above the threshold the client paints the same drawing on a `<canvas>`
+/// and answers clicks and hovers from a spatial index, so what the reader can do
+/// does not depend on how many marks there are. Every server and string render is
+/// an `<svg>` whatever this says, and so is an authored `Drawing`.
+[<RequireQualifiedAccess>]
+type MarkSurfacePolicy =
+    /// Always an `<svg>`, whatever the chart holds: a host that styles or
+    /// inspects the mark elements themselves.
+    | SvgOnly
+    /// A `<canvas>` when the drawing would create strictly MORE than this many
+    /// elements; at or below it, the `<svg>` the renderer has always emitted.
+    | CanvasAbove of marks: int
+
+/// The shipped threshold of `MarkSurfacePolicy.CanvasAbove`.
+[<RequireQualifiedAccess>]
+module MarkSurfacePolicy =
+
+    /// 5,000 mark elements (`DrawingSvg.marksExceed`).
+    [<Literal>]
+    let CanvasMarkThreshold = 5000
+
 /// What a render may do, as opposed to what it shows. Held by both renderers'
 /// contexts as `Policy`; `RenderPolicy.defaults` is the posture every builder
 /// starts from.
@@ -104,6 +128,9 @@ type RenderPolicy =
         /// Whether a declared `exportable` grid or chart gives the reader its
         /// data (Phase 2768); `Refuse` draws no control and writes no data.
         ReaderExport: ReaderExportPolicy
+        /// What the client renderer draws a many-marked chart on (Phase 3125);
+        /// `SvgOnly` never uses a canvas. No server render reads it.
+        MarkSurface: MarkSurfacePolicy
     }
 
 /// Builders over `RenderPolicy`.
@@ -113,9 +140,10 @@ module RenderPolicy =
     /// The posture every builder starts from: default-deny egress
     /// (`Sanitize.denyNonLocalEgress`), the process hash floor, `Permissive`
     /// CSP, the root scope, no derivation affordance, no refresh marking, a
-    /// chart's data table offered, and a declared export honoured. Every wider or
-    /// stricter posture is reached by name with `with`, so a grep finds each host
-    /// that chose one.
+    /// chart's data table offered, a declared export honoured, and a chart of more
+    /// than `CanvasMarkThreshold` marks painted on a canvas in the browser. Every
+    /// wider or stricter posture is reached by name with `with`, so a grep finds
+    /// each host that chose one.
     let defaults: RenderPolicy =
         { Egress = Sanitize.denyNonLocalEgress
           CustomHashFloor = None
@@ -124,4 +152,5 @@ module RenderPolicy =
           DerivationTrace = DerivationTracePolicy.Off
           RefreshMarking = RefreshMarkingPolicy.Off
           ChartTable = ChartTablePolicy.Offer
-          ReaderExport = ReaderExportPolicy.Allow }
+          ReaderExport = ReaderExportPolicy.Allow
+          MarkSurface = MarkSurfacePolicy.CanvasAbove MarkSurfacePolicy.CanvasMarkThreshold }

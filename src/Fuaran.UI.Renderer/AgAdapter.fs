@@ -69,14 +69,20 @@ type AgAdapterOptions =
         /// grid or chart, immediately after the kind-specific hook — the one
         /// place a host can observe every raw handle without wiring both.
         OnVisReady: (obj -> unit) option
+        /// Which AG Charts package the host has loaded (Phase 3125). A host that
+        /// says `Enterprise` registers Enterprise's modules itself; the adapter
+        /// registers Community's. A chart that needs more than it falls back to the
+        /// first-party lowering; `AgChartPlan.project` answers which, and why.
+        ChartCapability: AgChartPlan.ChartBackendCapability
     }
 
-/// No hooks — the adapter's behaviour before Phase 1594, and the base a host
-/// copies with `{ defaultOptions with … }`.
+/// No hooks, and AG Charts Community: the base a host copies with
+/// `{ defaultOptions with … }`.
 let defaultOptions: AgAdapterOptions =
     { OnGridReady = None
       OnChartReady = None
-      OnVisReady = None }
+      OnVisReady = None
+      ChartCapability = AgChartPlan.ChartBackendCapability.Community }
 
 /// Kind-specific hook first, then the kind-agnostic one. `None` when neither
 /// was supplied, so a host that configured nothing adds no prop at all.
@@ -106,7 +112,11 @@ type AgVisualisationAdapter<'Msg>(options: AgAdapterOptions) =
             AgGridAdapter.renderGridWithReady (combineReady options.OnGridReady options.OnVisReady) spec context
 
         member _.RenderChart(spec, context) =
-            AgChartAdapter.renderChartWithReady (combineReady options.OnChartReady options.OnVisReady) spec context
+            AgChartAdapter.renderChartWithReady
+                options.ChartCapability
+                (combineReady options.OnChartReady options.OnVisReady)
+                spec
+                context
 
 /// Shared instance of the combined AG adapter — saves callers from
 /// allocating one per render. Carries no `OnReady` hooks.

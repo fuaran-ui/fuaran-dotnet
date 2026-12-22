@@ -7508,21 +7508,23 @@ let heatmapWithheldTests =
                   "no declaration, no change"
           }
 
-          test "the AG adapter hands AG the redacted rows" {
-              let path =
-                  Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client", "AgChartAdapter.fs")
+          test "a chart that may withhold a row is never handed to AG" {
+              let bar =
+                  { Defaults.chart<obj> with
+                      Kind = ChartKind.Bar
+                      XField = "x"
+                      YFields = [ "a" ]
+                      WithheldField = Some "w" }
 
-              Expect.isTrue (File.Exists path) (sprintf "renderer source not found at %s" path)
-              let source = File.ReadAllText path
-
-              Expect.stringContains
-                  source
-                  "Fuaran.UI.Charts.withheldValuesRemoved spec rows"
-                  "the adapter redacts withheld rows before AG reads them"
-
-              Expect.isFalse
-                  (source.Contains "\"data\" ==> List.toArray rows")
-                  "the raw rows never reach AG's data option"
+              Expect.equal
+                  (AgChartPlan.project
+                      AgChartPlan.ChartBackendCapability.Enterprise
+                      (fun _ -> "")
+                      []
+                      bar
+                      [ Map.ofList [ "x", box "p"; "a", box 1.0; "w", box true ] ])
+                  (Error [ AgChartPlan.FallbackReason.WithheldField ])
+                  "AG has no mark for a withheld value, so the lowering draws the chart"
           } ]
 
 // ── Phase 2654 — the mark channels (`chart-lowering/channels/`, D39) ──────────
@@ -8103,13 +8105,18 @@ let channelTests =
                      [ box "r"; box "q"; box "p" ]
                      "descending by a, the withheld row last"
 
-                 let path =
-                     Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client", "AgChartAdapter.fs")
+                 let plain =
+                     { spec with
+                         WithheldField = None
+                         Interval = None }
 
-                 Expect.stringContains
-                     (File.ReadAllText path)
-                     "|> Fuaran.UI.Charts.sortedRows spec"
-                     "the AG adapter hands AG the rows in the declared order"
+                 match AgChartPlan.project AgChartPlan.ChartBackendCapability.Community (fun _ -> "") [] plain rows with
+                 | Ok model ->
+                     Expect.equal
+                         (model.Data |> List.map _.Row)
+                         (Charts.sortedRows plain rows)
+                         "the AG adapter hands AG the rows in the declared order"
+                 | Error reasons -> failtestf "declined: %A" reasons
              } ])
 
 // ── Phase 2843 — the layout members (`chart-lowering/layout/`, D86) ──────────
@@ -8477,22 +8484,35 @@ let layoutTests =
                      (Charts.horizontalApplies (bar (fun s -> { s with Kind = ChartKind.Line })))
                      "a Line does not read the member"
 
-                 let source =
-                     File.ReadAllText(
+                 let horizontal (spec: ChartSpec<obj>) =
+                     match
+                         AgChartPlan.project
+                             AgChartPlan.ChartBackendCapability.Community
+                             (fun _ -> "")
+                             []
+                             spec
+                             [ Map.ofList [ "x", box "p"; "a", box 1.0; "b", box 2.0 ] ]
+                     with
+                     | Ok model ->
+                         model.Series
+                         |> List.map (function
+                             | AgChartPlan.AgSeries.Cartesian(_, _, _, _, horizontal, _) -> horizontal
+                             | _ -> false)
+                     | Error reasons -> failtestf "declined: %A" reasons
+
+                 Expect.allEqual (horizontal (bar id)) true "the AG adapter reads the lowering's predicate"
+
+                 Expect.allEqual
+                     (horizontal (bar (fun s -> { s with Kind = ChartKind.Line })))
+                     false
+                     "and so ignores the member where the lowering does"
+
+                 Expect.stringContains
+                     (File.ReadAllText(
                          Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client", "AgChartAdapter.fs")
-                     )
-
-                 Expect.stringContains
-                     source
-                     "if Fuaran.UI.Charts.horizontalApplies spec then"
-                     "the adapter reads the lowering's predicate"
-
-                 Expect.stringContains source "\"direction\" ==> \"horizontal\"" "AG's native direction"
-
-                 Expect.stringContains
-                     source
-                     "Fuaran.UI.Charts.withheldValuesRemoved spec rows"
-                     "a withheld row still reaches AG without its values"
+                     ))
+                     "\"direction\" ==> \"horizontal\""
+                     "AG's native direction"
              } ])
 
 // ── Phase 2777 (D87) — the compact layout (`chart-lowering/compact/`) ─────────
