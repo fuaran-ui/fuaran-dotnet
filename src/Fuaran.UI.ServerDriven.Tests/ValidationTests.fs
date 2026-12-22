@@ -489,4 +489,64 @@ let tests =
               match validate allow boundBox (ev "bx-keys" "keydown" [ "key", LiveValue.Str "ArrowUp" ]) with
               | Error(RejectReason.PayloadOutOfBounds("bx-keys", _)) -> ()
               | other -> failtestf "expected unbound key to fail boundsCheck, got %A" other
+          }
+
+          test
+              "declarative State-bound Select resolves change to SetState, respects OnChange precedence and CanDispatch, and leaves other shapes inert" {
+              let stateSelect =
+                  Fuaran.select
+                      "region"
+                      { Defaults.select<Msg> with
+                          Source = Binding.Static(Some [ opt "All"; opt "North"; opt "South" ])
+                          Value = Some(Binding.State("explorer.region", Some "All")) }
+
+              match validate allow stateSelect (ev "region" "change" [ "value", LiveValue.Str "North" ]) with
+              | Ok { Action = Some(Action.SetState("explorer.region", Some(Fuaran.Core.JStr "North"), None)) } -> ()
+              | other -> failtestf "expected SetState(explorer.region, North), got %A" other
+
+              match validate allow stateSelect (ev "region" "change" [ "value", LiveValue.Null ]) with
+              | Ok { Action = Some(Action.SetState("explorer.region", Some(Fuaran.Core.JStr ""), None)) } -> ()
+              | other -> failtestf "expected SetState(explorer.region, empty) on clear, got %A" other
+
+              match validate deny stateSelect (ev "region" "change" [ "value", LiveValue.Str "North" ]) with
+              | Error(RejectReason.DispatchDenied("region", _)) -> ()
+              | other -> failtestf "expected DispatchDenied when host policy refuses SetState, got %A" other
+
+              match validate allow stateSelect (ev "region" "change" [ "value", LiveValue.Str "East" ]) with
+              | Error(RejectReason.PayloadOutOfBounds("region", _)) -> ()
+              | other -> failtestf "expected PayloadOutOfBounds for off-list value, got %A" other
+
+              let explicitHandlerWins =
+                  Fuaran.select
+                      "region-handler"
+                      { Defaults.select<Msg> with
+                          Source = Binding.Static(Some [ opt "All"; opt "North" ])
+                          Value = Some(Binding.State("explorer.region", Some "All"))
+                          OnChange = Some(fun v -> Action.Dispatch(Picked v)) }
+
+              expectDispatch
+                  (validate allow explicitHandlerWins (ev "region-handler" "change" [ "value", LiveValue.Str "North" ]))
+                  (Picked(Some "North"))
+                  "explicit OnChange wins over State write-back"
+
+              let filterSelect =
+                  Fuaran.select
+                      "region-filter"
+                      { Defaults.select<Msg> with
+                          Source = Binding.Static(Some [ opt "All"; opt "North" ])
+                          Value = Some(Binding.Filter("explorer.region", Some "All")) }
+
+              match validate allow filterSelect (ev "region-filter" "change" [ "value", LiveValue.Str "North" ]) with
+              | Ok { Action = None } -> ()
+              | other -> failtestf "expected Filter-bound Select to resolve no action, got %A" other
+
+              let unboundSelect =
+                  Fuaran.select
+                      "region-none"
+                      { Defaults.select<Msg> with
+                          Source = Binding.Static(Some [ opt "All"; opt "North" ]) }
+
+              match validate allow unboundSelect (ev "region-none" "change" [ "value", LiveValue.Str "North" ]) with
+              | Ok { Action = None } -> ()
+              | other -> failtestf "expected unbound Select to resolve no action, got %A" other
           } ]
