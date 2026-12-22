@@ -64,7 +64,7 @@
        symmetric, so no inline-axis mirroring applies.
    ============================================================================ */
 
-/* fuaran-vocabulary-fingerprint: fv1:c57a89d90c543ff7
+/* fuaran-vocabulary-fingerprint: fv1:8629c6758f8a9b6e
    The class vocabulary this stylesheet is written against. A host
    serving this file can assert it matches the renderer emitting the classes —
    see docs/HOST-STYLING-CHECKLIST.md §1.5d for the contract and the recommended
@@ -688,6 +688,143 @@ body {
   outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
     var(--fuaran-focus-ring-color, #93c5fd);
   outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-chart-plot,
+.fuaran-chart-legend-button,
+.fuaran-chart-tool,
+.fuaran-chart-navigator-window,
+.fuaran-chart-navigator-end {
+  outline: none;
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-chart-plot:focus-visible,
+.fuaran-chart-legend-button:focus-visible,
+.fuaran-chart-tool:focus-visible,
+.fuaran-chart-navigator-window:focus-visible,
+.fuaran-chart-navigator-end:focus-visible {
+  outline: var(--fuaran-focus-ring-width, 2px) var(--fuaran-focus-ring-style, solid)
+    var(--fuaran-focus-ring-color, #93c5fd);
+  outline-offset: var(--fuaran-focus-ring-offset, 2px);
+}
+
+.fuaran-chart-legend-button:hover:not([aria-disabled="true"]) {
+  box-shadow: 0 0 0 1px var(--fuaran-surface-rule, #e5e7eb);
+}
+
+.fuaran-chart-rule {
+  border-inline-start: 1px solid var(--fuaran-surface-secondary-ink, #636b79);
+}
+
+.fuaran-chart-dot {
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--fuaran-surface-bg, #ffffff);
+  border-radius: 50%;
+}
+
+.fuaran-chart-dot[data-fuaran-active] {
+  width: 11px;
+  height: 11px;
+  border-width: 2px;
+  box-shadow: 0 0 0 1px var(--fuaran-surface-ink, #1f2937);
+}
+
+.fuaran-chart-selection {
+  background: color-mix(in srgb, var(--fuaran-tone-brand-fg, #1d4ed8) 14%, transparent);
+  border: 1px solid var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-chart-selection[data-fuaran-drawing="true"] {
+  border-style: dashed;
+}
+
+.fuaran-chart-card {
+  padding: var(--fuaran-space-sm, 8px) var(--fuaran-space-md, 12px);
+  color: var(--fuaran-surface-ink, #1f2937);
+  background: var(--fuaran-surface-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-surface-rule, #e5e7eb);
+  border-radius: var(--fuaran-radius-md, 6px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  font-size: var(--fuaran-text-sm, 0.875rem);
+}
+
+.fuaran-chart-card-title,
+.fuaran-chart-card-row[data-fuaran-active] .fuaran-chart-card-name,
+.fuaran-chart-card-row[data-fuaran-active] .fuaran-chart-card-value {
+  font-weight: var(--fuaran-font-weight-semibold, 600);
+}
+
+.fuaran-chart-card-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+.fuaran-chart-card-value {
+  font-variant-numeric: tabular-nums;
+  padding-inline-start: var(--fuaran-space-sm, 8px);
+}
+
+.fuaran-chart-card-row[data-fuaran-empty] .fuaran-chart-card-value,
+.fuaran-chart-card-more,
+.fuaran-chart-status {
+  color: var(--fuaran-surface-secondary-ink, #636b79);
+}
+
+.fuaran-chart-status {
+  font-size: var(--fuaran-text-sm, 0.875rem);
+}
+
+.fuaran-chart-tool {
+  min-height: 1.75rem;
+  padding: 0 var(--fuaran-space-sm, 8px);
+  font: inherit;
+  font-size: var(--fuaran-text-sm, 0.875rem);
+  color: var(--fuaran-surface-ink, #1f2937);
+  background: var(--fuaran-surface-bg, #ffffff);
+  border: var(--fuaran-border-width, 1px) solid var(--fuaran-surface-rule, #e5e7eb);
+  cursor: pointer;
+}
+
+.fuaran-chart-tool:hover {
+  background: color-mix(in srgb, var(--fuaran-surface-ink, #1f2937) 7%, var(--fuaran-surface-bg, #ffffff));
+}
+
+.fuaran-chart-navigator-track {
+  background: color-mix(in srgb, var(--fuaran-surface-ink, #1f2937) 7%, var(--fuaran-surface-bg, #ffffff));
+  border-radius: var(--fuaran-radius-sm, 4px);
+}
+
+.fuaran-chart-navigator-window {
+  background: color-mix(in srgb, var(--fuaran-tone-brand-fg, #1d4ed8) 14%, transparent);
+  border-block: 1px solid var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+
+.fuaran-chart-navigator-end::after {
+  content: "";
+  position: absolute;
+  inset: 0 9px;
+  background: var(--fuaran-tone-brand-fg, #1d4ed8);
+  border: 1px solid transparent;
+  border-radius: 3px;
+}
+
+/* A fill is dropped in forced colours, so an edge or a system colour says it. */
+@media (forced-colors: active) {
+  .fuaran-chart-dot {
+    forced-color-adjust: none;
+  }
+
+  .fuaran-chart-selection,
+  .fuaran-chart-navigator-window {
+    border: 1px solid Highlight;
+  }
+
+  .fuaran-chart-navigator-end::after {
+    background: Highlight;
+  }
 }
 
 .fuaran-derivation-panel {

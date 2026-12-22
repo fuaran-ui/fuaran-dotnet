@@ -48,6 +48,7 @@ chart-annotations	ok 0de2864ba86041ff 402	steps=32 units=402 nesting=5 parses=1	
 chart-axis-titles	ok c025987ee96d9422 360	steps=24 units=360 nesting=5 parses=1	ok c025987ee96d9422 360	recovered=	refused=	ok c025987ee96d9422 360
 chart-data-labels	ok de2f8520257ff826 254	steps=19 units=254 nesting=5 parses=1	ok de2f8520257ff826 254	recovered=	refused=	ok de2f8520257ff826 254
 chart-donut	ok 6ba5c0c2a526ec08 182	steps=13 units=182 nesting=3 parses=1	ok 6ba5c0c2a526ec08 182	recovered=	refused=	ok 6ba5c0c2a526ec08 182
+chart-exploration	ok cbb461fc4ee0fe52 260	steps=15 units=260 nesting=3 parses=1	ok cbb461fc4ee0fe52 260	recovered=	refused=	ok cbb461fc4ee0fe52 260
 chart-exportable-1	ok 37cc9fab66084d0a 168	steps=12 units=168 nesting=3 parses=1	ok 37cc9fab66084d0a 168	recovered=	refused=	ok 37cc9fab66084d0a 168
 chart-histogram	ok a88489f602b62c76 165	steps=12 units=165 nesting=3 parses=1	ok a88489f602b62c76 165	recovered=	refused=	ok a88489f602b62c76 165
 chart-legend-position	ok 55bb77d0cf81bea9 292	steps=22 units=292 nesting=5 parses=1	ok 55bb77d0cf81bea9 292	recovered=	refused=	ok 55bb77d0cf81bea9 292

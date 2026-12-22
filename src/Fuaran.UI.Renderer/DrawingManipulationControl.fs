@@ -78,70 +78,70 @@ let private readSvgRect (containerEl: obj) : DrawingManipulationModel.Rect optio
 let private readOwnerSvgRect (ev: obj) : DrawingManipulationModel.Rect option = toRect (readOwnerSvgRectRaw ev)
 
 [<Emit("(function(el){try{if(el&&el.focus)el.focus({preventScroll:true});}catch(_){}})($0)")>]
-let private focusNoScroll (el: obj) : unit = jsNative
+let internal focusNoScroll (el: obj) : unit = jsNative
 
 [<Emit("(function(el,pid){try{if(el&&el.setPointerCapture)el.setPointerCapture(pid);}catch(_){}})($0,$1)")>]
-let private setCapture (el: obj) (pointerId: int) : unit = jsNative
+let internal setCapture (el: obj) (pointerId: int) : unit = jsNative
 
 [<Emit("(function(el,pid){try{if(el&&el.hasPointerCapture&&el.hasPointerCapture(pid)&&el.releasePointerCapture)el.releasePointerCapture(pid);}catch(_){}})($0,$1)")>]
-let private releaseCapture (el: obj) (pointerId: int) : unit = jsNative
+let internal releaseCapture (el: obj) (pointerId: int) : unit = jsNative
 
 [<Emit("(function(ev){try{var t=ev&&ev.target;return !!(t&&t.closest&&t.closest('.fuaran-drawing-handle'));}catch(_){return false;}})($0)")>]
 let private isInsideHandle (ev: obj) : bool = jsNative
 
 [<Emit("(function(el){try{return !!(el&&typeof document!=='undefined'&&document.activeElement&&el.contains(document.activeElement));}catch(_){return false;}})($0)")>]
-let private containsActiveElement (containerEl: obj) : bool = jsNative
+let internal containsActiveElement (containerEl: obj) : bool = jsNative
 
 [<Emit("$0.preventDefault()")>]
-let private preventDefault (ev: obj) : unit = jsNative
+let internal preventDefault (ev: obj) : unit = jsNative
 
 [<Emit("$0.stopPropagation()")>]
-let private stopPropagation (ev: obj) : unit = jsNative
+let internal stopPropagation (ev: obj) : unit = jsNative
 
 [<Emit("$0.currentTarget")>]
 let private evCurrentTarget (ev: obj) : obj = jsNative
 
 [<Emit("($0.pointerId|0)")>]
-let private evPointerId (ev: obj) : int = jsNative
+let internal evPointerId (ev: obj) : int = jsNative
 
 [<Emit("($0.pointerType||'')")>]
-let private evPointerType (ev: obj) : string = jsNative
+let internal evPointerType (ev: obj) : string = jsNative
 
 [<Emit("($0.button|0)")>]
-let private evButton (ev: obj) : int = jsNative
+let internal evButton (ev: obj) : int = jsNative
 
 [<Emit("(+$0.clientX)")>]
-let private evClientX (ev: obj) : float = jsNative
+let internal evClientX (ev: obj) : float = jsNative
 
 [<Emit("(+$0.clientY)")>]
-let private evClientY (ev: obj) : float = jsNative
+let internal evClientY (ev: obj) : float = jsNative
 
 [<Emit("(!!$0.shiftKey)")>]
-let private evShiftKey (ev: obj) : bool = jsNative
+let internal evShiftKey (ev: obj) : bool = jsNative
 
 [<Emit("(!!$0.ctrlKey)")>]
-let private evCtrlKey (ev: obj) : bool = jsNative
+let internal evCtrlKey (ev: obj) : bool = jsNative
 
 [<Emit("(!!$0.metaKey)")>]
-let private evMetaKey (ev: obj) : bool = jsNative
+let internal evMetaKey (ev: obj) : bool = jsNative
 
 [<Emit("(!!$0.altKey)")>]
-let private evAltKey (ev: obj) : bool = jsNative
+let internal evAltKey (ev: obj) : bool = jsNative
 
 [<Emit("(+$0.deltaY)")>]
-let private evDeltaY (ev: obj) : float = jsNative
+let internal evDeltaY (ev: obj) : float = jsNative
 
 [<Emit("($0.deltaMode|0)")>]
-let private evDeltaMode (ev: obj) : int = jsNative
+let internal evDeltaMode (ev: obj) : int = jsNative
 
 [<Emit("""(function(el, handler){
   if (!el || !el.addEventListener) return function(){};
   el.addEventListener('wheel', handler, { passive: false });
   return function(){ el.removeEventListener('wheel', handler); };
 })($0, $1)""")>]
-let private attachWheel (containerEl: obj) (handler: obj -> unit) : unit -> unit = jsNative
+let internal attachWheel (containerEl: obj) (handler: obj -> unit) : unit -> unit = jsNative
 
-let private svgNode (tag: string) (props: IReactProperty list) : RenderedElement = ReactInterop.createElement tag props
+let internal svgNode (tag: string) (props: IReactProperty list) : RenderedElement = ReactInterop.createElement tag props
 
 let private fmtAttr (v: float) : string =
     v.ToString("G17", CultureInfo.InvariantCulture)

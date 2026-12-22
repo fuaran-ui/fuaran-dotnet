@@ -8800,17 +8800,6 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
               ScatterCells = 0 }
       Readout = fun () -> None }
 
-/// The core lowering: an ALREADY-CAPPED row list to a canonical `DrawingSpec`,
-/// under an explicit `ChartStyle` (Phase 885 — every colour, size, weight and
-/// offset below reads from it). The public entry points (`lower` / `lowerWith` /
-/// `lowerWithStyle` / `tryLower*`) apply the Phase-790 cost caps before this
-/// runs, so it never sees an over-budget input.
-/// Lowered arms: `Bar` (grouped + stacked), `Line`, `Area` (overlaid +
-/// stacked), `Scatter` (linear numeric x), `Pie` (polar, single-series) —
-/// Phases 533 + 637 + 636 + 638, and `Heatmap` (Phase 2655, `lowerHeatmap`
-/// above — a cell grid, not a series). `Stacked = true` on a kind where
-/// stacking is meaningless (`Line`, `Scatter`, `Pie`) is ignored — the flag
-/// only changes `Bar` / `Area` geometry.
 let private readoutSeries (style: ChartStyle) (data: SeriesData) : ChartReadoutSeries array =
     data.Plotted
     |> Array.mapi (fun j s ->
@@ -8967,11 +8956,17 @@ let private readoutOf<'Msg>
              plot.XScale
          else
              int >> plot.CentreX)
-      YAt = plot.YScale }
+      YAt = plot.YScale
+      ValueWords = valueAxis.TipValueText }
 
 /// A chart whose series may be muted and which has no x axis to step along: a
 /// horizontal bar or a grid of panels.
-let private legendReadout (style: ChartStyle) (data: SeriesData) (legend: ChartLegendBox array) : ChartReadout =
+let private legendReadout
+    (style: ChartStyle)
+    (data: SeriesData)
+    (valueAxis: ValueAxis)
+    (legend: ChartLegendBox array)
+    : ChartReadout =
     { X0 = 0.0
       Y0 = 0.0
       X1 = 0.0
@@ -8987,7 +8982,8 @@ let private legendReadout (style: ChartStyle) (data: SeriesData) (legend: ChartL
       Entries = fun _ -> [||]
       PlaceOf = fun _ -> None
       XAt = id
-      YAt = id }
+      YAt = id
+      ValueWords = valueAxis.TipValueText }
 
 /// A series mark's own identity, or the series part of a datum's (`withMark`).
 let private seriesOfMark (shape: Shape) : string =
@@ -9022,6 +9018,17 @@ let private shownMarks (data: SeriesData) (marks: SeriesMarks) : SeriesMarks =
     else
         marks
 
+/// The core lowering: an ALREADY-CAPPED row list to a canonical `DrawingSpec`,
+/// under an explicit `ChartStyle` (Phase 885 — every colour, size, weight and
+/// offset below reads from it). The public entry points (`lower` / `lowerWith` /
+/// `lowerWithStyle` / `tryLower*`) apply the Phase-790 cost caps before this
+/// runs, so it never sees an over-budget input.
+/// Lowered arms: `Bar` (grouped + stacked), `Line`, `Area` (overlaid +
+/// stacked), `Scatter` (linear numeric x), `Pie` (polar, single-series) —
+/// Phases 533 + 637 + 636 + 638, and `Heatmap` (Phase 2655, `lowerHeatmap`
+/// above — a cell grid, not a series). `Stacked = true` on a kind where
+/// stacking is meaningless (`Line`, `Scatter`, `Pie`) is ignored — the flag
+/// only changes `Bar` / `Area` geometry.
 /// The vertical frame every kind but a horizontal Bar is drawn in.
 let private lowerVertical<'Msg>
     (style: ChartStyle)
@@ -9622,7 +9629,7 @@ let private lowerHorizontalBar<'Msg>
                 XLabelDegrees = if n = 0 then None else Some 0.0
                 XLabelStride = min 1 n
                 TruncatedCategoryLabels = truncatedCount data.Categories categoryTexts }
-      Readout = fun () -> Some(legendReadout style data titles.LegendBoxes) }
+      Readout = fun () -> Some(legendReadout style data valueAxis titles.LegendBoxes) }
 
 /// One chart's lowering from its rows read once (Phase 3059): `spec` with its
 /// layout neutralised (`layoutSpec`), the rows in drawing order and the series
@@ -9843,7 +9850,7 @@ let private lowerFaceted<'Msg>
                 facetedMeasures
                     (sharedMeasures style spec data categoryAxis legendLayout plot [] [])
                     (panels |> List.map (fun (_, measure) -> measure ()))
-          Readout = fun () -> Some(legendReadout style data titles.LegendBoxes) }
+          Readout = fun () -> Some(legendReadout style data valueAxis titles.LegendBoxes) }
 
 /// The drawing a refused lowering produces (Phase 790) under an explicit style:
 /// the style's canvas, no shapes, and the refusal as the a11y `<desc>` — bounded
@@ -11107,10 +11114,12 @@ let renderSvgViaAt<'Msg>
         | Ok drawing -> DrawingSvg.renderWithMetadata (provenanceDocument provenance spec capped) sources textOf drawing
 
 /// Phase 3059 — `renderSvgViaAt` over a chart read once (`stageWith`): the
-/// drawing of `layout` from the one reading, so a renderer that draws several
+/// drawing of `layout` from the one reading, in `view` (Phase 3128: the whole chart,
+/// or the window a state key holds), so a renderer that draws several
 /// layouts and the data table reads the rows once. The bytes are
 /// `renderSvgWithAt`'s for the reading's spec and rows.
-let renderStagedSvgAt<'Msg>
+let renderStagedViewAt<'Msg>
+    (view: ChartView)
     (layout: ChartLayout)
     (provenance: ChartProvenance)
     (sources: BindingResolver.BindingSources)
@@ -11120,7 +11129,7 @@ let renderStagedSvgAt<'Msg>
     let style = ChartStyle.forLayout layout (currentChartStyle ())
     let spec = staged.Spec
 
-    match staged.Lower style with
+    match staged.LowerView(view, style) with
     | Error refusal -> DrawingSvg.render sources textOf (refusalDrawingWithStyle style spec refusal)
     | Ok drawing ->
         match provenance with
@@ -11135,6 +11144,25 @@ let renderStagedSvgAt<'Msg>
                     BindingResolver.truncateRows (staged.Limits.MaxPointsPerSeries + 1) staged.Rows
 
             DrawingSvg.renderWithMetadata (provenanceDocument provenance spec capped) sources textOf drawing
+
+/// `renderStagedViewAt` for the whole chart.
+let renderStagedSvgAt<'Msg>
+    (layout: ChartLayout)
+    (provenance: ChartProvenance)
+    (sources: BindingResolver.BindingSources)
+    (textOf: TextSource -> string)
+    (staged: StagedChart<'Msg>)
+    : string =
+    renderStagedViewAt ChartView.whole layout provenance sources textOf staged
+
+/// The view every host draws first (Phase 3128, D92): the window state holds under the
+/// chart's `viewportStateKey`, and nothing muted. The whole chart where it declares
+/// none or state holds none.
+let viewInState<'Msg> (sources: BindingResolver.BindingSources) (spec: ChartSpec<'Msg>) : ChartView =
+    { ChartView.whole with
+        Window =
+            spec.ViewportStateKey
+            |> Option.bind (readWindow (BindingResolver.stateJVal sources)) }
 
 /// `renderSvgViaAt` for the `Wide` layout — the pre-2777 entry point.
 let renderSvgVia<'Msg>

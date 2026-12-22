@@ -2507,6 +2507,22 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.innerRadius"
         IsOp = false
         Description = "A Donut innerRadius written as a percentage, not as a share of the radius (Phase 3127)" }
+      // Phase 3128 (D92) — the keys a chart's window and selection are held under.
+      { Id = "reject-chart-viewportstatekey-window"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Line","source":{"$type":"Static","value":[]},"viewportStateKey":{"from":1,"to":2},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.viewportStateKey"
+        IsOp = false
+        Description =
+          "A Chart viewportStateKey holding a window rather than the name of the State key that holds one (Phase 3128)" }
+      { Id = "reject-chart-shownavigator-string"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Line","showNavigator":"true","source":{"$type":"Static","value":[]},"viewportStateKey":"w","xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.showNavigator"
+        IsOp = false
+        Description = "A Chart showNavigator spelled as a STRING (Phase 3128)" }
       // ─── Phase 1122 — the timed-advance interval's POSITIVE floor ─────
       //
       // Three vectors, and each pins a different way the slot can be got

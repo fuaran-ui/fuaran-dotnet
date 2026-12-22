@@ -518,7 +518,8 @@ and private renderKind
                 stage
                 [ for layout in layouts ->
                       Fuaran.UI.Charts.ChartLayout.name layout,
-                      Fuaran.UI.Charts.renderStagedSvgAt
+                      Fuaran.UI.Charts.renderStagedViewAt
+                          (Fuaran.UI.Charts.viewInState ctx.Sources spec)
                           layout
                           (Fuaran.UI.Charts.provenanceInForce ctx.ChartProvenance)
                           ctx.Sources

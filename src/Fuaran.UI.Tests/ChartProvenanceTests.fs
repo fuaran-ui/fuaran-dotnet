@@ -457,9 +457,11 @@ let tests =
 
               for tier, entry, textOf in
                   [ "client",
-                    "Fuaran.UI.Charts.renderStagedSvgAt layout ",
+                    "Fuaran.UI.Charts.renderStagedViewAt view layout ",
                     "(BindingResolver.resolveTextSource ctx.Sources)"
-                    "server", "Fuaran.UI.Charts.renderStagedSvgAt layout ", "(renderText ctx)" ] do
+                    "server",
+                    "Fuaran.UI.Charts.renderStagedViewAt (Fuaran.UI.Charts.viewInState ctx.Sources spec) layout ",
+                    "(renderText ctx)" ] do
                   let source = Regex.Replace(rendererSource tier, @"\s+", " ")
 
                   Expect.equal

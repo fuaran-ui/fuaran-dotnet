@@ -131,6 +131,8 @@ type ChartReadout =
         /// A place along the axis, and a value of the left axis, in the drawing.
         XAt: float -> float
         YAt: float -> float
+        /// A value of the left axis as every readout writes it.
+        ValueWords: float -> string
     }
 
 // ── Windows ─────────────────────────────────────────────────────────────────
@@ -344,6 +346,208 @@ let shiftSpan (total: int) (first: int, last: int) (by: int) : int * int =
     let by = max -first (min (total - 1 - last) by)
     first + by, last + by
 
+/// A span of at least two stops: one alone is no stretch to draw an axis over.
+let widened (total: int) (first: int, last: int) : int * int =
+    if first < last then first, last
+    elif last < total - 1 then first, last + 1
+    else max 0 (first - 1), last
+
+/// Wheel movement as whole steps, and what is left of it for the next event: a
+/// trackpad sends many small ones where a wheel sends one. `mode` is the event's
+/// `deltaMode`. Away from the reader (a negative delta) zooms in.
+let wheelSteps (held: float) (delta: float) (mode: int) : int * float =
+    let pixels =
+        match mode with
+        | 1 -> delta * 16.0
+        | 2 -> delta * 400.0
+        | _ -> delta
+
+    let total = held + pixels
+    let steps = int (total / 40.0)
+    // One notch is one step, however far the browser says it went.
+    max -1 (min 1 steps), (if steps = 0 then total else 0.0)
+
+/// What a key asks of a chart.
+[<RequireQualifiedAccess>]
+type ChartKeyStep =
+    /// Show the values of an entry at a stop, both among those drawn.
+    | Read of stop: int * entry: int
+    /// Move the window by a stop, past which the reader stepped.
+    | Pan of by: int
+    | Click
+    | Dismiss
+    | Zoom of factor: float
+    | WholeAxis
+    /// Move the selection's far end, by stops and by values.
+    | Grow of stops: int * values: int
+    /// Move the whole selection.
+    | Shift of stops: int * values: int
+    | ClearSelection
+
+type ChartKeyModifiers =
+    { Shift: bool
+      Control: bool
+      Alt: bool }
+
+/// The step a key takes. `at` is the stop and entry being read, if any.
+let keyStep
+    (readout: ChartReadout)
+    (zooms: bool)
+    (selects: bool)
+    (at: (int * int) option)
+    (key: string)
+    (held: ChartKeyModifiers)
+    : ChartKeyStep option =
+    let last = readout.Stops.Length - 1
+
+    let read stop entry =
+        let entries = readout.Entries stop
+        Some(ChartKeyStep.Read(stop, max 0 (min (entries.Length - 1) entry)))
+
+    let across by =
+        match at with
+        | None -> read (if by > 0 then 0 else last) 0
+        | Some(stop, entry) when stop + by < 0 || stop + by > last ->
+            if readout.Window.IsSome then
+                Some(ChartKeyStep.Pan by)
+            else
+                read stop entry
+        | Some(stop, entry) -> read (stop + by) entry
+
+    let entry = at |> Option.map snd |> Option.defaultValue 0
+
+    if last < 0 || held.Alt then
+        None
+    elif held.Shift || held.Control then
+        let extend stops values =
+            if not selects || (values <> 0 && not readout.Planar) then
+                None
+            elif held.Control then
+                Some(ChartKeyStep.Shift(stops, values))
+            else
+                Some(ChartKeyStep.Grow(stops, values))
+
+        match key with
+        | "ArrowLeft" -> extend -1 0
+        | "ArrowRight" -> extend 1 0
+        | "ArrowUp" -> extend 0 1
+        | "ArrowDown" -> extend 0 -1
+        // `+` is typed with Shift on many keyboards.
+        | "+" when zooms && not held.Control -> Some(ChartKeyStep.Zoom ZoomStep)
+        | _ -> None
+    else
+        match key with
+        | "ArrowLeft" -> across -1
+        | "ArrowRight" -> across 1
+        | "ArrowUp" ->
+            (match at with
+             | None -> read 0 0
+             | Some(stop, entry) -> read stop (entry - 1))
+        | "ArrowDown" ->
+            (match at with
+             | None -> read 0 0
+             | Some(stop, entry) -> read stop (entry + 1))
+        | "Home" -> read 0 entry
+        | "End" -> read last entry
+        | "Enter"
+        | " " when at.IsSome -> Some ChartKeyStep.Click
+        | "Escape" -> Some ChartKeyStep.Dismiss
+        | "+"
+        | "=" when zooms -> Some(ChartKeyStep.Zoom ZoomStep)
+        | "-" when zooms -> Some(ChartKeyStep.Zoom(1.0 / ZoomStep))
+        | "0" when zooms -> Some ChartKeyStep.WholeAxis
+        | "Delete"
+        | "Backspace" when selects -> Some ChartKeyStep.ClearSelection
+        | _ -> None
+
+/// A selection's far end moved: the end that is not `anchor`. It may cross it.
+let growSpan (total: int) (anchor: int) (first: int, last: int) (by: int) : int * int =
+    let far = if anchor = last && first <> last then first else last
+    let far = max 0 (min (total - 1) (far + by))
+    min anchor far, max anchor far
+
+/// The distinct values a planar chart draws, in order: what a selection's upper and
+/// lower ends step through.
+let valueLadder (readout: ChartReadout) : float array =
+    [| for k in 0 .. readout.Stops.Length - 1 do
+           for entry in readout.Entries k do
+               match entry.Value with
+               | Some value -> yield value
+               | None -> () |]
+    |> Array.distinct
+    |> Array.sort
+
+/// What a slider of the navigator moves.
+[<RequireQualifiedAccess>]
+type ChartNavigatorPart =
+    | Start
+    | End
+    | Window
+
+/// The window once a part of the navigator is moved by whole stops: each end keeps
+/// two stops between them, and the whole keeps its length.
+let navigated (total: int) (first: int, last: int) (part: ChartNavigatorPart) (by: int) : int * int =
+    match part with
+    | ChartNavigatorPart.Start -> max 0 (min (last - 1) (first + by)), last
+    | ChartNavigatorPart.End -> first, min (total - 1) (max (first + 1) (last + by))
+    | ChartNavigatorPart.Window -> shiftSpan total (first, last) by
+
+/// How far a key moves a slider of the navigator over `total` stops.
+let navigatorKey (total: int) (key: string) : int option =
+    match key with
+    | "ArrowLeft"
+    | "ArrowDown" -> Some -1
+    | "ArrowRight"
+    | "ArrowUp" -> Some 1
+    | "PageDown" -> Some(-(max 1 (total / 10)))
+    | "PageUp" -> Some(max 1 (total / 10))
+    | "Home" -> Some -total
+    | "End" -> Some total
+    | _ -> None
+
+/// How many entries a card lists.
+[<Literal>]
+let CardEntries = 12
+
+/// The entries a card lists, by place: the first dozen, or the dozen around the one
+/// being read.
+let cardEntries (count: int) (active: int) : int * int =
+    if count <= CardEntries then
+        0, count - 1
+    else
+        let first = max 0 (min (count - CardEntries) (active - CardEntries / 2))
+        first, first + CardEntries - 1
+
+/// Where a card goes, in the viewport: beside the rule, on the side with room for it,
+/// or above or below the plot where neither side has. It never covers the rule and,
+/// while it fits at all, never leaves the viewport.
+let placeCard
+    (viewport: float * float)
+    (card: float * float)
+    (rule: float)
+    (near: float)
+    (plot: float * float)
+    : float * float =
+    let gap, margin = 12.0, 4.0
+    let width, height = viewport
+    let w, h = card
+    let within low high v = max low (min high v)
+    let beside = within margin (max margin (height - h - margin)) (near - h / 2.0)
+
+    if rule + gap + w <= width - margin then
+        rule + gap, beside
+    elif rule - gap - w >= margin then
+        rule - gap - w, beside
+    else
+        let top, bottom = plot
+        let across = within margin (max margin (width - w - margin)) (rule - w / 2.0)
+
+        across,
+        (if top - gap - h >= margin then
+             top - gap - h
+         else
+             within margin (max margin (height - h - margin)) (bottom + gap))
+
 // ── Words ───────────────────────────────────────────────────────────────────
 
 /// A span in words: its first stop to its last.
@@ -360,6 +564,13 @@ let entryWords (readout: ChartReadout) (stop: int) (entry: ChartReadoutEntry) : 
     + readout.Series.[entry.Series].Name
     + ": "
     + entry.Words
+
+/// What a selection says of itself: its span, and on a planar chart the values too.
+let selectionWords (readout: ChartReadout) (span: int * int) (values: (float * float) option) : string =
+    spanWords readout span
+    + (match values with
+       | Some(lo, hi) when readout.Planar -> ", " + readout.ValueWords lo + " to " + readout.ValueWords hi
+       | _ -> "")
 
 /// What a chart with muted series says of itself; `""` with none muted.
 let shownWords (readout: ChartReadout) : string =

@@ -299,7 +299,19 @@ let all: Vector list =
       v
           "validate-donut-without-a-hole"
           "A Donut whose hole is as wide as the ring (FUARAN214), which leaves nothing to draw."
-          """{"id":"c","kind":{"$type":"Chart","innerRadius":1,"kind":"Donut","source":{"$type":"Static","value":[{"amount":3,"channel":"Search"}]},"xField":"channel","yFields":["amount"]}}""" ]
+          """{"id":"c","kind":{"$type":"Chart","innerRadius":1,"kind":"Donut","source":{"$type":"Static","value":[{"amount":3,"channel":"Search"}]},"xField":"channel","yFields":["amount"]}}"""
+      v
+          "validate-chart-navigator-without-a-key"
+          "A Chart with a navigator and no viewportStateKey (FUARAN215): the navigator moves a window, and there is no key to hold one."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Line","showNavigator":true,"source":{"$type":"Static","value":[{"home":3,"month":"Jan"}]},"xField":"month","yFields":["home"]}}"""
+      v
+          "validate-chart-one-key-for-window-and-selection"
+          "A Chart that holds its window and its selection under one key (FUARAN215), so selecting would zoom."
+          """{"id":"c","kind":{"$type":"Chart","brushStateKey":"view","kind":"Line","source":{"$type":"Static","value":[{"home":3,"month":"Jan"}]},"viewportStateKey":"view","xField":"month","yFields":["home"]}}"""
+      v
+          "validate-pie-with-a-window"
+          "A Pie that declares viewportStateKey (FUARAN172). It has no x axis to draw a part of."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Pie","source":{"$type":"Static","value":[{"amount":3,"channel":"Search"}]},"viewportStateKey":"view","xField":"channel","yFields":["amount"]}}""" ]
 
 /// Every node object in a canonical document, in document order, with its
 /// JSONPath. A node is the root or an object at a position that holds one

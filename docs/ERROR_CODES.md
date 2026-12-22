@@ -1488,6 +1488,14 @@ histogram '{nodeId}' {problem} (Phase 3127)
 donut chart '{nodeId}' {problem} (Phase 3127)
 ```
 
+#### `FUARAN215` — Error
+
+`ChartStateKeys` (Phase 3128)
+
+```text
+chart '{nodeId}' {problem} (Phase 3128)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

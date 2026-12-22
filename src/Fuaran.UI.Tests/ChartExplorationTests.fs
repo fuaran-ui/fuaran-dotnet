@@ -750,4 +750,274 @@ let stepTests =
               Expect.equal (shownWords readout) "2 of 3 series shown; shares are of the series shown" "which it says"
               Expect.equal (spanWords readout (0, 1)) "Mon to Tue" "a span"
               Expect.equal (spanWords readout (1, 1)) "Tue" "of one"
+          }
+
+          test "a key says one step, and none where it would be the page's" {
+              let bands = readoutIn (caseOf "band-bars") ChartView.whole
+              let plane = readoutIn (caseOf "number-scatter") ChartView.whole
+              let last = bands.Stops.Length - 1
+
+              let none =
+                  { Shift = false
+                    Control = false
+                    Alt = false }
+
+              let step at key = keyStep bands true true at key none
+              Expect.equal (step None "ArrowRight") (Some(ChartKeyStep.Read(0, 0))) "in at the start"
+              Expect.equal (step None "ArrowLeft") (Some(ChartKeyStep.Read(last, 0))) "in at the end"
+              Expect.equal (step (Some(1, 2)) "ArrowRight") (Some(ChartKeyStep.Read(2, 2))) "along, in one series"
+              Expect.equal (step (Some(1, 2)) "ArrowUp") (Some(ChartKeyStep.Read(1, 1))) "up the card"
+              Expect.equal (step (Some(1, 0)) "ArrowUp") (Some(ChartKeyStep.Read(1, 0))) "and not off it"
+              Expect.equal (step (Some(0, 0)) "ArrowLeft") (Some(ChartKeyStep.Read(0, 0))) "the end is the end"
+
+              let zoomed =
+                  readoutIn (caseOf "band-bars") (view [] (windowOf bands (1, 2) |> Some))
+
+              Expect.equal
+                  (keyStep zoomed true true (Some(1, 0)) "ArrowRight" none)
+                  (Some(ChartKeyStep.Pan 1))
+                  "past a window's edge, the window moves"
+
+              Expect.equal (step (Some(1, 0)) "Enter") (Some ChartKeyStep.Click) "a click"
+              Expect.isNone (step None "Enter") "on nothing"
+              Expect.isNone (keyStep bands false false None "+" none) "a chart that does not zoom leaves + alone"
+              Expect.isNone (keyStep bands false false None "Delete" none) "nor Delete"
+              Expect.isNone (step None "Tab") "nor Tab, ever"
+              Expect.isNone (keyStep bands true true None "ArrowLeft" { none with Alt = true }) "Alt is the browser's"
+
+              let shift = { none with Shift = true }
+
+              Expect.equal
+                  (keyStep bands true true None "ArrowRight" shift)
+                  (Some(ChartKeyStep.Grow(1, 0)))
+                  "Shift grows a selection"
+
+              Expect.isNone (keyStep bands true true None "ArrowUp" shift) "which has no height on a band axis"
+
+              Expect.equal
+                  (keyStep plane true true None "ArrowUp" shift)
+                  (Some(ChartKeyStep.Grow(0, 1)))
+                  "and has on a plane"
+
+              Expect.isNone (keyStep bands true false None "ArrowRight" shift) "nor where nothing selects"
+          }
+
+          test "a wheel's small movements add up, and one notch is one step" {
+              Expect.equal (wheelSteps 0.0 120.0 0) (1, 0.0) "a notch, in pixels"
+              Expect.equal (wheelSteps 0.0 -3.0 1) (-1, 0.0) "in lines"
+              Expect.equal (wheelSteps 0.0 10.0 0) (0, 10.0) "a trackpad's first"
+              Expect.equal (wheelSteps 30.0 10.0 0) (1, 0.0) "and the one that makes it up"
+          }
+
+          test "a selection's far end may cross the end it is measured from" {
+              Expect.equal (growSpan 6 2 (2, 2) 1) (2, 3) "out"
+              Expect.equal (growSpan 6 2 (2, 3) -1) (2, 2) "back"
+              Expect.equal (growSpan 6 2 (2, 2) -1) (1, 2) "and past it"
+              Expect.equal (growSpan 6 2 (1, 2) -5) (0, 2) "to the axis' end"
+              Expect.equal (widened 6 (5, 5)) (4, 5) "a window is never one place"
+              Expect.equal (widened 6 (0, 0)) (0, 1) "at either end"
+          }
+
+          test "a navigator's ends keep two places between them, and its window keeps its length" {
+              Expect.equal (navigated 6 (1, 3) ChartNavigatorPart.Start 9) (2, 3) "the start stops short of the end"
+              Expect.equal (navigated 6 (1, 3) ChartNavigatorPart.End -9) (1, 2) "and the end of the start"
+              Expect.equal (navigated 6 (1, 3) ChartNavigatorPart.Window 9) (3, 5) "the whole stops at the axis' end"
+              Expect.equal (navigatorKey 50 "PageUp") (Some 5) "a tenth"
+              Expect.isNone (navigatorKey 50 "Enter") "no other key"
+          }
+
+          test "a card is beside the rule, else above or below the plot, and inside the page" {
+              let at rule =
+                  placeCard (800.0, 600.0) (200.0, 100.0) rule 300.0 (100.0, 500.0)
+
+              Expect.equal (at 300.0) (312.0, 250.0) "after it"
+              Expect.equal (at 700.0) (488.0, 250.0) "before it"
+
+              Expect.equal
+                  (placeCard (320.0, 600.0) (200.0, 80.0) 150.0 300.0 (100.0, 500.0))
+                  (50.0, 8.0)
+                  "above, where neither side has room"
+
+              Expect.equal
+                  (placeCard (320.0, 600.0) (200.0, 80.0) 150.0 300.0 (40.0, 300.0))
+                  (50.0, 312.0)
+                  "below, where there is no room above"
+
+              Expect.equal (cardEntries 5 0) (0, 4) "a short card lists all"
+              Expect.equal (cardEntries 40 20) (14, 25) "a long one the dozen about the one read"
+              Expect.equal (cardEntries 40 39) (28, 39) "to the last"
+          } ]
+
+let private overNoRows (spec: ChartSpec<obj>) =
+    { spec with
+        Source = Binding.Static(Some Seq.empty) }
+
+[<Tests>]
+let keyTests =
+    let line = chart ChartKind.Line "x" [ "y" ]
+
+    let refused code words spec =
+        ChartFormsTests.refused code words (overNoRows spec)
+
+    let admitted what spec =
+        ChartFormsTests.admitted what (overNoRows spec)
+
+    testList
+        "Chart exploration - the keys a view is held under (Phase 3128)"
+        [ test "a chart with no x axis across it holds no window (FUARAN172, FUARAN207)" {
+              for kind in [ ChartKind.Pie; ChartKind.Donut; ChartKind.Heatmap ] do
+                  for spec in
+                      [ { chart kind "x" [ "y" ] with
+                            ViewportStateKey = Some "win" }
+                        { chart kind "x" [ "y" ] with
+                            BrushStateKey = Some "sel" } ] do
+                      refused
+                          "FUARAN172"
+                          (if spec.ViewportStateKey.IsSome then
+                               "viewportStateKey"
+                           else
+                               "brushStateKey")
+                          spec
+
+              refused
+                  "FUARAN172"
+                  "viewportStateKey"
+                  { line with
+                      FacetField = Some "f"
+                      ViewportStateKey = Some "win" }
+
+              refused
+                  "FUARAN207"
+                  "brushStateKey"
+                  { chart ChartKind.Bar "x" [ "y" ] with
+                      Orientation = Orientation.Horizontal
+                      BrushStateKey = Some "sel" }
+
+              for kind in [ ChartKind.Bar; ChartKind.Line; ChartKind.Area; ChartKind.Scatter ] do
+                  admitted
+                      (string kind)
+                      { chart kind "x" [ "y" ] with
+                          ViewportStateKey = Some "win"
+                          BrushStateKey = Some "sel"
+                          ShowNavigator = true }
+          }
+
+          test "FUARAN215: a key is named, the tree's own, and does one job" {
+              refused
+                  "FUARAN215"
+                  "empty viewportStateKey"
+                  { line with
+                      ViewportStateKey = Some " " }
+
+              refused
+                  "FUARAN215"
+                  "host.win"
+                  { line with
+                      ViewportStateKey = Some "host.win" }
+
+              refused "FUARAN215" "empty brushStateKey" { line with BrushStateKey = Some "" }
+
+              refused
+                  "FUARAN215"
+                  "both under 'win'"
+                  { line with
+                      ViewportStateKey = Some "win"
+                      BrushStateKey = Some "win" }
+
+              refused "FUARAN215" "showNavigator without viewportStateKey" { line with ShowNavigator = true }
+          }
+
+          test "a sibling reads a selection by filtering, and all of it once the selection is cleared" {
+              let filtered (state: (string * JVal) list) (pred: string) (param: string list) =
+                  let from =
+                      param
+                      |> List.map (fun name ->
+                          sprintf """{"from":{"$type":"State","key":"sel.%s"},"name":"%s"}""" name name)
+                      |> String.concat ","
+
+                  let binding =
+                      sprintf
+                          """{"id":"g","kind":{"$type":"Chart","kind":"Line","xField":"day","yFields":["load"],"source":{"$type":"Transform","params":[%s],"pipeline":[%s],"source":{"columns":{"day":{"validity":[true,true,true],"values":["2026-01-01","2026-01-03","2026-01-09"]},"load":{"validity":[true,true,true],"values":[1,2,3]}},"schema":[{"name":"day","type":"string"},{"name":"load","type":"float"}]}}}}"""
+                          from
+                          pred
+
+                  match Fuaran.UI.Ops.JsonDecode.decodeNodeObj binding with
+                  | Error e -> failtestf "%A" e
+                  | Ok node ->
+                      match node.Kind with
+                      | NodeKind.Chart spec ->
+                          let sources =
+                              { BindingResolver.empty with
+                                  State = state |> List.map (fun (k, v) -> k, box v) |> Map.ofList }
+
+                          match BindingResolver.resolve sources spec.Source with
+                          | BindingResolver.Resolution.Resolved rows -> Seq.length rows
+                          | other -> failtestf "%A" other
+                      | _ -> failtest "a chart"
+
+              let within =
+                  """{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"day"},"op":"ge","right":{"$type":"param","name":"from"}}},{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"day"},"op":"le","right":{"$type":"param","name":"to"}}}"""
+
+              let selected = [ "sel.from", JStr "2026-01-01"; "sel.to", JStr "2026-01-03" ]
+
+              Expect.equal (filtered selected within [ "from"; "to" ]) 2 "the days inside"
+              Expect.equal (filtered [] within [ "from"; "to" ]) 3 "every day, once both keys are gone"
+
+              let named =
+                  """{"$type":"filter","pred":{"$type":"in","expr":{"$type":"col","name":"day"},"param":"values"}}"""
+
+              Expect.equal
+                  (filtered [ "sel.values", JArr [ JStr "2026-01-09" ] ] named [ "values" ])
+                  1
+                  "or by the names inside"
+          }
+
+          test "a page is drawn over the window in state, and holds no control and no key" {
+              let case = caseOf "band-bars"
+
+              let rows: Row seq =
+                  [ for row in case.Rows ->
+                        Seq.zip case.Columns row
+                        |> Seq.choose (fun (name, cell) ->
+                            cell
+                            |> Option.map (fun v ->
+                                name,
+                                (match v with
+                                 | JFloat f -> box f
+                                 | JStr s -> box s
+                                 | other -> box other)))
+                        |> Map.ofSeq ]
+
+              let html (spec: ChartSpec<obj>) (state: (string * JVal) list) =
+                  Fuaran.UI.Renderer.Server.Render.renderWithPolicy
+                      RenderPolicy.defaults
+                      Fuaran.UI.Renderer.Server.Registry.empty
+                      { BindingResolver.empty with
+                          State = state |> List.map (fun (k, v) -> k, box v) |> Map.ofList }
+                      (Fuaran.chart
+                          "c"
+                          { spec with
+                              Source = Binding.Static(Some rows) })
+
+              let keyed =
+                  { case.Spec with
+                      ViewportStateKey = Some "win"
+                      BrushStateKey = Some "sel"
+                      ShowNavigator = true }
+
+              let plain = html case.Spec []
+              Expect.equal (html keyed []) plain "byte for byte the chart without them"
+
+              let zoomed = html keyed [ "win.from", JStr "Tue"; "win.to", JStr "Wed" ]
+
+              Expect.notEqual zoomed plain "a window in state is drawn"
+              Expect.stringContains zoomed "Zoomed to part of the axis" "and said"
+
+              for word in [ "fuaran-chart-explore"; "<button"; "win.from"; "\"win\"" ] do
+                  Expect.isFalse (zoomed.Contains word) (word + " is not on the page")
+
+              Expect.equal
+                  (html keyed [ "win.from", JStr "Wed"; "win.to", JStr "Tue" ])
+                  plain
+                  "a reversed window is none"
           } ]

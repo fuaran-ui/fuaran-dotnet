@@ -936,14 +936,14 @@ let private defectsOf (spec: ChartSpec<obj>) : (string * string) list =
         // A static source of no rows has no column to ground, and says so of none.
         |> List.filter (fun (code, _) -> code <> "FUARAN086")
 
-let private refused (code: string) (words: string) (spec: ChartSpec<obj>) : unit =
+let internal refused (code: string) (words: string) (spec: ChartSpec<obj>) : unit =
     let found = defectsOf spec
 
     Expect.isTrue
         (found |> List.exists (fun (c, message) -> c = code && message.Contains words))
         (sprintf "%s naming '%s': found %A" code words found)
 
-let private admitted (what: string) (spec: ChartSpec<obj>) : unit = Expect.isEmpty (defectsOf spec) what
+let internal admitted (what: string) (spec: ChartSpec<obj>) : unit = Expect.isEmpty (defectsOf spec) what
 
 let private overRows (rows: Row list) (spec: ChartSpec<obj>) : ChartSpec<obj> =
     { spec with

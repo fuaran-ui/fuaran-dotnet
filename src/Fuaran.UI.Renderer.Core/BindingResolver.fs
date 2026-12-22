@@ -2468,7 +2468,7 @@ let projectRowFieldString (row: Row) (field: string) : string =
 
 /// The `JVal` a `State` key holds, or `None` when the key is unset or its value
 /// is not a JSON value.
-let private stateJVal (sources: BindingSources) (key: string) : JVal option =
+let stateJVal (sources: BindingSources) (key: string) : JVal option =
     Map.tryFind key sources.State |> Option.bind jvalOfResolved
 
 /// Phase 818 — read the sort descriptor carried at `key` in the State store,

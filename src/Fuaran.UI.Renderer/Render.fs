@@ -6370,8 +6370,8 @@ and private renderChartDrawing
         // the container maps `event.target` back to a datum through Phase 642's
         // `data-fuaran-mark` (the SVG is a raw string, so there is no per-mark
         // element to attach to); an `OnPointClick` of `None` publishes the
-        // clicked datum under the chart's own node id. POINT SELECTION ONLY —
-        // 866 left zoom and brush out.
+        // clicked datum under the chart's own node id. Selecting a stretch of the
+        // axis is `ChartExplorationControl`'s (Phase 3128).
         let drawn: Row seq ref = ref Seq.empty
 
         // Phase 2209 — the reading is of the spec with its absent axis titles
@@ -6382,7 +6382,7 @@ and private renderChartDrawing
         // rows (`staged`), and each layout is drawn from it. The provenance
         // scope is this context's.
         //
-        // Phase 2777 (D87) — `svgAt` draws one layout. A context that names a
+        // Phase 2777 (D87) — `svgOf` draws one layout. A context that names a
         // layout draws that one; otherwise the chart measures its container
         // (`renderMeasuredChart`), drawing both layouts until it knows the
         // width, exactly as the server draws them.
@@ -6390,13 +6390,26 @@ and private renderChartDrawing
             drawn.Value <- rows
             staged.Force().Value
 
-        let svgAt (layout: Fuaran.UI.Charts.ChartLayout) (reading: Fuaran.UI.Charts.StagedChart<'Msg>) : string =
-            Fuaran.UI.Charts.renderStagedSvgAt
+        //
+        // Phase 3128 (D92) — a chart is drawn in the view state holds: over the window
+        // under its `viewportStateKey`, on the server and at hydration alike.
+        let inState = Fuaran.UI.Charts.viewInState ctx.Sources spec
+
+        let svgOf
+            (view: Fuaran.UI.ChartExploration.ChartView)
+            (layout: Fuaran.UI.Charts.ChartLayout)
+            (reading: Fuaran.UI.Charts.StagedChart<'Msg>)
+            : string =
+            Fuaran.UI.Charts.renderStagedViewAt
+                view
                 layout
                 (Fuaran.UI.Charts.provenanceInForce ctx.ChartProvenance)
                 ctx.Sources
                 (BindingResolver.resolveTextSource ctx.Sources)
                 reading
+
+        let styleOf (layout: Fuaran.UI.Charts.ChartLayout) =
+            Fuaran.UI.Charts.ChartStyle.forLayout layout (Fuaran.UI.Charts.currentChartStyle ())
 
         let bothLayouts =
             [ Fuaran.UI.Charts.ChartLayout.Wide; Fuaran.UI.Charts.ChartLayout.Compact ]
@@ -6414,7 +6427,7 @@ and private renderChartDrawing
             let pick (markId: string) =
                 chartPointClick (runAction ctx) parentNodeId spec (List.ofSeq drawn.Value) markId
 
-            let attach: Emit.Attach =
+            let attachTo (hostRef: IRefValue<Browser.Types.HTMLElement option> option) : Emit.Attach =
                 fun point _ ->
                     match point with
                     | ElementPlan.Attach.ChartPointClick ->
@@ -6439,16 +6452,15 @@ and private renderChartDrawing
             // the answer wherever the canvas is not: a server or string render,
             // the first render over a served page, and a drawing or a page the
             // canvas cannot paint.
-            let surfaceOf (reading: Fuaran.UI.Charts.StagedChart<'Msg>) : (string option -> RenderedElement) option =
+            let canvasOf
+                (hostRef: IRefValue<Browser.Types.HTMLElement option> option)
+                (view: Fuaran.UI.ChartExploration.ChartView)
+                (reading: Fuaran.UI.Charts.StagedChart<'Msg>)
+                : (string option -> RenderedElement) option =
 #if FABLE_COMPILER
                 match ctx.Policy.MarkSurface with
                 | MarkSurfacePolicy.CanvasAbove threshold when canvas.Mounted ->
-                    let style =
-                        Fuaran.UI.Charts.ChartStyle.forLayout
-                            (List.head layouts)
-                            (Fuaran.UI.Charts.currentChartStyle ())
-
-                    match reading.Lower style with
+                    match reading.LowerView(view, styleOf (List.head layouts)) with
                     | Ok drawing when canvas.CanPaint drawing && DrawingSvg.marksExceed threshold drawing ->
                         ChartScene.ofDrawing ctx.Sources drawing
                         |> Option.map (fun scene detailsId ->
@@ -6464,8 +6476,75 @@ and private renderChartDrawing
                 None
 #endif
 
+            // Phase 3128 (D92) — once the page is live and the chart knows its layout, a
+            // chart with an x axis to read along, or series to mute, is drawn inside the
+            // layer a reader explores it by. The first render is the server's markup.
+            let exploredIn
+                (hostRef: IRefValue<Browser.Types.HTMLElement option>)
+                (reading: Fuaran.UI.Charts.StagedChart<'Msg>)
+                : (string option -> RenderedElement) option =
+                match layouts with
+                | [ layout ] when canvas.Mounted ->
+                    let style = styleOf layout
+
+                    match reading.Readout(Fuaran.UI.ChartExploration.ChartView.whole, style) with
+                    | Some whole when whole.Stops.Length > 0 || (whole.Series.Length > 1 && whole.Legend.Length > 0) ->
+                        Some(fun detailsId ->
+                            let windowed = (Fuaran.UI.ChartColumns.noWindow spec).IsNone
+                            let declared key = if windowed then key else None
+                            let state = BindingResolver.stateJVal ctx.Sources
+
+                            ChartExplorationControl.surface
+                                {| name =
+                                    (match spec.Title with
+                                     | Some title -> BindingResolver.resolveTextSource ctx.Sources title
+                                     | None -> "Chart of " + String.concat ", " (whole.Series |> Array.map _.Name))
+                                   size = (style.Width, style.Height)
+                                   readout = fun view -> reading.Readout(view, style)
+                                   picture =
+                                    fun view ->
+                                        match canvasOf None view reading with
+                                        | Some draw -> draw detailsId
+                                        | None ->
+                                            let svg = svgOf view layout reading
+
+                                            Emit.planWith
+                                                (attachTo None)
+                                                (ElementPlan.VisPlan.loweredChart (
+                                                    match detailsId with
+                                                    | Some id -> DrawingSvg.withDetails id svg
+                                                    | None -> svg
+                                                ))
+                                   hostRef = hostRef
+                                   window = inState.Window
+                                   selection =
+                                    declared spec.BrushStateKey
+                                    |> Option.bind (Fuaran.UI.ChartExploration.readWindow state)
+                                   selectedValues =
+                                    declared spec.BrushStateKey
+                                    |> Option.bind (Fuaran.UI.ChartExploration.readValueRange state)
+                                   viewportKey = declared spec.ViewportStateKey
+                                   brushKey = declared spec.BrushStateKey
+                                   navigator = spec.ShowNavigator
+                                   scope = Option.defaultValue "" ctx.Policy.Scope
+                                   write =
+                                    fun entries ->
+                                        for key, value in entries do
+                                            writeBackTo
+                                                ctx
+                                                (Binding.State(key, None): Binding<obj>)
+                                                (Option.map box value)
+                                   pick = pick |})
+                    | _ -> None
+                | _ -> None
+
+            let surfaceOf (reading: Fuaran.UI.Charts.StagedChart<'Msg>) : (string option -> RenderedElement) option =
+                hostRef
+                |> Option.bind (fun host -> exploredIn host reading)
+                |> Option.orElseWith (fun () -> canvasOf hostRef inState reading)
+
             Emit.planWith
-                attach
+                (attachTo hostRef)
                 (ElementPlan.VisPlan.chartOn
                     (planContext ctx parentNodeId)
                     ctx.Policy
@@ -6475,7 +6554,7 @@ and private renderChartDrawing
                     (resolved.Force())
                     stageOf
                     surfaceOf
-                    [ for layout in layouts -> Fuaran.UI.Charts.ChartLayout.name layout, svgAt layout ]
+                    [ for layout in layouts -> Fuaran.UI.Charts.ChartLayout.name layout, svgOf inState layout ]
                     // Phase 2776 — the data table, under the context's policy.
                     Fuaran.UI.Charts.tableOfStaged)
 
