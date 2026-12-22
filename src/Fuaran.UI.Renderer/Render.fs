@@ -2869,7 +2869,7 @@ let private sourcesForGuest
 /// Held apart from `chartPointClick` because there are TWO ways a click arrives
 /// at this decision and only one of them has a mark id. The first-party lowered
 /// path emits raw SVG and recovers the row from `data-fuaran-mark`; an
-/// `IVisualisationAdapter` (AG Charts' `listeners.nodeClick`) is handed the row
+/// `IVisualisationAdapter` (AG Charts' `listeners.seriesNodeClick`) is handed the row
 /// directly. Both must decide the same thing — the adapter path spent 933
 /// deciding nothing at all — so the decision lives in one place and the
 /// row-identification stays with whoever has to do it.

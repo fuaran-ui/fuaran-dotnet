@@ -69,7 +69,7 @@ module Fuaran.UI.Renderer.VisAdapter
 //
 //  AG Charts event mapping
 //  ──────────────────────
-//  AG Charts series `listeners.nodeClick` event carries `datum: obj` →
+//  AG Charts series `listeners.seriesNodeClick` event carries `datum: obj` →
 //  `Render.chartPointSelected`, which dispatches `ChartSpec.OnPointClick` when
 //  the author supplied one and otherwise publishes the datum under the node's
 //  own id (the Phase 933 default). The listener is attached UNCONDITIONALLY:

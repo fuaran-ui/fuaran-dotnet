@@ -5,7 +5,7 @@ module Fuaran.UI.Renderer.AgChartAdapter
 //
 //  Implements the `Chart` half of `IVisualisationAdapter<'Msg>` against the
 //  `ag-charts-react` + `ag-charts-community` npm packages. AG Charts
-//  `listeners.nodeClick` event datum flows into `Render.chartPointSelected` —
+//  `listeners.seriesNodeClick` event datum flows into `Render.chartPointSelected` —
 //  the shared decision the first-party lowered-SVG path also makes — so an
 //  authored `ChartSpec.OnPointClick` dispatches through the context's
 //  `RunAction` callback and a DECODED chart (whose slot is always `None`,
@@ -118,6 +118,8 @@ let private optionsObject (listeners: obj) (model: AgChartPlan.AgChartOptionsMod
                       [ for axis in model.Axes ->
                             axis.Key
                             ==> createObj [ "type" ==> axis.AxisType; "title" ==> caption (Some axis.Title) ] ]
+          // A column is named, never a path: AG reads `a.b` as `b` of `a` otherwise.
+          "suppressFieldDotNotation" ==> true
           "legend"
           ==> (match model.Legend with
                | Some position -> createObj [ "enabled" ==> true; "position" ==> position ]
@@ -224,7 +226,8 @@ let renderChartWithReady<'Msg>
             with
             | Error _ -> None
             | Ok model ->
-                // listeners.nodeClick: AG Charts passes `{ datum: obj; series: ...; ... }`.
+                // listeners.seriesNodeClick: AG Charts passes `{ datum: obj; series: ...; ... }`.
+                // (AG Charts 13's name; it ignores the `nodeClick` this used to pass.)
                 // The datum carries its row (`RowKey`), which goes to the SAME decision
                 // the first-party path makes — dispatch the author's `OnPointClick`, or
                 // publish the datum under this node's own id.
@@ -242,7 +245,7 @@ let renderChartWithReady<'Msg>
                     let row: Row = ev?datum?(RowKey)
                     Render.chartPointSelected context.RunAction context.NodeId spec row
 
-                let options = optionsObject (createObj [ "nodeClick" ==> nodeClick ]) model
+                let options = optionsObject (createObj [ "seriesNodeClick" ==> nodeClick ]) model
 
                 // Phase 1594 — the escape valve. Attached only when the host asked
                 // for it, so a composition that supplied no hook emits exactly the
