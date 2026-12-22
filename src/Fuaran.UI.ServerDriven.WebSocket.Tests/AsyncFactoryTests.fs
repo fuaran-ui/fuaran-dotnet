@@ -168,8 +168,14 @@ let private holdsOnlyItsOwnUpgrade () : Task =
 /// thread injection, which is slower than the bound.
 let private manyStuckHoldNoThread () : Task =
     task {
-        let config = defaultWsAsyncConfig<int, int> ()
         let stuckCount = 4 * Environment.ProcessorCount
+
+        // Every request here comes from one address, and the default per-address
+        // limit is a fixed number: from 16 cores up it would refuse the free one.
+        let config =
+            { defaultWsAsyncConfig<int, int> () with
+                MaxConnectionsPerIp = stuckCount + 1 }
+
         let calls = ref 0
         let entered = ref 0
         let allEntered = signal ()
