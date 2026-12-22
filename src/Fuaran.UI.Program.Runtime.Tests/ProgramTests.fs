@@ -407,4 +407,96 @@ let tests =
               Expect.isNone program.Subscription "pure client-only operation holds no subscription"
               let program2 = Program.dispose program
               Expect.isNone program2.Subscription "dispose is safe with no subscription"
+          }
+
+          test "a declarative State-bound Select pick steps the client loop and re-resolves a Transform Metric" {
+              let table =
+                  match
+                      Fuaran.Core.ColumnCodec.decode
+                          """{"columns":{"region":{"validity":[true,true,true],"values":["North","South","West"]},"revenue":{"validity":[true,true,true],"values":[54050.0,57550.0,65200.0]}},"schema":[{"name":"region","type":"string"},{"name":"revenue","type":"float"}]}"""
+                  with
+                  | Ok(Fuaran.Core.Embedded t) -> t
+                  | other -> failtestf "fixture table did not decode: %A" other
+
+              let regionScope =
+                  Fuaran.Compute.Binary(
+                      Fuaran.Compute.Or,
+                      Fuaran.Compute.Binary(
+                          Fuaran.Compute.Eq,
+                          Fuaran.Compute.ColExpr.Param "region",
+                          Fuaran.Compute.ColExpr.Lit(Fuaran.Core.Str "All")
+                      ),
+                      Fuaran.Compute.Binary(
+                          Fuaran.Compute.Eq,
+                          Fuaran.Compute.Col "region",
+                          Fuaran.Compute.ColExpr.Param "region"
+                      )
+                  )
+
+              let regionParam: TransformParam =
+                  { From = Binding.State("explorer.region", Some(Fuaran.Core.JStr "All"))
+                    Name = "region" }
+
+              let totalRevenue =
+                  [ Fuaran.Compute.Filter regionScope
+                    Fuaran.Compute.GroupBy(
+                        [],
+                        [ { Name = "revenue"
+                            Fn = Fuaran.Core.Sum
+                            Of = "revenue"
+                            Weight = None } ]
+                    ) ]
+
+              let opt v : SelectOption =
+                  { Label = TextSource.Literal v
+                    Value = v }
+
+              let tree =
+                  Fuaran.dashboard
+                      "ex-explorer"
+                      { Defaults.dashboard<obj> with
+                          Children =
+                              [ Fuaran.select
+                                    "ex-explorer-region"
+                                    { Defaults.select<obj> with
+                                        Label = TextSource.Literal "Region"
+                                        Source =
+                                            Binding.Static(Some [ opt "All"; opt "North"; opt "South"; opt "West" ])
+                                        Value = Some(Binding.State("explorer.region", Some "All")) }
+                                Fuaran.metric
+                                    "ex-explorer-total"
+                                    { Defaults.metric with
+                                        Label = TextSource.Literal "Revenue in view"
+                                        Value =
+                                            Binding.Transform(
+                                                TransformSource.Data(Fuaran.Core.Embedded table),
+                                                totalRevenue,
+                                                Some [ regionParam ]
+                                            ) } ] }
+
+              let metricValue (t: Node<obj>) =
+                  match findNode (NodeId "ex-explorer-total") t with
+                  | Some { Kind = NodeKind.Metric m } ->
+                      match m.Value with
+                      | Binding.Static(Some v) -> Some v
+                      | _ -> None
+                  | _ -> None
+
+              let r = Recorder()
+              let program = Program.mkBounded (permissive r) empty (WireTree.ofDecoded tree)
+              Expect.equal (metricValue program.Resolved) (Some 176800.0) "initial all-regions revenue"
+
+              let changeEv: LiveEvent =
+                  { ConnId = "client-only"
+                    NodeId = "ex-explorer-region"
+                    Event = "change"
+                    Payload = Map.ofList [ "value", LiveValue.Str "North" ]
+                    LastSeq = 0 }
+
+              let program2, out = Program.handleEvent program changeEv
+              Expect.isNone out.Rejected "declarative Select change is admitted"
+              Expect.equal (Map.tryFind "explorer.region" program2.Store.State) (Some(o "North")) "store updated"
+              Expect.equal (metricValue out.Resolved) (Some 54050.0) "metric re-resolved to North total"
+              Expect.equal r.Renders.Length 2 "re-rendered after the pick"
+              Expect.isNonEmpty r.Journal "ops journalled for the step"
           } ]

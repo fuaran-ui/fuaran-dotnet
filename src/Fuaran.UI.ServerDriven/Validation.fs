@@ -472,9 +472,22 @@ let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
             |> Option.map _.Action
         | None -> None
     | NodeKind.Button(spec) -> Some spec.OnClick
-    // `OnChange` is optional (Phase 426) — a `None` (declarative / write-back)
-    // select has no server-side action to dispatch; the driver no-ops it.
-    | NodeKind.Select(spec) -> spec.OnChange |> Option.map (fun oc -> oc (selectValue ev.Payload))
+    // `OnChange` is optional (Phase 426) — when absent, a single-select whose
+    // `Value` binds `Binding.State` writes the chosen option back as a bounded
+    // `Action.SetState`, mirroring the renderer's `writeBackTo` so bounded
+    // loops and server-driven hosts update the store and re-resolve dependents.
+    // An explicit `OnChange` closure still wins; other value shapes (absent,
+    // `Filter`, `Static`, or multi-select) remain no-ops.
+    | NodeKind.Select(spec) ->
+        match spec.OnChange with
+        | Some oc -> Some(oc (selectValue ev.Payload))
+        | None when not spec.Multiple ->
+            match spec.Value with
+            | Some(Binding.State(key, _)) ->
+                let value = selectValue ev.Payload |> Option.defaultValue ""
+                Some(Action.SetState(key, Some(Fuaran.Core.JStr value), None))
+            | _ -> None
+        | None -> None
     | NodeKind.Form(spec) -> Some spec.OnSubmit
     | NodeKind.Filters(spec) ->
         // Name-addressed: the shim bridges the changed control's filter name

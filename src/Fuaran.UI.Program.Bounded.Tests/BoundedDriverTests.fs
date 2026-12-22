@@ -456,6 +456,105 @@ let tests =
               | other -> failtestf "not a switch: %A" other
           }
 
+          test "a declarative State-bound Select pick updates the store and re-resolves a Transform Metric" {
+              let table =
+                  match
+                      Fuaran.Core.ColumnCodec.decode
+                          """{"columns":{"region":{"validity":[true,true,true],"values":["North","South","West"]},"revenue":{"validity":[true,true,true],"values":[54050.0,57550.0,65200.0]}},"schema":[{"name":"region","type":"string"},{"name":"revenue","type":"float"}]}"""
+                  with
+                  | Ok(Fuaran.Core.Embedded t) -> t
+                  | other -> failtestf "fixture table did not decode: %A" other
+
+              let regionScope =
+                  Fuaran.Compute.Binary(
+                      Fuaran.Compute.Or,
+                      Fuaran.Compute.Binary(
+                          Fuaran.Compute.Eq,
+                          Fuaran.Compute.ColExpr.Param "region",
+                          Fuaran.Compute.ColExpr.Lit(Fuaran.Core.Str "All")
+                      ),
+                      Fuaran.Compute.Binary(
+                          Fuaran.Compute.Eq,
+                          Fuaran.Compute.Col "region",
+                          Fuaran.Compute.ColExpr.Param "region"
+                      )
+                  )
+
+              let regionParam: TransformParam =
+                  { From = Binding.State("explorer.region", Some(Fuaran.Core.JStr "All"))
+                    Name = "region" }
+
+              let totalRevenue =
+                  [ Fuaran.Compute.Filter regionScope
+                    Fuaran.Compute.GroupBy(
+                        [],
+                        [ { Name = "revenue"
+                            Fn = Fuaran.Core.Sum
+                            Of = "revenue"
+                            Weight = None } ]
+                    ) ]
+
+              let opt v : SelectOption =
+                  { Label = TextSource.Literal v
+                    Value = v }
+
+              let tree =
+                  Fuaran.dashboard
+                      "ex-explorer"
+                      { Defaults.dashboard<obj> with
+                          Children =
+                              [ Fuaran.select
+                                    "ex-explorer-region"
+                                    { Defaults.select<obj> with
+                                        Label = TextSource.Literal "Region"
+                                        Source =
+                                            Binding.Static(Some [ opt "All"; opt "North"; opt "South"; opt "West" ])
+                                        Value = Some(Binding.State("explorer.region", Some "All")) }
+                                Fuaran.metric
+                                    "ex-explorer-total"
+                                    { Defaults.metric with
+                                        Label = TextSource.Literal "Revenue in view"
+                                        Value =
+                                            Binding.Transform(
+                                                TransformSource.Data(Fuaran.Core.Embedded table),
+                                                totalRevenue,
+                                                Some [ regionParam ]
+                                            ) } ] }
+
+              let metricValue (t: Node<obj>) =
+                  match findNode (NodeId "ex-explorer-total") t with
+                  | Some { Kind = NodeKind.Metric m } ->
+                      match m.Value with
+                      | Binding.Static(Some v) -> Some v
+                      | _ -> None
+                  | _ -> None
+
+              let session0 =
+                  BoundedDriver.init (BoundedServices.createPermissive stubRender) empty (WireTree.ofDecoded tree)
+
+              Expect.equal (metricValue session0.Resolved) (Some 176800.0) "initial all-regions revenue"
+
+              let changeEv: LiveEvent =
+                  { ConnId = "c1"
+                    NodeId = "ex-explorer-region"
+                    Event = "change"
+                    Payload = Map.ofList [ "value", LiveValue.Str "North" ]
+                    LastSeq = 0 }
+
+              let session1, out = BoundedDriver.step session0 changeEv
+              Expect.isNone out.Rejected "declarative Select change is admitted"
+              Expect.equal (Map.tryFind "explorer.region" session1.Store.State) (Some(o "North")) "store updated"
+              Expect.equal (metricValue session1.Resolved) (Some 54050.0) "metric re-resolved to North total"
+              Expect.isTrue (out.Patches |> List.exists (isReplaceOf "ex-explorer-total")) "metric patched"
+
+              match findNode (NodeId "ex-explorer-region") session1.Resolved with
+              | Some { Kind = NodeKind.Select s } ->
+                  match s.Value with
+                  | Some(Binding.State("explorer.region", Some "North")) -> ()
+                  | other -> failtestf "expected writable State(explorer.region, Some North), got %A" other
+              | other -> failtestf "expected Select node, got %A" other
+          }
+
           // ── End-to-end: real wire JSON → decode → bounded driver ──────────
           test "end-to-end: a decoded wire tree drives a SetState click" {
               let authored = mkTreeNode (Action.SetState("msg", Some(jv "wire"), None))
