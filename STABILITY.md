@@ -7838,6 +7838,8 @@ by the record rule: `RenderPolicy` and `AgAdapterOptions` each gain a field. The
   the package a host has loaded (`Community` by default).
 - **`DrawingSvg.marksExceed`, `DrawingSvg.accessibleName`, `DrawingSvg.paintAttributes`**, **`VisPlan.chartOn`** (`chart`
   with a surface of the renderer's own) and **`Charts.presentValueOf`**, which were private or are new.
+- **`Fuaran.UI.Renderer.Web`** embeds the TypeScript client that does the same, under its own `markSurface`; there a click
+  on a chart's mark now also publishes the mark's row as the chart's selection, which it did not.
 - **A large `<svg>` chart is emitted in linear time in a browser.** 5,500 points took about half a minute, now a
   fraction of a second; the bytes are the same.
 
