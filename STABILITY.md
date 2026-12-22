@@ -7857,6 +7857,35 @@ by the record rule: `RenderPolicy` and `AgAdapterOptions` each gain a field. The
   longer registers Community's.
 - **Recompile.**
 
+### What rides this slot — Phase 3126 (a chart states its series one by one, and a mark names its fact)
+
+**Class: breaking.** On the wire every member is new and optional, and no existing golden moves. On the .NET surface it
+is breaking by the record rule: `ChartSpec` gains five fields and `DrawStyle` two, and four closed unions gain cases. The
+decision is D90 (`docs/DECISIONS.md`).
+
+**What a consumer gains.**
+
+- **`ChartSpec.Series`**, a list of `ChartSeriesSpec` in place of `YFields`: each series has its own mark (`Kind`), axis
+  (`Axis`), stack (`StackGroup`), interval, role (`Forecast` or `Comparison`), label and fact column. `Defaults.chartSeries
+  field` is a series with nothing else said. `Y2Title` and `Y2Format` describe the right axis.
+- **`ChartSpec.Normalized`** — the stacks of the left axis drawn as shares of 100%. A chart of shares whose rows hold a
+  negative value is refused: `ChartRefusal.NegativeShares`, code `negative-shares`.
+- **`ChartSpec.FactField`** and **`DrawStyle.FactId`** — the identifier of the row behind a mark, emitted as
+  `data-fuaran-fact`. **`DrawStyle.StrokeDash`** — a dashed stroke, on any drawing.
+- **`Fuaran.UI.ChartColumns`** — the columns a chart reads, whichever member names them, and what a series resolves to.
+- **`ChartStyle.ForecastDash`**, **`ForecastOpacity`** and **`ComparisonOpacity`** set how a role is painted.
+- **FUARAN208** to **FUARAN211** refuse what no chart draws, and FUARAN086, FUARAN087, FUARAN172 and FUARAN207 judge the
+  new members too.
+
+**What a consumer pays.**
+
+- **Record construction.** A full literal of `ChartSpec`, `DrawStyle`, `ChartStyle` or `Accessibility.ChartTable` needs
+  the new fields (FS0764); one built from `Defaults.chart`, `Defaults.drawStyle` or `ChartStyle.defaults` is unaffected.
+- **Exhaustive matches** on `PreEmitDefect`, `ChartRefusal` or `AgChartPlan`'s `FallbackReason` gain cases.
+- **Code that reads `YFields` to learn what a chart plots** misses a chart that states `Series`. Read
+  `ChartColumns.series`.
+- **Recompile.**
+
 ## 0.124.0 (RELEASED — tagged v0.124.0 at fc4e4aad, 2026-12-22) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
 
 - **The slot opened after 0.123.0 was released (`fuaran#2777`, tagged `v0.123.0` at 83bbb335).** Phase 2777's entries follow.

@@ -2527,6 +2527,28 @@ let tests =
 
               refused "FUARAN210" "-3 in 'b'" { shares with Source = rows -3.0 false }
 
+              refused
+                  "FUARAN210"
+                  "at 50, which is no share"
+                  { shares with
+                      Annotations = Some [ ChartAnnotation.ReferenceLine(50.0, None) ] }
+
+              refused
+                  "FUARAN210"
+                  "at 1.2, which is no share"
+                  { shares with
+                      Annotations = Some [ ChartAnnotation.RangeBand(ChartAnnotationRange.ValueRange(0.9, 1.2), None) ] }
+
+              admitted
+                  "a line at a half and an event of the x axis"
+                  { ofYFields with
+                      Normalized = true
+                      Stacked = true
+                      Annotations =
+                          Some
+                              [ ChartAnnotation.ReferenceLine(0.5, None)
+                                ChartAnnotation.RangeBand(ChartAnnotationRange.ValueRange(0.0, 1.0), None) ] }
+
               Expect.isFalse
                   (found { shares with Source = rows -3.0 true }
                    |> List.exists (fun (c, _) -> c = "FUARAN210"))

@@ -267,7 +267,23 @@ let all: Vector list =
       v
           "validate-3159-main-mount-scoped-ok"
           "One non-hidden Main alongside a Mount isolation boundary: clean, zero FUARAN199."
-          """{"id":"root","kind":{"$type":"Box","children":[{"id":"m1","kind":{"$type":"Box","children":[{"id":"t1","kind":{"$type":"Markdown","text":"Primary"}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Main"}},{"id":"guest","kind":{"$type":"Mount","capabilities":[],"channel":{"direction":"OutOnly"},"scopeId":"sub"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}""" ]
+          """{"id":"root","kind":{"$type":"Box","children":[{"id":"m1","kind":{"$type":"Box","children":[{"id":"t1","kind":{"$type":"Markdown","text":"Primary"}}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Main"}},{"id":"guest","kind":{"$type":"Mount","capabilities":[],"channel":{"direction":"OutOnly"},"scopeId":"sub"}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
+      v
+          "validate-chart-series-beside-yfields"
+          "A Chart that names its series twice over, in yFields and in series (FUARAN208). A chart uses one list or the other, so the finding is on the chart, at $."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","series":[{"field":"home"}],"source":{"$type":"Static","value":[{"away":2,"home":1,"month":"Jan"}]},"xField":"month","yFields":["away"]}}"""
+      v
+          "validate-chart-every-series-on-the-right"
+          "A Chart that reads its only series against the right axis (FUARAN209): the left axis, whose gridlines the right one shares, would measure nothing. The finding is at the chart, $.kind.children[1]."
+          """{"id":"root","kind":{"$type":"Box","children":[{"id":"intro","kind":{"$type":"Markdown","text":"Intro"}},{"id":"c","kind":{"$type":"Chart","kind":"Bar","series":[{"axis":"Secondary","field":"home"}],"source":{"$type":"Static","value":[{"away":2,"home":1,"month":"Jan"}]},"xField":"month","yFields":[]}}],"layout":{"$type":"Flex","direction":"Vertical"}}}"""
+      v
+          "validate-chart-normalized-without-a-stack"
+          "A Chart asked for shares of a total whose bars stand side by side (FUARAN210): nothing is stacked, so there is no total."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","normalized":true,"source":{"$type":"Static","value":[{"away":2,"home":1,"month":"Jan"}]},"xField":"month","yFields":["home","away"]}}"""
+      v
+          "validate-drawing-dash-of-zero-length"
+          "A Drawing with a strokeDash holding a zero (FUARAN211). SVG draws such a list one way and a canvas another, so a dash is one to eight positive lengths. Two shapes share the bad dash and it is one finding, on the drawing."
+          """{"id":"d","kind":{"$type":"Drawing","shapes":[{"$type":"Line","style":{"strokeDash":[4,0]},"x1":0,"x2":10,"y1":0,"y2":10},{"$type":"Line","style":{"strokeDash":[4,0]},"x1":10,"x2":0,"y1":0,"y2":10}],"style":{},"viewBox":{"height":10,"minX":0,"minY":0,"width":10}}}""" ]
 
 /// Every node object in a canonical document, in document order, with its
 /// JSONPath. A node is the root or an object at a position that holds one

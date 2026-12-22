@@ -2440,6 +2440,36 @@ let all: RejectFixture list =
         IsOp = false
         Description =
           "Chart exportable is the STRING \"true\", not a boolean. Refused, never coerced, exactly as the grid's member is (Phase 2768)" }
+      // Phase 3126 (D90) — a chart's stated series, and a dash.
+      { Id = "reject-wrongtype-chart-series"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Bar","series":"v","source":{"$type":"Static","value":[]},"xField":"q","yFields":[]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.series"
+        IsOp = false
+        Description =
+          "Chart series is a STRING, the name of a column, not a list of series. One series is still a list of one (Phase 3126)" }
+      { Id = "reject-chart-series-missing-field"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Bar","series":[{"kind":"Line"}],"source":{"$type":"Static","value":[]},"xField":"q","yFields":[]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.series[0].field"
+        IsOp = false
+        Description = "A Chart series with no field: the mark it asks for has no column to draw (Phase 3126)" }
+      { Id = "reject-chart-series-unknown-kind"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Bar","series":[{"field":"v"},{"field":"w","kind":"Scatter"}],"source":{"$type":"Static","value":[]},"xField":"q","yFields":[]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.series[1].kind"
+        IsOp = false
+        Description = "A Chart series drawn as a Scatter, which is a chart's kind and no series' (Phase 3126)" }
+      { Id = "reject-drawing-strokedash-string"
+        Json =
+          """{"id":"x","kind":{"$type":"Drawing","shapes":[{"$type":"Line","style":{"strokeDash":"4 2"},"x1":0,"x2":1,"y1":0,"y2":1}],"style":{},"viewBox":{"height":1,"minX":0,"minY":0,"width":1}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.shapes[0].style.strokeDash"
+        IsOp = false
+        Description = "A DrawStyle strokeDash in SVG's own spelling, a STRING, not a list of lengths (Phase 3126)" }
       // ─── Phase 1122 — the timed-advance interval's POSITIVE floor ─────
       //
       // Three vectors, and each pins a different way the slot can be got

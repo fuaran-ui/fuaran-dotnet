@@ -1974,8 +1974,9 @@ type PreEmitDefect =
 
     /// **FUARAN210 (Error)**. A `normalized` `Chart` whose shares have no meaning
     /// (Phase 3126, D90): nothing is stacked, a left-axis series stands outside
-    /// every stack, a stack is read against the right axis, or a static row holds
-    /// a negative value. Carries the node id and the problem.
+    /// every stack, a stack is read against the right axis, an annotation stands at
+    /// a value that is no share, or a static row holds a negative value. Carries the
+    /// node id and the problem.
     | ChartNormalizedShape of nodeId: string * problem: string
 
     /// **FUARAN211 (Error)**. A shape's `strokeDash` is not a dash (Phase 3126,
@@ -6124,6 +6125,24 @@ module private ChartRules =
                             "stacks '%s' on the right axis; shares are drawn on the left axis alone, so read it there, or drop its stack"
                             s.Field
                     )
+
+                // The left axis runs from 0 to 1, so a line or a band beyond it has
+                // nowhere to be drawn.
+                for annotation in spec.Annotations |> Option.defaultValue [] do
+                    let values =
+                        match annotation with
+                        | ChartAnnotation.ReferenceLine(value, _) -> [ value ]
+                        | ChartAnnotation.RangeBand(ChartAnnotationRange.ValueRange(a, b), _) -> [ a; b ]
+                        | _ -> []
+
+                    match values |> List.tryFind (fun v -> v < 0.0 || v > 1.0) with
+                    | Some value ->
+                        share (
+                            sprintf
+                                "annotates its value axis at %g, which is no share; state a share between 0 and 1, or drop the annotation"
+                                value
+                        )
+                    | None -> ()
 
                 // Only STATIC rows are judged: a bound column's values are not
                 // known here, and the lowering refuses the picture when they come.
