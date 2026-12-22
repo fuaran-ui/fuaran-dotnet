@@ -10,6 +10,87 @@ consequence.
 
 ---
 
+## 2026-12-22 — D88: a chart's lowering reports what it had to give up to fit — `ChartLayoutDiagnostics`, one set of formulas and thresholds on every host
+
+**Decided (Phase 3124).** A chart can be valid, lower without a fault and still not be readable: its labels turned on
+end or cut short, its values left off, its legend run past the canvas, its plot squeezed between them, its marks piled
+on each other. Nobody without a picture could tell. The lowering can, because it made each of those choices, so it
+reports them: `Charts.tryLowerWithDiagnostics` gives the drawing and a `ChartLayoutDiagnostics` from one pass. The
+`chart-lowering/diagnostics/` goldens pin the answer on every host that lowers charts. Seven rulings follow.
+
+1. **The diagnostics observe.** They are read off the stage records the drawing is built from, by a closure the
+   lowering hands back beside its drawing. No mark moves for them; `tryLower`, `tryLowerWithStyle` and `stage` keep
+   their signatures and never call it; a test holds the drawing to the one lowered without them, byte for byte, over
+   every chart the lowering suite holds.
+2. **The metrics.** Counts are integers. The two ratios are rounded half up to four decimals (`floor(x * 10000 + 0.5) /
+   10000`), and a band's two widths to the lowering's own two.
+
+   | Metric | What it is |
+   |---|---|
+   | `xLabelRung`, `xLabelDegrees` | How the x labels are set: `horizontal` (0), `tilted` (the style's tilt, 30) or `vertical` (90); `none` when none is drawn (a pie, a chart with no rows). A horizontal bar's categories and a heatmap's columns never turn |
+   | `xLabelStride` | The data's distinct x positions over the labels drawn, rounded up, never below 1: 1 on a category or numeric axis, more on a temporal axis whose calendar step spans several dates; 0 when no label is drawn |
+   | `truncatedCategoryLabels` | Category labels drawn as something other than their text: the x labels of a band axis, a horizontal bar's categories, a heatmap's columns and rows |
+   | `truncatedTickLabels` | The same for the value ticks and a temporal axis's date labels |
+   | `truncatedLegendLabels` | The same for the legend's column. A pie names its categories nowhere else |
+   | `suppressedDataLabels` | Data labels `dataLabels: "Ends"` declares, less those drawn. Declared are: a value per present bar, a total per stack with a present segment, the last value of each line or area whose last row is present, and a value per present heatmap cell |
+   | `suppressedAnnotationLabels` | Labels on annotations that resolve to a place on the chart, less those drawn |
+   | `legendPlacement`, `legendBandOverflowed` | Where the legend is drawn, and whether a declared top or bottom legend did not fit its band and fell back to the right-hand column |
+   | `hiddenLegendEntries` | Column rows that end past the canvas: row `j` (from 0) where `plot top + rowPitch * j + swatchSize > height`. An author's `None` hides nothing |
+   | `plotAreaFraction` | The plot rectangle's area over the canvas's. A facet grid's is its panels' plots added up |
+   | `overplotRatio` | For a scatter: the canvas is divided into squares one point across (twice the style's point radius, 8 in the shipped style) from its origin, each mark is counted in the square its centre is in, and the ratio is `(marks - occupied squares) / marks`. Every series counts together; each facet panel is counted on its own canvas and the counts added. 0 on every other kind |
+
+   A facet grid reports its worst panel's rung and stride, its panels' counts added up, and the whole chart's legend.
+3. **A finding is a breached threshold.** It holds a stable code, the value measured and the threshold, and the list is
+   always in this order. A chart with nothing to repair has none, which is what a repair loop stops on.
+
+   | Code | Value | Breached when |
+   |---|---|---|
+   | `x-labels-vertical` | `xLabelDegrees` | above the style's tilt (30) |
+   | `category-labels-truncated`, `tick-labels-truncated`, `legend-labels-truncated` | the count | above 0 |
+   | `data-labels-suppressed`, `annotation-labels-suppressed` | the count | above 0 |
+   | `legend-band-overflowed` | the width the entries pack to | above the width the band has |
+   | `legend-entries-hidden` | the count | above 0 |
+   | `plot-area-starved` | `plotAreaFraction` | below 0.2 |
+   | `scatter-overplotted` | `overplotRatio` | above 0.25 |
+
+4. **Why the thresholds are what they are.** Zero, wherever the document declared something the picture does not show in
+   full: one missing value is already a chart that does not say what it was asked to. A tilt is not a finding, because
+   a 30-degree label still reads; a label on end does not, for the reason the ladder tries it last. A temporal axis
+   that labels every fifth day has chosen its calendar step, not failed, so the stride is reported and never found.
+   **0.2 of the canvas** was measured: across the 114 charts of the lowering suite the plot runs from 0.24 to 0.60, so
+   none of them is called starved, while the margins at their ceilings with a full legend column leave 0.17 and a
+   nine-panel facet grid leaves 0.13, each panel's plot 30 units high. **A quarter of the marks** is where a cloud
+   stops showing its count: points spread evenly at random over the shipped plot reach it at about 1,300, and a
+   clustered table far sooner.
+5. **The overplot ratio is a count, not a geometry.** Comparing every pair of marks is quadratic in a row count capped
+   at 10,000. A square grid costs one step a mark, and two hosts cannot disagree about it. It is an approximation, on
+   the low side: two marks that overlap across a square's edge are counted apart. A bubble larger than a point is
+   counted at its centre alone.
+6. **A refused chart has no layout.** It answers with its refusal: `too-many-series`, `too-many-points` or
+   `too-many-facets`, with the magnitude observed and the limit.
+7. **It is a lowering result, not wire and not validation.** No node carries it, no document member declares it, and its
+   codes are not `FUARAN` codes: the tree is valid, and which of its charts read well depends on the style and canvas
+   it is drawn under. The .NET types are sealed classes, not records, so a later mark can add a metric without
+   breaking a consumer. The rung is a string for the same reason.
+
+**What it does not measure.** A title, subtitle or axis title cut to its width, a chart whose rows are all missing and
+a pie its values refuse are the validator's ground or the author's own text; a series with no legend because the author
+asked for none is a choice.
+
+**The roadmap's names, corrected by the code.** The phase was written against a ladder of 0, -35, -45, -90 and a thinned
+stride. The shipped ladder is 0, 30 and 90 (Phase 879), and only a temporal axis thins; the metrics name
+what is there. The legend's hidden entries were decided nowhere before this phase, as the overplot ratio was not.
+
+**Rejected.** Reading the metrics back off the finished `Drawing`: a suppressed label leaves nothing to read, and a
+truncated one is told from an authored ellipsis only by its source text. A closed union of findings: every new mark
+would break every consumer. One score per chart: a caller repairs a cause, and a number names none.
+
+**Consequence.** `Fuaran.UI.AiTools` references `Fuaran.UI.Charts` and answers `Tools.chartLegibility spec rows` with
+the same diagnostics, with no renderer in its closure. A host that lowers charts owes the family (WIRE_FORMAT §3.6.46);
+one that does not draw a case's kind names that case as not lowered, and its own suite fails when the list goes stale.
+
+---
+
 ## 2026-12-20 — D87: a chart is lowered for the width it is read at — one compact layout, one 480-pixel threshold, both drawings from a server that cannot measure
 
 **Decided (Phase 2777).** A chart lowered at the shipped 640 by 400 canvas and scaled into a 320-pixel phone column

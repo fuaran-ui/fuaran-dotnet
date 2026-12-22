@@ -17,6 +17,17 @@ Five read-only tools, deterministic contract (same inputs → same observable st
 - `Tools.getRuntimeErrors` — FIFO drain of `ErrorEntry` records since an optional
   turn watermark.
 
+One more tool answers before there is a rendered tree:
+
+- `Tools.chartLegibility` — what drawing a `ChartSpec` over its rows would cost
+  the reader, measured by the chart lowering itself, with no renderer and no
+  picture. `Findings` lists each breached threshold (`code`, `value`,
+  `threshold`): x labels turned vertical, labels cut short, declared data or
+  annotation labels left out, a legend moved off its declared edge or clipped, a
+  plot under a fifth of the canvas, scatter marks piled on each other. A chart
+  with no finding has nothing to repair. A chart past the cost caps answers with
+  the refusal. `Charts.ChartLayoutDiagnostics.encode` writes either as JSON.
+
 ## Text provenance, and the obligation it carries
 
 Every text-valued prop (a slot whose spec field is a `TextSource`) carries a
@@ -42,8 +53,8 @@ itself.
 
 ## Standalone posture
 
-Depends on `Fuaran.UI` + `Fuaran.UI.Ops` + `FSharp.Core` only — no Fable / Feliz /
-forge substrate. The orchestrator runs server-side (.NET), so the package targets
+Depends on `Fuaran.UI`, `Fuaran.UI.Ops`, `Fuaran.UI.Charts` and the emission-agnostic
+`Fuaran.UI.Renderer.Core` — no Feliz, React or browser substrate. The orchestrator runs server-side (.NET), so the package targets
 .NET; the pure tree-introspection helpers are reflection-free (Fable-compat by
 construction, mirrors the `Fuaran.UI.Ops.Introspect` shape).
 

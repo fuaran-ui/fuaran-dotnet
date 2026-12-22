@@ -3310,6 +3310,9 @@ type private LegendLayout =
         /// the outlined placeholder carrying that datum's mark and readout.
         SwatchStyles: DrawStyle array
         BandEntryWidth: string -> float
+        /// The width a declared band's entries pack to and the width it had,
+        /// when they did not fit and the legend fell back to the column.
+        BandOverflow: (float * float) option
         LegendPos: ChartLegendPosition
         LegendTexts: string array
         LegendColumnW: float
@@ -3432,15 +3435,21 @@ let private legendLayout<'Msg>
     /// whose clearance would not is treated as overflowing. Strict `>`, so an
     /// exact fit stays a band. And the fallback is UNIFORM: the whole legend
     /// moves, never a split across two edges.
-    let bandOverflows =
+    let bandOverflow =
         match requestedPos with
         | ChartLegendPosition.Top
-        | ChartLegendPosition.Bottom -> (legendEntries |> Array.sumBy (fun (_, t) -> bandEntryWidth t)) > bandAvailableW
-        | _ -> false
+        | ChartLegendPosition.Bottom ->
+            let packed = legendEntries |> Array.sumBy (fun (_, t) -> bandEntryWidth t)
+
+            if packed > bandAvailableW then
+                Some(packed, bandAvailableW)
+            else
+                None
+        | _ -> None
 
     /// The placement actually used.
     let legendPos =
-        if bandOverflows then
+        if Option.isSome bandOverflow then
             ChartLegendPosition.Right
         else
             requestedPos
@@ -3487,6 +3496,7 @@ let private legendLayout<'Msg>
     { LegendEntries = legendEntries
       SwatchStyles = entriesWithSwatches |> Array.map snd
       BandEntryWidth = bandEntryWidth
+      BandOverflow = bandOverflow
       LegendPos = legendPos
       LegendTexts = legendTexts
       LegendColumnW = legendColumnW
@@ -5286,7 +5296,7 @@ let private legendAndTitles<'Msg>
     // cumulatively from the plot's left edge at each entry's own natural width
     // — unchanged for `Top`, which is the pre-880 shape every pre-880 golden
     // pins. A band that cannot PACK into the plot's width no longer runs off the
-    // edge: `bandOverflows` above sends the whole legend to the column instead
+    // edge: `BandOverflow` above sends the whole legend to the column instead
     // (operator decision, 2026-08-18), so by the time this arm is reached the
     // entries are known to fit.
     //
@@ -6020,8 +6030,353 @@ let private heatmapScale (style: ChartStyle) (scale: ChartScale option) (values:
           High = dataMax
           Midpoint = None }
 
+// ═══ Layout diagnostics (Phase 3124, D88) ════════════════════════════════════
+//
+//  What a lowering had to give up to fit its canvas, measured from the stages
+//  that decided it: labels turned, cut or left out, a legend moved or cut off, a
+//  plot squeezed, scatter marks drawn on each other. NORMATIVE CROSS-HOST SPEC:
+//  each metric's formula, unit and rounding, and each threshold, are D88's, and
+//  `chart-lowering/diagnostics/` pins them on every host.
+//
+//  The diagnostics OBSERVE. No mark moves for them, and none is computed unless
+//  `tryLowerWithDiagnostics` asks: a lowering hands back its drawing and a
+//  closure over the stage records it already holds, so the drawing and its
+//  diagnostics are one pass, and `tryLower` / `stage` run no part of this.
+
+/// The degree of overplotting above which a scatter's marks are reported (D88).
+[<Literal>]
+let private maximumOverplotRatio = 0.25
+
+/// The share of the canvas below which a plot is reported as starved (D88).
+[<Literal>]
+let private minimumPlotAreaFraction = 0.2
+
+/// Round to four decimals, half up: the rounding of the two ratios.
+let private r4 (x: float) : float = floor (x * 10000.0 + 0.5) / 10000.0
+
+/// What one lowering measured of its own picture, before any threshold.
+type internal LayoutMeasures =
+    {
+        /// The turn of the x labels, or `None` when none is drawn.
+        XLabelDegrees: float option
+        XLabelStride: int
+        TruncatedCategoryLabels: int
+        TruncatedTickLabels: int
+        TruncatedLegendLabels: int
+        SuppressedDataLabels: int
+        SuppressedAnnotationLabels: int
+        LegendPlacement: ChartLegendPosition
+        LegendBandOverflow: (float * float) option
+        HiddenLegendEntries: int
+        /// The plot rectangle's area, in square canvas units.
+        PlotUnits: float
+        ScatterMarks: int
+        ScatterCells: int
+    }
+
+/// A drawing, and what its lowering measured — read only when asked.
+type private Lowered =
+    { Drawing: DrawingSpec
+      Measure: unit -> LayoutMeasures }
+
+/// How many labels are drawn as something other than their text.
+let private truncatedCount (authored: string seq) (drawn: string seq) : int =
+    Seq.zip authored drawn |> Seq.filter (fun (a, d) -> a <> d) |> Seq.length
+
+/// The data labels `DataLabels = Ends` declares for a series chart: a value per
+/// bar, a total per stack, the last value of each line or area.
+let private declaredDataLabels<'Msg> (spec: ChartSpec<'Msg>) (data: SeriesData) : int =
+    let present (i: int) =
+        data.Series |> Array.filter (fun s -> Option.isSome s.[i]) |> Array.length
+
+    match spec.DataLabels, spec.Kind with
+    | Some ChartDataLabels.Ends, ChartKind.Bar when data.Stacked ->
+        Seq.init data.N present |> Seq.filter (fun c -> c > 0) |> Seq.length
+    | Some ChartDataLabels.Ends, ChartKind.Bar -> Seq.init data.N present |> Seq.sum
+    | Some ChartDataLabels.Ends, (ChartKind.Line | ChartKind.Area) when data.N > 0 -> present (data.N - 1)
+    | _ -> 0
+
+/// The annotation labels a chart declares: one per labelled annotation that
+/// resolves to a place on it.
+let private declaredAnnotationLabels (data: SeriesData) (categoryAxis: CategoryAxis) : int =
+    [ yield! data.ReferenceLines |> Array.map snd
+      yield! data.ReferenceLinesX |> Array.map snd
+      yield! data.ValueBands |> Array.map (fun (_, _, _, label) -> label)
+      yield! categoryAxis.EventMarkers |> Array.map snd
+      yield! categoryAxis.XBands |> Array.map (fun (_, _, _, label) -> label) ]
+    |> List.filter Option.isSome
+    |> List.length
+
+/// The scatter marks and the cells they occupy: the canvas is divided into
+/// squares one point across, and each mark is counted in the square its centre
+/// is in, so the cost is one step a mark.
+let private scatterOccupancy (style: ChartStyle) (shapes: Shape list) : int * int =
+    let side = 2.0 * style.ScatterPointRadius
+
+    let cells =
+        shapes
+        |> List.choose (fun shape ->
+            match shape with
+            | Shape.Circle(cx, cy, _, _) -> Some(floor (cx / side), floor (cy / side))
+            | _ -> None)
+
+    List.length cells, cells |> List.distinct |> List.length
+
+/// The measures a vertical chart and a horizontal Bar share; each adds its axes.
+let private sharedMeasures<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (data: SeriesData)
+    (categoryAxis: CategoryAxis)
+    (legendLayout: LegendLayout)
+    (plot: PlotArea)
+    (dataLabelShapes: Shape list)
+    (annotationLabelShapes: Shape list)
+    : LayoutMeasures =
+    let hidden =
+        match legendLayout.LegendPos with
+        | ChartLegendPosition.Right ->
+            Seq.init legendLayout.LegendTexts.Length float
+            |> Seq.filter (fun j -> plot.PlotY0 + style.LegendRowPitchY * j + style.LegendSwatchSize > style.Height)
+            |> Seq.length
+        | _ -> 0
+
+    { XLabelDegrees = None
+      XLabelStride = 0
+      TruncatedCategoryLabels = 0
+      TruncatedTickLabels = 0
+      TruncatedLegendLabels = truncatedCount (legendLayout.LegendEntries |> Array.map snd) legendLayout.LegendTexts
+      SuppressedDataLabels = declaredDataLabels spec data - List.length dataLabelShapes
+      SuppressedAnnotationLabels = declaredAnnotationLabels data categoryAxis - List.length annotationLabelShapes
+      LegendPlacement = legendLayout.LegendPos
+      LegendBandOverflow = legendLayout.BandOverflow
+      HiddenLegendEntries = hidden
+      PlotUnits = max 0.0 plot.PlotW * max 0.0 plot.PlotH
+      ScatterMarks = 0
+      ScatterCells = 0 }
+
+/// What a chart in the vertical frame measured.
+let private verticalMeasures<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (data: SeriesData)
+    (valueAxis: ValueAxis)
+    (categoryAxis: CategoryAxis)
+    (frame: Frame)
+    (legendLayout: LegendLayout)
+    (plot: PlotArea)
+    (seriesShapes: Shape list)
+    (dataLabelShapes: Shape list)
+    (annotationLabelShapes: Shape list)
+    : LayoutMeasures =
+    let shared =
+        sharedMeasures style spec data categoryAxis legendLayout plot dataLabelShapes annotationLabelShapes
+
+    match spec.Kind with
+    // Polar: no axis is drawn, and its categories are its legend's entries.
+    | ChartKind.Pie -> shared
+    | _ ->
+        let truncatedValueTicks =
+            truncatedCount
+                (valueAxis.Ticks |> List.map valueAxis.YTickText)
+                (valueAxis.Ticks |> List.map frame.YTickLabelText)
+
+        if categoryAxis.IsContinuousX then
+            let ticks = List.length categoryAxis.XTicks
+
+            let positions =
+                categoryAxis.XValues
+                |> Array.filter (System.Double.IsNaN >> not)
+                |> Array.distinct
+                |> Array.length
+
+            let marks, cells =
+                match spec.Kind with
+                | ChartKind.Scatter -> scatterOccupancy style seriesShapes
+                | _ -> 0, 0
+
+            { shared with
+                XLabelDegrees = if ticks = 0 then None else Some plot.TiltDegrees
+                XLabelStride =
+                    if ticks = 0 then
+                        0
+                    elif categoryAxis.IsTemporal then
+                        max 1 ((positions + ticks - 1) / ticks)
+                    else
+                        1
+                TruncatedTickLabels =
+                    truncatedValueTicks
+                    + truncatedCount (categoryAxis.XTicks |> List.map categoryAxis.XTickText) plot.XLabelTexts
+                ScatterMarks = marks
+                ScatterCells = cells }
+        else
+            { shared with
+                XLabelDegrees = if data.N = 0 then None else Some plot.TiltDegrees
+                XLabelStride = min 1 data.N
+                TruncatedCategoryLabels = truncatedCount data.Categories plot.XLabelTexts
+                TruncatedTickLabels = truncatedValueTicks }
+
+/// A facet grid's measures: the whole chart's legend, and its panels' worst
+/// label turn and stride with everything else added up.
+let private facetedMeasures (legend: LayoutMeasures) (panels: LayoutMeasures list) : LayoutMeasures =
+    let total (f: LayoutMeasures -> int) = panels |> List.sumBy f
+
+    { legend with
+        XLabelDegrees = panels |> List.map _.XLabelDegrees |> List.max
+        XLabelStride = panels |> List.map _.XLabelStride |> List.max
+        TruncatedCategoryLabels = total _.TruncatedCategoryLabels
+        TruncatedTickLabels = total _.TruncatedTickLabels
+        SuppressedDataLabels = total _.SuppressedDataLabels
+        SuppressedAnnotationLabels = total _.SuppressedAnnotationLabels
+        PlotUnits = panels |> List.sumBy _.PlotUnits
+        ScatterMarks = total _.ScatterMarks
+        ScatterCells = total _.ScatterCells }
+
+/// One breached threshold of a chart's layout (D88): what a caller repairs from.
+[<Sealed>]
+type ChartLayoutFinding internal (code: string, value: float, threshold: float) =
+    /// The stable code naming what was breached, e.g. `x-labels-vertical`.
+    member _.Code = code
+    /// The value measured.
+    member _.Value = value
+    /// The threshold it breached.
+    member _.Threshold = threshold
+
+/// What a chart's lowering measured of its own legibility (Phase 3124, D88),
+/// beside the drawing `tryLowerWithDiagnostics` gives with it.
+[<Sealed>]
+type ChartLayoutDiagnostics internal (style: ChartStyle, measures: LayoutMeasures) =
+    let degrees = defaultArg measures.XLabelDegrees 0.0
+    let plotAreaFraction = r4 (measures.PlotUnits / (style.Width * style.Height))
+
+    let overplotRatio =
+        if measures.ScatterMarks = 0 then
+            0.0
+        else
+            r4 (
+                float (measures.ScatterMarks - measures.ScatterCells)
+                / float measures.ScatterMarks
+            )
+
+    let findings =
+        let above (code: string) (threshold: float) (value: float) =
+            if value > threshold then
+                [ ChartLayoutFinding(code, value, threshold) ]
+            else
+                []
+
+        let any (code: string) (count: int) = above code 0.0 (float count)
+
+        [ yield! above "x-labels-vertical" style.LabelTiltDegrees degrees
+          yield! any "category-labels-truncated" measures.TruncatedCategoryLabels
+          yield! any "tick-labels-truncated" measures.TruncatedTickLabels
+          yield! any "legend-labels-truncated" measures.TruncatedLegendLabels
+          yield! any "data-labels-suppressed" measures.SuppressedDataLabels
+          yield! any "annotation-labels-suppressed" measures.SuppressedAnnotationLabels
+          match measures.LegendBandOverflow with
+          | Some(packed, available) -> yield ChartLayoutFinding("legend-band-overflowed", r2 packed, r2 available)
+          | None -> ()
+          yield! any "legend-entries-hidden" measures.HiddenLegendEntries
+          if plotAreaFraction < minimumPlotAreaFraction then
+              yield ChartLayoutFinding("plot-area-starved", plotAreaFraction, minimumPlotAreaFraction)
+          yield! above "scatter-overplotted" maximumOverplotRatio overplotRatio ]
+
+    /// How the x labels are set: `horizontal`, `tilted`, `vertical`, or `none`
+    /// when none is drawn. A facet grid answers for its worst panel.
+    member _.XLabelRung: string =
+        match measures.XLabelDegrees with
+        | None -> "none"
+        | Some d when d <= 0.0 -> "horizontal"
+        | Some d when d < style.VerticalTiltDegrees -> "tilted"
+        | Some _ -> "vertical"
+
+    /// The x labels' turn from horizontal, in degrees.
+    member _.XLabelDegrees = degrees
+    /// The data's x positions to one drawn label, rounded up: 1 on a category
+    /// axis, more on a temporal axis whose calendar step spans several, 0 when
+    /// no x label is drawn.
+    member _.XLabelStride = measures.XLabelStride
+    /// Category labels drawn cut short.
+    member _.TruncatedCategoryLabels = measures.TruncatedCategoryLabels
+    /// Value and date tick labels drawn cut short.
+    member _.TruncatedTickLabels = measures.TruncatedTickLabels
+    /// Legend labels drawn cut short.
+    member _.TruncatedLegendLabels = measures.TruncatedLegendLabels
+    /// Declared data labels that did not fit and are not drawn.
+    member _.SuppressedDataLabels = measures.SuppressedDataLabels
+    /// Declared annotation labels that did not fit and are not drawn.
+    member _.SuppressedAnnotationLabels = measures.SuppressedAnnotationLabels
+    /// Where the legend is drawn; `None` when there is none.
+    member _.LegendPlacement: ChartLegendPosition = measures.LegendPlacement
+    /// Whether a declared top or bottom legend did not fit its band and is drawn
+    /// as the right-hand column instead.
+    member _.LegendBandOverflowed = Option.isSome measures.LegendBandOverflow
+    /// Legend entries below the canvas's bottom edge, where they are clipped.
+    member _.HiddenLegendEntries = measures.HiddenLegendEntries
+    /// The plot rectangle's share of the canvas, from 0 to 1.
+    member _.PlotAreaFraction = plotAreaFraction
+    /// The share of a scatter's marks drawn in a square another mark already
+    /// holds, from 0 to 1; 0 on every other kind.
+    member _.OverplotRatio = overplotRatio
+    /// Every breached threshold, in D88's order. A clean chart has none.
+    member _.Findings: ChartLayoutFinding list = findings
+
+/// The one spelling of a chart's diagnostics as data: what the corpus pins and
+/// what a tool answers with. A lowering result, not a wire document.
+module ChartLayoutDiagnostics =
+    open Fuaran.Core
+
+    let private legendPlacementName (position: ChartLegendPosition) : string =
+        match position with
+        | ChartLegendPosition.None -> "None"
+        | ChartLegendPosition.Top -> "Top"
+        | ChartLegendPosition.Right -> "Right"
+        | ChartLegendPosition.Bottom -> "Bottom"
+
+    /// The diagnostics as a JSON value.
+    let toJson (diagnostics: ChartLayoutDiagnostics) : JVal =
+        JObj
+            [ "findings",
+              JArr
+                  [ for f in diagnostics.Findings ->
+                        JObj
+                            [ "code", JStr f.Code
+                              "threshold", JFloat f.Threshold
+                              "value", JFloat f.Value ] ]
+              "hiddenLegendEntries", JInt diagnostics.HiddenLegendEntries
+              "legendBandOverflowed", JBool diagnostics.LegendBandOverflowed
+              "legendPlacement", JStr(legendPlacementName diagnostics.LegendPlacement)
+              "overplotRatio", JFloat diagnostics.OverplotRatio
+              "plotAreaFraction", JFloat diagnostics.PlotAreaFraction
+              "suppressedAnnotationLabels", JInt diagnostics.SuppressedAnnotationLabels
+              "suppressedDataLabels", JInt diagnostics.SuppressedDataLabels
+              "truncatedCategoryLabels", JInt diagnostics.TruncatedCategoryLabels
+              "truncatedLegendLabels", JInt diagnostics.TruncatedLegendLabels
+              "truncatedTickLabels", JInt diagnostics.TruncatedTickLabels
+              "xLabelDegrees", JFloat diagnostics.XLabelDegrees
+              "xLabelRung", JStr diagnostics.XLabelRung
+              "xLabelStride", JInt diagnostics.XLabelStride ]
+
+    /// A refused chart as a JSON value: it has no layout, so it answers with the
+    /// refusal's code, the magnitude observed and the limit it breached.
+    let refusalToJson (refusal: ChartRefusal) : JVal =
+        let code, observed, limit =
+            match refusal with
+            | TooManySeries(series, limit) -> "too-many-series", series, limit
+            | TooManyPoints(atLeast, limit) -> "too-many-points", atLeast, limit
+            | TooManyFacets(facets, limit) -> "too-many-facets", facets, limit
+
+        JObj [ "refusal", JObj [ "code", JStr code; "limit", JInt limit; "observed", JInt observed ] ]
+
+    /// The canonical text of either answer.
+    let encode (result: Result<ChartLayoutDiagnostics, ChartRefusal>) : string =
+        match result with
+        | Ok diagnostics -> toJson diagnostics
+        | Error refusal -> refusalToJson refusal
+        |> Canonical.write Rendering.CrossHost
+
 /// The heatmap arm: a validated, capped grid to a canonical `DrawingSpec`.
-let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid: HeatmapGrid) : DrawingSpec =
+let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid: HeatmapGrid) : Lowered =
     let tickSize = style.TickFontSize
     let lineHeight = TextMetrics.lineHeight tickSize style.TextLineHeightFactor
 
@@ -6226,13 +6581,16 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
             ))
         |> Array.toList
 
+    let columnLabels =
+        grid.XKeys |> Array.map (TextMetrics.truncateToWidth tickSize cellW)
+
     let columnLabelShapes =
-        grid.XKeys
-        |> Array.mapi (fun i key ->
+        columnLabels
+        |> Array.mapi (fun i text ->
             Shape.Label(
                 r2 (centreX i),
                 r2 (plotY1 + style.CategoryLabelOffsetY),
-                TextSource.Literal(TextMetrics.truncateToWidth tickSize cellW key),
+                TextSource.Literal text,
                 chromeLabel TextAnchor.Middle
             ))
         |> Array.toList
@@ -6370,26 +6728,49 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
               yield sprintf "%d cells empty" absent
           yield! withheldClause grid.Withheld.Count ]
 
-    { ViewBox =
-        { MinX = 0.0
-          MinY = 0.0
-          Width = style.Width
-          Height = style.Height }
-      Shapes =
-        cells
-        @ cellLabels
-        @ rowLabelShapes
-        @ columnLabelShapes
-        @ axisTitles
-        @ legend
-        @ titleShapes
-        @ subtitleShapes
-      Style = emptyStyle
-      Title = spec.Title
-      Description =
-        Some(TextSource.Literal(clampText summaryMaxChars (String.concat summaryClauseSeparator clauses + ".")))
-      Handles = []
-      Manipulation = None }
+    { Drawing =
+        { ViewBox =
+            { MinX = 0.0
+              MinY = 0.0
+              Width = style.Width
+              Height = style.Height }
+          Shapes =
+            cells
+            @ cellLabels
+            @ rowLabelShapes
+            @ columnLabelShapes
+            @ axisTitles
+            @ legend
+            @ titleShapes
+            @ subtitleShapes
+          Style = emptyStyle
+          Title = spec.Title
+          Description =
+            Some(TextSource.Literal(clampText summaryMaxChars (String.concat summaryClauseSeparator clauses + ".")))
+          Handles = []
+          Manipulation = None }
+      Measure =
+        fun () ->
+            { XLabelDegrees = if n = 0 then None else Some 0.0
+              XLabelStride = min 1 n
+              TruncatedCategoryLabels = truncatedCount grid.XKeys columnLabels + truncatedCount grid.RowKeys rowLabels
+              TruncatedTickLabels = 0
+              TruncatedLegendLabels = 0
+              SuppressedDataLabels =
+                (match spec.DataLabels with
+                 | Some ChartDataLabels.Ends -> List.length values - List.length cellLabels
+                 | _ -> 0)
+              SuppressedAnnotationLabels = 0
+              LegendPlacement =
+                (if List.isEmpty legend then
+                     ChartLegendPosition.None
+                 else
+                     ChartLegendPosition.Right)
+              LegendBandOverflow = None
+              HiddenLegendEntries = 0
+              PlotUnits = max 0.0 plotW * max 0.0 plotH
+              ScatterMarks = 0
+              ScatterCells = 0 } }
 
 /// The core lowering: an ALREADY-CAPPED row list to a canonical `DrawingSpec`,
 /// under an explicit `ChartStyle` (Phase 885 — every colour, size, weight and
@@ -6412,7 +6793,7 @@ let private lowerVertical<'Msg>
     (categoryAxis: CategoryAxis)
     (frame: Frame)
     (layoutClauses: string list)
-    : DrawingSpec =
+    : Lowered =
     let legendLayout = legendLayout style spec data frame
     let plot = plotArea style spec data valueAxis categoryAxis frame legendLayout
 
@@ -6481,19 +6862,34 @@ let private lowerVertical<'Msg>
             // exactly the charts that are busiest.
             @ annotations.AnnotationLabelShapes
 
-    { ViewBox =
-        { MinX = 0.0
-          MinY = 0.0
-          Width = style.Width
-          Height = style.Height }
-      Shapes = shapes
-      Style = emptyStyle
-      Title = spec.Title
-      Description =
-        accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
-        |> Option.map TextSource.Literal
-      Handles = []
-      Manipulation = None }
+    { Drawing =
+        { ViewBox =
+            { MinX = 0.0
+              MinY = 0.0
+              Width = style.Width
+              Height = style.Height }
+          Shapes = shapes
+          Style = emptyStyle
+          Title = spec.Title
+          Description =
+            accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
+            |> Option.map TextSource.Literal
+          Handles = []
+          Manipulation = None }
+      Measure =
+        fun () ->
+            verticalMeasures
+                style
+                spec
+                data
+                valueAxis
+                categoryAxis
+                frame
+                legendLayout
+                plot
+                marks.SeriesShapes
+                dataLabelShapes
+                annotations.AnnotationLabelShapes }
 
 // ═══ The layout members (Phase 2843, D86) ═══════════════════════════════════
 //
@@ -6626,7 +7022,7 @@ let private lowerHorizontalBar<'Msg>
     (categoryAxis: CategoryAxis)
     (frame: Frame)
     (layoutClauses: string list)
-    : DrawingSpec =
+    : Lowered =
     let n = data.N
     let m = data.M
     let tickSize = frame.TickSize
@@ -6805,18 +7201,18 @@ let private lowerHorizontalBar<'Msg>
 
     // A reference line addresses the value axis, which runs across: it is drawn
     // and labelled as an x reference line is, keeping its own mark identity.
-    let annotations =
-        annotationMarks
-            style
-            { data with
-                ReferenceLines = [||]
-                ReferenceLinesX = data.ReferenceLines
-                ValueBands = [||] }
-            { categoryAxis with
-                EventMarkers = [||]
-                XBands = [||] }
-            frame
-            plot
+    let annotatedData =
+        { data with
+            ReferenceLines = [||]
+            ReferenceLinesX = data.ReferenceLines
+            ValueBands = [||] }
+
+    let annotatedAxis =
+        { categoryAxis with
+            EventMarkers = [||]
+            XBands = [||] }
+
+    let annotations = annotationMarks style annotatedData annotatedAxis frame plot
 
     let referenceLineShapes =
         annotations.ReferenceLineShapes
@@ -6899,33 +7295,48 @@ let private lowerHorizontalBar<'Msg>
 
     let titles = legendAndTitles style spec frame legendLayout plot axisChrome
 
-    { ViewBox =
-        { MinX = 0.0
-          MinY = 0.0
-          Width = style.Width
-          Height = style.Height }
-      Shapes =
-        axisChrome.Gridlines
-        @ axisChrome.ZeroLine
-        @ axisChrome.Axes
-        @ axisChrome.TickMarks
-        @ axisChrome.YTickLabels
-        @ axisChrome.XLabels
-        @ axisChrome.AxisTitles
-        @ (marks.SeriesShapes |> List.map transpose)
-        @ dataLabelShapes
-        @ referenceLineShapes
-        @ titles.Legend
-        @ titles.TitleShapes
-        @ titles.SubtitleShapes
-        @ annotations.AnnotationLabelShapes
-      Style = emptyStyle
-      Title = spec.Title
-      Description =
-        accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
-        |> Option.map TextSource.Literal
-      Handles = []
-      Manipulation = None }
+    { Drawing =
+        { ViewBox =
+            { MinX = 0.0
+              MinY = 0.0
+              Width = style.Width
+              Height = style.Height }
+          Shapes =
+            axisChrome.Gridlines
+            @ axisChrome.ZeroLine
+            @ axisChrome.Axes
+            @ axisChrome.TickMarks
+            @ axisChrome.YTickLabels
+            @ axisChrome.XLabels
+            @ axisChrome.AxisTitles
+            @ (marks.SeriesShapes |> List.map transpose)
+            @ dataLabelShapes
+            @ referenceLineShapes
+            @ titles.Legend
+            @ titles.TitleShapes
+            @ titles.SubtitleShapes
+            @ annotations.AnnotationLabelShapes
+          Style = emptyStyle
+          Title = spec.Title
+          Description =
+            accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
+            |> Option.map TextSource.Literal
+          Handles = []
+          Manipulation = None }
+      Measure =
+        fun () ->
+            { sharedMeasures
+                  style
+                  spec
+                  annotatedData
+                  annotatedAxis
+                  legendLayout
+                  plot
+                  dataLabelShapes
+                  annotations.AnnotationLabelShapes with
+                XLabelDegrees = if n = 0 then None else Some 0.0
+                XLabelStride = min 1 n
+                TruncatedCategoryLabels = truncatedCount data.Categories categoryTexts } }
 
 /// One chart's lowering from its rows read once (Phase 3059): `spec` with its
 /// layout neutralised (`layoutSpec`), the rows in drawing order and the series
@@ -6937,7 +7348,7 @@ let private lowerSortedWith<'Msg>
     (spec: ChartSpec<'Msg>)
     (rows: Row list)
     (data: SeriesData)
-    : DrawingSpec =
+    : Lowered =
     let data =
         match shared with
         | Some s ->
@@ -6983,7 +7394,7 @@ let private lowerRowsWith<'Msg>
     (style: ChartStyle)
     (spec: ChartSpec<'Msg>)
     (rows: Row list)
-    : DrawingSpec =
+    : Lowered =
     let spec, rows, data = readRows spec rows
     lowerSortedWith shared layoutClauses style spec rows data
 
@@ -6994,7 +7405,7 @@ let private lowerFaceted<'Msg>
     (field: string)
     (rows: Row list)
     (data: SeriesData)
-    : DrawingSpec =
+    : Lowered =
     let keys = facetKeysOf field rows
     let count = List.length keys
     let layoutClauses = layoutClausesOf spec (Some count)
@@ -7103,22 +7514,31 @@ let private lowerFaceted<'Msg>
 
                 let dx = r2 (float (i % columns) * cellW)
                 let dy = r2 (gridY0 + float (i / columns) * cellH)
-                panel.Shapes |> List.map (placeInPanel key dx dy))
-            |> List.concat
+                panel.Drawing.Shapes |> List.map (placeInPanel key dx dy), panel.Measure)
 
-        { ViewBox =
-            { MinX = 0.0
-              MinY = 0.0
-              Width = style.Width
-              Height = style.Height }
-          Shapes = panels @ titles.Legend @ titles.TitleShapes @ titles.SubtitleShapes
-          Style = emptyStyle
-          Title = spec.Title
-          Description =
-            accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
-            |> Option.map TextSource.Literal
-          Handles = []
-          Manipulation = None }
+        { Drawing =
+            { ViewBox =
+                { MinX = 0.0
+                  MinY = 0.0
+                  Width = style.Width
+                  Height = style.Height }
+              Shapes =
+                List.collect fst panels
+                @ titles.Legend
+                @ titles.TitleShapes
+                @ titles.SubtitleShapes
+              Style = emptyStyle
+              Title = spec.Title
+              Description =
+                accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
+                |> Option.map TextSource.Literal
+              Handles = []
+              Manipulation = None }
+          Measure =
+            fun () ->
+                facetedMeasures
+                    (sharedMeasures style spec data categoryAxis legendLayout plot [] [])
+                    (panels |> List.map (fun (_, measure) -> measure ())) }
 
 /// The drawing a refused lowering produces (Phase 790) under an explicit style:
 /// the style's canvas, no shapes, and the refusal as the a11y `<desc>` — bounded
@@ -7314,8 +7734,8 @@ let private readAdmitted<'Msg> (admitted: Admitted<'Msg>) : Read<'Msg> =
         let layout, sorted, data = readRows spec rows
         Read.Series(spec, layout, sorted, data)
 
-/// The drawing of a chart read once, under `style`.
-let private lowerRead<'Msg> (style: ChartStyle) (read: Read<'Msg>) : DrawingSpec =
+/// The lowering of a chart read once, under `style`.
+let private lowerRead<'Msg> (style: ChartStyle) (read: Read<'Msg>) : Lowered =
     match read with
     | Read.Heatmap(spec, _, grid) -> lowerHeatmap style spec grid
     | Read.Series(spec, layout, sorted, data) ->
@@ -7335,7 +7755,22 @@ let tryLowerWithStyle<'Msg>
     (spec: ChartSpec<'Msg>)
     (rows: Row seq)
     : Result<DrawingSpec, ChartRefusal> =
-    admit limits spec rows |> Result.map (readAdmitted >> lowerRead style)
+    admit limits spec rows
+    |> Result.map (fun admitted -> (lowerRead style (readAdmitted admitted)).Drawing)
+
+/// `tryLowerWithStyle`, and what that lowering measured of its own legibility
+/// (Phase 3124, D88): the same drawing, byte for byte, from the same one pass.
+/// A chart the caps refuse has no layout, so it answers with the refusal.
+let tryLowerWithDiagnostics<'Msg>
+    (limits: ChartLimits)
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row seq)
+    : Result<DrawingSpec * ChartLayoutDiagnostics, ChartRefusal> =
+    admit limits spec rows
+    |> Result.map (fun admitted ->
+        let lowered = lowerRead style (readAdmitted admitted)
+        lowered.Drawing, ChartLayoutDiagnostics(style, lowered.Measure()))
 
 /// Lower under explicit cost caps and the shipped default style, refusing rather
 /// than doing unbounded work (Phase 790).
@@ -7594,7 +8029,7 @@ let stageWith<'Msg> (limits: ChartLimits) (spec: ChartSpec<'Msg>) (rows: Row seq
         spec,
         rows,
         limits,
-        (fun style -> read.Force() |> Result.map (lowerRead style)),
+        (fun style -> read.Force() |> Result.map (fun read -> (lowerRead style read).Drawing)),
         lazy (read.Force() |> Result.toOption |> Option.bind tableOfRead),
         lazy
             (match read.Force() with

@@ -145,3 +145,55 @@ let tests =
                   (Fidelity.forKind (RenderFidelity.wireNameOf node.Kind))
                   "projection of the declaration"
           } ]
+
+// Phase 3124 (D88) — the chart-legibility helper answers with the lowering's own
+// diagnostics, so what is pinned here is the seam: the findings reach a caller
+// that has only a spec and rows, and a refusal reaches it typed. The metrics
+// themselves are `chart-lowering/diagnostics/`'s.
+
+let private chart (fields: string list) : ChartSpec<unit> =
+    { Defaults.chart<unit> with
+        XField = "team"
+        YFields = fields
+        Source = Binding.Static None }
+
+let private rowsOf (teams: string list) (fields: string list) : Row list =
+    [ for team in teams ->
+          Map.ofList
+              [ yield "team", box team |> Unchecked.nonNull
+                yield! fields |> List.map (fun f -> f, box 3.0 |> Unchecked.nonNull) ] ]
+
+[<Tests>]
+let chartLegibilityTests =
+    testList
+        "AiTools - chart legibility (Phase 3124)"
+        [ test "a chart with room for everything has no finding" {
+              match Tools.chartLegibility (chart [ "won" ]) (rowsOf [ "Ash"; "Birch"; "Cedar" ] [ "won" ]) with
+              | Error refusal -> failtestf "refused: %A" refusal
+              | Ok d ->
+                  Expect.isEmpty d.Findings "nothing to repair"
+                  Expect.equal d.XLabelRung "horizontal" "flat labels"
+          }
+
+          test "a crowded axis is a finding naming what was measured and the threshold it broke" {
+              let teams = [ for i in 1..30 -> sprintf "Team number %d" i ]
+
+              match Tools.chartLegibility (chart [ "won" ]) (rowsOf teams [ "won" ]) with
+              | Error refusal -> failtestf "refused: %A" refusal
+              | Ok d ->
+                  let finding = d.Findings |> List.find (fun f -> f.Code = "x-labels-vertical")
+                  Expect.equal finding.Value 90.0 "the turn measured"
+                  Expect.equal finding.Threshold 30.0 "the steepest turn that reads"
+
+                  let root = parse (Charts.ChartLayoutDiagnostics.encode (Ok d))
+                  Expect.equal (str root "xLabelRung") "vertical" "the same answer as JSON"
+                  Expect.equal (str (root.GetProperty("findings")[0]) "code") finding.Code "findings in order"
+          }
+
+          test "a chart past the cost caps answers with the refusal" {
+              let fields = [ for i in 1..33 -> sprintf "s%d" i ]
+
+              match Tools.chartLegibility (chart fields) (rowsOf [ "Ash" ] fields) with
+              | Ok _ -> failtest "33 series are past the default cap of 32"
+              | Error refusal -> Expect.equal refusal (Charts.TooManySeries(33, 32)) "typed"
+          } ]

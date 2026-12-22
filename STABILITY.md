@@ -7933,6 +7933,25 @@ client's `Render.ChartLoweringMemo.Entry` change shape. Both changed in this slo
   to build one, as before.
 - **Recompile.**
 
+### What rides this slot — Phase 3124 (what a chart's layout cost its reader)
+
+**Class: additive.** On the wire nothing moves, and no drawing does either: every `chart-lowering` golden, table-model
+golden and parity vector is byte-unchanged. The decision, with every formula and threshold, is D88
+(`docs/DECISIONS.md`).
+
+**What a consumer gains.**
+
+- **`Fuaran.UI.Charts` — `tryLowerWithDiagnostics limits style spec rows`**, the drawing `tryLowerWithStyle` gives and a
+  `ChartLayoutDiagnostics` beside it, from one pass: the x labels' rung, turn and stride; the category, tick and legend
+  labels cut short; the data and annotation labels suppressed; the legend's placement, band overflow and hidden entries;
+  the plot's share of the canvas; a scatter's overplot ratio. `Findings` lists each breached threshold as a
+  `ChartLayoutFinding` (`Code`, `Value`, `Threshold`) in a fixed order. Both types are sealed classes, so a later metric
+  is additive. `ChartLayoutDiagnostics.toJson`, `refusalToJson` and `encode` write the answer as data.
+- **`Fuaran.UI.AiTools` — `Tools.chartLegibility spec rows`**, the same diagnostics under the shipped style and caps. The
+  package now references `Fuaran.UI.Charts`, which brings no rendering-framework dependency with it.
+
+**What a consumer pays.** Nothing. The existing entry points keep their signatures and compute none of this.
+
 ---
 
 ## 0.123.0 (DRAFT — untagged) — the slot after 0.122.0, opened by Phase 2843 (the chart layout members `orientation` and `facetField`), whose change is breaking

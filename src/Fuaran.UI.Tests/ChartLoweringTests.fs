@@ -8890,3 +8890,443 @@ let compactLayoutTests =
 
               Expect.equal wideTitle.Length 1 "the wide title is one line"
           } ]
+
+
+// ── Phase 3124 (D88) — the layout diagnostics (`chart-lowering/diagnostics/`) ──
+//
+// What a lowering measured of its own legibility, pinned as data. Each input is
+// a chart of the neutral contract — most are a corpus case as it stands — and
+// its golden is the diagnostics' canonical JSON, or the refusal's. The metrics
+// are also read back off the drawings themselves, over every chart this file
+// lowers: a count that disagreed with the picture would be a second lowering.
+
+/// One chart to diagnose: its neutral input, and what lowers it.
+type private DiagnosticsCase =
+    { Name: string
+      Input: string
+      Style: Charts.ChartStyle
+      Spec: ChartSpec<obj>
+      Rows: Row list }
+
+let private diagnosedChart (name: string) (case: Case) : DiagnosticsCase =
+    { Name = name
+      Input = inputJson case
+      Style = styleOf case
+      Spec = specOf case
+      Rows = buildRows case }
+
+let private diagnosedChannel (name: string) (case: ChannelCase) : DiagnosticsCase =
+    let rows = channelRows case
+
+    { Name = name
+      Input = channelInputJson case
+      Style = Charts.ChartStyle.defaults
+      Spec = channelSpecOf case rows
+      Rows = rows }
+
+let private diagnosedHeatmap (name: string) (case: HeatmapCase) : DiagnosticsCase =
+    { Name = name
+      Input = heatmapInputJson case
+      Style = Charts.ChartStyle.defaults
+      Spec = heatmapSpec case
+      Rows = heatmapRows case }
+
+let private diagnose (case: DiagnosticsCase) =
+    Charts.tryLowerWithDiagnostics Charts.ChartLimits.defaults case.Style case.Spec (Seq.ofList case.Rows)
+
+let private diagnosticsOf (case: DiagnosticsCase) : Charts.ChartLayoutDiagnostics =
+    match diagnose case with
+    | Ok(_, diagnostics) -> diagnostics
+    | Error refusal -> failtestf "%s is refused: %A" case.Name refusal
+
+let private diagnosticsJson (case: DiagnosticsCase) : string =
+    diagnose case |> Result.map snd |> Charts.ChartLayoutDiagnostics.encode
+
+/// A bar per name in `series`, each category holding `1, 2, 3 …` across them.
+let private seriesBars (name: string) (series: string list) (categories: string list) : Case =
+    { plain with
+        Name = name
+        XField = "region"
+        YFields = series
+        Title = Some(lit name)
+        Rows =
+            categories
+            |> List.map (fun c -> c, series |> List.mapi (fun j _ -> float (j + 1))) }
+
+/// A cloud of `count` points of two series, most of them near the origin: the
+/// squares of a short cycle, so the marks pile up without two rows being equal.
+let private cloud (name: string) (count: int) : Case =
+    let at (i: int) =
+        let a = float (i * 37 % 101) / 10.0
+        let b = float (i * 53 % 103) / 10.0
+        a * a, [ b * b; a * b ]
+
+    let points = List.init count at
+
+    { plain with
+        Name = name
+        Kind = ChartKind.Scatter
+        XField = "spend"
+        YFields = [ "return"; "reach" ]
+        Title = Some(lit name)
+        XNums = Some(points |> List.map fst)
+        Rows = points |> List.map (fun (_, ys) -> "", ys) }
+
+/// The diagnostics family: every rung of the label ladder, every finding, and
+/// the kinds whose measures are their own.
+let private diagnosticsCases: DiagnosticsCase list =
+    let baseCase name =
+        cases |> List.find (fun c -> c.Name = name)
+
+    let corpus name from = diagnosedChart name (baseCase from)
+
+    let longNames =
+        [ "Northern territories and islands"
+          "Southern peninsula and the capes"
+          "Eastern uplands and river valleys"
+          "Western coast and outer harbours"
+          "Central plateau and lake district" ]
+
+    [ corpus "clean" "bar-multi"
+      corpus "tilted-labels" "bar-tilt-boundary"
+      corpus "vertical-labels" "bar-vertical-twenty"
+      corpus "thinned-dates" "line-temporal-daily"
+      diagnosedChart
+          "truncated-labels"
+          { seriesBars "truncated-labels" [ "notional" ] longNames with
+              UnitMode = Some "Off"
+              Rows = longNames |> List.mapi (fun i c -> c, [ 1.0e18 * float (i + 1) ]) }
+      corpus "truncated-legend" "bar-legend-column-truncation"
+      corpus "suppressed-data-labels" "bar-labels-grouped-width-over"
+      corpus "suppressed-annotation-label" "line-temporal-events-collide"
+      corpus "legend-overflow" "bar-legend-band-overflow-column"
+      diagnosedChart
+          "hidden-legend-entries"
+          (seriesBars "hidden-legend-entries" (List.init 20 (fun j -> sprintf "s%02d" (j + 1))) [ "Q1"; "Q2" ])
+      diagnosedChart
+          "starved-plot"
+          (let series = longNames |> List.map (fun n -> "Revenue in the " + n)
+
+           { seriesBars "starved-plot" series longNames with
+               UnitMode = Some "Off"
+               Rows =
+                   longNames
+                   |> List.map (fun c -> c, series |> List.mapi (fun j _ -> 1.0e18 * float (j + 1))) })
+      corpus "scatter" "scatter-multi"
+      diagnosedChart "overplotted-scatter" (cloud "overplotted-scatter" 240)
+      diagnosedChart
+          "overplotted-dates"
+          { plain with
+              Name = "overplotted-dates"
+              Kind = ChartKind.Scatter
+              XField = "day"
+              YFields = [ "latency" ]
+              Title = Some(lit "overplotted-dates")
+              XScale = Some "Temporal"
+              Rows =
+                  List.init 84 (fun i -> i, isoRun "2026-02-01" 1 6)
+                  |> List.map (fun (i, days) -> days[i % 6], [ float (10 + i % 7) ]) }
+      corpus "pie" "pie-quarters"
+      diagnosedChart
+          "refused-over-cap"
+          (seriesBars "refused-over-cap" (List.init 33 (fun j -> sprintf "s%02d" (j + 1))) [ "Q1" ])
+      diagnosedChannel "horizontal-bar" (layoutCases |> List.find (fun c -> c.Name = "bar-horizontal-ranked"))
+      diagnosedChannel "faceted-bar" (layoutCases |> List.find (fun c -> c.Name = "bar-facets"))
+      diagnosedChannel "faceted-scatter" (layoutCases |> List.find (fun c -> c.Name = "scatter-facets"))
+      diagnosedHeatmap "heatmap" (heatmapCases |> List.find (fun c -> c.Name = "heatmap-sequential"))
+      diagnosedHeatmap
+          "narrow-heatmap"
+          { Name = "narrow-heatmap"
+            Title = "narrow-heatmap"
+            Subtitle = None
+            XField = "week"
+            RowField = "site"
+            ValueField = "visits"
+            Scale = None
+            DataLabels = true
+            WithheldField = None
+            Withheld = []
+            Cells =
+              [ for i in 1..16 do
+                    yield sprintf "Week %d" i, "Harbour Road", Some(float (i * 9))
+                    yield sprintf "Week %d" i, "Riverside Gardens and Public Parks", Some(float (i * 1250)) ] } ]
+
+/// Every chart this file lowers from a neutral input, for the rules that hold
+/// over all of them.
+let private everyDiagnosed: DiagnosticsCase list =
+    [ yield! diagnosticsCases
+      yield! cases |> List.map (fun c -> diagnosedChart c.Name c)
+      yield! channelCases @ layoutCases |> List.map (fun c -> diagnosedChannel c.Name c)
+      yield! heatmapCases |> List.map (fun c -> diagnosedHeatmap c.Name c) ]
+
+/// D88's findings, in the order a chart reports them.
+let private findingOrder =
+    [ "x-labels-vertical"
+      "category-labels-truncated"
+      "tick-labels-truncated"
+      "legend-labels-truncated"
+      "data-labels-suppressed"
+      "annotation-labels-suppressed"
+      "legend-band-overflowed"
+      "legend-entries-hidden"
+      "plot-area-starved"
+      "scatter-overplotted" ]
+
+/// A drawing as its canonical bytes, for "the same drawing".
+let private drawingText (drawing: DrawingSpec) : string =
+    let node: Node<obj> = Fuaran.drawingSpec "chart" drawing
+    CanonicalJson.encodeNode node
+
+let private codesOf (diagnostics: Charts.ChartLayoutDiagnostics) : string list = diagnostics.Findings |> List.map _.Code
+
+[<Tests>]
+let layoutDiagnosticsTests =
+    let fixtureTests =
+        match tryFindFixtures () with
+        | None ->
+            [ test "diagnostics fixtures absent — skipped (standalone checkout)" {
+                  Expect.isTrue true "wire-format-fixtures/ not found"
+              } ]
+        | Some fixturesRoot ->
+            let dir = Path.Combine(fixturesRoot, "chart-lowering", "diagnostics")
+
+            if Environment.GetEnvironmentVariable "FUARAN_EMIT_CHART_LOWERING" = "1" then
+                Directory.CreateDirectory dir |> ignore
+
+                for case in diagnosticsCases do
+                    File.WriteAllText(Path.Combine(dir, case.Name + ".input.json"), case.Input)
+                    File.WriteAllText(Path.Combine(dir, case.Name + ".expected.json"), diagnosticsJson case)
+
+            [ test "every case measures byte-identically to its committed golden" {
+                  for case in diagnosticsCases do
+                      let expectedFile = Path.Combine(dir, case.Name + ".expected.json")
+
+                      Expect.isTrue
+                          (File.Exists expectedFile)
+                          (sprintf
+                              "%s: diagnostics golden missing (regenerate with FUARAN_EMIT_CHART_LOWERING=1)"
+                              case.Name)
+
+                      Expect.equal
+                          (File.ReadAllText(Path.Combine(dir, case.Name + ".input.json")))
+                          case.Input
+                          (sprintf "%s: diagnostics input drifted" case.Name)
+
+                      Expect.equal
+                          (diagnosticsJson case)
+                          (File.ReadAllText expectedFile)
+                          (sprintf "%s: diagnostics drifted from golden" case.Name)
+              }
+
+              test "the family holds exactly the diagnostics cases, an input and a golden each" {
+                  let ordinal = List.sortWith (fun (a: string) b -> String.CompareOrdinal(a, b))
+
+                  Expect.equal
+                      (Directory.GetFiles dir |> Array.map Path.GetFileName |> List.ofArray |> ordinal)
+                      (diagnosticsCases
+                       |> List.collect (fun c -> [ c.Name + ".expected.json"; c.Name + ".input.json" ])
+                       |> ordinal)
+                      "no stray or missing file"
+              } ]
+
+    testList
+        "Chart lowering — the layout diagnostics (Phase 3124)"
+        [ yield! fixtureTests
+
+          test "asking for the diagnostics gives the drawing `tryLowerWithStyle` gives, or its refusal" {
+              for case in everyDiagnosed do
+                  let alone =
+                      Charts.tryLowerWithStyle Charts.ChartLimits.defaults case.Style case.Spec (Seq.ofList case.Rows)
+
+                  Expect.equal
+                      (diagnose case |> Result.map (fst >> drawingText))
+                      (alone |> Result.map drawingText)
+                      case.Name
+          }
+
+          test "the drawing and its diagnostics read the rows as often as the drawing alone" {
+              let case = diagnosticsCases |> List.find (fun c -> c.Name = "clean")
+
+              let readings (lower: Row seq -> unit) =
+                  let mutable count = 0
+
+                  let rows =
+                      seq {
+                          count <- count + 1
+                          yield! case.Rows
+                      }
+
+                  lower rows
+                  count
+
+              Expect.equal
+                  (readings (fun rows ->
+                      Charts.tryLowerWithDiagnostics Charts.ChartLimits.defaults case.Style case.Spec rows
+                      |> ignore))
+                  (readings (fun rows ->
+                      Charts.tryLowerWithStyle Charts.ChartLimits.defaults case.Style case.Spec rows
+                      |> ignore))
+                  "one pass"
+          }
+
+          test "a clean chart has no finding, and the family raises every finding" {
+              for name in
+                  [ "clean"
+                    "tilted-labels"
+                    "thinned-dates"
+                    "scatter"
+                    "pie"
+                    "faceted-bar"
+                    "heatmap" ] do
+                  let case = diagnosticsCases |> List.find (fun c -> c.Name = name)
+                  Expect.isEmpty (codesOf (diagnosticsOf case)) name
+
+              let raised =
+                  diagnosticsCases
+                  |> List.collect (fun c ->
+                      match diagnose c with
+                      | Ok(_, d) -> codesOf d
+                      | Error _ -> [])
+                  |> Set.ofList
+
+              Expect.equal raised (Set.ofList findingOrder) "a finding no case raises is pinned by nothing"
+          }
+
+          test "a finding is reported exactly when its metric is past its threshold, in D88's order" {
+              for case in everyDiagnosed do
+                  match diagnose case with
+                  | Error _ -> ()
+                  | Ok(_, d) ->
+                      let expected =
+                          [ "x-labels-vertical", d.XLabelRung = "vertical"
+                            "category-labels-truncated", d.TruncatedCategoryLabels > 0
+                            "tick-labels-truncated", d.TruncatedTickLabels > 0
+                            "legend-labels-truncated", d.TruncatedLegendLabels > 0
+                            "data-labels-suppressed", d.SuppressedDataLabels > 0
+                            "annotation-labels-suppressed", d.SuppressedAnnotationLabels > 0
+                            "legend-band-overflowed", d.LegendBandOverflowed
+                            "legend-entries-hidden", d.HiddenLegendEntries > 0
+                            "plot-area-starved", d.PlotAreaFraction < 0.2
+                            "scatter-overplotted", d.OverplotRatio > 0.25 ]
+
+                      Expect.equal (List.map fst expected) findingOrder "the order this file states"
+                      Expect.equal (codesOf d) (expected |> List.filter snd |> List.map fst) case.Name
+
+                      for count in
+                          [ d.SuppressedDataLabels
+                            d.SuppressedAnnotationLabels
+                            d.HiddenLegendEntries
+                            d.XLabelStride ] do
+                          Expect.isGreaterThanOrEqual count 0 (sprintf "%s: never negative" case.Name)
+          }
+
+          // Every label the lowering shortens ends in the ellipsis, and no text of
+          // these charts does. A title or subtitle is not measured (D88).
+          test "the truncated labels counted are the ones the drawing cuts short" {
+              for case in everyDiagnosed do
+                  match diagnose case with
+                  | Error _ -> ()
+                  | Ok(drawing, d) ->
+                      let cut =
+                          labelsIn drawing.Shapes
+                          |> List.filter (fun (_, _, text, s) ->
+                              Option.isSome s.Opacity
+                              && match text with
+                                 | Some t -> t.EndsWith "…"
+                                 | None -> false)
+                          |> List.length
+
+                      Expect.equal
+                          (d.TruncatedCategoryLabels + d.TruncatedTickLabels + d.TruncatedLegendLabels)
+                          cut
+                          case.Name
+          }
+
+          test "the rung is the turn the drawing gives its x labels" {
+              for case in everyDiagnosed do
+                  match diagnose case with
+                  | Error _ -> ()
+                  | Ok(drawing, d) ->
+                      let turns =
+                          labelsIn drawing.Shapes
+                          |> List.choose (fun (_, _, _, s) -> if Option.isSome s.Opacity then s.Rotation else None)
+                          |> List.map abs
+                          |> List.fold max 0.0
+
+                      Expect.equal d.XLabelDegrees turns (sprintf "%s: degrees" case.Name)
+
+                      Expect.equal
+                          d.XLabelRung
+                          (if case.Spec.Kind = ChartKind.Pie then "none"
+                           elif turns = 0.0 then "horizontal"
+                           elif turns < 90.0 then "tilted"
+                           else "vertical")
+                          (sprintf "%s: rung" case.Name)
+          }
+
+          test "suppressed labels are the declared ones the drawing leaves out" {
+              let named name =
+                  everyDiagnosed |> List.find (fun c -> c.Name = name) |> diagnosticsOf
+
+              // Three series over six months, one width too wide for every bar.
+              Expect.equal (named "bar-labels-grouped-width-over").SuppressedDataLabels 18 "every grouped bar"
+              Expect.equal (named "bar-labels-grouped-width-fits").SuppressedDataLabels 0 "the same chart, fitting"
+              Expect.equal (named "bar-labels-stacked").SuppressedDataLabels 0 "one total a stack, all drawn"
+              Expect.equal (named "bar-single").SuppressedDataLabels 0 "none is declared, so none is missing"
+              Expect.equal (named "line-temporal-events-five").SuppressedAnnotationLabels 2 "two of five event labels"
+          }
+
+          test "seventeen legend entries fit the shipped canvas, and the eighteenth is hidden" {
+              let hidden (count: int) =
+                  seriesBars "legend" (List.init count (sprintf "s%02d")) [ "Q1" ]
+                  |> diagnosedChart "legend"
+                  |> diagnosticsOf
+                  |> _.HiddenLegendEntries
+
+              Expect.equal (hidden 17) 0 "17 rows of 20 from the plot's top, at 64"
+              Expect.equal (hidden 18) 1 "the 18th ends at 414, past 400"
+          }
+
+          test "the overplot ratio is the share of marks in a square already taken" {
+              let ratio (points: (float * float) list) =
+                  { plain with
+                      Name = "marks"
+                      Kind = ChartKind.Scatter
+                      XField = "x"
+                      YFields = [ "y" ]
+                      XNums = Some(points |> List.map fst)
+                      Rows = points |> List.map (fun (_, y) -> "", [ y ]) }
+                  |> diagnosedChart "marks"
+                  |> diagnosticsOf
+                  |> _.OverplotRatio
+
+              Expect.equal (ratio [ 0.0, 0.0; 50.0, 50.0; 100.0, 100.0 ]) 0.0 "three marks apart"
+              Expect.equal (ratio [ 0.0, 0.0; 0.0, 0.0; 100.0, 100.0 ]) 0.3333 "one of three on another"
+              Expect.equal (ratio (List.replicate 4 (10.0, 10.0))) 0.75 "one square holds all four"
+              Expect.equal (ratio []) 0.0 "no mark"
+          }
+
+          test "a refused chart answers with its refusal" {
+              for name, expected in
+                  [ "refused-over-cap", """{"refusal":{"code":"too-many-series","limit":32,"observed":33}}"""
+                    "scatter-facets-refused", """{"refusal":{"code":"too-many-facets","limit":12,"observed":13}}"""
+                    "heatmap-refusal-cell-cap",
+                    """{"refusal":{"code":"too-many-points","limit":10000,"observed":10201}}""" ] do
+                  Expect.equal (diagnosticsJson (everyDiagnosed |> List.find (fun c -> c.Name = name))) expected name
+          }
+
+          test "the compact layout is measured against its own canvas" {
+              for name, case in compactCases do
+                  match
+                      Charts.tryLowerWithDiagnostics
+                          Charts.ChartLimits.defaults
+                          (compactStyleOf case)
+                          (specOf case)
+                          (Seq.ofList (buildRows case))
+                  with
+                  | Error refusal -> failtestf "%s is refused: %A" name refusal
+                  | Ok(drawing, d) ->
+                      Expect.equal (drawingText drawing) (drawingText (compactDrawing case)) name
+                      Expect.isLessThan d.PlotAreaFraction 1.0 (sprintf "%s: a share of the compact canvas" name)
+                      Expect.isGreaterThan d.PlotAreaFraction 0.2 (sprintf "%s: not starved" name)
+          } ]

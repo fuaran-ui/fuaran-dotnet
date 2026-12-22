@@ -1124,3 +1124,29 @@ let derivationTrace (ctx: IntrospectionContext) (root: Node<'Msg>) (args: Fuaran
 
             Error(refusalEnvelope code "/slot" (Fuaran.UI.Derivation.DerivationRefusal.describe refusal))
         | Ok(Ok trace) -> Ok(Fuaran.UI.Derivation.encode trace)
+
+// ─── Chart legibility (Phase 3124) ─────────────────────────────────────────
+//
+// The other tools read what a rendered tree holds. This one answers a question
+// an author asks BEFORE there is a page to look at: whether a chart it is about
+// to emit can be read. The answer is the chart lowering's own
+// (`Fuaran.UI.Charts.tryLowerWithDiagnostics`, D88), so it needs no renderer, no
+// browser and no picture.
+
+/// What drawing `spec` over `rows` costs its reader: labels turned, cut short or
+/// left out, a legend moved or clipped, a squeezed plot, marks drawn on each
+/// other. `Findings` holds each breached threshold as a stable code with the
+/// value measured and the threshold, in a fixed order, and is empty for a chart
+/// with nothing to repair. A chart past the default cost caps is refused, as
+/// drawing it would be. `Charts.ChartLayoutDiagnostics.encode` is the answer as
+/// JSON; a host with its own style or caps asks `Charts.tryLowerWithDiagnostics`.
+let chartLegibility
+    (spec: ChartSpec<'Msg>)
+    (rows: Row seq)
+    : Result<Fuaran.UI.Charts.ChartLayoutDiagnostics, Fuaran.UI.Charts.ChartRefusal> =
+    Fuaran.UI.Charts.tryLowerWithDiagnostics
+        Fuaran.UI.Charts.ChartLimits.defaults
+        Fuaran.UI.Charts.ChartStyle.defaults
+        spec
+        rows
+    |> Result.map snd

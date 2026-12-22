@@ -118,6 +118,16 @@ column no compact text renders below 12 pixels. The layout is a style, never a w
 `chart-lowering/compact/` subfamily pins the compact goldens. The decision and its reasons are D87 in
 `DECISIONS.md`.
 
+## What the text cost the reader (Phase 3124)
+
+Clause 4 truncates and suppresses without a word: the drawing shows what fitted. What did not fit is
+counted by the same pass and reported beside the drawing (`Charts.tryLowerWithDiagnostics`): labels
+turned vertical, labels cut short on an axis or in the legend, declared data and annotation labels
+left out, legend entries past the canvas. A `Bound` or `I18n` annotation label is drawn ungated, so
+it is never counted as suppressed, and a title, subtitle or axis title cut to its extent is not
+counted at all. The formulas, the thresholds and their reasons are D88 in `DECISIONS.md`; the
+`chart-lowering/diagnostics/` subfamily pins them on every host.
+
 ## The data table beside the drawing (Phase 2776)
 
 A lowered chart is an image to assistive technology: `role="img"` with a title and a summary of at
