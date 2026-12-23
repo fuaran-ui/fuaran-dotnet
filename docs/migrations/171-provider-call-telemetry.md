@@ -111,7 +111,7 @@ Per [`STABILITY.md`](../../STABILITY.md), `Fuaran.UI.Telemetry.Abstractions` is 
 2. `dotnet fantomas .` – clean.
 3. `dotnet run --project src/Fuaran.UI.Telemetry.Tests` – sink round-trips + channel-separation + provider-drift tests pass.
 4. `dotnet run --project src/Fuaran.UI.OpStream.Tests` / `src/Fuaran.UI.Tests` – the updated in-repo sinks compile + pass with no regressions.
-5. Engine side: `dotnet build` the orchestration solution after `pack-all.ps1`; the engine provider-telemetry tests assert a success call and a failure call each emit one `ProviderCallTelemetry` (correct outcome + correlation ids) and zero `DenyTelemetry`.
+5. Consumer side: `dotnet build` a downstream consumer after packing these projects to the local feed; its provider-telemetry tests assert a success call and a failure call each emit one `ProviderCallTelemetry` (correct outcome + correlation ids) and zero `DenyTelemetry`.
 
 ## See also
 
