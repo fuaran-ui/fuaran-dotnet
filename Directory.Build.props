@@ -947,10 +947,12 @@
          8e58c3be, 2026-12-23), so nothing rides it. This slot is opened
          after it for Phase 3233, which raises Fuaran.Core to 0.49.2 and
          Fuaran.Compute to 0.55.1: a standard deviation over very small
-         values answers its true figure. No public member moves here, and
-         the Core dependency crosses a minor, which a pre-1.0 line takes as
-         the next minor: this number. An UNTAGGED DRAFT: changes of this
-         class or lower ride it. See STABILITY.md "0.126.0". -->
+         values answers its true figure. No public member moves, and the
+         generated Action.fold visits a Confirm's and a Choose's onCancel
+         first, as Fuaran.Core 0.49.0 orders every fold. BREAKING by that
+         order, which a pre-1.0 line takes as the next minor: this number.
+         An UNTAGGED DRAFT: changes of this class or lower ride it. See
+         STABILITY.md "0.126.0". -->
     <Version>0.126.0</Version>
   </PropertyGroup>
 

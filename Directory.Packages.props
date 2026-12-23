@@ -36,9 +36,11 @@
          whose packages floor Core at 0.49.2 (0.49.0 and 0.49.1 crossed in one hop). StdDev and EffectiveN
          answer very small values, where the squares they summed fell below the float range and the answer
          was 0 (fuaran-core#623); the JSON reader refuses malformed text that begins with `n` as "expected
-         'null'" and keeps the null sentence for the literal alone; and the IDL check refuses a type
-         expression nested deeper than 64 levels. No source here changed. FuaranProgramVersion (0.20.0) and
-         FuaranMVUVersion (0.4.0) stay: both compile and run on 0.49.2. -->
+         'null'" and keeps the null sentence for the literal alone; the IDL check refuses a type
+         expression nested deeper than 64 levels; and a generated fold visits each value where its bytes
+         start, so Generated.fs regenerates with `Action.fold` reading a Confirm's and a Choose's onCancel
+         before its confirming action. No hand-written source here changed. FuaranProgramVersion (0.20.0)
+         and FuaranMVUVersion (0.4.0) stay: both compile and run on 0.49.2. -->
     <FuaranCorePackagesVersion>0.49.2</FuaranCorePackagesVersion>
     <!-- The SECOND producer. From 0.33.0 the compute layer - Fuaran.Core.DataFrame,
          Fuaran.Core.Column.Ops and Fuaran.Core.DataFrame.Conformance - ships from its own

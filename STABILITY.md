@@ -7817,14 +7817,15 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.126.0 — the slot after 0.125.0 (DRAFT — untagged), opened by Phase 3233 (a standard deviation over very small values), whose change is additive
+## 0.126.0 — the slot after 0.125.0 (DRAFT — untagged), opened by Phase 3233 (a standard deviation over very small values), whose change is breaking
 
 - **The slot opened after 0.125.0 was released (tagged `v0.125.0` at 8e58c3be).** Phase 3233's entries follow.
 
 ### What rides this slot — Phase 3233 (`Fuaran.Core` 0.49.2 and `Fuaran.Compute` 0.55.1)
 
-**Class: additive.** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden does. It
-takes a minor because the `Fuaran.Core.*` dependency crosses one: 0.48.0 to 0.49.2.
+**Class: breaking, by the order one function visits its values.** No public type, member or signature of a
+`Fuaran.UI.*` package moves, and no wire byte or golden does. The `Fuaran.Core.*` dependency crosses a minor, 0.48.0
+to 0.49.2, and Core 0.49.0 orders every generated fold by where a value's bytes start.
 
 **What a consumer gains.**
 
@@ -7838,6 +7839,9 @@ takes a minor because the `Fuaran.Core.*` dependency crosses one: 0.48.0 to 0.49
 
 - **`Fuaran.Core.*` 0.49.2, `Fuaran.Compute.*` 0.55.1 and the mathematics 0.57.1** are the versions the packages depend
   on. A consumer that pins one of them raises it.
+- **The order of `Action.fold`.** `Fuaran.UI.Generated.Action.fold` over a `Confirm` or a `Choose` that states
+  `onCancel` visits `onCancel` before the confirming action, where it visited it after. The values visited are the same.
+  What moves is the order of a list built through it, which the binding walks and the structural queries are.
 - **A refusal's wording.** Malformed JSON that begins with `n` but is not `null` (`nul`, `not a document`) is refused as
   "expected 'null'", where the message said that null is not representable. `null` itself is refused as before.
 - **Recompile.**
