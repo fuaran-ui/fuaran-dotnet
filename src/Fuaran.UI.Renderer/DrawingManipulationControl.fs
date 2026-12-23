@@ -187,7 +187,7 @@ let private grip (sole: bool option) (cx: float) (cy: float) (dotR: float) : Ren
                 prop.custom ("cy", cy)
                 prop.custom ("r", dotR) ] ]
     | Some onX ->
-        let long, short = 20.0, 9.0
+        let long, short = 20.0, 8.0
         let w, h = if onX then short, long else long, short
 
         let bar (at: float) =

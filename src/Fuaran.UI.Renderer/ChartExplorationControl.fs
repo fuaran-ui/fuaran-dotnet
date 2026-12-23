@@ -33,7 +33,6 @@ type Props =
        held: (int * float) list
        handles: ChartView -> ResolvedHandle list
        state: string -> JVal option
-       move: (string * JVal option) list -> unit
        selection: ChartWindow option
        selectedValues: (float * float) option
        viewportKey: string option
@@ -1340,7 +1339,7 @@ let private explore (props: Props) : RenderedElement =
                                        handles = grips
                                        readNum = DrawingHandlesModel.readHeld (grips |> List.map _.Handle) props.state
                                        held = props.state
-                                       write = props.move |} ] ]
+                                       write = List.iter (fun (key, value) -> props.write key value) |} ] ]
                 Html.div
                     [ prop.key "card"
                       prop.ref cardRef

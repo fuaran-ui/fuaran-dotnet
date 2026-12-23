@@ -1516,14 +1516,14 @@ body {
 }
 
 .fuaran-drawing-handle-grip {
-  fill: var(--fuaran-tone-brand-fg, #1d4ed8);
-  stroke: var(--fuaran-surface-bg, #ffffff);
-  stroke-width: 2;
+  fill: var(--fuaran-surface-bg, #ffffff);
+  stroke: var(--fuaran-surface-ink, #1f2937);
+  stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
 
 .fuaran-drawing-handle-ridge {
-  stroke: var(--fuaran-surface-bg, #ffffff);
+  stroke: var(--fuaran-surface-ink, #1f2937);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }

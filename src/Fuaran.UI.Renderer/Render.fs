@@ -6592,7 +6592,6 @@ and private renderChartDrawing
                                    held = inState.Held
                                    handles = handlesOf
                                    state = state
-                                   move = writeHeld ctx
                                    selection =
                                     declared spec.BrushStateKey
                                     |> Option.bind (Fuaran.UI.ChartExploration.readWindow state spec)
@@ -6640,8 +6639,8 @@ and private renderChartDrawing
         emitChart ctx.ChartLayout DrawingCanvas.Availability.none None
 #endif
 
-/// What a handle's drag writes (Phase 3129, D94): each value as the `SetState` a host may
-/// refuse, and nothing under a key that held nothing before the drag.
+/// What a drag on a drawing's handle writes (Phases 3077, 3129): each value as the `SetState` a
+/// host may refuse, and nothing under a key that held nothing before the drag.
 and private writeHeld (ctx: RenderContext<'Msg>) (values: (string * JVal option) list) : unit =
     match
         [ for key, value in values do
