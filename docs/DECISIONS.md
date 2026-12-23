@@ -33,10 +33,11 @@ after another, until its own change lands. What this entry says of `run.ps1` is 
 6. **`FUARAN_SUITE_PARALLELISM=1` is the run as it was:** roster order, live output, stopping at the first red suite. A run
    that also builds (`run.ps1 -SkipBuild`, where each suite is built as it is run) is always this one: suites share the
    projects they reference, and one may not write an output folder that another is running from.
-7. **A suite that must run alone says why**, in `alone`. Two do. `Fuaran.UI.Renderer.Web.Tests` drives a real browser and
-   deletes its profile folder when it exits; beside other suites, once in five runs, a helper process of the browser still
-   held a file there and the test failed. `Fuaran.UI.Program.Bench` asserts only that its query commits, so company could not
-   turn it red, but it prints a time that would read as slower code.
+7. **A suite that must run alone says why**, in `alone`. One does. `Fuaran.UI.Program.Bench` asserts only that its query
+   commits, so company could not turn it red, but it prints a time that would read as slower code.
+   `Fuaran.UI.Renderer.Web.Tests` ran alone at first: it drives a real browser and deleted the profile folder when the
+   browser exited, and beside other suites, once in five runs, a helper process of the browser still held a file there.
+   The test now waits for the browser's whole process tree before the delete, and the suite runs beside the others.
 8. **A runner that is stopped stops its suites.** On Windows this holds when the runner is killed, through a job object. On
    other systems it holds for an interrupt; after a kill the suites run to their own end.
 
