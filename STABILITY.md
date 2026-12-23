@@ -10,7 +10,7 @@ This document declares which Fuaran *language-tier* surfaces are stable, what co
 |---|---|---|
 | `Fuaran.UI` | Apache-2.0 | pre-1.0 |
 | `Fuaran.UI.Drawing3D` | Apache-2.0 | pre-1.0 — arrived in 0.114.0 (fuaran#3078), see that slot |
-| `Fuaran.UI.Charts3D` | Apache-2.0 | pre-1.0 — arrives in 0.125.0 (Phase 3131), see that slot |
+| `Fuaran.UI.Charts3D` | Apache-2.0 | pre-1.0 — arrived in 0.125.0 (Phase 3131), see that slot |
 | `Fuaran.UI.Renderer.Core` | Apache-2.0 | pre-1.0 |
 | `Fuaran.UI.Renderer` | Apache-2.0 | pre-1.0 |
 | `Fuaran.UI.Ops.Abstractions` | Apache-2.0 | pre-1.0 |
@@ -7817,7 +7817,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.125.0 — the slot after 0.124.0 (DRAFT — untagged), opened by Phase 3125 (a chart with many marks), whose change is breaking
+## 0.125.0 (RELEASED — tagged v0.125.0 at 8e58c3be, 2026-12-23) — the slot after 0.124.0, opened by Phase 3125 (a chart with many marks), whose change is breaking
 
 - **The slot opened after 0.124.0 was released (tagged `v0.124.0` at fc4e4aad).** Phase 3125's entries follow.
 
