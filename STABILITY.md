@@ -7817,6 +7817,31 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.126.0 — the slot after 0.125.0 (DRAFT — untagged), opened by Phase 3233 (a standard deviation over very small values), whose change is additive
+
+- **The slot opened after 0.125.0 was released (tagged `v0.125.0` at 8e58c3be).** Phase 3233's entries follow.
+
+### What rides this slot — Phase 3233 (`Fuaran.Core` 0.49.2 and `Fuaran.Compute` 0.55.1)
+
+**Class: additive.** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden does. It
+takes a minor because the `Fuaran.Core.*` dependency crosses one: 0.48.0 to 0.49.2.
+
+**What a consumer gains.**
+
+- **A `Transform`'s `stddev` over very small values answers the true figure.** The squared deviations of values such as
+  `1e-200` and `3e-200` fell below the float range, so the column answered `0`; it now answers `1e-200`. Every column
+  whose mean squared deviation is a normal float answers the bytes it did.
+- **`effectiveN` over very small or very large weights** answers the true figure for the same reason.
+- **The corpus carries a vector for each** in `laws/dataframe-parity.json`, and the derivation trace over both.
+
+**What a consumer pays.**
+
+- **`Fuaran.Core.*` 0.49.2, `Fuaran.Compute.*` 0.55.1 and the mathematics 0.57.1** are the versions the packages depend
+  on. A consumer that pins one of them raises it.
+- **A refusal's wording.** Malformed JSON that begins with `n` but is not `null` (`nul`, `not a document`) is refused as
+  "expected 'null'", where the message said that null is not representable. `null` itself is refused as before.
+- **Recompile.**
+
 ## 0.125.0 (RELEASED — tagged v0.125.0 at 8e58c3be, 2026-12-23) — the slot after 0.124.0, opened by Phase 3125 (a chart with many marks), whose change is breaking
 
 - **The slot opened after 0.124.0 was released (tagged `v0.124.0` at fc4e4aad).** Phase 3125's entries follow.
