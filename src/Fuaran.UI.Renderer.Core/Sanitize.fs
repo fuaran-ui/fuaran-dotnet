@@ -914,18 +914,49 @@ let private foldAscii (c: char) : char =
 /// through `foldAscii`, or `-1`. `needle` MUST already be lower-case ASCII (every caller passes a
 /// literal). The index is into `hay` itself. `String.IndexOf` with `OrdinalIgnoreCase` is not used
 /// for the same reason a lowered copy is not: under Fable it lowers both strings.
+///
+/// Only a place that holds the needle's first letter, in either case, is compared unit by unit:
+/// the platform finds those far faster than a loop over every unit does, and this runs over the
+/// whole of a drawing on every step of a turn (Phase 3131).
 let private indexOfFolded (hay: string) (needle: string) (start: int) : int =
     let last = hay.Length - needle.Length
-    let mutable i = if start < 0 then 0 else start
+    let lower = needle[0]
+
+    let upper =
+        if lower >= 'a' && lower <= 'z' then
+            char (int lower - 32)
+        else
+            lower
+
+    let next (c: char) (from: int) =
+        if from > last then
+            System.Int32.MaxValue
+        else
+            match hay.IndexOf(c, from) with
+            | -1 -> System.Int32.MaxValue
+            | at -> at
+
+    let start = max 0 start
+    let mutable lowerAt = next lower start
+
+    let mutable upperAt =
+        if upper = lower then
+            System.Int32.MaxValue
+        else
+            next upper start
+
     let mutable found = -1
 
-    while found < 0 && i <= last do
-        let mutable k = 0
+    while found < 0 && min lowerAt upperAt <= last do
+        let i = min lowerAt upperAt
+        let mutable k = 1
 
         while k < needle.Length && foldAscii hay[i + k] = needle[k] do
             k <- k + 1
 
-        if k = needle.Length then found <- i else i <- i + 1
+        if k = needle.Length then found <- i
+        elif i = lowerAt then lowerAt <- next lower (i + 1)
+        else upperAt <- next upper (i + 1)
 
     found
 

@@ -562,6 +562,8 @@
     <!-- Phase 3195 (D83): the label edge rule's scenes, linked by the Fable law harness. -->
     <Compile Include="Drawing3DLabelCases.fs" />
     <Compile Include="Drawing3DTests.fs" />
+    <Compile Include="Charts3DCases.fs" />
+    <Compile Include="Charts3DTests.fs" />
     <!-- Phase 3125 - a chart with many marks (the point index a canvas answers clicks from) and the
          AG Charts projection, over every kind and every reason it declines. -->
     <Compile Include="HighDensityChartTests.fs" />
@@ -571,6 +573,7 @@
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Charts\Fuaran.UI.Charts.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Drawing3D\Fuaran.UI.Drawing3D.fsproj" />
+    <ProjectReference Include="..\Fuaran.UI.Charts3D\Fuaran.UI.Charts3D.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Renderer\Fuaran.UI.Renderer.fsproj" />
     <!-- Phase 2749 - DerivationTests calls the derivation-trace tool and renders the
          affordance through the server renderer's policy entry. -->

@@ -30,6 +30,8 @@
     <ProjectReference Include="..\Fuaran.UI.CSharp\Fuaran.UI.CSharp.csproj" />
     <!-- The F# smart-ctor host (the parity oracle) + the encoder/decoder. -->
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
+    <!-- Phase 3131: a package of its own, which C# calls with no veneer. -->
+    <ProjectReference Include="..\Fuaran.UI.Charts3D\Fuaran.UI.Charts3D.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Ops\Fuaran.UI.Ops.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.OpStream.Abstractions\Fuaran.UI.OpStream.Abstractions.fsproj" />
   </ItemGroup>

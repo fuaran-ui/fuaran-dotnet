@@ -10,6 +10,7 @@ This document declares which Fuaran *language-tier* surfaces are stable, what co
 |---|---|---|
 | `Fuaran.UI` | Apache-2.0 | pre-1.0 |
 | `Fuaran.UI.Drawing3D` | Apache-2.0 | pre-1.0 — arrived in 0.114.0 (fuaran#3078), see that slot |
+| `Fuaran.UI.Charts3D` | Apache-2.0 | pre-1.0 — arrives in 0.125.0 (Phase 3131), see that slot |
 | `Fuaran.UI.Renderer.Core` | Apache-2.0 | pre-1.0 |
 | `Fuaran.UI.Renderer` | Apache-2.0 | pre-1.0 |
 | `Fuaran.UI.Ops.Abstractions` | Apache-2.0 | pre-1.0 |
@@ -8078,6 +8079,21 @@ surface it is breaking by the record and union rules. The decision is D96 (`docs
   `CanvasMarkThreshold` sooner.
 - **FUARAN169 says "a Heatmap or a Choropleth"** where it said a heatmap.
 - **Recompile.**
+
+### What rides this slot — Phase 3131 (`Fuaran.UI.Charts3D`)
+
+**Class: additive.** A new package, opt-in, with no wire form. No earlier signature moves and no earlier drawing changes. The
+decision is D97 (`docs/DECISIONS.md`).
+
+- **`Fuaran.UI.Charts3D`** draws data with three real axes, a response surface, a cloud of points or a slice of a distance
+  grid, as an ordinary `Drawing`: `Chart3D.Create(spec, data)`, then `Drawing`, `Node`, `NodeAt` and `NodeFrom`, with
+  `Summary`, `Table` and `Problem`. `Chart3DSpec.WithTurning` lets a reader turn it. It depends on `Fuaran.UI`,
+  `Fuaran.UI.Charts`, `Fuaran.UI.Drawing3D` and `Fuaran.UI.Renderer.Core`, and packs its sources for Fable.
+- **`Fuaran.UI.Charts` — `Charts.Parts` and `Charts.ColourScale`**: a chart's axis, its words for a number, its line of missing and
+  withheld values, its colour scale and key, for a package that draws a kind of its own and must look and read as these do.
+- **`Fuaran.UI.Drawing3D` — `Scene3D.cut`**: what lowering a scene would leave out for being past a limit.
+- **`Fuaran.UI.Renderer.Core`**: the markup check compares only where a needle's first letter is. It refuses and keeps exactly
+  what it did, and a drawing of 600,000 characters is checked in a few milliseconds instead of about sixty.
 
 ## 0.124.0 (RELEASED — tagged v0.124.0 at fc4e4aad, 2026-12-22) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
 

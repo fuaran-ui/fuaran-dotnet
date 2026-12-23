@@ -67,6 +67,9 @@ the parity gate; neither bumps without all hosts + the corpus moving together.
 | `Fuaran.UI.Renderer` | Fable + React renderer + reference CSS; returns the opaque `RenderedElement`, with no Feliz in its closure |
 | `Fuaran.UI.Renderer.Feliz` | Feliz interop for the renderer — `RenderedElement` to and from Feliz's `ReactElement`, and Custom renderers written in Feliz |
 | `Fuaran.UI.MVU` | Fuaran UI on the `Fuaran.MVU` runtime — a component whose view is a tree (`TreeView`) mounted with `Live.trees`, no element bridge; `TreeMount.draw` for a host still on the bridge. First in the slot after 0.116.0 (Phase 3175) |
+| `Fuaran.UI.Charts` | The chart family: a `ChartSpec` and its rows lowered to an ordinary `Drawing` |
+| `Fuaran.UI.Drawing3D` | A 3D scene and a camera lowered to an ordinary `Drawing`; opt-in |
+| `Fuaran.UI.Charts3D` | Charts of data with three real axes, over the two above: a surface, a cloud of points, a slice; opt-in |
 | `Fuaran.UI.Ops` | Tree-op apply engine |
 | `Fuaran.UI.AiTools` | Runtime introspection |
 | `Fuaran.UI.Core.Function` | Hole value-space and effect-class projection onto the `Fuaran.Core` function model, shared by `AiTools` and `Validator` |

@@ -1,4 +1,5 @@
 using System.Linq;
+using Fuaran.UI.Charts3D;
 
 namespace Fuaran.UI.CSharp.Conformance.Tests;
 
@@ -187,6 +188,20 @@ internal static class GapClosureSlots
         h.Check("3131: and what is withheld", map.Contains("\"withheldField\":\"off\""), map);
         h.Check("3131 control: none of the three when undeclared",
             !bars.Contains("regions") && !bars.Contains("\"scale\"") && !bars.Contains("withheldField"), bars);
+
+        // ── Phase 3131 — a chart with three real axes, called from C# with no veneer ──
+        var hill = Chart3DSpec.Titled("Yield", "Water", "Nitrogen", "t/ha").WithTurning("view");
+        var surface = Chart3D.Create(hill, Data3D.SurfaceOf([0, 1, 2], [0, 1], [[1, 2, double.NaN], [3, 5, 4]]));
+        h.Check("3131: a surface is drawn", surface.Problem is null && surface.Drawing.Shapes.Count() > 5, surface.Summary);
+        h.Check("3131: and described", surface.Summary.Contains("Highest 5 at Water 1, Nitrogen 1") && surface.Summary.Contains("1 value missing"), surface.Summary);
+        h.Check("3131: and turned from two numbers", surface.StateKeys.SequenceEqual(["view.yaw", "view.pitch"])
+            && surface.NodeAt<object>("s", 1.2, 0.3).Kind.IsDrawing, string.Join(",", surface.StateKeys));
+        var cloud = Chart3D.Create(Chart3DSpec.Titled(null!, "x", "y", "z").WithColourTitle("age"),
+            Data3D.NewPoints([Point.At(1, 2, 3).WithName(null!).WithValue(4), Point.At(4, 5, 6).Withhold()]));
+        h.Check("3131: a cloud of points", cloud.Problem is null && cloud.Summary.Contains("1 point withheld"), cloud.Summary);
+        var grid = new DistanceGrid([0, 1], [0, 1], [0, 1], [-1, 1, 1, 1, 1, 1, 1, 1]);
+        var slice = Chart3D.Create(hill, Data3D.NewSlice(grid, SliceAcross.Z, 0));
+        h.Check("3131: a slice of distances", slice.Summary.Contains("1 place is inside"), slice.Summary);
     }
 
     /// <summary>A minimal row type for the grid checks — the veneer's REQUIRED

@@ -93,12 +93,17 @@
     <Compile Include="Drawing3DLabelLaw.fs" />
     <!-- Law 24: a form control's value over a State key holding a wire value is the field's payload on both pipelines. -->
     <Compile Include="FieldValueLaw.fs" />
+    <!-- Law 25 (Phase 3131, D97): a chart with three real axes is the same picture on both pipelines
+         from the same camera, over the charts the .NET suite pins, linked from that suite. -->
+    <Compile Include="..\..\src\Fuaran.UI.Tests\Charts3DCases.fs" Link="Charts3DCases.fs" />
+    <Compile Include="Charts3DLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fuaran.UI.ColourDesigner\Fuaran.UI.ColourDesigner.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI\Fuaran.UI.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Drawing3D\Fuaran.UI.Drawing3D.fsproj" />
+    <ProjectReference Include="..\..\src\Fuaran.UI.Charts3D\Fuaran.UI.Charts3D.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Ops\Fuaran.UI.Ops.fsproj" />
     <!-- Law 5 formats a date on both pipelines, so the shared formatter is an
          input to the harness. It is Fable-clean already: the client renderer

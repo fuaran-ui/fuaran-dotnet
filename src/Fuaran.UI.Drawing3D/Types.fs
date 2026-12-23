@@ -478,6 +478,16 @@ type Scene3D =
         Handles: DrawingHandle list
     }
 
+/// What a scene holds past the limits, none of which is drawn.
+type Scene3DCut =
+    {
+        /// Primitives past `Limits.maxPrimitives`: the last ones of the scene's list.
+        Primitives: int
+        /// Points of its polylines past `Limits.maxPolylinePoints` each, and corners of its
+        /// polygons past `Limits.maxPolygonVertices` each, among the primitives that are drawn.
+        Points: int
+    }
+
 /// Builders over `Scene3D`. Every `with*` function sets; every `add*` function appends.
 [<RequireQualifiedAccess>]
 module Scene3D =
@@ -569,3 +579,17 @@ module Scene3D =
     let addHandles (handles: DrawingHandle list) (scene: Scene3D) : Scene3D =
         { scene with
             Handles = scene.Handles @ handles }
+
+    /// How much of a scene its projection leaves out for being past a limit, which the drawing
+    /// itself does not say. Nothing is cut where both counts are zero.
+    let cut (scene: Scene3D) : Scene3DCut =
+        let past (limit: int) (points: Vec3 list) = max 0 (points.Length - limit)
+
+        { Primitives = max 0 (scene.Primitives.Length - Limits.maxPrimitives)
+          Points =
+            scene.Primitives
+            |> List.truncate Limits.maxPrimitives
+            |> List.sumBy (function
+                | Primitive3D.Polyline3D(points, _) -> past Limits.maxPolylinePoints points
+                | Primitive3D.Polygon3D(vertices, _) -> past Limits.maxPolygonVertices vertices
+                | _ -> 0) }

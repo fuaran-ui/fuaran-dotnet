@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.UI.Charts3D</PackageId>
+    <Description>Data with three real axes, drawn as a Fuaran.UI Drawing: a surface over a grid of readings, a cloud of points and a slice of a signed-distance grid, each in a labelled axis box that a reader can turn. Scales, number formats and colour ramps are the 2D charts' own. There is no 3D bar, pie or ribbon here and there will not be: depth that carries no data misleads. Deterministic and Fable-portable; no wire format. Apache-2.0 licensed.</Description>
+  </PropertyGroup>
+  <!-- Pack source for Fable consumers under fable/, matching Fuaran.UI.Drawing3D. -->
+  <ItemGroup>
+    <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable\" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Data.fs" />
+    <Compile Include="AxisBox.fs" />
+    <Compile Include="Charts3D.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
+    <ProjectReference Include="..\Fuaran.UI.Charts\Fuaran.UI.Charts.fsproj" />
+    <ProjectReference Include="..\Fuaran.UI.Drawing3D\Fuaran.UI.Drawing3D.fsproj" />
+    <ProjectReference Include="..\Fuaran.UI.Renderer.Core\Fuaran.UI.Renderer.Core.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Fuaran.UI.Tests" />
+  </ItemGroup>
+</Project>

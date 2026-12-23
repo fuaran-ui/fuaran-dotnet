@@ -10,6 +10,63 @@ consequence.
 
 ---
 
+## 2026-12-23 — D97: a chart with three real axes is a package over the 3D drawing, turned through state, with no wire form
+
+**Decided (Phase 3131).** `Fuaran.UI.Charts3D` draws data that has three real axes and nothing else: a response surface,
+a cloud of points, and one flat slice of a grid of distances. It lowers through `Fuaran.UI.Drawing3D` (D69) to an ordinary
+`Drawing`. There is no member of `ChartKind`, no wire member, no corpus fixture and nothing for another host to port: what
+a document carries is the drawing.
+
+**There is no 3D bar, pie or ribbon, and there will not be.** Depth there is decoration, and it makes a length or an angle
+harder to read. The package's own description says so.
+
+**What is drawn.**
+
+1. **The value's axis points up.** Data `(x, y, value)` stands at world `(x, value, y)`, each axis scaled to its own side of
+   the box. A slice is flat along the two axes it is not taken across, inside the box of all three.
+2. **A colour that says a value is never shaded.** A surface is painted by the 2D charts' ramps and bins, with the same key,
+   and its form is told by its cells' edges. A surface in one colour (`WithShading`) says no value by colour, and is shaded.
+3. **Nothing is made up.** A missing reading is a hole, and so is a withheld one; the summary and the line under the plot
+   count each apart, and a withheld number is nowhere in the document. A cell with one corner gone is not drawn, and a
+   reading with no whole cell beside it is a dot.
+4. **What is behind is painted first, exactly.** The 3D drawing sorts by mean depth, which puts a steep cell on the wrong side
+   of its neighbour. A sheet over a grid has a right order from any eye, column by column and row by row from the furthest,
+   and that is used. Points sort by depth.
+5. **The walls stand behind the data** and are chosen for each view; ticks and words stand outside the box, upright, on the
+   edges that bound the silhouette. An axis seen end on, whose ticks would fall on one place, says nothing for that view.
+6. **Past a limit it is refused with its number**: 2,500 cells or 2,500 points. They hold the picture under the million
+   characters a string render sends, and one step of a turn inside 50 ms. `Scene3D.cut` is new in the 3D drawing: what
+   lowering a scene would leave out, which it had left out without a word.
+
+**How it is turned.** A drawing is a value, so nothing redraws it when a state key moves. The view that shows it does:
+
+```fsharp
+let read key =
+    match BindingResolver.resolveScalarFloat (sources ()) (Binding.State(key, None)) with
+    | BindingResolver.Resolved v -> Some v
+    | _ -> None
+
+let view () =
+    StateStore.useStateKeys (Set.ofList chart.StateKeys) |> ignore
+    Render.renderStateReactive (sources ()) dispatch (chart.NodeFrom("yield", read))
+```
+
+- **The data follows the pointer**: a drag to the right brings the near side to the right, and one down tips the top toward
+  the reader. An arrow key turns it as a drag that way does; Home and a double click put it back.
+- **It stops 1.3 radians above and below the floor**, short of straight down, where a turn about the upright axis is a spin
+  and one axis has no direction.
+- **With no key there is one still picture**, no tab stop and nothing written. A page with no script has the same.
+- **It is an `<svg>` at every size** (D89, clause 1: an authored drawing is not painted on a canvas). Measured in a browser on
+  the largest grid and the largest cloud: 48 ms and 46 ms a step at the median, of which working out the picture is under
+  3 ms. More than half of a step had been the markup check on the way in, which compared at every letter; it now compares
+  only where a needle's first letter is.
+
+**Rejected.** *A `ChartKind` for a surface*: three hosts would port a camera, a sort and a projection to draw what a drawing
+already says. *Every cell to the 3D drawing's own sort*: see 4. *A canvas for this package alone*: it would reverse D89 for one
+caller. *A colour for a missing cell*: a colour on the ramp's page is read as a value.
+
+---
+
 ## 2026-12-23 — D96: a region map colours outlines its author gives, in coordinates already projected, and carries no geography of its own
 
 **Decided (Phase 3131).** `ChartKind` gains `Choropleth` and `ChartSpec` one member, `regions`, omitted when empty: a

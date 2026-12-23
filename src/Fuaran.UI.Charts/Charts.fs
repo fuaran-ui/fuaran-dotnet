@@ -8172,8 +8172,8 @@ let private boundOr (declared: float option) (fallback: float) : float =
 
 /// A declared colour scale over the values it colours (Phase 2655; shared by a heatmap and
 /// a map since Phase 3131, D96): the ramp, the bin of a value, and the ends + midpoint the
-/// legend states.
-type private ColourScale =
+/// legend states. `Parts` offers it outside this module (Phase 3131, D97).
+type ColourScale =
     { Ramp: string array
       BinOf: float -> int
       Low: float
@@ -10876,7 +10876,12 @@ type private PlainFrame =
       Titles: Shape list
       Note: Shape list }
 
-let private plainFrame<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (note: string list) : PlainFrame =
+let private plainFrame
+    (style: ChartStyle)
+    (title: TextSource option)
+    (subtitle: TextSource option)
+    (note: string list)
+    : PlainFrame =
     let lineHeight =
         TextMetrics.lineHeight style.TickFontSize style.TextLineHeightFactor
 
@@ -10885,11 +10890,11 @@ let private plainFrame<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (note: 
 
     let top =
         style.MarginTop
-        + (match spec.Subtitle with
+        + (match subtitle with
            | Some _ -> TextMetrics.lineHeight style.SubtitleFontSize style.TextLineHeightFactor
            | None -> 0.0)
 
-    let titleShapes, subtitleShapes = titleBlock style spec.Title spec.Subtitle x0 x1
+    let titleShapes, subtitleShapes = titleBlock style title subtitle x0 x1
 
     { Box =
         { X0 = x0
@@ -10947,7 +10952,8 @@ let private lowerTiles<'Msg>
     let frame =
         plainFrame
             style
-            spec
+            spec.Title
+            spec.Subtitle
             [ if read.Tiles.IsEmpty then
                   yield "no values"
               yield! withheldClause read.Withheld ]
@@ -11166,7 +11172,8 @@ let private lowerFlows<'Msg>
     let frame =
         plainFrame
             style
-            spec
+            spec.Title
+            spec.Subtitle
             [ if flows.Length = 0 then
                   yield "no values"
               yield! withheldFlowsClause read.Withheld.Length ]
@@ -11528,7 +11535,8 @@ let private lowerRegions<'Msg>
     let frame =
         plainFrame
             style
-            spec
+            spec.Title
+            spec.Subtitle
             [ if values.IsEmpty then
                   yield "no values"
               yield! unmatched ]
@@ -13427,3 +13435,63 @@ let renderSvg<'Msg>
     (rows: Row seq)
     : string =
     renderSvgWith (currentChartProvenance ()) sources textOf spec rows
+
+// ── What a lowering outside this module draws with (Phase 3131, D97) ─────────
+
+/// The parts of a chart that a lowering outside this module draws with, so that its axes, its
+/// numbers and its colours are a chart's own: `Fuaran.UI.Charts3D` lowers with these. Each is
+/// the function every chart here is lowered by.
+[<RequireQualifiedAccess>]
+module Parts =
+    /// Round to two decimals, as every coordinate a chart draws is.
+    let round2 (v: float) : float = r2 v
+
+    /// The range an axis covers for values from `lo` to `hi`, the step between its ticks, and
+    /// its ticks: about `target` of them, at round numbers.
+    let axis (target: float) (lo: float) (hi: float) : float * float * float * float list = niceDomain target lo hi
+
+    /// A value on an axis or a key whose ticks are `step` apart, to that step's precision.
+    let tickText (format: Format option) (step: float) (v: float) : string = formatValue format 1.0 false step v
+
+    /// A value on its own, to its own precision.
+    let exactText (format: Format option) (v: float) : string = exactValueText format v
+
+    /// A name as a summary says it: cut where it is long, and never through a character.
+    let said (name: string) : string = clampText summaryMaxNameChars name
+
+    /// The words of a readout or a table for a value that is withheld.
+    let withheldText: string = withheldWord
+
+    /// The canvas's text style: the style's ink and font, at `opacity` where one is given.
+    let text (style: ChartStyle) (opacity: float option) (anchor: TextAnchor) (size: float) : DrawStyle =
+        textStyle style opacity anchor size Emphasis.Normal
+
+    /// A line of the style's ink.
+    let line (style: ChartStyle) (opacity: float) (width: float) : DrawStyle = styleStrokeInk style opacity width
+
+    /// Room for a drawing with no margin of its own: the box it may fill, and the shapes round
+    /// it, which are its title and `note`, a line of words under it.
+    let frame (style: ChartStyle) (title: TextSource option) (note: string list) : ChartGeometry.Box * Shape list =
+        let plain = plainFrame style title None note
+        plain.Box, plain.Titles @ plain.Note
+
+    /// A drawing on the style's canvas under its title, with `summary` as its description.
+    let drawing (style: ChartStyle) (title: TextSource option) (summary: string) (shapes: Shape list) : DrawingSpec =
+        onCanvas style title (Some summary) shapes
+
+    /// The drawing of a chart that is not drawn: its title, and why.
+    let refusal (style: ChartStyle) (title: TextSource option) (words: string) : DrawingSpec =
+        onCanvas style title (Some words) (refusalShapes style title words)
+
+    /// A declared colour scale over the values it colours.
+    let colourScale (style: ChartStyle) (scale: ChartScale option) (values: float list) : ColourScale =
+        colourScale style scale values
+
+    /// The column a colour scale is keyed in, right of a plot whose right edge is `x1` and from
+    /// `y0` down to `y1`; and how far right of `x1` it reaches, whatever `x1` is.
+    let rampColumn
+        (style: ChartStyle)
+        (scale: ColourScale)
+        (text: float -> string)
+        : float * (float -> float -> float -> Shape list) =
+        rampReserve style (rampWords scale text), rampColumn style scale text []

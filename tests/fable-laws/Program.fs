@@ -286,6 +286,12 @@ let main _ =
     for line in fieldValue.Lines do
         printfn "%s" line
 
+    // ---- law 25 (Phase 3131): a chart with three real axes is the same picture on both pipelines ----
+    let charts3D = Charts3DLaw.charts3DLaw ()
+
+    for line in charts3D.Lines do
+        printfn "%s" line
+
     let violations =
         Laws.mergeViolations mergeVerdict
         + laneFailures
@@ -313,6 +319,7 @@ let main _ =
         + colourDesigner.Violations
         + stateText.Violations
         + drawing3DLabel.Violations
+        + charts3D.Violations
         + fieldValue.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----

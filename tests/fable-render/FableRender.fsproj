@@ -39,6 +39,7 @@
     <Compile Include="FieldValueWidgetTests.fs" />
     <Compile Include="RatingHitLayerTests.fs" />
     <Compile Include="DrawingCanvasTests.fs" />
+    <Compile Include="Charts3DTurnTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
@@ -49,6 +50,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fuaran.UI\Fuaran.UI.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Renderer\Fuaran.UI.Renderer.fsproj" />
+    <!-- Phase 3131: a chart with three real axes, turned by a reader. -->
+    <ProjectReference Include="..\..\src\Fuaran.UI.Charts3D\Fuaran.UI.Charts3D.fsproj" />
     <!-- Phase 2514: the React-form Custom-renderer case registers a Feliz element
          through the adapter, the route a Feliz host takes. -->
     <ProjectReference Include="..\..\src\Fuaran.UI.Renderer.Feliz\Fuaran.UI.Renderer.Feliz.fsproj" />
