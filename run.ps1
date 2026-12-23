@@ -376,54 +376,18 @@ if (-not $SkipTests) {
     # which is why an unmarked suite needs no edit to join the scheme.
     $env:FUARAN_TEST_LANE = $Lane
     try {
-        foreach ($suite in $testSuites) {
-            $project = $suite.project
+        $runnable = @(foreach ($suite in $testSuites) {
+                if ($suite.requiresCorpus -and -not $corpusPresent) {
+                    Write-Step "SKIPPING $($suite.project)"
+                    Write-Host "wire-format-fixtures corpus absent (single-repo checkout; conformance runs where the workspace corpus is present)." -ForegroundColor Yellow
+                }
+                else { $suite.project }
+            })
 
-            if ($suite.requiresCorpus -and -not $corpusPresent) {
-                Write-Step "SKIPPING $project"
-                Write-Host "wire-format-fixtures corpus absent (single-repo checkout; conformance runs where the workspace corpus is present)." -ForegroundColor Yellow
-                continue
-            }
-
-            Write-Step "Expecto: $project"
-            # Expecto console runner — `dotnet run --project`, NOT `dotnet test`
-            # (`dotnet test` silently no-ops on Expecto consoles).
-            # `--no-build` MUST precede `--project` or `dotnet run` forwards
-            # it to Expecto.
-            $projNorm = ([string]$project).Trim().Replace('\', '/')
-            $needsExplicitLeg = ($projNorm -eq 'samples/csharp-authoring-poc/Fuaran.UI.CSharp.Poc.csproj') -or ($projNorm -eq 'src/Fuaran.UI.Program.Bench/Fuaran.UI.Program.Bench.fsproj')
-            if ($needsExplicitLeg) {
-                $captured = @()
-                if ($SkipBuild) {
-                    $captured = @(dotnet run --project $project -c $config 2>&1)
-                }
-                else {
-                    $captured = @(dotnet run --no-build --project $project -c $config 2>&1)
-                }
-                $suiteExit = $LASTEXITCODE
-                foreach ($cl in $captured) { Write-Host $cl }
-                $joined = ($captured | ForEach-Object { [string]$_ }) -join "`n"
-                if ($joined -match '(\d+)\s+passed,\s*(\d+)\s+failed') {
-                    Write-GateLeg -Name $projNorm -Passed ([int]$matches[1]) -Failed ([int]$matches[2])
-                }
-                elseif ($suiteExit -eq 0) {
-                    Write-GateLeg -Name $projNorm -Passed 1 -Failed 0
-                }
-                else {
-                    Write-GateLeg -Name $projNorm -Passed 0 -Failed 1
-                }
-                if ($suiteExit -ne 0) { Fail-GateLeg -Name $projNorm -ExitCode $suiteExit -Message "$project failed (exit $suiteExit)" }
-            }
-            else {
-                if ($SkipBuild) {
-                    dotnet run --project $project -c $config
-                }
-                else {
-                    dotnet run --no-build --project $project -c $config
-                }
-                if ($LASTEXITCODE -ne 0) { Fail-GateLeg -Name $project -ExitCode $LASTEXITCODE -Message "$project failed (exit $LASTEXITCODE)" }
-            }
-        }
+        # HOW the chosen suites run is one script, which `Build.fs`'s `Test` target calls too. It
+        # names a red suite in this gate's own `verify FAILED at` text and exits with its code.
+        & (Join-Path $PSScriptRoot "scripts/run-suites.ps1") -Suites $runnable -Configuration $config -Build:$SkipBuild
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     finally {
         Remove-Item Env:FUARAN_TEST_LANE -ErrorAction SilentlyContinue
