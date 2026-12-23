@@ -287,6 +287,8 @@
          tests/core-fable. Relation was pinned alone in that directory (Phase 2382) until Phase 2286's raise. -->
     <PackageVersion Include="Fuaran.Core.Text" Version="$(FuaranCorePackagesVersion)" />
     <PackageVersion Include="Fuaran.Core.Relation" Version="$(FuaranCorePackagesVersion)" />
+    <!-- Fuaran.Core.Column.Arrow - first shipped at 0.49.1 (fuaran-core#913); test-only, for tests/core-fable, pinned with the rest of the cohort from Phase 3233's raise. -->
+    <PackageVersion Include="Fuaran.Core.Column.Arrow" Version="$(FuaranCorePackagesVersion)" />
     <PackageVersion Include="Fuaran.Compute.ColumnOps" Version="$(FuaranCoreComputeVersion)" />
     <!-- Test-only, for tests/core-fable: the fourth package the compute producer ships (from 0.36.0),
          which Fuaran.Compute.Conformance references. No shipped Fuaran.UI.* package references it. -->

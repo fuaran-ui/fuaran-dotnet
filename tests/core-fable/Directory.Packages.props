@@ -13,9 +13,6 @@
     variable the script would set, so the override would silently do nothing.
   -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)..'))" />
-  <PropertyGroup Condition="'$(FuaranCoreVersion)' != ''">
-    <CoreFableCoreVersion>$(FuaranCoreVersion)</CoreFableCoreVersion>
-  </PropertyGroup>
   <ItemGroup Condition="'$(FuaranCoreVersion)' != ''">
     <PackageVersion Update="Fuaran.Core.Tree" Version="$(FuaranCoreVersion)" />
     <PackageVersion Update="Fuaran.Core.Ops" Version="$(FuaranCoreVersion)" />
@@ -25,10 +22,7 @@
     <PackageVersion Update="Fuaran.Core.Validator" Version="$(FuaranCoreVersion)" />
     <PackageVersion Update="Fuaran.Core.Function" Version="$(FuaranCoreVersion)" />
     <PackageVersion Update="Fuaran.Core.Column" Version="$(FuaranCoreVersion)" />
-    <!-- First shipped at Core 0.49.1 (fuaran-core#913); not yet pinned in the root file, so a candidate
-         run INCLUDES it rather than updating a pin. The Core pin raise to 0.49.1+ adds the root pin and
-         turns this line into an Update beside the others. -->
-    <PackageVersion Include="Fuaran.Core.Column.Arrow" Version="$(CoreFableCoreVersion)" />
+    <PackageVersion Update="Fuaran.Core.Column.Arrow" Version="$(FuaranCoreVersion)" />
     <PackageVersion Update="Fuaran.Core.Query" Version="$(FuaranCoreVersion)" />
     <PackageVersion Update="Fuaran.Core.Conformance" Version="$(FuaranCoreVersion)" />
     <PackageVersion Update="Fuaran.Core.Projection" Version="$(FuaranCoreVersion)" />

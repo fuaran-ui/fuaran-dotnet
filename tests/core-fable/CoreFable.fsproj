@@ -58,19 +58,6 @@
   <PropertyGroup Condition="'$(CoreFableSkipCompute)' != 'true'">
     <DefineConstants>$(DefineConstants);CORE_FABLE_COMPUTE</DefineConstants>
   </PropertyGroup>
-  <!--
-    Fuaran.Core.Column.Arrow first ships at 0.49.1 (fuaran-core#913). It is compiled when the Core
-    version in force (`CoreFableEffectiveCore`: a cut-time candidate's, else the pin) is at or above
-    that, and `CORE_FABLE_ARROW` gates its touch in Program.fs. Below it the package does not exist,
-    so neither is active. When the pin reaches 0.49.1 this condition and the constant are retired and
-    the reference becomes unconditional.
-  -->
-  <PropertyGroup>
-    <CoreFableArrow Condition="'$(CoreFableEffectiveCore)' != '' And $([MSBuild]::VersionGreaterThanOrEquals('$(CoreFableEffectiveCore)', '0.49.1'))">true</CoreFableArrow>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(CoreFableArrow)' == 'true'">
-    <DefineConstants>$(DefineConstants);CORE_FABLE_ARROW</DefineConstants>
-  </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.fs" />
   </ItemGroup>
@@ -121,7 +108,8 @@
     <!-- From Core 0.40.0 (fuaran-core Phase 531, the kernel below Tree, Wire and OpStream); unconditional
          since Phase 2286 raised this repository's pin to carry it. -->
     <PackageReference Include="Fuaran.Core.Text" />
-    <!-- From Core 0.49.1 (fuaran-core#913, Apache Arrow IPC V5 stream and batch codec). -->
-    <PackageReference Include="Fuaran.Core.Column.Arrow" CandidateFrom="0.49.1" Condition="'$(CoreFableArrow)' == 'true'" />
+    <!-- From Core 0.49.1 (fuaran-core#913, Apache Arrow IPC V5 stream and batch codec); unconditional since
+         Phase 3233 raised this repository's pin to carry it. -->
+    <PackageReference Include="Fuaran.Core.Column.Arrow" />
   </ItemGroup>
 </Project>
