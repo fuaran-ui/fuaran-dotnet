@@ -187,7 +187,9 @@
   THE CONCURRENT COMPILES, THE TIMINGS AND THE BUDGET (Phase 1620). The compiles above are
   independent by construction — each enters a different project, each emits into its own output
   directory, and `--noCache` means none of them reads another's leavings — so they are run
-  CONCURRENTLY, at a bounded degree (the compile count, capped; see `Get-CompileParallelism`).
+  CONCURRENTLY, at a degree chosen from the machine as it is just then: the smallest of the compile
+  count, a cap, the cores and the free memory (Phase 3257; see `Get-CompileParallelism`), printed with
+  the bound that set it. `FUARAN_FABLE_PARALLELISM` overrides the choice.
   Everything that is not `dotnet fable` itself stays in this runspace: the address is derived here,
   the skip decision is taken here, the record is written here. A parallel runspace holds none of
   this script's functions or state, so keeping it to the one process invocation is what makes the
@@ -498,51 +500,47 @@ $stageClock = [Diagnostics.Stopwatch]::StartNew()
 
 # ── The declared cost of this stage (Phase 1620) ────────────────────────────
 #
-# MEASURED 2026-09-08 on the machine this was written on: 16 logical cores, warm NuGet and MSBuild
-# caches, the 12 portability entries the derivation then produced plus the law harness, full lane,
-# nothing skipped by address.
+# MEASURED 2026-12-23 (Phase 3257) on 16 logical cores and 32,281 MB of memory: the full lane, 23
+# portability entries plus the law harness and the other legs, nothing skipped by address, warm NuGet
+# caches, no other gate running, `FUARAN_FABLE_PARALLELISM` unset. The stage chose 4, set by the cap.
 #
-#   portability, strictly sequential (FUARAN_FABLE_PARALLELISM=1)   288.9s   (12 compiles)
-#   portability, concurrent at the default degree of 4              134.1s   2.15x
-#   the law harness: .NET run 43.4s + Fable compile 131.5s + node 1.9s      176.8s
-#   stage wall-clock, concurrent                                    310.8s
+#   33 compiles, 1956.8s of compile                    1033.7s of wall-clock
 #
-# Two things that measurement says and the headline number does not. The portability half is where
-# the concurrency is, and it is now the SMALLER half: the law harness runs three legs in sequence
-# and its own `--noCache` compile alone is 131.5s, so a stage-level budget is mostly a statement
-# about the laws. And per-compile wall-clocks INFLATE under contention — 427.9s of compile in 134.1s
-# of wall-clock, against 288.9s of compile when nothing contends — so the rows in the table below
-# are what each compile cost ON THIS RUN, never what it would cost alone.
+# Two more runs of the same tree that day, each beside another session's gate, took 1452.3s and
+# 1514.6s. The portability entries are the concurrent part and about a third of the wall-clock; the
+# legs after them run one at a time. A compile's own wall-clock inflates under contention, so a row in
+# the timing table is what that compile cost ON THIS RUN, never what it would cost alone.
 #
 # The budget is the stage's WALL CLOCK, because that is what a person waits for and what grew
-# unnoticed. It is set with headroom over the measurement above — loose enough that an ordinarily
-# slower machine does not trip it, tight enough that a stage which has GAINED a compile does. A
-# budget nobody can breach and a budget everybody breaches are the same artefact. 480s is ~1.55x
-# the measurement: headroom for a machine appreciably slower than this one, NOT for one half its
-# speed. On such a machine the warning fires and is a true statement about that machine's cost,
-# which is information rather than noise — and it is warn-only precisely so that reading stays
-# available instead of becoming a red gate somebody has to route around.
+# unnoticed. It is 1.5x the measurement: room for a machine that is also building something else,
+# which is how this one is mostly used, and no more. A budget nobody can breach and a budget everybody
+# breaches are the same artefact; the 480s this replaces, set over 12 entries, had become the second.
 #
-# The one other host that runs this stage is CI's `fable-portability` job, and it runs it
-# `-SkipLaws` — the portability half only, 134.1s of the 310.8s above — so a runner around
-# twice this machine's cost still sits inside 480s. If it stops doing so the honest answer is
-# to raise the number here WITH a fresh measurement beside it, never to widen it silently:
-# a budget whose provenance has been edited away is a number, not a measurement.
-$FableStageBudgetSeconds = 480
+# CI's `fable-portability` job is the one other host. It runs `-SkipLaws` on a 4-core Linux runner and
+# took 1440.5s on 2026-12-23. When a run no longer fits, raise the number WITH a fresh measurement
+# beside it, never silently: a budget whose provenance has been edited away is not a measurement.
+$FableStageBudgetSeconds = 1550
 
-# How many `dotnet fable` processes may run at once. Each runs MSBuild and fsc and holds the whole
-# project graph in memory; the estate has already recorded a gate killed for memory (`verify-all`
-# exit 143), so this cap is load-bearing rather than tidy. The effective degree is also held at or
-# below the machine's logical core count — see `Get-CompileParallelism`.
-$FableStageMaxParallelCompiles = 4
+# How many `dotnet fable` processes may run at once, whatever the machine. The degree is also held to
+# the core count and to the free memory: see `Get-CompileParallelism`.
 #
-# Measured, Phase 2253 (8 logical cores, the 17-compile portability half from a clean output root,
-# FUARAN_FABLE_PARALLELISM=12, four other sessions on the machine): 1554s of wall-clock against the
-# 480s budget above, with individual compiles taking 150-1000s each (the cap-4 run takes about
-# 135s for the whole half). Twelve concurrent `dotnet fable` graphs on eight cores did not finish
-# sooner; they finished later, each holding the project graph in memory for far longer. The cap of 4
-# is therefore a measured bound, and raising it adds the load that gets a leg killed without
-# shortening the stage.
+# The cap is a measured bound. Phase 2253 ran the portability half, then 17 compiles, at 12 at once on
+# 8 logical cores: 1554s, against about 135s at 4, because twelve project graphs each stayed in memory
+# for far longer. Raising it adds the load that gets a leg killed without shortening the stage.
+$FableStageMaxParallelCompiles = 4
+
+# The memory one compile needs, in MB: the peak working set of the WHOLE process tree of one
+# `dotnet fable --noCache --noRestore`, sampled about three times a second, for the largest entry.
+# MEASURED 2026-12-23 (Phase 3257), Fable 5.0.0, 16 logical cores, 32,281 MB, one compile at a time:
+#
+#   Fuaran.UI.Design.Seam (small)      264 MB
+#   Fuaran.UI.Ops (middle)           1,187 MB
+#   Fuaran.UI.Charts3D (large)       1,292 MB
+#   Fuaran.UI.MVU (the largest)      1,503 MB
+#
+# The peak is the compiler process at the end of the emit; MSBuild's own processes are gone by then.
+# The law harness is not an entry and needs more: 1,928 MB by the same measurement.
+$FableCompilePeakMB = 1503
 
 # One row per compile this run performed, skipped, or failed — in the order it met them.
 $timings = New-Object System.Collections.Generic.List[object]
@@ -583,26 +581,51 @@ function Get-FableTiming {
 
 function Get-CompileParallelism {
     <#
-      The degree for this run: the compile count, capped by `$FableStageMaxParallelCompiles` and by
-      the machine's logical core count, so a two-core CI runner does not inherit the dev box's
-      number.
+      How many of `-Count` Fable jobs may run at once, and WHICH BOUND SAID SO: an object carrying
+      `Degree`, `Bound` and `Readings`, the last being the figures the choice was made from.
 
-      `FUARAN_FABLE_PARALLELISM` overrides it, and `1` is the sequential lane. That override is not a
-      convenience: it is what makes the sequential-versus-concurrent measurement recorded beside the
-      budget above REPRODUCIBLE by someone who did not take it, rather than a number to be believed.
-      An unparseable or non-positive value falls back to the default — the safety direction here is
-      "run the stage", never "fail deciding how to".
+      The degree is the smallest of four: the job count, `$FableStageMaxParallelCompiles`, the logical
+      core count, and the free memory divided by `$FableCompilePeakMB`. On a tie the earlier in that
+      order is named. It is never below 1: a machine with too little memory for one compile still has
+      to run the stage, and one at a time is the least it can ask for.
+
+      `-FreeMB` is what `Get-HostMemory` read, passed in rather than read here so that
+      `fable-check.tests.ps1` can supply its own. `$null` means "could not be read" and drops that
+      bound, which leaves the rule this stage had before it read memory. It is untyped because `[int]`
+      would turn `$null` into 0, and 0 is a reading.
+
+      `FUARAN_FABLE_PARALLELISM` overrides the cap, the cores and the memory, and `1` is the sequential
+      lane. An unparseable or non-positive value falls back to the choice above: the safety direction
+      here is "run the stage", never "fail deciding how to".
     #>
-    param([int] $count)
-    if ($count -le 0) { return 1 }
-    if ($env:FUARAN_FABLE_PARALLELISM) {
-        $requested = 0
-        if ([int]::TryParse($env:FUARAN_FABLE_PARALLELISM.Trim(), [ref] $requested) -and $requested -ge 1) {
-            return [Math]::Min($count, $requested)
+    param(
+        [Parameter(Mandatory)] [int] $Count,
+        [Parameter(Mandatory)] [AllowNull()] [object] $FreeMB,
+        [int] $Cores = [Environment]::ProcessorCount
+    )
+
+    $bounds = @([pscustomobject]@{ Name = 'compile count'; Limit = $Count })
+    $requested = 0
+    if ([int]::TryParse("$env:FUARAN_FABLE_PARALLELISM".Trim(), [ref] $requested) -and $requested -ge 1) {
+        $bounds += [pscustomobject]@{ Name = 'FUARAN_FABLE_PARALLELISM'; Limit = $requested }
+    }
+    else {
+        $bounds += [pscustomobject]@{ Name = 'cap'; Limit = $FableStageMaxParallelCompiles }
+        $bounds += [pscustomobject]@{ Name = 'cores'; Limit = $Cores }
+        if ($null -ne $FreeMB) {
+            $bounds += [pscustomobject]@{ Name = 'memory'; Limit = [int] [Math]::Floor($FreeMB / $FableCompilePeakMB) }
         }
     }
-    $cap = [Math]::Min($FableStageMaxParallelCompiles, [Math]::Max(1, [Environment]::ProcessorCount))
-    return [Math]::Min($count, $cap)
+
+    $tightest = $bounds[0]
+    foreach ($bound in $bounds) { if ($bound.Limit -lt $tightest.Limit) { $tightest = $bound } }
+
+    $memory = if ($null -eq $FreeMB) { 'free memory unreadable' } else { "$FreeMB MB free at $FableCompilePeakMB MB a compile" }
+    return [pscustomobject]@{
+        Degree   = [Math]::Max(1, $tightest.Limit)
+        Bound    = $tightest.Name
+        Readings = (@($bounds | ForEach-Object { "$($_.Name) $($_.Limit)" }) + $memory) -join ', '
+    }
 }
 
 function Get-BudgetSeconds {
@@ -656,17 +679,27 @@ function Get-ExitMeaning {
     }
 }
 
-function Get-HostPressure {
+function Get-HostMemory {
+    # The one reading of this machine's memory, for the parallelism choice and for a failed leg's
+    # account. It is CIM, so Windows only: elsewhere `FreeMB` is `$null` and `Unreadable` says why.
     try {
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-        $free = [Math]::Round($os.FreePhysicalMemory / 1024)
-        $total = [Math]::Round($os.TotalVisibleMemorySize / 1024)
-        $dotnet = @(Get-Process -Name dotnet -ErrorAction SilentlyContinue).Count
-        return "free memory $free MB of $total MB; $dotnet dotnet process(es); $([Environment]::ProcessorCount) logical core(s)"
+        return [pscustomobject]@{
+            FreeMB     = [int] [Math]::Round($os.FreePhysicalMemory / 1024)
+            TotalMB    = [int] [Math]::Round($os.TotalVisibleMemorySize / 1024)
+            Unreadable = $null
+        }
     }
     catch {
-        return "unreadable here ($($_.Exception.Message))"
+        return [pscustomobject]@{ FreeMB = $null; TotalMB = $null; Unreadable = $_.Exception.Message }
     }
+}
+
+function Get-HostPressure {
+    $memory = Get-HostMemory
+    if ($memory.Unreadable) { return "unreadable here ($($memory.Unreadable))" }
+    $dotnet = @(Get-Process -Name dotnet -ErrorAction SilentlyContinue).Count
+    return "free memory $($memory.FreeMB) MB of $($memory.TotalMB) MB; $dotnet dotnet process(es); $([Environment]::ProcessorCount) logical core(s)"
 }
 
 function Write-LegFailure {
@@ -1548,12 +1581,9 @@ if (-not $SkipPortability) {
             })
     }
 
-    $degree = Get-CompileParallelism $queue.Count
     $completed = @()
 
     if ($queue.Count -gt 0) {
-        Write-Host "  parallelism $degree over $($queue.Count) compile(s)" -ForegroundColor DarkGray
-
         # The RESTORE is serial, and done here, before any compile starts. Left to Fable, every
         # compile restores its own entry's closure, and nearly every closure holds `Fuaran.UI`, so
         # concurrent compiles restored that one project at once and raced on writing its
@@ -1577,6 +1607,10 @@ if (-not $SkipPortability) {
         $restoreClock.Stop()
         Write-Host ("  restored {0} entr{1} serially in {2:N1}s; the compiles run --noRestore" -f $queue.Count, $(if ($queue.Count -eq 1) { 'y' } else { 'ies' }), $restoreClock.Elapsed.TotalSeconds) -ForegroundColor DarkGray
 
+        # Chosen here and not before the restore, so the memory it reads is what the compiles will have.
+        $parallelism = Get-CompileParallelism -Count $queue.Count -FreeMB (Get-HostMemory).FreeMB
+        Write-Host "  parallelism $($parallelism.Degree) over $($queue.Count) compile(s), set by $($parallelism.Bound) ($($parallelism.Readings))" -ForegroundColor DarkGray
+
         # The compiles' OUTPUT is per-compile, but their CRACKS are not: each runs design-time
         # builds of every project in its closure, in that project's own `obj/`, and nearly every
         # entry's closure holds `Fuaran.UI`. The F# SDK's `GenerateFSharpILLinkSubstitutions` target
@@ -1591,7 +1625,7 @@ if (-not $SkipPortability) {
         $env:DisableILLinkSubstitutions = 'true'
 
         try {
-            $completed = @($queue | ForEach-Object -ThrottleLimit $degree -Parallel {
+            $completed = @($queue | ForEach-Object -ThrottleLimit $parallelism.Degree -Parallel {
                     # A parallel runspace starts with its own preference variables and its own
                     # location. `Continue` so that a native command writing to stderr under `2>&1`
                     # cannot terminate the runspace before its exit code is read — the exit code is

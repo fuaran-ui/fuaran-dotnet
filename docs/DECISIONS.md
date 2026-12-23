@@ -84,6 +84,37 @@ involved, and no other host writes the document.
 
 ---
 
+## 2026-12-23 — D98: the Fable stage chooses how many compiles run at once from the machine's free memory and cores, and says which bound chose
+
+**Decided (Phase 3257).** `tests/fable-laws/fable-check.ps1` runs as many compiles at once as the smallest of four
+numbers allows: the compiles queued, a cap of 4, the logical cores, and the free memory divided by what one compile
+needs. It is never below 1. The stage prints the number, the bound that set it and the readings it was made from.
+
+1. **What one compile needs is 1,503 MB, and it is a measurement**: the peak working set of the whole process tree of the
+   largest entry, `Fuaran.UI.MVU`, compiled alone on 2026-12-23. The other entries measured were 264 MB, 1,187 MB and
+   1,292 MB. The law harness is not an entry and needs 1,928 MB, so a job of that size run in the same pool raises the
+   figure.
+2. **The cap stays 4.** Its evidence is Phase 2253's: 12 at once finished far later than 4. No higher cap was tried in
+   this phase, so nothing here supports another number.
+3. **Memory is read once, after the serial restore**, by the reading a failed leg's account already made. It is Windows
+   only. Where it cannot be read the bound is dropped and the rule is what it was before: compiles, cap, cores. That is
+   the case on the Linux CI runner, whose degree therefore does not change.
+4. **`FUARAN_FABLE_PARALLELISM` still overrides the cap, the cores and the memory**, and 1 is still the sequential lane.
+   Campaign briefs and approval scripts no longer set it. They set 2, for a machine they could not see, and the stage
+   then ran at 2 on a machine with room for 4.
+5. **The stage's budget is 1550s**, 1.5 times a full lane of 1033.7s measured on 2026-12-23 at the chosen degree of 4, on
+   16 logical cores and 32,281 MB with no other gate running. It covers 23 entries and the legs after them. The 480s it
+   replaces was measured over 12 entries, and every recent full run broke it.
+
+**Rejected.** A second environment variable that supplies the free memory for a test: the tests call the function with a
+reading, so no ordinary run can be told a false one. A reserve held back from free memory: the figure is the peak of the
+largest entry, and the compilers of four entries at once, sampled every five seconds over four runs, held at most
+3,846 MB together where the rule allows for 6,012, so the headroom is already in it. Reading `/proc/meminfo` on Linux:
+the runner is dedicated to the job, and the degree it has is the one it has always run at.
+
+**Consequence.** On a machine short of memory the stage gets slower instead of losing a leg to the out-of-memory killer,
+and the line that names the degree says that memory is why.
+
 ## 2026-12-23 — D97: a chart with three real axes is a package over the 3D drawing, turned through state, with no wire form
 
 **Decided (Phase 3131).** `Fuaran.UI.Charts3D` draws data that has three real axes and nothing else: a response surface,

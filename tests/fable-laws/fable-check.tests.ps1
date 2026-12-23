@@ -59,6 +59,16 @@
         value falls back to the default rather than to one, because the safety direction here is
         "run the stage", never "fail deciding how to".
 
+  THE CHOICE OF DEGREE (Phase 3257), over supplied readings rather than this machine's, because the
+  claim is about machines this one is not. The gate's own function is lifted out of the script by the
+  parser and called; nothing is compiled, so these run first:
+
+    13a. Plenty of memory leaves the cap in charge; little lowers the degree and names memory; less
+         than one compile's worth still gives 1; an unreadable figure drops the bound, never the run.
+    13b. The compile count, the cap and the cores are each named when they are the tightest.
+    13c. The override beats the cap and the memory, `1` is still sequential, and it never exceeds the
+         compile count.
+
   FABLE'S OWN COMPILATION SEMANTICS, AND THE GROUPING REFUSAL (Phase 1621). Two properties of
   `dotnet fable` that this stage's DESIGN rests on and that nothing had ever executed. They are
   compiled directly rather than through the gate, over their own scratch root, because the claims
@@ -282,6 +292,47 @@ function Assert {
     }
 }
 
+# ── 13a-13c. The choice of degree, over supplied readings (Phase 3257) ──
+#
+# The function and the two numbers it reads are taken from the gate's own source, so this asserts
+# the rule the stage runs and not a copy of it. Expectations are stated in multiples of those
+# numbers, so a new measurement moves them without an edit here.
+
+Write-Host '── fable-check choice of parallelism ──────────────────────' -ForegroundColor Cyan
+
+$gateAst = [Management.Automation.Language.Parser]::ParseFile($gate, [ref] $null, [ref] $null)
+foreach ($wanted in 'function Get-CompileParallelism ', '$FableStageMaxParallelCompiles = ', '$FableCompilePeakMB = ') {
+    $found = @($gateAst.EndBlock.Statements | Where-Object { $_.Extent.Text.StartsWith($wanted) })
+    if ($found.Count -ne 1) { throw "expected one top-level '$wanted' in $gate, found $($found.Count)" }
+    . ([scriptblock]::Create($found[0].Extent.Text))
+}
+
+function Assert-Parallelism {
+    param([string] $what, [int] $degree, [string] $bound, [int] $count, [object] $freeMB, [int] $cores = 64, [string] $override)
+    $previous = $env:FUARAN_FABLE_PARALLELISM
+    $env:FUARAN_FABLE_PARALLELISM = $override
+    try { $chosen = Get-CompileParallelism -Count $count -FreeMB $freeMB -Cores $cores }
+    finally { $env:FUARAN_FABLE_PARALLELISM = $previous }
+    Assert "$what`: $degree, set by $bound" (($chosen.Degree -eq $degree) -and ($chosen.Bound -eq $bound)) `
+        "got $($chosen.Degree), set by $($chosen.Bound) ($($chosen.Readings))"
+}
+
+$cap = $FableStageMaxParallelCompiles
+$plenty = 100 * $FableCompilePeakMB
+
+Assert-Parallelism 'plenty of memory' $cap 'cap' -count 23 -freeMB $plenty
+Assert-Parallelism 'little memory' 2 'memory' -count 23 -freeMB (3 * $FableCompilePeakMB - 1)
+Assert-Parallelism 'less memory than one compile needs' 1 'memory' -count 23 -freeMB ($FableCompilePeakMB - 1)
+Assert-Parallelism 'no free memory at all, which is a reading' 1 'memory' -count 23 -freeMB 0
+Assert-Parallelism 'unreadable memory' $cap 'cap' -count 23 -freeMB $null
+Assert-Parallelism 'unreadable memory on a small machine' 2 'cores' -count 23 -freeMB $null -cores 2
+Assert-Parallelism 'fewer compiles than the cap' 1 'compile count' -count 1 -freeMB $plenty
+Assert-Parallelism 'the override beats the cap and the memory' ($cap + 3) 'FUARAN_FABLE_PARALLELISM' -count 23 -freeMB 0 -override "$($cap + 3)"
+Assert-Parallelism 'the override of 1' 1 'FUARAN_FABLE_PARALLELISM' -count 23 -freeMB $plenty -override ' 1 '
+Assert-Parallelism 'an override past the compile count' 2 'compile count' -count 2 -freeMB $plenty -override '12'
+Assert-Parallelism 'an unparseable override' 2 'memory' -count 23 -freeMB (2 * $FableCompilePeakMB) -override 'not-a-number'
+Assert-Parallelism 'a non-positive override' $cap 'cap' -count 23 -freeMB $plenty -override '0'
+
 # No conditional arm at all — so this package is in the gate's scope only through the reference
 # graph, which is precisely what assertion 3 measures.
 $plainSource = @'
@@ -499,9 +550,13 @@ try {
     Write-Host ''
     Write-Host '── fable-check concurrency, timings, budget: go-red proof ──' -ForegroundColor Cyan
 
-    $degree = if ($full.Text -match '(?m)^\s+parallelism (\d+) over (\d+) compile') { [int] $Matches[1] } else { 0 }
-    Assert 'the stage names the degree it ran at' ($degree -gt 0) $full.Text
-    Assert 'two independent entries run concurrently' ($degree -ge 2) "parallelism $degree"
+    # The default degree follows the machine's free memory, so a run on a full one is not held to a
+    # number: what is asserted is that the stage says what it ran at and what set it.
+    $choice = '(?m)^\s+parallelism (\d+) over 2 compile\(s\), set by (compile count|cap|cores|memory) \('
+    $degree, $bound = if ($full.Text -match $choice) { [int] $Matches[1], $Matches[2] } else { 0, '' }
+    Assert 'the stage names the degree it ran at and the bound that set it' ($degree -gt 0) $full.Text
+    Assert 'two independent entries run concurrently unless memory or cores forbid it' `
+    (($degree -eq 2) -or ($bound -in 'memory', 'cores')) "parallelism $degree, set by $bound"
 
     Assert 'every compile gets a timing row carrying Fable own parse figure' `
     (($full.Text -match '(?m)^\s+[\d.]+s\s+parsed\s+\d+ms\s+emitted\s+\d+ms\s+compiled\s+.*SelfTest\.Root') -and
@@ -509,7 +564,7 @@ try {
     Assert 'the timing table carries a coverage line' `
     ($full.Text -match '2 compile\(s\) performed, 0 skipped') $full.Text
     Assert 'a run inside its budget says so and warns about nothing' `
-    (($full.Text -match 'within the declared budget of 480s') -and ($full.Text -cnotmatch 'BUDGET EXCEEDED')) $full.Text
+    (($full.Text -match 'within the declared budget of \d+s') -and ($full.Text -cnotmatch 'BUDGET EXCEEDED')) $full.Text
 
     # 11. The property concurrency puts at risk: a red compile whose output arrived interleaved.
     Assert 'a compile that fails under concurrency is named in the failure list' `
@@ -538,12 +593,12 @@ try {
     # 13. The parallelism override, and its unreadable-value fallback.
     $sequential = Invoke-Gate -lane 'full' -environment @{ FUARAN_FABLE_PARALLELISM = '1' }
     Assert 'FUARAN_FABLE_PARALLELISM=1 runs the compiles in sequence' `
-    (($sequential.Exit -eq 0) -and ($sequential.Text -match '(?m)^\s+parallelism 1 over 2 compile')) $sequential.Text
+    (($sequential.Exit -eq 0) -and ($sequential.Text -match '(?m)^\s+parallelism 1 over 2 compile\(s\), set by FUARAN_FABLE_PARALLELISM')) $sequential.Text
 
     $garbled = Invoke-Gate -lane 'full' -environment @{ FUARAN_FABLE_PARALLELISM = 'not-a-number' }
-    $garbledDegree = if ($garbled.Text -match '(?m)^\s+parallelism (\d+) over (\d+) compile') { [int] $Matches[1] } else { 0 }
-    Assert 'an unreadable parallelism override falls back to the default, not to one' `
-    (($garbled.Exit -eq 0) -and ($garbledDegree -eq $degree)) "parallelism $garbledDegree, default was $degree"
+    Assert 'an unreadable parallelism override falls back to the default choice' `
+    (($garbled.Exit -eq 0) -and ($garbled.Text -match $choice)) $garbled.Text
+
     # ── 14-16. Fable's own compilation semantics, and the grouping refusal (Phase 1621) ──
     #
     # Two properties of `dotnet fable` that this stage's DESIGN rests on, executed here rather than
