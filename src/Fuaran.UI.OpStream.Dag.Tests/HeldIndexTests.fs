@@ -12,6 +12,7 @@ open Fuaran.UI.OpStream.Dag.InMemory
 open Fuaran.UI.OpStream.Dag.Sqlite
 open Fuaran.UI.OpStream.Dag.Merge
 open Fuaran.UI.OpStream.TestSupport
+open Fuaran.UI.Testing
 
 // ============================================================================
 //  The index a sink holds across calls (Phase 2716).

@@ -14,6 +14,7 @@ open Fuaran.UI.OpStream.Dag.InMemory
 open Fuaran.UI.OpStream.Dag.Sqlite
 open Fuaran.UI.OpStream.Dag.Merge
 open Fuaran.UI.OpStream.TestSupport
+open Fuaran.UI.Testing
 
 // ============================================================================
 //  Phase 1525 — VERIFY ON WRITE, on both DAG sinks.

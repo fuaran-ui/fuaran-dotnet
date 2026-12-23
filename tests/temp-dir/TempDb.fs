@@ -1,15 +1,15 @@
-/// Phase 2393 — a SQLite database file for one test, in its own scratch directory.
+/// Phase 2393 — a SQLite database file for one test, in its own scratch directory. DECLARED ONCE here and
+/// linked into each op-stream suite beside `TempDir.fs`.
 ///
 /// Microsoft.Data.Sqlite keeps a pooled connection to every database it has opened, and on Windows that
 /// open handle refuses the delete. The suites used to delete their `.db` files best-effort and swallow
 /// the refusal, so every SQLite case leaked its database file on every run while reading green. Here the
 /// database's own pool is cleared first, and the directory then goes the way every other scratch directory goes —
 /// through `TempDir`, which raises rather than leaks.
-module Fuaran.UI.OpStream.Dag.Tests.TempDb
+module Fuaran.UI.Testing.TempDb
 
 open System
 open System.IO
-open Fuaran.UI.Testing
 open Fuaran.UI.OpStream.TestSupport
 
 /// `store.db` inside a fresh `fuaran-<name>-<guid>` directory; `Dispose` releases its connection pool

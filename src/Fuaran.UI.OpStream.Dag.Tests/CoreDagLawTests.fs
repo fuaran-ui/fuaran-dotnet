@@ -51,6 +51,7 @@ open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.OpStream.Dag.Abstractions
 open Fuaran.UI.OpStream.Dag.Tests.CoreLawSupport
+open Fuaran.UI.Testing
 
 module CoreConf = Fuaran.Core.Conformance
 module FoldConfluence = Fuaran.Core.FoldConfluence
