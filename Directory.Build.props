@@ -943,16 +943,17 @@
          a consumer that constructs the record), which a pre-1.0 line takes
          as the next minor: this number. An UNTAGGED DRAFT: changes of this
          class or lower ride it. See STABILITY.md "0.125.0".
-         0.126.0 (Phase 3233, 2026-12-23) - v0.125.0 is RELEASED (tagged at
-         8e58c3be, 2026-12-23), so nothing rides it. This slot is opened
-         after it for Phase 3233, which raises Fuaran.Core to 0.49.2 and
-         Fuaran.Compute to 0.55.1: a standard deviation over very small
-         values answers its true figure. No public member moves, and the
-         generated Action.fold visits a Confirm's and a Choose's onCancel
-         first, as Fuaran.Core 0.49.0 orders every fold. BREAKING by that
-         order, which a pre-1.0 line takes as the next minor: this number.
-         An UNTAGGED DRAFT: changes of this class or lower ride it. See
-         STABILITY.md "0.126.0". -->
+         0.126.0 (2026-12-23) - v0.125.0 is RELEASED (tagged at 8e58c3be), so
+         nothing rides it. This slot is opened after it by the redaction of
+         withheld rows in a chart's provenance document, which adds
+         ChartMarks.positionsOf and corrects what the document holds. An
+         UNTAGGED DRAFT: additive changes ride it, a higher class advances it.
+         See STABILITY.md "0.126.0".
+         Phase 3233 (2026-12-23) advances the slot to the breaking class, on
+         the same number: Fuaran.Core moves to 0.49.2 and Fuaran.Compute to
+         0.55.1, a standard deviation over very small values answers its true
+         figure, and the generated Action.fold visits a Confirm's and a
+         Choose's onCancel first, as Fuaran.Core 0.49.0 orders every fold. -->
     <Version>0.126.0</Version>
   </PropertyGroup>
 
