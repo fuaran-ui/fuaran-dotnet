@@ -7817,7 +7817,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.126.0 (DRAFT — untagged) — the slot after 0.125.0, opened by the redaction of withheld rows in a chart's provenance document, whose change is additive
+## 0.126.0 (DRAFT — untagged) — the slot after 0.125.0, opened by the redaction of withheld rows in a chart's provenance document, whose change is additive, and advanced to the breaking class by Phase 3233 (a standard deviation over very small values, on `Fuaran.Core` 0.49.2)
 
 - **The slot opened after 0.125.0 was released (tagged `v0.125.0` at 8e58c3be).**
 
@@ -7844,6 +7844,31 @@ spec states its own rows, and its fingerprint moved with them. `ChartProvenance.
   stamps no longer re-derive.
 - **A chart that declares `WithheldField` over a `Transform` with an inline table has no provenance document**, under
   either scope; `Charts.tryRecover` says there is none. Naming the table keeps it.
+
+### What rides this slot — Phase 3233 (`Fuaran.Core` 0.49.2 and `Fuaran.Compute` 0.55.1)
+
+**Class: breaking, by the order one function visits its values.** No public type, member or signature of a
+`Fuaran.UI.*` package moves, and no wire byte or golden does. The `Fuaran.Core.*` dependency crosses a minor, 0.48.0
+to 0.49.2, and Core 0.49.0 orders every generated fold by where a value's bytes start.
+
+**What a consumer gains.**
+
+- **A `Transform`'s `stddev` over very small values answers the true figure.** The squared deviations of values such as
+  `1e-200` and `3e-200` fell below the float range, so the column answered `0`; it now answers `1e-200`. Every column
+  whose mean squared deviation is a normal float answers the bytes it did.
+- **`effectiveN` over very small or very large weights** answers the true figure for the same reason.
+- **The corpus carries a vector for each** in `laws/dataframe-parity.json`, and the derivation trace over both.
+
+**What a consumer pays.**
+
+- **`Fuaran.Core.*` 0.49.2, `Fuaran.Compute.*` 0.55.1 and the mathematics 0.57.1** are the versions the packages depend
+  on. A consumer that pins one of them raises it.
+- **The order of `Action.fold`.** `Fuaran.UI.Generated.Action.fold` over a `Confirm` or a `Choose` that states
+  `onCancel` visits `onCancel` before the confirming action, where it visited it after. The values visited are the same.
+  What moves is the order of a list built through it, which the binding walks and the structural queries are.
+- **A refusal's wording.** Malformed JSON that begins with `n` but is not `null` (`nul`, `not a document`) is refused as
+  "expected 'null'", where the message said that null is not representable. `null` itself is refused as before.
+- **Recompile.**
 
 ---
 

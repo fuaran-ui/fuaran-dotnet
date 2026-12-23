@@ -31,8 +31,17 @@
          minted only by Declare.check, so the generator's callers (tests only) check first; and the F#
          backend qualifies a generic union's case, which is the whole of Generated.fs's regenerated diff.
          FuaranProgramVersion (0.20.0) and FuaranMVUVersion (0.4.0) stay: both compile and run on
-         0.48.0. -->
-    <FuaranCorePackagesVersion>0.48.0</FuaranCorePackagesVersion>
+         0.48.0.
+         Raised 0.48.0 -> 0.49.2 for Phase 3233, every package together, with the compute raise below,
+         whose packages floor Core at 0.49.2 (0.49.0 and 0.49.1 crossed in one hop). StdDev and EffectiveN
+         answer very small values, where the squares they summed fell below the float range and the answer
+         was 0 (fuaran-core#623); the JSON reader refuses malformed text that begins with `n` as "expected
+         'null'" and keeps the null sentence for the literal alone; the IDL check refuses a type
+         expression nested deeper than 64 levels; and a generated fold visits each value where its bytes
+         start, so Generated.fs regenerates with `Action.fold` reading a Confirm's and a Choose's onCancel
+         before its confirming action. No hand-written source here changed. FuaranProgramVersion (0.20.0)
+         and FuaranMVUVersion (0.4.0) stay: both compile and run on 0.49.2. -->
+    <FuaranCorePackagesVersion>0.49.2</FuaranCorePackagesVersion>
     <!-- The SECOND producer. From 0.33.0 the compute layer - Fuaran.Core.DataFrame,
          Fuaran.Core.Column.Ops and Fuaran.Core.DataFrame.Conformance - ships from its own
          repository, Fuaran-Core/fuaran-core-compute, under its ORIGINAL package ids and
@@ -67,15 +76,19 @@
          changed for it.
          Raised 0.54.0 -> 0.55.0 (fuaran#3232), which carries fuaran-core#623's corrected round, rolling mean
          and abs, the 64-bit integer parity vectors, and fuaran-core#852's two downsampling steps, `lttb` and
-         `envelopeBin`: the decoder's step match and the published TransformStep schema name both. -->
-    <FuaranCoreComputeVersion>0.55.0</FuaranCoreComputeVersion>
+         `envelopeBin`: the decoder's step match and the published TransformStep schema name both.
+         Raised 0.55.0 -> 0.55.1 for Phase 3233, the first built on Fuaran.Core 0.49.2, which the Core pins
+         above meet: a standard deviation and an effective sample size over very small values answer the true
+         figure, and the parity family gains a vector for each. No public surface moves. -->
+    <FuaranCoreComputeVersion>0.55.1</FuaranCoreComputeVersion>
     <!-- The pinned mathematics (Fuaran.Compute.LinearAlgebra, Elementary, Regression, Solvers,
          Distributions), which Fuaran.Compute.DataFrame depends on. Shipped by the compute producer through
          0.53.0, and from 0.55.0 by a repository of its own on its own version line (fuaran-core#806), so
          it is pinned on its own property, raised independently of FuaranCoreComputeVersion.
          Raised 0.55.0 -> 0.57.0 with compute 0.55.0, whose packages depend on 0.57.0 (0.56.0 crossed in
-         one hop). -->
-    <FuaranComputeMathVersion>0.57.0</FuaranComputeMathVersion>
+         one hop). Raised 0.57.0 -> 0.57.1 with compute 0.55.1, whose packages depend on 0.57.1, which
+         corrects the negative binomial fit at large counts and moves no public surface. -->
+    <FuaranComputeMathVersion>0.57.1</FuaranComputeMathVersion>
     <!-- The THIRD producer (fuaran#2012): the bounded program core, consumed by the two program
          adapters that moved here (src/Fuaran.UI.Program, src/Fuaran.UI.Program.Server) and their
          suites. Released packages only, never a project reference: the adapters depend on the
@@ -274,6 +287,8 @@
          tests/core-fable. Relation was pinned alone in that directory (Phase 2382) until Phase 2286's raise. -->
     <PackageVersion Include="Fuaran.Core.Text" Version="$(FuaranCorePackagesVersion)" />
     <PackageVersion Include="Fuaran.Core.Relation" Version="$(FuaranCorePackagesVersion)" />
+    <!-- Fuaran.Core.Column.Arrow - first shipped at 0.49.1 (fuaran-core#913); test-only, for tests/core-fable, pinned with the rest of the cohort from Phase 3233's raise. -->
+    <PackageVersion Include="Fuaran.Core.Column.Arrow" Version="$(FuaranCorePackagesVersion)" />
     <PackageVersion Include="Fuaran.Compute.ColumnOps" Version="$(FuaranCoreComputeVersion)" />
     <!-- Test-only, for tests/core-fable: the fourth package the compute producer ships (from 0.36.0),
          which Fuaran.Compute.Conformance references. No shipped Fuaran.UI.* package references it. -->

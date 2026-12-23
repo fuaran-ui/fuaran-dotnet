@@ -128,7 +128,6 @@ let private textTouch =
 
     sprintf "%s|%s|%b|%d" quoted read (JsonSyntax.isNumber "-1.5e3") (Hash.utf8ByteCount "smoke\u00e9")
 
-#if CORE_FABLE_ARROW
 // Column.Arrow (fuaran-core#913, from Core 0.49.1) — portable Apache Arrow IPC V5 encode and decode.
 let private arrowTouches =
     let t: Table =
@@ -146,9 +145,6 @@ let private arrowTouches =
         | Error e -> sprintf "arrow:encode:%A" e
 
     [ res ]
-#else
-let private arrowTouches: string list = []
-#endif
 
 #if CORE_FABLE_COMPUTE
 // A column, spelled once for every compute table below: a typed vector built by its type's
