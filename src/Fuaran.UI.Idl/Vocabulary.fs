@@ -3630,6 +3630,11 @@ let visKinds: IdlKind list =
             opt "viewportStateKey" TStr
             opt "brushStateKey" TStr
             omit "showNavigator" TBool (VBool false)
+            // Phase 3129 (D94) — what a reader may drag on the chart: each handle moves
+            // one line or one plotted value, held under one key in the data's own terms.
+            // Absent by default and OMITS on the wire; what each needs beside it is the
+            // validator's (FUARAN217).
+            omit "handles" (TList(TRecord("ChartHandle", []))) (VList [])
             opt "onPointClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Map"
         Category = "Visualisation"
@@ -3733,6 +3738,50 @@ let private drawingAxisBindingRecord =
       Params = [] }
 
 // Phase 3077 — declarative 2D draggable handle record on `DrawingSpec`.
+/// Phase 3129 (D94) — what kind of line a `DrawingScale` runs along, and with it what
+/// a value on it is written as: a number, a day or an instant.
+let private drawingScaleKind =
+    { Name = "DrawingScaleKind"
+      Params = []
+      Cases =
+        [ { Tag = "Linear"
+            Fields = []
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "Log10"
+            Fields = []
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "SymLog"
+            Fields = [ req "linearThreshold" TFloat ]
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "Day"
+            Fields = []
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "Instant"
+            Fields = [ omit "zoned" TBool (VBool false) ]
+            Annotations = Annotations.Empty
+            Hosted = None } ]
+      Annotations = Annotations.Empty
+      TagRule = UnionTagRule.CaseName
+      Discrimination = UnionDiscrimination.Tagged }
+
+/// Phase 3129 (D94) — how one axis of a drawing's handle turns a place into a value:
+/// two values and the places they stand at, along a line of the stated kind.
+let private drawingScaleRecord =
+    { Name = "DrawingScale"
+      Fields =
+        [ req "kind" (TUnion("DrawingScaleKind", []))
+          req "placeFrom" TFloat
+          req "placeTo" TFloat
+          req "valueFrom" TFloat
+          req "valueTo" TFloat ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
+
 let private drawingHandleRecord =
     { Name = "DrawingHandle"
       Fields =
@@ -3742,9 +3791,11 @@ let private drawingHandleRecord =
           opt "step" TFloat
           opt "x" TFloat
           opt "xBounds" (TRecord("RangePair", []))
+          opt "xScale" (TRecord("DrawingScale", []))
           opt "xStateKey" TStr
           opt "y" TFloat
           opt "yBounds" (TRecord("RangePair", []))
+          opt "yScale" (TRecord("DrawingScale", []))
           opt "yStateKey" TStr ]
       Annotations = Annotations.Empty
       Inline = false
@@ -4048,6 +4099,46 @@ let private chartYScale =
       Annotations = Annotations.Empty
       TagRule = UnionTagRule.CaseName
       Discrimination = UnionDiscrimination.Tagged }
+
+/// Phase 3129 (D94) — what a chart's handle moves, and the two ends it moves between. The
+/// first three STATE their own line rather than naming an annotation, so nothing here can
+/// point at a line that is not there. The last moves one plotted value along the value
+/// axis: a bar's cap and a line's knot are the same edit, so they are one case.
+let private chartHandleMove =
+    { Name = "ChartHandleMove"
+      Params = []
+      Cases =
+        [ { Tag = "ReferenceLine"
+            Fields = [ req "max" TFloat; req "min" TFloat; req "value" TFloat ]
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "ReferenceLineX"
+            Fields = [ req "max" TFloat; req "min" TFloat; req "value" TFloat ]
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "EventMarker"
+            Fields = [ req "at" TStr; req "max" TStr; req "min" TStr ]
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "Point"
+            Fields = [ req "max" TFloat; req "min" TFloat; req "series" TStr; req "x" TStr ]
+            Annotations = Annotations.Empty
+            Hosted = None } ]
+      Annotations = Annotations.Empty
+      TagRule = UnionTagRule.CaseName
+      Discrimination = UnionDiscrimination.Tagged }
+
+/// Phase 3129 (D94) — one thing a reader may drag on a chart.
+let private chartHandleRecord =
+    { Name = "ChartHandle"
+      Fields =
+        [ req "label" TS
+          req "moves" (TUnion("ChartHandleMove", []))
+          req "stateKey" TStr
+          opt "step" TFloat ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
 
 /// Phase 2654 (D39) — a mark's INTERVAL: the two columns holding each datum's
 /// low and high ends, in the value axis's own units. A row whose either end is
@@ -4359,7 +4450,9 @@ let private declared: Idl =
           chartAnnotationRange
           chartAnnotation
           chartScale
-          chartYScale ]
+          chartYScale
+          chartHandleMove
+          drawingScaleKind ]
       Enums =
         [ linkProtection
           orientation
@@ -4423,6 +4516,7 @@ let private declared: Idl =
           viewBoxRecord
           drawStyle
           drawingAxisBindingRecord
+          drawingScaleRecord
           drawingHandleRecord
           drawingManipulationRecord
           invokeArgRecord
@@ -4434,6 +4528,7 @@ let private declared: Idl =
           mapMarkerRecord
           defaultSortRecord
           chartIntervalRecord
+          chartHandleRecord
           chartSortRecord
           chartSeriesSpecRecord
           staticRowsRecord
@@ -4708,6 +4803,8 @@ let private docs: (string * string) list =
       "The State key a reader's selection along the x axis is held under, for the rest of the page to filter by: one object, as `viewportStateKey` has it, with `values` listing the categories inside it on a category axis and `yMin` and `yMax` bounding the values on a `Scatter`. A `Transform` parameter reads one member of it by its `field`. Clearing it removes the key, so a filter over it shows every row again. Refused where `viewportStateKey` is."
       "kind-field:Chart.showNavigator",
       "Draw the whole axis small below the plot, with the zoomed window on it to move and resize. Needs `viewportStateKey` (FUARAN215). Omitted means `false`."
+      "kind-field:Chart.handles",
+      "What a reader may drag on the chart: a threshold, a marker, a bar's cap or a line's knot. Each holds one number, day or instant under its own `State` key, in the data's own terms, so a slider, a picker or a table on that key agrees with it; the chart draws the held value and its axis never moves under the drag. Not for a pie, a donut, a heatmap or a faceted chart (FUARAN217). Omitted means none."
       "kind-field:Chart.onPointClick",
       "An in-process handler called with the clicked point's row; it travels on the wire only as a `\"<closure>\"` sentinel."
       "kind:CodeBlock",
@@ -5588,6 +5685,36 @@ let private docs: (string * string) list =
       "case:ChartAnnotationX.Date", "Addresses a date on a `Temporal` x axis, or an instant on an `Instant` one."
       "case-field:ChartAnnotationX.Date.iso",
       "The date or timestamp as an ISO-8601 string. A `Temporal` axis discards the time of day and an `Instant` one keeps it. An unparseable date is refused by the decoder."
+      "record:ChartHandle", "One thing a reader may drag on a chart, and the `State` key its value is held under."
+      "record-field:ChartHandle.label",
+      "Required name of what is moved: written beside a line, and the handle's accessible name."
+      "record-field:ChartHandle.moves", "What the handle moves, where it rests and the two ends it moves between."
+      "record-field:ChartHandle.stateKey",
+      "The `State` key the moved value is held under, as a number, a `YYYY-MM-DD` day or an instant's text. Unset, null or of another kind means the resting value; a value beyond an end is drawn at that end. Unique among the handles, outside `host.`, and not the chart's `viewportStateKey` or `brushStateKey`."
+      "record-field:ChartHandle.step",
+      "The spacing of the values the handle takes, counted from `min`: in the axis's own units, whole days on a `Temporal` axis, seconds on an `Instant` one. Absent means as fine as one unit of the drawing shows."
+      "union:ChartHandleMove", "What a chart's handle moves. Every case states its two ends, and the axis reaches both."
+      "case:ChartHandleMove.ReferenceLine",
+      "A line across the plot at a value of the left axis, drawn as `ChartAnnotation.ReferenceLine` is."
+      "case-field:ChartHandleMove.ReferenceLine.value", "Where the line rests, between `min` and `max`."
+      "case-field:ChartHandleMove.ReferenceLine.min", "The least value it can be moved to."
+      "case-field:ChartHandleMove.ReferenceLine.max", "The greatest value it can be moved to."
+      "case:ChartHandleMove.ReferenceLineX", "A line at a value of a numeric x axis (a `Scatter`'s or a `Histogram`'s)."
+      "case-field:ChartHandleMove.ReferenceLineX.value", "Where the line rests, between `min` and `max`."
+      "case-field:ChartHandleMove.ReferenceLineX.min", "The least value it can be moved to."
+      "case-field:ChartHandleMove.ReferenceLineX.max", "The greatest value it can be moved to."
+      "case:ChartHandleMove.EventMarker", "A marker at a day of a `Temporal` x axis or an instant of an `Instant` one."
+      "case-field:ChartHandleMove.EventMarker.at",
+      "Where the marker rests, as an ISO-8601 string between `min` and `max`. On an `Instant` axis a moved value ends in `Z` where this one states an offset."
+      "case-field:ChartHandleMove.EventMarker.min", "The earliest day or instant it can be moved to."
+      "case-field:ChartHandleMove.EventMarker.max", "The latest day or instant it can be moved to."
+      "case:ChartHandleMove.Point",
+      "One plotted value, moved along its value axis: a bar's cap, a line's knot or a scatter's point. It rests at the row's own value, and the held one is drawn, read out and tabled in its place. Not for a stacked or normalized series."
+      "case-field:ChartHandleMove.Point.series", "The field of the series the value belongs to."
+      "case-field:ChartHandleMove.Point.x",
+      "The row's x cell as text. A row the data has not got, or one that is withheld, has no handle."
+      "case-field:ChartHandleMove.Point.min", "The least value it can be moved to."
+      "case-field:ChartHandleMove.Point.max", "The greatest value it can be moved to."
       "union:ChartYScale", "How a chart's value axis is scaled."
       "case:ChartYScale.IncludeZero",
       "A linear axis that runs from zero, or through it. The default, and what an absent field means."
@@ -6443,6 +6570,28 @@ let private docs: (string * string) list =
       "Optional inclusive `[min, max]` clamp bounds for Y in viewBox units (defaults to `[viewBox.minY, viewBox.minY + viewBox.height]`)."
       "record-field:DrawingHandle.yStateKey",
       "Optional non-empty reactive state key outside `host.` for the handle's Y coordinate (at least one of `xStateKey` or `yStateKey` must be present)."
+      "record-field:DrawingHandle.xScale",
+      "Turns places along x into values. With it `x`, `xBounds`, `step` and the held state are in the scale's own values, not viewBox units; without it nothing changes."
+      "record-field:DrawingHandle.yScale", "As `xScale`, along y."
+      "record:DrawingScale",
+      "How a handle's axis turns a place in the viewBox into a value and back: two values, and the places they stand at."
+      "record-field:DrawingScale.kind", "What the axis runs along, and how a value on it is held."
+      "record-field:DrawingScale.valueFrom",
+      "The value at `placeFrom`: a number, days since 1970-01-01 on a `Day` scale, milliseconds since then in UTC on an `Instant` one."
+      "record-field:DrawingScale.valueTo", "The value at `placeTo`. It must differ from `valueFrom` (FUARAN216)."
+      "record-field:DrawingScale.placeFrom", "Where `valueFrom` stands, in viewBox units."
+      "record-field:DrawingScale.placeTo",
+      "Where `valueTo` stands, in viewBox units. It must differ from `placeFrom` (FUARAN216)."
+      "union:DrawingScaleKind", "What a `DrawingScale` runs along."
+      "case:DrawingScaleKind.Linear", "Even steps are even differences. State holds a number."
+      "case:DrawingScaleKind.Log10", "Even steps are even ratios, above zero. State holds a number."
+      "case:DrawingScaleKind.SymLog",
+      "Linear within the threshold of zero and logarithmic beyond it. State holds a number."
+      "case-field:DrawingScaleKind.SymLog.linearThreshold", "The size within which the scale is linear, above zero."
+      "case:DrawingScaleKind.Day", "Whole days. State holds `YYYY-MM-DD`."
+      "case:DrawingScaleKind.Instant",
+      "Instants, in UTC. State holds `YYYY-MM-DDTHH:MM`, with seconds only where they are not zero."
+      "case-field:DrawingScaleKind.Instant.zoned", "Whether a held instant ends in `Z`. Omitted means `false`."
       "record:DrawingManipulation",
       "Declarative 2D surface manipulation capability on a `Drawing`, binding primary drag (`x`, `y`), secondary pan (`panX`, `panY`), bounded scalar `zoom` and optional `reset`."
       "record-field:DrawingManipulation.panX", "Optional secondary horizontal 2D pan channel."

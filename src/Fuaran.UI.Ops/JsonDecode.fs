@@ -6352,6 +6352,70 @@ let private decodeRangePairFinite (path: string) (j: Json) : Result<RangePair, D
         | Error e, _
         | _, Error e -> Error e
 
+/// A required member that is a finite JSON number.
+let private requireFinite
+    (path: string)
+    (fields: Map<string, Json>)
+    (name: string)
+    (what: string)
+    : Result<float, DecodeError> =
+    requireField path fields name what
+    |> Result.bind (requireFloat (path + "." + name))
+    |> Result.bind (fun f ->
+        if Double.IsNaN f || Double.IsInfinity f then
+            wrongType (path + "." + name) (sprintf "a finite JSON number (%s)" what)
+        else
+            Ok f)
+
+/// Phase 3129 (D94) — a handle axis's scale: its shape, and numbers a place can be read
+/// from. Whether it can be turned back into a value is the validator's (FUARAN216).
+let private decodeDrawingScale (path: string) (j: Json) : Result<DrawingScale, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let number name = requireFinite path fields name
+
+        let kindR =
+            requireField path fields "kind" "drawing scale kind (a DrawingScaleKind)"
+            |> Result.bind (fun v ->
+                let path = path + ".kind"
+
+                match requireObject path v with
+                | Error e -> Error e
+                | Ok fields ->
+                    match requireDiscriminator path fields with
+                    | Error e -> Error e
+                    | Ok "Linear" -> Ok DrawingScaleKind.Linear
+                    | Ok "Log10" -> Ok DrawingScaleKind.Log10
+                    | Ok "SymLog" ->
+                        requireFinite path fields "linearThreshold" "symmetric-log threshold"
+                        |> Result.map DrawingScaleKind.SymLog
+                    | Ok "Day" -> Ok DrawingScaleKind.Day
+                    | Ok "Instant" ->
+                        fieldOrDefault fields "zoned" false (requireBool (path + ".zoned"))
+                        |> Result.map DrawingScaleKind.Instant
+                    | Ok other -> unknownDuCase path other "Linear | Log10 | SymLog | Day | Instant")
+
+        match
+            kindR,
+            number "placeFrom" "where valueFrom stands",
+            number "placeTo" "where valueTo stands",
+            number "valueFrom" "the value at placeFrom",
+            number "valueTo" "the value at placeTo"
+        with
+        | Ok kind, Ok placeFrom, Ok placeTo, Ok valueFrom, Ok valueTo ->
+            Ok
+                { Kind = kind
+                  PlaceFrom = placeFrom
+                  PlaceTo = placeTo
+                  ValueFrom = valueFrom
+                  ValueTo = valueTo }
+        | Error e, _, _, _, _
+        | _, Error e, _, _, _
+        | _, _, Error e, _, _
+        | _, _, _, Error e, _
+        | _, _, _, _, Error e -> Error e
+
 let private decodeDrawingHandle (path: string) (j: Json) : Result<DrawingHandle, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
@@ -6415,8 +6479,29 @@ let private decodeDrawingHandle (path: string) (j: Json) : Result<DrawingHandle,
         let stepR = optPosFinite "step"
         let hitRadiusR = optPosFinite "hitRadius"
 
-        match idR, labelR, xStateKeyR, yStateKeyR, xR, yR, xBoundsR, yBoundsR, stepR, hitRadiusR with
-        | Ok id, Ok label, Ok xStateKey, Ok yStateKey, Ok x, Ok y, Ok xBounds, Ok yBounds, Ok step, Ok hitRadius ->
+        let optScale (name: string) : Result<DrawingScale option, DecodeError> =
+            match tryField fields name with
+            | None -> Ok None
+            | Some v -> decodeDrawingScale (path + "." + name) v |> Result.map Some
+
+        let scalesR =
+            match optScale "xScale", optScale "yScale" with
+            | Ok x, Ok y -> Ok(x, y)
+            | Error e, _
+            | _, Error e -> Error e
+
+        match idR, labelR, xStateKeyR, yStateKeyR, xR, yR, xBoundsR, yBoundsR, stepR, hitRadiusR, scalesR with
+        | Ok id,
+          Ok label,
+          Ok xStateKey,
+          Ok yStateKey,
+          Ok x,
+          Ok y,
+          Ok xBounds,
+          Ok yBounds,
+          Ok step,
+          Ok hitRadius,
+          Ok(xScale, yScale) ->
             if xStateKey.IsNone && yStateKey.IsNone then
                 wrongType path "at least one bound axis ('xStateKey' or 'yStateKey')"
             else
@@ -6441,20 +6526,23 @@ let private decodeDrawingHandle (path: string) (j: Json) : Result<DrawingHandle,
                                   Step = step
                                   X = x
                                   XBounds = xBounds
+                                  XScale = xScale
                                   XStateKey = xStateKey
                                   Y = y
                                   YBounds = yBounds
+                                  YScale = yScale
                                   YStateKey = yStateKey }
-        | Error e, _, _, _, _, _, _, _, _, _
-        | _, Error e, _, _, _, _, _, _, _, _
-        | _, _, Error e, _, _, _, _, _, _, _
-        | _, _, _, Error e, _, _, _, _, _, _
-        | _, _, _, _, Error e, _, _, _, _, _
-        | _, _, _, _, _, Error e, _, _, _, _
-        | _, _, _, _, _, _, Error e, _, _, _
-        | _, _, _, _, _, _, _, Error e, _, _
-        | _, _, _, _, _, _, _, _, Error e, _
-        | _, _, _, _, _, _, _, _, _, Error e -> Error e
+        | Error e, _, _, _, _, _, _, _, _, _, _
+        | _, Error e, _, _, _, _, _, _, _, _, _
+        | _, _, Error e, _, _, _, _, _, _, _, _
+        | _, _, _, Error e, _, _, _, _, _, _, _
+        | _, _, _, _, Error e, _, _, _, _, _, _
+        | _, _, _, _, _, Error e, _, _, _, _, _
+        | _, _, _, _, _, _, Error e, _, _, _, _
+        | _, _, _, _, _, _, _, Error e, _, _, _
+        | _, _, _, _, _, _, _, _, Error e, _, _
+        | _, _, _, _, _, _, _, _, _, Error e, _
+        | _, _, _, _, _, _, _, _, _, _, Error e -> Error e
 
 let private decodeDrawingHandles (path: string) (j: Json) : Result<DrawingHandle list, DecodeError> =
     match requireArray path j with
@@ -9524,6 +9612,105 @@ let private decodeChartYScale (path: string) (j: Json) : Result<ChartYScale, Dec
             |> Result.map ChartYScale.SymLog
         | Ok other -> unknownDuCase path other "IncludeZero | FitData | Log10 | SymLog"
 
+/// Phase 3129 (D94) — one thing a reader may drag on a chart: its shape, finite numbers,
+/// and dates that name a day. What each needs beside it is the validator's (FUARAN217).
+let private decodeChartHandle (path: string) (j: Json) : Result<ChartHandle, DecodeError> =
+    let movesR (j: Json) : Result<ChartHandleMove, DecodeError> =
+        let path = path + ".moves"
+
+        match requireObject path j with
+        | Error e -> Error e
+        | Ok fields ->
+            let number (name: string) =
+                requireFinite path fields name (sprintf "a handle's %s" name)
+
+            let text (name: string) =
+                requireField path fields name (sprintf "a handle's %s" name)
+                |> Result.bind (requireString (path + "." + name))
+
+            let date (name: string) =
+                text name
+                |> Result.bind (fun s ->
+                    if Fuaran.UI.HostPrelude.IsoDate.isValid s then
+                        Ok s
+                    else
+                        wrongType
+                            (path + "." + name)
+                            "a canonical ISO-8601 date (YYYY-MM-DD, optionally followed by a time) naming a real calendar day")
+
+            let three (make: 'a -> 'a -> 'b -> ChartHandleMove) max min last =
+                match max, min, last with
+                | Ok max, Ok min, Ok last -> Ok(make max min last)
+                | Error e, _, _
+                | _, Error e, _
+                | _, _, Error e -> Error e
+
+            match requireDiscriminator path fields with
+            | Error e -> Error e
+            | Ok "ReferenceLine" ->
+                three
+                    (fun max min value -> ChartHandleMove.ReferenceLine(max, min, value))
+                    (number "max")
+                    (number "min")
+                    (number "value")
+            | Ok "ReferenceLineX" ->
+                three
+                    (fun max min value -> ChartHandleMove.ReferenceLineX(max, min, value))
+                    (number "max")
+                    (number "min")
+                    (number "value")
+            | Ok "EventMarker" ->
+                three
+                    (fun max min at -> ChartHandleMove.EventMarker(at, max, min))
+                    (date "max")
+                    (date "min")
+                    (date "at")
+            | Ok "Point" ->
+                let row =
+                    match text "series", text "x" with
+                    | Ok series, Ok x -> Ok(series, x)
+                    | Error e, _
+                    | _, Error e -> Error e
+
+                three
+                    (fun max min (series, x) -> ChartHandleMove.Point(max, min, series, x))
+                    (number "max")
+                    (number "min")
+                    row
+            | Ok other -> unknownDuCase path other "ReferenceLine | ReferenceLineX | EventMarker | Point"
+
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let labelR =
+            requireField path fields "label" "a handle's label (a TextSource)"
+            |> Result.bind (decodeTextSource (path + ".label"))
+
+        let movesR =
+            requireField path fields "moves" "what the handle moves (a ChartHandleMove)"
+            |> Result.bind movesR
+
+        let stateKeyR =
+            requireField path fields "stateKey" "the State key the moved value is held under"
+            |> Result.bind (requireString (path + ".stateKey"))
+
+        let stepR =
+            match tryField fields "step" with
+            | None -> Ok None
+            | Some _ -> requireFinite path fields "step" "a handle's step" |> Result.map Some
+
+        match labelR, movesR, stateKeyR, stepR with
+        | Ok label, Ok moves, Ok stateKey, Ok step ->
+            Ok
+                { Label = label
+                  Moves = moves
+                  StateKey = stateKey
+                  Step = step }
+        | Error e, _, _, _
+        | _, Error e, _, _
+        | _, _, Error e, _
+        | _, _, _, Error e -> Error e
+
 let private decodeChartAnnotation (path: string) (j: Json) : Result<ChartAnnotation, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
@@ -9904,12 +10091,17 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             match
                 optString "viewportStateKey",
                 optString "brushStateKey",
-                fieldOrDefault fields "showNavigator" false (requireBool (path + ".showNavigator"))
+                fieldOrDefault fields "showNavigator" false (requireBool (path + ".showNavigator")),
+                // What a reader may drag (Phase 3129, D94): an empty list is an absent one.
+                fieldOrDefault fields "handles" [] (fun v ->
+                    requireArray (path + ".handles") v
+                    |> Result.bind (traverseIndexed (fun i -> decodeChartHandle (sprintf "%s.handles[%d]" path i))))
             with
-            | Ok viewport, Ok brush, Ok navigator -> Ok(viewport, brush, navigator)
-            | Error e, _, _
-            | _, Error e, _
-            | _, _, Error e -> Error e
+            | Ok viewport, Ok brush, Ok navigator, Ok handles -> Ok(viewport, brush, navigator, handles)
+            | Error e, _, _, _
+            | _, Error e, _, _
+            | _, _, Error e, _
+            | _, _, _, Error e -> Error e
 
         // `stacked` (Phase 126, restated Phase 1585): OMIT-AT-DEFAULT. The IDL
         // declares it `omitDefault false`, so the encoder emits it only when it
@@ -9973,7 +10165,7 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
           Ok(interval, sizeField, sortBy, pathField, orientation, facetField),
           Ok(series, normalized, y2Title, y2Format, factField),
           Ok((yScale, y2Scale), curve, markers, innerRadius, centreLabel, binEndField),
-          Ok(viewportStateKey, brushStateKey, showNavigator) ->
+          Ok(viewportStateKey, brushStateKey, showNavigator, handles) ->
             Ok
                 { Source = source
                   Kind = kind
@@ -10012,6 +10204,7 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
                   ViewportStateKey = viewportStateKey
                   BrushStateKey = brushStateKey
                   ShowNavigator = showNavigator
+                  Handles = handles
                   OnPointClick = onPointClick
                   Stacked = stacked }
         | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _

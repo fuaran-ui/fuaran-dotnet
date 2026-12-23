@@ -920,6 +920,7 @@ let generatedLayerTests =
                     "reject-chart-annotation-date-unparseable.json"
                     "reject-chart-annotation-nonfinite.json"
                     "reject-chart-annotation-range-unordered.json"
+                    "reject-chart-handle-date-invalid.json"
                     // Fuaran-UI Phase 1537 — Confirm's depth-one bound. The
                     // `reject-expr-col-reference` class exactly, one union over:
                     // an unbounded existential over a recursive structure, since

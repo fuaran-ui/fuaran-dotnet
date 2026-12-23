@@ -204,6 +204,22 @@ let structuralChildren: DialectElement list =
             "interval-high"
             "role"
             "fact-field" ]
+      // Phase 3129 — one thing a reader may drag. What it moves is stated by which address
+      // it carries: `value`, `x-value`, `date`, or `series` with `x`.
+      child
+          "Handle"
+          "Chart.handles"
+          "one ChartHandle; its `moves` is one address out of four, with the ends it moves between"
+          [ "label"
+            "state-key"
+            "value"
+            "x-value"
+            "date"
+            "series"
+            "x"
+            "min"
+            "max"
+            "step" ]
       child "Prop" "Custom.props" "rename — one entry of the props map, authored as name/value" [ "name"; "value" ]
 
       // Node-valued slots — the child element names the slot.

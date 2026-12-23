@@ -563,6 +563,7 @@ internal sealed class ChartBuilder : NodeBuilder
                 Fs.None<string>(),
                 Fs.None<string>(),
                 false,
+                Fs.Empty<Generated.ChartHandle>(),
                 Fs.None<FSharpFunc<FSharpMap<string, object>, FsAction>>()));
     }
 }

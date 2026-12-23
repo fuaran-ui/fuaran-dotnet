@@ -6,20 +6,20 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:5c2d24c6b758bb06bf11223c7d96d5332ede53612191011c8754823acd11d798",
-  "bytes": { "systemPrompt": 124277, "fewShot": 17345, "total": 141622 },
+  "variantSha256": "sha256:5850fa390c4022330e4bc3b116ec2c227000cd4dea94b45081772a655beac90b",
+  "bytes": { "systemPrompt": 126073, "fewShot": 17345, "total": 143418 },
   "source": {
     "pack": "docs/prompt-pack",
-    "systemPromptSha256": "sha256:44b9caef8244c39f3fcebb6d9cddd386e656d60819de9e1834430f0f04f1b5c3",
+    "systemPromptSha256": "sha256:50cfb4b318fe7f8cd654a425f4a2c21deaf511320f2a8a8d688d10f57f1f7ff9",
     "fewShotSha256": "sha256:b7853442c364cd6fcbe06c308ac817eaa208e8127d81d850ad162fe94a1b0630"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:fa1da4ac3099b998617a9084c8b3142d3bf9818ecb5061b2634d076957ea8047"
+    "sha256": "sha256:0118b2ccb9fd241d8c68b7347d9eee56660c1e4e169cd1f19a22d433c05db798"
   },
   "dimensions": {
     "dialect": { "value": "canonical", "why": "no per-family dialect verdict on record \u2014 canonical is the default artifact" },
-    "sections": { "included": 38, "excluded": 0, "unknownDefaultedIn": 38 },
+    "sections": { "included": 39, "excluded": 0, "unknownDefaultedIn": 39 },
     "perHost": { "enabled": false, "why": "default OFF — no --host-manifest supplied" }
   },
   "alwaysCore": {
@@ -149,6 +149,14 @@
     },
     {
       "key": "A date range, a chart and a table on ONE key \u2014 \u0060field\u0060 takes an end of the pair",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
+      "key": "A value a reader drags on a chart \u2014 \u0060handles\u0060",
       "decision": "included",
       "class": "unknown",
       "alwaysCore": false,

@@ -1161,6 +1161,31 @@ let private genChartYScale: Gen<ChartYScale> =
         [ Gen.elements [ ChartYScale.IncludeZero; ChartYScale.FitData; ChartYScale.Log10 ]
           Gen.map ChartYScale.SymLog genFiniteFloat ]
 
+let private genChartHandle: Gen<ChartHandle> =
+    gen {
+        let! label = genTextSource
+        let! key = genNonEmptyString
+        let! step = genOption genFiniteFloat
+        let! least = genFiniteFloat
+        let! most = genFiniteFloat
+        let! rest = genFiniteFloat
+        let! series = genNonEmptyString
+        let! x = genNonEmptyString
+
+        let! moves =
+            Gen.elements
+                [ ChartHandleMove.ReferenceLine(most, least, rest)
+                  ChartHandleMove.ReferenceLineX(most, least, rest)
+                  ChartHandleMove.EventMarker("2026-02-01", "2026-03-31T18:00Z", "2026-01-01T06:30:15")
+                  ChartHandleMove.Point(most, least, series, x) ]
+
+        return
+            { Label = label
+              Moves = moves
+              StateKey = key
+              Step = step }
+    }
+
 let private genChartSpec: Gen<ChartSpec<obj>> =
     gen {
         let! kind = genChartKind
@@ -1234,6 +1259,9 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
         let! viewportStateKey = genOption genNonEmptyString
         let! brushStateKey = genOption genNonEmptyString
         let! showNavigator = genBool
+        // Phase 3129 — what a reader drags, over any chart: the codec carries what the
+        // validator would refuse.
+        let! handles = genSmallList genChartHandle
         // Phase 2568 — a query-bound source beside the inline one. `genSmallList`
         // already draws the empty `yFields` a quarter of the time; over a `Query`
         // that empty list is the derived-series form (WIRE_FORMAT §3.6.29), so the
@@ -1282,6 +1310,7 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
                 ViewportStateKey = viewportStateKey
                 BrushStateKey = brushStateKey
                 ShowNavigator = showNavigator
+                Handles = handles
                 Stacked = stacked }
     }
 

@@ -148,6 +148,8 @@ let private schemaInexpressibleRejects: Set<string> =
     set
         [ "reject-chart-annotation-date-unparseable"
           "reject-chart-annotation-range-unordered"
+          // Phase 3129 — a handle's date, an ISO 8601 text as the annotation's is.
+          "reject-chart-handle-date-invalid"
           // Phase 2755 — a curve's `x` strictly increasing across its knots, and a scale's
           // `min` below its `max`: both relations between values, which no keyword states.
           "reject-curve-scale-empty"

@@ -100,6 +100,8 @@ public static partial class Fuaran
                 options.ViewportStateKey is { } vk ? Fs.Some(vk) : Fs.None<string>(),
                 options.BrushStateKey is { } bk ? Fs.Some(bk) : Fs.None<string>(),
                 options.ShowNavigator,
+                // Phase 3129 — the values a reader drags.
+                Fs.List((options.Handles ?? Enumerable.Empty<ChartHandle>()).Select(h => h.Inner)),
                 Fs.None<Microsoft.FSharp.Core.FSharpFunc<FsRow, FsAction>>())));
 
     /// <summary>A static (non-data-bound) HTML table.</summary>
@@ -374,6 +376,10 @@ public sealed record ChartOptions
     /// <summary>Draw the whole axis small below the plot, with the zoomed window on it
     /// (Phase 3128). Needs <see cref="ViewportStateKey"/>.</summary>
     public bool ShowNavigator { get; init; }
+
+    /// <summary>What a reader can drag on the chart (Phase 3129): threshold lines, markers and
+    /// single plotted values, each holding its value under a State key other nodes can read.</summary>
+    public IEnumerable<ChartHandle>? Handles { get; init; }
 
     /// <summary>
     /// An interval on the single series (Phase 2654): the columns holding each

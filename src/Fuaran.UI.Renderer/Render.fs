@@ -3517,11 +3517,24 @@ let rec private renderKind
                 |> Option.filter (fun s -> not (System.String.IsNullOrWhiteSpace s))
                 |> Option.defaultValue "Interactive drawing"
 
+            // Phase 3129 (D94) — an axis with a scale holds a value of its own kind, which a
+            // day or an instant writes as text.
+            let held = BindingResolver.stateJVal ctx.Sources
+
+            let scaled =
+                [ for h in spec.Handles do
+                      yield! List.choose id [ h.XScale |> Option.bind (fun _ -> h.XStateKey) ]
+                      yield! List.choose id [ h.YScale |> Option.bind (fun _ -> h.YStateKey) ] ]
+
             let readNum (key: string) : float option =
-                match BindingResolver.resolveScalarFloat ctx.Sources (Binding.State(key, None)) with
-                | BindingResolver.Resolved v when not (System.Double.IsNaN v) && not (System.Double.IsInfinity v) ->
-                    Some v
-                | _ -> None
+                if List.contains key scaled then
+                    DrawingHandlesModel.readHeld spec.Handles held key
+                else
+
+                    match BindingResolver.resolveScalarFloat ctx.Sources (Binding.State(key, None)) with
+                    | BindingResolver.Resolved v when not (System.Double.IsNaN v) && not (System.Double.IsInfinity v) ->
+                        Some v
+                    | _ -> None
 
             let resolvedHandles: DrawingManipulationControl.ResolvedHandle list =
                 spec.Handles
@@ -3530,7 +3543,9 @@ let rec private renderKind
                         let raw = BindingResolver.resolveTextSource ctx.Sources h.Label
                         if System.String.IsNullOrWhiteSpace raw then h.Id else raw
 
-                    { Handle = h; Label = label })
+                    { Handle = h
+                      Label = label
+                      Words = None })
 
             DrawingManipulationControl.surface
                 {| spec = spec
@@ -3539,6 +3554,8 @@ let rec private renderKind
                    ariaLabel = ariaLabel
                    svgElement = svgEl
                    readNum = readNum
+                   held = held
+                   writeHeld = writeHeld ctx
                    dispatchUpdates =
                     fun updates ->
                         match DrawingManipulationModel.updatesToAction updates with
@@ -6355,10 +6372,12 @@ and private renderChart
         | Some reading ->
             // The reading reads an unbounded source only as deep as the caps
             // do, so the rows are listed only once it admitted them.
-            match reading.Table with
+            let view = Fuaran.UI.Charts.viewInState ctx.Sources spec
+
+            match reading.TableOf view with
             | Some table ->
                 let project () =
-                    GridExport.chartRecords spec (Some table) reading.DrawnRows
+                    GridExport.chartRecords spec (Some table) (reading.DrawnRowsOf view)
                     |> Option.defaultValue (table.Columns, [])
 
                 Html.div
@@ -6459,7 +6478,8 @@ and private renderChartDrawing
             // A drawing with a mark on it was lowered within the point cap, so the
             // source is finite here.
             let pick (markId: string) =
-                chartPointClick (runAction ctx) parentNodeId spec (List.ofSeq drawn.Value) markId
+                let rows = Fuaran.UI.Charts.heldInRows inState spec (List.ofSeq drawn.Value)
+                chartPointClick (runAction ctx) parentNodeId spec rows markId
 
             let attachTo (hostRef: IRefValue<Browser.Types.HTMLElement option> option) : Emit.Attach =
                 fun point _ ->
@@ -6521,8 +6541,26 @@ and private renderChartDrawing
                 | [ layout ] when canvas.Mounted ->
                     let style = styleOf layout
 
+                    // Phase 3129 (D94) — the handles of a view, each named and in the axis's words.
+                    let handlesOf (view: Fuaran.UI.ChartExploration.ChartView) =
+                        match reading.LowerView(view, style), reading.Readout(view, style) with
+                        | Ok drawing, Some readout ->
+                            drawing.Handles
+                            |> List.map (fun h ->
+                                let index = int (h.Id.Substring(h.Id.LastIndexOf '-' + 1))
+
+                                ({ Handle = h
+                                   Label = BindingResolver.resolveTextSource ctx.Sources h.Label
+                                   Words = Some(readout.HandleWords index) }
+                                : DrawingManipulationControl.ResolvedHandle))
+                        | _ -> []
+
                     match reading.Readout(Fuaran.UI.ChartExploration.ChartView.whole, style) with
-                    | Some whole when whole.Stops.Length > 0 || (whole.Series.Length > 1 && whole.Legend.Length > 0) ->
+                    | Some whole when
+                        whole.Stops.Length > 0
+                        || (whole.Series.Length > 1 && whole.Legend.Length > 0)
+                        || not (List.isEmpty (handlesOf Fuaran.UI.ChartExploration.ChartView.whole))
+                        ->
                         Some(fun detailsId ->
                             let windowed = (Fuaran.UI.ChartColumns.noWindow spec).IsNone
                             let declared key = if windowed then key else None
@@ -6551,6 +6589,10 @@ and private renderChartDrawing
                                                 ))
                                    hostRef = hostRef
                                    window = inState.Window
+                                   held = inState.Held
+                                   handles = handlesOf
+                                   state = state
+                                   move = writeHeld ctx
                                    selection =
                                     declared spec.BrushStateKey
                                     |> Option.bind (Fuaran.UI.ChartExploration.readWindow state spec)
@@ -6586,7 +6628,7 @@ and private renderChartDrawing
                     surfaceOf
                     [ for layout in layouts -> Fuaran.UI.Charts.ChartLayout.name layout, svgOf inState layout ]
                     // Phase 2776 — the data table, under the context's policy.
-                    Fuaran.UI.Charts.tableOfStaged)
+                    (Fuaran.UI.Charts.tableOfStagedView inState))
 
 #if FABLE_COMPILER
         ReactInterop.createComponent
@@ -6597,6 +6639,12 @@ and private renderChartDrawing
 #else
         emitChart ctx.ChartLayout DrawingCanvas.Availability.none None
 #endif
+
+/// What a handle's drag writes: each value under its key, and none to put back a key that
+/// held nothing (Phase 3129, D94).
+and private writeHeld (ctx: RenderContext<'Msg>) (values: (string * JVal option) list) : unit =
+    for key, value in values do
+        writeBackTo ctx (Binding.State(key, None): Binding<obj>) (Option.map box value)
 
 /// Hand a CSV document to the reader (Phase 1125).
 ///

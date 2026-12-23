@@ -32,7 +32,7 @@ let kinds: Map<string, (string * Shape) list> =
             "Box", [ "$type", Shape.Leaf; "breakBefore", Shape.Leaf; "children", Shape.List(Shape.Node); "heading", Shape.Union "TextSource"; "keepTogether", Shape.Leaf; "keyBindings", Shape.List(Shape.Record "KeyBinding"); "layout", Shape.Union "BoxLayout"; "role", Shape.Leaf; "themeScope", Shape.Map(Shape.Leaf) ]
             "Button", [ "$type", Shape.Leaf; "affordance", Shape.Record "Affordance"; "disabled", Shape.Union "Binding"; "icon", Shape.Leaf; "label", Shape.Union "TextSource"; "onClick", Shape.Union "Action"; "tooltip", Shape.Leaf ]
             "Callout", [ "$type", Shape.Leaf; "body", Shape.Union "TextSource"; "dismissable", Shape.Leaf; "heading", Shape.Union "TextSource"; "icon", Shape.Leaf ]
-            "Chart", [ "$type", Shape.Leaf; "annotations", Shape.List(Shape.Union "ChartAnnotation"); "binEndField", Shape.Leaf; "brushStateKey", Shape.Leaf; "centreLabel", Shape.Union "TextSource"; "curve", Shape.Leaf; "dataLabels", Shape.Leaf; "exportable", Shape.Leaf; "facetField", Shape.Leaf; "factField", Shape.Leaf; "innerRadius", Shape.Leaf; "interval", Shape.Record "ChartInterval"; "kind", Shape.Leaf; "legendPosition", Shape.Leaf; "markers", Shape.Leaf; "normalized", Shape.Leaf; "onPointClick", Shape.Leaf; "orientation", Shape.Leaf; "pathField", Shape.Leaf; "scale", Shape.Union "ChartScale"; "series", Shape.List(Shape.Record "ChartSeriesSpec"); "showNavigator", Shape.Leaf; "sizeField", Shape.Leaf; "sortBy", Shape.Record "ChartSort"; "source", Shape.Union "Binding"; "stacked", Shape.Leaf; "subtitle", Shape.Union "TextSource"; "title", Shape.Union "TextSource"; "valueFormat", Shape.Union "Format"; "viewportStateKey", Shape.Leaf; "withheldField", Shape.Leaf; "xField", Shape.Leaf; "xScale", Shape.Leaf; "xTitle", Shape.Union "TextSource"; "y2Format", Shape.Union "Format"; "y2Scale", Shape.Union "ChartYScale"; "y2Title", Shape.Union "TextSource"; "yFields", Shape.List(Shape.Leaf); "yScale", Shape.Union "ChartYScale"; "yTitle", Shape.Union "TextSource" ]
+            "Chart", [ "$type", Shape.Leaf; "annotations", Shape.List(Shape.Union "ChartAnnotation"); "binEndField", Shape.Leaf; "brushStateKey", Shape.Leaf; "centreLabel", Shape.Union "TextSource"; "curve", Shape.Leaf; "dataLabels", Shape.Leaf; "exportable", Shape.Leaf; "facetField", Shape.Leaf; "factField", Shape.Leaf; "handles", Shape.List(Shape.Record "ChartHandle"); "innerRadius", Shape.Leaf; "interval", Shape.Record "ChartInterval"; "kind", Shape.Leaf; "legendPosition", Shape.Leaf; "markers", Shape.Leaf; "normalized", Shape.Leaf; "onPointClick", Shape.Leaf; "orientation", Shape.Leaf; "pathField", Shape.Leaf; "scale", Shape.Union "ChartScale"; "series", Shape.List(Shape.Record "ChartSeriesSpec"); "showNavigator", Shape.Leaf; "sizeField", Shape.Leaf; "sortBy", Shape.Record "ChartSort"; "source", Shape.Union "Binding"; "stacked", Shape.Leaf; "subtitle", Shape.Union "TextSource"; "title", Shape.Union "TextSource"; "valueFormat", Shape.Union "Format"; "viewportStateKey", Shape.Leaf; "withheldField", Shape.Leaf; "xField", Shape.Leaf; "xScale", Shape.Leaf; "xTitle", Shape.Union "TextSource"; "y2Format", Shape.Union "Format"; "y2Scale", Shape.Union "ChartYScale"; "y2Title", Shape.Union "TextSource"; "yFields", Shape.List(Shape.Leaf); "yScale", Shape.Union "ChartYScale"; "yTitle", Shape.Union "TextSource" ]
             "CodeBlock", [ "$type", Shape.Leaf; "code", Shape.Leaf; "copyable", Shape.Leaf; "highlightLines", Shape.List(Shape.Leaf); "language", Shape.Leaf; "lineNumbers", Shape.Leaf ]
             "Custom", [ "$type", Shape.Leaf; "componentId", Shape.Leaf; "contentHash", Shape.Record "ContentHash"; "exposedNodeIds", Shape.List(Shape.Leaf); "moduleId", Shape.Leaf; "props", Shape.Map(Shape.Leaf) ]
             "DataGrid", [ "$type", Shape.Leaf; "columns", Shape.List(Shape.Record "ColumnErased"); "defaultSort", Shape.Record "DefaultSort"; "editOpKey", Shape.Leaf; "editStateKey", Shape.Leaf; "editable", Shape.Leaf; "exportable", Shape.Leaf; "keepRowsTogether", Shape.Leaf; "onRowClick", Shape.Leaf; "pageSize", Shape.Leaf; "pageStateKey", Shape.Leaf; "reorderable", Shape.Leaf; "repeatHeader", Shape.Leaf; "rowKey", Shape.Leaf; "rowKeyField", Shape.Leaf; "rowTotal", Shape.Union "Binding"; "sortStateKey", Shape.Leaf; "source", Shape.Union "Binding"; "staticRows", Shape.Record "StaticRows"; "transferInKey", Shape.Leaf; "transferOutKey", Shape.Leaf; "windowStateKey", Shape.Leaf ]
@@ -83,6 +83,7 @@ let records: Map<string, (string * Shape) list> =
             "Affordance", [ "aliases", Shape.List(Shape.Record "AffordanceAlias"); "clearable", Shape.Leaf; "description", Shape.Leaf; "neverControllable", Shape.Leaf; "patterns", Shape.List(Shape.Leaf); "readPatterns", Shape.List(Shape.Leaf) ]
             "AffordanceAlias", [ "alias", Shape.Leaf; "value", Shape.Leaf ]
             "ButtonGroupItem", [ "label", Shape.Union "TextSource"; "onClick", Shape.Leaf ]
+            "ChartHandle", [ "label", Shape.Union "TextSource"; "moves", Shape.Union "ChartHandleMove"; "stateKey", Shape.Leaf; "step", Shape.Leaf ]
             "ChartInterval", [ "high", Shape.Leaf; "low", Shape.Leaf ]
             "ChartSeriesSpec", [ "axis", Shape.Leaf; "factField", Shape.Leaf; "field", Shape.Leaf; "interval", Shape.Record "ChartInterval"; "kind", Shape.Leaf; "label", Shape.Union "TextSource"; "role", Shape.Leaf; "stackGroup", Shape.Leaf ]
             "ChartSort", [ "direction", Shape.Leaf; "field", Shape.Leaf ]
@@ -94,8 +95,9 @@ let records: Map<string, (string * Shape) list> =
             "DrawPoint", [ "x", Shape.Leaf; "y", Shape.Leaf ]
             "DrawStyle", [ "emphasis", Shape.Leaf; "factId", Shape.Leaf; "fill", Shape.Union "Binding"; "fontFamily", Shape.Leaf; "fontSize", Shape.Leaf; "markId", Shape.Leaf; "opacity", Shape.Union "Binding"; "rotation", Shape.Leaf; "stroke", Shape.Union "Binding"; "strokeDash", Shape.List(Shape.Leaf); "strokeWidth", Shape.Union "Binding"; "textAnchor", Shape.Leaf; "tip", Shape.Union "TextSource" ]
             "DrawingAxisBinding", [ "initial", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "sensitivity", Shape.Leaf; "stateKey", Shape.Leaf; "step", Shape.Leaf ]
-            "DrawingHandle", [ "hitRadius", Shape.Leaf; "id", Shape.Leaf; "label", Shape.Union "TextSource"; "step", Shape.Leaf; "x", Shape.Leaf; "xBounds", Shape.Record "RangePair"; "xStateKey", Shape.Leaf; "y", Shape.Leaf; "yBounds", Shape.Record "RangePair"; "yStateKey", Shape.Leaf ]
+            "DrawingHandle", [ "hitRadius", Shape.Leaf; "id", Shape.Leaf; "label", Shape.Union "TextSource"; "step", Shape.Leaf; "x", Shape.Leaf; "xBounds", Shape.Record "RangePair"; "xScale", Shape.Record "DrawingScale"; "xStateKey", Shape.Leaf; "y", Shape.Leaf; "yBounds", Shape.Record "RangePair"; "yScale", Shape.Record "DrawingScale"; "yStateKey", Shape.Leaf ]
             "DrawingManipulation", [ "panX", Shape.Record "DrawingAxisBinding"; "panY", Shape.Record "DrawingAxisBinding"; "reset", Shape.Leaf; "x", Shape.Record "DrawingAxisBinding"; "y", Shape.Record "DrawingAxisBinding"; "zoom", Shape.Record "DrawingAxisBinding" ]
+            "DrawingScale", [ "kind", Shape.Union "DrawingScaleKind"; "placeFrom", Shape.Leaf; "placeTo", Shape.Leaf; "valueFrom", Shape.Leaf; "valueTo", Shape.Leaf ]
             "EffectClass", [ "determinism", Shape.Leaf; "hostEffect", Shape.Leaf ]
             "FieldRule", [ "compare", Shape.Record "CompareRule"; "format", Shape.Leaf; "maxLength", Shape.Leaf; "message", Shape.Union "TextSource"; "minLength", Shape.Leaf; "pattern", Shape.Leaf ]
             "FilterSpec", [ "kind", Shape.Union "FormFieldKind"; "label", Shape.Union "TextSource"; "name", Shape.Leaf ]
@@ -282,6 +284,14 @@ let unions: Map<string, Map<string, (string * Shape) list>> =
                     "Category", [ "$type", Shape.Leaf; "key", Shape.Leaf ]
                     "Date", [ "$type", Shape.Leaf; "iso", Shape.Leaf ]
                 ]
+            "ChartHandleMove",
+            Map.ofList
+                [
+                    "EventMarker", [ "$type", Shape.Leaf; "at", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf ]
+                    "Point", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "series", Shape.Leaf; "x", Shape.Leaf ]
+                    "ReferenceLine", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "value", Shape.Leaf ]
+                    "ReferenceLineX", [ "$type", Shape.Leaf; "max", Shape.Leaf; "min", Shape.Leaf; "value", Shape.Leaf ]
+                ]
             "ChartScale",
             Map.ofList
                 [
@@ -311,6 +321,15 @@ let unions: Map<string, Map<string, (string * Shape) list>> =
                     "LineTo", [ "$type", Shape.Leaf; "to", Shape.Record "DrawPoint" ]
                     "MoveTo", [ "$type", Shape.Leaf; "to", Shape.Record "DrawPoint" ]
                     "QuadraticTo", [ "$type", Shape.Leaf; "control", Shape.Record "DrawPoint"; "to", Shape.Record "DrawPoint" ]
+                ]
+            "DrawingScaleKind",
+            Map.ofList
+                [
+                    "Day", [ "$type", Shape.Leaf ]
+                    "Instant", [ "$type", Shape.Leaf; "zoned", Shape.Leaf ]
+                    "Linear", [ "$type", Shape.Leaf ]
+                    "Log10", [ "$type", Shape.Leaf ]
+                    "SymLog", [ "$type", Shape.Leaf; "linearThreshold", Shape.Leaf ]
                 ]
             "FormFieldKind",
             Map.ofList

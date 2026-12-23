@@ -507,6 +507,10 @@ and private renderKind
             staged.Value <- Some reading
             reading
 
+        // Phases 3128, 3129 — the picture, the table and the file are all of the view state
+        // holds: its window, and the values under its handles' keys.
+        let inState = Fuaran.UI.Charts.viewInState ctx.Sources spec
+
         let drawing =
             ElementPlan.VisPlan.chart
                 (planContext walk ctx parentNodeId)
@@ -519,12 +523,12 @@ and private renderKind
                 [ for layout in layouts ->
                       Fuaran.UI.Charts.ChartLayout.name layout,
                       Fuaran.UI.Charts.renderStagedViewAt
-                          (Fuaran.UI.Charts.viewInState ctx.Sources spec)
+                          inState
                           layout
                           (Fuaran.UI.Charts.provenanceInForce ctx.ChartProvenance)
                           ctx.Sources
                           (renderText ctx) ]
-                Fuaran.UI.Charts.tableOfStaged
+                (Fuaran.UI.Charts.tableOfStagedView inState)
 
         // Phase 2768 — a declared `exportable`, under a policy that honours it,
         // is the client's control as a no-script link (`GridExport`): the file
@@ -541,9 +545,9 @@ and private renderKind
 
                 reading
                 |> Option.bind (fun reading ->
-                    reading.Table
+                    reading.TableOf inState
                     |> Option.bind (fun t ->
-                        GridExport.chartRecords spec (Some t) reading.DrawnRows
+                        GridExport.chartRecords spec (Some t) (reading.DrawnRowsOf inState)
                         |> Option.map (fun r -> t.RowCount, r)))
             else
                 None

@@ -324,7 +324,7 @@ InputKind =
 | Select { label:TextSource; source:Binding_list_SelectOption; affordance?:Affordance; disabled?:Binding_bool; groups?:SelectOptionGroup[]; multiple?:bool; placeholder?:TextSource; value?:Binding_str_choice; values?:Binding_list_str }
 VisKind =
 | DataGrid { columns:ColumnErased[]; source:Binding_hosted; defaultSort?:{ column:int; direction:"asc"|"desc" }; editOpKey?:str; editStateKey?:str; editable?:bool; exportable?:bool; keepRowsTogether?:bool; pageSize?:int; pageStateKey?:str; reorderable?:bool; repeatHeader?:bool; rowKeyField?:str; rowTotal?:Binding_int; sortStateKey?:str; staticRows?:{ headers:TextSource[]; rows:TextSource[][]; citations?:TableCitation[]; defaultSort?:{ column:int; direction:"asc"|"desc" }; sortable?:bool }; transferInKey?:str; transferOutKey?:str; windowStateKey?:str }
-| Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"|"Donut"|"Histogram"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; binEndField?:str; brushStateKey?:str; centreLabel?:TextSource; curve?:CurveMethod; dataLabels?:"Off"|"Ends"; exportable?:bool; facetField?:str; factField?:str; innerRadius?:num; interval?:ChartInterval; legendPosition?:"Top"|"Right"|"Bottom"|"None"|"EndsWithSeries"; markers?:bool; normalized?:bool; orientation?:Orientation; pathField?:str; scale?:ChartScale; series?:ChartSeriesSpec[]; showNavigator?:bool; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; viewportStateKey?:str; withheldField?:str; xScale?:"Category"|"Temporal"|"Instant"; xTitle?:TextSource; y2Format?:Format; y2Scale?:ChartYScale; y2Title?:TextSource; yScale?:ChartYScale; yTitle?:TextSource }
+| Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"|"Donut"|"Histogram"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; binEndField?:str; brushStateKey?:str; centreLabel?:TextSource; curve?:CurveMethod; dataLabels?:"Off"|"Ends"; exportable?:bool; facetField?:str; factField?:str; handles?:ChartHandle[]; innerRadius?:num; interval?:ChartInterval; legendPosition?:"Top"|"Right"|"Bottom"|"None"|"EndsWithSeries"; markers?:bool; normalized?:bool; orientation?:Orientation; pathField?:str; scale?:ChartScale; series?:ChartSeriesSpec[]; showNavigator?:bool; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; viewportStateKey?:str; withheldField?:str; xScale?:"Category"|"Temporal"|"Instant"; xTitle?:TextSource; y2Format?:Format; y2Scale?:ChartYScale; y2Title?:TextSource; yScale?:ChartYScale; yTitle?:TextSource }
 | Map { centreLatitude:num; centreLongitude:num; source:Binding_list_MapMarker; zoom:int }
 TreeOp =
 | EditNode { newKind:NodeKind; target:str }
@@ -596,6 +596,11 @@ ChartAnnotationRange =
 ChartAnnotationX =
 | Category { key:str }
 | Date { iso:str }
+ChartHandleMove =
+| ReferenceLine { max:num; min:num; value:num }
+| ReferenceLineX { max:num; min:num; value:num }
+| EventMarker { at:str; max:str; min:str }
+| Point { max:num; min:num; series:str; x:str }
 ChartScale =
 | Sequential { max?:num; min?:num }
 | Diverging { max?:num; midpoint?:num; min?:num }
@@ -614,6 +619,12 @@ CurveCommand =
 | CubicTo { control1:DrawPoint; control2:DrawPoint; to:DrawPoint }
 | QuadraticTo { control:DrawPoint; to:DrawPoint }
 | Close
+DrawingScaleKind =
+| Linear
+| Log10
+| SymLog { linearThreshold:num }
+| Day
+| Instant { zoned?:bool }
 FormFieldKind =
 | Text { value?:Binding_str }
 | Number { value?:Binding_float }
@@ -712,6 +723,7 @@ TransformStep =
 Accessibility { describedBy?:str; hidden?:Binding_bool; label?:Binding_str; labelledBy?:str; liveRegion?:"polite"|"assertive"|"off"; role?:str; speak?:TextSource }
 Affordance { aliases?:AffordanceAlias[]; clearable?:bool; description?:str; neverControllable?:bool; patterns?:str[]; readPatterns?:str[] }
 AffordanceAlias { alias:str; value:str }
+ChartHandle { label:TextSource; moves:ChartHandleMove; stateKey:str; step?:num }
 ChartInterval { low:str; high:str }
 ChartSeriesSpec { field:str; axis?:"Primary"|"Secondary"; factField?:str; interval?:ChartInterval; kind?:"Bar"|"Line"|"Area"; label?:TextSource; role?:"Actual"|"Forecast"|"Comparison"; stackGroup?:str }
 ColumnErased { kind:CellKindErased; label:str; editable?:bool; field?:str; format?:CellFormat; sortable?:bool; width?:ColumnWidth }
@@ -721,8 +733,9 @@ DateTimeRangePair { from:str; to:str }
 DrawPoint { x:num; y:num }
 DrawStyle { emphasis?:Emphasis; factId?:str; fill?:Binding_str; fontFamily?:str; fontSize?:num; markId?:str; opacity?:Binding_float; rotation?:num; stroke?:Binding_str; strokeDash?:num[]; strokeWidth?:Binding_float; textAnchor?:"Start"|"Middle"|"End"; tip?:TextSource }
 DrawingAxisBinding { stateKey:str; initial?:num; max?:num; min?:num; sensitivity?:num; step?:num }
-DrawingHandle { id:str; label:TextSource; hitRadius?:num; step?:num; x?:num; xBounds?:RangePair; xStateKey?:str; y?:num; yBounds?:RangePair; yStateKey?:str }
+DrawingHandle { id:str; label:TextSource; hitRadius?:num; step?:num; x?:num; xBounds?:RangePair; xScale?:DrawingScale; xStateKey?:str; y?:num; yBounds?:RangePair; yScale?:DrawingScale; yStateKey?:str }
 DrawingManipulation { panX?:DrawingAxisBinding; panY?:DrawingAxisBinding; reset?:bool; x?:DrawingAxisBinding; y?:DrawingAxisBinding; zoom?:DrawingAxisBinding }
+DrawingScale { kind:DrawingScaleKind; placeFrom:num; placeTo:num; valueFrom:num; valueTo:num }
 EffectClass { determinism:"Deterministic"|"Clock"|"Random"|"Network"; hostEffect:"Pure"|"ReadsHost"|"WritesHost" }
 FieldRule { compare?:CompareRule; format?:"email"|"url"|"tel"|"password"; maxLength?:int; message?:TextSource; minLength?:int; pattern?:str }
 FilterSpec { kind:FormFieldKind; label:TextSource; name:str }
@@ -1005,6 +1018,23 @@ declare NO `defaultValue` to mean "everything". Days are `YYYY-MM-DD` on both si
             { "name": "until", "field": "to",   "from": { "$type": "State", "key": "days" } } ],
 "pipeline": [ { "$type": "filter", "column": "day", "op": "ge", "param": "since" },
               { "$type": "filter", "column": "day", "op": "le", "param": "until" } ]   // the grid
+```
+
+## A value a reader drags on a chart — `handles`
+
+A chart's `handles` name what a reader may move, each held as ONE plain number or date under a State key of its own.
+A `Slider` on that key moves the same line, and a `Transform` param reads it. `moves` is one of `ReferenceLine`
+(`value`), `ReferenceLineX` (`value`, on a `Scatter` or `Histogram`), `EventMarker` (`at`, ISO 8601, on a dated axis) or
+`Point` (`series` and `x`: one bar's cap or one point of a line). `min` and `max` are required. The handle draws its own
+line, so add no `annotations` entry for it. Repeat its resting value as the other readers' `defaultValue`. No `Point` on
+a stacked series; no handles on a pie, donut, heatmap or faceted chart:
+
+```json
+"handles": [ { "label": "Target", "stateKey": "target", "step": 5,
+               "moves": { "$type": "ReferenceLine", "min": 0, "max": 100, "value": 40 } } ]     // the chart
+"value": { "$type": "State", "key": "target", "defaultValue": 40 }                              // a Slider, same min/max/step
+"params": [ { "name": "target", "from": { "$type": "State", "key": "target", "defaultValue": 40 } } ],
+"pipeline": [ { "$type": "filter", "column": "orders", "op": "lt", "param": "target" } ]        // the table
 ```
 
 ## Transform — the embedded-data canonical shape

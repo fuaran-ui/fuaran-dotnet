@@ -513,6 +513,20 @@ module IsoDate =
         let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy // [0, 146096]
         era * 146097 + doe - 719468
 
+    /// Days since 1970-01-01 → `(y, m, d)`. Hinnant's `civil_from_days`, the
+    /// exact inverse of `daysFromCivil`.
+    let civilFromDays (days: int) : int * int * int =
+        let z = days + 719468
+        let era = (if z >= 0 then z else z - 146096) / 146097
+        let doe = z - era * 146097 // [0, 146096]
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365 // [0, 399]
+        let y = yoe + era * 400
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100) // [0, 365]
+        let mp = (5 * doy + 2) / 153 // [0, 11], March-based
+        let d = doy - (153 * mp + 2) / 5 + 1 // [1, 31]
+        let m = if mp < 10 then mp + 3 else mp - 9 // [1, 12]
+        ((if m <= 2 then y + 1 else y), m, d)
+
     /// The milliseconds in a day.
     let dayMs = 86400000.0
 

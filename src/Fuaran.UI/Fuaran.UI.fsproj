@@ -44,6 +44,7 @@
          through it. Depends only on Fuaran.Core's JVal. -->
     <Compile Include="RowCodec.fs" />
     <Compile Include="Generated.fs" />
+    <Compile Include="DrawingScales.fs" />
     <Compile Include="Types.fs" />
     <!-- Phase 2482: the chart series palette gate, shared by the chart lowering's
          install path and the theme manifest's invariant. Reads Types.fs alone. -->

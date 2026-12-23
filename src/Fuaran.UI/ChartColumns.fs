@@ -87,6 +87,135 @@ module ChartColumns =
             Some "a horizontal chart's categories run down it"
         | _ -> None
 
+    /// Whether the chart's x axis is a continuous run of dates or of instants. A slice has
+    /// no axis, a bin has its own, and a horizontal chart's categories are never one.
+    let hasTimeAxis (spec: ChartSpec<'Msg>) : bool =
+        match spec.Kind, spec.XScale with
+        | (ChartKind.Pie | ChartKind.Donut | ChartKind.Histogram | ChartKind.Heatmap), _ -> false
+        | ChartKind.Bar, _ when spec.Orientation = Orientation.Horizontal -> false
+        | _, (Some ChartXScale.Temporal | Some ChartXScale.Instant) -> true
+        | _ -> false
+
+    /// Where a time axis puts a date, in its own units: a day on a `Temporal` axis, which
+    /// discards the time of day, and a millisecond on an `Instant` one, which keeps it.
+    let timePlace (spec: ChartSpec<'Msg>) (iso: string) : float option =
+        if spec.XScale = Some ChartXScale.Instant then
+            HostPrelude.IsoDate.tryInstant iso
+        else
+            HostPrelude.IsoDate.tryParts iso
+            |> Option.map (fun (y, m, d) -> float (HostPrelude.IsoDate.daysFromCivil y m d))
+
+    /// The two ends a chart's handle moves between, in its axis's own units (Phase 3129,
+    /// D94); `nan` for a date the axis cannot place.
+    let handleEnds (spec: ChartSpec<'Msg>) (handle: ChartHandle) : float * float =
+        let at iso =
+            timePlace spec iso |> Option.defaultValue nan
+
+        match handle.Moves with
+        | ChartHandleMove.ReferenceLine(max, min, _)
+        | ChartHandleMove.ReferenceLineX(max, min, _)
+        | ChartHandleMove.Point(max, min, _, _) -> min, max
+        | ChartHandleMove.EventMarker(_, max, min) -> at min, at max
+
+    /// Why the chart's `index`th handle cannot be dragged, in words that follow
+    /// "handles[n]" (Phase 3129, D94), or `None` where it can. The validator refuses what
+    /// this names (FUARAN217) and the lowering draws no handle for it, so the two agree.
+    let handleProblem (spec: ChartSpec<'Msg>) (index: int) : string option =
+        let handle = spec.Handles.[index]
+        let key = handle.StateKey
+        let least, most = handleEnds spec handle
+
+        let isLog (secondary: bool) =
+            (if secondary then spec.Y2Scale else spec.YScale) = Some ChartYScale.Log10
+
+        let earlier (same: ChartHandle -> bool) : int option =
+            spec.Handles |> List.truncate index |> List.tryFindIndex same
+
+        let place =
+            match spec.Kind with
+            | ChartKind.Pie -> Some "has nothing to move on a pie"
+            | ChartKind.Donut -> Some "has nothing to move on a donut"
+            | ChartKind.Heatmap -> Some "has nothing to move on a heatmap"
+            | _ when spec.FacetField.IsSome -> Some "cannot move on a faceted chart, which has an axis in every panel"
+            | _ -> None
+
+        let ends () =
+            match handle.Moves with
+            | _ when not (least < most) -> Some "moves between two ends that are not in order; min must be below max"
+            | ChartHandleMove.ReferenceLine(_, _, rest)
+            | ChartHandleMove.ReferenceLineX(_, _, rest) when not (rest >= least && rest <= most) ->
+                Some "rests outside the two ends it moves between"
+            | ChartHandleMove.EventMarker(at, _, _) when
+                timePlace spec at |> Option.forall (fun at -> not (at >= least && at <= most))
+                ->
+                Some "rests outside the two ends it moves between"
+            | _ -> None
+
+        let stated (field: string) : ChartSeriesSpec option =
+            spec.Series |> Option.defaultValue [] |> List.tryFind (fun s -> s.Field = field)
+
+        let moves () =
+            match handle.Moves with
+            | ChartHandleMove.ReferenceLine _ when isLog false && least <= 0.0 ->
+                Some "moves down to zero or below, which a logarithmic axis has no place for"
+            | ChartHandleMove.ReferenceLineX _ when not (hasNumberAxis spec) || hasTimeAxis spec ->
+                Some "moves a line along a numeric x axis, which this chart has not"
+            | ChartHandleMove.EventMarker _ when not (hasTimeAxis spec) ->
+                Some "moves a marker along an x axis of dates or instants, which this chart has not"
+            | ChartHandleMove.Point _ when spec.Kind = ChartKind.Histogram ->
+                Some "moves a histogram's bar, whose value belongs to its bin"
+            | ChartHandleMove.Point(_, _, field, x) ->
+                let one = stated field
+
+                if not (isDerived spec) && not (List.contains field (series spec)) then
+                    Some(sprintf "moves a point of '%s', which is no series of the chart" field)
+                elif
+                    match one with
+                    | Some s -> isStacked spec s || (spec.Normalized && not (isSecondary s))
+                    | None -> spec.Stacked && (spec.Kind = ChartKind.Bar || spec.Kind = ChartKind.Area)
+                then
+                    Some(sprintf "moves a point of '%s', which is drawn as a part of a stack" field)
+                elif isLog (one |> Option.exists isSecondary) && least <= 0.0 then
+                    Some "moves down to zero or below, which a logarithmic axis has no place for"
+                else
+                    earlier (fun other ->
+                        match other.Moves with
+                        | ChartHandleMove.Point(_, _, s, at) -> s = field && at = x
+                        | _ -> false)
+                    |> Option.map (sprintf "moves the point handles[%d] moves")
+            | _ -> None
+
+        let held () =
+            match handle.Label, handle.Step with
+            | TextSource.Literal label, _ when System.String.IsNullOrWhiteSpace label ->
+                Some "has an empty label, which is the name a reader is told"
+            | _ when System.String.IsNullOrWhiteSpace key ->
+                Some "declares an empty stateKey; name the State key its value is held under"
+            | _ when StateKeyPolicy.isHostReserved key ->
+                Some(
+                    sprintf
+                        "declares stateKey '%s'; a key under 'host.' is the host's own, so a reader's gesture would be refused"
+                        key
+                )
+            | _ when spec.ViewportStateKey = Some key || spec.BrushStateKey = Some key ->
+                Some(sprintf "holds its value under '%s', where the chart holds a stretch of its x axis" key)
+            | _, Some step when not (step > 0.0) || step = infinity -> Some "declares a step that is not above zero"
+            | _, Some step when
+                (match handle.Moves with
+                 | ChartHandleMove.EventMarker _ -> spec.XScale = Some ChartXScale.Temporal && floor step <> step
+                 | _ -> false)
+                ->
+                Some "declares a step that is not a whole number of days"
+            | _ ->
+                earlier (fun other -> other.StateKey = key)
+                |> Option.map (fun other ->
+                    sprintf "holds its value under '%s', as handles[%d] does; give each its own key" key other)
+
+        place
+        |> Option.orElseWith moves
+        |> Option.orElseWith ends
+        |> Option.orElseWith held
+
     /// What a value axis must start at zero for (Phase 3127, D91): the first series
     /// read against it that is a bar or an area, whose length or height IS its value,
     /// or the shares of a normalized chart. `None` where every mark on the axis is a

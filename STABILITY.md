@@ -7982,6 +7982,45 @@ document without it encodes and evaluates byte for byte as it did. On the .NET s
 - **A `Range` control or chip with no value and no default is drawn blank**, where the server and the client wrote `0`.
 - **Recompile.**
 
+### What rides this slot — Phase 3129 (a reader drags a value on a chart)
+
+**Class: breaking.** On the wire three members are new and optional: `Chart.handles`, and `xScale` and `yScale` on a
+drawing's handle. A document without them encodes byte for byte as it did, and no drawing moves. On the .NET surface it is
+breaking by the record rule: `ChartSpec` gains a field, `DrawingHandle` two, `ChartView` and `ChartReadout` one each, and
+closed unions gain cases. The decision is D94 (`docs/DECISIONS.md`).
+
+**What a consumer gains.**
+
+- **`ChartSpec.Handles`** — values a reader drags on a chart: a threshold line, a line across a numeric x axis, a marker on
+  a time axis, and one plotted value (a bar's cap, a line's or a forecast's point). Each is one number or date under one
+  State key, which a slider, a date control or a filter shares. **`Fuaran.movableLine`**, **`movableLineX`**,
+  **`movableMarker`** and **`movablePoint`** build one; **`ChartHandle.Line`**, **`LineX`**, **`Marker`** and **`Point`** in
+  C#; `<Handle>` in the Visual Basic dialect.
+- **`DrawingHandle.XScale` / `YScale`** — a handle on any drawing may hold a value instead of a place: `Linear`, `Log10`,
+  `SymLog`, `Day` or `Instant`. **`Fuaran.UI.DrawingScales`** is the arithmetic, both directions of it: `forward`,
+  `inverse`, `valueAt`, `nudge`, `ofHeld` and `toHeld`.
+- **Every draggable handle, a chart's or a drawing's, has a target of at least 24 CSS pixels**, and Escape during a drag puts
+  back what state held.
+- **`Charts.viewInState`** reads what the handles hold; **`StagedChart.TableOf`** and **`DrawnRowsOf`** are the table and the
+  rows with it in; **`Charts.heldInRows`** puts it in the rows a click publishes. The server draws it.
+- **`DrawingHandlesModel.resolveValues`**, **`readHeld`** and **`toHeld`** — a handle's value rather than its place, and what
+  is held under its key.
+- **FUARAN216** refuses a scale no value can be read back from. **FUARAN217** refuses a chart's handle a reader could not
+  drag as it is declared.
+
+**What a consumer pays.**
+
+- **Record construction.** A full literal of `ChartSpec`, `DrawingHandle`, `ChartView` or `ChartReadout` needs the new fields
+  (FS0764); one built from `Defaults` or `ChartView.whole` is unaffected.
+- **Exhaustive matches** on `PreEmitDefect` or `AgChartPlan`'s `FallbackReason` gain cases.
+- **A host that mounts `DrawingManipulationControl.surface` itself** hands it `held` and `writeHeld` as well, by which a drag
+  is given up, and each `ResolvedHandle` its `Words`.
+- **`HandleAria.Orientation`** is new, for a handle of one axis on a scale.
+- **`Fuaran.UI.Charts.Instants.clockSteps` is now `Fuaran.UI.DrawingScales.clockSteps`**, beside the arithmetic of the scales.
+- **The reference stylesheet** gains `fuaran-drawing-handle-touch`, `-grip` and `-ridge`, and the vocabulary fingerprint moves
+  to `fv1:787c6c83dac42d77`.
+- **Recompile.**
+
 ## 0.124.0 (RELEASED — tagged v0.124.0 at fc4e4aad, 2026-12-22) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
 
 - **The slot opened after 0.123.0 was released (`fuaran#2777`, tagged `v0.123.0` at 83bbb335).** Phase 2777's entries follow.

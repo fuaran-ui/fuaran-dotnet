@@ -1423,6 +1423,12 @@ and DrawingAxisBinding = Generated.DrawingAxisBinding
 /// `ViewBox`, binding its `x` and/or `y` coordinates to reactive numeric state keys.
 and DrawingHandle = Generated.DrawingHandle
 
+/// Phase 3129 (D94) — how a handle's axis turns a place into a value and back.
+and DrawingScale = Generated.DrawingScale
+
+/// Phase 3129 (D94) — what a `DrawingScale` runs along, and how its values are held.
+and DrawingScaleKind = Generated.DrawingScaleKind
+
 /// Phase 3076 — declarative 2D surface manipulation slot on `DrawingSpec`
 /// binding primary drag (`X`, `Y`), secondary pan (`PanX`, `PanY`), bounded
 /// strictly-positive `Zoom`, and optional `Reset` to numeric state keys.
@@ -1842,6 +1848,13 @@ and ChartScale = Generated.ChartScale
 /// scatter points; a bar or an area read against one is refused pre-emit
 /// (FUARAN212).
 and ChartYScale = Generated.ChartYScale
+
+/// Phase 3129 (D94) — one thing a reader may drag on a chart (`ChartSpec.Handles`): a
+/// threshold, a marker or one plotted value, held under one `State` key.
+and ChartHandle = Generated.ChartHandle
+
+/// Phase 3129 (D94) — what a `ChartHandle` moves, where it rests and its two ends.
+and ChartHandleMove = Generated.ChartHandleMove
 
 /// Phase 2654 (D39) — a chart's INTERVAL channel (`ChartSpec.Interval`): the
 /// columns holding each datum's low and high ends, on the single series.

@@ -38,7 +38,10 @@ let private betweenNumbers (from: float) (till: float) : ChartWindow option =
         { From = ChartStop.Number from
           To = ChartStop.Number till }
 
-let private view (muted: int list) (window: ChartWindow option) : ChartView = { Muted = muted; Window = window }
+let private view (muted: int list) (window: ChartWindow option) : ChartView =
+    { Muted = muted
+      Window = window
+      Held = [] }
 
 type private Seen =
     { Case: Case

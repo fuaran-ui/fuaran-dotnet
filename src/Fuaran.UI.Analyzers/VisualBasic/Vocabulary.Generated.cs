@@ -19,7 +19,7 @@ internal static partial class Vocabulary
     /// <summary>Structural child elements — children of a kind, not kinds themselves.</summary>
     public static readonly ImmutableHashSet<string> Structural = ImmutableHashSet.Create(
         StringComparer.Ordinal,
-        "Body", "Case", "Cell", "Child", "Column", "Default", "EventMarker", "Fallback", "Field", "Filter", "Header", "Item", "Marker", "Option", "Prop", "RangeBand", "ReferenceLine", "ReferenceLineX", "Row", "Series", "Source", "Tone", "Track", "TreeItem");
+        "Body", "Case", "Cell", "Child", "Column", "Default", "EventMarker", "Fallback", "Field", "Filter", "Handle", "Header", "Item", "Marker", "Option", "Prop", "RangeBand", "ReferenceLine", "ReferenceLineX", "Row", "Series", "Source", "Tone", "Track", "TreeItem");
 
     /// <summary>Attributes every element admits: node-envelope traits rather than fields of any one kind.</summary>
     private static readonly ImmutableHashSet<string> Universal =
@@ -60,6 +60,7 @@ internal static partial class Vocabulary
         Add("FragmentDecl", "id", "name");
         Add("FragmentRef", "id", "name");
         Add("Grid", "cols", "id");
+        Add("Handle", "date", "label", "max", "min", "series", "state-key", "step", "value", "x", "x-value");
         Add("Heading", "id", "level", "text");
         Add("Icon", "icon", "id", "label", "size");
         Add("Image", "alt", "aspect-ratio", "caption", "expandable", "fit", "id", "loading", "src", "variant");

@@ -6,20 +6,20 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:d51d1ef7fcdeec5c41d0b0132295cd3dda7033a862ed8cd11c638a53321bca9d",
-  "bytes": { "systemPrompt": 125347, "fewShot": 16290, "total": 141637 },
+  "variantSha256": "sha256:da0a8a1650e2c5055fdb143050f7799941bf7949ba455a36b1bfcc9a7db68a40",
+  "bytes": { "systemPrompt": 127143, "fewShot": 16290, "total": 143433 },
   "source": {
     "pack": "docs/prompt-pack-lenient",
-    "systemPromptSha256": "sha256:500c08ea3ae66951ba0f71c531c3386e4a13d47289dcacedf56539fa5c75e66a",
+    "systemPromptSha256": "sha256:bca84649962d878c4c4f7bf056ef38e48a4e15a12dfefb3876627d74f0e0c63f",
     "fewShotSha256": "sha256:b749d083c972b13833eccdc59cd53f00bcb7255f772f8fae4cd30e0158765353"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:fa1da4ac3099b998617a9084c8b3142d3bf9818ecb5061b2634d076957ea8047"
+    "sha256": "sha256:0118b2ccb9fd241d8c68b7347d9eee56660c1e4e169cd1f19a22d433c05db798"
   },
   "dimensions": {
     "dialect": { "value": "lenient", "why": "flip record line 809: | \u0060gpt-5.6-terra@low\u0060 | 11/12 (was 10/12) | \u22126.3% | **ADOPT** \u2014 same |" },
-    "sections": { "included": 39, "excluded": 0, "unknownDefaultedIn": 36 },
+    "sections": { "included": 40, "excluded": 0, "unknownDefaultedIn": 37 },
     "perHost": { "enabled": false, "why": "default OFF — no --host-manifest supplied" }
   },
   "alwaysCore": {
@@ -157,6 +157,14 @@
     },
     {
       "key": "A date range, a chart and a table on ONE key \u2014 \u0060field\u0060 takes an end of the pair",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
+      "key": "A value a reader drags on a chart \u2014 \u0060handles\u0060",
       "decision": "included",
       "class": "unknown",
       "alwaysCore": false,

@@ -113,6 +113,8 @@ type FallbackReason =
     | BrushState
     /// A navigator over that window (Phase 3128), read out in words.
     | Navigator
+    /// The chart has values a reader drags (Phase 3129, D94). AG draws none.
+    | Handles
     /// More numeric columns than a chart draws series, where none was declared:
     /// the lowering says so in the chart's place.
     | TooManySeries of found: int
@@ -148,6 +150,7 @@ module FallbackReason =
         | FallbackReason.ViewportState -> "viewport-state"
         | FallbackReason.BrushState -> "brush-state"
         | FallbackReason.Navigator -> "navigator"
+        | FallbackReason.Handles -> "handles"
         | FallbackReason.TooManySeries _ -> "too-many-series"
 
 /// The columns an error bar's two ends are read from.
@@ -270,6 +273,8 @@ let project<'Msg>
               FallbackReason.BrushState
           if spec.ShowNavigator then
               FallbackReason.Navigator
+          if not (List.isEmpty spec.Handles) then
+              FallbackReason.Handles
           match spec.Annotations with
           | None
           | Some [] -> ()

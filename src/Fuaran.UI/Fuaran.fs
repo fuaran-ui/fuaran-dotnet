@@ -2222,6 +2222,43 @@ module Fuaran =
             XStateKey = xStateKey
             YStateKey = yStateKey }
 
+    /// Phase 3129 (D94) — a line across a chart that a reader may drag between `min` and
+    /// `max`, resting at `value`; the number is held under `stateKey`.
+    let movableLine (label: string) (stateKey: string) (min: float, max: float) (value: float) : ChartHandle =
+        { Label = TextSource.Literal label
+          Moves = ChartHandleMove.ReferenceLine(max, min, value)
+          StateKey = stateKey
+          Step = None }
+
+    /// Phase 3129 (D94) — as `movableLine`, on a numeric x axis.
+    let movableLineX (label: string) (stateKey: string) (min: float, max: float) (value: float) : ChartHandle =
+        { Label = TextSource.Literal label
+          Moves = ChartHandleMove.ReferenceLineX(max, min, value)
+          StateKey = stateKey
+          Step = None }
+
+    /// Phase 3129 (D94) — a marker a reader may drag between two dates or instants,
+    /// resting `at` one; the date is held under `stateKey` as text.
+    let movableMarker (label: string) (stateKey: string) (min: string, max: string) (at: string) : ChartHandle =
+        { Label = TextSource.Literal label
+          Moves = ChartHandleMove.EventMarker(at, max, min)
+          StateKey = stateKey
+          Step = None }
+
+    /// Phase 3129 (D94) — one plotted value a reader may drag between `min` and `max`: the
+    /// bar's cap, the line's knot or the point of `series` at the x cell `x`.
+    let movablePoint
+        (label: string)
+        (stateKey: string)
+        (min: float, max: float)
+        (series: string)
+        (x: string)
+        : ChartHandle =
+        { Label = TextSource.Literal label
+          Moves = ChartHandleMove.Point(max, min, series, x)
+          StateKey = stateKey
+          Step = None }
+
     /// Phase 3077 — attach declarative 2D draggable handles to a `Drawing`
     /// node; leaves any other node kind unchanged.
     let withHandles (handles: DrawingHandle list) (node: Node<'Msg>) : Node<'Msg> =

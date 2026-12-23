@@ -322,9 +322,12 @@ public static partial class Fuaran
             // Generated RangePair declares (Max, Min) — ctor is declaration order.
             : Fs.Some(new FsGen.RangePair(bounds.Max, bounds.Min));
 
+    private static Microsoft.FSharp.Core.FSharpOption<FsGen.DrawingScale> MapDrawingScale(DrawingScale? scale) =>
+        scale is { } s ? Fs.Some(s.Inner) : Fs.None<FsGen.DrawingScale>();
+
     private static FsGen.DrawingHandle MapDrawingHandle(DrawingHandleOptions handle) =>
-        // Generated DrawingHandle declares (HitRadius, Id, Label, Step, X, XBounds,
-        // XStateKey, Y, YBounds, YStateKey) — ctor is declaration order.
+        // Generated DrawingHandle declares (HitRadius, Id, Label, Step, X, XBounds, XScale,
+        // XStateKey, Y, YBounds, YScale, YStateKey) — ctor is declaration order.
         new FsGen.DrawingHandle(
             handle.HitRadius.HasValue ? Fs.Some(handle.HitRadius.Value) : Fs.None<double>(),
             handle.Id,
@@ -332,9 +335,11 @@ public static partial class Fuaran
             handle.Step.HasValue ? Fs.Some(handle.Step.Value) : Fs.None<double>(),
             handle.X.HasValue ? Fs.Some(handle.X.Value) : Fs.None<double>(),
             MapDrawingBounds(handle.XBounds),
+            MapDrawingScale(handle.XScale),
             handle.XStateKey is null ? Fs.None<string>() : Fs.Some(handle.XStateKey),
             handle.Y.HasValue ? Fs.Some(handle.Y.Value) : Fs.None<double>(),
             MapDrawingBounds(handle.YBounds),
+            MapDrawingScale(handle.YScale),
             handle.YStateKey is null ? Fs.None<string>() : Fs.Some(handle.YStateKey));
 
     /// <summary>A bounded, typed vector-graphics drawing (Phase 524) — the shared
@@ -901,6 +906,14 @@ public sealed record DrawingHandleOptions
 
     /// <summary>Optional inclusive Y clamp bounds in viewBox units.</summary>
     public DrawingHandleBoundsOptions? YBounds { get; init; }
+
+    /// <summary>What a place along X means, for a handle that holds a value instead of a place
+    /// (Phase 3129). <see cref="X"/>, <see cref="XBounds"/> and <see cref="Step"/> are then in
+    /// that value's units.</summary>
+    public DrawingScale? XScale { get; init; }
+
+    /// <summary>What a place along Y means, as <see cref="XScale"/> does for X.</summary>
+    public DrawingScale? YScale { get; init; }
 
     /// <summary>Optional finite strictly-positive keyboard nudge step in viewBox units.</summary>
     public double? Step { get; init; }

@@ -31,7 +31,9 @@ let private handle2D: DrawingHandle =
       XBounds = Some { Min = 4.0; Max = 96.0 }
       YBounds = Some { Min = 4.0; Max = 60.0 }
       Step = Some 2.0
-      HitRadius = Some 5.0 }
+      HitRadius = Some 5.0
+      XScale = None
+      YScale = None }
 
 let private handle1DX: DrawingHandle =
     { Defaults.drawingHandle "hx" (TextSource.Literal "Horizontal guide") with

@@ -989,66 +989,7 @@ let private colourFor (style: ChartStyle) (i: int) : string =
 
 // ─── Deterministic numeric helpers ───────────────────────────────────────────
 
-/// Powers of ten and logarithms by `+ - * /` alone (Phase 3127, D91). A host's own
-/// `log10` and `pow` are not required to agree with another's in the last bit, and a
-/// tick that lands on a decade in one host and just short of it in the next is a
-/// different picture. These agree because IEEE arithmetic does.
-module private Decades =
-
-    /// `10^k`, exact for `|k| <= 22` going up and correctly rounded going down.
-    let pow10 (k: int) : float =
-        let mutable p = 1.0
-
-        for _ in 1 .. abs k do
-            p <- p * 10.0
-
-        if k < 0 then 1.0 / p else p
-
-    /// The greatest whole `k` with `10^k <= x`, for a finite `x` above zero.
-    let decadeOf (x: float) : int =
-        let mutable k = 0
-        let mutable p = 1.0
-
-        if x >= 1.0 then
-            while p * 10.0 <= x && k < 400 do
-                p <- p * 10.0
-                k <- k + 1
-        else
-            while 1.0 / p > x && k > -400 do
-                p <- p * 10.0
-                k <- k - 1
-
-        k
-
-    [<Literal>]
-    let private Ln2 = 0.6931471805599453
-
-    [<Literal>]
-    let private Ln10 = 2.302585092994046
-
-    /// `log10 x` for a finite `x` above zero: the decade, and the logarithm of what is
-    /// left of it by the area-tangent series, whose eighteenth term is below a `float`'s
-    /// last bit once the mantissa is under two.
-    let log10 (x: float) : float =
-        if not (x > 0.0) then
-            -400.0
-        else
-            let decade = decadeOf x
-            let mutable m = x / pow10 decade
-            let mutable halvings = 0
-
-            while m >= 2.0 do
-                m <- m / 2.0
-                halvings <- halvings + 1
-
-            let t = (m - 1.0) / (m + 1.0)
-            let t2 = t * t
-            let mutable sum = 0.0
-
-            for n in 18..-1..0 do
-                sum <- sum * t2 + 1.0 / float (2 * n + 1)
-
-            float decade + (float halvings * Ln2 + 2.0 * t * sum) / Ln10
+module Decades = Fuaran.UI.DrawingScales.Decades
 
 /// A "nice" number ≥ (or ≤, when not rounding) the magnitude of `x` — the
 /// classic {1,2,5}·10ⁿ selection used for axis ticks.
@@ -1562,17 +1503,7 @@ module Temporal =
 
     /// Days since 1970-01-01 → `(y, m, d)`. Hinnant's `civil_from_days`, the
     /// exact inverse of `daysFromCivil`.
-    let civilFromDays (days: int) : int * int * int =
-        let z = days + 719468
-        let era = (if z >= 0 then z else z - 146096) / 146097
-        let doe = z - era * 146097 // [0, 146096]
-        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365 // [0, 399]
-        let y = yoe + era * 400
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100) // [0, 365]
-        let mp = (5 * doy + 2) / 153 // [0, 11], March-based
-        let d = doy - (153 * mp + 2) / 5 + 1 // [1, 31]
-        let m = if mp < 10 then mp + 3 else mp - 9 // [1, 12]
-        ((if m <= 2 then y + 1 else y), m, d)
+    let civilFromDays (days: int) : int * int * int = HostPrelude.IsoDate.civilFromDays days
 
     /// Parse a canonical ISO-8601 date to days since epoch — `YYYY-MM-DD`,
     /// optionally followed by `T…`, whose time-of-day is DISCARDED (rule 1).
@@ -1749,13 +1680,6 @@ module Instants =
     [<Literal>]
     let HourMs = 3600000.0
 
-    /// The clock steps under a day, in milliseconds.
-    let clockSteps: float list =
-        [ 1.0; 2.0; 5.0; 10.0; 20.0; 50.0; 100.0; 200.0; 500.0 ]
-        @ [ for seconds in [ 1.0; 2.0; 5.0; 10.0; 15.0; 30.0 ] -> seconds * 1000.0 ]
-        @ [ for minutes in [ 1.0; 2.0; 5.0; 10.0; 15.0; 30.0 ] -> minutes * 60000.0 ]
-        @ [ for hours in [ 1.0; 2.0; 3.0; 6.0; 12.0 ] -> hours * HourMs ]
-
     /// How far apart the ticks stand: a clock step in milliseconds, or one of the
     /// calendar's.
     [<RequireQualifiedAccess>]
@@ -1790,7 +1714,8 @@ module Instants =
 
     /// The finest step that ticks the domain at most `maxTicks` times.
     let chooseStep (maxTicks: int) (lo: float) (hi: float) : Step =
-        List.map Step.Clock clockSteps @ List.map Step.Calendar Temporal.ladder
+        List.map Step.Clock DrawingScales.clockSteps
+        @ List.map Step.Calendar Temporal.ladder
         |> List.tryFind (fun step -> tickCount lo hi step <= float maxTicks)
         |> Option.defaultWith (fun () -> Step.Calendar(List.last Temporal.ladder))
 
@@ -1850,14 +1775,6 @@ let private drawsTimeAxis<'Msg> (spec: ChartSpec<'Msg>) : bool =
     | ChartKind.Donut
     | ChartKind.Histogram -> false
     | _ -> isTimeScale spec.XScale
-
-/// Where such an axis puts a date: a day on a `Temporal` axis, which discards the time
-/// of day, and a millisecond on an `Instant` one, which keeps it.
-let private timePlace<'Msg> (spec: ChartSpec<'Msg>) (iso: string) : float option =
-    if spec.XScale = Some ChartXScale.Instant then
-        HostPrelude.IsoDate.tryInstant iso
-    else
-        Temporal.tryParseDay iso |> Option.map float
 
 // ─── DrawStyle builders ──────────────────────────────────────────────────────
 //
@@ -2854,7 +2771,7 @@ let private unfacetedMarkKeys<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : st
     | ChartKind.Scatter ->
         let xValues =
             if isTemporal then
-                categories |> Array.map (timePlace spec >> Option.defaultValue 0.0)
+                categories |> Array.map (ChartColumns.timePlace spec >> Option.defaultValue 0.0)
             else
                 rowList
                 |> List.map (fun r -> presentValueOf r spec.XField |> Option.defaultValue nan)
@@ -2940,6 +2857,61 @@ let rowOfMarkId<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) (markId: string) :
 // they were cut from did; only `pieMarks` defers its work, to the `Pie` arm.
 
 
+/// A chart's handle found on the data it moves (Phase 3129, D94).
+type private DrawnHandle =
+    {
+        /// Its place in `ChartSpec.Handles`.
+        Index: int
+        Handle: ChartHandle
+        /// The series and the row of the value it moves; `None` for a line of its own.
+        Point: (int * int) option
+        /// Its two ends, where it rests between them and where it is now, in its axis's
+        /// own units.
+        Ends: float * float
+        Rest: float
+        Now: float
+    }
+
+/// Whether a row's x cell is the one a handle names: the same text, or on a time axis the
+/// same place on it.
+let private isRowAt<'Msg> (spec: ChartSpec<'Msg>) (x: string) : string -> bool =
+    match ChartColumns.hasTimeAxis spec, ChartColumns.timePlace spec x with
+    | true, (Some _ as place) -> fun cell -> ChartColumns.timePlace spec cell = place
+    | _ -> (=) x
+
+/// A chart's handles that move a line of their own, as the annotations that draw it, each
+/// at the value held or at rest (Phase 3129, D94). The line then has every rule an
+/// annotation has: its place on the axis, its label and its words in the summary.
+let private withHandleLines<'Msg> (held: (int * float) list) (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
+    let lines =
+        spec.Handles
+        |> List.indexed
+        |> List.filter (fun (i, _) -> (ChartColumns.handleProblem spec i).IsNone)
+        |> List.choose (fun (i, handle) ->
+            let now = List.tryFind (fst >> (=) i) held |> Option.map snd
+            let label = Some handle.Label
+
+            match handle.Moves with
+            | ChartHandleMove.ReferenceLine(_, _, rest) ->
+                Some(ChartAnnotation.ReferenceLine(Option.defaultValue rest now, label))
+            | ChartHandleMove.ReferenceLineX(_, _, rest) ->
+                Some(ChartAnnotation.ReferenceLineX(Option.defaultValue rest now, label))
+            | ChartHandleMove.EventMarker(at, _, _) ->
+                let iso =
+                    match now, handleKind spec handle with
+                    | Some ms, DrawingScaleKind.Instant zoned -> DrawingScales.instantText zoned ms
+                    | Some day, _ -> DrawingScales.dayText day
+                    | None, _ -> at
+
+                Some(ChartAnnotation.EventMarker(ChartAnnotationX.Date iso, label))
+            | ChartHandleMove.Point _ -> None)
+
+    if List.isEmpty lines then
+        spec
+    else
+        { spec with
+            Annotations = Some(Option.defaultValue [] spec.Annotations @ lines) }
+
 /// The rows read once: the category keys, one value array per series, the stacking decision, the
 /// declared annotations that widen the value domain, and the extent of everything the y axis must span.
 [<RequireQualifiedAccess>]
@@ -2985,6 +2957,10 @@ type private SeriesData =
         /// normalised; `None` where either end is missing, the row is withheld, or
         /// the series reads no interval.
         Intervals: (float * float) option array array
+        /// Phase 3129 (D94) — what a reader may drag, each found on the data.
+        Handles: DrawnHandle array
+        /// The x places the axis reaches for a handle's two ends.
+        HandleReach: float array
         /// Phase 2654 — each row's present, non-negative size (`SizeField`), or
         /// `[||]` when no size is read.
         Sizes: float option array
@@ -3312,8 +3288,50 @@ let private seriesData<'Msg> (muted: int list) (spec: ChartSpec<'Msg>) (rows: Ro
         | [], _ -> 0.0, 0.0
         | values, _ -> List.min values, List.max values
 
+    // Phase 3129 (D94) — a handle on a value the chart draws. A row the data has not got,
+    // and one that is missing, withheld or muted, has none, and widens nothing.
+    let handles: DrawnHandle array =
+        spec.Handles
+        |> List.toArray
+        |> Array.mapi (fun i handle ->
+            let least, most = ChartColumns.handleEnds spec handle
+
+            let at (point: (int * int) option) (rest: float) =
+                let rest = rest |> max least |> min most
+
+                Some
+                    { Index = i
+                      Handle = handle
+                      Point = point
+                      Ends = (least, most)
+                      Rest = rest
+                      Now = rest }
+
+            match handle.Moves with
+            | _ when (ChartColumns.handleProblem spec i).IsSome -> None
+            | ChartHandleMove.ReferenceLine(_, _, rest)
+            | ChartHandleMove.ReferenceLineX(_, _, rest) -> at None rest
+            | ChartHandleMove.EventMarker(iso, _, _) -> ChartColumns.timePlace spec iso |> Option.bind (at None)
+            | ChartHandleMove.Point(_, _, field, x) ->
+                match
+                    plotted |> Array.tryFindIndex (fun s -> s.Field = field),
+                    categories |> Array.tryFindIndex (isRowAt spec x)
+                with
+                | Some j, Some row -> series.[j].[row] |> Option.bind (at (Some(j, row)))
+                | _ -> None)
+        |> Array.choose id
+
+    /// The values an axis reaches for its handles: both ends of each, so that no drag
+    /// between them moves it.
+    let reachedOn (secondary: bool) : float list =
+        [ for h in handles do
+              match h.Handle.Moves, h.Point with
+              | ChartHandleMove.ReferenceLine _, _ when not secondary -> yield! [ fst h.Ends; snd h.Ends ]
+              | _, Some(j, _) when plotted.[j].Secondary = secondary -> yield! [ fst h.Ends; snd h.Ends ]
+              | _ -> () ]
+
     let allValues =
-        let vs = drawnOn false
+        let vs = drawnOn false @ reachedOn false
 
         // §4l rule 3 — AN ADDRESS PARTICIPATES IN THE DOMAIN IT ADDRESSES, on
         // the same terms the series data does, and BEFORE `niceDomain` runs. A
@@ -3341,7 +3359,7 @@ let private seriesData<'Msg> (muted: int list) (spec: ChartSpec<'Msg>) (rows: Ro
     // The right axis spans its own series alone: an annotation addresses the left.
     let rightExtent =
         if plotted |> Array.exists _.Secondary then
-            Some(extentOr spec.Y2Scale (drawnOn true))
+            Some(extentOr spec.Y2Scale (drawnOn true @ reachedOn true))
         else
             None
 
@@ -3362,6 +3380,13 @@ let private seriesData<'Msg> (muted: int list) (spec: ChartSpec<'Msg>) (rows: Ro
       Bins = bins
       ReferenceLines = referenceLines
       Intervals = intervals
+      Handles = handles
+      HandleReach =
+        [| for h in handles do
+               match h.Handle.Moves with
+               | ChartHandleMove.ReferenceLineX _
+               | ChartHandleMove.EventMarker _ -> yield! [| fst h.Ends; snd h.Ends |]
+               | _ -> () |]
       Sizes = sizes
       PathKeys = pathKeys
       ReferenceLinesX = referenceLinesX
@@ -3376,21 +3401,11 @@ let private seriesData<'Msg> (muted: int list) (spec: ChartSpec<'Msg>) (rows: Ro
 /// `None` is the linear axis from zero.
 module private ValueScale =
 
-    /// The logarithm-like coordinate of a `SymLog` axis: linear inside the threshold,
-    /// where one unit is the threshold, and one unit a decade beyond it. The two meet
-    /// at the threshold, so the scale has no jump there.
-    let private symLog (threshold: float) (v: float) : float =
-        let size = abs v / threshold
-
-        if size <= 1.0 then v / threshold
-        elif v < 0.0 then -1.0 - Decades.log10 size
-        else 1.0 + Decades.log10 size
-
     /// Where a value stands along the axis, in units a linear rule can place.
     let place (scale: ChartYScale option) : float -> float =
         match scale with
         | Some ChartYScale.Log10 -> Decades.log10
-        | Some(ChartYScale.SymLog threshold) -> symLog threshold
+        | Some(ChartYScale.SymLog threshold) -> DrawingScales.symLog threshold
         | Some ChartYScale.IncludeZero
         | Some ChartYScale.FitData
         | None -> id
@@ -3858,7 +3873,7 @@ let private categoryAxis<'Msg>
 
     let timeValues: float[] =
         if isTemporal then
-            categories |> Array.map (timePlace spec >> Option.defaultValue 0.0)
+            categories |> Array.map (ChartColumns.timePlace spec >> Option.defaultValue 0.0)
         else
             [||]
 
@@ -3909,7 +3924,7 @@ let private categoryAxis<'Msg>
                 |> Array.tryFindIndex (fun c -> c = key)
                 |> Option.map (fun i -> float i, label)
             | ChartAnnotation.EventMarker(ChartAnnotationX.Date iso, label) when isTemporal ->
-                timePlace spec iso |> Option.map (fun at -> at, label)
+                ChartColumns.timePlace spec iso |> Option.map (fun at -> at, label)
             | _ -> Option.None)
         |> List.toArray
 
@@ -3931,7 +3946,7 @@ let private categoryAxis<'Msg>
             match at with
             | ChartAnnotationX.Category key when bandX ->
                 categories |> Array.tryFindIndex (fun c -> c = key) |> Option.map float
-            | ChartAnnotationX.Date iso when isTemporal -> timePlace spec iso
+            | ChartAnnotationX.Date iso when isTemporal -> ChartColumns.timePlace spec iso
             | _ -> Option.None
 
         rangeBandsDeclared
@@ -3972,7 +3987,7 @@ let private categoryAxis<'Msg>
     // window's ends are the axis's ends: nothing widens them.
     let placeOf (stop: ChartStop) : float option =
         match stop with
-        | ChartStop.Text text when isTemporal -> timePlace spec text
+        | ChartStop.Text text when isTemporal -> ChartColumns.timePlace spec text
         | ChartStop.Number v when isNumericX && not (System.Double.IsNaN v || System.Double.IsInfinity v) -> Some v
         | _ when isContinuousX -> None
         | ChartStop.Text text -> categories |> Array.tryFindIndex (fun c -> c = text) |> Option.map float
@@ -4015,6 +4030,7 @@ let private categoryAxis<'Msg>
             Array.concat
                 [ timeValues
                   eventMarkers |> Array.map fst
+                  data.HandleReach
                   xBands |> Array.collect (fun (_, a, b, _) -> [| a; b |]) ]
         | _ -> [||]
 
@@ -4062,7 +4078,7 @@ let private categoryAxis<'Msg>
                           else
                               xValues)
                          |> Array.filter (fun x -> not (System.Double.IsNaN x)))
-                        (data.ReferenceLinesX |> Array.map fst)
+                        (Array.append (data.ReferenceLinesX |> Array.map fst) data.HandleReach)
 
                 if Option.isSome window then
                     let lo, hi = window.Value
@@ -8796,6 +8812,11 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
               ScatterCells = 0 }
       Readout = fun () -> None }
 
+/// Phase 3129 (D94) — how near a pointer must be to a chart's handle: a target of 24 units
+/// across, which the client never lets fall below 24 CSS pixels.
+[<Literal>]
+let private handleHitRadius = 12.0
+
 let private readoutSeries (style: ChartStyle) (data: SeriesData) : ChartReadoutSeries array =
     data.Plotted
     |> Array.mapi (fun j s ->
@@ -8803,6 +8824,107 @@ let private readoutSeries (style: ChartStyle) (data: SeriesData) : ChartReadoutS
           Name = s.Words
           Colour = colourFor style j
           Shown = not data.Muted.[j] })
+
+/// A chart's handles as a drawing's own (Phase 3129, D94): each stands where the value it
+/// moves is drawn, and carries the scale of the axis it moves along, so a client turns a
+/// place into a value by the arithmetic that placed the marks. `along` is the scale of the
+/// value axis, left or right, and `x` that of a continuous x axis; `across` is where a
+/// line, a marker or a point stands on the axis it does not move along.
+let private drawingHandles
+    (held: SeriesData)
+    (horizontal: bool)
+    (along: bool -> DrawingScaleKind -> DrawingScale)
+    (x: DrawingScaleKind -> DrawingScale)
+    (across: DrawnHandle -> float)
+    (spec: ChartSpec<'Msg>)
+    : DrawingHandle list =
+    [ for h in held.Handles do
+          let kind = handleKind spec h.Handle
+          let least, most = h.Ends
+
+          let onX, scale =
+              match h.Handle.Moves, h.Point with
+              | (ChartHandleMove.ReferenceLineX _ | ChartHandleMove.EventMarker _), _ -> true, x kind
+              | _, Some(j, _) -> horizontal, along held.Plotted.[j].Secondary kind
+              | _ -> horizontal, along false kind
+
+          let moved =
+              { Defaults.drawingHandle ("handle-" + string h.Index) h.Handle.Label with
+                  HitRadius = Some handleHitRadius
+                  Step =
+                      match kind with
+                      | DrawingScaleKind.Instant _ -> h.Handle.Step |> Option.map (fun seconds -> seconds * 1000.0)
+                      | _ -> h.Handle.Step }
+
+          let bounds: RangePair = { Min = least; Max = most }
+
+          yield
+              if onX then
+                  { moved with
+                      X = Some h.Rest
+                      XBounds = Some bounds
+                      XScale = Some scale
+                      XStateKey = Some h.Handle.StateKey
+                      Y = Some(r2 (across h)) }
+              else
+                  { moved with
+                      X = Some(r2 (across h))
+                      Y = Some h.Rest
+                      YBounds = Some bounds
+                      YScale = Some scale
+                      YStateKey = Some h.Handle.StateKey } ]
+
+/// The scale of a value axis between two places, for `drawingHandles`.
+let private valueScaleAt
+    (valueAxis: ValueAxis)
+    (placeFrom: float, placeTo: float)
+    (secondary: bool)
+    kind
+    : DrawingScale =
+    let axis =
+        match valueAxis.Right with
+        | Some right when secondary -> right
+        | _ -> valueAxis
+
+    { Kind = kind
+      PlaceFrom = r2 placeFrom
+      PlaceTo = r2 placeTo
+      ValueFrom = axis.NiceLo
+      ValueTo = axis.NiceHi }
+
+/// `ChartReadout.HandleWords`: a value as its axis writes one alone, a date to the day and an
+/// instant to the minute or finer.
+let private handleWords<'Msg> (spec: ChartSpec<'Msg>) (valueAxis: ValueAxis) (index: int) (v: float) : string =
+    let handle = spec.Handles.[index]
+
+    match handleKind spec handle, handle.Moves with
+    | DrawingScaleKind.Day, _ -> Temporal.label { Unit = Temporal.Unit.Days; Count = 1 } (int v)
+    | DrawingScaleKind.Instant _, _ ->
+        let step =
+            [ 60000.0; 1000.0 ]
+            |> List.tryFind (fun step -> v % step = 0.0)
+            |> Option.defaultValue 1.0
+
+        Instants.label (Instants.Step.Clock step) v
+    | _, ChartHandleMove.ReferenceLineX _ -> numberKey v
+    | _, ChartHandleMove.Point(_, _, field, _) when
+        spec.Series
+        |> Option.defaultValue []
+        |> List.tryFind (fun s -> s.Field = field)
+        |> Option.exists ChartColumns.isSecondary
+        ->
+        (Option.defaultValue valueAxis valueAxis.Right).TipValueText v
+    | _ -> valueAxis.TipValueText v
+
+/// Where a moved point stands on the category axis: the middle of its own bar, or its place
+/// on the line.
+let private pointAcross (data: SeriesData) (marks: SeriesMarks) (otherwise: float) (h: DrawnHandle) : float =
+    match h.Point with
+    | None -> otherwise
+    | Some(j, row) ->
+        match data.Slots |> Array.tryFindIndex (Array.contains j) with
+        | Some slot -> marks.SlotX row slot + marks.SlotW / 2.0
+        | None -> marks.XCentre row
 
 /// What a client reads the vertical frame by (Phase 3128, D92), from the very values
 /// its marks were placed and its tips were written with.
@@ -8953,11 +9075,13 @@ let private readoutOf<'Msg>
          else
              int >> plot.CentreX)
       YAt = plot.YScale
-      ValueWords = valueAxis.TipValueText }
+      ValueWords = valueAxis.TipValueText
+      HandleWords = handleWords spec valueAxis }
 
 /// A chart whose series may be muted and which has no x axis to step along: a
 /// horizontal bar or a grid of panels.
 let private legendReadout
+    (spec: ChartSpec<'Msg>)
     (style: ChartStyle)
     (data: SeriesData)
     (valueAxis: ValueAxis)
@@ -8979,7 +9103,8 @@ let private legendReadout
       PlaceOf = fun _ -> None
       XAt = id
       YAt = id
-      ValueWords = valueAxis.TipValueText }
+      ValueWords = valueAxis.TipValueText
+      HandleWords = handleWords spec valueAxis }
 
 /// A series mark's own identity, or the series part of a datum's (`withMark`).
 let private seriesOfMark (shape: Shape) : string =
@@ -9068,6 +9193,38 @@ let private lowerVertical<'Msg>
     let titles = legendAndTitles style spec frame legendLayout plot axisChrome
     let pieShapes = pieMarks style spec data valueAxis frame plot
 
+    // Phase 3129 (D94) — a value outside the window has nothing here to drag.
+    let handles =
+        let numericPoints = spec.Kind = ChartKind.Scatter && not categoryAxis.IsTemporal
+
+        let across (h: DrawnHandle) : float =
+            match h.Handle.Moves, h.Point with
+            | ChartHandleMove.ReferenceLine _, _ -> plot.PlotX1
+            | _, Some(_, row) when numericPoints -> plot.XScaleRaw categoryAxis.XValues.[row]
+            | _ -> pointAcross data marks plot.PlotY1 h
+
+        let x (kind: DrawingScaleKind) : DrawingScale =
+            { Kind = kind
+              PlaceFrom = plot.XScale categoryAxis.XNiceLo
+              PlaceTo = plot.XScale categoryAxis.XNiceHi
+              ValueFrom = categoryAxis.XNiceLo
+              ValueTo = categoryAxis.XNiceHi }
+
+        let shown =
+            match categoryAxis.Window with
+            | None -> data
+            | Some(lo, hi) ->
+                let inside (h: DrawnHandle) =
+                    match h.Handle.Moves, h.Point with
+                    | _, Some(_, row) -> categoryAxis.Holds row
+                    | ChartHandleMove.ReferenceLine _, _ -> true
+                    | _ -> h.Now >= lo && h.Now <= hi
+
+                { data with
+                    Handles = Array.filter inside data.Handles }
+
+        drawingHandles shown false (valueScaleAt valueAxis (plot.PlotY1, plot.PlotY0)) x across spec
+
     // Phase 3128 (D92) — what lies along a windowed axis is cut at the plot's edges.
     // The chrome beside the plot does not lie along it, and is left alone.
     let cut: Shape list -> Shape list =
@@ -9151,7 +9308,7 @@ let private lowerVertical<'Msg>
           Description =
             accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
             |> Option.map TextSource.Literal
-          Handles = []
+          Handles = handles
           Manipulation = None }
       Measure =
         fun () ->
@@ -9583,6 +9740,11 @@ let private lowerHorizontalBar<'Msg>
 
     let titles = legendAndTitles style spec frame legendLayout plot axisChrome
 
+    let handles =
+        // A horizontal bar's x axis is its categories, which no handle moves along.
+        let along = valueScaleAt valueAxis (plotX0, plotX1)
+        drawingHandles data true along (along false) (pointAcross data marks plotY1) spec
+
     { Drawing =
         { ViewBox =
             { MinX = 0.0
@@ -9609,7 +9771,7 @@ let private lowerHorizontalBar<'Msg>
           Description =
             accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
             |> Option.map TextSource.Literal
-          Handles = []
+          Handles = handles
           Manipulation = None }
       Measure =
         fun () ->
@@ -9625,7 +9787,7 @@ let private lowerHorizontalBar<'Msg>
                 XLabelDegrees = if n = 0 then None else Some 0.0
                 XLabelStride = min 1 n
                 TruncatedCategoryLabels = truncatedCount data.Categories categoryTexts }
-      Readout = fun () -> Some(legendReadout style data valueAxis titles.LegendBoxes) }
+      Readout = fun () -> Some(legendReadout spec style data valueAxis titles.LegendBoxes) }
 
 /// One chart's lowering from its rows read once (Phase 3059): `spec` with its
 /// layout neutralised (`layoutSpec`), the rows in drawing order and the series
@@ -9672,12 +9834,15 @@ let private lowerSortedWith<'Msg>
 /// (`layoutSpec`), then — Phase 2654 (D39) — a declared order applied BEFORE
 /// layout, so every stage reads the rows in it and nothing else needs to know,
 /// then the series read off them.
+///
+/// Phase 3129 (D94) — a handle's own line is an annotation from here on, at the value `held`.
 let private readRows<'Msg>
+    (held: (int * float) list)
     (muted: int list)
     (spec: ChartSpec<'Msg>)
     (rows: Row list)
     : ChartSpec<'Msg> * Row list * SeriesData =
-    let spec = layoutSpec spec
+    let spec = layoutSpec spec |> withHandleLines held
     let rows = sortedRows spec rows
     spec, rows, seriesData muted spec rows
 
@@ -9691,7 +9856,7 @@ let private lowerRowsWith<'Msg>
     (spec: ChartSpec<'Msg>)
     (rows: Row list)
     : Lowered =
-    let spec, rows, data = readRows muted spec rows
+    let spec, rows, data = readRows [] muted spec rows
     lowerSortedWith None shared layoutClauses style spec rows data
 
 /// Phase 2843 (D86) — the facet grid, over the rows read once (`readRows`).
@@ -9846,7 +10011,7 @@ let private lowerFaceted<'Msg>
                 facetedMeasures
                     (sharedMeasures style spec data categoryAxis legendLayout plot [] [])
                     (panels |> List.map (fun (_, measure) -> measure ()))
-          Readout = fun () -> Some(legendReadout style data valueAxis titles.LegendBoxes) }
+          Readout = fun () -> Some(legendReadout spec style data valueAxis titles.LegendBoxes) }
 
 /// The drawing a refused lowering produces (Phase 790) under an explicit style:
 /// the style's canvas, no shapes, and the refusal as the a11y `<desc>` — bounded
@@ -10055,7 +10220,7 @@ let private admit<'Msg>
             match
                 rows
                 |> List.map (fun r -> BindingResolver.projectRowFieldString r spec.XField)
-                |> List.filter (timePlace spec >> Option.isNone)
+                |> List.filter (ChartColumns.timePlace spec >> Option.isNone)
             with
             | [] -> Ok admitted
             | first :: _ as unplaced -> Error(NotAnInstant(clampText summaryMaxNameChars first, List.length unplaced))
@@ -10126,15 +10291,98 @@ let private readAdmitted<'Msg> (admitted: Admitted<'Msg>) : Read<'Msg> =
     match admitted with
     | Admitted.Heatmap(spec, rows, grid) -> Read.Heatmap(spec, rows, grid)
     | Admitted.Series(spec, rows) ->
-        let layout, sorted, data = readRows [] spec rows
+        let layout, sorted, data = readRows [] [] spec rows
         Read.Series(spec, layout, sorted, data)
 
-/// A reading with series muted: the same rows, read without them.
-let private mutedRead<'Msg> (muted: int list) (read: Read<'Msg>) : Read<'Msg> =
-    match read, muted with
-    | _, []
-    | Read.Heatmap _, _ -> read
-    | Read.Series(spec, layout, sorted, _), _ -> Read.Series(spec, layout, sorted, seriesData muted layout sorted)
+/// A reading as a reader has it: the same rows, read without the muted series, and — Phase
+/// 3129 (D94) — with each value a handle holds in place of the cell or the line it moves,
+/// so the marks, their words, the readout and the table all say it.
+///
+/// The rows keep the order their own values gave them, and the axes keep the extent of the
+/// chart at rest, which reaches both ends of every handle: nothing but the moved value moves
+/// under a drag.
+let private viewedRead<'Msg> (view: ChartView) (read: Read<'Msg>) : Read<'Msg> =
+    match read with
+    | Read.Heatmap _ -> read
+    | Read.Series(spec, layout, sorted, data) ->
+        let rest =
+            if List.isEmpty view.Muted then
+                data
+            else
+                seriesData view.Muted layout sorted
+
+        let held =
+            view.Held
+            |> List.filter (fun (i, _) -> data.Handles |> Array.exists (fun h -> h.Index = i))
+
+        if List.isEmpty held then
+            Read.Series(spec, layout, sorted, rest)
+        else
+            let points =
+                [ for h in data.Handles do
+                      match h.Point, List.tryFind (fst >> (=) h.Index) held with
+                      | Some at, Some(_, v) -> yield at, v
+                      | _ -> () ]
+
+            /// The columns of an interval about a moved value, where no series draws them.
+            let about (j: int) : string list =
+                data.Plotted.[j].Interval
+                |> Option.map (fun ends -> [ ends.Low; ends.High ])
+                |> Option.defaultValue []
+                |> List.filter (fun column -> data.Plotted |> Array.forall (fun s -> s.Field <> column))
+
+            let rows =
+                if List.isEmpty points then
+                    sorted
+                else
+                    sorted
+                    |> List.mapi (fun i row ->
+                        points
+                        |> List.fold
+                            (fun row ((j, at), v) ->
+                                if at = i then
+                                    about j
+                                    |> List.fold (fun row column -> Map.remove column row) row
+                                    |> Map.add data.Plotted.[j].Field (v :> obj)
+                                else
+                                    row)
+                            row)
+
+            let layout = layoutSpec spec |> withHandleLines held
+            let moved = seriesData view.Muted layout rows
+
+            // A low and a high measured about the value that was there say nothing of the
+            // one that is, and neither does the fact it was drawn from.
+            let without (cells: 'a option array array) : 'a option array array =
+                cells
+                |> Array.mapi (fun j column ->
+                    if points |> List.exists (fun ((series, _), _) -> series = j) then
+                        column
+                        |> Array.mapi (fun i cell ->
+                            if points |> List.exists (fun (at, _) -> at = (j, i)) then
+                                None
+                            else
+                                cell)
+                    else
+                        column)
+
+            Read.Series(
+                spec,
+                layout,
+                rows,
+                { moved with
+                    DataMin = rest.DataMin
+                    DataMax = rest.DataMax
+                    RightExtent = rest.RightExtent
+                    Intervals = without moved.Intervals
+                    Facts = without moved.Facts
+                    Handles =
+                        rest.Handles
+                        |> Array.map (fun h ->
+                            match List.tryFind (fst >> (=) h.Index) held with
+                            | Some(_, v) -> { h with Now = v }
+                            | None -> h) }
+            )
 
 /// The lowering of a chart read once, under `style`, over a window of its x axis.
 let private lowerRead<'Msg> (window: ChartWindow option) (style: ChartStyle) (read: Read<'Msg>) : Lowered =
@@ -10419,9 +10667,18 @@ type StagedChart<'Msg>
         rows: Row seq,
         limits: ChartLimits,
         lower: ChartView -> ChartStyle -> Result<DrawingSpec * (unit -> ChartReadout option), ChartRefusal>,
-        table: Lazy<Accessibility.ChartTable option>,
-        drawnRows: Lazy<Row list>
+        table: ChartView -> Accessibility.ChartTable option,
+        drawnRows: ChartView -> Row list
     ) =
+    let wholeTable = lazy (table ChartView.whole)
+    let wholeRows = lazy (drawnRows ChartView.whole)
+
+    /// What the table and the export change with: the values held, and nothing a reader
+    /// only looks through.
+    let heldAlone (view: ChartView) : ChartView =
+        { ChartView.whole with
+            Held = view.Held }
+
     let mutable lowered: (ChartView * ChartStyle * Result<DrawingSpec * Lazy<ChartReadout option>, ChartRefusal>) list =
         []
 
@@ -10469,11 +10726,26 @@ type StagedChart<'Msg>
     member _.Lowerings = List.length lowered
 
     /// The data table: `tableModelWith limits spec rows`.
-    member _.Table = table.Force()
+    member _.Table = wholeTable.Force()
+
+    /// The data table with the values a reader holds in place of the cells they moved
+    /// (Phase 3129, D94).
+    member _.TableOf(view: ChartView) : Accessibility.ChartTable option =
+        if List.isEmpty view.Held then
+            wholeTable.Force()
+        else
+            table (heldAlone view)
 
     /// The rows in drawing order, an export's records (`sortedRows`): empty for a
     /// chart the caps refuse.
-    member _.DrawnRows = drawnRows.Force()
+    member _.DrawnRows = wholeRows.Force()
+
+    /// The rows in drawing order with the values a reader holds in them.
+    member _.DrawnRowsOf(view: ChartView) : Row list =
+        if List.isEmpty view.Held then
+            wholeRows.Force()
+        else
+            drawnRows (heldAlone view)
 
 /// Read a chart once under explicit cost caps (Phase 3059). Nothing is read until
 /// a drawing, the table or the drawn rows are first asked for.
@@ -10487,22 +10759,58 @@ let stageWith<'Msg> (limits: ChartLimits) (spec: ChartSpec<'Msg>) (rows: Row seq
         (fun view style ->
             read.Force()
             |> Result.map (fun read ->
-                let lowered = lowerRead view.Window style (mutedRead view.Muted read)
+                let lowered = lowerRead view.Window style (viewedRead view read)
                 lowered.Drawing, lowered.Readout)),
-        lazy (read.Force() |> Result.toOption |> Option.bind tableOfRead),
-        lazy
-            (match read.Force() with
-             | Ok(Read.Series(_, _, sorted, _)) -> sorted
-             | Ok(Read.Heatmap(spec, rows, _)) -> sortedRows spec rows
-             | Error _ -> [])
+        (fun view -> read.Force() |> Result.toOption |> Option.bind (viewedRead view >> tableOfRead)),
+        (fun view ->
+            match read.Force() |> Result.map (viewedRead view) with
+            | Ok(Read.Series(_, _, sorted, _)) -> sorted
+            | Ok(Read.Heatmap(spec, rows, _)) -> sortedRows spec rows
+            | Error _ -> [])
     )
 
 /// Read a chart once under the shipped default caps, the ones `lower` draws under.
 let stage<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : StagedChart<'Msg> =
     stageWith ChartLimits.defaults spec rows
 
+/// A chart's source rows with the values its handles hold in the cells they move (Phase
+/// 3129, D94), so that the row a click publishes is the one that was drawn.
+let heldInRows<'Msg> (view: ChartView) (spec: ChartSpec<'Msg>) (rows: Row list) : Row list =
+    let moved =
+        [ for i, v in view.Held do
+              match spec.Handles.[i].Moves with
+              | ChartHandleMove.Point(_, _, field, x) when (ChartColumns.handleProblem spec i).IsNone ->
+                  yield field, x, v
+              | _ -> () ]
+
+    if List.isEmpty moved then
+        rows
+    else
+        let keys =
+            rows
+            |> List.map (fun r -> BindingResolver.projectRowFieldString r spec.XField)
+            |> List.toArray
+
+        moved
+        |> List.fold
+            (fun rows (field, x, v) ->
+                match keys |> Array.tryFindIndex (isRowAt spec x) with
+                | Some at ->
+                    rows
+                    |> List.mapi (fun i row ->
+                        if i = at && (presentValueOf row field).IsSome then
+                            Map.add field (v :> obj) row
+                        else
+                            row)
+                | None -> rows)
+            rows
+
 /// The data table of a chart read once (`StagedChart.Table`).
 let tableOfStaged<'Msg> (staged: StagedChart<'Msg>) : Accessibility.ChartTable option = staged.Table
+
+/// The data table of a chart read once, in a reader's view of it (`StagedChart.TableOf`).
+let tableOfStagedView<'Msg> (view: ChartView) (staged: StagedChart<'Msg>) : Accessibility.ChartTable option =
+    staged.TableOf view
 
 // ═══ Sparkline → Drawing lowering (Phase 1098) ═══════════════════════════════
 //
@@ -11152,13 +11460,15 @@ let renderStagedSvgAt<'Msg>
     renderStagedViewAt ChartView.whole layout provenance sources textOf staged
 
 /// The view every host draws first (Phase 3128, D92): the window state holds under the
-/// chart's `viewportStateKey`, and nothing muted. The whole chart where it declares
-/// none or state holds none.
+/// chart's `viewportStateKey`, the values it holds under the handles' keys (Phase 3129,
+/// D94), and nothing muted. The whole chart, at rest, where it declares none or state
+/// holds none.
 let viewInState<'Msg> (sources: BindingResolver.BindingSources) (spec: ChartSpec<'Msg>) : ChartView =
     { ChartView.whole with
         Window =
             spec.ViewportStateKey
-            |> Option.bind (readWindow (BindingResolver.stateJVal sources) spec) }
+            |> Option.bind (readWindow (BindingResolver.stateJVal sources) spec)
+        Held = readHandles (BindingResolver.stateJVal sources) spec }
 
 /// `renderSvgViaAt` for the `Wide` layout — the pre-2777 entry point.
 let renderSvgVia<'Msg>

@@ -1388,7 +1388,9 @@ let drawingHandles: Node<obj> =
                         XBounds = Some { Min = 4.0; Max = 96.0 }
                         YBounds = Some { Min = 4.0; Max = 60.0 }
                         Step = Some 1.0
-                        HitRadius = Some 4.5 }
+                        HitRadius = Some 4.5
+                        XScale = None
+                        YScale = None }
                       { Id = "pB"
                         Label = TextSource.Bound(Binding.State("pt.b.label", Some "Point B"))
                         XStateKey = Some "pt.b.x"
@@ -1398,7 +1400,57 @@ let drawingHandles: Node<obj> =
                         XBounds = Some { Min = 4.0; Max = 96.0 }
                         YBounds = Some { Min = 4.0; Max = 60.0 }
                         Step = None
-                        HitRadius = None } ] }
+                        HitRadius = None
+                        XScale = None
+                        YScale = None } ] }
+        ))
+        None
+
+/// Phase 3129 (D94) — handles that hold a value and not a place: a scale on each axis kind.
+[<NodeFixture "Display/Drawing (Phase 3129 — handles on a scale: xScale and yScale)">]
+let drawingHandlesOnAScale: Node<obj> =
+    let on kind placeFrom placeTo valueFrom valueTo : DrawingScale =
+        { Kind = kind
+          PlaceFrom = placeFrom
+          PlaceTo = placeTo
+          ValueFrom = valueFrom
+          ValueTo = valueTo }
+
+    let along id label key place scale : DrawingHandle =
+        { Defaults.drawingHandle id (TextSource.Literal label) with
+            XStateKey = Some key
+            Y = Some place
+            XScale = Some scale }
+
+    node
+        "drawing-handles-scaled"
+        (NodeKind.Drawing(
+            { Defaults.drawing with
+                ViewBox =
+                    { MinX = 0.0
+                      MinY = 0.0
+                      Width = 120.0
+                      Height = 80.0 }
+                Shapes = [ Shape.Line(10.0, 10.0, 110.0, 10.0, styledDraw "#3366cc" "#102040") ]
+                Style = bareDrawStyle
+                Title = Some(TextSource.Literal "Values along a line")
+                Handles =
+                    [ { Defaults.drawingHandle "level" (TextSource.Literal "Level") with
+                          YStateKey = Some "level"
+                          X = Some 5.0
+                          Y = Some 40.0
+                          YBounds = Some { Min = 0.0; Max = 100.0 }
+                          Step = Some 2.5
+                          YScale = Some(on DrawingScaleKind.Linear 70.0 10.0 0.0 100.0) }
+                      along "cost" "Cost" "cost" 20.0 (on DrawingScaleKind.Log10 10.0 110.0 1.0 10000.0)
+                      along "gain" "Gain" "gain" 35.0 (on (DrawingScaleKind.SymLog 10.0) 10.0 110.0 -1000.0 1000.0)
+                      along "launch" "Launch" "launch" 50.0 (on DrawingScaleKind.Day 10.0 110.0 20454.0 20819.0)
+                      along
+                          "cutover"
+                          "Cut-over"
+                          "cutover"
+                          65.0
+                          (on (DrawingScaleKind.Instant true) 10.0 110.0 1775030400000.0 1775116800000.0) ] }
         ))
         None
 
@@ -5295,6 +5347,42 @@ let chartExploration: Node<obj> =
                 ViewportStateKey = Some "traffic.window"
                 BrushStateKey = Some "traffic.selection"
                 ShowNavigator = true }
+        ))
+        None
+
+/// Phase 3129 (D94) — what a reader may drag on a chart: a line at a value, with a step, a
+/// marker on the time axis, and one plotted value.
+[<NodeFixture "Visualisation/Chart (Phase 3129 — handles: values a reader drags)">]
+let chartHandles: Node<obj> =
+    node
+        "chart-handles"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("orders", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Line
+                XField = "day"
+                YFields = [ "orders" ]
+                XScale = Some ChartXScale.Temporal
+                Handles =
+                    [ { Fuaran.movableLine "Target" "orders.target" (0.0, 100.0) 40.0 with
+                          Step = Some 5.0 }
+                      Fuaran.movableMarker "Launch" "orders.launch" ("2026-01-01", "2026-03-31") "2026-02-01"
+                      Fuaran.movablePoint "Expected in March" "orders.march" (0.0, 100.0) "orders" "2026-03-01" ] }
+        ))
+        None
+
+/// Phase 3129 (D94) — a line across a numeric x axis.
+[<NodeFixture "Visualisation/Chart (Phase 3129 — a handle on a numeric x axis)">]
+let chartHandleAcross: Node<obj> =
+    node
+        "chart-handle-x"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("prices", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Scatter
+                XField = "price"
+                YFields = [ "volume" ]
+                Handles = [ Fuaran.movableLineX "Ceiling" "ceiling" (0.0, 60.0) 32.5 ] }
         ))
         None
 

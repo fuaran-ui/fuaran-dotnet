@@ -391,6 +391,8 @@ let drawingHandle (id: string) (label: TextSource) : DrawingHandle =
       Y = Option.None
       XBounds = Option.None
       YBounds = Option.None
+      XScale = Option.None
+      YScale = Option.None
       Step = Option.None
       HitRadius = Option.None }
 
@@ -607,6 +609,7 @@ let chart<'Msg> : ChartSpec<'Msg> =
       ViewportStateKey = Option.None
       BrushStateKey = Option.None
       ShowNavigator = false
+      Handles = []
       OnPointClick = Option.None
       Stacked = false }
 

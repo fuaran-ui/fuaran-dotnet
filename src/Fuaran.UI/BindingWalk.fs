@@ -2534,7 +2534,13 @@ let private walkTree<'Msg>
 
             // Phase 3128 (D92, D93) — the window and the selection are read back to draw
             // them and written as the reader makes them, each one value at its key.
-            for key in List.choose id [ c.ViewportStateKey; c.BrushStateKey ] do
+            // Phase 3129 (D94) — and so is the value each handle moves.
+            for h in c.Handles do
+                recordText inUses readerId h.Label
+
+            for key in
+                List.choose id [ c.ViewportStateKey; c.BrushStateKey ]
+                @ (c.Handles |> List.map _.StateKey) do
                 noteStateRead inUses key
 
                 if analysis then

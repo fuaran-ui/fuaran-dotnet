@@ -632,6 +632,10 @@ let private changes: (string * (ChartSpec<obj> -> ChartSpec<obj>)) list =
           { s with
               BrushStateKey = Some "selection" })
       "navigated", (fun s -> { s with ShowNavigator = true })
+      "draggable",
+      (fun s ->
+          { s with
+              Handles = [ Fuaran.movableLine "Target" "target" (0.0, 60.0) 25.0 ] })
       "names at the ends",
       (fun s ->
           { s with
@@ -852,7 +856,8 @@ let agChartTests =
                         "Markers"
                         "ViewportStateKey"
                         "BrushStateKey"
-                        "ShowNavigator" ])
+                        "ShowNavigator"
+                        "Handles" ])
                   "the members `project` reads"
           }
 

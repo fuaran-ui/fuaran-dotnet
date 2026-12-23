@@ -2523,6 +2523,70 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.showNavigator"
         IsOp = false
         Description = "A Chart showNavigator spelled as a STRING (Phase 3128)" }
+      // Phase 3129 (D94) — the values a reader drags, and the scales a handle reads them by.
+      { Id = "reject-chart-handles-object"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","handles":{"label":"T","moves":{"$type":"ReferenceLine","max":9,"min":0,"value":4},"stateKey":"t"},"kind":"Line","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles"
+        IsOp = false
+        Description = "A Chart handles written as one handle, not a list of them (Phase 3129)" }
+      { Id = "reject-chart-handle-move-unknown"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","handles":[{"label":"T","moves":{"$type":"RangeBand","max":9,"min":0},"stateKey":"t"}],"kind":"Line","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.handles[0].moves.$type"
+        IsOp = false
+        Description = "A chart handle that moves something no handle does (Phase 3129)" }
+      { Id = "reject-chart-handle-missing-ends"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","handles":[{"label":"T","moves":{"$type":"ReferenceLine","min":0,"value":4},"stateKey":"t"}],"kind":"Line","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.handles[0].moves.max"
+        IsOp = false
+        Description = "A chart handle with one end: the axis would follow the drag (Phase 3129)" }
+      { Id = "reject-chart-handle-missing-state-key"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","handles":[{"label":"T","moves":{"$type":"ReferenceLine","max":9,"min":0,"value":4}}],"kind":"Line","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.handles[0].stateKey"
+        IsOp = false
+        Description = "A chart handle with nowhere to hold its value (Phase 3129)" }
+      { Id = "reject-chart-handle-date-invalid"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","handles":[{"label":"T","moves":{"$type":"EventMarker","at":"soon","max":"2026-03-01","min":"2026-01-01"},"stateKey":"t"}],"kind":"Line","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].moves.at"
+        IsOp = false
+        Description = "A chart handle at a date that is none (Phase 3129)" }
+      { Id = "reject-chart-handle-step-string"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","handles":[{"label":"T","moves":{"$type":"Point","max":9,"min":0,"series":"v","x":"Mon"},"stateKey":"t","step":"1"}],"kind":"Line","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.handles[0].step"
+        IsOp = false
+        Description = "A chart handle's step spelled as a STRING (Phase 3129)" }
+      { Id = "reject-drawing-scale-kind-unknown"
+        Json =
+          """{"id":"d","kind":{"$type":"Drawing","handles":[{"id":"a","label":"A","yScale":{"kind":{"$type":"Sqrt"},"placeFrom":90,"placeTo":10,"valueFrom":0,"valueTo":5},"yStateKey":"a"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.handles[0].yScale.kind.$type"
+        IsOp = false
+        Description = "A drawing handle's scale of a kind there is not (Phase 3129)" }
+      { Id = "reject-drawing-scale-missing-value"
+        Json =
+          """{"id":"d","kind":{"$type":"Drawing","handles":[{"id":"a","label":"A","yScale":{"kind":{"$type":"Linear"},"placeFrom":90,"placeTo":10,"valueFrom":0},"yStateKey":"a"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.handles[0].yScale.valueTo"
+        IsOp = false
+        Description = "A drawing handle's scale with a value at one place only (Phase 3129)" }
+      { Id = "reject-drawing-scale-symlog-missing-threshold"
+        Json =
+          """{"id":"d","kind":{"$type":"Drawing","handles":[{"id":"a","label":"A","yScale":{"kind":{"$type":"SymLog"},"placeFrom":90,"placeTo":10,"valueFrom":0,"valueTo":5},"yStateKey":"a"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.handles[0].yScale.kind.linearThreshold"
+        IsOp = false
+        Description = "A SymLog drawing scale with no linearThreshold (Phase 3129)" }
       // ─── Phase 1122 — the timed-advance interval's POSITIVE floor ─────
       //
       // Three vectors, and each pins a different way the slot can be got

@@ -32,13 +32,16 @@ type ChartStop =
 type ChartWindow = { From: ChartStop; To: ChartStop }
 
 /// What a reader has done to a chart: the series muted, by their place in the
-/// chart's own order, and the stretch of the x axis it is drawn over.
+/// chart's own order, the stretch of the x axis it is drawn over, and — Phase 3129
+/// (D94) — the values its handles hold, by their place in `ChartSpec.Handles` and in
+/// their axis's own units.
 type ChartView =
     { Muted: int list
-      Window: ChartWindow option }
+      Window: ChartWindow option
+      Held: (int * float) list }
 
     /// The chart as its author stated it.
-    static member whole: ChartView = { Muted = []; Window = None }
+    static member whole: ChartView = { Muted = []; Window = None; Held = [] }
 
 /// How a chart's x axis places a row.
 [<RequireQualifiedAccess>]
@@ -133,6 +136,9 @@ type ChartReadout =
         YAt: float -> float
         /// A value of the left axis as every readout writes it.
         ValueWords: float -> string
+        /// Phase 3129 (D94) — a value of the axis the chart's nth handle moves along, as that
+        /// axis writes one.
+        HandleWords: int -> float -> string
     }
 
 // ── Windows ─────────────────────────────────────────────────────────────────
@@ -195,6 +201,44 @@ let readValueRange (read: string -> JVal option) (key: string) : (float * float)
     with
     | Some(ChartStop.Number lo, ChartStop.Number hi) when lo <= hi -> Some(lo, hi)
     | _ -> None
+
+/// What an axis a handle moves along is written in (Phase 3129, D94).
+let handleKind (spec: ChartSpec<'Msg>) (handle: ChartHandle) : DrawingScaleKind =
+    let onValues (scale: ChartYScale option) =
+        match scale with
+        | Some ChartYScale.Log10 -> DrawingScaleKind.Log10
+        | Some(ChartYScale.SymLog threshold) -> DrawingScaleKind.SymLog threshold
+        | Some ChartYScale.IncludeZero
+        | Some ChartYScale.FitData
+        | None -> DrawingScaleKind.Linear
+
+    match handle.Moves with
+    | ChartHandleMove.ReferenceLine _ -> onValues spec.YScale
+    | ChartHandleMove.ReferenceLineX _ -> DrawingScaleKind.Linear
+    | ChartHandleMove.EventMarker(at, _, _) ->
+        if spec.XScale = Some ChartXScale.Instant then
+            DrawingScaleKind.Instant(DrawingScales.isZoned at)
+        else
+            DrawingScaleKind.Day
+    | ChartHandleMove.Point(_, _, field, _) ->
+        spec.Series
+        |> Option.defaultValue []
+        |> List.tryFind (fun s -> s.Field = field)
+        |> Option.exists ChartColumns.isSecondary
+        |> fun secondary -> onValues (if secondary then spec.Y2Scale else spec.YScale)
+
+/// The values state holds under a chart's handles (Phase 3129, D94): each at the nearer
+/// end where it lies beyond one, and none where state holds nothing the axis can place,
+/// which rests the handle.
+let readHandles (read: string -> JVal option) (spec: ChartSpec<'Msg>) : (int * float) list =
+    spec.Handles
+    |> List.indexed
+    |> List.choose (fun (i, handle) ->
+        let least, most = ChartColumns.handleEnds spec handle
+
+        read handle.StateKey
+        |> Option.bind (DrawingScales.ofHeld (handleKind spec handle))
+        |> Option.map (fun v -> i, v |> max least |> min most))
 
 /// The window from one stop to another.
 let windowOf (readout: ChartReadout) (first: int, last: int) : ChartWindow =

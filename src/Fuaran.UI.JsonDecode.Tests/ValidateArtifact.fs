@@ -311,7 +311,19 @@ let all: Vector list =
       v
           "validate-pie-with-a-window"
           "A Pie that declares viewportStateKey (FUARAN172). It has no x axis to draw a part of."
-          """{"id":"c","kind":{"$type":"Chart","kind":"Pie","source":{"$type":"Static","value":[{"amount":3,"channel":"Search"}]},"viewportStateKey":"view","xField":"channel","yFields":["amount"]}}""" ]
+          """{"id":"c","kind":{"$type":"Chart","kind":"Pie","source":{"$type":"Static","value":[{"amount":3,"channel":"Search"}]},"viewportStateKey":"view","xField":"channel","yFields":["amount"]}}"""
+      v
+          "validate-chart-handles"
+          "A Chart with five handles a reader could not drag as declared (FUARAN217): a series the chart does not have, a window's own key, ends out of order, a key another handle holds, and a marker with no time axis. Each is one finding on the chart, naming its handle."
+          """{"id":"c","kind":{"$type":"Chart","handles":[{"label":"A","moves":{"$type":"Point","max":9,"min":0,"series":"away","x":"Jan"},"stateKey":"a"},{"label":"B","moves":{"$type":"ReferenceLine","max":9,"min":0,"value":4},"stateKey":"view"},{"label":"C","moves":{"$type":"ReferenceLine","max":0,"min":9,"value":4},"stateKey":"c"},{"label":"D","moves":{"$type":"ReferenceLine","max":9,"min":0,"value":4},"stateKey":"a"},{"label":"E","moves":{"$type":"EventMarker","at":"2026-01-02","max":"2026-01-03","min":"2026-01-01"},"stateKey":"e"}],"kind":"Line","source":{"$type":"Static","value":[{"home":3,"month":"Jan"}]},"viewportStateKey":"view","xField":"month","yFields":["home"]}}"""
+      v
+          "validate-chart-handle-in-a-stack"
+          "A Chart that would let a reader drag one part of a stack (FUARAN217), which would move every part above it."
+          """{"id":"c","kind":{"$type":"Chart","handles":[{"label":"A","moves":{"$type":"Point","max":9,"min":0,"series":"home","x":"Jan"},"stateKey":"a"}],"kind":"Bar","source":{"$type":"Static","value":[{"away":2,"home":3,"month":"Jan"}]},"stacked":true,"xField":"month","yFields":["home","away"]}}"""
+      v
+          "validate-drawing-handle-scale"
+          "A Drawing whose handles have scales no value can be read back from (FUARAN216): one place for two values, and a logarithm that starts at zero."
+          """{"id":"d","kind":{"$type":"Drawing","handles":[{"id":"flat","label":"Flat","yScale":{"kind":{"$type":"Linear"},"placeFrom":10,"placeTo":10,"valueFrom":0,"valueTo":5},"yStateKey":"flat"},{"id":"log","label":"Log","xScale":{"kind":{"$type":"Log10"},"placeFrom":0,"placeTo":100,"valueFrom":0,"valueTo":1000},"xStateKey":"log"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}""" ]
 
 /// Every node object in a canonical document, in document order, with its
 /// JSONPath. A node is the root or an object at a position that holds one

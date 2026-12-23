@@ -1496,6 +1496,22 @@ donut chart '{nodeId}' {problem} (Phase 3127)
 chart '{nodeId}' {problem} (Phase 3128)
 ```
 
+#### `FUARAN216` — Error
+
+`DrawingHandleScaleInvalid` (Phase 3129)
+
+```text
+drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') {axis}Scale cannot be turned back into a value: {detail} (Phase 3129)
+```
+
+#### `FUARAN217` — Error
+
+`ChartHandleInvalid` (Phase 3129)
+
+```text
+chart '{nodeId}' {problem} (Phase 3129)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

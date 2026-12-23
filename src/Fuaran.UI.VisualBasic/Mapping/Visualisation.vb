@@ -47,6 +47,7 @@ Friend Module VisualisationMapping
                 .ViewportStateKey = OptStr(el, "viewport-state-key"),
                 .BrushStateKey = OptStr(el, "brush-state-key"),
                 .ShowNavigator = AttrBool(el, "show-navigator"),
+                .Handles = ReadHandles(el),
                 .Stacked = AttrBool(el, "stacked")})
 
         d("Table") = Function(el) Csharp.Fuaran.Table(
@@ -248,6 +249,53 @@ Friend Module VisualisationMapping
 
         If annotations.Count = 0 Then Return Nothing
         Return annotations
+    End Function
+
+    ''' <summary>
+    ''' Phase 3129 — what a reader drags: &lt;Handle label="Target" state-key="target"
+    ''' value="50" min="0" max="100"/&gt;. The attributes a &lt;Handle&gt; carries say what it
+    ''' moves: <c>value</c> a line, <c>x-value</c> a line across a numeric x axis,
+    ''' <c>date</c> a marker on a time axis, and <c>series</c> with <c>x</c> one plotted value.
+    ''' </summary>
+    Private Function ReadHandles(el As XElement) As IEnumerable(Of Csharp.ChartHandle)
+        Dim found = New List(Of Csharp.ChartHandle)
+
+        For Each h In ChildElements(el, "Handle")
+            Dim forms = {"value", "x-value", "date", "series"}.Where(Function(name) HasAttr(h, name)).ToList()
+
+            If forms.Count <> 1 Then
+                Throw New ArgumentException(
+                    "<Handle> moves ONE thing: it carries exactly one of 'value', 'x-value', 'date', or 'series' with 'x'.")
+            End If
+
+            For Each ending In {"min", "max"}
+                If Not HasAttr(h, ending) Then
+                    Throw New ArgumentException(
+                        $"<Handle> carries no '{ending}' — a handle states both of the ends it moves between.")
+                End If
+            Next
+
+            Dim label = OptText(h, "label").GetValueOrDefault()
+            Dim key = Attr(h, "state-key")
+            Dim [step] = OptDoubleAttr(h, "step")
+
+            Select Case forms(0)
+                Case "value"
+                    found.Add(Csharp.ChartHandle.Line(
+                        label, key, AttrDouble(h, "value", 0.0), AttrDouble(h, "min", 0.0), AttrDouble(h, "max", 0.0), [step]))
+                Case "x-value"
+                    found.Add(Csharp.ChartHandle.LineX(
+                        label, key, AttrDouble(h, "x-value", 0.0), AttrDouble(h, "min", 0.0), AttrDouble(h, "max", 0.0), [step]))
+                Case "date"
+                    found.Add(Csharp.ChartHandle.Marker(
+                        label, key, Attr(h, "date"), Attr(h, "min"), Attr(h, "max"), [step]))
+                Case Else
+                    found.Add(Csharp.ChartHandle.Point(
+                        label, key, Attr(h, "series"), Attr(h, "x"), AttrDouble(h, "min", 0.0), AttrDouble(h, "max", 0.0), [step]))
+            End Select
+        Next
+
+        Return found
     End Function
 
     ''' <summary>

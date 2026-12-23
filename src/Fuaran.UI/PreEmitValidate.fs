@@ -2015,6 +2015,20 @@ type PreEmitDefect =
     /// and the problem.
     | ChartStateKeys of nodeId: string * problem: string
 
+    /// **FUARAN216 (Error)**. A drawing handle's `xScale` or `yScale` cannot be turned
+    /// back into a value (Phase 3129, D94): its two values or its two places are one, it
+    /// has no place for one of them or for a bound, or a symmetric-log threshold is not
+    /// above zero. Carries the node id, the handle, the axis and the detail.
+    | DrawingHandleScaleInvalid of nodeId: string * handleIndex: int * handleId: string * axis: string * detail: string
+
+    /// **FUARAN217 (Error)**. A `Chart` declares a handle a reader could not drag, or
+    /// whose value could not be held (Phase 3129, D94): on a chart with no value axis or
+    /// one in every panel, on a part of a stack, on a series or an axis the chart has not,
+    /// between two ends that are not in order or that the axis cannot place, or under a
+    /// key that is empty, host-reserved or already holds something else. Carries the node
+    /// id and the problem.
+    | ChartHandleInvalid of nodeId: string * problem: string
+
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
     ///
@@ -3580,7 +3594,21 @@ module DefectCodes =
               "donut chart '{nodeId}' {problem} (Phase 3127)",
               "Phase 3127"
           )
-          row ("ChartStateKeys", "FUARAN215", Severity.Error, "chart '{nodeId}' {problem} (Phase 3128)", "Phase 3128") ]
+          row ("ChartStateKeys", "FUARAN215", Severity.Error, "chart '{nodeId}' {problem} (Phase 3128)", "Phase 3128")
+          row (
+              "DrawingHandleScaleInvalid",
+              "FUARAN216",
+              Severity.Error,
+              "drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') {axis}Scale cannot be turned back into a value: {detail} (Phase 3129)",
+              "Phase 3129"
+          )
+          row (
+              "ChartHandleInvalid",
+              "FUARAN217",
+              Severity.Error,
+              "chart '{nodeId}' {problem} (Phase 3129)",
+              "Phase 3129"
+          ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
         table |> List.map (fun r -> r.Variant, r) |> Map.ofList
@@ -4338,6 +4366,15 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
         "ChartHistogramShape", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.ChartDonutShape(nodeId, problem) -> "ChartDonutShape", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.ChartStateKeys(nodeId, problem) -> "ChartStateKeys", [ "nodeId", nodeId; "problem", problem ]
+    | PreEmitDefect.DrawingHandleScaleInvalid(nodeId, handleIndex, handleId, axis, detail) ->
+        "DrawingHandleScaleInvalid",
+        [ "nodeId", nodeId
+          "handleIndex", string handleIndex
+          "handleId", handleId
+          "axis", axis
+          "detail", detail ]
+    | PreEmitDefect.ChartHandleInvalid(nodeId, problem) ->
+        "ChartHandleInvalid", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.DrawingStrokeDashInvalid(nodeId, problem) ->
         "DrawingStrokeDashInvalid", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, reason) ->
@@ -6473,6 +6510,17 @@ module private ChartRules =
                 "showNavigator"
                 "declares showNavigator without viewportStateKey; the navigator moves a window, so name the State key it is held under"
 
+    /// Phase 3129 (D94) — what a reader may drag (FUARAN217), each handle for the first
+    /// thing wrong with it.
+    let private handles (ctx: WalkContext) (nodeId: string) (spec: ChartSpec<'Msg>) : unit =
+        spec.Handles
+        |> List.iteri (fun i _ ->
+            match ChartColumns.handleProblem spec i with
+            | Some problem ->
+                ctx.Defects.Add(PreEmitDefect.ChartHandleInvalid(nodeId, sprintf "handles[%d] %s" i problem))
+                locateLast ctx (sprintf "handles[%d]" i)
+            | None -> ())
+
     let check (ctx: WalkContext) (n: Node<'Msg>) (spec: ChartSpec<'Msg>) : unit =
         let defects = ctx.Defects
         let producedSchemaOf = ctx.ProducedSchemaOf
@@ -6490,14 +6538,7 @@ module private ChartRules =
             | Some ChartXScale.Category
             | None -> false
 
-        // Where the axis puts a date address, in its own units: a `Temporal` axis
-        // discards the time of day and an `Instant` one keeps it.
-        let placeOf (iso: string) : float option =
-            if spec.XScale = Some ChartXScale.Instant then
-                HostPrelude.IsoDate.tryInstant iso
-            else
-                HostPrelude.IsoDate.tryParts iso
-                |> Option.map (fun (y, m, d) -> float (HostPrelude.IsoDate.daysFromCivil y m d))
+        let placeOf = ChartColumns.timePlace spec
 
         let placeable (iso: string) : bool = (placeOf iso).IsSome
 
@@ -6677,6 +6718,7 @@ module private ChartRules =
 
         seriesShape ctx n.Id kindName spec
         stateKeys ctx n.Id kindName spec
+        handles ctx n.Id spec
         valueScales ctx n.Id spec
 
         (match spec.Kind with
@@ -7557,6 +7599,25 @@ module private ContentRules =
                             )
                         | _ -> ()
 
+            // Phase 3129 (D94) — a scale states two values and where they stand; anything
+            // less has no inverse, and a drag along it would have no value.
+            let checkScale (idx: int) (h: DrawingHandle) (axis: string) (scale: DrawingScale option) bounds =
+                let detail =
+                    match scale with
+                    | None -> None
+                    | Some s when not (DrawingScales.isInvertible s) ->
+                        Some "it needs two different values, each of which it can place, at two different places"
+                    | Some s when
+                        bounds
+                        |> Option.exists (fun (b: RangePair) -> not (DrawingScales.hasPlaceFor s.Kind b.Min))
+                        ->
+                        Some(sprintf "it has no place for the lower of its %sBounds" axis)
+                    | Some _ -> None
+
+                match detail with
+                | Some detail -> defects.Add(PreEmitDefect.DrawingHandleScaleInvalid(n.Id, idx, h.Id, axis, detail))
+                | None -> ()
+
             for idx, h in spec.Handles |> List.indexed do
                 if System.String.IsNullOrWhiteSpace h.Id then
                     defects.Add(PreEmitDefect.DrawingHandleIdInvalid(n.Id, idx, h.Id, "handle id must be non-empty"))
@@ -7576,6 +7637,8 @@ module private ContentRules =
 
                 checkAxisBounds idx h "x" h.X h.XBounds
                 checkAxisBounds idx h "y" h.Y h.YBounds
+                checkScale idx h "x" h.XScale h.XBounds
+                checkScale idx h "y" h.YScale h.YBounds
 
                 match h.Step with
                 | Some st when not (isFinite st) ->

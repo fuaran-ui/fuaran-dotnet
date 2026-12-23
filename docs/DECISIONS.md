@@ -10,6 +10,71 @@ consequence.
 
 ---
 
+## 2026-12-23 — D94: a reader drags a value on a chart, and what the drag writes is the value, never a pixel
+
+**Decided (Phase 3129).** A drawing's handle (D70, Phase 3077) writes a place in its `viewBox`, so a threshold on a
+chart could be moved only by a host that turned pixels into values itself. `ChartSpec` gains `handles`, omitted when
+empty. Each holds ONE number or date under ONE state key, in the data's own terms, so a slider, a filter and a table on
+that key hold the same value. A chart without the member lowers to the bytes it always did.
+`chart-lowering/handles/` pins what every host draws.
+
+1. **A handle says what it moves, and draws it.** Four moves: `ReferenceLine` (a value of the left axis),
+   `ReferenceLineX` (a value of a numeric x axis), `EventMarker` (a day or an instant of a time axis) and `Point` (one
+   plotted value: a bar's cap, a line's or a forecast's knot, a scatter's dot). The first three draw their own line, as
+   an annotation of that name is drawn, with the handle's label. `min` and `max` are required.
+2. **State holds a scalar of the axis's kind.** A number; `YYYY-MM-DD` on a `Temporal` axis; on an `Instant` axis
+   `YYYY-MM-DDTHH:MM`, in UTC, with seconds only where they are not zero and with `Z` where the handle's own `at` states
+   a zone. These are the texts a `Date` and a `DateTime` control write (D93), so they share a key.
+3. **What state holds is drawn, wherever it came from.** A `Point`'s held value stands in for the row's before anything
+   is computed: the mark, its tooltip and label, the readout, the summary, the table and the exported file agree. So do
+   a server's drawing and its table, over seeded state.
+4. **No value is the resting place.** An unset key, a null, a text that names no value and a value of another kind all
+   leave the handle where the author put it. A `Point` rests at its row's value.
+5. **A value outside the ends is drawn at the nearer one**, and state keeps what it held until the handle is moved. A
+   row whose own value is outside them rests drawn at that value, with its handle at the nearer end.
+6. **The axis does not move under a drag.** It reaches the data at rest and both ends of every handle on it, from the
+   first drawing on. Rows stay in the order their resting values put them in.
+7. **A moved value has no interval and no fact.** Both were stated of the value the row had.
+8. **One function turns a value into a place, and one turns a place into a value**, for each of the scales: linear,
+   log10, symlog, day and instant. The lowering puts the scale on the drawing's handle (`xScale`, `yScale`: a kind, two
+   places and the two values there), and everything that moves a handle reads that. A `DrawingHandle` may state one
+   itself; its `x`, `y`, bounds and `step` are then in the scale's values.
+9. **A step is counted from `min`.** Values are `min`, `min` plus one step and so on, up to the last that is not past
+   `max`, written without the noise of floating point. `step` is in the axis's units: whole days on a `Temporal` axis,
+   seconds on an `Instant` one. With none, a value is rounded to a power of ten, a whole day or a clock step that is not
+   coarser than one unit of the drawing.
+10. **Arrows move by the step.** Right and Up go to a greater value, with Shift ten steps and with Ctrl a tenth, which
+    is never less than one step where there is a grid. With no `step` a press moves a hundredth of the scale's length, so
+    on a logarithm each press looks the same. Home goes to the resting place. Escape during a drag puts back what state
+    held before it.
+11. **State is written at every move**, as a drawing's handle does, so what shares the key follows the pointer. D92's
+    rule that a gesture writes when it ends is the window's: a window is a stretch being drawn, and this is a value.
+12. **A handle is a slider to assistive technology**: its label names it, its ends and its value are in the data's terms,
+    and its value in words is the axis's own. Drawings and charts share one control, over markup and over a canvas.
+13. **A handle comes before what it lies on.** A press on one never starts a zoom, a selection or the crosshair;
+    everywhere else on the plot they are as they were.
+14. **What is not drawn has no handle.** Outside a zoomed window, on a muted series, on an x no row has, and on a row
+    that is withheld or has no value, there is no handle and no tab stop. A value held for a window's other side or a
+    muted series still counts, and nothing in the page says a withheld row was named.
+15. **Refused** (FUARAN217): a `Point` on a stacked or normalized series, a series or an x the chart does not have, a
+    kind with no such axis, a facet grid, two handles on one key or on one value, a key empty, under `host.` or already
+    the chart's window or selection, ends not in order, a step that is not above zero, and a logarithm's end at or below
+    zero. The lowering draws the chart without a refused handle. FUARAN216 refuses a drawing's scale no value can be read
+    back from.
+16. **Static output says nothing of handles.** The marks are drawn. There is no slider, no tab stop and no state key.
+
+**Rejected.** Naming an annotation by its position: inserting one would move another's handle. Pixels in state: another
+chart, and the same chart at another width, would read another value. A record in state (`{value, series, x}`): no slider
+and no filter reads it. A case each for a bar's cap and a line's knot: they are one plotted value, and a mixed chart has
+both. Optional ends: the axis would follow the drag. A handle on a stack: moving one share moves all above it.
+
+**Consequence.** Every codec host owes `handles`, `xScale` and `yScale`. A host that lowers charts owes the lines, the
+axis and the scales. A host with a client that moves handles owes rulings 9 to 13. A host that draws static pages only
+draws the chart at rest, or over the state it is given, and says which. An adapter with its own surface declines a chart
+that declares any (D89).
+
+---
+
 ## 2026-12-22 — D93: a parameter reads one member of its source's value, and a chart's window is the pair a range control keeps
 
 **Decided (Phase 3255).** A `DateTimeRange` control keeps `{from, to}` under one key and a chart kept two scalars under
@@ -357,6 +422,7 @@ could not draw; it now decides that first, as a value, and declines the chart by
    | `legendPosition: EndsWithSeries` | `ends-with-series` | the same | AG has no names at the lines' ends |
    | Donut, Histogram | `donut`, `histogram` | the same | AG bins raw rows itself, and totals a withheld slice |
    | `viewportStateKey`, `brushStateKey`, `showNavigator` | `viewport-state`, `brush-state`, `navigator` | the same | AG keeps its zoom to itself, in its own terms (D92) |
+   | `handles` | `handles` | the same | AG has nothing a reader drags to a value (D94) |
    | a category on two rows of a Bar, Line or Area | `repeated-category` | the same | AG draws both at one place |
    | more derived series than a chart draws | `too-many-series` | the same | the lowering says so in its place |
 

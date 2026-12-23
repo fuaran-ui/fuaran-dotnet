@@ -184,7 +184,9 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // `fuaran-drawing-surface`, `fuaran-drawing-surface--dragging`).
 // Phase 3077 — interactive drawing handle overlay hooks (`fuaran-drawing-handles-overlay`,
 // `fuaran-drawing-handles`, `fuaran-drawing-handle`, `fuaran-drawing-handle--dragging`,
-// `fuaran-drawing-handle-hit`, `fuaran-drawing-handle-dot`).
+// `fuaran-drawing-handle-hit`, `fuaran-drawing-handle-dot`). Phase 3129 adds the target
+// and the grip of a handle on a scale (`fuaran-drawing-handle-touch`,
+// `fuaran-drawing-handle-grip`, `fuaran-drawing-handle-ridge`).
 // Phase 3158 — Appearance (`fuaran-appearance-{plain|subtle|outline|solid}`)
 // and SurfaceRole (`fuaran-surface-{canvas|region|sunken|chrome|overlay}`).
 // Phase 3206 — the narrow-screen facts (`fuaran-layout-grid-declared`,
@@ -196,7 +198,7 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // live (`fuaran-chart-explore`, `-explore-layer`, `-plot`, `-rule`, `-dots`, `-dot`,
 // `-selection`, `-card…`, `-live`, `-legend-button`, `-bar`, `-status`, `-tool` and
 // `-navigator…`).
-let vocabularyFingerprint = "fv1:8629c6758f8a9b6e"
+let vocabularyFingerprint = "fv1:787c6c83dac42d77"
 
 /// A float as JavaScript's `String(x)` spells it (ECMA-262 Number::toString), on both pipelines:
 /// the shortest round-trip digits, positional from 1e-6 up to (not including) 1e21 and exponential

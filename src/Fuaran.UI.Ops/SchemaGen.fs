@@ -1717,6 +1717,25 @@ let private defs: (string * J) list =
             "stateKey", JObj [ "type", JStr "string"; "minLength", JInt 1 ]
             "step", JObj [ "type", JStr "number"; "exclusiveMinimum", JInt 0 ] ]
 
+      // Phase 3129 (D94) — whether a scale can be turned back into a value is the
+      // validator's (FUARAN216).
+      "DrawingScaleKind",
+      union
+          [ duCase "Linear" [] []
+            duCase "Log10" [] []
+            duCase "SymLog" [ "linearThreshold" ] [ "linearThreshold", number ]
+            duCase "Day" [] []
+            duCase "Instant" [] [ "zoned", boolean ] ]
+
+      "DrawingScale",
+      record
+          [ "kind"; "placeFrom"; "placeTo"; "valueFrom"; "valueTo" ]
+          [ "kind", ref "DrawingScaleKind"
+            "placeFrom", number
+            "placeTo", number
+            "valueFrom", number
+            "valueTo", number ]
+
       "DrawingHandle",
       (match
           record
@@ -1727,9 +1746,11 @@ let private defs: (string * J) list =
                 "step", JObj [ "type", JStr "number"; "exclusiveMinimum", JInt 0 ]
                 "x", JObj [ "type", JStr "number" ]
                 "xBounds", ref "RangePair"
+                "xScale", ref "DrawingScale"
                 "xStateKey", JObj [ "type", JStr "string"; "minLength", JInt 1 ]
                 "y", JObj [ "type", JStr "number" ]
                 "yBounds", ref "RangePair"
+                "yScale", ref "DrawingScale"
                 "yStateKey", JObj [ "type", JStr "string"; "minLength", JInt 1 ] ]
        with
        | JObj fields ->
@@ -2169,6 +2190,7 @@ let private defs: (string * J) list =
             "viewportStateKey", str
             "brushStateKey", str
             "showNavigator", boolean
+            "handles", arrayOf (ref "ChartHandle")
             "onPointClick", closure ]
 
       "ChartInterval", record [ "low"; "high" ] [ "low", str; "high", str ]
@@ -2253,6 +2275,23 @@ let private defs: (string * J) list =
             duCase "FitData" [] []
             duCase "Log10" [] []
             duCase "SymLog" [ "linearThreshold" ] [ "linearThreshold", number ] ]
+
+      // Phase 3129 (D94) — one thing a reader may drag on a chart. What each needs beside
+      // it is the validator's (FUARAN217).
+      "ChartHandleMove",
+      union
+          [ duCase "ReferenceLine" [ "max"; "min"; "value" ] [ "max", number; "min", number; "value", number ]
+            duCase "ReferenceLineX" [ "max"; "min"; "value" ] [ "max", number; "min", number; "value", number ]
+            duCase "EventMarker" [ "at"; "max"; "min" ] [ "at", str; "max", str; "min", str ]
+            duCase "Point" [ "max"; "min"; "series"; "x" ] [ "max", number; "min", number; "series", str; "x", str ] ]
+
+      "ChartHandle",
+      record
+          [ "label"; "moves"; "stateKey" ]
+          [ "label", ref "TextSource"
+            "moves", ref "ChartHandleMove"
+            "stateKey", str
+            "step", number ]
 
       "MapMarker",
       record [ "label"; "latitude"; "longitude" ] [ "label", ref "TextSource"; "latitude", number; "longitude", number ]

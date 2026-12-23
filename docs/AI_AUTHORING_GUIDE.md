@@ -1243,6 +1243,24 @@ A chart whose `viewportStateKey` or `brushStateKey` is that same key keeps the s
 - The control's `min`, `max` and `step` are its own. It shows a value the chart wrote between two steps as it stands.
 - `field` is one member's name, never a path, and never empty. A value that is not an object is an error.
 
+**A threshold a reader drags on the chart (Phase 3129).** A chart's `handles` name values a reader may move, each held as ONE plain number or date under its own State key. Give a `Slider` that key and it moves the same line; give it to a `Transform` param and a table follows:
+
+```json
+"handles": [ { "label": "Target", "stateKey": "target", "step": 5,
+               "moves": { "$type": "ReferenceLine", "min": 0, "max": 100, "value": 40 } } ]     // the chart
+"kind": { "$type": "Slider", "min": 0, "max": 100, "step": 5,
+          "value": { "$type": "State", "key": "target", "defaultValue": 40 } }                  // the field
+"params": [ { "name": "target", "from": { "$type": "State", "key": "target", "defaultValue": 40 } } ],
+"pipeline": [ { "$type": "filter", "column": "orders", "op": "lt", "param": "target" } ]        // the table
+```
+
+- **`moves` says what is dragged:** `ReferenceLine` (a value), `ReferenceLineX` (a value of a `Scatter`'s or a `Histogram`'s x axis), `EventMarker` (a day or an instant: `at`, `min` and `max` as ISO 8601), or `Point` (one plotted value, by its `series` column and its `x` cell: a bar's cap, a forecast's point).
+- **The handle draws its own line.** Do not add an `annotations` entry at the same value.
+- **`min` and `max` are required**, and the axis reaches both from the start. Give the slider the same ones, and the same `step`.
+- **While the key holds nothing the line rests at `value`** and a `Point` at its row's value. Repeat it as the other readers' `defaultValue` so that they agree before the first drag.
+- A `Point` needs a series that is neither stacked nor normalized. No handles on a pie, a donut, a heatmap or a faceted chart.
+- Each handle has a key of its own, never the chart's `viewportStateKey` or `brushStateKey`.
+
 **Filter-scoped tables/charts over host-computed data (Phase 421).** When a consumer's rows come from an opaque host `Query` (the host owns the filtering), declare *which* filters scope it with `dependsOn` – you name the edge, the host still owns the predicate:
 
 ```json

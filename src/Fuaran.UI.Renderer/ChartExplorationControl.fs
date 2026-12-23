@@ -30,6 +30,10 @@ type Props =
        picture: ChartView -> RenderedElement
        hostRef: IRefValue<HTMLElement option>
        window: ChartWindow option
+       held: (int * float) list
+       handles: ChartView -> ResolvedHandle list
+       state: string -> JVal option
+       move: (string * JVal option) list -> unit
        selection: ChartWindow option
        selectedValues: (float * float) option
        viewportKey: string option
@@ -422,7 +426,8 @@ let private explore (props: Props) : RenderedElement =
 
     let view: ChartView =
         { Muted = muted
-          Window = if zooms then window else None }
+          Window = if zooms then window else None
+          Held = props.held }
 
     let readout = props.readout view |> Option.defaultValue whole
     let zoomed = readout.Window.IsSome
@@ -1320,7 +1325,22 @@ let private explore (props: Props) : RenderedElement =
                                         style.custom ("height", percent (100.0 * (readout.Y1 - readout.Y0) / height)) ] ]
                             Html.div [ prop.key "dots"; prop.ref dotsRef; prop.className "fuaran-chart-dots" ]
                             plot
-                            React.KeyedFragment("legend", legend) ] ]
+                            React.KeyedFragment("legend", legend)
+                            // Over the plot, so that a handle takes the pointer before the zoom
+                            // and the crosshair under it do.
+                            match props.handles view with
+                            | [] -> ()
+                            | grips ->
+                                handles
+                                    {| viewBox =
+                                        { MinX = 0.0
+                                          MinY = 0.0
+                                          Width = width
+                                          Height = height }
+                                       handles = grips
+                                       readNum = DrawingHandlesModel.readHeld (grips |> List.map _.Handle) props.state
+                                       held = props.state
+                                       write = props.move |} ] ]
                 Html.div
                     [ prop.key "card"
                       prop.ref cardRef

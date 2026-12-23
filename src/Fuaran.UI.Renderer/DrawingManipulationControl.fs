@@ -25,11 +25,25 @@ module Fuaran.UI.Renderer.DrawingManipulationControl
 open System
 open System.Globalization
 open Fable.Core
+open Fuaran.Core
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer.ReactBinding
 
 type ResolvedHandle =
-    { Handle: DrawingHandle; Label: string }
+    {
+        Handle: DrawingHandle
+        Label: string
+        /// Its value in words, where what it lies on has its own way of writing one.
+        Words: (float -> string) option
+    }
+
+/// What a drawing's handles are dragged by, on a drawing and on a chart alike.
+type HandlesProps =
+    {| viewBox: ViewBox
+       handles: ResolvedHandle list
+       readNum: string -> float option
+       held: string -> JVal option
+       write: (string * JVal option) list -> unit |}
 
 type DrawingManipulationProps =
     {| spec: DrawingSpec
@@ -38,7 +52,9 @@ type DrawingManipulationProps =
        ariaLabel: string
        svgElement: RenderedElement
        readNum: string -> float option
-       dispatchUpdates: (string * float) list -> unit |}
+       held: string -> JVal option
+       dispatchUpdates: (string * float) list -> unit
+       writeHeld: (string * JVal option) list -> unit |}
 
 type private GestureState =
     | Idle
@@ -158,12 +174,252 @@ let private readSurfaceSnapshot (p: DrawingManipulationProps) : Map<string, floa
     | Some m -> DrawingManipulationModel.snapshotChannels m p.readNum
     | None -> Map.empty
 
+/// One handle's grip: across the way it moves where it moves one way, and a dot where it
+/// moves both.
+let private grip (sole: bool option) (cx: float) (cy: float) (dotR: float) : RenderedElement list =
+    match sole with
+    | None ->
+        [ svgNode
+              "circle"
+              [ prop.key "dot"
+                prop.className "fuaran-drawing-handle-dot"
+                prop.custom ("cx", cx)
+                prop.custom ("cy", cy)
+                prop.custom ("r", dotR) ] ]
+    | Some onX ->
+        let long, short = 20.0, 9.0
+        let w, h = if onX then short, long else long, short
+
+        let bar (at: float) =
+            let x1, y1, x2, y2 =
+                if onX then
+                    cx + at, cy - long * 0.2, cx + at, cy + long * 0.2
+                else
+                    cx - long * 0.2, cy + at, cx + long * 0.2, cy + at
+
+            svgNode
+                "line"
+                [ prop.key (string at)
+                  prop.className "fuaran-drawing-handle-ridge"
+                  prop.custom ("x1", x1)
+                  prop.custom ("y1", y1)
+                  prop.custom ("x2", x2)
+                  prop.custom ("y2", y2) ]
+
+        [ svgNode
+              "rect"
+              [ prop.key "grip"
+                prop.className "fuaran-drawing-handle-grip"
+                prop.custom ("x", cx - w / 2.0)
+                prop.custom ("y", cy - h / 2.0)
+                prop.custom ("width", w)
+                prop.custom ("height", h)
+                prop.custom ("rx", short / 2.0) ]
+          bar -1.25
+          bar 1.25 ]
+
+/// The handles over a drawing (Phase 3077) or a chart (Phase 3129), each its own slider: a
+/// tab stop with a value, dragged by its grip and moved by the keyboard. State is written at
+/// every move, and Escape during a drag puts back what was there before it.
+let private handlesOverlay (props: HandlesProps) : RenderedElement =
+    let latest = React.useRef props
+    latest.current <- props
+
+    // The handle a pointer holds, how far from its centre it was taken, and what its keys held.
+    let drag =
+        React.useRef<
+            {| Id: string
+               Pointer: int
+               Off: float * float
+               Before: (string * JVal option) list |} option
+         >
+            None
+
+    let draggingId, setDraggingId = React.useState<string option> None
+
+    let vb = props.viewBox
+
+    let viewBoxAttr =
+        sprintf "%s %s %s %s" (fmtAttr vb.MinX) (fmtAttr vb.MinY) (fmtAttr vb.Width) (fmtAttr vb.Height)
+
+    let span = max vb.Width vb.Height
+
+    let drawingPoint (ev: obj) : (float * float) option =
+        readOwnerSvgRect ev
+        |> Option.bind (fun rect ->
+            DrawingManipulationModel.clientToViewBox latest.current.viewBox rect (evClientX ev) (evClientY ev))
+
+    let handleOf (id: string) : DrawingHandle option =
+        latest.current.handles
+        |> List.tryPick (fun rh -> if rh.Handle.Id = id then Some rh.Handle else None)
+
+    let apply (updates: (string * float) list) =
+        if not (List.isEmpty updates) then
+            let p = latest.current
+
+            DrawingHandlesModel.toHeld (p.handles |> List.map _.Handle) updates
+            |> List.map (fun (key, v) -> key, Some v)
+            |> p.write
+
+    let handleNodes =
+        props.handles
+        |> List.map (fun rh ->
+            let h = rh.Handle
+            let now = DrawingHandlesModel.resolveValues vb props.readNum h
+            let cx, cy = DrawingHandlesModel.resolveCoords vb props.readNum h
+            let aria = DrawingHandlesModel.ariaAttributes vb h now
+            let sole = aria.Orientation |> Option.map (fun way -> way = "horizontal")
+            let hitR = DrawingHandlesModel.effectiveHitRadius vb h
+            let dotR = max (hitR * 0.35) (min hitR (span * 0.014))
+
+            let onPointerDown (ev: obj) =
+                // Strict handle-over-surface hit precedence (§4.3): stop
+                // propagation and capture the pointer on this handle so
+                // surface drag/pan/dblclick never activate.
+                stopPropagation ev
+                preventDefault ev
+                let target = evCurrentTarget ev
+                let pid = evPointerId ev
+
+                // A second finger does not take over from the first.
+                if drag.current.IsNone && evButton ev = 0 then
+                    focusNoScroll target
+                    setCapture target pid
+
+                    drag.current <-
+                        Some
+                            {| Id = h.Id
+                               Pointer = pid
+                               Off =
+                                (match sole, drawingPoint ev with
+                                 // A grip keeps its distance from the pointer that took it, so
+                                 // that taking it moves nothing.
+                                 | Some _, Some(x, y) -> cx - x, cy - y
+                                 | _ -> 0.0, 0.0)
+                               Before =
+                                [ for key in List.choose id [ h.XStateKey; h.YStateKey ] ->
+                                      key, latest.current.held key ] |}
+
+                    setDraggingId (Some h.Id)
+
+            let holds (ev: obj) =
+                match drag.current with
+                | Some d when d.Id = h.Id && d.Pointer = evPointerId ev -> Some d
+                | _ -> None
+
+            let onPointerMove (ev: obj) =
+                match holds ev with
+                | None -> ()
+                | Some d ->
+                    stopPropagation ev
+                    let p = latest.current
+
+                    match drawingPoint ev, handleOf d.Id with
+                    | Some(x, y), Some h ->
+                        DrawingHandlesModel.moveToViewBoxUpdates p.viewBox h (x + fst d.Off, y + snd d.Off) p.readNum
+                        |> apply
+                    | _ -> ()
+
+            let finish (ev: obj) =
+                if (holds ev).IsSome then
+                    stopPropagation ev
+                    releaseCapture (evCurrentTarget ev) (evPointerId ev)
+                    drag.current <- None
+                    setDraggingId None
+
+            let onKeyDown (ev: Browser.Types.KeyboardEvent) =
+                match drag.current with
+                | Some d when ev.key = "Escape" ->
+                    ev.preventDefault ()
+                    ev.stopPropagation ()
+                    drag.current <- None
+                    setDraggingId None
+                    latest.current.write d.Before
+                | _ ->
+                    let mods: DrawingManipulationModel.KeyModifiers =
+                        { Shift = ev.shiftKey
+                          Ctrl = ev.ctrlKey
+                          Meta = ev.metaKey
+                          Alt = ev.altKey }
+
+                    let p = latest.current
+
+                    match DrawingHandlesModel.keyIntent p.viewBox h ev.key mods p.readNum with
+                    | DrawingHandlesModel.HandleKeyOutcome.Unhandled -> ()
+                    | DrawingHandlesModel.HandleKeyOutcome.Updates updates ->
+                        ev.preventDefault ()
+                        ev.stopPropagation ()
+                        apply updates
+
+            svgNode
+                "g"
+                [ prop.key h.Id
+                  prop.className (
+                      if draggingId = Some h.Id then
+                          "fuaran-drawing-handle fuaran-drawing-handle--dragging"
+                      else
+                          "fuaran-drawing-handle"
+                  )
+                  prop.custom ("data-fuaran-handle-id", h.Id)
+                  prop.custom ("role", "slider")
+                  prop.custom ("aria-roledescription", aria.RoleDescription)
+                  prop.tabIndex 0
+                  prop.custom ("aria-label", rh.Label)
+                  prop.custom ("aria-valuemin", aria.ValueMin)
+                  prop.custom ("aria-valuemax", aria.ValueMax)
+                  prop.custom ("aria-valuenow", aria.ValueNow)
+                  prop.custom (
+                      "aria-valuetext",
+                      match rh.Words with
+                      | Some words -> words aria.ValueNow
+                      | None -> aria.ValueText
+                  )
+                  match aria.Orientation with
+                  | Some way -> prop.custom ("aria-orientation", way)
+                  | None -> ()
+                  if aria.KeyShortcuts <> "" then
+                      prop.custom ("aria-keyshortcuts", aria.KeyShortcuts)
+                  prop.onKeyDown onKeyDown
+                  prop.custom ("onPointerDown", onPointerDown)
+                  prop.custom ("onPointerMove", onPointerMove)
+                  prop.custom ("onPointerUp", finish)
+                  prop.custom ("onPointerCancel", finish)
+                  prop.custom ("onClick", fun (ev: obj) -> stopPropagation ev)
+                  prop.custom ("onDoubleClick", fun (ev: obj) -> stopPropagation ev)
+                  prop.children
+                      [ svgNode "title" [ prop.key "title"; prop.text rh.Label ]
+                        svgNode
+                            "circle"
+                            [ prop.key "hit"
+                              prop.className "fuaran-drawing-handle-hit"
+                              prop.custom ("cx", cx)
+                              prop.custom ("cy", cy)
+                              prop.custom ("r", hitR) ]
+                        // Never less than 24 CSS pixels to touch, however small the drawing is
+                        // shown: a stroke that does not scale with it.
+                        svgNode
+                            "path"
+                            [ prop.key "touch"
+                              prop.className "fuaran-drawing-handle-touch"
+                              prop.custom ("d", sprintf "M%s %sh0" (fmtAttr cx) (fmtAttr cy)) ]
+                        yield! grip sole cx cy dotR ] ])
+
+    svgNode
+        "svg"
+        [ prop.key "handles"
+          prop.className "fuaran-drawing-handles-overlay"
+          prop.custom ("viewBox", viewBoxAttr)
+          prop.custom ("preserveAspectRatio", "xMidYMid meet")
+          prop.children [ svgNode "g" [ prop.className "fuaran-drawing-handles"; prop.children handleNodes ] ] ]
+
+/// The one control every drawing's and every chart's handles are dragged by.
+let handles (props: HandlesProps) : RenderedElement =
+    ReactInterop.createComponent (box handlesOverlay) (box props)
+
 let private renderDrawingInteractive (props: DrawingManipulationProps) : RenderedElement =
     let containerRef = React.useElementRef ()
     let dragging, setDragging = React.useState false
-    let draggingHandleId, setDraggingHandleId = React.useState<string option> None
     let gestureRef = React.useRef<GestureState> GestureState.Idle
-    let activeHandleRef = React.useRef<(string * int) option> None
     let touchPointsRef = React.useRef<Map<int, float * float>> Map.empty
     let suppressNextContextRef = React.useRef<bool> false
     let latestPropsRef = React.useRef<DrawingManipulationProps> props
@@ -218,154 +474,15 @@ let private renderDrawingInteractive (props: DrawingManipulationProps) : Rendere
         [| box hasZoom |]
     )
 
-    let renderHandlesOverlay () : RenderedElement option =
-        if List.isEmpty props.handles then
-            None
-        else
-            let vb = props.spec.ViewBox
-
-            let viewBoxAttr =
-                sprintf "%s %s %s %s" (fmtAttr vb.MinX) (fmtAttr vb.MinY) (fmtAttr vb.Width) (fmtAttr vb.Height)
-
-            let span = max vb.Width vb.Height
-
-            let handleNodes =
-                props.handles
-                |> List.map (fun rh ->
-                    let h = rh.Handle
-                    let cx, cy = DrawingHandlesModel.resolveCoords vb props.readNum h
-                    let aria = DrawingHandlesModel.ariaAttributes vb h (cx, cy)
-                    let hitR = DrawingHandlesModel.effectiveHitRadius vb h
-                    let dotR = max (hitR * 0.35) (min hitR (span * 0.014))
-                    let isDraggingThis = draggingHandleId = Some h.Id
-
-                    let handleClass =
-                        if isDraggingThis then
-                            "fuaran-drawing-handle fuaran-drawing-handle--dragging"
-                        else
-                            "fuaran-drawing-handle"
-
-                    let onHandlePointerDown (ev: obj) =
-                        // Strict handle-over-surface hit precedence (§4.3): stop
-                        // propagation and capture the pointer on this handle so
-                        // surface drag/pan/dblclick never activate.
-                        stopPropagation ev
-                        preventDefault ev
-                        let target = evCurrentTarget ev
-                        let pid = evPointerId ev
-                        focusNoScroll target
-                        setCapture target pid
-                        activeHandleRef.current <- Some(h.Id, pid)
-                        setDraggingHandleId (Some h.Id)
-
-                    let onHandlePointerMove (ev: obj) =
-                        let pid = evPointerId ev
-
-                        match activeHandleRef.current with
-                        | Some(activeId, activePid) when activeId = h.Id && activePid = pid ->
-                            stopPropagation ev
-                            let p = latestPropsRef.current
-
-                            let rectOpt =
-                                match readOwnerSvgRect ev with
-                                | Some r -> Some r
-                                | None -> containerRef.current |> Option.bind (box >> readSvgRect)
-
-                            match rectOpt with
-                            | Some rect ->
-                                let updates =
-                                    DrawingHandlesModel.dragUpdates
-                                        p.spec.ViewBox
-                                        rect
-                                        h
-                                        (evClientX ev, evClientY ev)
-                                        p.readNum
-
-                                if not (List.isEmpty updates) then
-                                    p.dispatchUpdates updates
-                            | None -> ()
-                        | _ -> ()
-
-                    let finishHandlePointer (ev: obj) =
-                        let pid = evPointerId ev
-
-                        match activeHandleRef.current with
-                        | Some(activeId, activePid) when activeId = h.Id && activePid = pid ->
-                            stopPropagation ev
-                            releaseCapture (evCurrentTarget ev) pid
-                            activeHandleRef.current <- None
-                            setDraggingHandleId None
-                        | _ -> ()
-
-                    let onHandleKeyDown (ev: Browser.Types.KeyboardEvent) =
-                        let p = latestPropsRef.current
-
-                        let mods: DrawingManipulationModel.KeyModifiers =
-                            { Shift = ev.shiftKey
-                              Ctrl = ev.ctrlKey
-                              Meta = ev.metaKey
-                              Alt = ev.altKey }
-
-                        match DrawingHandlesModel.keyIntent p.spec.ViewBox h ev.key mods p.readNum with
-                        | DrawingHandlesModel.HandleKeyOutcome.Unhandled -> ()
-                        | DrawingHandlesModel.HandleKeyOutcome.Updates updates ->
-                            ev.preventDefault ()
-                            ev.stopPropagation ()
-
-                            if not (List.isEmpty updates) then
-                                p.dispatchUpdates updates
-
-                    svgNode
-                        "g"
-                        [ prop.key h.Id
-                          prop.className handleClass
-                          prop.custom ("data-fuaran-handle-id", h.Id)
-                          prop.custom ("role", "slider")
-                          prop.custom ("aria-roledescription", aria.RoleDescription)
-                          prop.tabIndex 0
-                          prop.custom ("aria-label", rh.Label)
-                          prop.custom ("aria-valuemin", aria.ValueMin)
-                          prop.custom ("aria-valuemax", aria.ValueMax)
-                          prop.custom ("aria-valuenow", aria.ValueNow)
-                          prop.custom ("aria-valuetext", aria.ValueText)
-                          if aria.KeyShortcuts <> "" then
-                              prop.custom ("aria-keyshortcuts", aria.KeyShortcuts)
-                          prop.onKeyDown onHandleKeyDown
-                          prop.custom ("onPointerDown", onHandlePointerDown)
-                          prop.custom ("onPointerMove", onHandlePointerMove)
-                          prop.custom ("onPointerUp", finishHandlePointer)
-                          prop.custom ("onPointerCancel", finishHandlePointer)
-                          prop.custom ("onClick", fun (ev: obj) -> stopPropagation ev)
-                          prop.custom ("onDoubleClick", fun (ev: obj) -> stopPropagation ev)
-                          prop.children
-                              [ svgNode "title" [ prop.text rh.Label ]
-                                svgNode
-                                    "circle"
-                                    [ prop.className "fuaran-drawing-handle-hit"
-                                      prop.custom ("cx", cx)
-                                      prop.custom ("cy", cy)
-                                      prop.custom ("r", hitR) ]
-                                svgNode
-                                    "circle"
-                                    [ prop.className "fuaran-drawing-handle-dot"
-                                      prop.custom ("cx", cx)
-                                      prop.custom ("cy", cy)
-                                      prop.custom ("r", dotR) ] ] ])
-
-            Some(
-                svgNode
-                    "svg"
-                    [ prop.className "fuaran-drawing-handles-overlay"
-                      prop.custom ("viewBox", viewBoxAttr)
-                      prop.custom ("preserveAspectRatio", "xMidYMid meet")
-                      prop.children
-                          [ svgNode "g" [ prop.className "fuaran-drawing-handles"; prop.children handleNodes ] ] ]
-            )
-
     let children =
-        match renderHandlesOverlay () with
-        | Some overlay -> [ props.svgElement; overlay ]
-        | None -> [ props.svgElement ]
+        [ props.svgElement
+          if not (List.isEmpty props.handles) then
+              handles
+                  {| viewBox = props.spec.ViewBox
+                     handles = props.handles
+                     readNum = props.readNum
+                     held = props.held
+                     write = props.writeHeld |} ]
 
     match props.manipulation with
     | None ->
