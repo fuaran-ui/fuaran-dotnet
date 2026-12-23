@@ -10381,11 +10381,15 @@ let private laneFrame<'Msg>
     let horizontal = spec.Orientation = Orientation.Horizontal
 
     // A `Bar` over the names with one series that has no column, and so no title of its
-    // own and nothing to draw: the stages lay its axes out and draw no mark.
+    // own and nothing to draw: the stages lay its axes out and draw no mark. What a `Bar`
+    // reads and these kinds do not is taken away, for the validator may not have seen it.
     let bar =
         { spec with
             Kind = ChartKind.Bar
             YFields = [ "" ]
+            XScale = None
+            Stacked = false
+            Annotations = None
             YTitle =
                 (if instants && spec.YTitle.IsNone then
                      Some(TextSource.Literal "UTC")

@@ -87,6 +87,18 @@ let private boxCases: Case list =
           id
           (group "a" [ -9.0; -4.0; -1.0; 2.0; 5.0 ] [ 12.0 ]
            @ group "b" [ -3.0; -2.0; 0.0; 1.0; 2.0 ] [])
+      // What the validator refuses and a chart it has not seen may still say: drawn
+      // as if it were not there.
+      boxOf
+          "box-members-unread"
+          (fun c ->
+              { c with
+                  XScale = Some ChartXScale.Temporal
+                  Stacked = true
+                  Normalized = true
+                  Annotations = Some [ ChartAnnotation.ReferenceLine(100.0, None) ] })
+          (group "a" [ -9.0; -4.0; -1.0; 2.0; 5.0 ] [ 12.0 ]
+           @ group "b" [ -3.0; -2.0; 0.0; 1.0; 2.0 ] [])
       boxOf "box-one-value" id (group "a" [ 4.0; 4.0; 4.0; 4.0; 4.0 ] [ 4.0 ])
       boxOf
           "box-outliers-alone"
