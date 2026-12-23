@@ -9,6 +9,7 @@ open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.OpStream.Dag.Abstractions
 open Fuaran.UI.OpStream.Dag.Sqlite
 open Fuaran.UI.OpStream.TestSupport
+open Fuaran.UI.Testing
 
 // ============================================================================
 //  SqliteDagSink durability + CAS (Phase 178 task — Sqlite impl of the DAG

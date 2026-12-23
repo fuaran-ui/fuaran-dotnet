@@ -1,7 +1,6 @@
 ﻿module Fuaran.UI.OpStream.Tests.VerifyOnReadTests
 
 open System
-open System.IO
 open Expecto
 open Microsoft.Data.Sqlite
 open Fuaran.UI.Types
@@ -11,6 +10,7 @@ open Fuaran.UI.OpStream.InMemory
 open Fuaran.UI.OpStream.Sqlite
 open Fuaran.UI.OpStream.Replay
 open Fuaran.UI.OpStream.TestSupport
+open Fuaran.UI.Testing
 
 // ============================================================================
 //  Phase 793 — the chain is verified on the READ paths.
@@ -58,16 +58,6 @@ let private refusalMessage (what: string) (read: unit -> unit) : string =
         failtestf "GO-RED FAILED: %s returned a corrupt segment instead of refusing" what
     with :? InvalidOperationException as ex ->
         ex.Message
-
-let private freshDbPath () : string =
-    Path.Combine(Path.GetTempPath(), sprintf "fuaran-verify-%s.db" (Guid.NewGuid().ToString("N")))
-
-let private cleanup (path: string) =
-    try
-        if File.Exists path then
-            File.Delete path
-    with _ ->
-        ()
 
 /// Mutate the persisted DB directly — the corruption a verifying read exists
 /// to catch. Bumping `timestamp` leaves the row perfectly well-formed and
@@ -302,58 +292,54 @@ let tests =
           // ── SqliteSink — corruption of the DATABASE FILE ────────────────
 
           test "SqliteSink.Replay REFUSES a row corrupted in the database file" {
-              let path = freshDbPath ()
+              use db = TempDb.create "verify"
+              let path = db.Path
 
-              try
-                  let write: IOpStreamSink<TestMsg> =
-                      SqliteSink.create (sprintf "Data Source=%s" path) testCodec
+              let write: IOpStreamSink<TestMsg> =
+                  SqliteSink.create (sprintf "Data Source=%s" path) testCodec
 
-                  let r1, r2, r3 = cleanChain "sql-bad"
+              let r1, r2, r3 = cleanChain "sql-bad"
 
-                  for r in [ r1; r2; r3 ] do
-                      write.Append r |> Async.RunSynchronously
+              for r in [ r1; r2; r3 ] do
+                  write.Append r |> Async.RunSynchronously
 
-                  // Clean before, so the refusal below is attributable to the
-                  // corruption and not to a defect in the fixture.
-                  Expect.equal
-                      (write.Replay("sql-bad", 1, 10) |> Async.RunSynchronously).Length
-                      3
-                      "the store verifies clean before corruption"
+              // Clean before, so the refusal below is attributable to the
+              // corruption and not to a defect in the fixture.
+              Expect.equal
+                  (write.Replay("sql-bad", 1, 10) |> Async.RunSynchronously).Length
+                  3
+                  "the store verifies clean before corruption"
 
-                  corruptRowInDb path "sql-bad" 2
+              corruptRowInDb path "sql-bad" 2
 
-                  let reopened: IOpStreamSink<TestMsg> =
-                      SqliteSink.create (sprintf "Data Source=%s" path) testCodec
+              let reopened: IOpStreamSink<TestMsg> =
+                  SqliteSink.create (sprintf "Data Source=%s" path) testCodec
 
-                  let message =
-                      refusalMessage "SqliteSink.Replay" (fun () ->
-                          reopened.Replay("sql-bad", 1, 10) |> Async.RunSynchronously |> ignore)
+              let message =
+                  refusalMessage "SqliteSink.Replay" (fun () ->
+                      reopened.Replay("sql-bad", 1, 10) |> Async.RunSynchronously |> ignore)
 
-                  Expect.stringContains message "sql-bad" "names the stream"
-                  Expect.stringContains message "sequence 2" "names the first bad record"
-              finally
-                  cleanup path
+              Expect.stringContains message "sql-bad" "names the stream"
+              Expect.stringContains message "sequence 2" "names the first bad record"
           }
 
           test "SqliteSink under LoadVerification.Off returns the corrupted rows" {
-              let path = freshDbPath ()
+              use db = TempDb.create "verify"
+              let path = db.Path
 
-              try
-                  let write: IOpStreamSink<TestMsg> =
-                      SqliteSink.create (sprintf "Data Source=%s" path) testCodec
+              let write: IOpStreamSink<TestMsg> =
+                  SqliteSink.create (sprintf "Data Source=%s" path) testCodec
 
-                  let r1, r2, _ = cleanChain "sql-off"
+              let r1, r2, _ = cleanChain "sql-off"
 
-                  for r in [ r1; r2 ] do
-                      write.Append r |> Async.RunSynchronously
+              for r in [ r1; r2 ] do
+                  write.Append r |> Async.RunSynchronously
 
-                  corruptRowInDb path "sql-off" 2
+              corruptRowInDb path "sql-off" 2
 
-                  let unchecked': IOpStreamSink<TestMsg> =
-                      SqliteSink.createWith LoadVerification.Off (sprintf "Data Source=%s" path) testCodec
+              let unchecked': IOpStreamSink<TestMsg> =
+                  SqliteSink.createWith LoadVerification.Off (sprintf "Data Source=%s" path) testCodec
 
-                  let replayed = unchecked'.Replay("sql-off", 1, 10) |> Async.RunSynchronously
-                  Expect.equal replayed.Length 2 "Off returns the rows unchecked"
-              finally
-                  cleanup path
+              let replayed = unchecked'.Replay("sql-off", 1, 10) |> Async.RunSynchronously
+              Expect.equal replayed.Length 2 "Off returns the rows unchecked"
           } ]

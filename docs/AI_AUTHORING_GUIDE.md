@@ -15,7 +15,7 @@ Fuaran is an **AI-emittable F# UI language**. The same Fuaran record-tree projec
 
 Both project from the same record contracts in [`Fuaran.UI.Types`](../src/Fuaran.UI/Types.fs). When you (the AI) emit JSON, the wire-side decoder reconstructs the typed `Node<'Msg>` value; when a human authors F#, the typed value serialises to the same JSON. **You can't have a wire-format question Fuaran doesn't answer at the type level.**
 
-Fuaran's strategic position: AI generation target AND closed-loop self-debugging substrate. The substrate ships you four runtime-introspection tools (`fuaran.getNodeState` / `getBindingValue` / `getRenderedDom` / `getRuntimeErrors`) so you can observe what the renderer did with your emission and retry against authoritative state.
+Fuaran's strategic position: AI generation target AND closed-loop self-debugging substrate. The substrate ships you five runtime-introspection tools (`fuaran.getNodeState` / `getBindingValue` / `getDerivationTrace` / `getRenderedDom` / `getRuntimeErrors`) so you can observe what the renderer did with your emission and retry against authoritative state.
 
 ## The minimal valid tree
 
@@ -1576,7 +1576,7 @@ Only `Ref.Id` + `encoding` cross the wire – the blob and the `onRead` continua
 
 ## The runtime-introspection AI tools (§4i)
 
-You can call these five tools to inspect what the renderer did with your tree. Source: [`src/Fuaran.UI.AiTools/Tools.fs:265-381`](../src/Fuaran.UI.AiTools/Tools.fs).
+You can call these five tools to inspect what the renderer did with your tree. Source: [`src/Fuaran.UI.AiTools/Tools.fs`](../src/Fuaran.UI.AiTools/Tools.fs).
 
 ### `fuaran.getNodeState`
 
@@ -1704,7 +1704,7 @@ Two limits worth stating plainly, so you do not over-read the block:
 
 ### Tools deferred to the downstream AI consumer
 
-Six §4i tools are designed but not yet shipped: `fuaran.getDispatchLog`, `fuaran.simulateInteraction`, `fuaran.runEvalAssertions`, `fuaran.beginDebugSession`, `fuaran.endDebugSession`, `fuaran.revertToTurn`, `fuaran.escalate`. These are provided by a downstream AI-consumer/orchestration layer built on top of the language tier, not by the `Fuaran.UI.*` packages themselves.
+Seven §4i tools are designed but not yet shipped: `fuaran.getDispatchLog`, `fuaran.simulateInteraction`, `fuaran.runEvalAssertions`, `fuaran.beginDebugSession`, `fuaran.endDebugSession`, `fuaran.revertToTurn`, `fuaran.escalate`. These are provided by a downstream AI-consumer/orchestration layer built on top of the language tier, not by the `Fuaran.UI.*` packages themselves.
 
 ## The closed-loop authoring shape (worked example)
 
@@ -1830,14 +1830,14 @@ What you can rely on today (as of 2026-06-08):
 | §4g 10-op TreeOp vocabulary | ✅ | All 10 ops + Batch atomicity in `Fuaran.UI.Ops` |
 | §4d error format + rich hints | ✅ | `ApplyError` + `ApplyHint` + `IntrospectError` |
 | Canonical-JSON encoder + schema gate | ✅ | `CanonicalJson` round-trip + `schema.json` (Draft 2020-12) |
-| 4 of 10 §4i introspection tools | ✅ | `getNodeState` / `getBindingValue` / `getRenderedDom` / `getRuntimeErrors` |
+| 5 of 12 §4i introspection tools | ✅ | `getNodeState` / `getBindingValue` / `getDerivationTrace` / `getRenderedDom` / `getRuntimeErrors` |
 | Default-deny safety hardening | ✅ | Phase 12.Y / 12.Y.2 |
 | Build-time validator | ✅ | `dotnet run --project src/Fuaran.UI.Validator` |
 | Multi-scope runtime | ✅ | `FuaranRuntimeScope` opaque token (Phase 12.M) |
 | Op-stream persistence + replay | ❌ Phase 12.Z (Wave 3) | "What state is the UI in?" answerable from op stream once shipped |
 | Op telemetry + drift detector | ❌ Phase 12.T (Wave 3) | Your denial-rate visibility |
 | Emission micro-eval | ❌ Phase 12.E (Wave 3) | Release-gate against canonical prompt set |
-| 6 of 10 §4i tools (simulate / runEvalAssertions / debug-session / dispatchLog / revertToTurn / escalate) | ❌ Downstream AI consumer (separate sibling) | The AI consumer's introspection lens |
+| 7 of 12 §4i tools (`getDispatchLog` / `simulateInteraction` / `runEvalAssertions` / `beginDebugSession` / `endDebugSession` / `revertToTurn` / `escalate`) | ❌ Downstream AI consumer (separate sibling) | The AI consumer's introspection lens |
 | Downstream AI consumer | ❌ Separate sibling / package family | Drives the loop you're substrate for |
 | C# / VB authoring shapes | ❌ Phase 25 (Polyglot) | F# is production-ready; C#/VB deferred per design |
 
