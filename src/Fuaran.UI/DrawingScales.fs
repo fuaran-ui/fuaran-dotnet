@@ -296,7 +296,7 @@ let ofHeld (kind: DrawingScaleKind) (held: JVal) : float option =
     | DrawingScaleKind.Instant _, JStr text -> IsoDate.tryInstant text
     | DrawingScaleKind.Day, _
     | DrawingScaleKind.Instant _, _ -> None
-    | _, JInt i -> Some(float i)
+    | _, JInt i when hasPlaceFor kind (float i) -> Some(float i)
     | _, JFloat f when hasPlaceFor kind f -> Some f
     | _ -> None
 

@@ -21,13 +21,16 @@ that key hold the same value. A chart without the member lowers to the bytes it 
 1. **A handle says what it moves, and draws it.** Four moves: `ReferenceLine` (a value of the left axis),
    `ReferenceLineX` (a value of a numeric x axis), `EventMarker` (a day or an instant of a time axis) and `Point` (one
    plotted value: a bar's cap, a line's or a forecast's knot, a scatter's dot). The first three draw their own line, as
-   an annotation of that name is drawn, with the handle's label. `min` and `max` are required.
+   an annotation of that name is drawn, with the handle's label. A line across the chart may be left at the top of its
+   axis, which is often `max`, so its label goes below it where there is no room above; an author's own `ReferenceLine`
+   keeps its label above or not at all. `min` and `max` are required.
 2. **State holds a scalar of the axis's kind.** A number; `YYYY-MM-DD` on a `Temporal` axis; on an `Instant` axis
    `YYYY-MM-DDTHH:MM`, in UTC, with seconds only where they are not zero and with `Z` where the handle's own `at` states
    a zone. These are the texts a `Date` and a `DateTime` control write (D93), so they share a key.
 3. **What state holds is drawn, wherever it came from.** A `Point`'s held value stands in for the row's before anything
    is computed: the mark, its tooltip and label, the readout, the summary, the table and the exported file agree. So do
-   a server's drawing and its table, over seeded state.
+   a server's drawing and its table, over seeded state. Of several rows with one x, the `Point` is the first in the
+   data's own order, which is the row a click gives, and not the first the chart draws.
 4. **No value is the resting place.** An unset key, a null, a text that names no value and a value of another kind all
    leave the handle where the author put it. A `Point` rests at its row's value.
 5. **A value outside the ends is drawn at the nearer one**, and state keeps what it held until the handle is moved. A
@@ -56,8 +59,8 @@ that key hold the same value. A chart without the member lowers to the bytes it 
 14. **What is not drawn has no handle.** Outside a zoomed window, on a muted series, on an x no row has, and on a row
     that is withheld or has no value, there is no handle and no tab stop. A value held for a window's other side or a
     muted series still counts, and nothing in the page says a withheld row was named.
-15. **Refused** (FUARAN217): a `Point` on a stacked or normalized series, a series or an x the chart does not have, a
-    kind with no such axis, a facet grid, two handles on one key or on one value, a key empty, under `host.` or already
+15. **Refused** (FUARAN217): a `Point` on a stacked or normalized series, a series the chart does not have, a kind with
+    no such axis, a facet grid, two handles on one key or on one value, a key empty, under `host.` or already
     the chart's window or selection, ends not in order, a step that is not above zero, and a logarithm's end at or below
     zero. The lowering draws the chart without a refused handle. FUARAN216 refuses a drawing's scale no value can be read
     back from.

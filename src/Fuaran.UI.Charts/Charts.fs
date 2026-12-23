@@ -2879,14 +2879,45 @@ let private isRowAt<'Msg> (spec: ChartSpec<'Msg>) (x: string) : string -> bool =
     | true, (Some _ as place) -> fun cell -> ChartColumns.timePlace spec cell = place
     | _ -> (=) x
 
+/// Where a point's handle finds its value in the data: the FIRST row, in the order the data
+/// gives them, whose x cell is the one it names. That is the row a click on the mark gives
+/// (`rowOfMarkId`), so of two rows with one x the drawing, the table, the exported file and
+/// a click all move the same one, whatever order the chart draws them in.
+let private rowNamed<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) (x: string) : int option =
+    let isNamed = isRowAt spec x
+
+    rows
+    |> List.tryFindIndex (fun row -> isNamed (BindingResolver.projectRowFieldString row spec.XField))
+
+/// The place, among the `drawn` rows, of the one each of a chart's handles moves a value of:
+/// one entry a handle, `None` for a line of its own and for an x no row has.
+let private placesNamed<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) (drawn: Row list) : int option array =
+    spec.Handles
+    |> List.toArray
+    |> Array.map (fun handle ->
+        match handle.Moves with
+        | ChartHandleMove.Point(_, _, _, x) ->
+            rowNamed spec rows x
+            |> Option.bind (fun at ->
+                let row = List.item at rows
+                drawn |> List.tryFindIndex (fun r -> obj.ReferenceEquals(r, row)))
+        | _ -> None)
+
+/// A chart's handles that move a line of their own, each with its place in the list.
+let private lineHandles<'Msg> (spec: ChartSpec<'Msg>) : (int * ChartHandle) list =
+    spec.Handles
+    |> List.indexed
+    |> List.filter (fun (i, handle) ->
+        match handle.Moves with
+        | ChartHandleMove.Point _ -> false
+        | _ -> (ChartColumns.handleProblem spec i).IsNone)
+
 /// A chart's handles that move a line of their own, as the annotations that draw it, each
 /// at the value held or at rest (Phase 3129, D94). The line then has every rule an
 /// annotation has: its place on the axis, its label and its words in the summary.
 let private withHandleLines<'Msg> (held: (int * float) list) (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
     let lines =
-        spec.Handles
-        |> List.indexed
-        |> List.filter (fun (i, _) -> (ChartColumns.handleProblem spec i).IsNone)
+        lineHandles spec
         |> List.choose (fun (i, handle) ->
             let now = List.tryFind (fst >> (=) i) held |> Option.map snd
             let label = Some handle.Label
@@ -2953,11 +2984,17 @@ type private SeriesData =
         /// kind.
         Bins: (float * float) array
         ReferenceLines: (float * TextSource option) array
+        /// Phase 3129 (D94) — how many of those the chart states itself. The rest are its
+        /// handles' own, which a reader may move to the top of the axis, so their labels
+        /// need somewhere to go there.
+        StatedLines: int
         /// Phase 2654 — each series' interval on each row as `(low, high)`,
         /// normalised; `None` where either end is missing, the row is withheld, or
         /// the series reads no interval.
         Intervals: (float * float) option array array
-        /// Phase 3129 (D94) — what a reader may drag, each found on the data.
+        /// Phase 3129 (D94) — the row each handle names (`placesNamed`).
+        Named: int option array
+        /// What a reader may drag, each found on the data.
         Handles: DrawnHandle array
         /// The x places the axis reaches for a handle's two ends.
         HandleReach: float array
@@ -2979,7 +3016,12 @@ type private SeriesData =
     }
 
 /// Computes `SeriesData`.
-let private seriesData<'Msg> (muted: int list) (spec: ChartSpec<'Msg>) (rows: Row list) : SeriesData =
+let private seriesData<'Msg>
+    (muted: int list)
+    (named: int option array)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    : SeriesData =
     // ORDER IS LOAD-BEARING SINCE PHASE 879. The plot rectangle used to be the
     // first thing computed, from four constant margins. It is now DERIVED from
     // the text the chart is going to print — the widest formatted y tick decides
@@ -3122,17 +3164,26 @@ let private seriesData<'Msg> (muted: int list) (spec: ChartSpec<'Msg>) (rows: Ro
         && (not normalized || (v >= 0.0 && v <= 1.0))
         && (spec.YScale <> Some ChartYScale.Log10 || v > 0.0)
 
-    let referenceLines: (float * TextSource option)[] =
+    let linesOf (annotations: ChartAnnotation list) : (float * TextSource option)[] =
         if isPie then
             [||]
         else
-            spec.Annotations
-            |> Option.defaultValue []
+            annotations
             |> List.choose (fun a ->
                 match a with
                 | ChartAnnotation.ReferenceLine(v, label) when addressable v -> Some(v, label)
                 | _ -> None)
             |> List.toArray
+
+    let annotations = Option.defaultValue [] spec.Annotations
+    let referenceLines = linesOf annotations
+
+    // `withHandleLines` put the handles' own after the chart's.
+    let statedLines =
+        annotations
+        |> List.truncate (annotations.Length - (lineHandles spec).Length)
+        |> linesOf
+        |> Array.length
 
     // ── Range bands (Phase 1492 — §4l) ───────────────────────────────────────
     //
@@ -3312,11 +3363,8 @@ let private seriesData<'Msg> (muted: int list) (spec: ChartSpec<'Msg>) (rows: Ro
             | ChartHandleMove.ReferenceLine(_, _, rest)
             | ChartHandleMove.ReferenceLineX(_, _, rest) -> at None rest
             | ChartHandleMove.EventMarker(iso, _, _) -> ChartColumns.timePlace spec iso |> Option.bind (at None)
-            | ChartHandleMove.Point(_, _, field, x) ->
-                match
-                    plotted |> Array.tryFindIndex (fun s -> s.Field = field),
-                    categories |> Array.tryFindIndex (isRowAt spec x)
-                with
+            | ChartHandleMove.Point(_, _, field, _) ->
+                match plotted |> Array.tryFindIndex (fun s -> s.Field = field), named.[i] with
                 | Some j, Some row -> series.[j].[row] |> Option.bind (at (Some(j, row)))
                 | _ -> None)
         |> Array.choose id
@@ -3379,7 +3427,9 @@ let private seriesData<'Msg> (muted: int list) (spec: ChartSpec<'Msg>) (rows: Ro
       Names = names
       Bins = bins
       ReferenceLines = referenceLines
+      StatedLines = statedLines
       Intervals = intervals
+      Named = named
       Handles = handles
       HandleReach =
         [| for h in handles do
@@ -6757,11 +6807,29 @@ let private annotationMarks
         labelRightOf (Array.init eventMarkers.Length eventMarkerX)
 
     let annotationLabels: (Shape * LabelBox) list =
-        [ for v, label in referenceLines do
-              match label with
+        [ for i in 0 .. referenceLines.Length - 1 do
+              match snd referenceLines.[i] with
               | None -> ()
               | Some t ->
-                  let baseline = yScale v - style.AnnotationLabelNudgeY
+                  let y = yScale (fst referenceLines.[i])
+                  let above = y - style.AnnotationLabelNudgeY
+                  let roomAbove = max 0.0 (above - plotY0 - style.AnnotationLabelPadding)
+
+                  // Phase 3129 (D94) — a reader may leave a handle's line at the top of the
+                  // axis, and its name goes with it: below the line where no line of text
+                  // fits above. A line the chart states keeps Phase 1490's rule.
+                  let fitsAbove =
+                      i < data.StatedLines
+                      || TextMetrics.lineHeight style.AnnotationLabelFontSize style.TextLineHeightFactor
+                         <= roomAbove
+
+                  let baseline, room =
+                      if fitsAbove then
+                          above, roomAbove
+                      else
+                          y + style.AnnotationLabelFontSize + style.AnnotationLabelNudgeY,
+                          max 0.0 (plotY1 - y - style.AnnotationLabelPadding)
+
                   let x = plotX0 + style.AnnotationLabelOffsetX
 
                   yield!
@@ -6773,7 +6841,7 @@ let private annotationMarks
                           // or the right margin, and a label that ran into
                           // either is the collision the gate exists to refuse.
                           (max 0.0 (plotX1 - x - style.AnnotationLabelPadding))
-                          (max 0.0 (baseline - plotY0 - style.AnnotationLabelPadding))
+                          room
                           t
 
           // Phase 1491 — the event markers' labels, after the reference lines'
@@ -9843,8 +9911,9 @@ let private readRows<'Msg>
     (rows: Row list)
     : ChartSpec<'Msg> * Row list * SeriesData =
     let spec = layoutSpec spec |> withHandleLines held
-    let rows = sortedRows spec rows
-    spec, rows, seriesData muted spec rows
+    let drawn = sortedRows spec rows
+    let named = placesNamed spec rows drawn
+    spec, drawn, seriesData muted named spec drawn
 
 /// One chart's lowering from its rows, under the facet grid's shared scales when
 /// it is a panel.
@@ -10310,7 +10379,7 @@ let private viewedRead<'Msg> (view: ChartView) (read: Read<'Msg>) : Read<'Msg> =
             if List.isEmpty view.Muted then
                 data
             else
-                seriesData view.Muted layout sorted
+                seriesData view.Muted data.Named layout sorted
 
         let held =
             view.Held
@@ -10350,7 +10419,7 @@ let private viewedRead<'Msg> (view: ChartView) (read: Read<'Msg>) : Read<'Msg> =
                             row)
 
             let layout = layoutSpec spec |> withHandleLines held
-            let moved = seriesData view.Muted layout rows
+            let moved = seriesData view.Muted data.Named layout rows
 
             // A low and a high measured about the value that was there say nothing of the
             // one that is, and neither does the fact it was drawn from.
@@ -10787,15 +10856,10 @@ let heldInRows<'Msg> (view: ChartView) (spec: ChartSpec<'Msg>) (rows: Row list) 
     if List.isEmpty moved then
         rows
     else
-        let keys =
-            rows
-            |> List.map (fun r -> BindingResolver.projectRowFieldString r spec.XField)
-            |> List.toArray
-
         moved
         |> List.fold
             (fun rows (field, x, v) ->
-                match keys |> Array.tryFindIndex (isRowAt spec x) with
+                match rowNamed spec rows x with
                 | Some at ->
                     rows
                     |> List.mapi (fun i row ->

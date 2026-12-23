@@ -100,7 +100,17 @@ let private cases: Held list =
               Handles = [ Fuaran.movableLine "Target" "target" (0.0, 60.0) 25.0 |> stepping 5.0 ] }
           [ "day"; "north"; "south" ]
           weekRows
-          [ "moved", [ "target", number 45.0 ]; "beyond", [ "target", number 900.0 ] ]
+          [ "moved", [ "target", number 45.0 ]
+            "end", [ "target", number 60.0 ]
+            "beyond", [ "target", number 900.0 ] ]
+      // At the top of its axis from the first drawing on, where nothing fits above the line.
+      held
+          "end-at-rest"
+          { chart ChartKind.Line "day" [ "north" ] with
+              Handles = [ Fuaran.movableLine "Ceiling" "ceiling" (0.0, 50.0) 50.0 ] }
+          [ "day"; "north"; "south" ]
+          weekRows
+          [ "moved", [ "ceiling", number 20.0 ] ]
       held
           "log"
           { chart ChartKind.Line "quantile" [ "ms" ] with
@@ -110,7 +120,9 @@ let private cases: Held list =
                     Fuaran.movablePoint "p99" "p99" (100.0, 5000.0) "ms" "p99" ] }
           [ "quantile"; "ms" ]
           latencyRows
-          [ "moved", [ "budget", number 1000.0; "p99", number 320.0 ] ]
+          [ "moved", [ "budget", number 1000.0; "p99", number 320.0 ]
+            // A slider that starts at zero holds a value the axis has no place for.
+            "zero", [ "budget", JInt 0; "p99", JInt 0 ] ]
       held
           "symlog"
           { chart ChartKind.Bar "book" [ "pnl" ] with
@@ -162,6 +174,19 @@ let private cases: Held list =
           [ "region"; "actual"; "low"; "high"; "fact" ]
           regionRows
           // Above every other bar, which would sort it first.
+          [ "moved", [ "south", number 70.0 ] ]
+      // Two rows of one x, drawn in the other order. The handle is the first row's. The
+      // stated line is at the top of the axis, and keeps its own rule: no label there.
+      held
+          "repeated"
+          { chart ChartKind.Bar "region" [ "actual" ] with
+              SortBy = Some byValue
+              Annotations = Some [ ChartAnnotation.ReferenceLine(80.0, Some(TextSource.Literal "Record")) ]
+              Handles = [ Fuaran.movablePoint "South, first count" "south" (0.0, 80.0) "actual" "South" ] }
+          [ "region"; "actual"; "count" ]
+          [ [ t "South"; n 31.0; n 1.0 ]
+            [ t "North"; n 42.0; n 1.0 ]
+            [ t "South"; n 58.0; n 2.0 ] ]
           [ "moved", [ "south", number 70.0 ] ]
       held
           "horizontal"
@@ -434,10 +459,71 @@ let loweringTests =
               Expect.isFalse (drawingJson "c" drawing |> fun json -> json.Contains "f-2") "no claim to a fact it is not"
           }
 
+          test "of two rows with one x, one is moved: drawn, exported and clicked" {
+              let case = caseOf "repeated"
+              let view = viewOf case (holdsOf "repeated" "moved")
+              let seen (row: Map<string, obj>) = row.["count"], row.["actual"]
+              let moved = box 1.0, box 70.0
+
+              let bars =
+                  (drawnIn case view).Shapes
+                  |> List.choose (function
+                      | Shape.Rectangle(x, _, _, height, _, { MarkId = Some "actual|South" }) -> Some(x, height)
+                      | _ -> None)
+
+              Expect.equal (List.length bars) 2 "two bars"
+              Expect.isGreaterThan (snd bars.[1]) (snd bars.[0]) "the second in drawing order is the first in the data"
+
+              Expect.equal
+                  ((staged case).DrawnRowsOf view
+                   |> List.map seen
+                   |> List.filter (fst >> (=) (box 1.0))
+                   |> List.last)
+                  moved
+                  "exported"
+
+              Expect.equal
+                  (((staged case).TableOf view |> Option.get).Rows |> List.map (List.item 1))
+                  [ "58"; "42"; "70" ]
+                  "table"
+
+              Expect.equal
+                  (Charts.rowOfMarkId case.Spec (Charts.heldInRows view case.Spec (rowsOf case)) "actual|South"
+                   |> Option.map seen)
+                  (Some moved)
+                  "clicked"
+          }
+
+          test "a handle's line keeps its name at the top of the axis, and a stated line does not" {
+              let labels (spec: ChartSpec<obj>) =
+                  (lowered
+                      { caseOf "end-at-rest" with
+                          Spec = spec })
+                      .Shapes
+                  |> List.choose (function
+                      | Shape.Label(_, y, TextSource.Literal said, _) when said = "Ceiling" -> Some y
+                      | _ -> None)
+
+              let case = caseOf "end-at-rest"
+              let line = (lowered case).Handles.Head
+
+              let _, y =
+                  DrawingHandlesModel.resolveCoords (lowered case).ViewBox (fun _ -> None) line
+
+              Expect.isGreaterThan (labels case.Spec |> List.exactlyOne) y "below the line"
+
+              let stated =
+                  { case.Spec with
+                      Handles = []
+                      Annotations = Some [ ChartAnnotation.ReferenceLine(50.0, Some(TextSource.Literal "Ceiling")) ] }
+
+              Expect.isEmpty (labels stated) "Phase 1490's rule"
+          }
+
           test "nothing held, a null, and a value of another kind all rest the handle" {
               for name, key, junk in
                   [ "threshold", "target", [ JStr "abc"; JStr "45"; JBool true; JArr []; JObj [ "value", JFloat 4.0 ] ]
-                    "log", "budget", [ JFloat 0.0; JFloat -3.0; JStr "" ]
+                    "log", "budget", [ JFloat 0.0; JFloat -3.0; JInt 0; JInt -3; JStr "" ]
                     "day-marker", "launch", [ JStr ""; JStr "soon"; JStr "2026-02-31"; JFloat 45.0 ]
                     "instant-marker", "cutover", [ JStr "later"; JFloat 1e12 ] ] do
                   let case = caseOf name
