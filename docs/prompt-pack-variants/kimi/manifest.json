@@ -6,20 +6,20 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:c988006a2a8db47608dd3c11597ce7db6e9b81bdb60a35474f15f2c83649cd2d",
-  "bytes": { "systemPrompt": 127471, "fewShot": 17345, "total": 144816 },
+  "variantSha256": "sha256:b7033fea763d46b4b2acfa57cb6dd2d575123509c26e4c183561f0b3933855a7",
+  "bytes": { "systemPrompt": 128278, "fewShot": 17345, "total": 145623 },
   "source": {
     "pack": "docs/prompt-pack",
-    "systemPromptSha256": "sha256:d4ded52fbf1c71a088cd0eb75764336363ff7d32bf6c1d19fc23b755fe39c495",
+    "systemPromptSha256": "sha256:fb78c507869f13d1831eeb92df8eb36387f8ef6353e2b9692b6bfdbe0bbdefea",
     "fewShotSha256": "sha256:b7853442c364cd6fcbe06c308ac817eaa208e8127d81d850ad162fe94a1b0630"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:cb37d9380bfe8815e1b7c9a1966b8ed2d08408277f3346f051a839e31a9a3368"
+    "sha256": "sha256:52b0f30a5b47a1f7e08d1a9502bac6861a52dca204b718379a33fb329d2716f7"
   },
   "dimensions": {
     "dialect": { "value": "canonical", "why": "no per-family dialect verdict on record \u2014 canonical is the default artifact" },
-    "sections": { "included": 40, "excluded": 0, "unknownDefaultedIn": 40 },
+    "sections": { "included": 41, "excluded": 0, "unknownDefaultedIn": 41 },
     "perHost": { "enabled": false, "why": "default OFF — no --host-manifest supplied" }
   },
   "alwaysCore": {
@@ -165,6 +165,14 @@
     },
     {
       "key": "Boxes, spans, tiles and flows \u2014 four charts read by column",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
+      "key": "A map of regions \u2014 \u0060Choropleth\u0060",
       "decision": "included",
       "class": "unknown",
       "alwaysCore": false,

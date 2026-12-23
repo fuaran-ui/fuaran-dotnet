@@ -506,16 +506,32 @@ let rec private emitShape
 
 // ─── The element count (Phase 3125) ──────────────────────────────────────────
 
+/// How many points of one path cost a page what an element of its own does (Phase 3131,
+/// D96): a coastline is one element and thousands of points to stroke and hit-test.
+[<Literal>]
+let private PointsPerMark = 5
+
+/// What one shape counts as: one, or a path's points at `PointsPerMark` to one.
+let private weight (shape: Shape) : int =
+    let path (points: int) = max 1 (points / PointsPerMark)
+
+    match shape with
+    | Shape.Curve(commands, _) -> path (List.length commands)
+    | Shape.Polyline(points, _)
+    | Shape.Polygon(points, _) -> path (List.length points)
+    | _ -> 1
+
 /// Whether the drawing's `<svg>` would hold strictly more than `threshold` leaf
-/// elements (every shape but a `Group`), which is what a page pays to lay out,
-/// style and hit-test. Stops counting one past the threshold, and builds nothing.
+/// elements (every shape but a `Group`), a long path counting by its points, which is
+/// what a page pays to lay out, style and hit-test. Stops counting one past the threshold,
+/// and builds nothing.
 let marksExceed (threshold: int) (spec: DrawingSpec) : bool =
     let rec count (found: int) (shapes: Shape list) : int =
         match shapes with
         | [] -> found
         | _ when found > threshold -> found
         | Shape.Group(children, _) :: rest -> count (count found children) rest
-        | _ :: rest -> count (found + 1) rest
+        | shape :: rest -> count (found + weight shape) rest
 
     count 0 spec.Shapes > threshold
 

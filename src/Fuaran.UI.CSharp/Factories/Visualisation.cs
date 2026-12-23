@@ -60,13 +60,10 @@ public static partial class Fuaran
                 options.Annotations is { } anns
                     ? Fs.Some(Fs.List(anns.Select(a => a.Inner)))
                     : Fs.None<Microsoft.FSharp.Collections.FSharpList<FsGen.ChartAnnotation>>(),
-                // Phase 2655 — a heatmap's declared colour scale passes the F# default
-                // (absent: sequential over the data's extent); the veneer does not
-                // expose it yet.
-                Fs.None<FsGen.ChartScale>(),
-                // Phase 2809 — the withheld flag column passes the F# default
-                // (absent: nothing withheld); the veneer does not expose it yet.
-                Fs.None<string>(),
+                // Phase 2655 — a heatmap's or a map's declared colour scale.
+                options.Scale is { } scale ? Fs.Some(scale.Inner) : Fs.None<FsGen.ChartScale>(),
+                // Phase 2809 — the withheld flag column.
+                options.WithheldField is { } wf ? Fs.Some(wf) : Fs.None<string>(),
                 // Phase 2654 — the mark channels: interval, size, sort, path.
                 options.Interval is { } iv ? Fs.Some(iv.Inner) : Fs.None<FsGen.ChartInterval>(),
                 options.SizeField is { } sz ? Fs.Some(sz) : Fs.None<string>(),
@@ -105,6 +102,8 @@ public static partial class Fuaran
                 // Phase 3130 — a box plot's outliers and a treemap's groups.
                 options.OutlierField is { } of ? Fs.Some(of) : Fs.None<string>(),
                 options.GroupField is { } gf ? Fs.Some(gf) : Fs.None<string>(),
+                // Phase 3131 — the outlines a map colours.
+                Fs.List((options.Regions ?? Enumerable.Empty<ChartRegion>()).Select(r => r.Inner)),
                 Fs.None<Microsoft.FSharp.Core.FSharpFunc<FsRow, FsAction>>())));
 
     /// <summary>A static (non-data-bound) HTML table.</summary>
@@ -391,6 +390,18 @@ public sealed record ChartOptions
     /// <summary>The column a treemap's tiles are grouped by (Phase 3130): one level, each
     /// group its own colour. Unset groups none.</summary>
     public string? GroupField { get; init; }
+
+    /// <summary>The regions a <see cref="ChartKind.Choropleth"/> colours (Phase 3131), in the
+    /// order a reader walks them.</summary>
+    public IEnumerable<ChartRegion>? Regions { get; init; }
+
+    /// <summary>The colour scale of a heatmap's or a map's values. Unset is sequential, over
+    /// the values drawn.</summary>
+    public ChartScale? Scale { get; init; }
+
+    /// <summary>The column that marks a row as withheld: where it is <c>true</c> the row's value
+    /// is drawn nowhere and named nowhere, and the reader is told so.</summary>
+    public string? WithheldField { get; init; }
 
     /// <summary>
     /// An interval on the single series (Phase 2654): the columns holding each

@@ -167,7 +167,8 @@ let private genChartKind =
           ChartKind.BoxPlot
           ChartKind.RangeBar
           ChartKind.Treemap
-          ChartKind.Sankey ]
+          ChartKind.Sankey
+          ChartKind.Choropleth ]
 
 let private genChartLegendPosition =
     Gen.elements
@@ -1170,6 +1171,25 @@ let private genChartYScale: Gen<ChartYScale> =
                 ChartYScale.Instant ]
           Gen.map ChartYScale.SymLog genFiniteFloat ]
 
+/// Phase 3131 — a map's region, its rings of any length: what they bound is the
+/// validator's question and not the codec's.
+let private genChartRegion: Gen<ChartRegion> =
+    gen {
+        let! key = genNonEmptyString
+        let! outline = genSmallList (genSmallList genFiniteFloat)
+        let! label = genOption genTextSource
+        let! x = genFiniteFloat
+        let! y = genFiniteFloat
+        let at: Fuaran.UI.Generated.DrawPoint = { X = x; Y = y }
+        let! labelAt = Gen.elements [ None; Some at ]
+
+        return
+            { Key = key
+              Outline = outline
+              Label = label
+              LabelAt = labelAt }
+    }
+
 let private genChartHandle: Gen<ChartHandle> =
     gen {
         let! label = genTextSource
@@ -1267,6 +1287,7 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
         // Phase 3130 — a box plot's outliers and a treemap's groups, on the same terms.
         let! outlierField = genOption genNonEmptyString
         let! groupField = genOption genNonEmptyString
+        let! regions = genSmallList genChartRegion
         // Phase 3128 — the reader's window, selection and navigator, over any chart.
         let! viewportStateKey = genOption genNonEmptyString
         let! brushStateKey = genOption genNonEmptyString
@@ -1321,6 +1342,7 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
                 BinEndField = binEndField
                 OutlierField = outlierField
                 GroupField = groupField
+                Regions = regions
                 ViewportStateKey = viewportStateKey
                 BrushStateKey = brushStateKey
                 ShowNavigator = showNavigator

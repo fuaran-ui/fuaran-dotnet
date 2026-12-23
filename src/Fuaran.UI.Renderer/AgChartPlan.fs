@@ -113,6 +113,9 @@ type FallbackReason =
     | RangeBar
     | Treemap
     | Sankey
+    /// Regions of a map (Phase 3131, D96), which AG draws by its enterprise edition's own
+    /// projection and topology.
+    | Choropleth
     /// A window over the x axis held in State and shared (Phase 3128): AG zooms its own
     /// chart alone, in its own terms.
     | ViewportState
@@ -158,6 +161,7 @@ module FallbackReason =
         | FallbackReason.RangeBar -> "range-bar"
         | FallbackReason.Treemap -> "treemap"
         | FallbackReason.Sankey -> "sankey"
+        | FallbackReason.Choropleth -> "choropleth"
         | FallbackReason.ViewportState -> "viewport-state"
         | FallbackReason.BrushState -> "brush-state"
         | FallbackReason.Navigator -> "navigator"
@@ -250,6 +254,7 @@ let project<'Msg>
           | ChartKind.RangeBar -> FallbackReason.RangeBar
           | ChartKind.Treemap -> FallbackReason.Treemap
           | ChartKind.Sankey -> FallbackReason.Sankey
+          | ChartKind.Choropleth -> FallbackReason.Choropleth
           | _ -> ()
           if spec.WithheldField.IsSome then
               FallbackReason.WithheldField
@@ -351,7 +356,7 @@ let project<'Msg>
             | ChartKind.Heatmap, row :: value :: _ ->
                 [ AgSeries.Heatmap(spec.XField, row, value, List.ofSeq (Charts.currentChartStyle ()).SequentialRamp) ]
             // Each of these is one of the reasons above.
-            | (ChartKind.Heatmap | ChartKind.Donut | ChartKind.Histogram | ChartKind.BoxPlot | ChartKind.RangeBar | ChartKind.Treemap | ChartKind.Sankey),
+            | (ChartKind.Heatmap | ChartKind.Donut | ChartKind.Histogram | ChartKind.BoxPlot | ChartKind.RangeBar | ChartKind.Treemap | ChartKind.Sankey | ChartKind.Choropleth),
               _ -> []
 
         // A horizontal bar's categories run up the side, so its x axis is AG's `y`.

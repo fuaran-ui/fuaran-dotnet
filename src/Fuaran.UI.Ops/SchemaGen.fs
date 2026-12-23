@@ -657,7 +657,8 @@ let private defs: (string * J) list =
             "BoxPlot"
             "RangeBar"
             "Treemap"
-            "Sankey" ]
+            "Sankey"
+            "Choropleth" ]
       "ChartLegendPosition", enumDef [ "Top"; "Right"; "Bottom"; "None"; "EndsWithSeries" ]
       "ChartDataLabels", enumDef [ "Off"; "Ends" ]
       "ChartXScale", enumDef [ "Category"; "Temporal"; "Instant" ]
@@ -2208,6 +2209,8 @@ let private defs: (string * J) list =
             // the validator's (FUARAN172, FUARAN218), not the schema's.
             "outlierField", str
             "groupField", str
+            // Phase 3131 (D96). What an outline must be is the validator's (FUARAN218).
+            "regions", arrayOf (ref "ChartRegion")
             "onPointClick", closure ]
 
       "ChartInterval", record [ "low"; "high" ] [ "low", str; "high", str ]
@@ -2311,6 +2314,15 @@ let private defs: (string * J) list =
             "moves", ref "ChartHandleMove"
             "stateKey", str
             "step", number ]
+
+      // Phase 3131 (D96) — one region of a map, its outline as rings of numbers.
+      "ChartRegion",
+      record
+          [ "key"; "outline" ]
+          [ "key", str
+            "outline", arrayOf (arrayOf number)
+            "label", ref "TextSource"
+            "labelAt", ref "DrawPoint" ]
 
       "MapMarker",
       record [ "label"; "latitude"; "longitude" ] [ "label", ref "TextSource"; "latitude", number; "longitude", number ]

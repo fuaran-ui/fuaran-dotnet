@@ -394,7 +394,8 @@ let private chartKind =
           "BoxPlot"
           "RangeBar"
           "Treemap"
-          "Sankey" ]
+          "Sankey"
+          "Choropleth" ]
 
 /// Phase 880 — which edge of the chart the series legend occupies, or `None`,
 /// which suppresses it entirely. `EndsWithSeries` (Phase 3127, D91) writes each
@@ -3654,6 +3655,11 @@ let visKinds: IdlKind list =
             // the wire; what each kind needs is the validator's (FUARAN172, FUARAN218).
             opt "outlierField" TStr
             opt "groupField" TStr
+            // Phase 3131 (D96) — a `Choropleth`'s regions: the outlines its rows colour, in
+            // the drawing's own plane. Absent by default and OMITS on the wire; what an
+            // outline must be is the validator's (FUARAN218), and which kind reads it
+            // (FUARAN172).
+            omit "regions" (TList(TRecord("ChartRegion", []))) (VList [])
             opt "onPointClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Map"
         Category = "Visualisation"
@@ -4169,6 +4175,22 @@ let private chartHandleRecord =
       Inline = false
       Params = [] }
 
+/// Phase 3131 (D96) — one region of a `Choropleth`: the key a row names it by, and its
+/// outline as rings of numbers, `x, y, x, y`, already projected by whoever wrote them. A
+/// point is inside where it lies within an odd number of the rings, so a ring within
+/// another is a hole and one beside it an island. An outline is data and never a path's
+/// text, so a host draws nothing it has not read as numbers.
+let private chartRegionRecord =
+    { Name = "ChartRegion"
+      Fields =
+        [ req "key" TStr
+          req "outline" (TList(TList TFloat))
+          opt "label" TS
+          opt "labelAt" (TRecord("DrawPoint", [])) ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
+
 /// Phase 2654 (D39) — a mark's INTERVAL: the two columns holding each datum's
 /// low and high ends, in the value axis's own units. A row whose either end is
 /// missing draws no interval (the 2809 gap rule); an end pair written backwards
@@ -4558,6 +4580,7 @@ let private declared: Idl =
           defaultSortRecord
           chartIntervalRecord
           chartHandleRecord
+          chartRegionRecord
           chartSortRecord
           chartSeriesSpecRecord
           staticRowsRecord
@@ -4762,14 +4785,14 @@ let private docs: (string * string) list =
       "kind-field:Callout.icon", "An optional icon name shown beside the message. Omitted means no icon."
       "kind:Chart", "Visualisation kind (§4b): a chart of bound rows, plotting `yFields` against `xField`."
       "kind-field:Chart.kind",
-      "The chart type: line, bar, area, pie, scatter, heatmap, donut, histogram, box plot, range bar, treemap or Sankey."
+      "The chart type: line, bar, area, pie, scatter, heatmap, donut, histogram, box plot, range bar, treemap, Sankey or choropleth map."
       "kind-field:Chart.source",
       "The binding that resolves to the rows the chart plots, each row a map of column name to value."
       "kind-field:Chart.stacked", "Whether series are stacked rather than drawn side by side. Omitted means `false`."
       "kind-field:Chart.xField",
-      "The row column plotted on the x axis. On a `Histogram` it holds where each bin starts; on a `BoxPlot` the group, on a `RangeBar` the row a span lies in, on a `Treemap` each tile's label, and on a `Sankey` where a flow comes from."
+      "The row column plotted on the x axis. On a `Histogram` it holds where each bin starts; on a `BoxPlot` the group, on a `RangeBar` the row a span lies in, on a `Treemap` each tile's label, on a `Sankey` where a flow comes from, and on a `Choropleth` the key of the region a row is about."
       "kind-field:Chart.yFields",
-      "The row columns plotted as series. An empty list, admitted only over a `Query` source, plots every numeric column but `xField` (§3.6.29). Four kinds read them by position (FUARAN218): a `BoxPlot` its lowest value, first quartile, median, third quartile and highest; a `RangeBar` where each span starts and ends; a `Treemap` the value; a `Sankey` where the flow goes and its value."
+      "The row columns plotted as series. An empty list, admitted only over a `Query` source, plots every numeric column but `xField` (§3.6.29). Five kinds read them by position (FUARAN218): a `BoxPlot` its lowest value, first quartile, median, third quartile and highest; a `RangeBar` where each span starts and ends; a `Treemap` the value; a `Sankey` where the flow goes and its value; a `Choropleth` the value."
       "kind-field:Chart.title", "An optional chart title. Omitted means no title."
       "kind-field:Chart.valueFormat",
       "The number format of the value axis and its labels, in the `Format` vocabulary. Absent means the chart's default rendering (thousands separators and step-derived decimals)."
@@ -4786,7 +4809,7 @@ let private docs: (string * string) list =
       "kind-field:Chart.annotations",
       "Data-addressed annotations drawn over the chart, such as reference lines. A value address is read against the left axis, and on a `normalized` chart it is a share (0.5 is 50%). Omitted means none."
       "kind-field:Chart.scale",
-      "The declared colour scale of a `Heatmap`'s value field: sequential or diverging. Absent means sequential over the data's extent; any other kind carrying it is refused before emission (FUARAN169)."
+      "The declared colour scale of a `Heatmap`'s or a `Choropleth`'s value field: sequential or diverging. Absent means sequential over the data's extent; any other kind carrying it is refused before emission (FUARAN169)."
       "kind-field:Chart.withheldField",
       "The column that marks a row as withheld by a disclosure gate: a row whose cell there is `true` draws a placeholder and the tip 'withheld', never its value and never a zero. Absent means nothing is withheld."
       "kind-field:Chart.interval",
@@ -4812,7 +4835,7 @@ let private docs: (string * string) list =
       "kind-field:Chart.y2Format",
       "The number format of the right axis and its series' readouts, in the `Format` vocabulary. Absent means the chart's default rendering. Refused where no series is read against that axis (FUARAN209)."
       "kind-field:Chart.factField",
-      "The column whose text identifies the fact each mark draws, emitted as `data-fuaran-fact` on a bar, a scatter point, a pie or donut slice, a histogram bar, a heatmap cell, a box, a span, a tile or a flow of one row. A line or an area draws many facts as one mark and carries none; neither does a withheld or empty cell. Absent means none."
+      "The column whose text identifies the fact each mark draws, emitted as `data-fuaran-fact` on a bar, a scatter point, a pie or donut slice, a histogram bar, a heatmap cell, a box, a span, a tile, a region or a flow of one row. A line or an area draws many facts as one mark and carries none; neither does a withheld or empty cell. Absent means none."
       "kind-field:Chart.yScale",
       "How the value axis is scaled. Absent means `IncludeZero`: a linear axis that runs from zero. Any other scale is read by a chart of lines or of scatter points, and refused where a bar, an area or a share is read against the axis (FUARAN212). A `BoxPlot` and a `RangeBar` admit every scale, and a `RangeBar` that states none is fitted to its spans."
       "kind-field:Chart.y2Scale",
@@ -4839,6 +4862,8 @@ let private docs: (string * string) list =
       "The column holding a `BoxPlot`'s outliers, one a row: a row with a number there draws one point in its `xField`'s group, whether or not it holds the group's box. Absent means none."
       "kind-field:Chart.groupField",
       "The column a `Treemap`'s tiles are grouped by: each value is one block, named and coloured, with its tiles inside. One level, and no deeper. Absent means one block of tiles."
+      "kind-field:Chart.regions",
+      "The regions a `Choropleth` colours by its rows, in the order a reader walks them (Phase 3131). They are drawn together, scaled by one factor to fit. Read by `Choropleth` alone; absent means none, which a `Choropleth` refuses (FUARAN218)."
       "kind-field:Chart.onPointClick",
       "An in-process handler called with the clicked point's row; it travels on the wire only as a `\"<closure>\"` sentinel."
       "kind:CodeBlock",
@@ -5727,6 +5752,13 @@ let private docs: (string * string) list =
       "The `State` key the moved value is held under, as a number, a `YYYY-MM-DD` day or an instant's text. Unset, null or of another kind means the resting value; a value beyond an end is drawn at that end. Unique among the handles, outside `host.`, and not the chart's `viewportStateKey` or `brushStateKey`."
       "record-field:ChartHandle.step",
       "The spacing of the values the handle takes, counted from `min`: in the axis's own units, whole days on a `Temporal` axis, seconds on an `Instant` one. Absent means as fine as one unit of the drawing shows."
+      "record:ChartRegion", "One region of a `Choropleth` map: its key and its outline."
+      "record-field:ChartRegion.key", "What a row's `xField` holds to be about this region. Unique among the regions."
+      "record-field:ChartRegion.outline",
+      "The region's rings, each a list of coordinates `x, y, x, y`: at least three points, joined back to the first. A point is inside where an odd number of the rings hold it, so a ring inside another is a hole and one apart from it an island; no two rings cross. The coordinates are already projected, in any one unit all the regions share, with y running down as a drawing's does: this language projects nothing."
+      "record-field:ChartRegion.label", "The region's name as a reader is told it. Absent means its key."
+      "record-field:ChartRegion.labelAt",
+      "Where the middle of the label stands, in the outline's units. It is written only where it fits its region. Absent means the region's name is not written on the map."
       "union:ChartHandleMove", "What a chart's handle moves. Every case states its two ends, and the axis reaches both."
       "case:ChartHandleMove.ReferenceLine",
       "A line across the plot at a value of the left axis, drawn as `ChartAnnotation.ReferenceLine` is."
@@ -6164,6 +6196,8 @@ let private docs: (string * string) list =
       "Tiles whose areas are their values, in at most one level of groups; see `groupField`."
       "enum-case:ChartKind.Sankey",
       "Flows from node to node, each as thick as its value. No flow may lead back to where it started."
+      "enum-case:ChartKind.Choropleth",
+      "A map of regions, each filled by the bin its row's value falls in; see `regions` and `scale`. For places marked on a map of the world, see the `Map` kind."
       "enum:ChartLegendPosition",
       lines
           [ "Which edge of the chart the series legend occupies — or `None`, which"

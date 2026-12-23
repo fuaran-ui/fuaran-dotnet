@@ -182,5 +182,6 @@
 {"case":"RangeBar","community":{"fallback":["range-bar"]},"enterprise":{"fallback":["range-bar"]}},
 {"case":"Treemap","community":{"fallback":["treemap"]},"enterprise":{"fallback":["treemap"]}},
 {"case":"Sankey","community":{"fallback":["sankey"]},"enterprise":{"fallback":["sankey"]}},
+{"case":"Choropleth","community":{"fallback":["choropleth"]},"enterprise":{"fallback":["choropleth"]}},
 {"case":"Bar, two channels AG has none of","community":{"fallback":["withheld-field","facet-field"]},"enterprise":{"fallback":["withheld-field","facet-field"]}}
 ]

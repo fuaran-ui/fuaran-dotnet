@@ -168,6 +168,25 @@ internal static class GapClosureSlots
 
         var bars = Fuaran.Chart(new ChartOptions { Id = "c", Kind = ChartKind.Bar, XField = "x", YFields = ["y"] }).Encode();
         h.Check("3130 control: neither member when undeclared", !bars.Contains("outlierField") && !bars.Contains("groupField"), bars);
+
+        // ── Phase 3131 — a map: its outlines, its scale and what is withheld from it ──
+        var map = Fuaran.Chart(new ChartOptions
+        {
+            Id = "c",
+            Kind = ChartKind.Choropleth,
+            XField = "ward",
+            YFields = ["rate"],
+            Regions = [new("N", [[0, 0, 10, 0, 10, 8], [2, 1, 4, 1, 4, 2.5]], "North", (6, 3)), new("S", [[0, 0, 10, 8, 0, 8]])],
+            Scale = ChartScale.Diverging(midpoint: 0, max: 5),
+            WithheldField = "off",
+        }).Encode();
+        h.Check("3131: a map's regions reach the wire", map.Contains("\"kind\":\"Choropleth\"")
+            && map.Contains("\"outline\":[[0,0,10,0,10,8],[2,1,4,1,4,2.5]]") && map.Contains("\"labelAt\":{\"x\":6,\"y\":3}")
+            && map.Contains("{\"key\":\"S\",\"outline\":[[0,0,10,8,0,8]]}"), map);
+        h.Check("3131: and its scale", map.Contains("\"scale\":{\"$type\":\"Diverging\",\"max\":5,\"midpoint\":0}"), map);
+        h.Check("3131: and what is withheld", map.Contains("\"withheldField\":\"off\""), map);
+        h.Check("3131 control: none of the three when undeclared",
+            !bars.Contains("regions") && !bars.Contains("\"scale\"") && !bars.Contains("withheldField"), bars);
     }
 
     /// <summary>A minimal row type for the grid checks — the veneer's REQUIRED

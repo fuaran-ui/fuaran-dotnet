@@ -120,6 +120,28 @@ Module GapClosureSlots
         End Try
         h.Check("3130: a scale there is not is refused by name", refused.Contains("Weekly"), refused)
 
+        ' ── Phase 3131 — a map's outlines ───────────────────────────────────────
+        Dim map = FuaranXml.Encode(<Chart id="c" kind="Choropleth" x-field="ward" y-fields="rate">
+                                       <Region key="N" label="North" outline="0,0 10,0 10,8; 2,1 4,1 4,2.5" label-x="6" label-y="3"/>
+                                       <Region key="S" outline="0,0 10,8 0,8"/>
+                                   </Chart>)
+        h.Check("3131: a map's regions reach the wire",
+                map.Contains("""kind"":""Choropleth""") AndAlso
+                map.Contains("""outline"":[[0,0,10,0,10,8],[2,1,4,1,4,2.5]]") AndAlso
+                map.Contains("""labelAt"":{""x"":6,""y"":3}") AndAlso
+                map.Contains("{""key"":""S"",""outline"":[[0,0,10,8,0,8]]}"), map)
+        h.Check("3131 control: no regions when undeclared", Not flows.Contains("regions"), flows)
+
+        For Each wrong In {<Region key="N" outline="0,0 10 10,8"/>, <Region key="N" outline="0,0 1,0 1,1" label-x="6"/>}
+            refused = ""
+            Try
+                FuaranXml.Encode(<Chart id="c" kind="Choropleth" x-field="w" y-fields="r"><%= wrong %></Chart>)
+            Catch ex As System.ArgumentException
+                refused = ex.Message
+            End Try
+            h.Check("3131: a region that cannot be read is refused by name", refused.Contains("""N"""), refused)
+        Next
+
     End Sub
 
 End Module

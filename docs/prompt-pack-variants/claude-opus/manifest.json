@@ -6,20 +6,20 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:4c95274858b4527f0902c0af3b39b5ac9218554362933286e0484f33a72d93c5",
-  "bytes": { "systemPrompt": 128541, "fewShot": 16290, "total": 144831 },
+  "variantSha256": "sha256:e1021d21f85b6377cfd558eef708c4e54a43be700412c7b43aa9b0aa9a42f44d",
+  "bytes": { "systemPrompt": 129348, "fewShot": 16290, "total": 145638 },
   "source": {
     "pack": "docs/prompt-pack-lenient",
-    "systemPromptSha256": "sha256:58fccba46468a479d428ea3635155caa1ab5e2b62b3282ce12a30f2abc493684",
+    "systemPromptSha256": "sha256:7585c4bd0380c926a1e4d4f998a3af4ffc0bc56430e04863c650c6333d80f4a5",
     "fewShotSha256": "sha256:b749d083c972b13833eccdc59cd53f00bcb7255f772f8fae4cd30e0158765353"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:cb37d9380bfe8815e1b7c9a1966b8ed2d08408277f3346f051a839e31a9a3368"
+    "sha256": "sha256:52b0f30a5b47a1f7e08d1a9502bac6861a52dca204b718379a33fb329d2716f7"
   },
   "dimensions": {
     "dialect": { "value": "lenient", "why": "flip record line 808: | \u0060claude-opus-4-8@low\u0060 | 12/12 (was 11/12) | \u22126.0% | **ADOPT** \u2014 dialect eligible as this family\u0027s pack dimension |" },
-    "sections": { "included": 41, "excluded": 0, "unknownDefaultedIn": 38 },
+    "sections": { "included": 42, "excluded": 0, "unknownDefaultedIn": 39 },
     "perHost": { "enabled": false, "why": "default OFF — no --host-manifest supplied" }
   },
   "alwaysCore": {
@@ -173,6 +173,14 @@
     },
     {
       "key": "Boxes, spans, tiles and flows \u2014 four charts read by column",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
+      "key": "A map of regions \u2014 \u0060Choropleth\u0060",
       "decision": "included",
       "class": "unknown",
       "alwaysCore": false,

@@ -47,6 +47,7 @@ chart-annotation-events	ok b2932d9f6544e383 952	steps=73 units=952 nesting=8 par
 chart-annotations	ok 0de2864ba86041ff 402	steps=32 units=402 nesting=5 parses=1	ok 0de2864ba86041ff 402	recovered=	refused=	ok 0de2864ba86041ff 402
 chart-axis-titles	ok c025987ee96d9422 360	steps=24 units=360 nesting=5 parses=1	ok c025987ee96d9422 360	recovered=	refused=	ok c025987ee96d9422 360
 chart-box-plot	ok c96c6f19ef741946 248	steps=19 units=248 nesting=3 parses=1	ok c96c6f19ef741946 248	recovered=	refused=	ok c96c6f19ef741946 248
+chart-choropleth	ok b73d2c2bb519f235 357	steps=50 units=357 nesting=6 parses=1	ok b73d2c2bb519f235 357	recovered=	refused=	ok b73d2c2bb519f235 357
 chart-data-labels	ok de2f8520257ff826 254	steps=19 units=254 nesting=5 parses=1	ok de2f8520257ff826 254	recovered=	refused=	ok de2f8520257ff826 254
 chart-donut	ok 6ba5c0c2a526ec08 182	steps=13 units=182 nesting=3 parses=1	ok 6ba5c0c2a526ec08 182	recovered=	refused=	ok 6ba5c0c2a526ec08 182
 chart-exploration	ok cbb461fc4ee0fe52 260	steps=15 units=260 nesting=3 parses=1	ok cbb461fc4ee0fe52 260	recovered=	refused=	ok cbb461fc4ee0fe52 260

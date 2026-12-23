@@ -2,8 +2,8 @@ namespace Fuaran.UI
 
 open Fuaran.UI.Types
 
-/// What the rows of a `BoxPlot`, a `RangeBar`, a `Treemap` and a `Sankey` hold (Phase
-/// 3130, D95), read once and in one place. The validator reads the rows it can see and
+/// What the rows of a `BoxPlot`, a `RangeBar`, a `Treemap`, a `Sankey` (Phase 3130, D95)
+/// and a `Choropleth` (Phase 3131, D96) hold, read once and in one place. The validator reads the rows it can see and
 /// the lowering every row it is given, so a chart is refused in the same words before
 /// emission and at the drawing. A refusal's words follow "the chart".
 ///
@@ -74,15 +74,51 @@ module ChartMarks =
             Empty: int
         }
 
+    /// One region of a map, and what its row says of it.
+    type Place =
+        {
+            Region: ChartRegion
+            /// The region in words: its label where that is literal text, else its key.
+            Name: string
+            /// The row about it, where there is one.
+            Row: int option
+            /// The row's value; `None` where it holds none or is withheld.
+            Value: float option
+            Withheld: bool
+        }
+
+    type Places =
+        {
+            /// Every region, in the document's order.
+            Places: Place list
+            /// Rows whose key is no region's.
+            Unmatched: int
+        }
+
+    /// The most regions a map holds.
+    [<Literal>]
+    let MaxRegions = 2000
+
+    /// The most points its outlines hold between them: one coastline is one region. With
+    /// `MaxRegions` it keeps a map inside what a drawing may be as text, so that a reader
+    /// without a script has it too.
+    [<Literal>]
+    let MaxRegionPoints = 30000
+
+    /// The most rings one region holds, each of which is looked for inside the others.
+    [<Literal>]
+    let MaxRegionRings = 500
+
     // ── What a chart names ──────────────────────────────────────────────────
 
-    /// Whether a kind is one of the four read here.
+    /// Whether a kind is one of the five read here.
     let isOne (kind: ChartKind) : bool =
         match kind with
         | ChartKind.BoxPlot
         | ChartKind.RangeBar
         | ChartKind.Treemap
-        | ChartKind.Sankey -> true
+        | ChartKind.Sankey
+        | ChartKind.Choropleth -> true
         | _ -> false
 
     /// The columns that say which mark a row is, in the order a table reads them: a
@@ -118,7 +154,7 @@ module ChartMarks =
             |> Option.map (fun (y, m, d) -> float (HostPrelude.IsoDate.daysFromCivil y m d))
         | _ -> HostPrelude.RowProjection.number cell
 
-    /// What is wrong with the columns a chart names, or `None`: each of the four kinds
+    /// What is wrong with the columns a chart names, or `None`: each of the five kinds
     /// reads `yFields` by position, so it needs as many as it reads.
     let fieldProblem (spec: ChartSpec<'Msg>) : string option =
         let named = List.length spec.YFields
@@ -139,7 +175,98 @@ module ChartMarks =
         | ChartKind.Treemap -> needs 1 "a tile has one size, so name the one column that holds its value"
         | ChartKind.Sankey ->
             needs 2 "a flow has an end and a size, so name the columns of its target and its value, in that order"
+        | ChartKind.Choropleth -> needs 1 "a region has one fill, so name the one column that holds its value"
         | _ -> None
+
+    /// A name as a refusal quotes it.
+    let private quoted (name: string) : string =
+        let cut =
+            if name.Length <= 32 then
+                name
+            else
+                let at = if System.Char.IsHighSurrogate name.[30] then 30 else 31
+                name.Substring(0, at) + "…"
+
+        "'" + cut + "'"
+
+    /// Whether a number is one a map can place: finite, and far enough from the largest a
+    /// float holds that two of them can be subtracted.
+    let private placed (v: float) : bool = abs v < 1e100
+
+    /// What is wrong with one region's outline.
+    let private outlineProblem (region: ChartRegion) : string option =
+        let named words =
+            Some(sprintf "has a region %s %s" (quoted region.Key) words)
+
+        let numbers = List.concat region.Outline
+
+        let extent (xs: float list) = List.max xs - List.min xs
+
+        let every (rest: int) =
+            numbers
+            |> List.indexed
+            |> List.filter (fun (i, _) -> i % 2 = rest)
+            |> List.map snd
+
+        if region.Key = "" then
+            Some "has a region with no key, which no row can name"
+        elif region.Outline.IsEmpty then
+            named "with no outline; give it at least one ring"
+        elif region.Outline.Length > MaxRegionRings then
+            named (
+                sprintf
+                    "with an outline of %d rings, and a region holds at most %d"
+                    region.Outline.Length
+                    MaxRegionRings
+            )
+        else
+            match
+                region.Outline
+                |> List.tryFind (fun ring -> ring.Length % 2 <> 0 || ring.Length < 6)
+            with
+            | Some ring when ring.Length % 2 <> 0 ->
+                named (sprintf "with a ring of %d numbers; a ring is points, so each needs an x and a y" ring.Length)
+            | Some ring -> named (sprintf "with a ring of %d points; a ring needs at least 3" (ring.Length / 2))
+            | None ->
+                if not (List.forall placed numbers) then
+                    named "with a coordinate that is no finite number"
+                elif region.LabelAt |> Option.exists (fun at -> not (placed at.X && placed at.Y)) then
+                    named "with a place for its label that is no finite number"
+                elif not (extent (every 0) > 1e-100 && extent (every 1) > 1e-100) then
+                    named "whose outline has no area"
+                else
+                    None
+
+    /// What is wrong with the regions a `Choropleth` states, whatever its rows hold, or
+    /// `None` (Phase 3131, D96).
+    let regionProblem (spec: ChartSpec<'Msg>) : string option =
+        if spec.Kind <> ChartKind.Choropleth then
+            None
+        else
+            let points =
+                spec.Regions
+                |> List.sumBy (fun region -> region.Outline |> List.sumBy (fun ring -> ring.Length / 2))
+
+            if spec.Regions.IsEmpty then
+                Some "has no regions; a map colours the outlines it is given, so state them in regions"
+            elif spec.Regions.Length > MaxRegions then
+                Some(sprintf "has %d regions, and a map holds at most %d" spec.Regions.Length MaxRegions)
+            elif points > MaxRegionPoints then
+                Some(
+                    sprintf
+                        "has outlines of %d points between them, and a map holds at most %d; simplify them"
+                        points
+                        MaxRegionPoints
+                )
+            else
+                let twice () =
+                    spec.Regions
+                    |> List.countBy _.Key
+                    |> List.tryFind (fun (_, count) -> count > 1)
+                    |> Option.map (fun (key, count) ->
+                        sprintf "has %d regions with the key %s; each needs its own" count (quoted key))
+
+                spec.Regions |> List.tryPick outlineProblem |> Option.orElseWith twice
 
     // ── Reading the rows ────────────────────────────────────────────────────
 
@@ -153,17 +280,6 @@ module ChartMarks =
         match spec.WithheldField with
         | Some field -> HostPrelude.RowProjection.value row field = HostPrelude.CellValue.Bool true
         | None -> false
-
-    /// A name as a refusal quotes it.
-    let private quoted (name: string) : string =
-        let cut =
-            if name.Length <= 32 then
-                name
-            else
-                let at = if System.Char.IsHighSurrogate name.[30] then 30 else 31
-                name.Substring(0, at) + "…"
-
-        "'" + cut + "'"
 
     /// Values under their keys, the keys in the order they first appear.
     let private grouped (keyed: ('K * 'V) list) : ('K * 'V list) list =
@@ -510,6 +626,50 @@ module ChartMarks =
                     )
         | _ -> Ok { Flows = []; Withheld = []; Empty = 0 }
 
+    /// A `Choropleth`'s regions, each with its row. A region has one fill, so two rows about
+    /// one region are refused, as two boxes for one group are.
+    let places (spec: ChartSpec<'Msg>) (rows: Row list) : Result<Places, string> =
+        match spec.YFields with
+        | [ valueField ] ->
+            let keyed = rows |> List.mapi (fun i row -> text row spec.XField, (i, row))
+            let known = spec.Regions |> List.map _.Key |> Set.ofList
+
+            let about, unmatched =
+                keyed |> List.partition (fun (key, _) -> Set.contains key known)
+
+            match about |> List.countBy fst |> List.tryFind (fun (_, count) -> count > 1) with
+            | Some(key, count) ->
+                Error(
+                    sprintf
+                        "has %d rows for the region %s; a region has one fill, so give it one row"
+                        count
+                        (quoted key)
+                )
+            | None ->
+                let held = Map.ofList about
+
+                Ok
+                    { Places =
+                        spec.Regions
+                        |> List.map (fun region ->
+                            let row = Map.tryFind region.Key held
+                            let withheld = row |> Option.exists (snd >> isWithheld spec)
+
+                            { Region = region
+                              Name =
+                                (match region.Label with
+                                 | Some(TextSource.Literal label) when label <> "" -> label
+                                 | _ -> region.Key)
+                              Row = Option.map fst row
+                              Value =
+                                (if withheld then
+                                     None
+                                 else
+                                     row |> Option.bind (fun (_, row) -> number row valueField))
+                              Withheld = withheld })
+                      Unmatched = unmatched.Length }
+        | _ -> Ok { Places = []; Unmatched = 0 }
+
     /// Every number a chart draws on its value axis from the rows, with its column and the
     /// row it stands in: what a logarithmic axis must be able to place.
     let axisNumbers (spec: ChartSpec<'Msg>) (rows: Row list) : (string * Row * float) list =
@@ -520,7 +680,7 @@ module ChartMarks =
                       | Some v -> yield field, row, v
                       | None -> () ]
 
-    /// What is wrong with a chart of one of the four kinds over `rows`, or `None`.
+    /// What is wrong with a chart of one of the five kinds over `rows`, or `None`.
     let problem (spec: ChartSpec<'Msg>) (rows: Row list) : string option =
         let refused (answer: Result<'T, string>) =
             match answer with
@@ -528,10 +688,12 @@ module ChartMarks =
             | Ok _ -> None
 
         fieldProblem spec
+        |> Option.orElseWith (fun () -> regionProblem spec)
         |> Option.orElseWith (fun () ->
             match spec.Kind with
             | ChartKind.BoxPlot -> groups spec rows |> refused
             | ChartKind.RangeBar -> lanes spec rows |> refused
             | ChartKind.Treemap -> tiles spec rows |> refused
             | ChartKind.Sankey -> flows spec rows |> refused
+            | ChartKind.Choropleth -> places spec rows |> refused
             | _ -> None)

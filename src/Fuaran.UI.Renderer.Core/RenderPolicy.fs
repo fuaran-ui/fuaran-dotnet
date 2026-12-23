@@ -86,7 +86,7 @@ type MarkSurfacePolicy =
     /// inspects the mark elements themselves.
     | SvgOnly
     /// A `<canvas>` when the drawing would create strictly MORE than this many
-    /// elements; at or below it, the `<svg>` the renderer has always emitted.
+    /// elements, a path of many points counting as several (`DrawingSvg.marksExceed`); at or below it, the `<svg>` the renderer has always emitted.
     | CanvasAbove of marks: int
 
 /// The shipped threshold of `MarkSurfacePolicy.CanvasAbove`.

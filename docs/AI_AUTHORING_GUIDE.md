@@ -1281,6 +1281,21 @@ A chart whose `viewportStateKey` or `brushStateKey` is that same key keeps the s
 - A span that ends before it starts, a negative tile or flow, and flows that run in a circle are refused, by `FUARAN218` where the rows can be read.
 - None of the four takes `series`, `stacked`, `annotations`, `facetField`, `handles` or a window.
 
+**A map of regions (Phase 3131).** `Choropleth` fills each region by its row's one value. `xField` holds the region's `key`; `regions` holds the outlines, which you supply:
+
+```json
+{ "$type": "Chart", "kind": "Choropleth", "xField": "ward", "yFields": ["rate"],
+  "regions": [
+    { "key": "N", "label": "North", "labelAt": { "x": 5, "y": 4 }, "outline": [[0, 0, 10, 0, 10, 8, 0, 8]] },
+    { "key": "S", "label": "South", "labelAt": { "x": 5, "y": 12 }, "outline": [[0, 8, 10, 8, 10, 16, 0, 16], [2, 13, 4, 13, 4, 15]] }],
+  "source": { "$type": "Query", "name": "rates" } }
+```
+
+- **An outline is rings of `x, y, x, y`**, at least three points each. A ring inside another is a hole; one apart is an island.
+- **The coordinates are already projected**, in any one unit, with y running down. Never write longitude and latitude straight in, and never invent the border of a real place: if you have no outlines, use a bar chart.
+- **One row a region.** A region with no row is drawn as having no value; a row that names no region is counted, not drawn.
+- `scale` colours it as it does a heatmap: `Diverging` for a change up or down. `NodeKind` `Map` is not this: it holds markers.
+
 **Filter-scoped tables/charts over host-computed data (Phase 421).** When a consumer's rows come from an opaque host `Query` (the host owns the filtering), declare *which* filters scope it with `dependsOn` – you name the edge, the host still owns the predicate:
 
 ```json

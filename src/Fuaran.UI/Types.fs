@@ -1839,7 +1839,7 @@ and ChartAnnotationRange = Generated.ChartAnnotationRange
 /// light neutral `midpoint` (absent: zero). Every absent bound is the data's own
 /// extent. No colour crosses the wire: the lowering picks the ramp from the
 /// installed `ChartStyle`, whose ramps are gated at install. Meaningful on
-/// `Heatmap` only; any other kind carrying it is refused pre-emit (FUARAN169).
+/// `Heatmap` or `Choropleth` only; any other kind carrying it is refused pre-emit (FUARAN169).
 and ChartScale = Generated.ChartScale
 
 /// Phase 3127 (D91) — how a value axis is SCALED (`ChartSpec.YScale`, and
@@ -1855,6 +1855,10 @@ and ChartHandle = Generated.ChartHandle
 
 /// Phase 3129 (D94) — what a `ChartHandle` moves, where it rests and its two ends.
 and ChartHandleMove = Generated.ChartHandleMove
+
+/// Phase 3131 (D96) — one region of a `Choropleth` map (`ChartSpec.Regions`): its key,
+/// and its outline as rings of numbers. y runs down, and nothing is projected.
+and ChartRegion = Generated.ChartRegion
 
 /// Phase 2654 (D39) — a chart's INTERVAL channel (`ChartSpec.Interval`): the
 /// columns holding each datum's low and high ends, on the single series.

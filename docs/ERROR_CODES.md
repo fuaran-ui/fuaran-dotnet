@@ -1119,7 +1119,7 @@ chart '{nodeId}' leaves yFields empty over {found} — an empty yFields reads it
 `ChartScaleMeaningless` (Phase 2655)
 
 ```text
-chart '{nodeId}' declares a colour scale on kind {kind} — a scale is read only by a Heatmap's value field (Phase 2655); drop the scale, or switch the kind to Heatmap
+chart '{nodeId}' declares a colour scale on kind {kind} — a scale is read only by the value field of a Heatmap or a Choropleth (Phase 2655); drop the scale, or switch the kind to one of those
 ```
 
 #### `FUARAN170` — Error

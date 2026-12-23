@@ -4,6 +4,7 @@ module Fuaran.UI.Tests.ChartMarksTests
 
 // ============================================================================
 //  Phase 3130 (D95) — box plots, range bars, treemaps and flow diagrams
+//  Phase 3131 (D96) — region maps
 // ============================================================================
 //
 //  `wire-format-fixtures/chart-lowering/marks/` pins them for every host: beside what
@@ -429,7 +430,180 @@ let private flowCases: Case list =
           flowColumns
           [ for i in 1..150 -> [ t (sprintf "s%d" i); t (sprintf "t%d" i); n 1.0 ] ] ]
 
-let private cases = boxCases @ spanCases @ treeCases @ flowCases
+// ── Region maps (Phase 3131, D96) ────────────────────────────────────────────
+
+/// An invented country, drawn here and of nowhere: a ward with a lake in it, edges that
+/// neighbours share, and a pair of islands. y runs down.
+let private wards: ChartRegion list =
+    [ Fuaran.region "N" [ [ 0.; 0.; 60.; 0.; 55.; 20.; 50.; 30.; 20.; 32.; 0.; 25. ] ]
+      |> Fuaran.regionLabel "North" (28., 14.)
+      Fuaran.region "W" [ [ 0.; 25.; 20.; 32.; 24.; 60.; 0.; 64. ] ]
+      |> Fuaran.regionLabel "West" (11., 46.)
+      Fuaran.region
+          "C"
+          [ [ 20.; 32.; 50.; 30.; 62.; 38.; 58.; 58.; 24.; 60. ]
+            [ 34.; 40.; 46.; 38.; 47.; 47.; 36.; 49. ] ]
+      |> Fuaran.regionLabel "Centre" (40., 54.)
+      Fuaran.region "E" [ [ 60.; 0.; 90.; 6.; 94.; 30.; 62.; 38.; 50.; 30.; 55.; 20. ] ]
+      |> Fuaran.regionLabel "East" (75., 18.)
+      Fuaran.region "S" [ [ 24.; 60.; 58.; 58.; 62.; 38.; 94.; 30.; 88.; 66.; 40.; 70. ] ]
+      |> Fuaran.regionLabel "South" (74., 52.)
+      Fuaran.region
+          "I"
+          [ [ 100.; 40.; 108.; 42.; 106.; 52.; 99.; 50. ]
+            [ 103.; 56.; 109.; 58.; 105.; 63. ] ]
+      |> Fuaran.regionLabel "Isles" (104., 46.) ]
+
+let private country =
+    { chart ChartKind.Choropleth "ward" [ "rate" ] with
+        Regions = wards }
+
+let private countryColumns = [ "ward"; "rate" ]
+
+let private rates =
+    [ [ t "N"; n 4.2 ]
+      [ t "W"; n 7.9 ]
+      [ t "C"; n 12.6 ]
+      [ t "E"; n 6.1 ]
+      [ t "S"; n 9.4 ]
+      [ t "I"; n 2.3 ] ]
+
+let private square (key: string) (x: float) (y: float) (side: float) : ChartRegion =
+    Fuaran.region key [ [ x; y; x + side; y; x + side; y + side; x; y + side ] ]
+
+let private refusedCountry (name: string) (regions: ChartRegion list) =
+    case name { country with Regions = regions } countryColumns rates
+
+let private countryCases: Case list =
+    [ case
+          "map"
+          { country with
+              Title = lit "Rate by ward" }
+          countryColumns
+          rates
+      case
+          "map-diverging"
+          { country with
+              Scale = Some(ChartScale.Diverging(Some 0.0, None, None))
+              ValueFormat = Some(Format.Percent(Some 1))
+              Title = lit "Change on last year"
+              Subtitle = lit "By ward" }
+          countryColumns
+          [ [ t "N"; n 0.042 ]
+            [ t "W"; n -0.031 ]
+            [ t "C"; n 0.004 ]
+            [ t "E"; n -0.12 ]
+            [ t "S"; n 0.071 ]
+            [ t "I"; n -0.002 ] ]
+      case
+          "map-values"
+          { country with
+              DataLabels = Some ChartDataLabels.Ends
+              ValueFormat = Some(Format.Currency("GBP", None))
+              Scale = Some(ChartScale.Sequential(Some 0.0, Some 20.0)) }
+          countryColumns
+          rates
+      // Every look there is: a value, the lowest bin, no row, a row without a value, and
+      // a withheld one beyond both ends of the scale.
+      case
+          "map-withheld"
+          { country with
+              WithheldField = Some "off"
+              FactField = Some "fact" }
+          (countryColumns @ [ "off"; "fact" ])
+          [ [ t "N"; n 4.2; flag false; t "f-1" ]
+            [ t "W"; n 990.0; flag true; t "f-2" ]
+            [ t "C"; n 12.6; flag false; t "f-3" ]
+            [ t "E"; none; flag false; t "f-4" ]
+            [ t "I"; n -80.0; flag true; t "f-5" ] ]
+      case "map-unmatched" country countryColumns (rates @ [ [ t "Q"; n 900.0 ]; [ t ""; n 1.0 ] ])
+      case
+          "map-no-rows"
+          { country with
+              Title = lit "Rate by ward" }
+          countryColumns
+          []
+      case
+          "map-no-values"
+          { country with
+              WithheldField = Some "off" }
+          (countryColumns @ [ "off" ])
+          [ [ t "N"; none; flag false ]; [ t "W"; n 3.0; flag true ] ]
+      case "map-one-value" country countryColumns [ [ t "S"; n 9.4 ] ]
+      case "map-equal" country countryColumns (rates |> List.map (fun row -> [ row.Head; n 5.0 ]))
+      // Rings three deep, one written backwards, one joined back by hand, one region in the
+      // hole of another, and a hole that touches the edge around it.
+      case
+          "map-holes"
+          { country with
+              Regions =
+                  [ Fuaran.region
+                        "ring"
+                        [ [ 0.; 0.; 0.; 90.; 90.; 90.; 90.; 0. ]
+                          [ 10.; 10.; 80.; 10.; 80.; 80.; 10.; 80.; 10.; 10. ]
+                          [ 20.; 20.; 40.; 20.; 40.; 40.; 20.; 40. ] ]
+                    square "inner" 50. 50. 20.
+                    Fuaran.region
+                        "notched"
+                        [ [ 100.; 0.; 150.; 0.; 150.; 90.; 100.; 90. ]
+                          [ 100.; 30.; 130.; 45.; 100.; 60. ] ] ] }
+          countryColumns
+          [ [ t "ring"; n 1.0 ]; [ t "inner"; n 2.0 ]; [ t "notched"; n 3.0 ] ]
+      // Many small regions, whose names do not fit and whose borders thin.
+      case
+          "map-small-regions"
+          { country with
+              Regions =
+                  [ for row in 0..7 do
+                        for column in 0..15 do
+                            let x, y = float column * 10.0, float row * 10.0
+                            let key = sprintf "r%d-%d" row column
+
+                            square key x y 10.0
+                            |> Fuaran.regionLabel (sprintf "Parish %d" (row * 16 + column)) (x + 5.0, y + 5.0) ] }
+          countryColumns
+          [ for row in 0..7 do
+                for column in 0..15 do
+                    if (row + column) % 9 <> 0 then
+                        [ t (sprintf "r%d-%d" row column); n (float (row * column)) ] ]
+      // A tall country in units of its own, far from their origin, with y below zero.
+      case
+          "map-tall"
+          { country with
+              Regions =
+                  [ Fuaran.region
+                        "upper"
+                        [ [ 300000.; -900000.; 340000.; -900000.; 340000.; -500000.; 300000.; -480000. ] ]
+                    Fuaran.region "lower" [ [ 300000.; -480000.; 340000.; -500000.; 330000.; -100000. ] ] ] }
+          countryColumns
+          [ [ t "upper"; n 10.0 ]; [ t "lower"; n 20.0 ] ]
+      // Two names at one place: the first is written.
+      case
+          "map-names-crowded"
+          { country with
+              Regions =
+                  [ square "a" 0. 0. 40. |> Fuaran.regionLabel "Alpha" (20., 20.)
+                    square "b" 10. 10. 40. |> Fuaran.regionLabel "Beta" (22., 21.)
+                    square "c" 60. 0. 40. |> Fuaran.regionLabel "Gamma" (200., 20.)
+                    { square "d" 60. 45. 5. with
+                        LabelAt = Some { X = 62.; Y = 47. } } ] }
+          countryColumns
+          [ [ t "a"; n 1.0 ]; [ t "b"; n 2.0 ]; [ t "c"; n 3.0 ]; [ t "d"; n 4.0 ] ]
+      refusedCountry "map-no-regions-refused" []
+      refusedCountry "map-two-keys-refused" [ square "N" 0. 0. 1.; square "S" 1. 0. 1.; square "N" 2. 0. 1. ]
+      refusedCountry "map-no-key-refused" [ square "" 0. 0. 1. ]
+      refusedCountry "map-no-ring-refused" [ Fuaran.region "N" [] ]
+      refusedCountry "map-odd-ring-refused" [ Fuaran.region "N" [ [ 0.; 0.; 1.; 0.; 1.; 1.; 0. ] ] ]
+      refusedCountry "map-many-rings-refused" [ Fuaran.region "N" (List.replicate 501 [ 0.; 0.; 1.; 0.; 1.; 1. ]) ]
+      refusedCountry "map-short-ring-refused" [ Fuaran.region "N" [ [ 0.; 0.; 1.; 1. ] ] ]
+      refusedCountry "map-flat-refused" [ Fuaran.region "N" [ [ 0.; 5.; 1.; 5.; 9.; 5. ] ] ]
+      case "map-two-rows-refused" country countryColumns (rates @ [ [ t "C"; n 1.0 ] ])
+      { refusedCountry "map-columns-refused" wards with
+          Spec =
+              { country with
+                  YFields = [ "rate"; "other" ] } } ]
+
+let private cases = boxCases @ spanCases @ treeCases @ flowCases @ countryCases
 
 let private find (name: string) : Case =
     cases |> List.find (fun c -> c.Name = name)
@@ -451,7 +625,9 @@ let private markJson (mark: ChartReadoutMark) : JVal =
           "box", JArr [ JFloat mark.X0; JFloat mark.Y0; JFloat mark.X1; JFloat mark.Y1 ]
           match mark.Ribbon with
           | Some ribbon -> "ribbon", JArr [ JFloat ribbon.FromY; JFloat ribbon.IntoY; JFloat ribbon.Thickness ]
-          | None -> () ]
+          | None -> ()
+          if mark.Rings.Length > 0 then
+              "rings", JArr [ for ring in mark.Rings -> JArr [ for v in ring -> JFloat v ] ] ]
 
 let private compactly (case: Case) : DrawingSpec =
     Charts.lowerWithStyle limits (Charts.ChartStyle.compactOf style) case.Spec (rowsOf case)
@@ -466,7 +642,9 @@ let private markFilesOf (case: Case) : (string * string) list =
 
 [<Tests>]
 let markFixtureTests =
-    testList "Chart lowering — boxes, spans, tiles and flows (Phase 3130)" (fixtureTests "marks" markFilesOf cases)
+    testList
+        "Chart lowering — boxes, spans, tiles, flows and regions (Phase 3130)"
+        (fixtureTests "marks" markFilesOf cases)
 
 // ── What the shared geometry promises ────────────────────────────────────────
 
@@ -720,9 +898,21 @@ let markTests =
               for case in cases |> List.filter (isRefused >> not) do
                   let rows = rowsOf case
 
+                  let known =
+                      rows
+                      |> List.map (fun row -> BindingResolver.projectRowFieldString row case.Spec.XField)
+
                   for mark in marksOf case |> Option.defaultValue [||] do
                       // A node is several rows' and leads to none of them.
-                      if case.Spec.Kind <> ChartKind.Sankey || mark.Ribbon.IsSome then
+                      if case.Spec.Kind = ChartKind.Choropleth then
+                          let key = mark.MarkId.Substring(mark.MarkId.IndexOf '|' + 1)
+
+                          Expect.equal
+                              (Charts.rowOfMarkId case.Spec rows mark.MarkId
+                               |> Option.map (fun row -> BindingResolver.projectRowFieldString row case.Spec.XField))
+                              (known |> List.tryFind ((=) key))
+                              (case.Name + ": the region's own row, where it has one")
+                      elif case.Spec.Kind <> ChartKind.Sankey || mark.Ribbon.IsSome then
                           match Charts.rowOfMarkId case.Spec rows mark.MarkId with
                           | None -> failtestf "%s: no row for %s" case.Name mark.MarkId
                           | Some row ->
@@ -734,7 +924,9 @@ let markTests =
           }
 
           test "a point on a mark finds it, and one far from all of them finds none" {
-              for case in cases |> List.filter (isRefused >> not) do
+              for case in
+                  cases
+                  |> List.filter (fun case -> not (isRefused case) && case.Spec.Kind <> ChartKind.Choropleth) do
                   let marks = marksOf case |> Option.defaultValue [||]
 
                   marks
@@ -762,7 +954,7 @@ let markTests =
                   cases
                   |> List.filter (fun case -> case.Spec.WithheldField.IsSome && not (isRefused case))
 
-              Expect.equal guessed.Length 5 "each kind has its case"
+              Expect.equal guessed.Length 7 "each kind has its case"
 
               for case in guessed do
                   let off = List.findIndex ((=) "off") case.Columns
@@ -918,24 +1110,28 @@ let private over (case: Case) : ChartSpec<obj> =
 
 let private line = Fuaran.movableLine "Target" "target" (0.0, 60.0) 25.0
 
-/// Every member a chart may declare beside its columns, and the kinds of the four that
+/// Every member a chart may declare beside its columns, and the kinds of the five that
 /// read it.
 let private members: (string * (ChartSpec<obj> -> ChartSpec<obj>) * ChartKind list) list =
-    let four =
-        [ ChartKind.BoxPlot; ChartKind.RangeBar; ChartKind.Treemap; ChartKind.Sankey ]
+    let every =
+        [ ChartKind.BoxPlot
+          ChartKind.RangeBar
+          ChartKind.Treemap
+          ChartKind.Sankey
+          ChartKind.Choropleth ]
 
     let axes = [ ChartKind.BoxPlot; ChartKind.RangeBar ]
 
-    [ "title", (fun c -> { c with Title = lit "T" }), four
-      "subtitle", (fun c -> { c with Subtitle = lit "T" }), four
-      "withheldField", (fun c -> { c with WithheldField = Some "off" }), four
-      "factField", (fun c -> { c with FactField = Some "fact" }), four
+    [ "title", (fun c -> { c with Title = lit "T" }), every
+      "subtitle", (fun c -> { c with Subtitle = lit "T" }), every
+      "withheldField", (fun c -> { c with WithheldField = Some "off" }), every
+      "factField", (fun c -> { c with FactField = Some "fact" }), every
       "valueFormat",
       (fun c ->
           { c with
               ValueFormat = Some(Format.Percent None) }),
-      four
-      "exportable", (fun c -> { c with Exportable = true }), four
+      every
+      "exportable", (fun c -> { c with Exportable = true }), every
       "xTitle", (fun c -> { c with XTitle = lit "T" }), axes
       "yTitle", (fun c -> { c with YTitle = lit "T" }), axes
       "orientation", across, axes
@@ -955,7 +1151,13 @@ let private members: (string * (ChartSpec<obj> -> ChartSpec<obj>) * ChartKind li
       (fun c ->
           { c with
               DataLabels = Some ChartDataLabels.Ends }),
-      [ ChartKind.Treemap; ChartKind.Sankey ]
+      [ ChartKind.Treemap; ChartKind.Sankey; ChartKind.Choropleth ]
+      "regions", (fun c -> { c with Regions = wards }), [ ChartKind.Choropleth ]
+      "scale",
+      (fun c ->
+          { c with
+              Scale = Some(ChartScale.Diverging(None, None, None)) }),
+      [ ChartKind.Choropleth ]
       "yScale dates", scaled ChartYScale.Temporal, [ ChartKind.RangeBar ]
       "yScale instants", scaled ChartYScale.Instant, [ ChartKind.RangeBar ]
       "stacked", (fun c -> { c with Stacked = true }), []
@@ -1034,7 +1236,7 @@ let refusalTests =
     testList
         "Chart kinds — what boxes, spans, tiles and flows refuse (Phase 3130)"
         [ test "each kind reads the members it says it reads and refuses every other by name" {
-              for spec in [ boxes; spans; flat; flow ] do
+              for spec in [ boxes; spans; flat; flow; country ] do
                   let plain = { spec with OutlierField = None }
                   Expect.isEmpty (refusedOf plain) (sprintf "%A alone" spec.Kind)
 
@@ -1056,7 +1258,7 @@ let refusalTests =
                               (sprintf "%s on %s: %A" name kind found)
           }
 
-          test "a member only one of the four reads is refused on every older kind" {
+          test "a member only one of the five reads is refused on every older kind" {
               for kind in
                   [ ChartKind.Bar
                     ChartKind.Line
@@ -1074,7 +1276,7 @@ let refusalTests =
 
                   Expect.isEmpty (refusedOf spec) (sprintf "%A alone" kind)
 
-                  for name in [ "outlierField"; "groupField"; "yScale dates"; "yScale instants" ] do
+                  for name in [ "outlierField"; "groupField"; "yScale dates"; "yScale instants"; "regions" ] do
                       let _, change, _ = members |> List.find (fun (n, _, _) -> n = name)
                       Expect.isNonEmpty (refusedOf (change spec)) (sprintf "%s on %A" name kind)
           }
@@ -1192,4 +1394,281 @@ let readerTests =
                               let named, values = List.splitAt names record
                               Expect.allEqual values GridExport.withheldValue case.Name
                               Expect.isFalse (List.contains GridExport.withheldValue named) case.Name
+          } ]
+
+// ── What a region map promises (Phase 3131, D96) ─────────────────────────────
+
+/// Whether a point is inside a path that fills by the way it winds, as a surface fills one.
+let private winds (rings: float array array) (x: float) (y: float) : bool =
+    let mutable winding = 0
+
+    for ring in rings do
+        let count = ring.Length / 2
+
+        for i in 0 .. count - 1 do
+            let j = (i + 1) % count
+            let x1, y1, x2, y2 = ring.[2 * i], ring.[2 * i + 1], ring.[2 * j], ring.[2 * j + 1]
+
+            if (y1 <= y) <> (y2 <= y) && x1 + (y - y1) / (y2 - y1) * (x2 - x1) > x then
+                winding <- winding + (if y2 > y1 then 1 else -1)
+
+    winding <> 0
+
+let private regionsOf (name: string) : Map<string, ChartReadoutMark> =
+    marksOf (find name)
+    |> Option.get
+    |> Array.map (fun mark -> mark.MarkId.Substring(mark.MarkId.IndexOf '|' + 1), mark)
+    |> Map.ofArray
+
+let private fillOf (mark: string) (drawing: DrawingSpec) : string option =
+    match (styleOfMark mark drawing).Fill with
+    | Some(Binding.Static(Some fill)) -> Some fill
+    | _ -> None
+
+[<Tests>]
+let regionTests =
+    testList
+        "Chart lowering — what a region map promises (Phase 3131)"
+        [ test "what a path fills is what the rings hold, however each ring is written" {
+              for name in [ "map"; "map-holes" ] do
+                  for KeyValue(key, mark) in regionsOf name do
+                      for i in 0..150 do
+                          for j in 0..95 do
+                              let x, y = float i * 4.0 + 1.37, float j * 4.0 + 2.11
+
+                              Expect.equal
+                                  (winds mark.Rings x y)
+                                  (ChartGeometry.insideRings mark.Rings x y)
+                                  (sprintf "%s: %s at %f, %f" name key x y)
+          }
+
+          test "a hole is no part of its region, and a region in it is its own" {
+              let marks = marksOf (find "map-holes") |> Option.get
+              let ring = (regionsOf "map-holes").["ring"]
+
+              let at (x: float) (y: float) =
+                  let unit = (ring.X1 - ring.X0) / 90.0
+
+                  markAt marks (ring.X0 + x * unit) (ring.Y0 + y * unit)
+                  |> Option.map (fun i -> marks.[i].Title)
+
+              Expect.equal (at 5.0 5.0) (Some "ring") "the outer band"
+              Expect.equal (at 45.0 70.0) None "the hole"
+              Expect.equal (at 30.0 30.0) (Some "ring") "the island in it"
+              Expect.equal (at 60.0 60.0) (Some "inner") "the other region in it"
+          }
+
+          test "one factor both ways, so no shape is stretched, and the map fills its room one way" {
+              for name, wide, tall in [ "map", 109.0, 70.0; "map-tall", 40000.0, 800000.0; "map-holes", 150.0, 90.0 ] do
+                  let marks = (regionsOf name).Values
+                  let across = (marks |> Seq.map _.X1 |> Seq.max) - (marks |> Seq.map _.X0 |> Seq.min)
+                  let down = (marks |> Seq.map _.Y1 |> Seq.max) - (marks |> Seq.map _.Y0 |> Seq.min)
+                  Expect.isLessThan (abs (across / wide - down / tall) * tall) 0.05 name
+          }
+
+          test "neighbours hold the very same points along the edge they share" {
+              let points (key: string) =
+                  (regionsOf "map").[key].Rings
+                  |> Array.collect (Array.chunkBySize 2)
+                  |> Array.map (fun p -> p.[0], p.[1])
+                  |> Set.ofArray
+
+              Expect.equal (Set.intersect (points "N") (points "C")).Count 2 "north and centre"
+              Expect.equal (Set.intersect (points "S") (points "E")).Count 2 "south and east"
+              Expect.equal (Set.intersect (points "N") (points "E")).Count 3 "north and east"
+          }
+
+          test "four looks, each told from the others without its colour" {
+              let drawing = lowered (find "map-withheld")
+              let look key = styleOfMark ("rate|" + key) drawing
+
+              Expect.equal (fillOf "rate|N" drawing) (Some style.SequentialRamp.[0]) "the lowest bin is a bin"
+              Expect.isNone (look "N").StrokeDash "and its border is whole"
+              Expect.equal (fillOf "rate|E" drawing) (Some "none") "a row without a value has no fill"
+              Expect.isSome (look "E").StrokeDash "and a broken border"
+              Expect.equal (look "S").StrokeDash (look "E").StrokeDash "as a region with no row has"
+
+              let hatched =
+                  drawing.Shapes
+                  |> List.choose (fun shape ->
+                      match shape with
+                      | Shape.Group([ Shape.Curve _; Shape.Curve(lines, _) ], { MarkId = Some mark }) ->
+                          Some(mark, lines.Length)
+                      | _ -> None)
+
+              Expect.equal (List.map fst hatched) [ "rate|W"; "rate|I" ] "a withheld one is hatched"
+              Expect.isTrue (hatched |> List.forall (fun (_, lines) -> lines >= 8)) "with lines enough to see"
+
+              let texts = labelTexts drawing
+              Expect.contains texts "no value" "keyed"
+              Expect.contains texts "withheld" "keyed"
+              Expect.isFalse (List.contains "withheld" (labelTexts (lowered (find "map")))) "where it is in use"
+          }
+
+          test "a hatch keeps inside its region and off the words on it" {
+              let rings = (regionsOf "map-withheld").["W"].Rings
+
+              let gap: ChartGeometry.Box =
+                  { X0 = 60.0
+                    Y0 = 220.0
+                    X1 = 90.0
+                    Y1 = 236.0 }
+
+              let lines = ChartGeometry.hatch 6.0 (Some gap) rings
+              Expect.isGreaterThan lines.Length 20 "drawn"
+
+              for x0, y0, x1, y1 in lines do
+                  let x, y = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+                  Expect.isTrue (ChartGeometry.insideRings rings x y) "inside"
+                  Expect.floatClose Accuracy.high (x0 + y0) (x1 + y1) "at 45 degrees"
+
+                  Expect.isFalse
+                      (x > gap.X0 + 0.01 && x < gap.X1 - 0.01 && y > gap.Y0 + 0.01 && y < gap.Y1 - 0.01)
+                      "off the words"
+          }
+
+          test "a map and a heatmap colour one value alike" {
+              let values = [ -12.0; -3.0; 0.0; 0.4; 7.0; 7.1; 40.0 ]
+
+              for scale in
+                  [ None
+                    Some(ChartScale.Sequential(Some 0.0, Some 10.0))
+                    Some(ChartScale.Diverging(Some 1.0, None, None)) ] do
+                  let rows: Row list =
+                      values
+                      |> List.mapi (fun i v -> Map [ "k", box (string i); "row", box "r"; "v", box v ])
+
+                  let map =
+                      Charts.lower
+                          { chart ChartKind.Choropleth "k" [ "v" ] with
+                              Scale = scale
+                              Regions = values |> List.mapi (fun i _ -> square (string i) (float i * 2.0) 0.0 1.0) }
+                          rows
+
+                  let grid =
+                      Charts.lower
+                          { chart ChartKind.Heatmap "k" [ "row"; "v" ] with
+                              Scale = scale }
+                          rows
+
+                  for i in 0 .. values.Length - 1 do
+                      Expect.equal
+                          (fillOf (sprintf "v|%d" i) map)
+                          (fillOf (sprintf "v|%d|r" i) grid)
+                          (string values.[i])
+          }
+
+          test "the ink of a name reads on every colour a region can be" {
+              for ramp in [ style.SequentialRamp; style.DivergingRamp ] do
+                  for stop in ramp do
+                      match ChartPalette.tryParseHex style.RampLabelInk, ChartPalette.tryParseHex stop with
+                      | Some ink, Some stop -> Expect.isGreaterThanOrEqual (ChartPalette.contrastRatio ink stop) 4.5 ""
+                      | _ -> failtest "a colour"
+          }
+
+          test "a row that names no region is counted, said, and in the table" {
+              let case = find "map-unmatched"
+              let drawing = lowered case
+              Expect.stringContains (wordsOf drawing.Description) "2 rows match no region" "said"
+              Expect.contains (labelTexts drawing) "2 rows match no region" "and written"
+
+              Expect.isFalse
+                  ((wordsOf drawing.Description).Contains "900")
+                  "no part of the scale, whose ends are the values drawn"
+
+              match diagnosed case with
+              | Ok(_, diagnostics) ->
+                  Expect.equal [ for f in diagnostics.Findings -> f.Code, f.Value ] [ "rows-unmatched", 2.0 ] "counted"
+              | Error refusal -> failtestf "%A" refusal
+
+              let table = Charts.tableModel case.Spec (rowsOf case) |> Option.get
+              Expect.equal table.RowCount 8 "in the table"
+              Expect.contains table.Rows [ "Q"; "900" ] "with its value"
+          }
+
+          test "a name is written where it fits and counted where it does not" {
+              let texts name = labelTexts (lowered (find name))
+              Expect.contains (texts "map") "Centre" "written"
+              Expect.contains (texts "map-names-crowded") "Alpha" "the first of two at one place"
+              Expect.isFalse (List.contains "Beta" (texts "map-names-crowded")) "and not the second"
+              Expect.isFalse (List.contains "Gamma" (texts "map-names-crowded")) "nor one outside its region"
+
+              Expect.isFalse
+                  (texts "map-small-regions" |> List.exists (fun text -> text.StartsWith "Parish"))
+                  "nor one too long"
+
+              match diagnosed (find "map-small-regions") with
+              | Ok(_, diagnostics) -> Expect.equal diagnostics.SuppressedDataLabels 128 "counted"
+              | Error refusal -> failtestf "%A" refusal
+          }
+
+          test "a map past either bound is refused with the number, before and at the drawing" {
+              let many (regions: int) (points: int) =
+                  { country with
+                      Regions =
+                          [ for i in 1..regions ->
+                                Fuaran.region
+                                    (string i)
+                                    [ [ for p in 0 .. points - 1 do
+                                            float i + float (p % 7)
+                                            float p ] ] ] }
+
+              let words (spec: ChartSpec<obj>) =
+                  let found = refusedOf spec |> List.map snd |> String.concat ""
+
+                  match Charts.tryLowerWithStyle limits style spec [] with
+                  | Error refusal ->
+                      let said = Charts.describeRefusal refusal
+                      let problem = (found.Substring(found.IndexOf "has ")).Replace(" (Phase 3130)", "")
+                      Expect.stringContains said problem "the same words"
+                      said
+                  | Ok _ -> failtest "drawn"
+
+              Expect.stringContains (words (many 2001 3)) "2001 regions" "regions"
+              Expect.stringContains (words (many 30 1001)) "30030 points" "points"
+
+              let ringed =
+                  { country with
+                      Regions = [ Fuaran.region "N" (List.replicate 501 wards.Head.Outline.Head) ] }
+
+              Expect.stringContains (words ringed) "501 rings" "rings"
+
+              for full in [ many 30 1000; many 2000 15 ] do
+                  Expect.isEmpty (refusedOf full) "at the bound"
+                  let clock = Diagnostics.Stopwatch.StartNew()
+
+                  let drawing =
+                      Charts.lower
+                          full
+                          [ for r in full.Regions -> Map [ "ward", box r.Key; "rate", box (float r.Key) ] ]
+
+                  let ms = clock.Elapsed.TotalMilliseconds
+
+                  Expect.isLessThan ms 5000.0 "while a reader waits"
+                  Expect.isTrue (DrawingSvg.marksExceed MarkSurfacePolicy.CanvasMarkThreshold drawing) "on a canvas"
+
+                  match DrawingSvg.tryRender BindingResolver.empty (Some >> wordsOf) drawing with
+                  | Ok text ->
+                      printfn
+                          "chart-map benchmark: %d regions, 30,000 points lowered in %.0f ms, %d characters of <svg>"
+                          full.Regions.Length
+                          ms
+                          text.Length
+
+                      Expect.isLessThan text.Length 900000 "with room for longer names"
+                  | Error e -> failtestf "whole where there is no script: %A" e
+          }
+
+          test "a path counts by its points" {
+              let path (points: int) =
+                  Shape.Polyline([ for i in 1..points -> { X = float i; Y = 0.0 } ], Defaults.drawStyle)
+
+              let drawing shapes : DrawingSpec =
+                  { Defaults.drawing with
+                      Shapes = shapes }
+
+              Expect.isFalse (DrawingSvg.marksExceed 1 (drawing [ path 9 ])) "a short one is one mark"
+              Expect.isTrue (DrawingSvg.marksExceed 1 (drawing [ path 10 ])) "and a long one more"
+              Expect.isTrue (DrawingSvg.marksExceed 99 (drawing [ path 500 ])) "as many as it is worth"
+              Expect.isFalse (DrawingSvg.marksExceed 100 (drawing [ path 500 ])) "and no more"
           } ]

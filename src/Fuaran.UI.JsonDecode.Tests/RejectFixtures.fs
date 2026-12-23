@@ -2618,6 +2618,35 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.groupField"
         IsOp = false
         Description = "A Treemap groupField of two columns: a treemap has one level of grouping (Phase 3130)" }
+      // Phase 3131 (D96) — a map's outlines: numbers, in rings.
+      { Id = "reject-chart-region-outline-path"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Choropleth","regions":[{"key":"N","outline":"M0 0L1 0L1 1Z"}],"source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.regions[0].outline"
+        IsOp = false
+        Description = "A map region outlined by an SVG path, not by rings of numbers (Phase 3131)" }
+      { Id = "reject-chart-region-outline-ring-number"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Choropleth","regions":[{"key":"N","outline":[[0,0,1,0,1,1],0]}],"source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.regions[0].outline[1]"
+        IsOp = false
+        Description = "A map region with a number where a ring stands (Phase 3131)" }
+      { Id = "reject-chart-region-outline-text"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Choropleth","regions":[{"key":"N","outline":[[0,0,1,0,1,"1"]]}],"source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.regions[0].outline[0][5]"
+        IsOp = false
+        Description = "A map region with a coordinate written as text (Phase 3131)" }
+      { Id = "reject-chart-region-no-key"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Choropleth","regions":[{"outline":[[0,0,1,0,1,1]]}],"source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.regions[0].key"
+        IsOp = false
+        Description = "A map region with no key for a row to name (Phase 3131)" }
       // ─── Phase 1122 — the timed-advance interval's POSITIVE floor ─────
       //
       // Three vectors, and each pins a different way the slot can be got

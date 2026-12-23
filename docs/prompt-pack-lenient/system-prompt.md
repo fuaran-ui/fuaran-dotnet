@@ -352,7 +352,7 @@ InputKind =
 | Select { label:TextSource; source:Binding_list_SelectOption; affordance?:Affordance; disabled?:Binding_bool; groups?:SelectOptionGroup[]; multiple?:bool; placeholder?:TextSource; value?:Binding_str_choice; values?:Binding_list_str }
 VisKind =
 | DataGrid { columns:ColumnErased[]; source:Binding_hosted; defaultSort?:{ column:int; direction:"asc"|"desc" }; editOpKey?:str; editStateKey?:str; editable?:bool; exportable?:bool; keepRowsTogether?:bool; pageSize?:int; pageStateKey?:str; reorderable?:bool; repeatHeader?:bool; rowKeyField?:str; rowTotal?:Binding_int; sortStateKey?:str; staticRows?:{ headers:TextSource[]; rows:TextSource[][]; citations?:TableCitation[]; defaultSort?:{ column:int; direction:"asc"|"desc" }; sortable?:bool }; transferInKey?:str; transferOutKey?:str; windowStateKey?:str }
-| Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"|"Donut"|"Histogram"|"BoxPlot"|"RangeBar"|"Treemap"|"Sankey"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; binEndField?:str; brushStateKey?:str; centreLabel?:TextSource; curve?:CurveMethod; dataLabels?:"Off"|"Ends"; exportable?:bool; facetField?:str; factField?:str; groupField?:str; handles?:ChartHandle[]; innerRadius?:num; interval?:ChartInterval; legendPosition?:"Top"|"Right"|"Bottom"|"None"|"EndsWithSeries"; markers?:bool; normalized?:bool; orientation?:Orientation; outlierField?:str; pathField?:str; scale?:ChartScale; series?:ChartSeriesSpec[]; showNavigator?:bool; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; viewportStateKey?:str; withheldField?:str; xScale?:"Category"|"Temporal"|"Instant"; xTitle?:TextSource; y2Format?:Format; y2Scale?:ChartYScale; y2Title?:TextSource; yScale?:ChartYScale; yTitle?:TextSource }
+| Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"|"Donut"|"Histogram"|"BoxPlot"|"RangeBar"|"Treemap"|"Sankey"|"Choropleth"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; binEndField?:str; brushStateKey?:str; centreLabel?:TextSource; curve?:CurveMethod; dataLabels?:"Off"|"Ends"; exportable?:bool; facetField?:str; factField?:str; groupField?:str; handles?:ChartHandle[]; innerRadius?:num; interval?:ChartInterval; legendPosition?:"Top"|"Right"|"Bottom"|"None"|"EndsWithSeries"; markers?:bool; normalized?:bool; orientation?:Orientation; outlierField?:str; pathField?:str; regions?:ChartRegion[]; scale?:ChartScale; series?:ChartSeriesSpec[]; showNavigator?:bool; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; viewportStateKey?:str; withheldField?:str; xScale?:"Category"|"Temporal"|"Instant"; xTitle?:TextSource; y2Format?:Format; y2Scale?:ChartYScale; y2Title?:TextSource; yScale?:ChartYScale; yTitle?:TextSource }
 | Map { centreLatitude:num; centreLongitude:num; source:Binding_list_MapMarker; zoom:int }
 TreeOp =
 | EditNode { newKind:NodeKind; target:str }
@@ -755,6 +755,7 @@ Affordance { aliases?:AffordanceAlias[]; clearable?:bool; description?:str; neve
 AffordanceAlias { alias:str; value:str }
 ChartHandle { label:TextSource; moves:ChartHandleMove; stateKey:str; step?:num }
 ChartInterval { low:str; high:str }
+ChartRegion { key:str; outline:num[][]; label?:TextSource; labelAt?:DrawPoint }
 ChartSeriesSpec { field:str; axis?:"Primary"|"Secondary"; factField?:str; interval?:ChartInterval; kind?:"Bar"|"Line"|"Area"; label?:TextSource; role?:"Actual"|"Forecast"|"Comparison"; stackGroup?:str }
 ColumnErased { kind:CellKindErased; label:str; editable?:bool; field?:str; format?:CellFormat; sortable?:bool; width?:ColumnWidth }
 CompareRule { against:Binding_json; op:"eq"|"neq"|"lt"|"lte"|"gt"|"gte" }
@@ -1084,6 +1085,18 @@ Each row names its mark in `xField` and holds what it is worth in `yFields`, **b
 "kind": "RangeBar", "xField": "task", "yFields": ["from","to"], "yScale": {"$type":"Temporal"}, "orientation": "Horizontal"
 "kind": "Treemap",  "xField": "product", "yFields": ["sales"], "groupField": "range"
 "kind": "Sankey",   "xField": "from", "yFields": ["to","amount"]
+```
+
+## A map of regions — `Choropleth`
+
+One row a region: `xField` holds the region's `key` and `yFields` its one value. `regions` holds the outlines, each a list
+of rings of `x,y,x,y`; a ring inside another is a hole. The coordinates are already projected, in one unit, y down. Never
+write longitudes and latitudes, and never invent a real border: with no outlines to hand, use a `Bar`. `Map` holds markers.
+
+```json
+"kind": "Choropleth", "xField": "ward", "yFields": ["rate"], "scale": {"$type":"Diverging"},
+"regions": [ {"key":"N","label":"North","labelAt":{"x":5,"y":4},"outline":[[0,0,10,0,10,8,0,8]]},
+             {"key":"S","outline":[[0,8,10,8,10,16,0,16],[2,10,4,10,4,12]]} ]
 ```
 
 ## Transform — the embedded-data canonical shape

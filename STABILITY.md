@@ -8053,6 +8053,32 @@ is D95 (`docs/DECISIONS.md`).
 - **The reference stylesheet** gains `fuaran-chart-mark`, and the vocabulary fingerprint moves to `fv1:b695b99cefe81265`.
 - **Recompile.**
 
+### What rides this slot — Phase 3131 (a region map)
+
+**Class: breaking.** On the wire `ChartKind` gains one case and `ChartSpec` one optional member, so every earlier document
+encodes byte for byte as it did. A host built before this refuses a document that uses the kind, by name. On the .NET
+surface it is breaking by the record and union rules. The decision is D96 (`docs/DECISIONS.md`).
+
+**What a consumer gains.**
+
+- **`ChartKind.Choropleth`** and **`ChartSpec.Regions`**, a list of `ChartRegion`: outlines in coordinates already
+  projected, each filled by the value of the row that names it. The F# constructors are `Fuaran.region` and
+  `Fuaran.regionLabel`; the C# facade's is `ChartRegion`, and the Visual Basic dialect's is a `Region` element.
+- **The C# facade states a chart's `Scale`** (`ChartScale.Sequential`, `ChartScale.Diverging`) **and `WithheldField`**,
+  which a heatmap could not say from C# either.
+- **`ChartReadoutMark.Rings`**: a mark's own shape where it is no box. `markAt` reads what the rings hold.
+- **`ChartMarks.places`**, `Place` and `Places` read a map's rows, and `regionProblem` says what is wrong with its outlines.
+
+**What a consumer pays.**
+
+- **Record construction.** A full literal of `ChartSpec`, `ChartReadoutMark` or `ChartDiagnostics` needs the new field
+  (FS0764); one built from `Defaults` is unaffected.
+- **Exhaustive matches** on `ChartKind` or `AgChartPlan`'s `FallbackReason` gain a case.
+- **`DrawingSvg.marksExceed` counts a path by its points**, one for every five, so a drawing of long paths crosses
+  `CanvasMarkThreshold` sooner.
+- **FUARAN169 says "a Heatmap or a Choropleth"** where it said a heatmap.
+- **Recompile.**
+
 ## 0.124.0 (RELEASED — tagged v0.124.0 at fc4e4aad, 2026-12-22) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
 
 - **The slot opened after 0.123.0 was released (`fuaran#2777`, tagged `v0.123.0` at 83bbb335).** Phase 2777's entries follow.

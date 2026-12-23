@@ -5467,6 +5467,33 @@ let chartSankey: Node<obj> =
         ))
         None
 
+/// Phase 3131 (D96) — a `Choropleth`: two regions, one with a hole, a name and a place
+/// for it, over a declared scale.
+[<NodeFixture "Visualisation/Chart (Phase 3131 — Choropleth: regions)">]
+let chartChoropleth: Node<obj> =
+    node
+        "chart-choropleth"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("rates", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Choropleth
+                XField = "ward"
+                YFields = [ "rate" ]
+                Scale = Some(ChartScale.Diverging(Some 0.0, None, None))
+                Regions =
+                    [ { Key = "N"
+                        Label = Some(TextSource.Literal "North")
+                        LabelAt = Some { X = 5.0; Y = 4.5 }
+                        Outline = [ [ 0.0; 0.0; 10.0; 0.0; 10.0; 8.0; 0.0; 8.0 ] ] }
+                      { Key = "S"
+                        Label = None
+                        LabelAt = None
+                        Outline =
+                          [ [ 0.0; 8.0; 10.0; 8.0; 10.0; 16.0; 0.0; 16.0 ]
+                            [ 2.0; 10.0; 4.25; 10.0; 4.25; 12.0 ] ] } ] }
+        ))
+        None
+
 /// Phase 881 — `dataLabels`: whether the values are written onto the picture.
 /// The PRESENT half of the pair; every other chart fixture pins the absent
 /// half, which means `Off` — and `Off` is also the default, so an absent field

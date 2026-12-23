@@ -316,6 +316,7 @@ internal static class EnumMap
             ChartKind.RangeBar => FsGen.ChartKind.RangeBar,
             ChartKind.Treemap => FsGen.ChartKind.Treemap,
             ChartKind.Sankey => FsGen.ChartKind.Sankey,
+            ChartKind.Choropleth => FsGen.ChartKind.Choropleth,
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ChartKind case"),
         };
 

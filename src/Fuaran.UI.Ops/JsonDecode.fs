@@ -2410,11 +2410,12 @@ let private decodeChartKind (path: string) (j: Json) : Result<ChartKind, DecodeE
     | JString "RangeBar" -> Ok ChartKind.RangeBar
     | JString "Treemap" -> Ok ChartKind.Treemap
     | JString "Sankey" -> Ok ChartKind.Sankey
+    | JString "Choropleth" -> Ok ChartKind.Choropleth
     | JString s ->
         unknownEnumCase
             path
             s
-            "Line | Bar | Area | Pie | Scatter | Heatmap | Donut | Histogram | BoxPlot | RangeBar | Treemap | Sankey"
+            "Line | Bar | Area | Pie | Scatter | Heatmap | Donut | Histogram | BoxPlot | RangeBar | Treemap | Sankey | Choropleth"
     | _ -> wrongType path "JSON string (ChartKind)"
 
 /// A `DataGrid`'s `pageSize`: an integer of 1 or more (Phase 2965: one rule, read by the grid
@@ -9622,6 +9623,49 @@ let private decodeChartYScale (path: string) (j: Json) : Result<ChartYScale, Dec
         | Ok "Instant" -> Ok ChartYScale.Instant
         | Ok other -> unknownDuCase path other "IncludeZero | FitData | Log10 | SymLog | Temporal | Instant"
 
+/// Phase 3131 (D96) — one region of a map: its shape. What an outline must be to be drawn
+/// is the validator's (FUARAN218).
+let private decodeChartRegion (path: string) (j: Json) : Result<ChartRegion, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let keyR =
+            requireField path fields "key" "the region's key"
+            |> Result.bind (requireString (path + ".key"))
+
+        let outlineR =
+            requireField path fields "outline" "the region's rings, each a list of numbers"
+            |> Result.bind (requireArray (path + ".outline"))
+            |> Result.bind (
+                traverseIndexed (fun ring points ->
+                    let path = sprintf "%s.outline[%d]" path ring
+
+                    requireArray path points
+                    |> Result.bind (traverseIndexed (fun i -> requireFloat (sprintf "%s[%d]" path i))))
+            )
+
+        let labelR =
+            match tryField fields "label" with
+            | None -> Ok None
+            | Some v -> decodeTextSource (path + ".label") v |> Result.map Some
+
+        let labelAtR =
+            match tryField fields "labelAt" with
+            | None -> Ok None
+            | Some v -> decodeDrawPoint (path + ".labelAt") v |> Result.map Some
+
+        match keyR, outlineR, labelR, labelAtR with
+        | Ok key, Ok outline, Ok label, Ok labelAt ->
+            Ok
+                { Key = key
+                  Outline = outline
+                  Label = label
+                  LabelAt = labelAt }
+        | Error e, _, _, _
+        | _, Error e, _, _
+        | _, _, Error e, _
+        | _, _, _, Error e -> Error e
+
 /// Phase 3129 (D94) — one thing a reader may drag on a chart: its shape, finite numbers,
 /// and dates that name a day. What each needs beside it is the validator's (FUARAN217).
 let private decodeChartHandle (path: string) (j: Json) : Result<ChartHandle, DecodeError> =
@@ -10113,12 +10157,20 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             | _, _, Error e, _
             | _, _, _, Error e -> Error e
 
-        // A box plot's outliers and a treemap's groups (Phase 3130, D95).
+        // A box plot's outliers and a treemap's groups (Phase 3130, D95), and a map's
+        // regions (Phase 3131, D96), of which an empty list is an absent one.
         let marksR =
-            match optString "outlierField", optString "groupField" with
-            | Ok outlierField, Ok groupField -> Ok(outlierField, groupField)
-            | Error e, _
-            | _, Error e -> Error e
+            match
+                optString "outlierField",
+                optString "groupField",
+                fieldOrDefault fields "regions" [] (fun v ->
+                    requireArray (path + ".regions") v
+                    |> Result.bind (traverseIndexed (fun i -> decodeChartRegion (sprintf "%s.regions[%d]" path i))))
+            with
+            | Ok outlierField, Ok groupField, Ok regions -> Ok(outlierField, groupField, regions)
+            | Error e, _, _
+            | _, Error e, _
+            | _, _, Error e -> Error e
 
         // `stacked` (Phase 126, restated Phase 1585): OMIT-AT-DEFAULT. The IDL
         // declares it `omitDefault false`, so the encoder emits it only when it
@@ -10184,7 +10236,7 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
           Ok(series, normalized, y2Title, y2Format, factField),
           Ok((yScale, y2Scale), curve, markers, innerRadius, centreLabel, binEndField),
           Ok(viewportStateKey, brushStateKey, showNavigator, handles),
-          Ok(outlierField, groupField) ->
+          Ok(outlierField, groupField, regions) ->
             Ok
                 { Source = source
                   Kind = kind
@@ -10226,6 +10278,7 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
                   Handles = handles
                   OutlierField = outlierField
                   GroupField = groupField
+                  Regions = regions
                   OnPointClick = onPointClick
                   Stacked = stacked }
         | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _

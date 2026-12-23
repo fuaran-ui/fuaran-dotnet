@@ -2130,7 +2130,8 @@ let isLowered (kind: ChartKind) : bool =
     | ChartKind.BoxPlot
     | ChartKind.RangeBar
     | ChartKind.Treemap
-    | ChartKind.Sankey -> true
+    | ChartKind.Sankey
+    | ChartKind.Choropleth -> true
 
 // ─── Cost bounds (Phase 790) ─────────────────────────────────────────────────
 //
@@ -2693,6 +2694,7 @@ let private summaryKindWords (kind: ChartKind) (normalized: bool) (plotted: Plot
     | ChartKind.RangeBar -> "Range bar chart"
     | ChartKind.Treemap -> "Treemap"
     | ChartKind.Sankey -> "Flow diagram"
+    | ChartKind.Choropleth -> "Region map"
     | ChartKind.Bar
     | ChartKind.Line
     | ChartKind.Area ->
@@ -2955,6 +2957,7 @@ let private marksOfRow<'Msg> (spec: ChartSpec<'Msg>) (row: Row) : string list =
               markOf [ from; name ]
           else
               markOf [ from; name; text from; text till ] ]
+    | ChartKind.Choropleth, [ value ] -> [ markOf [ value; name ] ]
     | ChartKind.Treemap, [ value ] -> [ markOf (value :: Option.toList (Option.map text spec.GroupField) @ [ name ]) ]
     | ChartKind.Sankey, [ target; value ] -> [ markOf [ value; name; text target ] ]
     | _ -> []
@@ -8167,16 +8170,17 @@ let private boundOr (declared: float option) (fallback: float) : float =
     | Some v when not (System.Double.IsNaN v || System.Double.IsInfinity v) -> v
     | _ -> fallback
 
-/// The heatmap's resolved scale: the ramp, the bin of a value, and the ends +
-/// midpoint the legend states.
-type private HeatmapScale =
+/// A declared colour scale over the values it colours (Phase 2655; shared by a heatmap and
+/// a map since Phase 3131, D96): the ramp, the bin of a value, and the ends + midpoint the
+/// legend states.
+type private ColourScale =
     { Ramp: string array
       BinOf: float -> int
       Low: float
       High: float
       Midpoint: float option }
 
-let private heatmapScale (style: ChartStyle) (scale: ChartScale option) (values: float list) : HeatmapScale =
+let private colourScale (style: ChartStyle) (scale: ChartScale option) (values: float list) : ColourScale =
     let dataMin = if values.IsEmpty then 0.0 else List.min values
     let dataMax = if values.IsEmpty then 0.0 else List.max values
 
@@ -8286,6 +8290,8 @@ type internal LayoutMeasures =
         /// Phase 3127 — the names a chart asked for at its lines' ends and has in the
         /// legend instead, because they did not all fit there.
         UnplacedSeriesLabels: int
+        /// Phase 3131 — a map's rows that name none of its regions.
+        UnmatchedRows: int
         /// The plot rectangle's area, in square canvas units.
         PlotUnits: float
         ScatterMarks: int
@@ -8306,6 +8312,7 @@ let private unmeasured: LayoutMeasures =
       LegendBandOverflow = None
       HiddenLegendEntries = 0
       UnplacedSeriesLabels = 0
+      UnmatchedRows = 0
       PlotUnits = 0.0
       ScatterMarks = 0
       ScatterCells = 0 }
@@ -8422,7 +8429,8 @@ let private verticalMeasures<'Msg>
     : LayoutMeasures =
     let shared =
         { sharedMeasures style spec data categoryAxis legendLayout plot dataLabelShapes annotationLabelShapes with
-            UnplacedSeriesLabels = unplacedSeriesLabels }
+            UnplacedSeriesLabels = unplacedSeriesLabels
+            UnmatchedRows = 0 }
 
     match spec.Kind with
     // Polar: no axis is drawn, and its categories are its legend's entries.
@@ -8541,7 +8549,8 @@ type ChartLayoutDiagnostics internal (style: ChartStyle, measures: LayoutMeasure
           yield! any "series-labels-unplaced" measures.UnplacedSeriesLabels
           if plotAreaFraction < minimumPlotAreaFraction then
               yield ChartLayoutFinding("plot-area-starved", plotAreaFraction, minimumPlotAreaFraction)
-          yield! above "scatter-overplotted" maximumOverplotRatio overplotRatio ]
+          yield! above "scatter-overplotted" maximumOverplotRatio overplotRatio
+          yield! any "rows-unmatched" measures.UnmatchedRows ]
 
     /// How the x labels are set: `horizontal`, `tilted`, `vertical`, or `none`
     /// when none is drawn. A facet grid answers for its worst panel.
@@ -8653,6 +8662,97 @@ module ChartLayoutDiagnostics =
         | Error refusal -> refusalToJson refusal
         |> Canonical.write Rendering.CrossHost
 
+// ── The column a colour scale is keyed in ───────────────────────────────────
+
+/// What a scale's column says beside its ramp's ends (Phase 2810; a list since Phase 3131,
+/// D96): the word for a look that is no bin, and its swatch, by its left edge and middle.
+type private RampKey =
+    { Word: string
+      Swatch: float -> float -> Shape list }
+
+let private rampWords (scale: ColourScale) (valueText: float -> string) : string list =
+    if scale.Ramp.Length = 0 then
+        []
+    else
+        [ yield valueText scale.High
+          yield! scale.Midpoint |> Option.map valueText |> Option.toList
+          yield valueText scale.Low ]
+
+/// How far to the right of the plot's edge the column reaches.
+let private rampReserve (style: ChartStyle) (words: string list) : float =
+    style.LegendColumnGap
+    + style.LegendLabelOffsetX
+    + (words
+       |> List.fold (fun widest word -> max widest (TextMetrics.width style.TickFontSize word)) 0.0)
+
+/// How far below its top a key's line stands from the next one's.
+let private rampKeyLine (style: ChartStyle) : float =
+    TextMetrics.lineHeight style.TickFontSize style.TextLineHeightFactor
+
+/// Where the first key stands below the ramp's foot.
+let private rampKeyDrop (style: ChartStyle) : float =
+    style.CategoryLabelOffsetY - style.TickLabelBaselineDy
+
+/// The column beside a plot whose right edge is `plotX1`: one swatch a stop with the
+/// highest bin on top, the scale's ends and midpoint beside it, and the keys below.
+let private rampColumn
+    (style: ChartStyle)
+    (scale: ColourScale)
+    (valueText: float -> string)
+    (keys: RampKey list)
+    (plotX1: float)
+    (y0: float)
+    (y1: float)
+    : Shape list =
+    let stops = scale.Ramp.Length
+    let stopH = (y1 - y0) / float stops
+    let swatchX = r2 (plotX1 + style.LegendColumnGap)
+    let labelX = r2 (plotX1 + style.LegendColumnGap + style.LegendLabelOffsetX)
+
+    let labelAt (y: float) (text: string) =
+        Shape.Label(
+            labelX,
+            r2 (y + style.TickLabelBaselineDy),
+            TextSource.Literal text,
+            textStyle style (Some style.LabelOpacity) TextAnchor.Start style.TickFontSize Emphasis.Normal
+        )
+
+    [ for k in 0 .. stops - 1 do
+          yield
+              Shape.Rectangle(
+                  swatchX,
+                  r2 (y0 + stopH * float (stops - 1 - k)),
+                  style.LegendSwatchSize,
+                  r2 stopH,
+                  None,
+                  styleFill scale.Ramp.[k]
+              )
+
+      if stops > 0 then
+          yield labelAt y0 (valueText scale.High)
+
+          match scale.Midpoint with
+          | Some mid -> yield labelAt ((y0 + y1) / 2.0) (valueText mid)
+          | None -> ()
+
+          yield labelAt y1 (valueText scale.Low)
+
+      for k, key in List.indexed keys do
+          let y = y1 + rampKeyDrop style + rampKeyLine style * float k
+          yield! key.Swatch swatchX y
+          yield labelAt y key.Word ]
+
+/// A key's swatch as a square in a look of its own.
+let private squareSwatch (style: ChartStyle) (look: DrawStyle) (x: float) (y: float) : Shape =
+    Shape.Rectangle(
+        x,
+        r2 (y - style.LegendSwatchSize / 2.0),
+        style.LegendSwatchSize,
+        style.LegendSwatchSize,
+        None,
+        look
+    )
+
 /// The heatmap arm: a validated, capped grid to a canonical `DrawingSpec`.
 let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid: HeatmapGrid) : Lowered =
     let tickSize = style.TickFontSize
@@ -8674,7 +8774,7 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
                   | Some v -> v
                   | None -> () ]
 
-    let scale = heatmapScale style spec.Scale values
+    let scale = colourScale style spec.Scale values
     let _, _, step, _ = niceDomain style.TargetTickCount scale.Low scale.High
 
     let valueText (v: float) =
@@ -8717,27 +8817,17 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
         | Some ChartLegendPosition.None -> false
         | _ -> true
 
-    let legendLabels =
-        [ yield scale.High, valueText scale.High
-          match scale.Midpoint with
-          | Some mid -> yield mid, valueText mid
-          | None -> ()
-          yield scale.Low, valueText scale.Low ]
-
     // Phase 2810 — a chart with any withheld cell keys it under the ramp, so the
     // column is wide enough for that entry's word too. None withheld: no key, and
     // the column is exactly 2655's.
-    let anyWithheld = not grid.Withheld.IsEmpty
+    let keys =
+        [ if not grid.Withheld.IsEmpty then
+              { Word = withheldWord
+                Swatch = fun x y -> [ squareSwatch style (withheldStyle style) x y ] } ]
 
     let legendReserve =
         if showLegend then
-            style.LegendColumnGap
-            + style.LegendLabelOffsetX
-            + widestOf
-                tickSize
-                [ yield! legendLabels |> List.map snd
-                  if anyWithheld then
-                      yield withheldWord ]
+            rampReserve style (rampWords scale valueText @ (keys |> List.map _.Word))
         else
             0.0
 
@@ -8899,62 +8989,11 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
                  ) ]
            | None -> [])
 
-    // ── The legend ramp: one swatch per stop, the highest bin on top ──
     let legend =
-        if not showLegend || scale.Ramp.Length = 0 then
-            []
+        if showLegend && scale.Ramp.Length > 0 then
+            rampColumn style scale valueText keys plotX1 plotY0 plotY1
         else
-            let stops = scale.Ramp.Length
-            let stopH = plotH / float stops
-            let swatchX = r2 (plotX1 + style.LegendColumnGap)
-            let labelX = r2 (plotX1 + style.LegendColumnGap + style.LegendLabelOffsetX)
-
-            let swatches =
-                [ for k in 0 .. stops - 1 do
-                      Shape.Rectangle(
-                          swatchX,
-                          r2 (plotY0 + stopH * float (stops - 1 - k)),
-                          style.LegendSwatchSize,
-                          r2 stopH,
-                          None,
-                          styleFill scale.Ramp.[k]
-                      ) ]
-
-            let labelAt (y: float) (text: string) =
-                Shape.Label(
-                    labelX,
-                    r2 (y + style.TickLabelBaselineDy),
-                    TextSource.Literal text,
-                    chromeLabel TextAnchor.Start
-                )
-
-            let labels =
-                [ yield labelAt plotY0 (valueText scale.High)
-                  match scale.Midpoint with
-                  | Some mid -> yield labelAt ((plotY0 + plotY1) / 2.0) (valueText mid)
-                  | None -> ()
-                  yield labelAt plotY1 (valueText scale.Low) ]
-
-            // Phase 2810 — the withheld KEY, when any cell is withheld: the
-            // placeholder's paint as a swatch, worded `withheld`, on the column
-            // labels' line below the ramp. Chrome, so it carries no mark.
-            let withheldKey =
-                if anyWithheld then
-                    let keyY = plotY1 + style.CategoryLabelOffsetY - style.TickLabelBaselineDy
-
-                    [ Shape.Rectangle(
-                          swatchX,
-                          r2 (keyY - style.LegendSwatchSize / 2.0),
-                          style.LegendSwatchSize,
-                          style.LegendSwatchSize,
-                          None,
-                          withheldStyle style
-                      )
-                      labelAt keyY withheldWord ]
-                else
-                    []
-
-            swatches @ labels @ withheldKey
+            []
 
     let titleShapes, subtitleShapes =
         titleBlock style spec.Title spec.Subtitle plotX0 plotX1
@@ -10250,7 +10289,7 @@ let private lowerFaceted<'Msg>
 //
 //  D95 states every constant below, and `chart-lowering/marks/` pins them for every host.
 
-/// What the four arms hand their caller.
+/// What each arm hands its caller.
 let private laid
     (style: ChartStyle)
     (spec: ChartSpec<'Msg>)
@@ -10505,7 +10544,8 @@ let private laneMark
       Y0 = if frame.Horizontal then x0 else y0
       X1 = if frame.Horizontal then y1 else x1
       Y1 = if frame.Horizontal then x1 else y1
-      Ribbon = None }
+      Ribbon = None
+      Rings = [||] }
 
 let private paintedOver (frame: LaneFrame) (marks: Shape list) : Shape list =
     frame.Beneath
@@ -11056,7 +11096,8 @@ let private lowerTiles<'Msg>
                             Y0 = box.Y0
                             X1 = box.X1
                             Y1 = box.Y1
-                            Ribbon = None } |}) ]
+                            Ribbon = None
+                            Rings = [||] } |}) ]
 
     let clauses =
         [ yield sprintf "%s of %s by %s" (summaryKindWords spec.Kind false [||]) (said valueField) (said spec.XField)
@@ -11195,7 +11236,8 @@ let private lowerFlows<'Msg>
                       Some
                           { FromY = y0
                             IntoY = y1
-                            Thickness = r2 thick } } |} ]
+                            Thickness = r2 thick }
+                    Rings = [||] } |} ]
         |> List.toArray
 
     /// A node's two totals in words: one where nothing enters or nothing leaves, or where
@@ -11236,7 +11278,8 @@ let private lowerFlows<'Msg>
                 Y0 = y
                 X1 = right i
                 Y1 = r2 (y + tall)
-                Ribbon = None } ]
+                Ribbon = None
+                Rings = [||] } ]
         |> List.toArray
 
     // ── The names, each beside its node, on the side the picture has more of: the thicker
@@ -11395,19 +11438,403 @@ let private lowerFlows<'Msg>
                        |> List.sortWith (fun a b -> compare layout.Ribbons.[a].FromY layout.Ribbons.[b].FromY) do
                        yield ribbons.[k].Mark |])
 
-/// What the rows of one of the four kinds hold, read once.
+// ── Regions (Phase 3131, D96) ───────────────────────────────────────────────
+
+/// How thick a region's border is, by the shorter side of its box: a hair where it is
+/// small, so that a border never fills the region it is around.
+[<Literal>]
+let private BorderLeast = 0.25
+
+[<Literal>]
+let private BorderMost = 0.75
+
+/// How many borders a region's shorter side holds before its border thins.
+[<Literal>]
+let private BorderShare = 30.0
+
+/// How far apart a withheld region's lines stand, along either axis.
+[<Literal>]
+let private HatchStep = 6.0
+
+/// The dashes a region without a value is outlined in.
+let private bareDash = [ 3.0; 2.0 ]
+
+/// A path round some rings, each joined back to its start.
+let private ringPath (rings: float array array) : CurveCommand list =
+    [ for ring in rings do
+          let at (i: int) : DrawPoint =
+              { X = ring.[2 * i]
+                Y = ring.[2 * i + 1] }
+
+          yield CurveCommand.MoveTo(at 0)
+
+          for i in 1 .. ring.Length / 2 - 1 do
+              yield CurveCommand.LineTo(at i)
+
+          yield CurveCommand.LineTo(at 0) ]
+
+/// The withheld look: an outline, and lines across it but for a gap where words stand.
+let private hatched
+    (style: ChartStyle)
+    (width: float)
+    (step: float)
+    (gap: ChartGeometry.Box option)
+    (rings: float array array)
+    : Shape list =
+    let look =
+        { withheldStyle style with
+            StrokeWidth = Some(Binding.Static(Some width)) }
+
+    let lines =
+        [ for x0, y0, x1, y1 in ChartGeometry.hatch step gap rings do
+              yield CurveCommand.MoveTo { X = r2 x0; Y = r2 y0 }
+              yield CurveCommand.LineTo { X = r2 x1; Y = r2 y1 } ]
+
+    Shape.Curve(ringPath rings, look)
+    :: (if lines.IsEmpty then [] else [ Shape.Curve(lines, look) ])
+
+/// A region as it is drawn: in the canvas's units, rounded as every host rounds.
+type private DrawnRegion =
+    { Place: ChartMarks.Place
+      Rings: float array array
+      Box: ChartGeometry.Box
+      Border: float }
+
+let private lowerRegions<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.Places)
+    : Lowered =
+    let valueField = List.head spec.YFields
+    let rowArray = List.toArray rows
+    let words = exactValueText spec.ValueFormat
+    let values = read.Places |> List.choose _.Value
+    let scale = colourScale style spec.Scale values
+    let _, _, step, _ = niceDomain style.TargetTickCount scale.Low scale.High
+
+    let valueText (v: float) =
+        formatValue spec.ValueFormat 1.0 false step v
+
+    let withheld = read.Places |> List.filter _.Withheld |> List.length
+    let bare = read.Places.Length - withheld - values.Length
+
+    let unmatched =
+        if read.Unmatched = 0 then
+            []
+        else
+            [ counted read.Unmatched "row matches no region" "rows match no region" ]
+
+    let frame =
+        plainFrame
+            style
+            spec
+            [ if values.IsEmpty then
+                  yield "no values"
+              yield! unmatched ]
+
+    // ── The key: the ramp where a region is coloured, and the looks that are no bin ──
+    let bareStyle (width: float) : DrawStyle =
+        { withheldStyle style with
+            StrokeWidth = Some(Binding.Static(Some width))
+            StrokeDash = Some bareDash }
+
+    let keys =
+        [ if bare > 0 then
+              { Word = missingWords
+                Swatch = fun x y -> [ squareSwatch style (bareStyle BorderMost) x y ] }
+          if withheld > 0 then
+              { Word = withheldWord
+                Swatch =
+                  fun x y ->
+                      let half = style.LegendSwatchSize / 2.0
+                      let x1, y0, y1 = r2 (x + style.LegendSwatchSize), r2 (y - half), r2 (y + half)
+                      hatched style BorderMost (HatchStep / 2.0) None [| [| x; y0; x1; y0; x1; y1; x; y1 |] |] } ]
+
+    let shown = if values.IsEmpty then { scale with Ramp = [||] } else scale
+
+    let plot =
+        { frame.Box with
+            X1 =
+                r2 (
+                    frame.Box.X1
+                    - rampReserve style (rampWords shown valueText @ (keys |> List.map _.Word))
+                ) }
+
+    let rampFoot =
+        if keys.IsEmpty then
+            plot.Y1
+        else
+            plot.Y1
+            - rampKeyDrop style
+            - rampKeyLine style * float (keys.Length - 1)
+            - style.LegendSwatchSize / 2.0
+
+    // ── The regions, fitted by one factor and centred ──
+    let outlines =
+        read.Places
+        |> List.map (fun place -> place.Region.Outline |> List.map List.toArray |> List.toArray)
+        |> List.toArray
+
+    let extent = ChartGeometry.ringBox (Array.concat outlines)
+    let factor = min (plot.Width / extent.Width) (plot.Height / extent.Height)
+    let left = plot.X0 + (plot.Width - extent.Width * factor) / 2.0
+    let top = plot.Y0 + (plot.Height - extent.Height * factor) / 2.0
+    let acrossTo (x: float) = r2 (left + (x - extent.X0) * factor)
+    let downTo (y: float) = r2 (top + (y - extent.Y0) * factor)
+
+    /// A ring in the canvas's units, without the points that fall on the one before, nor a
+    /// last that is the first again.
+    let drawnRing (ring: float array) : float array =
+        let kept = ResizeArray<float>()
+
+        for i in 0 .. ring.Length / 2 - 1 do
+            let x, y = acrossTo ring.[2 * i], downTo ring.[2 * i + 1]
+
+            if kept.Count = 0 || x <> kept.[kept.Count - 2] || y <> kept.[kept.Count - 1] then
+                kept.Add x
+                kept.Add y
+
+        let last = kept.Count - 2
+
+        if last > 0 && kept.[last] = kept.[0] && kept.[last + 1] = kept.[1] then
+            kept.RemoveRange(last, 2)
+
+        kept.ToArray()
+
+    let regions =
+        read.Places
+        |> List.mapi (fun i place ->
+            let rings = outlines.[i] |> Array.map drawnRing |> ChartGeometry.wound
+            let box = ChartGeometry.ringBox rings
+
+            { Place = place
+              Rings = rings
+              Box = box
+              Border = r2 (max BorderLeast (min BorderMost (min box.Width box.Height / BorderShare))) })
+
+    // ── The names, each where its author put it, if it fits its region there ──
+    let size = style.DataLabelFontSize
+    let line = TextMetrics.lineHeight size style.TextLineHeightFactor
+    let wantsValue = spec.DataLabels = Some ChartDataLabels.Ends
+    let taken = ResizeArray<ChartGeometry.Box>()
+
+    /// The words a region is written with, in lines, and the box they fill.
+    let labelled =
+        regions
+        |> List.map (fun region ->
+            match region.Place.Region.LabelAt with
+            | None -> None
+            | Some at ->
+                let x, y = acrossTo at.X, downTo at.Y
+
+                let name =
+                    region.Place.Region.Label
+                    |> Option.defaultValue (TextSource.Literal region.Place.Name)
+
+                let boxOf (lines: string list) : ChartGeometry.Box =
+                    let half =
+                        (lines
+                         |> List.fold (fun widest text -> max widest (TextMetrics.width size text)) 0.0)
+                        / 2.0
+
+                    let tall = line * float lines.Length / 2.0
+
+                    { X0 = x - half
+                      Y0 = y - tall
+                      X1 = x + half
+                      Y1 = y + tall }
+
+                let fits (box: ChartGeometry.Box) =
+                    box.X0 >= region.Box.X0
+                    && box.X1 <= region.Box.X1
+                    && box.Y0 >= region.Box.Y0
+                    && box.Y1 <= region.Box.Y1
+                    && not (
+                        taken.Exists(fun other ->
+                            box.X0 < other.X1 && other.X0 < box.X1 && box.Y0 < other.Y1 && other.Y0 < box.Y1)
+                    )
+
+                let value =
+                    if wantsValue then
+                        region.Place.Value |> Option.map words |> Option.toList
+                    else
+                        []
+
+                [ value; [] ]
+                |> List.distinct
+                |> List.tryPick (fun rest ->
+                    let box = boxOf (region.Place.Name :: rest)
+
+                    if fits box then
+                        Some(x, box, name :: List.map TextSource.Literal rest)
+                    else
+                        None)
+                |> Option.map (fun (x, box, lines) ->
+                    taken.Add box
+                    x, box, lines))
+
+    let labels =
+        List.zip regions labelled
+        |> List.collect (fun (region, label) ->
+            match label with
+            | None -> []
+            | Some(x, box, lines) ->
+                let ink =
+                    if region.Place.Value.IsSome then
+                        style.RampLabelInk
+                    else
+                        style.Ink
+
+                let look =
+                    { textStyle style None TextAnchor.Middle size Emphasis.Normal with
+                        Fill = Some(Binding.Static(Some ink)) }
+
+                lines
+                |> List.mapi (fun k text ->
+                    Shape.Label(x, r2 (box.Y0 + line * float (k + 1) - TextMetrics.lineHeight size 0.25), text, look)))
+
+    let idOf (place: ChartMarks.Place) = markOf [ valueField; place.Region.Key ]
+
+    /// The key, where a region is named by something else.
+    let keyOf (place: ChartMarks.Place) =
+        if place.Name = place.Region.Key then
+            []
+        else
+            [ place.Region.Key ]
+
+    let wordsOf (place: ChartMarks.Place) =
+        if place.Withheld then
+            withheldWord
+        else
+            place.Value |> Option.map words |> Option.defaultValue missingWords
+
+    // A coloured region first and one without a colour after, so that no neighbour's border
+    // hides the look that says why it has none.
+    let painted =
+        List.zip regions labelled
+        |> List.map (fun (region, label) ->
+            let place = region.Place
+
+            let identity (look: DrawStyle) =
+                { (look
+                   |> withTip (String.concat tipSeparator (place.Name :: keyOf place @ [ wordsOf place ]))) with
+                    MarkId = Some(idOf place) }
+
+            match place.Value with
+            | Some v ->
+                true,
+                Shape.Curve(
+                    ringPath region.Rings,
+                    { styleFill (
+                          if scale.Ramp.Length = 0 then
+                              style.Ink
+                          else
+                              scale.Ramp.[scale.BinOf v]
+                      ) with
+                        Stroke = Some(Binding.Static(Some style.RampLabelInk))
+                        StrokeWidth = Some(Binding.Static(Some region.Border)) }
+                    |> identity
+                    |> withFact (place.Row |> Option.bind (fun row -> factOf spec.FactField rowArray.[row]))
+                )
+            | None when place.Withheld ->
+                false,
+                Shape.Group(
+                    hatched style region.Border HatchStep (label |> Option.map (fun (_, box, _) -> box)) region.Rings,
+                    identity emptyStyle
+                )
+            | None -> false, Shape.Curve(ringPath region.Rings, bareStyle region.Border |> identity))
+
+    let coloured, bared = painted |> List.partition fst
+
+    let clauses =
+        let least, most =
+            match read.Places |> List.filter _.Value.IsSome with
+            | [] -> None, None
+            | held -> Some(held |> List.minBy _.Value), Some(held |> List.maxBy _.Value)
+
+        let named (what: string) (place: ChartMarks.Place) =
+            sprintf "%s %s, %s" what (said place.Name) (wordsOf place)
+
+        [ yield sprintf "%s of %s by %s" (summaryKindWords spec.Kind false [||]) (said valueField) (said spec.XField)
+          yield counted regions.Length "region" "regions"
+          match least, most with
+          | Some least, Some most when least.Value = most.Value && values.Length > 1 ->
+              yield "Every value " + wordsOf least
+          | Some least, Some most ->
+              if values.Length > 1 then
+                  yield named "Lowest" least
+
+              yield named "Highest" most
+          | _ -> yield "No values"
+          if bare > 0 then
+              yield counted bare "region without a value" "regions without a value"
+          yield! withheldClause withheld
+          yield! unmatched ]
+
+    laid
+        style
+        spec
+        clauses
+        (List.map snd coloured
+         @ List.map snd bared
+         @ labels
+         @ rampColumn style shown valueText keys plot.X1 plot.Y0 rampFoot
+         @ frame.Note
+         @ frame.Titles)
+        (fun () ->
+            { unmeasured with
+                SuppressedDataLabels =
+                    (regions
+                     |> List.sumBy (fun region ->
+                         (if region.Place.Region.LabelAt.IsSome then 1 else 0)
+                         + (if wantsValue && region.Place.Value.IsSome then 1 else 0)))
+                    - labels.Length
+                UnmatchedRows = read.Unmatched
+                LegendPlacement = ChartLegendPosition.Right
+                PlotUnits = max 0.0 plot.Width * max 0.0 plot.Height })
+        (fun () ->
+            regions
+            |> List.map (fun region ->
+                let place = region.Place
+
+                { MarkId = idOf place
+                  Title = place.Name
+                  Lines =
+                    [| for key in keyOf place do
+                           yield spec.XField, key
+                       yield valueField, wordsOf place |]
+                  State =
+                    (if place.Withheld then ChartReadoutState.Withheld
+                     elif place.Value.IsSome then ChartReadoutState.Released
+                     else ChartReadoutState.Missing)
+                  X0 = region.Box.X0
+                  Y0 = region.Box.Y0
+                  X1 = region.Box.X1
+                  Y1 = region.Box.Y1
+                  Ribbon = None
+                  Rings = region.Rings })
+            |> List.toArray)
+
+/// What the rows of one of the kinds `ChartMarks` reads hold, read once.
 [<RequireQualifiedAccess>]
 type private MarkRows =
     | Boxes of ChartMarks.Lanes<ChartMarks.Group>
     | Spans of ChartMarks.Lanes<ChartMarks.Lane>
     | Tiles of ChartMarks.Tiles
     | Flows of ChartMarks.Flows
+    | Regions of ChartMarks.Places
 
-/// The rows of one of the four kinds, in drawing order, as what the kind draws, or what is
+/// The rows of one of those kinds, in drawing order, as what the kind draws, or what is
 /// wrong with them.
 let private markRows<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Result<MarkRows, string> =
-    match ChartMarks.fieldProblem spec, spec.Kind with
+    let problem =
+        ChartMarks.fieldProblem spec
+        |> Option.orElseWith (fun () -> ChartMarks.regionProblem spec)
+
+    match problem, spec.Kind with
     | Some problem, _ -> Error problem
+    | None, ChartKind.Choropleth -> ChartMarks.places spec rows |> Result.map MarkRows.Regions
     | None, ChartKind.BoxPlot -> ChartMarks.groups spec rows |> Result.map MarkRows.Boxes
     | None, ChartKind.RangeBar -> ChartMarks.lanes spec rows |> Result.map MarkRows.Spans
     | None, ChartKind.Treemap -> ChartMarks.tiles spec rows |> Result.map MarkRows.Tiles
@@ -11419,6 +11846,7 @@ let private lowerMarks<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (rows: 
     | MarkRows.Spans lanes -> lowerSpans style spec rows lanes
     | MarkRows.Tiles tiles -> lowerTiles style spec rows tiles
     | MarkRows.Flows flows -> lowerFlows style spec rows flows
+    | MarkRows.Regions places -> lowerRegions style spec rows places
 
 /// The drawing a refused lowering produces (Phase 790) under an explicit style:
 /// the style's canvas, no shapes, and the refusal as the a11y `<desc>` — bounded

@@ -197,7 +197,7 @@ badge-transform-live#kind/label:float	6465d87117f9a30f
 binding-check-chart-not-numeric#kind/kind:drop	deed4b4f5e640c75
 binding-check-chart-not-numeric#kind/kind:null	8ed68ce5c4e740c2
 binding-check-chart-not-numeric#kind/kind:bool	8ed68ce5c4e740c2
-binding-check-chart-not-numeric#kind/kind:string	4e3faed168c93001
+binding-check-chart-not-numeric#kind/kind:string	ef801d12c177a2a5
 binding-check-chart-not-numeric#kind/kind:float	33a4d55c3c98e075
 binding-check-chart-not-numeric#kind/source:drop	f278158dcb647860
 binding-check-chart-not-numeric#kind/source:null	c25d11b500caeb10
@@ -222,7 +222,7 @@ binding-check-chart-not-numeric#kind/yFields:float	168b80897ffa8c55
 binding-check-chart-temporal-not-date#kind/kind:drop	91b6f35bb023f2b4
 binding-check-chart-temporal-not-date#kind/kind:null	131637c8044e6355
 binding-check-chart-temporal-not-date#kind/kind:bool	131637c8044e6355
-binding-check-chart-temporal-not-date#kind/kind:string	cca1a6ae72d0f33d
+binding-check-chart-temporal-not-date#kind/kind:string	aa9c72d2620d3c0c
 binding-check-chart-temporal-not-date#kind/kind:float	cc93c877090c4937
 binding-check-chart-temporal-not-date#kind/source:drop	115736299d4e838e
 binding-check-chart-temporal-not-date#kind/source:null	b4a0c3b6de524667
@@ -252,7 +252,7 @@ binding-check-chart-temporal-not-date#kind/yFields:float	484a3697aeec5778
 binding-check-chart-ungrounded#kind/kind:drop	612eb0731038af8a
 binding-check-chart-ungrounded#kind/kind:null	41704bec3cd4d989
 binding-check-chart-ungrounded#kind/kind:bool	41704bec3cd4d989
-binding-check-chart-ungrounded#kind/kind:string	485bbe0501c8583f
+binding-check-chart-ungrounded#kind/kind:string	400f5515610e2cd8
 binding-check-chart-ungrounded#kind/kind:float	8ed68ce5c4e740c2
 binding-check-chart-ungrounded#kind/source:drop	c64d02b9d044a30c
 binding-check-chart-ungrounded#kind/source:null	2d73cebf3ead80c1
@@ -292,7 +292,7 @@ binding-check-control#kind/role:float	0812196c57488209
 binding-check-control#kind/children/0/kind/kind:drop	86d8d255f2f220b5
 binding-check-control#kind/children/0/kind/kind:null	6726047c42f563eb
 binding-check-control#kind/children/0/kind/kind:bool	6726047c42f563eb
-binding-check-control#kind/children/0/kind/kind:string	4bdf5ed0b0467396
+binding-check-control#kind/children/0/kind/kind:string	b64a9fdb70facb2e
 binding-check-control#kind/children/0/kind/kind:float	2a0a998c01191540
 binding-check-control#kind/children/0/kind/source:drop	3381ca22b1fac74a
 binding-check-control#kind/children/0/kind/source:null	7d8f8b4a3fd61df2
@@ -377,7 +377,7 @@ binding-check-unchecked#kind/role:float	612f2cb950e912a8
 binding-check-unchecked#kind/children/0/kind/kind:drop	07e1c9134cb98c70
 binding-check-unchecked#kind/children/0/kind/kind:null	9d0759f67648a1ac
 binding-check-unchecked#kind/children/0/kind/kind:bool	9d0759f67648a1ac
-binding-check-unchecked#kind/children/0/kind/kind:string	b571f63f5f413b9c
+binding-check-unchecked#kind/children/0/kind/kind:string	e4566ea1314e23f3
 binding-check-unchecked#kind/children/0/kind/kind:float	cd399f564cbda224
 binding-check-unchecked#kind/children/0/kind/source:drop	26af6f9a0dd8da9b
 binding-check-unchecked#kind/children/0/kind/source:null	6be2935082c07a86
@@ -932,7 +932,7 @@ card-1#kind/children/0/kind/value:float	03f1c467d8ec0a22
 chart-1#kind/kind:drop	480f6e459d9f4f0a
 chart-1#kind/kind:null	2243ee0a60edc5e1
 chart-1#kind/kind:bool	2243ee0a60edc5e1
-chart-1#kind/kind:string	348cf89d20e5eaeb
+chart-1#kind/kind:string	6af4ebb3122d13a5
 chart-1#kind/kind:float	0ef777b738845e02
 chart-1#kind/source:drop	e54447cbfe5bd7a3
 chart-1#kind/source:null	d60159b4ddfef170
@@ -982,7 +982,7 @@ chart-annotation-bands#kind/children/0/kind/annotations:float	fdb7d8466024ed4e
 chart-annotation-bands#kind/children/0/kind/kind:drop	55c9a27f728c030b
 chart-annotation-bands#kind/children/0/kind/kind:null	305ac727189a7522
 chart-annotation-bands#kind/children/0/kind/kind:bool	305ac727189a7522
-chart-annotation-bands#kind/children/0/kind/kind:string	6a736f9290c51061
+chart-annotation-bands#kind/children/0/kind/kind:string	6ded2cfdabad947f
 chart-annotation-bands#kind/children/0/kind/kind:float	38178da3a97edc0a
 chart-annotation-bands#kind/children/0/kind/source:drop	88d02ea27d64d43f
 chart-annotation-bands#kind/children/0/kind/source:null	d44f211168160e9d
@@ -1012,7 +1012,7 @@ chart-annotation-bands#kind/children/1/kind/annotations:float	e66eca3e81248665
 chart-annotation-bands#kind/children/1/kind/kind:drop	413eb29033687bb6
 chart-annotation-bands#kind/children/1/kind/kind:null	0fc7535e331e8843
 chart-annotation-bands#kind/children/1/kind/kind:bool	0fc7535e331e8843
-chart-annotation-bands#kind/children/1/kind/kind:string	1f7f00ded49094f1
+chart-annotation-bands#kind/children/1/kind/kind:string	469333d15b161936
 chart-annotation-bands#kind/children/1/kind/kind:float	5c126f15d92f63b4
 chart-annotation-bands#kind/children/1/kind/source:drop	68bf98085d62ec24
 chart-annotation-bands#kind/children/1/kind/source:null	24f66cde7d990256
@@ -1042,7 +1042,7 @@ chart-annotation-bands#kind/children/2/kind/annotations:float	f7ff93669c88713e
 chart-annotation-bands#kind/children/2/kind/kind:drop	879c113529ad6e3b
 chart-annotation-bands#kind/children/2/kind/kind:null	09417796916378d0
 chart-annotation-bands#kind/children/2/kind/kind:bool	09417796916378d0
-chart-annotation-bands#kind/children/2/kind/kind:string	49bb66ce8b166b4d
+chart-annotation-bands#kind/children/2/kind/kind:string	56fc811183d96551
 chart-annotation-bands#kind/children/2/kind/kind:float	ced4ea283cf372de
 chart-annotation-bands#kind/children/2/kind/source:drop	423ae533c38cbba8
 chart-annotation-bands#kind/children/2/kind/source:null	1a2ada55a34f6350
@@ -1092,7 +1092,7 @@ chart-annotation-events#kind/children/0/kind/annotations:float	2ecf4dab83d19ab7
 chart-annotation-events#kind/children/0/kind/kind:drop	6289f3e424d5e9da
 chart-annotation-events#kind/children/0/kind/kind:null	15ef210bfd3dca14
 chart-annotation-events#kind/children/0/kind/kind:bool	15ef210bfd3dca14
-chart-annotation-events#kind/children/0/kind/kind:string	cd1294139cbc6d2b
+chart-annotation-events#kind/children/0/kind/kind:string	995378d6b3593843
 chart-annotation-events#kind/children/0/kind/kind:float	79e408e66cac6794
 chart-annotation-events#kind/children/0/kind/source:drop	ef838619d37e9145
 chart-annotation-events#kind/children/0/kind/source:null	eaa70c5b26cbf69f
@@ -1122,7 +1122,7 @@ chart-annotation-events#kind/children/1/kind/annotations:float	ac93d4c896fe7fbb
 chart-annotation-events#kind/children/1/kind/kind:drop	4bab7d985d4ff870
 chart-annotation-events#kind/children/1/kind/kind:null	4f1c166477da7aa4
 chart-annotation-events#kind/children/1/kind/kind:bool	4f1c166477da7aa4
-chart-annotation-events#kind/children/1/kind/kind:string	38c44b2f3796fa3d
+chart-annotation-events#kind/children/1/kind/kind:string	4bc79aba209dab85
 chart-annotation-events#kind/children/1/kind/kind:float	8be50d12ae65a426
 chart-annotation-events#kind/children/1/kind/source:drop	8c05df06760f342f
 chart-annotation-events#kind/children/1/kind/source:null	2bbae66a1336e8cf
@@ -1157,7 +1157,7 @@ chart-annotations#kind/annotations:float	48d70932a0b46d9e
 chart-annotations#kind/kind:drop	aecc2d7396f2617b
 chart-annotations#kind/kind:null	b32cfcc60974e766
 chart-annotations#kind/kind:bool	b32cfcc60974e766
-chart-annotations#kind/kind:string	84e6c452f9117487
+chart-annotations#kind/kind:string	a68c375be0bf11ba
 chart-annotations#kind/kind:float	233752e63c7106cf
 chart-annotations#kind/source:drop	6a0170ef8beec69b
 chart-annotations#kind/source:null	e27d4a5442fa4a0d
@@ -1182,7 +1182,7 @@ chart-annotations#kind/yFields:float	ac69e19fef37bced
 chart-axis-titles#kind/kind:drop	d8fcc7cbd96ac60e
 chart-axis-titles#kind/kind:null	b3146b3a273f4ec2
 chart-axis-titles#kind/kind:bool	b3146b3a273f4ec2
-chart-axis-titles#kind/kind:string	f047dbac733ff861
+chart-axis-titles#kind/kind:string	483bbc21ed135183
 chart-axis-titles#kind/kind:float	4ba45f14da1805c7
 chart-axis-titles#kind/source:drop	0d4bcac77a82f4a9
 chart-axis-titles#kind/source:null	703f45d997f557fa
@@ -1227,7 +1227,7 @@ chart-axis-titles#kind/yTitle:float	25a4f3c48feea62c
 chart-box-plot#kind/kind:drop	fd1b2b99b52fa0d0
 chart-box-plot#kind/kind:null	809631fa0a35c237
 chart-box-plot#kind/kind:bool	809631fa0a35c237
-chart-box-plot#kind/kind:string	fc40e81d52e39fc1
+chart-box-plot#kind/kind:string	dff68769d3dffbf1
 chart-box-plot#kind/kind:float	dfe7779a7408a1df
 chart-box-plot#kind/orientation:drop	e058b566a55ff552
 chart-box-plot#kind/orientation:null	e563c744800d6e3a
@@ -1259,6 +1259,36 @@ chart-box-plot#kind/yScale:null	1eb0cfaf83a06af5
 chart-box-plot#kind/yScale:bool	1eb0cfaf83a06af5
 chart-box-plot#kind/yScale:string	79ca420dc2ec274e
 chart-box-plot#kind/yScale:float	79ca420dc2ec274e
+chart-choropleth#kind/kind:drop	2592e790f22a337c
+chart-choropleth#kind/kind:null	cb85145f18e3071b
+chart-choropleth#kind/kind:bool	cb85145f18e3071b
+chart-choropleth#kind/kind:string	cfa7adf94fd6b1e3
+chart-choropleth#kind/kind:float	e3678f32cd8c741a
+chart-choropleth#kind/regions:drop	00278e43b5e83aa1
+chart-choropleth#kind/regions:null	82aa6efe19258f55
+chart-choropleth#kind/regions:bool	82aa6efe19258f55
+chart-choropleth#kind/regions:string	5cc99a8e0bcf330b
+chart-choropleth#kind/regions:float	5cc99a8e0bcf330b
+chart-choropleth#kind/scale:drop	62cfcecae195594b
+chart-choropleth#kind/scale:null	cb2b09edbc8e072e
+chart-choropleth#kind/scale:bool	cb2b09edbc8e072e
+chart-choropleth#kind/scale:string	7e192f2a985d5005
+chart-choropleth#kind/scale:float	7e192f2a985d5005
+chart-choropleth#kind/source:drop	6ab6d5f53d827b81
+chart-choropleth#kind/source:null	532306931b0f39fa
+chart-choropleth#kind/source:bool	a071222d59471959
+chart-choropleth#kind/source:string	495de5ea34db20d2
+chart-choropleth#kind/source:float	495de5ea34db20d2
+chart-choropleth#kind/xField:drop	7b985fae70c3805d
+chart-choropleth#kind/xField:null	7de5b66e7a2d04ed
+chart-choropleth#kind/xField:bool	7de5b66e7a2d04ed
+chart-choropleth#kind/xField:string	80f27d6aa4b736b7
+chart-choropleth#kind/xField:float	87b1c8561df3a419
+chart-choropleth#kind/yFields:drop	8413137459f8a888
+chart-choropleth#kind/yFields:null	b2914dcc930d909c
+chart-choropleth#kind/yFields:bool	b2914dcc930d909c
+chart-choropleth#kind/yFields:string	292bec716c2140d6
+chart-choropleth#kind/yFields:float	292bec716c2140d6
 chart-data-labels#kind/dataLabels:drop	2c744e34b297c0f2
 chart-data-labels#kind/dataLabels:null	b9efee6968db3eb4
 chart-data-labels#kind/dataLabels:bool	b9efee6968db3eb4
@@ -1267,7 +1297,7 @@ chart-data-labels#kind/dataLabels:float	4b557c32d4723006
 chart-data-labels#kind/kind:drop	3d72cccaea66ed58
 chart-data-labels#kind/kind:null	21224fc7577b4074
 chart-data-labels#kind/kind:bool	21224fc7577b4074
-chart-data-labels#kind/kind:string	13f6c8005eb9eb1b
+chart-data-labels#kind/kind:string	4debfe87671d82e3
 chart-data-labels#kind/kind:float	ad6ca403c4d284a7
 chart-data-labels#kind/source:drop	f2ec4d4e6ee2d4ea
 chart-data-labels#kind/source:null	2ca25b3cff36e011
@@ -1302,7 +1332,7 @@ chart-donut#kind/innerRadius:float	bb4a16ddd4a81ce4
 chart-donut#kind/kind:drop	2af4aaa510d22e3a
 chart-donut#kind/kind:null	50c2ae0099f0d55b
 chart-donut#kind/kind:bool	50c2ae0099f0d55b
-chart-donut#kind/kind:string	74f2d6df9ea5ebef
+chart-donut#kind/kind:string	3560bac810660a80
 chart-donut#kind/kind:float	496bf25e7cb9238f
 chart-donut#kind/source:drop	fc7ab24d92d7359a
 chart-donut#kind/source:null	04fba6fad2748a5c
@@ -1327,7 +1357,7 @@ chart-exploration#kind/brushStateKey:float	b21ae3486a193791
 chart-exploration#kind/kind:drop	a7f05f423cbdcc92
 chart-exploration#kind/kind:null	f17df61b9c01e301
 chart-exploration#kind/kind:bool	f17df61b9c01e301
-chart-exploration#kind/kind:string	04fd9d53ae21b22f
+chart-exploration#kind/kind:string	21e88c069a431880
 chart-exploration#kind/kind:float	734e9b86b5d0ad05
 chart-exploration#kind/showNavigator:drop	3e88ae67d1da3218
 chart-exploration#kind/showNavigator:null	7b73c7a6b26f1c53
@@ -1367,7 +1397,7 @@ chart-exportable-1#kind/exportable:float	7668de495530186a
 chart-exportable-1#kind/kind:drop	ea2df54365f4bbbb
 chart-exportable-1#kind/kind:null	1f2aca09f73a6c72
 chart-exportable-1#kind/kind:bool	1f2aca09f73a6c72
-chart-exportable-1#kind/kind:string	b3f6f00e99b2247a
+chart-exportable-1#kind/kind:string	10f5d2d587f1295f
 chart-exportable-1#kind/kind:float	c6f4b60384e030f7
 chart-exportable-1#kind/source:drop	3d9f7d4485649989
 chart-exportable-1#kind/source:null	2c673c5842e630ae
@@ -1392,7 +1422,7 @@ chart-handle-x#kind/handles:float	d7ce75939653cb6a
 chart-handle-x#kind/kind:drop	feebc9f802fe6d78
 chart-handle-x#kind/kind:null	c552c07e58d955ed
 chart-handle-x#kind/kind:bool	c552c07e58d955ed
-chart-handle-x#kind/kind:string	556fe7e490eb6855
+chart-handle-x#kind/kind:string	bf2764c8568d32b5
 chart-handle-x#kind/kind:float	304963d421cc31da
 chart-handle-x#kind/source:drop	88f30a0fa24e2c01
 chart-handle-x#kind/source:null	29150516ded75ff0
@@ -1417,7 +1447,7 @@ chart-handles#kind/handles:float	c61fd2a72c8703bc
 chart-handles#kind/kind:drop	38ec4bbbe2041d8f
 chart-handles#kind/kind:null	3158fc6111d4a6c9
 chart-handles#kind/kind:bool	3158fc6111d4a6c9
-chart-handles#kind/kind:string	85535c985d994e08
+chart-handles#kind/kind:string	8626e728752492fd
 chart-handles#kind/kind:float	0ccb9c5a72e0766a
 chart-handles#kind/source:drop	dbcac3cefaff9bc2
 chart-handles#kind/source:null	53c55165dd100338
@@ -1447,7 +1477,7 @@ chart-histogram#kind/binEndField:float	6085541f5c4ca4db
 chart-histogram#kind/kind:drop	fcca48db86efe295
 chart-histogram#kind/kind:null	175113a4c526904f
 chart-histogram#kind/kind:bool	175113a4c526904f
-chart-histogram#kind/kind:string	26f64185a1048eb6
+chart-histogram#kind/kind:string	7a03affff4444640
 chart-histogram#kind/kind:float	acbd5e31267b788c
 chart-histogram#kind/source:drop	3d9f7d4485649989
 chart-histogram#kind/source:null	2c673c5842e630ae
@@ -1467,7 +1497,7 @@ chart-histogram#kind/yFields:float	39cfbeb0fbeb19bf
 chart-legend-position#kind/kind:drop	af456dc6fbca60a3
 chart-legend-position#kind/kind:null	c77905939036fe60
 chart-legend-position#kind/kind:bool	c77905939036fe60
-chart-legend-position#kind/kind:string	5b3be6406b72f999
+chart-legend-position#kind/kind:string	9ff090713e9e2541
 chart-legend-position#kind/kind:float	9005ce252ef4876a
 chart-legend-position#kind/legendPosition:drop	c46414e7640a817f
 chart-legend-position#kind/legendPosition:null	fea9a723da2639fe
@@ -1497,7 +1527,7 @@ chart-legend-position#kind/yFields:float	9ee3b83a80ba31eb
 chart-normalized#kind/kind:drop	ec9ec43a46ae06ac
 chart-normalized#kind/kind:null	cb48061c530a770d
 chart-normalized#kind/kind:bool	cb48061c530a770d
-chart-normalized#kind/kind:string	4d54addd3425c0b0
+chart-normalized#kind/kind:string	b72822986a660331
 chart-normalized#kind/kind:float	ca7e6ebe8683b774
 chart-normalized#kind/normalized:drop	4a1821668a806265
 chart-normalized#kind/normalized:null	861779155ff2e78b
@@ -1527,7 +1557,7 @@ chart-normalized#kind/yFields:float	85dad9eee51dd8e8
 chart-range-bar#kind/kind:drop	b66fb263dcbefa2a
 chart-range-bar#kind/kind:null	13187295f3400f83
 chart-range-bar#kind/kind:bool	13187295f3400f83
-chart-range-bar#kind/kind:string	fdfdd8cbc71e0a1a
+chart-range-bar#kind/kind:string	33f2bd2fe71a4615
 chart-range-bar#kind/kind:float	bbeb9960d28ab975
 chart-range-bar#kind/orientation:drop	e3aa476c00e81587
 chart-range-bar#kind/orientation:null	6e37963344112a48
@@ -1557,7 +1587,7 @@ chart-range-bar#kind/yScale:float	4270792cd60a830a
 chart-range-bar-instant#kind/kind:drop	7e311f75b203d4bd
 chart-range-bar-instant#kind/kind:null	0a531579b7d8739b
 chart-range-bar-instant#kind/kind:bool	0a531579b7d8739b
-chart-range-bar-instant#kind/kind:string	ac7029cae392d397
+chart-range-bar-instant#kind/kind:string	57c86915b3ce1f8f
 chart-range-bar-instant#kind/kind:float	cb48061c530a770d
 chart-range-bar-instant#kind/source:drop	115f57390c6a997b
 chart-range-bar-instant#kind/source:null	804b9f87f99eb6fc
@@ -1587,7 +1617,7 @@ chart-sankey#kind/factField:float	2011b832eac977ce
 chart-sankey#kind/kind:drop	4ab5b39f50b2ef2d
 chart-sankey#kind/kind:null	02d400a8f97f1ba8
 chart-sankey#kind/kind:bool	02d400a8f97f1ba8
-chart-sankey#kind/kind:string	5b0c55f25aeafeb4
+chart-sankey#kind/kind:string	d7609f2dff188ace
 chart-sankey#kind/kind:float	ccc6d8be2877b7f8
 chart-sankey#kind/source:drop	c4172ae95087535f
 chart-sankey#kind/source:null	69e5868270683ac5
@@ -1617,7 +1647,7 @@ chart-scales-and-curve#kind/curve:float	76641328051ee14d
 chart-scales-and-curve#kind/kind:drop	3e48dc022d5eb6cc
 chart-scales-and-curve#kind/kind:null	e6e7d88e6d7dc794
 chart-scales-and-curve#kind/kind:bool	e6e7d88e6d7dc794
-chart-scales-and-curve#kind/kind:string	b7ed4b6ae486079b
+chart-scales-and-curve#kind/kind:string	cb699402a13289a5
 chart-scales-and-curve#kind/kind:float	fc640da7bb61a543
 chart-scales-and-curve#kind/legendPosition:drop	99b6c879948929ba
 chart-scales-and-curve#kind/legendPosition:null	edc796aae40780bf
@@ -1672,7 +1702,7 @@ chart-series#kind/factField:float	a229a60371d2cc78
 chart-series#kind/kind:drop	55f391edb223ff60
 chart-series#kind/kind:null	975517e82c897f0d
 chart-series#kind/kind:bool	975517e82c897f0d
-chart-series#kind/kind:string	4ab95869b6c422ac
+chart-series#kind/kind:string	4ac23b90ca848426
 chart-series#kind/kind:float	57137d78b3fe3146
 chart-series#kind/series:drop	b6f8ebe011c29664
 chart-series#kind/series:null	847c52ad57f4247e
@@ -1707,7 +1737,7 @@ chart-series#kind/yFields:float	9a01853effd70433
 chart-state-rows#kind/kind:drop	18cebaa0a292938a
 chart-state-rows#kind/kind:null	1b19fe5de9ef1f89
 chart-state-rows#kind/kind:bool	1b19fe5de9ef1f89
-chart-state-rows#kind/kind:string	f1efbd8e957117c5
+chart-state-rows#kind/kind:string	30374d6cfca82ff6
 chart-state-rows#kind/kind:float	fc6674ef4aa681b3
 chart-state-rows#kind/source:drop	c1451f3c0588fb5c
 chart-state-rows#kind/source:null	399b97ff54288ac7
@@ -1732,7 +1762,7 @@ chart-symlog#kind/curve:float	7248f5b24f6fd8a1
 chart-symlog#kind/kind:drop	741bcaacd07b8ce2
 chart-symlog#kind/kind:null	70ddae6c0dca1699
 chart-symlog#kind/kind:bool	70ddae6c0dca1699
-chart-symlog#kind/kind:string	9b58064b7b04a962
+chart-symlog#kind/kind:string	d3e5cd3d871d2061
 chart-symlog#kind/kind:float	287e88ebd4e1075c
 chart-symlog#kind/source:drop	b624db27d3df4ede
 chart-symlog#kind/source:null	28652c8bb51585c8
@@ -1757,7 +1787,7 @@ chart-symlog#kind/yScale:float	7eadebd302fb9214
 chart-temporal-x#kind/kind:drop	b0c831065ec133cb
 chart-temporal-x#kind/kind:null	344f4b9297869aea
 chart-temporal-x#kind/kind:bool	344f4b9297869aea
-chart-temporal-x#kind/kind:string	4336f9e6697df019
+chart-temporal-x#kind/kind:string	2e8788809ef866cb
 chart-temporal-x#kind/kind:float	c43dc48d2626e2bb
 chart-temporal-x#kind/source:drop	5ce0defcf7f4e0b5
 chart-temporal-x#kind/source:null	9d1fee9acd77fc17
@@ -1797,7 +1827,7 @@ chart-treemap#kind/groupField:float	14916327aa3e9829
 chart-treemap#kind/kind:drop	f173528ecfaae0c4
 chart-treemap#kind/kind:null	c6ae5e3626e7277d
 chart-treemap#kind/kind:bool	c6ae5e3626e7277d
-chart-treemap#kind/kind:string	1f24d7b9599d380f
+chart-treemap#kind/kind:string	3ce5a4ae2e6617b2
 chart-treemap#kind/kind:float	fb91f2eaf502e3f9
 chart-treemap#kind/source:drop	338a1919ae8ce2fe
 chart-treemap#kind/source:null	55534f552a710e2c
@@ -1817,7 +1847,7 @@ chart-treemap#kind/yFields:float	10338668fbfaa317
 chart-value-format#kind/kind:drop	273e7814e3a8dcfc
 chart-value-format#kind/kind:null	41c0ae9796cc6e36
 chart-value-format#kind/kind:bool	41c0ae9796cc6e36
-chart-value-format#kind/kind:string	7956e87b51f10e50
+chart-value-format#kind/kind:string	1fac5c70204a58ad
 chart-value-format#kind/kind:float	24b9f2435d8dba77
 chart-value-format#kind/source:drop	6d6993b10b63810b
 chart-value-format#kind/source:null	cdc0da7d7e0108d9
@@ -2427,7 +2457,7 @@ date-range-chart-grid-one-key#kind/children/0/kind/fields/0/kind/variant:float	f
 date-range-chart-grid-one-key#kind/children/1/kind/kind:drop	2b812b2eb8532834
 date-range-chart-grid-one-key#kind/children/1/kind/kind:null	24a6264250e44c25
 date-range-chart-grid-one-key#kind/children/1/kind/kind:bool	24a6264250e44c25
-date-range-chart-grid-one-key#kind/children/1/kind/kind:string	eb0c3a09470b9f7f
+date-range-chart-grid-one-key#kind/children/1/kind/kind:string	f7f6d6e32e0b8a54
 date-range-chart-grid-one-key#kind/children/1/kind/kind:float	220395c79f3f2ba3
 date-range-chart-grid-one-key#kind/children/1/kind/source:drop	25acc66a5493a2b6
 date-range-chart-grid-one-key#kind/children/1/kind/source:null	ae62c1cecddfcff9
@@ -2957,7 +2987,7 @@ empty-state-card#kind/children/1/kind/onClick:float	8cd4f96659a6c753
 envelope-fallback#kind/kind:drop	2c3f74265829941b
 envelope-fallback#kind/kind:null	f9bf132e720f1ba7
 envelope-fallback#kind/kind:bool	f9bf132e720f1ba7
-envelope-fallback#kind/kind:string	1bc317acd6fab234
+envelope-fallback#kind/kind:string	731dfbd018ba378f
 envelope-fallback#kind/kind:float	c6dd008e25809ad5
 envelope-fallback#kind/source:drop	0b3c56be7d5bcd37
 envelope-fallback#kind/source:null	0db6f300ed1842dd
@@ -3257,7 +3287,7 @@ filterable-static-dashboard#kind/children/0/kind/items/1/kind/options:float	fa8a
 filterable-static-dashboard#kind/children/1/kind/kind:drop	deb08febe4249eb7
 filterable-static-dashboard#kind/children/1/kind/kind:null	4319bc31c7dda857
 filterable-static-dashboard#kind/children/1/kind/kind:bool	4319bc31c7dda857
-filterable-static-dashboard#kind/children/1/kind/kind:string	1f021da0ba09e2e4
+filterable-static-dashboard#kind/children/1/kind/kind:string	70b84f543ec67c5f
 filterable-static-dashboard#kind/children/1/kind/kind:float	67f8ce92fd980c01
 filterable-static-dashboard#kind/children/1/kind/source:drop	c4d14bb09527269d
 filterable-static-dashboard#kind/children/1/kind/source:null	ac7761756f53ec61

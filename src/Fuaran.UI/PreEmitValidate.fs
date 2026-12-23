@@ -315,10 +315,9 @@ type PreEmitDefect =
     /// own and are named by writing them: an empty list there is a chart whose
     /// series nobody stated. Carries the node id and the source's binding case.
     | ChartSeriesUnnamed of nodeId: string * found: string
-    /// **FUARAN169 (Error)**. A `Chart` of a kind other than `Heatmap` declares
-    /// a `Scale` (Phase 2655). The declared colour scale is meaningful on a
-    /// heatmap's value field only until a later phase admits it on a sized or
-    /// coloured mark; on any other kind no lowering reads it, so the emission
+    /// **FUARAN169 (Error)**. A `Chart` of a kind other than `Heatmap` (Phase 2655) or
+    /// `Choropleth` (Phase 3131) declares a `Scale`. The declared colour scale is what
+    /// those two fill by; on any other kind no lowering reads it, so the emission
     /// carries a promise nothing keeps. Carries the node id and the kind name.
     | ChartScaleMeaningless of nodeId: string * kind: string
     /// **FUARAN170 (Error)**. A `Heatmap` chart carries other than exactly TWO
@@ -2029,12 +2028,14 @@ type PreEmitDefect =
     /// id and the problem.
     | ChartHandleInvalid of nodeId: string * problem: string
 
-    /// **FUARAN218 (Error)**. A `BoxPlot`, a `RangeBar`, a `Treemap` or a `Sankey` whose
-    /// columns or static rows are not what the kind draws (Phase 3130, D95): not as many
+    /// **FUARAN218 (Error)**. A `BoxPlot`, a `RangeBar`, a `Treemap`, a `Sankey` or, since
+    /// Phase 3131, a `Choropleth` whose columns or static rows are not what the kind draws
+    /// (Phase 3130, D95; Phase 3131, D96): not as many
     /// value columns as it reads by position; two boxes for one group, or five numbers out
     /// of order; a span that ends before it starts, or an end that is no date on an axis
-    /// of dates; a negative tile or flow; or flows that go round in a circle. The lowering
-    /// refuses the same rows in the same words. Carries the node id and the problem.
+    /// of dates; a negative tile or flow; flows that go round in a circle; or regions that are
+    /// missing, share a key, hold no outline that can be drawn, are past the bound, or are
+    /// each named by two rows. The lowering refuses the same rows in the same words. Carries the node id and the problem.
     | ChartMarkShape of nodeId: string * problem: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
@@ -2743,7 +2744,7 @@ module DefectCodes =
               "ChartScaleMeaningless",
               "FUARAN169",
               Severity.Error,
-              "chart '{nodeId}' declares a colour scale on kind {kind} — a scale is read only by a Heatmap's value field (Phase 2655); drop the scale, or switch the kind to Heatmap",
+              "chart '{nodeId}' declares a colour scale on kind {kind} — a scale is read only by the value field of a Heatmap or a Choropleth (Phase 2655); drop the scale, or switch the kind to one of those",
               "Phase 2655"
           )
           row (
@@ -6409,8 +6410,8 @@ module private ChartRules =
             if ChartColumns.seriesOverCategories spec.Kind then
                 axis "y2Scale" "right" spec.Y2Scale true
 
-    /// Phase 3130 (D95) — what a box plot, a range bar, a treemap or a flow diagram may
-    /// say: FUARAN172 for a member the kind does not read, FUARAN218 for columns and
+    /// Phase 3130 (D95) — what a box plot, a range bar, a treemap, a flow diagram or, since
+    /// Phase 3131 (D96), a map may say: FUARAN172 for a member the kind does not read, FUARAN218 for columns and
     /// static rows that are not what it draws.
     let private marksShape (ctx: WalkContext) (nodeId: string) (kindName: string) (spec: ChartSpec<'Msg>) : unit =
         let unread (at: string) (declared: bool) (accepts: string) =
@@ -6456,8 +6457,12 @@ module private ChartRules =
         | Some problem, _ ->
             if spec.Series.IsNone then
                 refuse "yFields" problem
-        | None, Binding.Static(Some rows) -> ChartMarks.problem spec (List.ofSeq rows) |> Option.iter (refuse "source")
-        | None, _ -> ()
+        | None, source ->
+            match ChartMarks.regionProblem spec, source with
+            | Some problem, _ -> refuse "regions" problem
+            | None, Binding.Static(Some rows) ->
+                ChartMarks.problem spec (List.ofSeq rows) |> Option.iter (refuse "source")
+            | None, _ -> ()
 
     /// Phase 3127 (D91) — FUARAN213: a histogram draws bins it is given.
     let private histogramShape (ctx: WalkContext) (nodeId: string) (spec: ChartSpec<'Msg>) : unit =
@@ -6625,6 +6630,7 @@ module private ChartRules =
             | ChartKind.RangeBar -> "RangeBar"
             | ChartKind.Treemap -> "Treemap"
             | ChartKind.Sankey -> "Sankey"
+            | ChartKind.Choropleth -> "Choropleth"
 
         // FUARAN168 — an empty YFields derives its series from a Query's rows
         // (Phase 2568) and is admitted over nothing else.
@@ -6644,9 +6650,10 @@ module private ChartRules =
              defects.Add(PreEmitDefect.ChartPieSeriesShape(nodeIdStr, spec.YFields.Length))
          | _ -> ())
 
-        // FUARAN169 — a declared scale is read by a Heatmap alone (Phase 2655).
+        // FUARAN169 — a declared scale is read by the kinds that fill by value: a Heatmap
+        // (Phase 2655) and a Choropleth (Phase 3131).
         (match spec.Kind, spec.Scale with
-         | ChartKind.Heatmap, _
+         | (ChartKind.Heatmap | ChartKind.Choropleth), _
          | _, None -> ()
          | _, Some _ -> defects.Add(PreEmitDefect.ChartScaleMeaningless(nodeIdStr, kindName)))
 
@@ -6684,7 +6691,7 @@ module private ChartRules =
 
         channelOn
             "a ReferenceLineX annotation"
-            // The four kinds of Phase 3130 read no annotation, which `marksShape` says once.
+            // The kinds `ChartMarks` reads take no annotation, which `marksShape` says once.
             (referenceXDeclared && not (ChartMarks.isOne spec.Kind))
             [ ChartKind.Scatter; ChartKind.Histogram ]
             "Scatter and Histogram"
@@ -6736,6 +6743,7 @@ module private ChartRules =
         channelOn "binEndField" spec.BinEndField.IsSome [ ChartKind.Histogram ] "Histogram"
         channelOn "outlierField" spec.OutlierField.IsSome [ ChartKind.BoxPlot ] "BoxPlot"
         channelOn "groupField" spec.GroupField.IsSome [ ChartKind.Treemap ] "Treemap"
+        channelOn "regions" (not spec.Regions.IsEmpty) [ ChartKind.Choropleth ] "Choropleth"
 
         // Phase 3127 (D91) — what a LINE is drawn by: refused where no mark is one.
         let onLines (channel: string) (at: string) (declared: bool) (reads: bool) (accepts: string) =
@@ -6840,7 +6848,8 @@ module private ChartRules =
          | ChartKind.BoxPlot
          | ChartKind.RangeBar
          | ChartKind.Treemap
-         | ChartKind.Sankey when spec.Stacked && not stacks ->
+         | ChartKind.Sankey
+         | ChartKind.Choropleth when spec.Stacked && not stacks ->
              defects.Add(PreEmitDefect.ChartStackedMeaningless(nodeIdStr, kindName))
          | _ -> ())
 

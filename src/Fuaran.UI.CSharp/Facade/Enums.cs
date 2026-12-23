@@ -349,6 +349,9 @@ public enum ChartKind
     /// <summary>The <c>Sankey</c> value of <see cref="ChartKind"/>: flows between nodes
     /// (Phase 3130).</summary>
     Sankey,
+    /// <summary>The <c>Choropleth</c> value of <see cref="ChartKind"/>: a map of regions, each
+    /// filled by its value (Phase 3131).</summary>
+    Choropleth,
 }
 
 /// <summary>

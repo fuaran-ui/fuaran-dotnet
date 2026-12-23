@@ -1391,6 +1391,10 @@ let internal markOutline (mark: ChartReadoutMark) : string =
         values |> List.map DrawingSvg.formatNum |> String.concat " "
 
     match mark.Ribbon with
+    | None when mark.Rings.Length > 0 ->
+        mark.Rings
+        |> Array.map (fun ring -> "M" + place (List.ofArray ring) + "Z")
+        |> String.concat ""
     | None ->
         sprintf "M%sH%sV%sH%sZ" (place [ mark.X0; mark.Y0 ]) (place [ mark.X1 ]) (place [ mark.Y1 ]) (place [ mark.X0 ])
     | Some ribbon ->

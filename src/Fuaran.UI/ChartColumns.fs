@@ -95,6 +95,7 @@ module ChartColumns =
         | ChartKind.RangeBar -> Some "a range bar's rows are no stretch of an axis"
         | ChartKind.Treemap -> Some "a treemap has no x axis"
         | ChartKind.Sankey -> Some "a flow diagram has no x axis"
+        | ChartKind.Choropleth -> Some "a map has no x axis"
         | _ when spec.FacetField.IsSome -> Some "a faceted chart has an x axis in every panel"
         | ChartKind.Bar when spec.Orientation = Orientation.Horizontal ->
             Some "a horizontal chart's categories run down it"
@@ -105,7 +106,8 @@ module ChartColumns =
     let hasTimeAxis (spec: ChartSpec<'Msg>) : bool =
         match spec.Kind, spec.XScale with
         | (ChartKind.Pie | ChartKind.Donut | ChartKind.Histogram | ChartKind.Heatmap), _
-        | (ChartKind.BoxPlot | ChartKind.RangeBar | ChartKind.Treemap | ChartKind.Sankey), _ -> false
+        | (ChartKind.BoxPlot | ChartKind.RangeBar | ChartKind.Treemap | ChartKind.Sankey | ChartKind.Choropleth), _ ->
+            false
         | ChartKind.Bar, _ when spec.Orientation = Orientation.Horizontal -> false
         | _, (Some ChartXScale.Temporal | Some ChartXScale.Instant) -> true
         | _ -> false
@@ -154,6 +156,7 @@ module ChartColumns =
             | ChartKind.RangeBar -> Some "has nothing to move on a range bar"
             | ChartKind.Treemap -> Some "has nothing to move on a treemap"
             | ChartKind.Sankey -> Some "has nothing to move on a flow diagram"
+            | ChartKind.Choropleth -> Some "has nothing to move on a map"
             | _ when spec.FacetField.IsSome -> Some "cannot move on a faceted chart, which has an axis in every panel"
             | _ -> None
 
@@ -280,6 +283,7 @@ module ChartColumns =
         | ChartKind.Heatmap -> Some("", "a cell")
         | ChartKind.Treemap -> Some("", "a tile")
         | ChartKind.Sankey -> Some("", "a flow")
+        | ChartKind.Choropleth -> Some("", "a region")
         | ChartKind.Histogram -> Some("", "a bar")
 
     /// Whether a mark of the chart is a line or an area, which is what a curve, a

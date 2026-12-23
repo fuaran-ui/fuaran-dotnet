@@ -1,7 +1,8 @@
-/// Where a treemap's tiles and a flow diagram's nodes and ribbons stand (Phase 3130, D95).
+/// Where a treemap's tiles and a flow diagram's nodes and ribbons stand (Phase 3130, D95),
+/// and what is inside a map's outlines (Phase 3131, D96).
 ///
-/// Every host draws these to the byte, so nothing here but adds, subtracts, multiplies and
-/// divides, in the order it is written, and every sort is stable: what is equal keeps the
+/// Every host draws these to the byte, so nothing here but adds, subtracts, multiplies,
+/// divides and takes a square root, in the order it is written, and every sort is stable: what is equal keeps the
 /// order it came in. Nothing is rounded here; the lowering rounds once, as it draws.
 module Fuaran.UI.ChartGeometry
 
@@ -326,3 +327,161 @@ let ribbonAt (x0: float) (y0: float) (x1: float) (y1: float) (x: float) : float 
     let t = (lo + hi) / 2.0
     let u = 1.0 - t
     y0 + (y1 - y0) * (3.0 * u * t * t + t * t * t)
+
+// ── Regions (Phase 3131, D96) ───────────────────────────────────────────────
+
+/// The least box some rings lie in. A ring is a run of `x, y` pairs, joined back to its
+/// first point.
+let ringBox (rings: float array array) : Box =
+    let mutable x0, y0 = infinity, infinity
+    let mutable x1, y1 = -infinity, -infinity
+
+    for ring in rings do
+        for i in 0 .. ring.Length / 2 - 1 do
+            x0 <- min x0 ring.[2 * i]
+            x1 <- max x1 ring.[2 * i]
+            y0 <- min y0 ring.[2 * i + 1]
+            y1 <- max y1 ring.[2 * i + 1]
+
+    { X0 = x0; Y0 = y0; X1 = x1; Y1 = y1 }
+
+/// Whether a point is inside some rings: in an odd number of them, so that a ring within a
+/// ring is a hole.
+let insideRings (rings: float array array) (x: float) (y: float) : bool =
+    let mutable inside = false
+
+    for ring in rings do
+        let count = ring.Length / 2
+
+        for i in 0 .. count - 1 do
+            let j = if i = 0 then count - 1 else i - 1
+            let xi, yi, xj, yj = ring.[2 * i], ring.[2 * i + 1], ring.[2 * j], ring.[2 * j + 1]
+
+            if (yi > y) <> (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi then
+                inside <- not inside
+
+    inside
+
+/// How far a point is from the nearest edge of some rings.
+let ringDistance (rings: float array array) (x: float) (y: float) : float =
+    let mutable nearest = infinity
+
+    for ring in rings do
+        let count = ring.Length / 2
+
+        for i in 0 .. count - 1 do
+            let j = if i = 0 then count - 1 else i - 1
+            let xi, yi = ring.[2 * i], ring.[2 * i + 1]
+            let dx, dy = ring.[2 * j] - xi, ring.[2 * j + 1] - yi
+            let length = dx * dx + dy * dy
+
+            let t =
+                if length > 0.0 then
+                    max 0.0 (min 1.0 (((x - xi) * dx + (y - yi) * dy) / length))
+                else
+                    0.0
+
+            let ax, ay = xi + t * dx - x, yi + t * dy - y
+            nearest <- min nearest (ax * ax + ay * ay)
+
+    sqrt nearest
+
+/// Rings turned so that a surface that fills by the way a path winds, as every one here
+/// does, fills what `insideRings` calls inside: a ring within an odd number of the others
+/// runs against those that are not. No two rings cross, so one point of a ring says which
+/// of the others hold it; three are asked and two believed, for one may stand on an edge
+/// that both share.
+let wound (rings: float array array) : float array array =
+    if rings.Length < 2 then
+        rings
+    else
+        let boxes = rings |> Array.map (fun ring -> ringBox [| ring |])
+
+        let holds (outer: int) (inner: int) =
+            let a, b = boxes.[outer], boxes.[inner]
+
+            if a.X0 > b.X0 || a.Y0 > b.Y0 || a.X1 < b.X1 || a.Y1 < b.Y1 then
+                false
+            else
+                let ring = rings.[inner]
+                let count = ring.Length / 2
+                let one = [| rings.[outer] |]
+
+                let votes =
+                    [| 0; count / 3; 2 * count / 3 |]
+                    |> Array.filter (fun i -> insideRings one ring.[2 * i] ring.[2 * i + 1])
+
+                votes.Length >= 2
+
+        rings
+        |> Array.mapi (fun i ring ->
+            let count = ring.Length / 2
+            let mutable depth = 0
+
+            for other in 0 .. rings.Length - 1 do
+                if other <> i && holds other i then
+                    depth <- depth + 1
+
+            let mutable area = 0.0
+
+            for k in 0 .. count - 1 do
+                let j = if k = 0 then count - 1 else k - 1
+
+                area <- area + (ring.[2 * j] * ring.[2 * k + 1] - ring.[2 * k] * ring.[2 * j + 1])
+
+            if (area > 0.0) = (depth % 2 = 0) then
+                ring
+            else
+                Array.init ring.Length (fun k ->
+                    let at = count - 1 - k / 2
+                    ring.[2 * at + k % 2]))
+
+/// Lines at 45 degrees across what is inside some rings, as `x0, y0, x1, y1`, `step` apart
+/// along either axis and in the same places whatever the rings, less what falls in `gap`.
+/// A line shorter than `step / 6` is left out.
+let hatch (step: float) (gap: Box option) (rings: float array array) : (float * float * float * float) array =
+    let box = ringBox rings
+    let first = int (floor ((box.X0 + box.Y0) / step))
+    let last = int (ceil ((box.X1 + box.Y1) / step))
+
+    // Where each line crosses an edge, as `x - y`: along the line itself `x + y` holds.
+    let crossings =
+        Array.init (max 0 (last - first + 1)) (fun _ -> ResizeArray<float>())
+
+    for ring in rings do
+        let count = ring.Length / 2
+
+        for i in 0 .. count - 1 do
+            let j = if i = 0 then count - 1 else i - 1
+            let xi, yi, xj, yj = ring.[2 * i], ring.[2 * i + 1], ring.[2 * j], ring.[2 * j + 1]
+            let a, b = xi + yi, xj + yj
+            let low, high = min a b, max a b
+            let mutable line = int (ceil (low / step))
+
+            while float line * step < high do
+                let t = (float line * step - a) / (b - a)
+                crossings.[line - first].Add((xi - yi) + t * ((xj - yj) - (xi - yi)))
+                line <- line + 1
+
+    [| for k in 0 .. crossings.Length - 1 do
+           let sum = float (first + k) * step
+           let at = crossings.[k].ToArray() |> Array.sort
+
+           let stretch (from: float) (till: float) =
+               [| if till - from >= step / 3.0 then
+                      yield (sum + from) / 2.0, (sum - from) / 2.0, (sum + till) / 2.0, (sum - till) / 2.0 |]
+
+           for pair in 0 .. at.Length / 2 - 1 do
+               let from, till = at.[2 * pair], at.[2 * pair + 1]
+
+               match gap with
+               | Some hole ->
+                   let out = max (2.0 * hole.X0 - sum) (sum - 2.0 * hole.Y1)
+                   let back = min (2.0 * hole.X1 - sum) (sum - 2.0 * hole.Y0)
+
+                   if out < back then
+                       yield! stretch from (min till out)
+                       yield! stretch (max from back) till
+                   else
+                       yield! stretch from till
+               | None -> yield! stretch from till |]

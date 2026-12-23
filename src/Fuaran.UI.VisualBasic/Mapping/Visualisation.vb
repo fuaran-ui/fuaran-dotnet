@@ -1,5 +1,6 @@
 ﻿Imports System
 Imports System.Collections.Generic
+Imports System.Globalization
 Imports System.Linq
 Imports System.Xml.Linq
 Imports Csharp = Fuaran.UI.CSharp
@@ -51,6 +52,7 @@ Friend Module VisualisationMapping
                 .YScale = ReadYScale(el),
                 .OutlierField = OptStr(el, "outlier-field"),
                 .GroupField = OptStr(el, "group-field"),
+                .Regions = ReadRegions(el),
                 .Stacked = AttrBool(el, "stacked")})
 
         d("Table") = Function(el) Csharp.Fuaran.Table(
@@ -314,6 +316,54 @@ Friend Module VisualisationMapping
                     found.Add(Csharp.ChartHandle.Point(
                         label, key, Attr(h, "series"), Attr(h, "x"), AttrDouble(h, "min", 0.0), AttrDouble(h, "max", 0.0), [step]))
             End Select
+        Next
+
+        Return found
+    End Function
+
+    ''' <summary>
+    ''' Phase 3131 — the regions of a map: &lt;Region key="N" label="North" outline="0,0 10,0
+    ''' 10,8 0,8" label-x="5" label-y="4"/&gt;. An outline is its rings, points apart by spaces
+    ''' and rings by a semicolon; it is read as numbers here, and a point that is not two of
+    ''' them is refused rather than skipped.
+    ''' </summary>
+    Private Function ReadRegions(el As XElement) As IEnumerable(Of Csharp.ChartRegion)
+        Dim found = New List(Of Csharp.ChartRegion)
+
+        For Each r In ChildElements(el, "Region")
+            Dim key = Attr(r, "key")
+            Dim rings = New List(Of IEnumerable(Of Double))
+
+            For Each ring In If(Attr(r, "outline"), "").Split(";"c)
+                Dim numbers = New List(Of Double)
+
+                For Each point In ring.Split({" "c, CChar(vbTab), CChar(vbCr), CChar(vbLf)}, StringSplitOptions.RemoveEmptyEntries)
+                    Dim pair = point.Split(","c)
+                    Dim x, y As Double
+
+                    If pair.Length <> 2 OrElse
+                        Not Double.TryParse(pair(0), NumberStyles.Float, CultureInfo.InvariantCulture, x) OrElse
+                        Not Double.TryParse(pair(1), NumberStyles.Float, CultureInfo.InvariantCulture, y) Then
+                        Throw New ArgumentException(
+                            $"<Region key=""{key}""> has '{point}' in its outline — a point is two numbers, 'x,y', and points are apart by spaces.")
+                    End If
+
+                    numbers.Add(x)
+                    numbers.Add(y)
+                Next
+
+                If numbers.Count > 0 Then rings.Add(numbers)
+            Next
+
+            If HasAttr(r, "label-x") <> HasAttr(r, "label-y") Then
+                Throw New ArgumentException(
+                    $"<Region key=""{key}""> carries one of 'label-x' and 'label-y' — a place for its label is both.")
+            End If
+
+            Dim labelAt As (Double, Double)? = Nothing
+            If HasAttr(r, "label-x") Then labelAt = (AttrDouble(r, "label-x", 0.0), AttrDouble(r, "label-y", 0.0))
+
+            found.Add(New Csharp.ChartRegion(key, rings, OptText(r, "label"), labelAt))
         Next
 
         Return found

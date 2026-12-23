@@ -351,7 +351,35 @@ let all: Vector list =
       v
           "validate-bar-with-outliers"
           "A Bar that names an outlier column, which only a BoxPlot reads (FUARAN172)."
-          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","outlierField":"far","source":{"$type":"Query","name":"sales"},"xField":"name","yFields":["amount"]}}""" ]
+          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","outlierField":"far","source":{"$type":"Query","name":"sales"},"xField":"name","yFields":["amount"]}}"""
+      v
+          "validate-map-no-regions"
+          "A Choropleth that states no regions (FUARAN218): it colours the outlines it is given and knows none of its own."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Choropleth","source":{"$type":"Query","name":"rates"},"xField":"ward","yFields":["rate"]}}"""
+      v
+          "validate-map-two-keys"
+          "A Choropleth with two regions under one key (FUARAN218), so that a row could mean either."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Choropleth","regions":[{"key":"N","outline":[[0,0,1,0,1,1]]},{"key":"N","outline":[[1,0,2,0,2,1]]}],"source":{"$type":"Query","name":"rates"},"xField":"ward","yFields":["rate"]}}"""
+      v
+          "validate-map-short-ring"
+          "A Choropleth whose outline has two points (FUARAN218), which bound nothing."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Choropleth","regions":[{"key":"N","outline":[[0,0,1,1]]}],"source":{"$type":"Query","name":"rates"},"xField":"ward","yFields":["rate"]}}"""
+      v
+          "validate-map-two-rows"
+          "A Choropleth with two rows for one region (FUARAN218), which has one fill."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Choropleth","regions":[{"key":"N","outline":[[0,0,1,0,1,1]]}],"source":{"$type":"Static","value":[{"rate":1,"ward":"N"},{"rate":2,"ward":"N"}]},"xField":"ward","yFields":["rate"]}}"""
+      v
+          "validate-map-with-a-window"
+          "A Choropleth that asks for a window over an x axis it does not have (FUARAN172)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Choropleth","regions":[{"key":"N","outline":[[0,0,1,0,1,1]]}],"source":{"$type":"Query","name":"rates"},"viewportStateKey":"win","xField":"ward","yFields":["rate"]}}"""
+      v
+          "validate-bar-with-regions"
+          "A Bar that states regions, which only a Choropleth reads (FUARAN172)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","regions":[{"key":"N","outline":[[0,0,1,0,1,1]]}],"source":{"$type":"Query","name":"rates"},"xField":"ward","yFields":["rate"]}}"""
+      v
+          "validate-bar-with-scale"
+          "A Bar that states a colour scale, which a Heatmap and a Choropleth read (FUARAN169)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","scale":{"$type":"Sequential"},"source":{"$type":"Query","name":"rates"},"xField":"ward","yFields":["rate"]}}""" ]
 
 /// Every node object in a canonical document, in document order, with its
 /// JSONPath. A node is the root or an object at a position that holds one

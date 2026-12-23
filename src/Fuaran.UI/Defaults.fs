@@ -612,6 +612,7 @@ let chart<'Msg> : ChartSpec<'Msg> =
       Handles = []
       OutlierField = Option.None
       GroupField = Option.None
+      Regions = []
       OnPointClick = Option.None
       Stacked = false }
 

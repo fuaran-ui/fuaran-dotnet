@@ -10,6 +10,78 @@ consequence.
 
 ---
 
+## 2026-12-23 — D96: a region map colours outlines its author gives, in coordinates already projected, and carries no geography of its own
+
+**Decided (Phase 3131).** `ChartKind` gains `Choropleth` and `ChartSpec` one member, `regions`, omitted when empty: a
+list of `{ key, outline, label?, labelAt? }`. Everything else is read from members the language had.
+`chart-lowering/marks/map*` pins what every host draws, and the constants below are part of that contract.
+
+1. **`xField` holds a region's key and `yFields` one value.** A region is one mark: its value's colour, its tooltip, its
+   place in the reading order, and its row's fact. This is a chart kind and not the node kind `Map`, which is a list of
+   markers about a centre at a zoom, for a tile map no host draws. The two share a word and no member.
+2. **An outline is numbers, not a path language.** Each ring is `x, y, x, y`, at least three points, joined back to its
+   first whether or not the author repeats it. **A point is inside where an odd number of the rings hold it**, so a ring
+   within a ring is a hole, one within that an island, and one apart another part of the region. How a ring is wound says
+   nothing. No two rings of a region cross.
+3. **The language projects nothing.** Coordinates are in any one unit all the regions share, with **y running down**, as
+   a drawing's does. An author with longitudes and latitudes projects them first. A projection is a claim about what may
+   be distorted, and there is no default for that.
+4. **The whole is fitted by one factor**, across and down alike, and centred. No shape is ever stretched.
+5. **A value's colour is a heatmap's**: the same declared `scale` (Phase 2655), the same bins, the same column of colours beside
+   the plot, by the same functions. An undeclared scale runs over the values drawn: a withheld value and a row that
+   matches no region move neither end.
+6. **Four looks that do not rest on colour.** A value has its bin's fill in a whole border, the lowest bin included. A
+   region with no row, or whose row holds no value, has no fill and a broken border. A withheld one is hatched at 45
+   degrees. The key names those of the last two that are in use. A hatched region keeps its true shape, since its shape
+   says nothing of its value.
+7. **A row that names no region** is drawn nowhere and counted: in the summary, below the plot, and in the diagnostics as
+   `rows-unmatched`. It stays in the table.
+8. **A name is written where `labelAt` says, and nowhere else**, and only where its words fit inside the region's box and
+   clear of an earlier name; `dataLabels` adds the value on a second line where both fit. What is left out is counted in
+   `suppressedDataLabels`. The ink reads at 4.5:1 or better on every step of both ramps.
+
+**What is refused**, before emission (FUARAN218) and in the drawing, in the same words: no region; a region with no key
+or no ring; two regions with one key; a ring of an odd count or under three points; a coordinate that is no finite
+number; an outline with no area; more than 2,000 regions, 30,000 points between them or 500 rings in one; and two rows
+for one region. A heatmap lets the first row win. A map refuses, as a box plot does (D95): a region has one fill, and
+the choice between two values is the author's. The bounds keep the largest map inside what a drawing may be as text, so
+that a reader without a script has it too. What a map does not read is refused by the code that refuses it elsewhere:
+axes, windows, selections, facets, handles, annotations, stacking, series, intervals, a sort of its rows, a stated
+legend.
+
+**How it is drawn.**
+
+- Coloured regions first, in the document's order, and those without a colour after, so that no neighbour's border hides
+  the look that says why. Points shared by neighbours are rounded to the same place, so there is no gap between them.
+- A border is a thirtieth of the shorter side of its region's box, never under 0.25 nor over 0.75, in the ink a ramp is
+  written with. It is what tells two neighbours of one bin apart, in light and in dark.
+- A surface fills a path by the way it winds, so the lowering turns each ring by how many others hold it. A point that
+  falls on the one before it, once rounded, is left out.
+- The lines of a hatch stand 6 apart along either axis, at the same places on the whole canvas, and part round a name.
+
+**How it is read.** As the four kinds of D95: one tab stop, arrows walk the regions in the document's order, and a
+pointer reads the region it is inside, or the nearest within 8 units. The hole of a region is not the region. A click
+publishes the region's row.
+
+**A path counts by its points.** A canvas was chosen by how many elements a drawing has (D89), and a coastline is one
+element with thousands of points. Each path now counts one for every five of its points, and at least one, so a line of
+over 25,000 points crosses too.
+
+**The admission questions (`VOCABULARY.md`).** No tree composes it: a drawing can hold the outlines, but not the bins,
+the key, the four looks, the table or the reader. It is a variant of a kind that exists, by the rule that a new chart
+type is one. One member was minted, read by this kind alone.
+
+**Rejected.** An SVG path string for an outline: a second language inside the first, with curves and relative commands a
+validator would have to run. A registry of named geographies ("the counties of England"): the language would own borders
+that are disputed, redrawn and licensed. A projection member: see 3. Drawing `NodeKind.Map`: its markers want a tile
+service. A cartogram or a map of symbols: neither is asked for by a fill per region, and both are other layouts.
+
+**Consequence.** Every codec host owes the kind and the member. A host that lowers charts owes the picture to the byte,
+and one with a client the reader. The AG Charts adapter hands it on to nothing (D89). A host built before this refuses
+the kind by name, as `WIRE_FORMAT.md` §11 says.
+
+---
+
 ## 2026-12-23 — D95: a box plot, a range bar, a treemap and a flow diagram are drawn from columns that name what they hold, and a bar on a time axis stands inside its plot
 
 **Decided (Phase 3130).** `ChartKind` gains `BoxPlot`, `RangeBar`, `Treemap` and `Sankey`. `ChartSpec` gains two

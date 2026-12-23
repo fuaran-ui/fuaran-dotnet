@@ -19,7 +19,7 @@ internal static partial class Vocabulary
     /// <summary>Structural child elements — children of a kind, not kinds themselves.</summary>
     public static readonly ImmutableHashSet<string> Structural = ImmutableHashSet.Create(
         StringComparer.Ordinal,
-        "Body", "Case", "Cell", "Child", "Column", "Default", "EventMarker", "Fallback", "Field", "Filter", "Handle", "Header", "Item", "Marker", "Option", "Prop", "RangeBand", "ReferenceLine", "ReferenceLineX", "Row", "Series", "Source", "Tone", "Track", "TreeItem");
+        "Body", "Case", "Cell", "Child", "Column", "Default", "EventMarker", "Fallback", "Field", "Filter", "Handle", "Header", "Item", "Marker", "Option", "Prop", "RangeBand", "ReferenceLine", "ReferenceLineX", "Region", "Row", "Series", "Source", "Tone", "Track", "TreeItem");
 
     /// <summary>Attributes every element admits: node-envelope traits rather than fields of any one kind.</summary>
     private static readonly ImmutableHashSet<string> Universal =
@@ -82,6 +82,7 @@ internal static partial class Vocabulary
         Add("RangeBand", "fromCategory", "fromDate", "fromValue", "label", "toCategory", "toDate", "toValue");
         Add("ReferenceLine", "label", "value");
         Add("ReferenceLineX", "label", "value");
+        Add("Region", "key", "label", "label-x", "label-y", "outline");
         Add("ScrollArea", "follow-end", "id", "max-height", "max-width", "orientation");
         Add("Select", "id", "label", "placeholder", "value");
         Add("Series", "axis", "fact-field", "field", "interval-high", "interval-low", "kind", "label", "role", "stack-group");

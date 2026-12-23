@@ -220,6 +220,13 @@ let structuralChildren: DialectElement list =
             "min"
             "max"
             "step" ]
+      // Phase 3131 — one region of a map. Its rings are one attribute, `x,y x,y x,y`
+      // with a `;` between rings; its place for a label is two.
+      child
+          "Region"
+          "Chart.regions"
+          "one ChartRegion; `outline` is its rings as text, and `label-x` + `label-y` flatten `labelAt`"
+          [ "key"; "label"; "outline"; "label-x"; "label-y" ]
       child "Prop" "Custom.props" "rename — one entry of the props map, authored as name/value" [ "name"; "value" ]
 
       // Node-valued slots — the child element names the slot.

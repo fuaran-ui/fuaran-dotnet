@@ -112,7 +112,7 @@ type ChartReadoutRibbon =
       Thickness: float }
 
 /// A mark that is read alone, in a chart whose marks stand on no axis a reader steps along
-/// (Phase 3130, D95): a box, a span, a tile, a node or a ribbon.
+/// (Phase 3130, D95): a box, a span, a tile, a node, a ribbon or a region of a map.
 type ChartReadoutMark =
     {
         /// Its identity (`data-fuaran-mark`).
@@ -128,6 +128,9 @@ type ChartReadoutMark =
         Y1: float
         /// The part of the box it fills, where that is a ribbon.
         Ribbon: ChartReadoutRibbon option
+        /// The part of the box it fills, where that is a region of a map (Phase 3131, D96):
+        /// its rings, each a run of `x, y` pairs. Empty for every other mark.
+        Rings: float array array
     }
 
 /// What a client reads a lowered chart by.
@@ -202,17 +205,30 @@ let private distanceTo (x: float) (y: float) (mark: ChartReadoutMark) : float =
     let away (at: float) (lo: float) (hi: float) = max 0.0 (max (lo - at) (at - hi))
     let across = away x mark.X0 mark.X1
 
-    let top, bottom =
-        match mark.Ribbon with
-        | Some ribbon ->
-            let y0 =
-                ChartGeometry.ribbonAt mark.X0 ribbon.FromY mark.X1 ribbon.IntoY (max mark.X0 (min mark.X1 x))
+    // A region is asked for its edge only where its box is in reach.
+    if
+        mark.Rings.Length > 0
+        && across <= MarkReach
+        && away y mark.Y0 mark.Y1 <= MarkReach
+    then
+        if ChartGeometry.insideRings mark.Rings x y then
+            0.0
+        else
+            ChartGeometry.ringDistance mark.Rings x y
+    else
 
-            y0, y0 + ribbon.Thickness
-        | None -> mark.Y0, mark.Y1
 
-    let down = away y top bottom
-    sqrt (across * across + down * down)
+        let top, bottom =
+            match mark.Ribbon with
+            | Some ribbon ->
+                let y0 =
+                    ChartGeometry.ribbonAt mark.X0 ribbon.FromY mark.X1 ribbon.IntoY (max mark.X0 (min mark.X1 x))
+
+                y0, y0 + ribbon.Thickness
+            | None -> mark.Y0, mark.Y1
+
+        let down = away y top bottom
+        sqrt (across * across + down * down)
 
 /// The mark at a point: the smallest of those it is inside, for a small mark stands on a
 /// larger one, else the nearest within `MarkReach`.

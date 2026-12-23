@@ -2222,6 +2222,21 @@ module Fuaran =
             XStateKey = xStateKey
             YStateKey = yStateKey }
 
+    /// Phase 3131 (D96) — a region of a `Choropleth` map, by the key a row names it by and
+    /// its rings, each `x, y, x, y` with y running down. A ring inside another is a hole.
+    let region (key: string) (outline: float list list) : ChartRegion =
+        { Key = key
+          Outline = outline
+          Label = None
+          LabelAt = None }
+
+    /// Phase 3131 (D96) — a region's name as a reader is told it, written on the map with
+    /// its middle at a point, where it fits there.
+    let regionLabel (label: string) (x: float, y: float) (region: ChartRegion) : ChartRegion =
+        { region with
+            Label = Some(TextSource.Literal label)
+            LabelAt = Some { X = x; Y = y } }
+
     /// Phase 3129 (D94) — a line across a chart that a reader may drag between `min` and
     /// `max`, resting at `value`; the number is held under `stateKey`.
     let movableLine (label: string) (stateKey: string) (min: float, max: float) (value: float) : ChartHandle =
