@@ -30,6 +30,7 @@ let private solution = Path.Combine(repoRoot, "Fuaran.sln")
 
 type private TestSuite =
     {
+        /// Repo-relative, as the roster spells it.
         Project: string
         RequiresCorpus: bool
         /// Phase 1553 — the suite-level gate lane, verbatim from the roster. `None` is the ordinary
@@ -58,7 +59,7 @@ let private readTestSuites () =
                   | null -> failwithf "test-suites.json (%s) has an entry with no `project`." manifestPath
                   | value -> value
 
-              { Project = Path.Combine(repoRoot, relative.Replace('/', Path.DirectorySeparatorChar))
+              { Project = relative
                 RequiresCorpus =
                   match entry.TryGetProperty "requiresCorpus" with
                   | true, flag -> flag.GetBoolean()
@@ -99,7 +100,7 @@ let private rosteredSuite (projectFileName: string) =
         testSuites
         |> List.tryFind (fun suite -> Path.GetFileName suite.Project = projectFileName)
     with
-    | Some suite -> suite.Project
+    | Some suite -> Path.Combine(repoRoot, suite.Project)
     | None -> failwithf "test-suites.json does not list %s." projectFileName
 
 let private validatorProject =
@@ -717,91 +718,6 @@ let private dotnet args workingDir =
     |> Proc.run
     |> ignore
 
-// ─── Phase 1488 — per-suite output capture in the gate log ─────────────────
-//
-// `dotnet` above INHERITS the child's streams (FAKE traces each process as
-// `In/Out/Err false` — nothing redirected). One suite's output is therefore
-// indistinguishable from the next one's in the gate log: a session asking "how
-// many tests did the OpStream suite run" had to re-parse the raw log guessing
-// where one suite stopped and another started, and a suite that printed nothing
-// at all looked exactly like one that ran.
-//
-// This helper captures the child's stdout+stderr, echoes it verbatim under a
-// banner naming the suite, and prints ONE attributed summary line per suite.
-// Nothing is lost — the whole output is still in the log — and the counts are
-// now attached to the suite that produced them.
-//
-// The cost is that a captured suite prints on completion rather than as it
-// goes. Accepted deliberately for `Test`, where attribution is the point, and
-// taken nowhere else: every other target keeps the streaming `dotnet` above.
-
-/// The ANSI colour codes Expecto emits even when its output is redirected. A
-/// summary regex over the raw bytes would match on a console and miss in a
-/// capture, which is the worst of both.
-let private ansi =
-    System.Text.RegularExpressions.Regex(
-        @"\x1B\[[0-9;?]*[A-Za-z]",
-        System.Text.RegularExpressions.RegexOptions.Compiled
-    )
-
-/// Three details of Expecto's summary line are easy to get wrong and silent when you do — all
-/// three were, across two drafts, and each one made the parser report a REAL summary as absent
-/// while the suites around it parsed:
-///
-///   * the counts are THOUSANDS-FORMATTED (`1,520 tests run`), so `\d+` matches the leading `1`
-///     and then fails — it is `[\d,]+` here;
-///   * the separator before the counts is an EN DASH, not a hyphen;
-///   * the test-list NAME is arbitrary text and routinely contains spaces and dashes of its own
-///     (`for Phase 380 — the certified fragment library –`), so it cannot be `\S+`.
-///
-/// Hence `.+?` for the name, non-greedy so it stops at the first counts group, and `.` not
-/// matching a newline so it cannot run past the line.
-let private expectoSummary =
-    System.Text.RegularExpressions.Regex(
-        @"([\d,]+) tests run in \S+ for .+? ([\d,]+) passed, ([\d,]+) ignored, ([\d,]+) failed, ([\d,]+) errored",
-        System.Text.RegularExpressions.RegexOptions.Compiled
-    )
-
-/// Run one test suite, capturing its output and attributing its counts to it.
-/// A non-zero exit still fails the target — the capture changes what the log
-/// SAYS, never what the gate DECIDES.
-let private runSuiteCaptured (label: string) (args: string list) workingDir =
-    Trace.tracefn "---- suite: %s ----------------------------------------" label
-
-    let result =
-        CreateProcess.fromRawCommand "dotnet" args
-        |> CreateProcess.withWorkingDirectory workingDir
-        |> CreateProcess.redirectOutput
-        |> Proc.run
-
-    let plain = ansi.Replace(result.Result.Output + result.Result.Error, "")
-
-    if plain.Trim() <> "" then
-        printfn "%s" plain
-
-    let verdict =
-        let m = expectoSummary.Match plain
-
-        if m.Success then
-            sprintf
-                "tests=%s passed=%s ignored=%s failed=%s errored=%s"
-                m.Groups[1].Value
-                m.Groups[2].Value
-                m.Groups[3].Value
-                m.Groups[4].Value
-                m.Groups[5].Value
-        else
-            // Not every rostered suite is an Expecto console — the C# / VB
-            // conformance runners, the authoring PoC and the Fable law harness
-            // are plain programs. Say so, rather than reporting a count of zero,
-            // which would read as a suite that ran nothing.
-            "no Expecto summary (not an Expecto console, or it did not reach its summary)"
-
-    Trace.tracefn "---- suite: %s exit=%d %s" label result.ExitCode verdict
-
-    if result.ExitCode <> 0 then
-        failwithf "%s FAILED (exit %d)" label result.ExitCode
-
 /// Phase 2301 — `--dry-run` / `--legs` (and Phase 2665's `--base`) for the `ChangeSet` target, split out of the arguments in
 /// `main` before FAKE parses them.
 let mutable private changeSetOptions: ChangeSet.Options =
@@ -886,24 +802,32 @@ let private registerTargets (args: string array) =
         // Phase 2014 — the program specification's corpus has NO skip here. The specification is
         // public, so the program adapters' suites run whenever they are rostered and fail, naming
         // where to clone it from, when it is absent.
-        for suite in testSuites do
-            if suite.RequiresCorpus && not corpusPresent then
-                Trace.traceImportant (
-                    sprintf
-                        "SKIPPING %s — wire-format-fixtures corpus absent (single-repo checkout; conformance runs where the workspace corpus is present)."
-                        (Path.GetFileNameWithoutExtension suite.Project)
-                )
-            else
-                // `GetFileNameWithoutExtension` is `string | null` under F# 10 nullness. A rostered
-                // project path always has a file name, so the fallback is unreachable rather than
-                // lenient — and naming the whole path is still an attribution, which an empty label
-                // would not be.
-                let label =
-                    Path.GetFileNameWithoutExtension suite.Project
-                    |> Option.ofObj
-                    |> Option.defaultValue suite.Project
+        let runnable, skipped =
+            testSuites
+            |> List.partition (fun suite -> corpusPresent || not suite.RequiresCorpus)
 
-                runSuiteCaptured label [ "run"; "--project"; suite.Project; "-c"; configuration ] repoRoot)
+        for suite in skipped do
+            Trace.traceImportant (
+                sprintf
+                    "SKIPPING %s — wire-format-fixtures corpus absent (single-repo checkout; conformance runs where the workspace corpus is present)."
+                    suite.Project
+            )
+
+        // Phase 3259 — HOW the chosen suites run is one script, which `run.ps1` calls too. They run
+        // what `Build` built (a hard dependency of this target), never building beside each other.
+        CreateProcess.fromRawCommand
+            "pwsh"
+            [ "-NoProfile"
+              "-File"
+              Path.Combine(repoRoot, "scripts", "run-suites.ps1")
+              "-Suites"
+              runnable |> List.map _.Project |> String.concat ";"
+              "-Configuration"
+              configuration ]
+        |> CreateProcess.withWorkingDirectory repoRoot
+        |> CreateProcess.ensureExitCode
+        |> Proc.run
+        |> ignore)
 
     Target.create "Validate" (fun _ ->
         let srcDir = Path.Combine(repoRoot, "src")

@@ -216,8 +216,8 @@ does three things, and they answer different questions:
    `fable-check.tests.ps1` beside it, which needs real compiles and so stays out of the gate.
 2. **The laws.** [`tests/fable-laws/`](tests/fable-laws/) is a Fable-compilable law project. It runs
    on both pipelines and its output is compared byte for byte, so two pipelines that are each
-   internally lawful and disagree about a result still fail. Its `.NET` leg is also a rostered suite
-   in `test-suites.json`. It currently states `DagMerge.mergeDag`'s order-independence over
+   internally lawful and disagree about a result still fail. Its `.NET` leg is run by this stage and
+   is not a rostered suite (Phase 1647, below). It currently states `DagMerge.mergeDag`'s order-independence over
    generated branch pairs, runs `FoldConfluence.laneFoldLaws` over this tier's reducer, op
    codec and footprint projection, and inflates a committed foreign **dynamic-Huffman** DEFLATE
    stream — the block type `Deflate.compress` never emits and every standard deflate library

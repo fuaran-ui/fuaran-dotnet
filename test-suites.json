@@ -31,6 +31,14 @@
     "instead (tests/lanes/Lanes.fs), read at that suite's own Expecto entry point via",
     "FUARAN_TEST_LANE. A test runs in lane L iff its SUITE admits L and its own MARKER admits L.",
     "",
+    "`scripts/run-suites.ps1` runs the suites several at a time (Phase 3259) and reads three members that",
+    "both entry points leave to it:",
+    "  `seconds` orders the start, longest first. It is a rough reading that decides nothing else, so it",
+    "    is given only to a suite of about ten seconds or more, and one without it starts last.",
+    "  `alone` keeps a suite from running beside another. Its value is the REASON, and is required.",
+    "  `gateLeg` (true) marks a suite whose output carries no summary a gate log's readers know: the",
+    "    runner writes its `GATE-LEG` line.",
+    "",
     "Two suites run in the gate and are deliberately NOT on this roster, because neither is a .NET",
     "`dotnet run`: the Fable stage (`tests/fable-laws/fable-check.ps1`) runs them. The law harness",
     "(`tests/fable-laws/FableLaws.fsproj`) runs on both pipelines and byte-compares them (Phase 1647",
@@ -45,6 +53,7 @@
   "suites": [
     {
       "project": "src/Fuaran.UI.Tests/Fuaran.UI.Tests.fsproj",
+      "seconds": 45,
       "note": "Language-tier integration tests, including the generated-layer coverage assertions over the corpus as a set."
     },
     {
@@ -67,10 +76,12 @@
       "lane": "slow"
     },
     {
-      "project": "src/Fuaran.UI.OpStream.Tests/Fuaran.UI.OpStream.Tests.fsproj"
+      "project": "src/Fuaran.UI.OpStream.Tests/Fuaran.UI.OpStream.Tests.fsproj",
+      "seconds": 30
     },
     {
       "project": "src/Fuaran.UI.OpStream.Dag.Tests/Fuaran.UI.OpStream.Dag.Tests.fsproj",
+      "seconds": 15,
       "note": "Phase 178 — branching op-stream DAG (opt-in, rung-4). Its own project so the DAG suite runs alongside the linear op-stream suite without coupling the linear consumers to the DAG packages."
     },
     {
@@ -96,6 +107,7 @@
     },
     {
       "project": "src/Fuaran.UI.JsonDecode.Tests/Fuaran.UI.JsonDecode.Tests.fsproj",
+      "seconds": 45,
       "requiresCorpus": true,
       "note": "The wire-format conformance suite. Its own fail-loud-if-absent contract is intact on the corpus-present path; the gate here decides whether to invoke it at all."
     },
@@ -105,6 +117,7 @@
     },
     {
       "project": "src/Fuaran.UI.Renderer.Web.Tests/Fuaran.UI.Renderer.Web.Tests.fsproj",
+      "alone": "it deletes the browser's profile folder as soon as the browser exits; beside other suites the browser's helper processes have held a file there for longer than the delete is retried, and the test fails",
       "note": "Phase 2572 — no longer pure: a browser-driven test mounts the embedded bundle in a real headless Chromium (FUARAN_BROWSER, else the usual install paths; none found fails)."
     },
     {
@@ -156,6 +169,7 @@
     },
     {
       "project": "samples/csharp-authoring-poc/Fuaran.UI.CSharp.Poc.csproj",
+      "gateLeg": true,
       "requiresCorpus": true,
       "note": "Phase 172 — C# fluent-builder authoring-shape PoC. A console harness that proves C#-authored trees encode byte-identically to the corpus; runs as a wire-identity gate (exit non-zero on divergence)."
     },
@@ -206,6 +220,8 @@
     },
     {
       "project": "src/Fuaran.UI.Program.Bench/Fuaran.UI.Program.Bench.fsproj",
+      "alone": "it prints how long a query takes, and a figure taken beside another suite reads as slower code; the pass itself asserts only that the query commits",
+      "gateLeg": true,
       "note": "fuaran#2012 — the RunQuery benchmark's smoke pass through the server UI adapter; the measurement runs under `--full`."
     },
     {
