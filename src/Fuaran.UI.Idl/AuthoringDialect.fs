@@ -321,6 +321,7 @@ let attributeOnly: (string * string) list =
       "Chart.value-format-currency", "sugar — one arm of the Format union on `valueFormat`"
       "Chart.value-format-number", "sugar — one arm of the Format union on `valueFormat`"
       "Chart.value-format-percent", "sugar — one arm of the Format union on `valueFormat`"
+      "Chart.y-scale", "sugar — an arm of ChartYScale that is one word, so all but SymLog (Phase 3130)"
 
       // Narrowed spellings.
       "Chart.source", "narrowed — a query name, widened to Binding on translation"
@@ -346,6 +347,7 @@ let notChildAuthorable: (string * string) list =
       "Chart.source", "narrowed — the `source` attribute carries a query name, widened to a Binding on translation"
       "Chart.yFields", "narrowed — `y-fields`, a comma-separated string"
       "Chart.valueFormat", "sugar — the `value-format-*` attribute family"
+      "Chart.yScale", "sugar — the `y-scale` attribute (Phase 3130)"
       "Custom.exposedNodeIds", "narrowed — `exposed-node-ids`, a comma-separated string"
       "DataGrid.defaultSort", "flattening — `default-sort-column` + `default-sort-direction`"
       "Chart.interval", "flattening — `interval-low` + `interval-high` (Phase 2654)"
@@ -404,7 +406,6 @@ let notChildAuthorable: (string * string) list =
       // the left axis's alone.
       "Chart.y2Format", "GAP — no VB spelling"
       // Phase 3127 — a value scale is a union-valued member, as `Chart.scale` is.
-      "Chart.yScale", "GAP — no VB spelling"
       "Chart.y2Scale", "GAP — no VB spelling" ]
 
 /// One C# veneer enum and the IDL enum it mirrors. The C# DECLARATION stays

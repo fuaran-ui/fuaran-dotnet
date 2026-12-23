@@ -644,7 +644,20 @@ let private defs: (string * J) list =
       // `auto` is the identity and is omitted at it, but it stays spellable so a
       // document may state the default explicitly.
       "TextDirection", enumDef [ "auto"; "ltr"; "rtl" ]
-      "ChartKind", enumDef [ "Line"; "Bar"; "Area"; "Pie"; "Scatter"; "Heatmap"; "Donut"; "Histogram" ]
+      "ChartKind",
+      enumDef
+          [ "Line"
+            "Bar"
+            "Area"
+            "Pie"
+            "Scatter"
+            "Heatmap"
+            "Donut"
+            "Histogram"
+            "BoxPlot"
+            "RangeBar"
+            "Treemap"
+            "Sankey" ]
       "ChartLegendPosition", enumDef [ "Top"; "Right"; "Bottom"; "None"; "EndsWithSeries" ]
       "ChartDataLabels", enumDef [ "Off"; "Ends" ]
       "ChartXScale", enumDef [ "Category"; "Temporal"; "Instant" ]
@@ -2191,6 +2204,10 @@ let private defs: (string * J) list =
             "brushStateKey", str
             "showNavigator", boolean
             "handles", arrayOf (ref "ChartHandle")
+            // Phase 3130 (D95). Which kind reads each, and how many yFields it needs, is
+            // the validator's (FUARAN172, FUARAN218), not the schema's.
+            "outlierField", str
+            "groupField", str
             "onPointClick", closure ]
 
       "ChartInterval", record [ "low"; "high" ] [ "low", str; "high", str ]
@@ -2274,7 +2291,9 @@ let private defs: (string * J) list =
           [ duCase "IncludeZero" [] []
             duCase "FitData" [] []
             duCase "Log10" [] []
-            duCase "SymLog" [ "linearThreshold" ] [ "linearThreshold", number ] ]
+            duCase "SymLog" [ "linearThreshold" ] [ "linearThreshold", number ]
+            duCase "Temporal" [] []
+            duCase "Instant" [] [] ]
 
       // Phase 3129 (D94) — one thing a reader may drag on a chart. What each needs beside
       // it is the validator's (FUARAN217).

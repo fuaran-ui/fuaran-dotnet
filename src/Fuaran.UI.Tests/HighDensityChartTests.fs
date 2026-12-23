@@ -669,6 +669,11 @@ let private agCases: (string * ChartSpec<obj> * Row list) list =
               BinEndField = Some "hi" }
           agRows
 
+      agCase "BoxPlot" (chart ChartKind.BoxPlot [ "lo"; "a"; "a"; "hi"; "hi" ]) agRows
+      agCase "RangeBar" (chart ChartKind.RangeBar [ "lo"; "hi" ]) agRows
+      agCase "Treemap" (chart ChartKind.Treemap [ "a" ]) agRows
+      agCase "Sankey" (chart ChartKind.Sankey [ "x"; "a" ]) agRows
+
       agCase
           "Bar, two channels AG has none of"
           { base' ChartKind.Bar with
@@ -837,6 +842,9 @@ let agChartTests =
                         "InnerRadius"
                         "CentreLabel"
                         "BinEndField"
+                        // A box plot's and a treemap's, which are declined as kinds too.
+                        "OutlierField"
+                        "GroupField"
                         // Declined, on some kind or package.
                         "Series"
                         "Normalized"

@@ -8021,6 +8021,38 @@ closed unions gain cases. The decision is D94 (`docs/DECISIONS.md`).
   to `fv1:787c6c83dac42d77`.
 - **Recompile.**
 
+### What rides this slot — Phase 3130 (box plots, range bars, treemaps and flow diagrams)
+
+**Class: breaking.** On the wire `ChartKind` gains four cases, `ChartYScale` two and `ChartSpec` two optional members, so
+every earlier document encodes byte for byte as it did. A host built before this refuses a document that uses one, by
+name. On the .NET surface it is breaking by the record and union rules. Bars on a time axis move: see below. The decision
+is D95 (`docs/DECISIONS.md`).
+
+**What a consumer gains.**
+
+- **`ChartKind.BoxPlot`, `RangeBar`, `Treemap` and `Sankey`**, drawn alike by every host that lowers a chart, wide and
+  compact, with a table, a file, tooltips and facts. Each reads `XField` and `YFields` by position; `ChartSpec.OutlierField`
+  is a box plot's and **`GroupField`** a treemap's. **`ChartYScale.Temporal`** and **`Instant`** make a range bar's ends
+  dates. The C# facade and the Visual Basic dialect state all of them.
+- **A reader steps through their marks** by key, pointer or touch: `ChartReadout.Marks`, with `ChartReadoutMark`,
+  `markAt`, `markStep` and `markWords`.
+- **`Fuaran.UI.ChartMarks`** reads the rows of the four kinds and says what is wrong with them. **`Fuaran.UI.ChartGeometry`**
+  places tiles, nodes and ribbons. **`ChartPalette.inkOn`** is the ink that reads on a colour.
+- **A bar on a time axis stands inside its plot.** The first and the last were drawn half outside, over the axis labels.
+- **A chart refused for what its rows hold offers them** as its table and its file. Only a refused pie or donut did.
+- **FUARAN218** refuses, before emission, rows none of the four could draw.
+
+**What a consumer pays.**
+
+- **Record construction.** A full literal of `ChartSpec` or `ChartReadout` needs the new fields (FS0764); one built from
+  `Defaults` is unaffected.
+- **Exhaustive matches** on `ChartKind`, `ChartYScale`, `PreEmitDefect`, `ChartRefusal` or `AgChartPlan`'s `FallbackReason`
+  gain cases. `ChartLimits` gains `MaxFlows` and `MaxFlowNodes`.
+- **Pictures of bars over a `Temporal` or `Instant` x axis change**: every mark on that axis moves toward the middle by up
+  to half a bar's slot. No other chart moves.
+- **The reference stylesheet** gains `fuaran-chart-mark`, and the vocabulary fingerprint moves to `fv1:b695b99cefe81265`.
+- **Recompile.**
+
 ## 0.124.0 (RELEASED — tagged v0.124.0 at fc4e4aad, 2026-12-22) — the slot after 0.123.0, opened by Phase 2777 (a chart stays legible in a narrow column), whose change is breaking
 
 - **The slot opened after 0.123.0 was released (`fuaran#2777`, tagged `v0.123.0` at 83bbb335).** Phase 2777's entries follow.

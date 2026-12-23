@@ -323,7 +323,35 @@ let all: Vector list =
       v
           "validate-drawing-handle-scale"
           "A Drawing whose handles have scales no value can be read back from (FUARAN216): one place for two values, and a logarithm that starts at zero."
-          """{"id":"d","kind":{"$type":"Drawing","handles":[{"id":"flat","label":"Flat","yScale":{"kind":{"$type":"Linear"},"placeFrom":10,"placeTo":10,"valueFrom":0,"valueTo":5},"yStateKey":"flat"},{"id":"log","label":"Log","xScale":{"kind":{"$type":"Log10"},"placeFrom":0,"placeTo":100,"valueFrom":0,"valueTo":1000},"xStateKey":"log"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}""" ]
+          """{"id":"d","kind":{"$type":"Drawing","handles":[{"id":"flat","label":"Flat","yScale":{"kind":{"$type":"Linear"},"placeFrom":10,"placeTo":10,"valueFrom":0,"valueTo":5},"yStateKey":"flat"},{"id":"log","label":"Log","xScale":{"kind":{"$type":"Log10"},"placeFrom":0,"placeTo":100,"valueFrom":0,"valueTo":1000},"xStateKey":"log"}],"shapes":[],"style":{},"viewBox":{"height":100,"minX":0,"minY":0,"width":100}}}"""
+      v
+          "validate-box-plot-out-of-order"
+          "A BoxPlot whose median lies below its first quartile (FUARAN218). Its five columns run from lowest to highest."
+          """{"id":"c","kind":{"$type":"Chart","kind":"BoxPlot","source":{"$type":"Static","value":[{"high":14,"low":2,"median":3,"q1":4,"q3":9,"team":"North"}]},"xField":"team","yFields":["low","q1","median","q3","high"]}}"""
+      v
+          "validate-range-bar-inverted"
+          "A RangeBar with a span that ends before it starts (FUARAN218). It is refused by name, not turned round."
+          """{"id":"c","kind":{"$type":"Chart","kind":"RangeBar","source":{"$type":"Static","value":[{"end":"2026-03-09","start":"2026-04-10","task":"Build"}]},"xField":"task","yFields":["start","end"],"yScale":{"$type":"Temporal"}}}"""
+      v
+          "validate-treemap-negative"
+          "A Treemap holding a value below zero (FUARAN218), which is no area."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Treemap","source":{"$type":"Static","value":[{"amount":3,"name":"a"},{"amount":-1,"name":"b"}]},"xField":"name","yFields":["amount"]}}"""
+      v
+          "validate-sankey-circle"
+          "A Sankey whose flows run in a circle (FUARAN218). The finding names its nodes in the order they are gone round."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Sankey","source":{"$type":"Static","value":[{"amount":1,"from":"A","to":"B"},{"amount":1,"from":"B","to":"C"},{"amount":1,"from":"C","to":"A"}]},"xField":"from","yFields":["to","amount"]}}"""
+      v
+          "validate-sankey-one-column"
+          "A Sankey that names a target and no value (FUARAN218). The columns are refused whatever its rows hold."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Sankey","source":{"$type":"Query","name":"flows"},"xField":"from","yFields":["to"]}}"""
+      v
+          "validate-treemap-with-a-window"
+          "A Treemap that asks for a window over an x axis it does not have (FUARAN172)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Treemap","source":{"$type":"Query","name":"sales"},"viewportStateKey":"win","xField":"name","yFields":["amount"]}}"""
+      v
+          "validate-bar-with-outliers"
+          "A Bar that names an outlier column, which only a BoxPlot reads (FUARAN172)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","outlierField":"far","source":{"$type":"Query","name":"sales"},"xField":"name","yFields":["amount"]}}""" ]
 
 /// Every node object in a canonical document, in document order, with its
 /// JSONPath. A node is the root or an object at a position that holds one

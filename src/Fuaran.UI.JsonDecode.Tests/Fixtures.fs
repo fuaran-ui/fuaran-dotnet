@@ -5386,6 +5386,87 @@ let chartHandleAcross: Node<obj> =
         ))
         None
 
+/// Phase 3130 (D95) — a `BoxPlot`: five columns by position, its outliers and an axis
+/// fitted to them.
+[<NodeFixture "Visualisation/Chart (Phase 3130 — BoxPlot: outlierField)">]
+let chartBoxPlot: Node<obj> =
+    node
+        "chart-box-plot"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("times", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.BoxPlot
+                XField = "team"
+                YFields = [ "low"; "q1"; "median"; "q3"; "high" ]
+                OutlierField = Some "outlier"
+                YScale = Some ChartYScale.FitData
+                Orientation = Orientation.Horizontal }
+        ))
+        None
+
+/// Phase 3130 (D95) — a `RangeBar` whose two ends are dates, which its value axis says.
+[<NodeFixture "Visualisation/Chart (Phase 3130 — RangeBar: a Temporal value axis)">]
+let chartRangeBar: Node<obj> =
+    node
+        "chart-range-bar"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("plan", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.RangeBar
+                XField = "task"
+                YFields = [ "start"; "end" ]
+                YScale = Some ChartYScale.Temporal
+                Orientation = Orientation.Horizontal }
+        ))
+        None
+
+/// Phase 3130 (D95) — a `RangeBar` whose two ends are timestamps.
+[<NodeFixture "Visualisation/Chart (Phase 3130 — RangeBar: an Instant value axis)">]
+let chartRangeBarInstant: Node<obj> =
+    node
+        "chart-range-bar-instant"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("jobs", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.RangeBar
+                XField = "job"
+                YFields = [ "began"; "ended" ]
+                YScale = Some ChartYScale.Instant }
+        ))
+        None
+
+/// Phase 3130 (D95) — a `Treemap` in groups, its values written in its tiles.
+[<NodeFixture "Visualisation/Chart (Phase 3130 — Treemap: groupField)">]
+let chartTreemap: Node<obj> =
+    node
+        "chart-treemap"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("sales", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Treemap
+                XField = "product"
+                YFields = [ "revenue" ]
+                GroupField = Some "range"
+                DataLabels = Some ChartDataLabels.Ends }
+        ))
+        None
+
+/// Phase 3130 (D95) — a `Sankey`: its source is the x field, its target the first y field
+/// and its value the second.
+[<NodeFixture "Visualisation/Chart (Phase 3130 — Sankey: yFields are target and value)">]
+let chartSankey: Node<obj> =
+    node
+        "chart-sankey"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("energy", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Sankey
+                XField = "from"
+                YFields = [ "to"; "amount" ]
+                FactField = Some "factId" }
+        ))
+        None
+
 /// Phase 881 — `dataLabels`: whether the values are written onto the picture.
 /// The PRESENT half of the pair; every other chart fixture pins the absent
 /// half, which means `Off` — and `Off` is also the default, so an absent field

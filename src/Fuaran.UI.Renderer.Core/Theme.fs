@@ -198,7 +198,9 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // live (`fuaran-chart-explore`, `-explore-layer`, `-plot`, `-rule`, `-dots`, `-dot`,
 // `-selection`, `-card…`, `-live`, `-legend-button`, `-bar`, `-status`, `-tool` and
 // `-navigator…`).
-let vocabularyFingerprint = "fv1:787c6c83dac42d77"
+//
+// Moved at Phase 3130 for the edge of the mark being read (`fuaran-chart-mark`).
+let vocabularyFingerprint = "fv1:b695b99cefe81265"
 
 /// A float as JavaScript's `String(x)` spells it (ECMA-262 Number::toString), on both pipelines:
 /// the shortest round-trip digits, positional from 1e-6 up to (not including) 1e21 and exponential

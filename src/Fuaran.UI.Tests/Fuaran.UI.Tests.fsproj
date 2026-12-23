@@ -378,6 +378,7 @@
     <Compile Include="ChartGoldens.fs" />
     <Compile Include="ChartSeriesTests.fs" />
     <Compile Include="ChartFormsTests.fs" />
+    <Compile Include="ChartMarksTests.fs" />
     <Compile Include="ChartTimeBarsTests.fs" />
     <Compile Include="ChartExplorationTests.fs" />
     <Compile Include="ChartHandlesTests.fs" />

@@ -97,6 +97,29 @@ Module GapClosureSlots
         h.Check("867 control: HigherIsBetter is omitted at default",
                 Not FuaranXml.Encode(ordinary).Contains("trendPolarity"), FuaranXml.Encode(ordinary))
 
+        ' ── Phase 3130 — the four kinds read by position ────────────────────────
+        Dim boxes = FuaranXml.Encode(<Chart id="c" kind="BoxPlot" x-field="team" y-fields="low|q1|mid|q3|high" outlier-field="beyond"/>)
+        h.Check("3130: a box plot and its outliers reach the wire",
+                boxes.Contains("""kind"":""BoxPlot""") AndAlso boxes.Contains("""outlierField"":""beyond"""), boxes)
+        Dim plan = FuaranXml.Encode(<Chart id="c" kind="RangeBar" x-field="task" y-fields="from|to" y-scale="Temporal" orientation="Horizontal"/>)
+        h.Check("3130: a range bar's dates are declared",
+                plan.Contains("""kind"":""RangeBar""") AndAlso plan.Contains("""yScale"":{""$type"":""Temporal""}"), plan)
+        Dim tiles = FuaranXml.Encode(<Chart id="c" kind="Treemap" x-field="product" y-fields="sales" group-field="range"/>)
+        h.Check("3130: a treemap's grouping reaches the wire",
+                tiles.Contains("""kind"":""Treemap""") AndAlso tiles.Contains("""groupField"":""range"""), tiles)
+        Dim flows = FuaranXml.Encode(<Chart id="c" kind="Sankey" x-field="from" y-fields="to|amount"/>)
+        h.Check("3130: a flow diagram reaches the wire",
+                flows.Contains("""kind"":""Sankey""") AndAlso flows.Contains("""yFields"":[""to"",""amount""]"), flows)
+        h.Check("3130 control: no scale when undeclared", Not flows.Contains("yScale"), flows)
+
+        Dim refused = ""
+        Try
+            FuaranXml.Encode(<Chart id="c" kind="RangeBar" y-scale="Weekly"/>)
+        Catch ex As System.ArgumentException
+            refused = ex.Message
+        End Try
+        h.Check("3130: a scale there is not is refused by name", refused.Contains("Weekly"), refused)
+
     End Sub
 
 End Module

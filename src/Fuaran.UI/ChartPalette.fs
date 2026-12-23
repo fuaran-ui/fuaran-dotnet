@@ -250,6 +250,20 @@ let relativeLuminance (rgb: float * float * float) : float =
     let r, g, b = linearOf rgb
     0.2126 * r + 0.7152 * g + 0.0722 * b
 
+/// The ink words are written in on a mark of `fill` (Phase 3130, D95): black or white,
+/// whichever stands out more, or `None` where `fill` is no `#rrggbb` literal. One of the
+/// two always clears WCAG's 4.5:1. The luminance is a cubic within a hundredth of sRGB's
+/// own curve, so that every host reaches the same answer by adding and multiplying.
+let inkOn (fill: string) : string option =
+    tryParseHex fill
+    |> Option.map (fun (r, g, b) ->
+        let linear (c: float) =
+            c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878)
+
+        let level = 0.2126 * linear r + 0.7152 * linear g + 0.0722 * linear b + 0.05
+        // Black's own level is 0.05 and white's 1.05.
+        if level * level < 1.05 * 0.05 then "#ffffff" else "#000000")
+
 /// The WCAG 2.x contrast ratio between two sRGB triples, >= 1.
 let contrastRatio (x: float * float * float) (y: float * float * float) : float =
     let lx = relativeLuminance x

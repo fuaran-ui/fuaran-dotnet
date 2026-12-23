@@ -6,20 +6,20 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:da0a8a1650e2c5055fdb143050f7799941bf7949ba455a36b1bfcc9a7db68a40",
-  "bytes": { "systemPrompt": 127143, "fewShot": 16290, "total": 143433 },
+  "variantSha256": "sha256:4c95274858b4527f0902c0af3b39b5ac9218554362933286e0484f33a72d93c5",
+  "bytes": { "systemPrompt": 128541, "fewShot": 16290, "total": 144831 },
   "source": {
     "pack": "docs/prompt-pack-lenient",
-    "systemPromptSha256": "sha256:bca84649962d878c4c4f7bf056ef38e48a4e15a12dfefb3876627d74f0e0c63f",
+    "systemPromptSha256": "sha256:58fccba46468a479d428ea3635155caa1ab5e2b62b3282ce12a30f2abc493684",
     "fewShotSha256": "sha256:b749d083c972b13833eccdc59cd53f00bcb7255f772f8fae4cd30e0158765353"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:0118b2ccb9fd241d8c68b7347d9eee56660c1e4e169cd1f19a22d433c05db798"
+    "sha256": "sha256:cb37d9380bfe8815e1b7c9a1966b8ed2d08408277f3346f051a839e31a9a3368"
   },
   "dimensions": {
     "dialect": { "value": "lenient", "why": "flip record line 809: | \u0060gpt-5.6-terra@low\u0060 | 11/12 (was 10/12) | \u22126.3% | **ADOPT** \u2014 same |" },
-    "sections": { "included": 40, "excluded": 0, "unknownDefaultedIn": 37 },
+    "sections": { "included": 41, "excluded": 0, "unknownDefaultedIn": 38 },
     "perHost": { "enabled": false, "why": "default OFF — no --host-manifest supplied" }
   },
   "alwaysCore": {
@@ -165,6 +165,14 @@
     },
     {
       "key": "A value a reader drags on a chart \u2014 \u0060handles\u0060",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
+      "key": "Boxes, spans, tiles and flows \u2014 four charts read by column",
       "decision": "included",
       "class": "unknown",
       "alwaysCore": false,

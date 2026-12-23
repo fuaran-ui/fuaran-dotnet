@@ -337,6 +337,18 @@ public enum ChartKind
     Donut,
     /// <summary>The <c>Histogram</c> value of <see cref="ChartKind"/>.</summary>
     Histogram,
+    /// <summary>The <c>BoxPlot</c> value of <see cref="ChartKind"/>: five numbers a group,
+    /// already computed (Phase 3130).</summary>
+    BoxPlot,
+    /// <summary>The <c>RangeBar</c> value of <see cref="ChartKind"/>: a bar from a start to an
+    /// end, of numbers, dates or instants (Phase 3130).</summary>
+    RangeBar,
+    /// <summary>The <c>Treemap</c> value of <see cref="ChartKind"/>: tiles whose areas are
+    /// their values (Phase 3130).</summary>
+    Treemap,
+    /// <summary>The <c>Sankey</c> value of <see cref="ChartKind"/>: flows between nodes
+    /// (Phase 3130).</summary>
+    Sankey,
 }
 
 /// <summary>

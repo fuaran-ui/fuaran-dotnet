@@ -12,6 +12,8 @@
     <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable\" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Phase 3130 (D95): where tiles, nodes and ribbons stand, as arithmetic alone. -->
+    <Compile Include="ChartGeometry.fs" />
     <Compile Include="ChartExploration.fs" />
     <Compile Include="Charts.fs" />
   </ItemGroup>

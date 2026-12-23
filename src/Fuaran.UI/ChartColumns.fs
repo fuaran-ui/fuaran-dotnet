@@ -40,6 +40,15 @@ module ChartColumns =
         | None, ChartKind.Area -> ChartSeriesKind.Area
         | None, _ -> ChartSeriesKind.Line
 
+    /// Whether a kind draws series of bars, lines or areas over one x axis: what `series`,
+    /// a right axis and shares belong to.
+    let seriesOverCategories (kind: ChartKind) : bool =
+        match kind with
+        | ChartKind.Bar
+        | ChartKind.Line
+        | ChartKind.Area -> true
+        | _ -> false
+
     /// Whether a stated series is read against the right axis.
     let isSecondary (series: ChartSeriesSpec) : bool =
         series.Axis = Some ChartSeriesAxis.Secondary
@@ -82,6 +91,10 @@ module ChartColumns =
         | ChartKind.Pie -> Some "a pie has no x axis"
         | ChartKind.Donut -> Some "a donut has no x axis"
         | ChartKind.Heatmap -> Some "a heatmap is a grid of cells"
+        | ChartKind.BoxPlot -> Some "a box plot's groups are no stretch of an axis"
+        | ChartKind.RangeBar -> Some "a range bar's rows are no stretch of an axis"
+        | ChartKind.Treemap -> Some "a treemap has no x axis"
+        | ChartKind.Sankey -> Some "a flow diagram has no x axis"
         | _ when spec.FacetField.IsSome -> Some "a faceted chart has an x axis in every panel"
         | ChartKind.Bar when spec.Orientation = Orientation.Horizontal ->
             Some "a horizontal chart's categories run down it"
@@ -91,7 +104,8 @@ module ChartColumns =
     /// no axis, a bin has its own, and a horizontal chart's categories are never one.
     let hasTimeAxis (spec: ChartSpec<'Msg>) : bool =
         match spec.Kind, spec.XScale with
-        | (ChartKind.Pie | ChartKind.Donut | ChartKind.Histogram | ChartKind.Heatmap), _ -> false
+        | (ChartKind.Pie | ChartKind.Donut | ChartKind.Histogram | ChartKind.Heatmap), _
+        | (ChartKind.BoxPlot | ChartKind.RangeBar | ChartKind.Treemap | ChartKind.Sankey), _ -> false
         | ChartKind.Bar, _ when spec.Orientation = Orientation.Horizontal -> false
         | _, (Some ChartXScale.Temporal | Some ChartXScale.Instant) -> true
         | _ -> false
@@ -136,6 +150,10 @@ module ChartColumns =
             | ChartKind.Pie -> Some "has nothing to move on a pie"
             | ChartKind.Donut -> Some "has nothing to move on a donut"
             | ChartKind.Heatmap -> Some "has nothing to move on a heatmap"
+            | ChartKind.BoxPlot -> Some "has nothing to move on a box plot"
+            | ChartKind.RangeBar -> Some "has nothing to move on a range bar"
+            | ChartKind.Treemap -> Some "has nothing to move on a treemap"
+            | ChartKind.Sankey -> Some "has nothing to move on a flow diagram"
             | _ when spec.FacetField.IsSome -> Some "cannot move on a faceted chart, which has an axis in every panel"
             | _ -> None
 
@@ -223,7 +241,11 @@ module ChartColumns =
     /// series' column, empty for one the chart does not name, and what it is.
     let zeroBased (spec: ChartSpec<'Msg>) (secondary: bool) : (string * string) option =
         match spec.Kind with
-        | ChartKind.Scatter -> None
+        | ChartKind.Scatter
+        // A box and a span stand where their ends are and measure nothing from zero
+        // (Phase 3130, D95).
+        | ChartKind.BoxPlot
+        | ChartKind.RangeBar -> None
         | ChartKind.Bar
         | ChartKind.Line
         | ChartKind.Area ->
@@ -256,6 +278,8 @@ module ChartColumns =
         | ChartKind.Pie
         | ChartKind.Donut -> Some("", "a slice")
         | ChartKind.Heatmap -> Some("", "a cell")
+        | ChartKind.Treemap -> Some("", "a tile")
+        | ChartKind.Sankey -> Some("", "a flow")
         | ChartKind.Histogram -> Some("", "a bar")
 
     /// Whether a mark of the chart is a line or an area, which is what a curve, a
@@ -303,6 +327,8 @@ module ChartColumns =
         @ optional false "facetField" spec.FacetField
         @ optional false "factField" spec.FactField
         @ optional true "binEndField" spec.BinEndField
+        @ optional true "outlierField" spec.OutlierField
+        @ optional false "groupField" spec.GroupField
         @ (spec.Series
            |> Option.defaultValue []
            |> List.mapi (fun i s ->

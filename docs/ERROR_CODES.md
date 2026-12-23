@@ -1512,6 +1512,14 @@ drawing '{nodeId}' handles[{handleIndex}] ('{handleId}') {axis}Scale cannot be t
 chart '{nodeId}' {problem} (Phase 3129)
 ```
 
+#### `FUARAN218` — Error
+
+`ChartMarkShape` (Phase 3130)
+
+```text
+chart '{nodeId}' {problem} (Phase 3130)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

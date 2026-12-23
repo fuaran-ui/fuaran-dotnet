@@ -812,7 +812,7 @@ let tests =
 
               Expect.equal (labels drawing).Length drawing.Shapes.Length "nothing but words"
               Expect.stringContains (wordsOf drawing.Description) "2 negative values" "and why"
-              Expect.isNone (Charts.tableModel case.Spec (rowsOf case)) "nor a table"
+              Expect.isSome (Charts.tableModel case.Spec (rowsOf case)) "and the values are there to read"
 
               let rows = rowsOf case |> List.map (Map.add "off" (box true))
 

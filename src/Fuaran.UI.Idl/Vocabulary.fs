@@ -381,7 +381,20 @@ let private durationStyle =
 let private iconSize = Declare.enumOf "IconSize" [ "Small"; "Medium"; "Large" ]
 
 let private chartKind =
-    Declare.enumOf "ChartKind" [ "Line"; "Bar"; "Area"; "Pie"; "Scatter"; "Heatmap"; "Donut"; "Histogram" ]
+    Declare.enumOf
+        "ChartKind"
+        [ "Line"
+          "Bar"
+          "Area"
+          "Pie"
+          "Scatter"
+          "Heatmap"
+          "Donut"
+          "Histogram"
+          "BoxPlot"
+          "RangeBar"
+          "Treemap"
+          "Sankey" ]
 
 /// Phase 880 — which edge of the chart the series legend occupies, or `None`,
 /// which suppresses it entirely. `EndsWithSeries` (Phase 3127, D91) writes each
@@ -3635,6 +3648,12 @@ let visKinds: IdlKind list =
             // Absent by default and OMITS on the wire; what each needs beside it is the
             // validator's (FUARAN217).
             omit "handles" (TList(TRecord("ChartHandle", []))) (VList [])
+            // Phase 3130 (D95) — a `BoxPlot`'s outliers and a `Treemap`'s one level of
+            // grouping. The rest of what the four kinds of that phase read is named by
+            // `xField` and, by position, `yFields`. Each is absent by default and OMITS on
+            // the wire; what each kind needs is the validator's (FUARAN172, FUARAN218).
+            opt "outlierField" TStr
+            opt "groupField" TStr
             opt "onPointClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Map"
         Category = "Visualisation"
@@ -4075,7 +4094,9 @@ let private chartScale =
 
 /// Phase 3127 (D91) — how a value axis is scaled. Absence means `IncludeZero`,
 /// which is what every value axis was before this union. The threshold is a field
-/// of the one case that reads it, so no other scale can carry one.
+/// of the one case that reads it, so no other scale can carry one. `Temporal` and
+/// `Instant` (Phase 3130, D95) are a `RangeBar`'s: what its two ends are, declared as
+/// `xScale` declares what an x column is.
 let private chartYScale =
     { Name = "ChartYScale"
       Params = []
@@ -4094,6 +4115,14 @@ let private chartYScale =
             Hosted = None }
           { Tag = "SymLog"
             Fields = [ req "linearThreshold" TFloat ]
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "Temporal"
+            Fields = []
+            Annotations = Annotations.Empty
+            Hosted = None }
+          { Tag = "Instant"
+            Fields = []
             Annotations = Annotations.Empty
             Hosted = None } ]
       Annotations = Annotations.Empty
@@ -4732,14 +4761,15 @@ let private docs: (string * string) list =
       "kind-field:Callout.heading", "An optional title shown above the body. Omitted means no heading."
       "kind-field:Callout.icon", "An optional icon name shown beside the message. Omitted means no icon."
       "kind:Chart", "Visualisation kind (§4b): a chart of bound rows, plotting `yFields` against `xField`."
-      "kind-field:Chart.kind", "The chart type: line, bar, area, pie, scatter, heatmap, donut or histogram."
+      "kind-field:Chart.kind",
+      "The chart type: line, bar, area, pie, scatter, heatmap, donut, histogram, box plot, range bar, treemap or Sankey."
       "kind-field:Chart.source",
       "The binding that resolves to the rows the chart plots, each row a map of column name to value."
       "kind-field:Chart.stacked", "Whether series are stacked rather than drawn side by side. Omitted means `false`."
       "kind-field:Chart.xField",
-      "The row column plotted on the x axis. On a `Histogram` it holds where each bin starts."
+      "The row column plotted on the x axis. On a `Histogram` it holds where each bin starts; on a `BoxPlot` the group, on a `RangeBar` the row a span lies in, on a `Treemap` each tile's label, and on a `Sankey` where a flow comes from."
       "kind-field:Chart.yFields",
-      "The row columns plotted as series. An empty list, admitted only over a `Query` source, plots every numeric column but `xField` (§3.6.29)."
+      "The row columns plotted as series. An empty list, admitted only over a `Query` source, plots every numeric column but `xField` (§3.6.29). Four kinds read them by position (FUARAN218): a `BoxPlot` its lowest value, first quartile, median, third quartile and highest; a `RangeBar` where each span starts and ends; a `Treemap` the value; a `Sankey` where the flow goes and its value."
       "kind-field:Chart.title", "An optional chart title. Omitted means no title."
       "kind-field:Chart.valueFormat",
       "The number format of the value axis and its labels, in the `Format` vocabulary. Absent means the chart's default rendering (thousands separators and step-derived decimals)."
@@ -4768,7 +4798,7 @@ let private docs: (string * string) list =
       "kind-field:Chart.pathField",
       "The column whose numeric value orders a `Scatter` series' points along a connecting path; a row missing its x, y or path value breaks the path. Absent means no path."
       "kind-field:Chart.orientation",
-      "How a `Bar` chart's frame is laid out: `Vertical` (categories along the bottom, bars rising) or `Horizontal` (categories down the left, bars extending right). Read by `Bar` only. Absent means `Vertical`."
+      "How a `Bar` chart's frame is laid out: `Vertical` (categories along the bottom, bars rising) or `Horizontal` (categories down the left, bars extending right). On a `BoxPlot` or a `RangeBar`, `Horizontal` puts the groups or rows down the left and the values along the bottom, which is how a timeline is drawn. Read by those three. Absent means `Vertical`."
       "kind-field:Chart.facetField",
       "The column whose distinct values each draw one panel of the chart, in a grid under shared value and category scales and one legend, in the order the values first appear. Read by `Bar`, `Line`, `Area` and `Scatter`. Absent means one panel."
       "kind-field:Chart.exportable",
@@ -4782,9 +4812,9 @@ let private docs: (string * string) list =
       "kind-field:Chart.y2Format",
       "The number format of the right axis and its series' readouts, in the `Format` vocabulary. Absent means the chart's default rendering. Refused where no series is read against that axis (FUARAN209)."
       "kind-field:Chart.factField",
-      "The column whose text identifies the fact each mark draws, emitted as `data-fuaran-fact` on a bar, a scatter point, a pie or donut slice, a histogram bar or a heatmap cell. A line or an area draws many facts as one mark and carries none; neither does a withheld or empty cell. Absent means none."
+      "The column whose text identifies the fact each mark draws, emitted as `data-fuaran-fact` on a bar, a scatter point, a pie or donut slice, a histogram bar, a heatmap cell, a box, a span, a tile or a flow of one row. A line or an area draws many facts as one mark and carries none; neither does a withheld or empty cell. Absent means none."
       "kind-field:Chart.yScale",
-      "How the value axis is scaled. Absent means `IncludeZero`: a linear axis that runs from zero. Any other scale is read by a chart of lines or of scatter points, and refused where a bar, an area or a share is read against the axis (FUARAN212)."
+      "How the value axis is scaled. Absent means `IncludeZero`: a linear axis that runs from zero. Any other scale is read by a chart of lines or of scatter points, and refused where a bar, an area or a share is read against the axis (FUARAN212). A `BoxPlot` and a `RangeBar` admit every scale, and a `RangeBar` that states none is fitted to its spans."
       "kind-field:Chart.y2Scale",
       "How the right axis is scaled, as `yScale` is the left one's. Refused where no series is read against that axis (FUARAN209)."
       "kind-field:Chart.curve",
@@ -4798,13 +4828,17 @@ let private docs: (string * string) list =
       "kind-field:Chart.binEndField",
       "The column holding where each bin of a `Histogram` ends; `xField` holds where it starts, and the one `yFields` column its value. A bin holds its start and not its end. The rows are already binned, in ascending order and in equal widths: this language never bins raw rows (FUARAN213)."
       "kind-field:Chart.viewportStateKey",
-      "The State key a reader's zoom is held under, as one object: `{from, to}` where the x axis holds dates, times or categories, `{min, max}` where it holds numbers, both ends inside the window. A `DateTimeRange` or `Range` control over the same key moves the chart, and the chart moves it. The whole axis is drawn while an end is absent or names no place on it. Charts naming one key share a window and a crosshair. Not for a pie, a donut, a heatmap, a faceted or a horizontal chart (FUARAN172, FUARAN207)."
+      "The State key a reader's zoom is held under, as one object: `{from, to}` where the x axis holds dates, times or categories, `{min, max}` where it holds numbers, both ends inside the window. A `DateTimeRange` or `Range` control over the same key moves the chart, and the chart moves it. The whole axis is drawn while an end is absent or names no place on it. Charts naming one key share a window and a crosshair. Not for a pie, a donut, a heatmap, a box plot, a range bar, a treemap, a Sankey, a faceted or a horizontal chart (FUARAN172, FUARAN207)."
       "kind-field:Chart.brushStateKey",
       "The State key a reader's selection along the x axis is held under, for the rest of the page to filter by: one object, as `viewportStateKey` has it, with `values` listing the categories inside it on a category axis and `yMin` and `yMax` bounding the values on a `Scatter`. A `Transform` parameter reads one member of it by its `field`. Clearing it removes the key, so a filter over it shows every row again. Refused where `viewportStateKey` is."
       "kind-field:Chart.showNavigator",
       "Draw the whole axis small below the plot, with the zoomed window on it to move and resize. Needs `viewportStateKey` (FUARAN215). Omitted means `false`."
       "kind-field:Chart.handles",
-      "What a reader may drag on the chart: a threshold, a marker, a bar's cap or a line's knot. Each holds one number, day or instant under its own `State` key, in the data's own terms, so a slider, a picker or a table on that key agrees with it; the chart draws the held value and its axis never moves under the drag. Not for a pie, a donut, a heatmap or a faceted chart (FUARAN217). Omitted means none."
+      "What a reader may drag on the chart: a threshold, a marker, a bar's cap or a line's knot. Each holds one number, day or instant under its own `State` key, in the data's own terms, so a slider, a picker or a table on that key agrees with it; the chart draws the held value and its axis never moves under the drag. Not for a pie, a donut, a heatmap, a box plot, a range bar, a treemap, a Sankey or a faceted chart (FUARAN217). Omitted means none."
+      "kind-field:Chart.outlierField",
+      "The column holding a `BoxPlot`'s outliers, one a row: a row with a number there draws one point in its `xField`'s group, whether or not it holds the group's box. Absent means none."
+      "kind-field:Chart.groupField",
+      "The column a `Treemap`'s tiles are grouped by: each value is one block, named and coloured, with its tiles inside. One level, and no deeper. Absent means one block of tiles."
       "kind-field:Chart.onPointClick",
       "An in-process handler called with the clicked point's row; it travels on the wire only as a `\"<closure>\"` sentinel."
       "kind:CodeBlock",
@@ -5726,6 +5760,10 @@ let private docs: (string * string) list =
       "Logarithmic away from zero on both sides and linear between the thresholds, for values of both signs that span orders of magnitude."
       "case-field:ChartYScale.SymLog.linearThreshold",
       "The distance from zero within which the axis is linear: finite and above zero, in the values' own units."
+      "case:ChartYScale.Temporal",
+      "A `RangeBar`'s two ends are dates, on a calendar axis that discards the time of day. No other kind has dates on its value axis (FUARAN212)."
+      "case:ChartYScale.Instant",
+      "A `RangeBar`'s two ends are instants, on an axis that keeps the time of day. No other kind has instants on its value axis (FUARAN212)."
       "union:ChartScale",
       "The declared colour scale of a chart's value field: the author states what the value means, and the lowering picks and validates the colours. No colour crosses the wire."
       "case:ChartScale.Sequential", "Light to dark from a floor to a ceiling, for a quantity with a natural low end."
@@ -6118,6 +6156,14 @@ let private docs: (string * string) list =
       "enum-case:ChartKind.Donut", "A pie chart with a hole, which can hold the total."
       "enum-case:ChartKind.Histogram",
       "Bars over the bins of a continuous scale. The rows are already binned; see `binEndField`."
+      "enum-case:ChartKind.BoxPlot",
+      "Each group's five numbers as a box and whiskers: lowest, first quartile, median, third quartile, highest. The rows hold them; this language computes no quartile. See `outlierField`."
+      "enum-case:ChartKind.RangeBar",
+      "Spans from a start to an end, one row's spans in one lane: a timeline, or the range of a measure. `yScale` says whether the ends are numbers, dates or instants."
+      "enum-case:ChartKind.Treemap",
+      "Tiles whose areas are their values, in at most one level of groups; see `groupField`."
+      "enum-case:ChartKind.Sankey",
+      "Flows from node to node, each as thick as its value. No flow may lead back to where it started."
       "enum:ChartLegendPosition",
       lines
           [ "Which edge of the chart the series legend occupies — or `None`, which"

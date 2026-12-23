@@ -264,12 +264,15 @@ let chartTableTests =
                   Expect.equal actual expected "table-model/ holds the declared pairs"
               }
 
-              test "a refused chart offers no table, and every other case one row per plotted row" {
+              test "a chart too large to read offers no table, and every other case one row per plotted row" {
                   for case in tableCases do
                       let spec, rows = decodeInput (File.ReadAllText(sourceOf case))
 
                       match Charts.tryLower spec rows, Charts.tableModel spec rows with
                       | Error _, None -> ()
+                      // A grid of too many cells is not drawn, and its rows read as well as ever.
+                      | Error _, Some table when spec.Kind = ChartKind.Heatmap ->
+                          Expect.equal table.RowCount rows.Length (snd case)
                       | Ok _, Some table when spec.Kind <> ChartKind.Heatmap ->
                           Expect.equal table.RowCount rows.Length (snd case + ": one row per row")
                           Expect.equal table.Rows.Length rows.Length (snd case + ": every row shown")

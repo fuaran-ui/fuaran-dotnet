@@ -2587,6 +2587,37 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.handles[0].yScale.kind.linearThreshold"
         IsOp = false
         Description = "A SymLog drawing scale with no linearThreshold (Phase 3129)" }
+      // Phase 3130 (D95) — the four kinds: a name no host has, and their members' shapes.
+      { Id = "reject-chart-kind-unknown"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"BoxAndWhisker","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.kind"
+        IsOp = false
+        Description =
+          "A Chart kind this version does not have, which a reader names rather than drawing something else (Phase 3130)" }
+      { Id = "reject-chart-kind-lower-case"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"boxPlot","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.kind"
+        IsOp = false
+        Description = "A Chart kind spelled with the wrong first letter (Phase 3130)" }
+      { Id = "reject-chart-outlierfield-list"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"BoxPlot","outlierField":["o"],"source":{"$type":"Static","value":[]},"xField":"q","yFields":["a","b","c","d","e"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.outlierField"
+        IsOp = false
+        Description =
+          "A BoxPlot outlierField written as a list of values, not as the column that holds one a row (Phase 3130)" }
+      { Id = "reject-chart-groupfield-list"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","groupField":["division","range"],"kind":"Treemap","source":{"$type":"Static","value":[]},"xField":"q","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.groupField"
+        IsOp = false
+        Description = "A Treemap groupField of two columns: a treemap has one level of grouping (Phase 3130)" }
       // ─── Phase 1122 — the timed-advance interval's POSITIVE floor ─────
       //
       // Three vectors, and each pins a different way the slot can be got

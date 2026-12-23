@@ -1261,6 +1261,26 @@ A chart whose `viewportStateKey` or `brushStateKey` is that same key keeps the s
 - A `Point` needs a series that is neither stacked nor normalized. No handles on a pie, a donut, a heatmap or a faceted chart.
 - Each handle has a key of its own, never the chart's `viewportStateKey` or `brushStateKey`.
 
+**Boxes, spans, tiles and flows (Phase 3130).** Four chart kinds read `yFields` by position. Each row names its mark in `xField`:
+
+| `kind` | `yFields` | Its own member | Reach for it when |
+|---|---|---|---|
+| `BoxPlot` | lowest, first quartile, median, third quartile, highest | `outlierField`: one outlier a row, on further rows of the group | the spread matters and not only the middle |
+| `RangeBar` | start, end | `yScale` `Temporal` or `Instant` when the ends are dates | something runs from here to there: a schedule, an opening time, a price range |
+| `Treemap` | value | `groupField`: one level of grouping | there are too many shares for a pie |
+| `Sankey` | target, value | none; `xField` is the source | an amount passes from one stage to the next |
+
+```json
+{ "$type": "Chart", "kind": "RangeBar", "xField": "task", "yFields": ["from", "to"],
+  "yScale": { "$type": "Temporal" }, "orientation": "Horizontal", "source": <rows> }
+```
+
+- **Compute the quartiles in the data.** The chart draws the five numbers it is given and refuses five out of order.
+- **State the dates.** `yScale` is what makes a range bar's ends days; texts are never guessed to be.
+- **Rows that share a name share a lane** of a range bar, and rows of one source and target are one flow. A box plot's group has one box.
+- A span that ends before it starts, a negative tile or flow, and flows that run in a circle are refused, by `FUARAN218` where the rows can be read.
+- None of the four takes `series`, `stacked`, `annotations`, `facetField`, `handles` or a window.
+
 **Filter-scoped tables/charts over host-computed data (Phase 421).** When a consumer's rows come from an opaque host `Query` (the host owns the filtering), declare *which* filters scope it with `dependsOn` – you name the edge, the host still owns the predicate:
 
 ```json

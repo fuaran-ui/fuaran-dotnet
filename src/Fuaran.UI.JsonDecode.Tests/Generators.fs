@@ -163,7 +163,11 @@ let private genChartKind =
           ChartKind.Scatter
           ChartKind.Heatmap
           ChartKind.Donut
-          ChartKind.Histogram ]
+          ChartKind.Histogram
+          ChartKind.BoxPlot
+          ChartKind.RangeBar
+          ChartKind.Treemap
+          ChartKind.Sankey ]
 
 let private genChartLegendPosition =
     Gen.elements
@@ -1158,7 +1162,12 @@ let private genChartSeriesSpec: Gen<ChartSeriesSpec> =
 
 let private genChartYScale: Gen<ChartYScale> =
     Gen.oneof
-        [ Gen.elements [ ChartYScale.IncludeZero; ChartYScale.FitData; ChartYScale.Log10 ]
+        [ Gen.elements
+              [ ChartYScale.IncludeZero
+                ChartYScale.FitData
+                ChartYScale.Log10
+                ChartYScale.Temporal
+                ChartYScale.Instant ]
           Gen.map ChartYScale.SymLog genFiniteFloat ]
 
 let private genChartHandle: Gen<ChartHandle> =
@@ -1255,6 +1264,9 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
         let! innerRadius = genOption genFiniteFloat
         let! centreLabel = genOption genTextSource
         let! binEndField = genOption genNonEmptyString
+        // Phase 3130 — a box plot's outliers and a treemap's groups, on the same terms.
+        let! outlierField = genOption genNonEmptyString
+        let! groupField = genOption genNonEmptyString
         // Phase 3128 — the reader's window, selection and navigator, over any chart.
         let! viewportStateKey = genOption genNonEmptyString
         let! brushStateKey = genOption genNonEmptyString
@@ -1307,6 +1319,8 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
                 InnerRadius = innerRadius
                 CentreLabel = centreLabel
                 BinEndField = binEndField
+                OutlierField = outlierField
+                GroupField = groupField
                 ViewportStateKey = viewportStateKey
                 BrushStateKey = brushStateKey
                 ShowNavigator = showNavigator

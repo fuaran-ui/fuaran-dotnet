@@ -77,7 +77,8 @@ public sealed record ChartYScale
     /// <summary>A linear axis that runs from zero, or through it.</summary>
     public static ChartYScale IncludeZero { get; } = new(FsGen.ChartYScale.IncludeZero);
 
-    /// <summary>A linear axis fitted to the values drawn. For lines and scatter points.</summary>
+    /// <summary>A linear axis fitted to the values drawn. For lines, scatter points, boxes and
+    /// spans.</summary>
     public static ChartYScale FitData { get; } = new(FsGen.ChartYScale.FitData);
 
     /// <summary>A logarithmic axis. Every value read against it must be above zero.</summary>
@@ -87,6 +88,14 @@ public sealed record ChartYScale
     /// <paramref name="linearThreshold"/> of it: finite and above zero.</summary>
     public static ChartYScale SymLog(double linearThreshold) =>
         new(FsGen.ChartYScale.NewSymLog(linearThreshold));
+
+    /// <summary>An axis of days, for a <c>RangeBar</c> whose two ends are ISO dates (Phase
+    /// 3130).</summary>
+    public static ChartYScale Temporal { get; } = new(FsGen.ChartYScale.Temporal);
+
+    /// <summary>An axis of instants in UTC, for a <c>RangeBar</c> whose two ends are
+    /// timestamps (Phase 3130).</summary>
+    public static ChartYScale Instant { get; } = new(FsGen.ChartYScale.Instant);
 }
 
 /// <summary>

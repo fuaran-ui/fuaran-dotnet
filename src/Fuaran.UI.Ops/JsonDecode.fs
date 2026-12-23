@@ -2406,7 +2406,15 @@ let private decodeChartKind (path: string) (j: Json) : Result<ChartKind, DecodeE
     | JString "Heatmap" -> Ok ChartKind.Heatmap
     | JString "Donut" -> Ok ChartKind.Donut
     | JString "Histogram" -> Ok ChartKind.Histogram
-    | JString s -> unknownEnumCase path s "Line | Bar | Area | Pie | Scatter | Heatmap | Donut | Histogram"
+    | JString "BoxPlot" -> Ok ChartKind.BoxPlot
+    | JString "RangeBar" -> Ok ChartKind.RangeBar
+    | JString "Treemap" -> Ok ChartKind.Treemap
+    | JString "Sankey" -> Ok ChartKind.Sankey
+    | JString s ->
+        unknownEnumCase
+            path
+            s
+            "Line | Bar | Area | Pie | Scatter | Heatmap | Donut | Histogram | BoxPlot | RangeBar | Treemap | Sankey"
     | _ -> wrongType path "JSON string (ChartKind)"
 
 /// A `DataGrid`'s `pageSize`: an integer of 1 or more (Phase 2965: one rule, read by the grid
@@ -9610,7 +9618,9 @@ let private decodeChartYScale (path: string) (j: Json) : Result<ChartYScale, Dec
             requireField path fields "linearThreshold" "symmetric-log threshold (a JSON number)"
             |> Result.bind (requireFloat (path + ".linearThreshold"))
             |> Result.map ChartYScale.SymLog
-        | Ok other -> unknownDuCase path other "IncludeZero | FitData | Log10 | SymLog"
+        | Ok "Temporal" -> Ok ChartYScale.Temporal
+        | Ok "Instant" -> Ok ChartYScale.Instant
+        | Ok other -> unknownDuCase path other "IncludeZero | FitData | Log10 | SymLog | Temporal | Instant"
 
 /// Phase 3129 (D94) — one thing a reader may drag on a chart: its shape, finite numbers,
 /// and dates that name a day. What each needs beside it is the validator's (FUARAN217).
@@ -10103,6 +10113,13 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             | _, _, Error e, _
             | _, _, _, Error e -> Error e
 
+        // A box plot's outliers and a treemap's groups (Phase 3130, D95).
+        let marksR =
+            match optString "outlierField", optString "groupField" with
+            | Ok outlierField, Ok groupField -> Ok(outlierField, groupField)
+            | Error e, _
+            | _, Error e -> Error e
+
         // `stacked` (Phase 126, restated Phase 1585): OMIT-AT-DEFAULT. The IDL
         // declares it `omitDefault false`, so the encoder emits it only when it
         // is `true` and absence means `false` BY CONTRACT — not, as this note
@@ -10145,7 +10162,8 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             channelsR,
             combinationR,
             formR,
-            explorationR
+            explorationR,
+            marksR
         with
         | Ok kind,
           Ok source,
@@ -10165,7 +10183,8 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
           Ok(interval, sizeField, sortBy, pathField, orientation, facetField),
           Ok(series, normalized, y2Title, y2Format, factField),
           Ok((yScale, y2Scale), curve, markers, innerRadius, centreLabel, binEndField),
-          Ok(viewportStateKey, brushStateKey, showNavigator, handles) ->
+          Ok(viewportStateKey, brushStateKey, showNavigator, handles),
+          Ok(outlierField, groupField) ->
             Ok
                 { Source = source
                   Kind = kind
@@ -10205,27 +10224,30 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
                   BrushStateKey = brushStateKey
                   ShowNavigator = showNavigator
                   Handles = handles
+                  OutlierField = outlierField
+                  GroupField = groupField
                   OnPointClick = onPointClick
                   Stacked = stacked }
-        | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _
-        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e -> Error e
+        | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e, _
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, Error e -> Error e
 
 let private decodeMapSpec (path: string) (j: Json) : Result<MapSpec<obj>, DecodeError> =
     match requireObject path j with

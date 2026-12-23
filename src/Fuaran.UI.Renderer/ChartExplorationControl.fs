@@ -195,6 +195,116 @@ let private withText (tag: string) (className: string) (text: string) : HTMLElem
     el.textContent <- text
     el
 
+// ── What every explored chart has ───────────────────────────────────────────
+
+/// Where the picture stands in the component, in CSS pixels: measured after every render,
+/// and whenever the component's own size changes.
+let private useFrame (hostRef: IRefValue<HTMLElement option>) : (float * float * float * float) option =
+    let frame, setFrame = React.useState (None: (float * float * float * float) option)
+
+    let measure () =
+        match hostRef.current with
+        | None -> ()
+        | Some host ->
+            let picture = host.querySelector ".fuaran-drawing"
+
+            if not (isNull (box picture)) then
+                let outer, inner = rectOf host, rectOf picture
+                let next = Some(inner.[0] - outer.[0], inner.[1] - outer.[1], inner.[2], inner.[3])
+
+                if inner.[2] > 0.0 && next <> frame then
+                    setFrame next
+
+    // The observer is attached once; what it does is this render's.
+    let latest = React.useRef measure
+    latest.current <- measure
+    React.useLayoutEffect measure
+
+    React.useEffect (
+        (fun () ->
+            match hostRef.current with
+            | Some host -> observeResize host (fun () -> latest.current ())
+            | None -> id),
+        [||]
+    )
+
+    frame
+
+/// The style of a layer that stands exactly on the picture.
+let private overPicture (frame: (float * float * float * float) option) : IReactProperty =
+    prop.style
+        [ match frame with
+          | Some(left, top, w, h) ->
+              style.custom ("left", left)
+              style.custom ("top", top)
+              style.custom ("width", w)
+              style.custom ("height", h)
+          | None -> style.custom ("display", "none") ]
+
+/// A box of the drawing's, as shares of its size.
+let private boxWithin (width: float, height: float) (x0: float) (y0: float) (x1: float) (y1: float) : IReactProperty =
+    prop.style
+        [ style.custom ("left", percent (100.0 * x0 / width))
+          style.custom ("top", percent (100.0 * y0 / height))
+          style.custom ("width", percent (100.0 * (x1 - x0) / width))
+          style.custom ("height", percent (100.0 * (y1 - y0) / height)) ]
+
+/// A point of the page in the drawing's units.
+let private pointWithin (layer: HTMLElement option) (width: float, height: float) (x: float) (y: float) =
+    match layer with
+    | Some layer ->
+        let r = rectOf layer
+        (x - r.[0]) / max 1.0 r.[2] * width, (y - r.[1]) / max 1.0 r.[3] * height
+    | None -> 0.0, 0.0
+
+/// A row of the card: a name, its value, and the colour that stands for it where one does.
+let private cardRow (name: string) (value: string) (colour: string option) (released: bool) : HTMLElement =
+    let row = withText "div" "fuaran-chart-card-row" ""
+
+    if not released then
+        row.setAttribute ("data-fuaran-empty", "")
+
+    colour
+    |> Option.iter (fun colour ->
+        let swatch = withText "span" "fuaran-chart-card-swatch" ""
+        setStyle swatch "background" colour
+        row.appendChild swatch |> ignore)
+
+    row.appendChild (withText "span" "fuaran-chart-card-name" name) |> ignore
+    row.appendChild (withText "span" "fuaran-chart-card-value" value) |> ignore
+    row
+
+/// Open the card beside a place on the page, clear of a stretch of it from top to bottom.
+let private openCard (card: HTMLElement) (x: float) (y: float) (clearOf: float * float) : unit =
+    showCard card true
+    let box = rectOf card
+    let screen = viewportSize ()
+    let left, top = placeCard (screen.[0], screen.[1]) (box.[2], box.[3]) x y clearOf
+    setStyle card "left" (DrawingSvg.formatNum left + "px")
+    setStyle card "top" (DrawingSvg.formatNum top + "px")
+
+/// The card and what is said aloud, which React creates and leaves empty.
+let private cardAndLive (cardRef: IRefValue<HTMLElement option>) (liveRef: IRefValue<HTMLElement option>) =
+    [ Html.div
+          [ prop.key "card"
+            prop.ref cardRef
+            prop.className "fuaran-chart-card"
+            prop.custom ("popover", "manual")
+            prop.custom ("aria-hidden", "true") ]
+      Html.div
+          [ prop.key "live"
+            prop.ref liveRef
+            prop.className "fuaran-chart-live"
+            prop.custom ("aria-live", "polite") ] ]
+
+/// What the plot says it is and how it is read.
+let private plotNamed (name: string) (shortcuts: string) : IReactProperty list =
+    [ prop.role "application"
+      prop.custom ("aria-roledescription", "chart")
+      prop.custom ("aria-label", name + ". Use the arrow keys to read its values.")
+      prop.custom ("aria-keyshortcuts", shortcuts)
+      prop.tabIndex 0 ]
+
 /// The whole axis, small, with the window on it.
 module internal Navigator =
     type Props =
@@ -398,9 +508,7 @@ let private explore (props: Props) : RenderedElement =
     let selectionDraft, setSelectionDraft =
         React.useState (None: Draft<ChartWindow option * (float * float) option, Selected option> option)
 
-    // Where the picture stands in the component, in CSS pixels.
-    let frame, setFrame = React.useState (None: (float * float * float * float) option)
-
+    let frame = useFrame props.hostRef
     let layerRef = React.useElementRef ()
     let plotRef = React.useElementRef ()
     let ruleRef = React.useElementRef ()
@@ -493,21 +601,12 @@ let private explore (props: Props) : RenderedElement =
         for k in from..till do
             let entry = entries.[k]
             let series = readout.Series.[entry.Series]
-            let row = withText "div" "fuaran-chart-card-row" ""
+
+            let row =
+                cardRow series.Name entry.Words (Some series.Colour) (entry.State = ChartReadoutState.Released)
 
             if k = at.Entry then
                 row.setAttribute ("data-fuaran-active", "")
-
-            if entry.State <> ChartReadoutState.Released then
-                row.setAttribute ("data-fuaran-empty", "")
-
-            let swatch = withText "span" "fuaran-chart-card-swatch" ""
-            setStyle swatch "background" series.Colour
-            row.appendChild swatch |> ignore
-            row.appendChild (withText "span" "fuaran-chart-card-name" series.Name) |> ignore
-
-            row.appendChild (withText "span" "fuaran-chart-card-value" entry.Words)
-            |> ignore
 
             el.appendChild row |> ignore
 
@@ -555,10 +654,7 @@ let private explore (props: Props) : RenderedElement =
                     showCard card false
                 else
                     paintCard card stop at entries
-                    showCard card true
                     let page = rectOf layer
-                    let box = rectOf card
-                    let screen = viewportSize ()
                     let down y = page.[1] + page.[3] * y / height
 
                     let near =
@@ -567,16 +663,7 @@ let private explore (props: Props) : RenderedElement =
                         | None, Some y -> down y
                         | None, None -> down ((readout.Y0 + readout.Y1) / 2.0)
 
-                    let left, top =
-                        placeCard
-                            (screen.[0], screen.[1])
-                            (box.[2], box.[3])
-                            (page.[0] + page.[2] * x / width)
-                            near
-                            (down readout.Y0, down readout.Y1)
-
-                    setStyle card "left" (DrawingSvg.formatNum left + "px")
-                    setStyle card "top" (DrawingSvg.formatNum top + "px")
+                    openCard card (page.[0] + page.[2] * x / width) near (down readout.Y0, down readout.Y1)
         | _ -> ()
 
     /// Read an entry, or nothing, and tell the charts that share the window.
@@ -663,13 +750,7 @@ let private explore (props: Props) : RenderedElement =
 
     // ── Pointers ────────────────────────────────────────────────────────────
 
-    /// A point of the page in the drawing's units.
-    let drawingPoint (x: float) (y: float) : float * float =
-        match layerRef.current with
-        | Some layer ->
-            let r = rectOf layer
-            (x - r.[0]) / max 1.0 r.[2] * width, (y - r.[1]) / max 1.0 r.[3] * height
-        | None -> 0.0, 0.0
+    let drawingPoint = pointWithin layerRef.current props.size
 
     let readAt (x: float) (y: float) =
         let dx, dy = drawingPoint x y
@@ -1027,20 +1108,6 @@ let private explore (props: Props) : RenderedElement =
 
     // ── Effects ─────────────────────────────────────────────────────────────
 
-    let measure () =
-        match props.hostRef.current with
-        | None -> ()
-        | Some host ->
-            let picture = host.querySelector ".fuaran-drawing"
-
-            if not (isNull (box picture)) then
-                let outer, inner = rectOf host, rectOf picture
-
-                let next = Some(inner.[0] - outer.[0], inner.[1] - outer.[1], inner.[2], inner.[3])
-
-                if inner.[2] > 0.0 && next <> frame then
-                    setFrame next
-
     let onWheel (ev: obj) =
         let armed =
             DrawingManipulationModel.isWheelArmed
@@ -1068,14 +1135,12 @@ let private explore (props: Props) : RenderedElement =
     // The listeners below are attached once; what they do is this render's.
     let latest =
         React.useRef
-            {| Measure = measure
-               Wheel = onWheel
+            {| Wheel = onWheel
                Paint = paint
                Show = fun (_: ChartStop option) -> () |}
 
     latest.current <-
-        {| Measure = measure
-           Wheel = onWheel
+        {| Wheel = onWheel
            Paint = paint
            Show =
             fun stop ->
@@ -1099,17 +1164,7 @@ let private explore (props: Props) : RenderedElement =
 
                 paint () |}
 
-    React.useLayoutEffect (fun () ->
-        latest.current.Measure()
-        latest.current.Paint())
-
-    React.useEffect (
-        (fun () ->
-            match props.hostRef.current with
-            | Some host -> observeResize host (fun () -> latest.current.Measure())
-            | None -> id),
-        [||]
-    )
+    React.useLayoutEffect (fun () -> latest.current.Paint())
 
     React.useEffect (
         (fun () ->
@@ -1144,12 +1199,7 @@ let private explore (props: Props) : RenderedElement =
 
     // ── Markup ──────────────────────────────────────────────────────────────
 
-    let boxStyle (x0: float) (y0: float) (x1: float) (y1: float) =
-        prop.style
-            [ style.custom ("left", percent (100.0 * x0 / width))
-              style.custom ("top", percent (100.0 * y0 / height))
-              style.custom ("width", percent (100.0 * (x1 - x0) / width))
-              style.custom ("height", percent (100.0 * (y1 - y0) / height)) ]
+    let boxStyle = boxWithin props.size
 
     let selectionBox =
         selection
@@ -1188,11 +1238,7 @@ let private explore (props: Props) : RenderedElement =
                   prop.className "fuaran-chart-plot"
                   prop.custom ("data-fuaran-drags", (if selects || zooms then "true" else "false"))
                   boxStyle readout.X0 readout.Y0 readout.X1 readout.Y1
-                  prop.role "application"
-                  prop.custom ("aria-roledescription", "chart")
-                  prop.custom ("aria-label", props.name + ". Use the arrow keys to read its values.")
-                  prop.custom ("aria-keyshortcuts", shortcuts)
-                  prop.tabIndex 0
+                  yield! plotNamed props.name shortcuts
                   prop.onKeyDown onKey
                   prop.onBlur (fun _ -> read None)
                   yield! pointerProps onDown onMove onUp onCancel
@@ -1299,14 +1345,7 @@ let private explore (props: Props) : RenderedElement =
                     [ prop.key "layer"
                       prop.ref layerRef
                       prop.className "fuaran-chart-explore-layer"
-                      prop.style
-                          [ match frame with
-                            | Some(left, top, w, h) ->
-                                style.custom ("left", left)
-                                style.custom ("top", top)
-                                style.custom ("width", w)
-                                style.custom ("height", h)
-                            | None -> style.custom ("display", "none") ]
+                      overPicture frame
                       prop.children
                           [ Option.defaultValue Html.none selectionBox
                             Html.div
@@ -1340,19 +1379,191 @@ let private explore (props: Props) : RenderedElement =
                                        readNum = DrawingHandlesModel.readHeld (grips |> List.map _.Handle) props.state
                                        held = props.state
                                        write = List.iter (fun (key, value) -> props.write key value) |} ] ]
-                Html.div
-                    [ prop.key "card"
-                      prop.ref cardRef
-                      prop.className "fuaran-chart-card"
-                      prop.custom ("popover", "manual")
-                      prop.custom ("aria-hidden", "true") ]
-                Html.div
-                    [ prop.key "live"
-                      prop.ref liveRef
-                      prop.className "fuaran-chart-live"
-                      prop.custom ("aria-live", "polite") ]
+                yield! cardAndLive cardRef liveRef
                 bar
                 navigator ] ]
+
+// ── A chart read mark by mark ───────────────────────────────────────────────
+
+/// The edge of a mark, as an SVG path in the drawing's units.
+let internal markOutline (mark: ChartReadoutMark) : string =
+    let place (values: float list) =
+        values |> List.map DrawingSvg.formatNum |> String.concat " "
+
+    match mark.Ribbon with
+    | None ->
+        sprintf "M%sH%sV%sH%sZ" (place [ mark.X0; mark.Y0 ]) (place [ mark.X1 ]) (place [ mark.Y1 ]) (place [ mark.X0 ])
+    | Some ribbon ->
+        let middle = (mark.X0 + mark.X1) / 2.0
+        let under (y: float) = y + ribbon.Thickness
+
+        sprintf
+            "M%sC%sL%sC%sZ"
+            (place [ mark.X0; ribbon.FromY ])
+            (place [ middle; ribbon.FromY; middle; ribbon.IntoY; mark.X1; ribbon.IntoY ])
+            (place [ mark.X1; under ribbon.IntoY ])
+            (place
+                [ middle
+                  under ribbon.IntoY
+                  middle
+                  under ribbon.FromY
+                  mark.X0
+                  under ribbon.FromY ])
+
+type MarkProps =
+    {| name: string
+       size: float * float
+       marks: ChartReadoutMark array
+       picture: RenderedElement
+       hostRef: IRefValue<HTMLElement option>
+       pick: string -> unit |}
+
+/// Boxes, spans, tiles and flows (Phase 3130, D95) have no axis a reader steps along, so
+/// the picture is one tab stop and its marks are walked in the order they are read.
+let private walk (props: MarkProps) : RenderedElement =
+    let marks = props.marks
+    let width, height = props.size
+    let frame = useFrame props.hostRef
+    let layerRef = React.useElementRef ()
+    let edgeRef = React.useElementRef ()
+    let cardRef = React.useElementRef ()
+    let liveRef = React.useElementRef ()
+
+    /// The mark being read, by its identity, for the rows may change under it; and where
+    /// on the page the pointer is, when one is reading.
+    let reading = React.useRef (None: (string * (float * float) option) option)
+    let pressed = React.useRef (None: (float * float) option)
+
+    let at () : int option =
+        reading.current
+        |> Option.bind (fun (id, _) -> marks |> Array.tryFindIndex (fun mark -> mark.MarkId = id))
+
+    let paint () =
+        match edgeRef.current, cardRef.current, layerRef.current with
+        | Some edge, Some card, Some layer ->
+            match at () with
+            | None ->
+                edge.setAttribute ("d", "")
+                showCard card false
+            | Some at ->
+                let mark = marks.[at]
+                edge.setAttribute ("d", markOutline mark)
+                card.textContent <- ""
+                card.appendChild (withText "div" "fuaran-chart-card-title" mark.Title) |> ignore
+
+                for name, words in mark.Lines do
+                    card.appendChild (cardRow name words None (mark.State = ChartReadoutState.Released))
+                    |> ignore
+
+                let page = rectOf layer
+                let across x = page.[0] + page.[2] * x / width
+                let down y = page.[1] + page.[3] * y / height
+
+                let x, y =
+                    match reading.current with
+                    | Some(_, Some near) -> near
+                    | _ -> across ((mark.X0 + mark.X1) / 2.0), down ((mark.Y0 + mark.Y1) / 2.0)
+
+                openCard card x y (down mark.Y0, down mark.Y1)
+        | _ -> ()
+
+    let read (next: int option) (near: (float * float) option) =
+        reading.current <- next |> Option.map (fun at -> marks.[at].MarkId, near)
+        paint ()
+
+    let readAt (ev: obj) =
+        let x, y = evClientX ev, evClientY ev
+        read (pointWithin layerRef.current props.size x y ||> markAt marks) (Some(x, y))
+
+    let pick () =
+        at ()
+        |> Option.filter (fun at -> marks.[at].State = ChartReadoutState.Released)
+        |> Option.iter (fun at -> props.pick marks.[at].MarkId)
+
+    React.useLayoutEffect paint
+
+    let onKey (ev: KeyboardEvent) =
+        if not (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) then
+            match markStep marks.Length (at ()) ev.key with
+            | None -> ()
+            | Some step ->
+                ev.preventDefault ()
+                ev.stopPropagation ()
+
+                match step with
+                | ChartMarkStep.Read next ->
+                    read (Some next) None
+
+                    liveRef.current
+                    |> Option.iter (fun el -> el.textContent <- markWords marks next)
+                | ChartMarkStep.Click -> pick ()
+                | ChartMarkStep.Dismiss -> read None None
+
+    let onDown (ev: obj) =
+        pressed.current <- Some(evClientX ev, evClientY ev)
+
+    let onUp (ev: obj) =
+        match pressed.current with
+        | Some(x, y) when abs (evClientX ev - x) + abs (evClientY ev - y) <= DragThreshold ->
+            readAt ev
+            pick ()
+        | _ -> ()
+
+        pressed.current <- None
+
+    let onCancel (_: obj) =
+        pressed.current <- None
+        read None None
+
+    Html.div
+        [ prop.ref props.hostRef
+          prop.className "fuaran-chart-explore"
+          prop.children
+              [ React.KeyedFragment("picture", [ props.picture ])
+                Html.div
+                    [ prop.key "layer"
+                      prop.ref layerRef
+                      prop.className "fuaran-chart-explore-layer"
+                      overPicture frame
+                      prop.children
+                          [ svgNode
+                                "svg"
+                                [ prop.key "mark"
+                                  prop.className "fuaran-chart-mark"
+                                  prop.custom (
+                                      "viewBox",
+                                      sprintf "0 0 %s %s" (DrawingSvg.formatNum width) (DrawingSvg.formatNum height)
+                                  )
+                                  prop.custom ("preserveAspectRatio", "none")
+                                  prop.custom ("aria-hidden", "true")
+                                  prop.children
+                                      [ svgNode
+                                            "path"
+                                            [ prop.key "under"
+                                              prop.ref edgeRef
+                                              prop.custom ("fill", "none")
+                                              prop.custom ("vectorEffect", "non-scaling-stroke") ] ] ]
+                            Html.div
+                                [ prop.key "plot"
+                                  prop.className "fuaran-chart-plot"
+                                  boxWithin props.size 0.0 0.0 width height
+                                  yield!
+                                      plotNamed
+                                          props.name
+                                          "ArrowLeft ArrowRight ArrowUp ArrowDown Home End Enter Escape"
+                                  prop.onKeyDown onKey
+                                  prop.onBlur (fun _ -> read None None)
+                                  yield! pointerProps onDown readAt onUp onCancel
+                                  prop.custom (
+                                      "onPointerLeave",
+                                      fun (ev: obj) ->
+                                          if evPointerType ev <> "touch" then
+                                              read None None
+                                  ) ] ] ]
+                yield! cardAndLive cardRef liveRef ] ]
+
+let marked (props: MarkProps) : RenderedElement =
+    ReactInterop.createComponent (box walk) (box props)
 
 /// The chart's picture with everything a reader explores it by over it.
 let surface (props: Props) : RenderedElement =

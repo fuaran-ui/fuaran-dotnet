@@ -48,6 +48,9 @@ Friend Module VisualisationMapping
                 .BrushStateKey = OptStr(el, "brush-state-key"),
                 .ShowNavigator = AttrBool(el, "show-navigator"),
                 .Handles = ReadHandles(el),
+                .YScale = ReadYScale(el),
+                .OutlierField = OptStr(el, "outlier-field"),
+                .GroupField = OptStr(el, "group-field"),
                 .Stacked = AttrBool(el, "stacked")})
 
         d("Table") = Function(el) Csharp.Fuaran.Table(
@@ -183,6 +186,24 @@ Friend Module VisualisationMapping
         Return New Csharp.ChartSort With {
             .Field = Attr(el, "sort-by"),
             .Direction = AsEnum(Of Csharp.SortDirection)(el, "sort-direction", Csharp.SortDirection.Asc)}
+    End Function
+
+    ''' <summary>
+    ''' Phase 3130 — the value axis's scale, by its one-word name: y-scale="Temporal". A
+    ''' symmetric logarithm holds a threshold of its own and has no spelling here.
+    ''' </summary>
+    Private Function ReadYScale(el As XElement) As Csharp.ChartYScale
+        If Not HasAttr(el, "y-scale") Then Return Nothing
+        Select Case Attr(el, "y-scale")
+            Case "IncludeZero" : Return Csharp.ChartYScale.IncludeZero
+            Case "FitData" : Return Csharp.ChartYScale.FitData
+            Case "Log10" : Return Csharp.ChartYScale.Log10
+            Case "Temporal" : Return Csharp.ChartYScale.Temporal
+            Case "Instant" : Return Csharp.ChartYScale.Instant
+            Case Else
+                Throw New ArgumentException(
+                    "<" & el.Name.LocalName & "> has y-scale='" & Attr(el, "y-scale") & "'; it is one of IncludeZero, FitData, Log10, Temporal and Instant.")
+        End Select
     End Function
 
     ''' <summary>

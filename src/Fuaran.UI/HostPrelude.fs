@@ -664,6 +664,19 @@ module RowProjection =
         | CellValue.Decimal s -> s
         | CellValue.Empty -> ""
 
+    /// A cell as the number a chart draws, or `None` when it is MISSING (Phase 2809, D38):
+    /// a finite number, an exact decimal the float range holds, or a boolean (1/0). It is
+    /// the one place an exact decimal becomes a float, for a screen coordinate is a
+    /// display of the number and not the number. Phase 3130: here, so that the validator
+    /// and the lowering read a cell alike.
+    let number (cell: CellValue) : float option =
+        match cell with
+        | CellValue.Numeric n when System.Double.IsNaN n || System.Double.IsInfinity n -> None
+        | CellValue.Numeric n -> Some n
+        | CellValue.Decimal s -> Fuaran.Core.DecimalText.tryToFloat s
+        | CellValue.Bool b -> Some(if b then 1.0 else 0.0)
+        | _ -> None
+
 /// The wire-survivability failure a DECODED host-only projection raises when a
 /// reader tries to run it. It exists because the alternative — returning a
 /// default — is indistinguishable from a real answer at the slot: a decoded

@@ -104,6 +104,32 @@ type ChartLegendBox =
       Width: float
       Height: float }
 
+/// Where a flow's ribbon runs within its box: its upper edge's height at either side, and
+/// how thick it is throughout.
+type ChartReadoutRibbon =
+    { FromY: float
+      IntoY: float
+      Thickness: float }
+
+/// A mark that is read alone, in a chart whose marks stand on no axis a reader steps along
+/// (Phase 3130, D95): a box, a span, a tile, a node or a ribbon.
+type ChartReadoutMark =
+    {
+        /// Its identity (`data-fuaran-mark`).
+        MarkId: string
+        Title: string
+        /// Its values, each under its column's name, or under none.
+        Lines: (string * string) array
+        State: ChartReadoutState
+        /// Its box, in the drawing's units.
+        X0: float
+        Y0: float
+        X1: float
+        Y1: float
+        /// The part of the box it fills, where that is a ribbon.
+        Ribbon: ChartReadoutRibbon option
+    }
+
 /// What a client reads a lowered chart by.
 [<NoComparison; NoEquality>]
 type ChartReadout =
@@ -119,6 +145,8 @@ type ChartReadout =
         /// The stops inside the window, left to right. Empty on a chart that has no
         /// x axis to step along.
         Stops: ChartReadoutStop array
+        /// The marks a reader steps through where there is no stop to: in reading order.
+        Marks: ChartReadoutMark array
         Series: ChartReadoutSeries array
         Legend: ChartLegendBox array
         /// The values are shares of what is shown.
@@ -140,6 +168,111 @@ type ChartReadout =
         /// axis writes one.
         HandleWords: int -> float -> string
     }
+
+/// The readout of a chart that is read mark by mark.
+let internal markReadout (marks: ChartReadoutMark array) : ChartReadout =
+    { X0 = 0.0
+      Y0 = 0.0
+      X1 = 0.0
+      Y1 = 0.0
+      Axis = ChartReadoutAxis.Category
+      Band = 0.0
+      Stops = [||]
+      Marks = marks
+      Series = [||]
+      Legend = [||]
+      Shares = false
+      Planar = false
+      Window = None
+      Entries = fun _ -> [||]
+      PlaceOf = fun _ -> None
+      XAt = id
+      YAt = id
+      ValueWords = string
+      HandleWords = fun _ -> string }
+
+// ── Marks ───────────────────────────────────────────────────────────────────
+
+/// How far from a mark a pointer still finds it, in the drawing's units.
+[<Literal>]
+let MarkReach = 8.0
+
+/// How far a point is from a mark: 0 inside it.
+let private distanceTo (x: float) (y: float) (mark: ChartReadoutMark) : float =
+    let away (at: float) (lo: float) (hi: float) = max 0.0 (max (lo - at) (at - hi))
+    let across = away x mark.X0 mark.X1
+
+    let top, bottom =
+        match mark.Ribbon with
+        | Some ribbon ->
+            let y0 =
+                ChartGeometry.ribbonAt mark.X0 ribbon.FromY mark.X1 ribbon.IntoY (max mark.X0 (min mark.X1 x))
+
+            y0, y0 + ribbon.Thickness
+        | None -> mark.Y0, mark.Y1
+
+    let down = away y top bottom
+    sqrt (across * across + down * down)
+
+/// The mark at a point: the smallest of those it is inside, for a small mark stands on a
+/// larger one, else the nearest within `MarkReach`.
+let markAt (marks: ChartReadoutMark array) (x: float) (y: float) : int option =
+    let size (mark: ChartReadoutMark) =
+        match mark.Ribbon with
+        | Some ribbon -> (mark.X1 - mark.X0) * ribbon.Thickness
+        | None -> (mark.X1 - mark.X0) * (mark.Y1 - mark.Y0)
+
+    let mutable best = None
+
+    marks
+    |> Array.iteri (fun i mark ->
+        let away = distanceTo x y mark
+
+        if away <= MarkReach then
+            let rank = struct (away, size mark)
+
+            match best with
+            | Some(held, _) when held <= rank -> ()
+            | _ -> best <- Some(rank, i))
+
+    Option.map snd best
+
+/// What a key asks of a chart that is read mark by mark.
+[<RequireQualifiedAccess>]
+type ChartMarkStep =
+    | Read of mark: int
+    | Click
+    | Dismiss
+
+/// The step a key takes along `count` marks: they have one order, so either pair of
+/// arrows walks it.
+let markStep (count: int) (at: int option) (key: string) : ChartMarkStep option =
+    let along by =
+        match at with
+        | None -> Some(ChartMarkStep.Read(if by > 0 then 0 else count - 1))
+        | Some at -> Some(ChartMarkStep.Read(max 0 (min (count - 1) (at + by))))
+
+    if count = 0 then
+        None
+    else
+        match key with
+        | "ArrowRight"
+        | "ArrowDown" -> along 1
+        | "ArrowLeft"
+        | "ArrowUp" -> along -1
+        | "Home" -> Some(ChartMarkStep.Read 0)
+        | "End" -> Some(ChartMarkStep.Read(count - 1))
+        | "Enter"
+        | " " when at.IsSome -> Some ChartMarkStep.Click
+        | "Escape" when at.IsSome -> Some ChartMarkStep.Dismiss
+        | _ -> None
+
+/// What is said when the reader steps to a mark.
+let markWords (marks: ChartReadoutMark array) (at: int) : string =
+    let lines =
+        [ for name, words in marks.[at].Lines -> if name = "" then words else name + " " + words ]
+
+    sprintf "%s: %s. %d of %d" marks.[at].Title (String.concat ", " lines) (at + 1) marks.Length
 
 // ── Windows ─────────────────────────────────────────────────────────────────
 
@@ -208,8 +341,8 @@ let handleKind (spec: ChartSpec<'Msg>) (handle: ChartHandle) : DrawingScaleKind 
         match scale with
         | Some ChartYScale.Log10 -> DrawingScaleKind.Log10
         | Some(ChartYScale.SymLog threshold) -> DrawingScaleKind.SymLog threshold
-        | Some ChartYScale.IncludeZero
-        | Some ChartYScale.FitData
+        // Dates are a `RangeBar`'s, which has no handle (Phase 3130, D95).
+        | Some(ChartYScale.IncludeZero | ChartYScale.FitData | ChartYScale.Temporal | ChartYScale.Instant)
         | None -> DrawingScaleKind.Linear
 
     match handle.Moves with

@@ -6,20 +6,20 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:5850fa390c4022330e4bc3b116ec2c227000cd4dea94b45081772a655beac90b",
-  "bytes": { "systemPrompt": 126073, "fewShot": 17345, "total": 143418 },
+  "variantSha256": "sha256:c988006a2a8db47608dd3c11597ce7db6e9b81bdb60a35474f15f2c83649cd2d",
+  "bytes": { "systemPrompt": 127471, "fewShot": 17345, "total": 144816 },
   "source": {
     "pack": "docs/prompt-pack",
-    "systemPromptSha256": "sha256:50cfb4b318fe7f8cd654a425f4a2c21deaf511320f2a8a8d688d10f57f1f7ff9",
+    "systemPromptSha256": "sha256:d4ded52fbf1c71a088cd0eb75764336363ff7d32bf6c1d19fc23b755fe39c495",
     "fewShotSha256": "sha256:b7853442c364cd6fcbe06c308ac817eaa208e8127d81d850ad162fe94a1b0630"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:0118b2ccb9fd241d8c68b7347d9eee56660c1e4e169cd1f19a22d433c05db798"
+    "sha256": "sha256:cb37d9380bfe8815e1b7c9a1966b8ed2d08408277f3346f051a839e31a9a3368"
   },
   "dimensions": {
     "dialect": { "value": "canonical", "why": "no per-family dialect verdict on record \u2014 canonical is the default artifact" },
-    "sections": { "included": 39, "excluded": 0, "unknownDefaultedIn": 36 },
+    "sections": { "included": 40, "excluded": 0, "unknownDefaultedIn": 37 },
     "perHost": { "enabled": false, "why": "default OFF — no --host-manifest supplied" }
   },
   "alwaysCore": {
@@ -157,6 +157,14 @@
     },
     {
       "key": "A value a reader drags on a chart \u2014 \u0060handles\u0060",
+      "decision": "included",
+      "class": "unknown",
+      "alwaysCore": false,
+      "why": "unknown on this family\u0027s flip record \u2014 included, the conservative default",
+      "evidence": []
+    },
+    {
+      "key": "Boxes, spans, tiles and flows \u2014 four charts read by column",
       "decision": "included",
       "class": "unknown",
       "alwaysCore": false,

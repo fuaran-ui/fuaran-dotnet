@@ -324,7 +324,7 @@ InputKind =
 | Select { label:TextSource; source:Binding_list_SelectOption; affordance?:Affordance; disabled?:Binding_bool; groups?:SelectOptionGroup[]; multiple?:bool; placeholder?:TextSource; value?:Binding_str_choice; values?:Binding_list_str }
 VisKind =
 | DataGrid { columns:ColumnErased[]; source:Binding_hosted; defaultSort?:{ column:int; direction:"asc"|"desc" }; editOpKey?:str; editStateKey?:str; editable?:bool; exportable?:bool; keepRowsTogether?:bool; pageSize?:int; pageStateKey?:str; reorderable?:bool; repeatHeader?:bool; rowKeyField?:str; rowTotal?:Binding_int; sortStateKey?:str; staticRows?:{ headers:TextSource[]; rows:TextSource[][]; citations?:TableCitation[]; defaultSort?:{ column:int; direction:"asc"|"desc" }; sortable?:bool }; transferInKey?:str; transferOutKey?:str; windowStateKey?:str }
-| Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"|"Donut"|"Histogram"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; binEndField?:str; brushStateKey?:str; centreLabel?:TextSource; curve?:CurveMethod; dataLabels?:"Off"|"Ends"; exportable?:bool; facetField?:str; factField?:str; handles?:ChartHandle[]; innerRadius?:num; interval?:ChartInterval; legendPosition?:"Top"|"Right"|"Bottom"|"None"|"EndsWithSeries"; markers?:bool; normalized?:bool; orientation?:Orientation; pathField?:str; scale?:ChartScale; series?:ChartSeriesSpec[]; showNavigator?:bool; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; viewportStateKey?:str; withheldField?:str; xScale?:"Category"|"Temporal"|"Instant"; xTitle?:TextSource; y2Format?:Format; y2Scale?:ChartYScale; y2Title?:TextSource; yScale?:ChartYScale; yTitle?:TextSource }
+| Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"|"Donut"|"Histogram"|"BoxPlot"|"RangeBar"|"Treemap"|"Sankey"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; binEndField?:str; brushStateKey?:str; centreLabel?:TextSource; curve?:CurveMethod; dataLabels?:"Off"|"Ends"; exportable?:bool; facetField?:str; factField?:str; groupField?:str; handles?:ChartHandle[]; innerRadius?:num; interval?:ChartInterval; legendPosition?:"Top"|"Right"|"Bottom"|"None"|"EndsWithSeries"; markers?:bool; normalized?:bool; orientation?:Orientation; outlierField?:str; pathField?:str; scale?:ChartScale; series?:ChartSeriesSpec[]; showNavigator?:bool; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; viewportStateKey?:str; withheldField?:str; xScale?:"Category"|"Temporal"|"Instant"; xTitle?:TextSource; y2Format?:Format; y2Scale?:ChartYScale; y2Title?:TextSource; yScale?:ChartYScale; yTitle?:TextSource }
 | Map { centreLatitude:num; centreLongitude:num; source:Binding_list_MapMarker; zoom:int }
 TreeOp =
 | EditNode { newKind:NodeKind; target:str }
@@ -609,6 +609,8 @@ ChartYScale =
 | FitData
 | Log10
 | SymLog { linearThreshold:num }
+| Temporal
+| Instant
 ColumnWidth =
 | Auto
 | Fixed { pixels:int }
@@ -1035,6 +1037,25 @@ a stacked series; no handles on a pie, donut, heatmap or faceted chart:
 "value": { "$type": "State", "key": "target", "defaultValue": 40 }                              // a Slider, same min/max/step
 "params": [ { "name": "target", "from": { "$type": "State", "key": "target", "defaultValue": 40 } } ],
 "pipeline": [ { "$type": "filter", "column": "orders", "op": "lt", "param": "target" } ]        // the table
+```
+
+## Boxes, spans, tiles and flows — four charts read by column
+
+Each row names its mark in `xField` and holds what it is worth in `yFields`, **by position**. No `series`, `stacked`,
+`handles`, `facetField`, `annotations` or window key on any of them.
+
+- `BoxPlot`: `yFields` is `[lowest, first quartile, median, third quartile, highest]`, one row a group. Compute them
+  yourself: the chart does not. `outlierField` names a column of one outlier a row, on further rows of the group.
+- `RangeBar`: `yFields` is `[start, end]`. Rows that share an `xField` share a lane; equal ends are a milestone.
+  `yScale` `Temporal` for days or `Instant` for times, always stated. `"orientation": "Horizontal"` for a schedule.
+- `Treemap`: `yFields` is `[value]`, none negative. `groupField` is one level of grouping.
+- `Sankey`: `xField` is the source and `yFields` is `[target, value]`. Flows never run in a circle.
+
+```json
+"kind": "BoxPlot",  "xField": "team", "yFields": ["low","q1","median","q3","high"], "outlierField": "beyond"
+"kind": "RangeBar", "xField": "task", "yFields": ["from","to"], "yScale": {"$type":"Temporal"}, "orientation": "Horizontal"
+"kind": "Treemap",  "xField": "product", "yFields": ["sales"], "groupField": "range"
+"kind": "Sankey",   "xField": "from", "yFields": ["to","amount"]
 ```
 
 ## Transform — the embedded-data canonical shape

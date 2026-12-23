@@ -10,6 +10,107 @@ consequence.
 
 ---
 
+## 2026-12-23 — D95: a box plot, a range bar, a treemap and a flow diagram are drawn from columns that name what they hold, and a bar on a time axis stands inside its plot
+
+**Decided (Phase 3130).** `ChartKind` gains `BoxPlot`, `RangeBar`, `Treemap` and `Sankey`. `ChartSpec` gains two
+members, `outlierField` and `groupField`, and `ChartYScale` two scales, `Temporal` and `Instant`. Everything else is
+read from members the language had. `chart-lowering/marks/` pins what every host draws, and the constants below are
+part of that contract.
+
+**What each reads**
+
+| Kind | `xField` | `yFields`, by position | Its own member |
+|---|---|---|---|
+| `BoxPlot` | the group | lowest, first quartile, median, third quartile, highest | `outlierField`: one outlier a row |
+| `RangeBar` | the lane | start, end | `yScale` `Temporal` or `Instant` for dates |
+| `Treemap` | the tile | its value | `groupField`: one level of grouping |
+| `Sankey` | the source | target, value | none |
+
+1. **The language computes no quartile.** There are nine definitions of one in use. The rows state five numbers and a
+   chart draws them. A group's box is on one row, and further rows of its name may hold outliers alone.
+2. **A box is not a bar.** Its axis may be fitted or logarithmic. Without either it includes zero. Its outliers are
+   points, never joined. Upright and horizontal, it is one picture turned.
+3. **Rows of one `xField` share a lane** in a range bar, in the order they come, the later over the earlier. A span's
+   axis is fitted to the spans: it has no zero to start from. Ends that are equal are a milestone, drawn as a diamond.
+4. **A value axis holds dates only where the document says so**, as an x axis does (D91). The two new scales are a range
+   bar's alone, and every other kind refuses them. A `valueFormat` is refused with them: dates have their own form.
+5. **A treemap has one level of grouping and no tree.** Each group stands in a box of its own size, under its name where
+   the box has room for one.
+6. **Rows of one source and target are one flow**, their values summed. Order of rows is order of first appearance: the
+   nodes' colours, and what decides between equals.
+7. **A node whose flows in and out differ is drawn at the greater**, and the summary says so. It is not refused: an
+   energy balance has losses.
+8. **Zero and no value.** A tile or a flow of zero, and a row with no value, draws nothing, and the summary counts it. A
+   box missing one of its five numbers and a span missing an end are counted the same way.
+
+**What is refused**, in the drawing for any rows and before it (FUARAN218) for the rows a validator can see, in the same
+words: too few or too many columns; two boxes for one group; five numbers out of order; a span that ends before it
+starts, or whose end is no date on a time axis; a negative tile or flow; and **flows that run in a circle**. A circle is
+named node by node. It is the one that starts at the first name by code unit and takes the first at each step, so it is
+the same circle in any order of rows. More than 1,000 flows or 200 nodes are refused with the number; tiles, boxes and
+spans are bounded by the row limit every chart has. A member a kind does not read is refused by the code that refuses it
+elsewhere, handles, windows, selections, annotations, facets and a stated legend among them. Facets are refused for all
+four: a panel would need a scale of its own.
+
+**A withheld row has no place that tells its value**
+
+- **Box.** The whole group is withheld: what is left of it would say something of what is not. Its slot is hatched.
+- **Range bar.** Its lane is hatched from end to end, under the lane's other spans, so neither end is told.
+- **Treemap.** It has no tile, since any size would be a value. A line below the plot, the summary and the count say so.
+- **Sankey.** The whole flow has no ribbon, and the same three say so. A node it touches is not called unbalanced.
+- **No total includes it**, and the total is then called the total shown. A host does not close the last gap: where a
+  node's flow out equals its flow in, one withheld flow can be worked out from the others. Withholding a second is the
+  publisher's duty (D38).
+
+**How they are laid out.** Only sums, products and quotients, each in the order it is written, and stable sorts, so that
+a host's number is every host's number. Coordinates are rounded once, as they are drawn.
+
+- **Lanes** share the plot equally. A box takes the band a bar would. Fill opacity 0.35 for a box, 0.8 for a span; an
+  outlier's radius is 3; a milestone is 12 across with an outline of ink. A span is at least 2 wide. A date axis keeps
+  2.5% of its length free at each end, and its step is refined until it has two ticks.
+- **Tiles** are a squarified treemap. The largest first, equals in the rows' order. Strips are laid along the shorter
+  side of what is left, along the left edge where the sides are equal, and a strip takes the next tile while its worst
+  aspect is no worse for it. A strip's worst is `max(s²·a₁/S², S²/(s²·aₙ))` for a side `s`, a sum `S`, and its largest
+  and smallest areas. The last strip and the last tile take what is left. Neighbours are drawn 2 apart, and a tile is
+  never drawn under 1.
+- **Flows.** A node stands one column after the furthest that flows into it, and one that nothing leaves stands in the
+  last. One scale serves the drawing: the largest at which every column fits. A node is 14 wide. Nodes stand 12 apart,
+  or less where a column's gaps would take over 40% of its height. Six passes go left to right and back. Each brings a
+  node level with the mean of its neighbours' middles, weighted by value, sorts the column by middles, and moves apart
+  what overlaps, down and then up. Ribbons leave and enter in the order of the middles of what they join. A ribbon's two
+  control points stand half way across, at its two ends' heights. Its opacity is 0.35, and it is never thinner than 1.
+- **Colour.** One for a chart of boxes or spans; a tile takes its group's and a ribbon its source's. A tile's words are
+  black or white, whichever contrasts more with the fill, at 4.5:1 or better on every colour of the palette.
+- **What does not fit is dropped, and counted.** A tile's name and value and a node's name are drawn whole or not at all;
+  a treemap group's name is cut to its strip. `suppressedDataLabels` counts those left out.
+
+**How they are read.** There is no axis to step along, so the picture is one tab stop: either pair of arrows walks the
+marks in reading order, Home and End go to the ends, Enter does what a click does, and Escape puts the card away. A
+pointer reads the smallest mark under it, or the nearest within 8 units. A ribbon is read along its curve. Every mark's
+tooltip and card say the same lines. A fact is on the mark that shows its value, where one row is that mark. The table
+has the document's own columns, and a withheld row keeps its names there.
+
+**A bar on a time axis.** A bar is centred on its moment and half of the first and the last lay outside the plot, over
+the value axis's labels. The axis now keeps half a slot free at each end: `min(1/4, 1/(2n))` of its length, for `n` bar
+rows, on every `Temporal` and `Instant` axis a bar is drawn on. The ticks still mark the days they name. Widening the
+domain was rejected, since a window's ends (D92) would then name days the data does not have.
+
+**A refused chart keeps its table.** Every refusal for what the rows HOLD (a logarithm of zero, an instant that is none,
+bins out of order, a negative share, a circle) offers the rows it has as the table and the file, withheld values still
+withheld. Only a chart refused for the number of its rows or series has none: that limit is what keeps it from being
+read.
+
+**Rejected.** A record per box in a new member: five columns are how such data is stored. Computing quartiles: which of
+nine? A `Gantt` kind: it is a range bar over dates, and dependencies between tasks are not in the rows. A tree of any
+depth: no reader compares areas at four levels. A Sankey that turns a circle back on itself: the ribbon crosses all it
+passes. An inferred time axis: D91 says why.
+
+**Consequence.** Every codec host owes the kinds and members. A host that lowers charts owes the four layouts to the
+byte, and one with a client the reader above. The AG Charts adapter hands none of the four on (D89). A host built before
+this meets an enum token it does not know, which it refuses by name as `WIRE_FORMAT.md` §11 says.
+
+---
+
 ## 2026-12-23 — D94: a reader drags a value on a chart, and what the drag writes is the value, never a pixel
 
 **Decided (Phase 3129).** A drawing's handle (D70, Phase 3077) writes a place in its `viewBox`, so a threshold on a

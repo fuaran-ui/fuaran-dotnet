@@ -106,6 +106,13 @@ type FallbackReason =
     | Donut
     /// Rows that are already bins (Phase 3127); AG's histogram bins raw rows itself.
     | Histogram
+    /// A box of quartiles, a span, a tile or a flow (Phase 3130, D95): AG's own are its
+    /// enterprise edition's and lay themselves out in their own way, where these are laid
+    /// out alike on every host and refuse what they cannot draw truly.
+    | BoxPlot
+    | RangeBar
+    | Treemap
+    | Sankey
     /// A window over the x axis held in State and shared (Phase 3128): AG zooms its own
     /// chart alone, in its own terms.
     | ViewportState
@@ -147,6 +154,10 @@ module FallbackReason =
         | FallbackReason.EndsWithSeries -> "ends-with-series"
         | FallbackReason.Donut -> "donut"
         | FallbackReason.Histogram -> "histogram"
+        | FallbackReason.BoxPlot -> "box-plot"
+        | FallbackReason.RangeBar -> "range-bar"
+        | FallbackReason.Treemap -> "treemap"
+        | FallbackReason.Sankey -> "sankey"
         | FallbackReason.ViewportState -> "viewport-state"
         | FallbackReason.BrushState -> "brush-state"
         | FallbackReason.Navigator -> "navigator"
@@ -235,6 +246,10 @@ let project<'Msg>
           | ChartKind.Heatmap when List.length yFields < 2 -> FallbackReason.IncompleteHeatmap
           | ChartKind.Donut -> FallbackReason.Donut
           | ChartKind.Histogram -> FallbackReason.Histogram
+          | ChartKind.BoxPlot -> FallbackReason.BoxPlot
+          | ChartKind.RangeBar -> FallbackReason.RangeBar
+          | ChartKind.Treemap -> FallbackReason.Treemap
+          | ChartKind.Sankey -> FallbackReason.Sankey
           | _ -> ()
           if spec.WithheldField.IsSome then
               FallbackReason.WithheldField
@@ -258,6 +273,8 @@ let project<'Msg>
           match spec.YScale with
           | Some ChartYScale.FitData
           | Some ChartYScale.Log10
+          | Some ChartYScale.Temporal
+          | Some ChartYScale.Instant
           | Some(ChartYScale.SymLog _) -> FallbackReason.ValueScale
           | Some ChartYScale.IncludeZero
           | None -> ()
@@ -333,9 +350,9 @@ let project<'Msg>
             | ChartKind.Pie, [] -> []
             | ChartKind.Heatmap, row :: value :: _ ->
                 [ AgSeries.Heatmap(spec.XField, row, value, List.ofSeq (Charts.currentChartStyle ()).SequentialRamp) ]
-            | ChartKind.Heatmap, _
-            | ChartKind.Donut, _
-            | ChartKind.Histogram, _ -> []
+            // Each of these is one of the reasons above.
+            | (ChartKind.Heatmap | ChartKind.Donut | ChartKind.Histogram | ChartKind.BoxPlot | ChartKind.RangeBar | ChartKind.Treemap | ChartKind.Sankey),
+              _ -> []
 
         // A horizontal bar's categories run up the side, so its x axis is AG's `y`.
         let axis key axisType (title: TextSource option) =

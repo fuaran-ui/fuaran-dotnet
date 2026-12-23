@@ -146,6 +146,28 @@ internal static class GapClosureSlots
 
         // And polarity must not disturb `style.tone` — one slot could never have said both.
         h.Check("867: tone survives an inverted polarity", inverted.Contains("\"tone\":\"Warning\""), inverted);
+
+        // ── Phase 3130 — the four kinds read by position, and what is theirs alone ──
+        foreach (var (kind, options, said) in new[]
+        {
+            ("BoxPlot", new ChartOptions { Id = "c", Kind = ChartKind.BoxPlot, XField = "team", YFields = ["low", "q1", "mid", "q3", "high"], OutlierField = "beyond" },
+                "\"outlierField\":\"beyond\""),
+            ("RangeBar", new ChartOptions { Id = "c", Kind = ChartKind.RangeBar, XField = "task", YFields = ["from", "to"], YScale = ChartYScale.Temporal },
+                "\"yScale\":{\"$type\":\"Temporal\"}"),
+            ("RangeBar", new ChartOptions { Id = "c", Kind = ChartKind.RangeBar, XField = "job", YFields = ["from", "to"], YScale = ChartYScale.Instant },
+                "\"yScale\":{\"$type\":\"Instant\"}"),
+            ("Treemap", new ChartOptions { Id = "c", Kind = ChartKind.Treemap, XField = "product", YFields = ["sales"], GroupField = "range" },
+                "\"groupField\":\"range\""),
+            ("Sankey", new ChartOptions { Id = "c", Kind = ChartKind.Sankey, XField = "from", YFields = ["to", "amount"] },
+                "\"yFields\":[\"to\",\"amount\"]"),
+        })
+        {
+            var chart = Fuaran.Chart(options).Encode();
+            h.Check($"3130: {kind} reaches the wire", chart.Contains($"\"kind\":\"{kind}\"") && chart.Contains(said), chart);
+        }
+
+        var bars = Fuaran.Chart(new ChartOptions { Id = "c", Kind = ChartKind.Bar, XField = "x", YFields = ["y"] }).Encode();
+        h.Check("3130 control: neither member when undeclared", !bars.Contains("outlierField") && !bars.Contains("groupField"), bars);
     }
 
     /// <summary>A minimal row type for the grid checks — the veneer's REQUIRED

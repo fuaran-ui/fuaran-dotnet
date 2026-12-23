@@ -39,7 +39,7 @@ internal static partial class Vocabulary
         Add("Callout", "body", "dismissable", "heading", "icon", "id");
         Add("Card", "heading", "id");
         Add("Case", "match");
-        Add("Chart", "bin-end-field", "brush-state-key", "centre-label", "curve", "data-labels", "exportable", "facet-field", "fact-field", "id", "inner-radius", "interval-high", "interval-low", "kind", "legend-position", "markers", "normalized", "orientation", "path-field", "show-navigator", "size-field", "sort-by", "sort-direction", "source", "stacked", "subtitle", "title", "value-format-currency", "value-format-number", "value-format-percent", "viewport-state-key", "x-field", "x-scale", "x-title", "y-fields", "y-title", "y2-title");
+        Add("Chart", "bin-end-field", "brush-state-key", "centre-label", "curve", "data-labels", "exportable", "facet-field", "fact-field", "group-field", "id", "inner-radius", "interval-high", "interval-low", "kind", "legend-position", "markers", "normalized", "orientation", "outlier-field", "path-field", "show-navigator", "size-field", "sort-by", "sort-direction", "source", "stacked", "subtitle", "title", "value-format-currency", "value-format-number", "value-format-percent", "viewport-state-key", "x-field", "x-scale", "x-title", "y-fields", "y-scale", "y-title", "y2-title");
         Add("CodeBlock", "code", "copyable", "id", "language", "line-numbers");
         Add("Column", "default-tone", "editable", "field", "label", "sortable", "tone-field", "type");
         Add("Custom", "component-id", "exposed-node-ids", "id", "module-id");

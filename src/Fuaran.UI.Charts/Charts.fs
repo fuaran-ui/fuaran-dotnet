@@ -1666,6 +1666,10 @@ module Temporal =
         elif nominal > 27.0 then mmm + " " + yy
         else pad 2 d + " " + mmm + " " + yy
 
+    /// A day in words.
+    let dayText (day: int) : string =
+        label { Unit = Unit.Days; Count = 1 } day
+
 /// The `Instant` x-axis (Phase 3127, D91): the same calendar as `Temporal`, to the
 /// millisecond and in UTC. An instant is a whole number of milliseconds since
 /// 1970-01-01 in a `float`, which holds every one of them exactly. Below a day the
@@ -1748,16 +1752,23 @@ module Instants =
                 let millis = inDay % 1000
                 seconds + "." + (if millis < 100 then "0" else "") + two millis
 
-    let private oneDay: Temporal.Step = { Unit = Temporal.Unit.Days; Count = 1 }
-
     /// The day an instant falls on, as a daily tick writes it.
-    let dayText (ms: float) : string = Temporal.label oneDay (dayOf ms)
+    let dayText (ms: float) : string = Temporal.dayText (dayOf ms)
 
     /// An instant written alone, to the precision the axis is ticked at.
     let label (step: Step) (ms: float) : string =
         match step with
         | Step.Clock stepMs -> dayText ms + " " + timeText stepMs ms
         | Step.Calendar step -> Temporal.label step (dayOf ms)
+
+    /// An instant to the minute, or finer where it is.
+    let exactText (ms: float) : string =
+        let step =
+            [ 60000.0; 1000.0 ]
+            |> List.tryFind (fun step -> ms % step = 0.0)
+            |> Option.defaultValue 1.0
+
+        label (Step.Clock step) ms
 
 /// Whether a chart's x axis is a continuous run of dates or of instants.
 let private isTimeScale (scale: ChartXScale option) : bool =
@@ -1774,6 +1785,7 @@ let private drawsTimeAxis<'Msg> (spec: ChartSpec<'Msg>) : bool =
     | ChartKind.Pie
     | ChartKind.Donut
     | ChartKind.Histogram -> false
+    | kind when ChartMarks.isOne kind -> false
     | _ -> isTimeScale spec.XScale
 
 // ─── DrawStyle builders ──────────────────────────────────────────────────────
@@ -1847,6 +1859,13 @@ let private withheldClause (k: int) : string list =
     if k = 0 then []
     elif k = 1 then [ "1 value " + withheldWord ]
     else [ string k + " values " + withheldWord ]
+
+/// As `withheldClause`, for a chart that draws no withheld flow at all (Phase 3130, D95).
+let private withheldFlowsClause (k: int) : string list =
+    if k = 0 then
+        []
+    else
+        [ string k + (if k = 1 then " flow " else " flows ") + withheldWord ]
 
 let private styleFill (fill: string) : DrawStyle =
     { baseStyle with
@@ -1994,6 +2013,64 @@ let private titleLabels
     titleLines style.TitleMaxLines titleSize extent t
     |> List.mapi (fun i line -> Shape.Label(x, r2 (style.TitleBaselineY + float i * lineHeight), line, titleStyle))
 
+/// The visible title and, under it, the subtitle (Phase 878), over a plot from `plotX0`
+/// to `plotX1`.
+///
+/// The subtitle is MUTED (label-role opacity, not full-strength ink) and SMALLER than the
+/// title, sharing its x and its anchor, so the pair reads as one block and the subtitle is
+/// unmistakably subordinate. It draws independently of the title: an author who sets one
+/// and not the other gets what they asked for, and the top margin has already reserved the
+/// line either way.
+let private titleBlock
+    (style: ChartStyle)
+    (title: TextSource option)
+    (subtitle: TextSource option)
+    (plotX0: float)
+    (plotX1: float)
+    : Shape list * Shape list =
+    let plotW = plotX1 - plotX0
+
+    let titleX, anchor =
+        match style.TitleAlignment with
+        | ChartTitleAlignment.Left -> r2 plotX0, TextAnchor.Start
+        | ChartTitleAlignment.Centre -> r2 ((plotX0 + plotX1) / 2.0), TextAnchor.Middle
+        | ChartTitleAlignment.Right -> r2 plotX1, TextAnchor.End
+
+    let titleStyle = textStyle style None anchor style.TitleFontSize Emphasis.Loud
+
+    (match title with
+     | Some t -> titleLabels style titleX plotW titleStyle style.TitleFontSize t
+     | None -> []),
+    (match subtitle with
+     | Some s ->
+         [ Shape.Label(
+               titleX,
+               style.SubtitleBaselineY,
+               boundText style.SubtitleFontSize plotW s,
+               textStyle style (Some style.LabelOpacity) anchor style.SubtitleFontSize Emphasis.Normal
+           ) ]
+     | None -> [])
+
+/// A chart's drawing: `shapes` on the style's canvas, in the order they are painted, under
+/// the chart's title and with `summary` as its description.
+let private onCanvas
+    (style: ChartStyle)
+    (title: TextSource option)
+    (summary: string option)
+    (shapes: Shape list)
+    : DrawingSpec =
+    { ViewBox =
+        { MinX = 0.0
+          MinY = 0.0
+          Width = style.Width
+          Height = style.Height }
+      Shapes = shapes
+      Style = emptyStyle
+      Title = title
+      Description = summary |> Option.map TextSource.Literal
+      Handles = []
+      Manipulation = None }
+
 /// A refused chart's marks (Phase 3127, D91): its title, and under it the words of the
 /// refusal in the text ink, wrapped to the canvas. A refusal drawn as an empty box says
 /// nothing to a reader who can see it.
@@ -2049,7 +2126,11 @@ let isLowered (kind: ChartKind) : bool =
     | ChartKind.Pie
     | ChartKind.Heatmap
     | ChartKind.Donut
-    | ChartKind.Histogram -> true
+    | ChartKind.Histogram
+    | ChartKind.BoxPlot
+    | ChartKind.RangeBar
+    | ChartKind.Treemap
+    | ChartKind.Sankey -> true
 
 // ─── Cost bounds (Phase 790) ─────────────────────────────────────────────────
 //
@@ -2074,6 +2155,11 @@ type ChartLimits =
         /// Each panel replicates the whole frame, so the count is cost the row
         /// cap does not bound.
         MaxFacets: int
+        /// Phase 3130 (D95) — maximum number of ribbons a `Sankey` may draw, each
+        /// being every row from one node to another.
+        MaxFlows: int
+        /// Phase 3130 (D95) — maximum number of nodes a `Sankey` may draw.
+        MaxFlowNodes: int
     }
 
 /// Why a lowering refused. Carries the observed magnitude and the breached
@@ -2098,6 +2184,14 @@ type ChartRefusal =
     /// Phase 3127 (D91) — x values an `Instant` axis cannot place: how many, and the
     /// first of them.
     | NotAnInstant of text: string * count: int
+    /// Phase 3130 (D95) — the columns or the rows of a `BoxPlot`, a `RangeBar`, a
+    /// `Treemap` or a `Sankey` are not what it draws, in the words of
+    /// `ChartMarks.problem`, which the validator reports them in too.
+    | MarkShape of problem: string
+    /// Phase 3130 (D95) — more ribbons than `MaxFlows`.
+    | TooManyFlows of flows: int * limit: int
+    /// Phase 3130 (D95) — more nodes than `MaxFlowNodes`.
+    | TooManyFlowNodes of nodes: int * limit: int
 
 module ChartLimits =
     /// The shipped defaults. 32 series exceeds any legible categorical palette
@@ -2105,17 +2199,22 @@ module ChartLimits =
     /// 640×400 canvas's ability to distinguish marks — so a chart at these caps
     /// is already unreadable, and anything beyond them is cost, not information.
     /// Twelve facet panels is a 4 × 3 grid, past which a panel on that canvas is
-    /// too small to read.
+    /// too small to read. A thousand ribbons between two hundred nodes is past what
+    /// a flow diagram's height can tell apart.
     let defaults: ChartLimits =
         { MaxSeries = 32
           MaxPointsPerSeries = 10_000
-          MaxFacets = 12 }
+          MaxFacets = 12
+          MaxFlows = 1_000
+          MaxFlowNodes = 200 }
 
     /// No caps — the trusted-author case (the chart is your own data).
     let unlimited: ChartLimits =
         { MaxSeries = System.Int32.MaxValue
           MaxPointsPerSeries = System.Int32.MaxValue
-          MaxFacets = System.Int32.MaxValue }
+          MaxFacets = System.Int32.MaxValue
+          MaxFlows = System.Int32.MaxValue
+          MaxFlowNodes = System.Int32.MaxValue }
 
 /// A human-readable one-line description of a refusal — the text a refusal
 /// drawing carries as its `<desc>`.
@@ -2148,6 +2247,10 @@ let describeRefusal (r: ChartRefusal) : string =
             "Chart not rendered: %s is not a timestamp the time axis can place%s; write one as 2026-03-01T09:30Z."
             (if text = "" then "an empty cell" else sprintf "'%s'" text)
             (if count = 1 then "" else sprintf " (%d such values)" count)
+    | MarkShape problem -> sprintf "Chart not rendered: the chart %s." problem
+    | TooManyFlows(flows, limit) -> sprintf "Chart not rendered: %d flows exceeds the limit of %d." flows limit
+    | TooManyFlowNodes(nodes, limit) ->
+        sprintf "Chart not rendered: flows between %d nodes exceeds the limit of %d." nodes limit
 
 // ─── The accessible summary (Phase 921) ──────────────────────────────────────
 //
@@ -2262,12 +2365,7 @@ let private clampText (maxChars: int) (s: string) : string =
 /// which is a display projection of the number, not the number, and the row it
 /// came from is untouched.
 let presentValueOf (row: Row) (field: string) : float option =
-    match BindingResolver.projectRowFieldValue row field with
-    | CellValue.Numeric n when System.Double.IsNaN n || System.Double.IsInfinity n -> None
-    | CellValue.Numeric n -> Some n
-    | CellValue.Decimal s -> Fuaran.Core.DecimalText.tryToFloat s
-    | CellValue.Bool b -> Some(if b then 1.0 else 0.0)
-    | _ -> None
+    HostPrelude.RowProjection.number (BindingResolver.projectRowFieldValue row field)
 
 /// Phase 2809 (D38) — whether a row is WITHHELD: its cell in the declared
 /// `WithheldField` is the boolean `true`. Any other cell, or no declaration,
@@ -2280,13 +2378,21 @@ let private isWithheldRow (withheldField: string option) (row: Row) : bool =
         | _ -> false
     | None -> false
 
+/// The fact a row's mark was drawn from: its cell in `FactField` as text, and none where
+/// that is empty.
+let private factOf (field: string option) (row: Row) : string option =
+    field
+    |> Option.map (BindingResolver.projectRowFieldString row)
+    |> Option.filter (fun fact -> fact <> "")
+
 /// Phase 2810 (D38) — the rows a host-side chart library is handed, with every
 /// WITHHELD row's value cells removed, so a withheld number reaches no render
 /// path: the first-party lowering never reads one, and an adapter that draws
 /// from the rows themselves is never given one. The value cells are the series
 /// fields (`YFields`), except on a `Heatmap`, whose `YFields[0]` is the row key a
-/// cell is placed by: there only the value field goes. The row's own keys (the x
-/// field, the row key, the withheld flag) stay, so the datum keeps its identity.
+/// cell is placed by, and a `Sankey`, whose `YFields[0]` is where a flow goes: there
+/// only the value field goes. The row's own keys (the x field, the row key, the
+/// withheld flag) stay, so the datum keeps its identity.
 /// A chart that declares no `WithheldField` gets its rows back unchanged.
 let withheldValuesRemoved<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Row list =
     match spec.WithheldField with
@@ -2294,8 +2400,8 @@ let withheldValuesRemoved<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Row l
     | Some _ ->
         let seriesFields =
             match spec.Kind, ChartColumns.series spec with
-            | ChartKind.Heatmap, _ :: values -> values
-            | ChartKind.Heatmap, [] -> []
+            | (ChartKind.Heatmap | ChartKind.Sankey), _ :: values -> values
+            | (ChartKind.Heatmap | ChartKind.Sankey), [] -> []
             | _, fields -> fields
 
         // Phase 2654 (D39) — a withheld row's interval ends and its size are
@@ -2307,6 +2413,7 @@ let withheldValuesRemoved<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Row l
                @ (spec.Series |> Option.defaultValue [] |> List.choose _.Interval)
                |> List.collect (fun iv -> [ iv.Low; iv.High ]))
             @ Option.toList spec.SizeField
+            @ Option.toList spec.OutlierField
 
         rows
         |> List.map (fun row ->
@@ -2370,8 +2477,7 @@ let private intervalApplies<'Msg> (spec: ChartSpec<'Msg>) : bool =
 let private statedSeries<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
     match spec.Series, spec.Kind with
     | None, _ -> spec
-    | Some _, (ChartKind.Pie | ChartKind.Donut | ChartKind.Scatter | ChartKind.Heatmap | ChartKind.Histogram) ->
-        { spec with Series = None }
+    | Some _, kind when not (ChartColumns.seriesOverCategories kind) -> { spec with Series = None }
     | Some stated, _ ->
         let stated = stated |> List.distinctBy _.Field
 
@@ -2389,12 +2495,16 @@ let private statedSeries<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
 /// The chart with Phase 3127's members (D91) kept only where they are drawn, and
 /// otherwise as if they had not been stated: a scale nothing on the axis can be read
 /// on (FUARAN212), a curve, markers or names at the ends where no mark is a line
-/// (FUARAN172), and a hole or a centre that is not one (FUARAN214).
+/// (FUARAN172), and a hole or a centre that is not one (FUARAN214). A `RangeBar`'s axis
+/// fits its spans where it states no scale (Phase 3130, D95), and is the one axis of
+/// values that may be of dates.
 let private appliedMembers<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
     let scale (declared: ChartYScale option) (secondary: bool) =
         match declared with
+        | None when spec.Kind = ChartKind.RangeBar -> Some ChartYScale.FitData
         | None
         | Some ChartYScale.IncludeZero -> None
+        | Some(ChartYScale.Temporal | ChartYScale.Instant) when spec.Kind <> ChartKind.RangeBar || secondary -> None
         | Some(ChartYScale.SymLog threshold) when not (threshold > 0.0) || System.Double.IsInfinity threshold -> None
         | Some _ when (ChartColumns.zeroBased spec secondary).IsSome -> None
         | applied -> applied
@@ -2544,6 +2654,20 @@ let private normalizedApplies<'Msg> (spec: ChartSpec<'Msg>) (plotted: PlottedSer
     && not (Array.isEmpty plotted)
     && plotted |> Array.forall (fun s -> s.Stacked <> s.Secondary)
 
+/// What a summary says of an axis scaled any other way than from zero (Phase 3127, D91).
+let private scaleClauses (axis: string) (scale: ChartYScale option) : string list =
+    match scale with
+    | Some ChartYScale.FitData -> [ axis + " does not start at zero" ]
+    | Some ChartYScale.Log10 -> [ axis + " is logarithmic" ]
+    | Some(ChartYScale.SymLog threshold) ->
+        [ axis
+          + " is symmetric logarithmic, linear within "
+          + DrawingSvg.formatNum threshold
+          + " of zero" ]
+    // An axis of dates says so in every value read off it.
+    | Some(ChartYScale.IncludeZero | ChartYScale.Temporal | ChartYScale.Instant)
+    | None -> []
+
 /// The chart's kind in words — the summary's opening clause. `Stacked` earns a
 /// word only on the two arms where it changes the geometry (the same rule the
 /// lowering itself applies), so a `Stacked = true` Line does not announce a
@@ -2565,6 +2689,10 @@ let private summaryKindWords (kind: ChartKind) (normalized: bool) (plotted: Plot
     | ChartKind.Donut -> "Donut chart"
     | ChartKind.Histogram -> "Histogram"
     | ChartKind.Heatmap -> "Heatmap chart"
+    | ChartKind.BoxPlot -> "Box plot"
+    | ChartKind.RangeBar -> "Range bar chart"
+    | ChartKind.Treemap -> "Treemap"
+    | ChartKind.Sankey -> "Flow diagram"
     | ChartKind.Bar
     | ChartKind.Line
     | ChartKind.Area ->
@@ -2586,6 +2714,9 @@ let private summaryKindWords (kind: ChartKind) (normalized: bool) (plotted: Plot
             + List.last many
             + " chart"
 
+/// A chart's kind in words, for one that has no title.
+let kindWords<'Msg> (spec: ChartSpec<'Msg>) : string = summaryKindWords spec.Kind false [||]
+
 /// Whether a Scatter-only channel is read.
 let private scatterChannel<'Msg> (spec: ChartSpec<'Msg>) (field: string option) : string option =
     match spec.Kind, field with
@@ -2593,11 +2724,14 @@ let private scatterChannel<'Msg> (spec: ChartSpec<'Msg>) (field: string option) 
     | _ -> None
 
 /// Whether the chart's `SortBy` is read: a Bar, Line, Area or Pie whose x is not
-/// temporal (a temporal axis places each row at its date).
+/// temporal (a temporal axis places each row at its date), and a box plot's groups or
+/// a range bar's rows, which stand in the order their names first appear.
 let private sortApplies<'Msg> (spec: ChartSpec<'Msg>) : ChartSort option =
     match spec.SortBy, spec.Kind with
     | _ when isTimeScale spec.XScale -> None
-    | Some sort, (ChartKind.Bar | ChartKind.Line | ChartKind.Area | ChartKind.Pie | ChartKind.Donut) -> Some sort
+    | Some sort,
+      (ChartKind.Bar | ChartKind.Line | ChartKind.Area | ChartKind.Pie | ChartKind.Donut | ChartKind.BoxPlot | ChartKind.RangeBar) ->
+        Some sort
     | _ -> None
 
 /// Phase 2843 (D86) — whether a HORIZONTAL frame is drawn: a `Bar` that declares
@@ -2796,6 +2930,35 @@ let private unfacetedMarkKeys<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) : st
         |> List.toArray
     | _ -> categories
 
+/// The parts of a mark's identity (`data-fuaran-mark`), joined as every mark's are: the
+/// column first, then what tells its marks apart.
+let private markOf (parts: string list) : string = String.concat "|" parts
+
+/// The identities a row's marks carry, in the kinds whose marks are not one a row: what
+/// `rowOfMarkId` looks a clicked one up by.
+let private marksOfRow<'Msg> (spec: ChartSpec<'Msg>) (row: Row) : string list =
+    let text (field: string) =
+        BindingResolver.projectRowFieldString row field
+
+    let name = text spec.XField
+    let withheld = isWithheldRow spec.WithheldField row
+
+    match spec.Kind, spec.YFields with
+    | ChartKind.BoxPlot, [ _; _; median; _; _ ] ->
+        [ if withheld || spec.YFields |> List.forall (presentValueOf row >> Option.isSome) then
+              yield markOf [ median; name ]
+          match spec.OutlierField with
+          | Some field when (presentValueOf row field).IsSome -> yield markOf [ field; name; text field ]
+          | _ -> () ]
+    | ChartKind.RangeBar, [ from; till ] ->
+        [ if withheld then
+              markOf [ from; name ]
+          else
+              markOf [ from; name; text from; text till ] ]
+    | ChartKind.Treemap, [ value ] -> [ markOf (value :: Option.toList (Option.map text spec.GroupField) @ [ name ]) ]
+    | ChartKind.Sankey, [ target; value ] -> [ markOf [ value; name; text target ] ]
+    | _ -> []
+
 /// Phase 933 — the INVERSE of `withMark`: given the `data-fuaran-mark` id read
 /// off a clicked SVG element, recover the row the mark was derived from.
 ///
@@ -2833,6 +2996,8 @@ let rowOfMarkId<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) (markId: string) :
 
     if cut < 0 then
         None
+    elif ChartMarks.isOne spec.Kind then
+        rows |> Seq.tryFind (marksOfRow spec >> List.contains markId)
     else
         let categoryKey = markId.Substring(cut + 1)
         let rowList = List.ofSeq rows
@@ -2840,6 +3005,7 @@ let rowOfMarkId<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) (markId: string) :
         markCategoryKeys spec rowList
         |> Array.tryFindIndex (fun k -> k = categoryKey)
         |> Option.bind (fun i -> List.tryItem i rowList)
+
 // ─── The lowering ─────────────────────────────────────────────────────────────
 //
 // The lowering is a pipeline of STAGES (Phase 2068), each a pure function of the
@@ -3258,16 +3424,9 @@ let private seriesData<'Msg>
     let facts: string option array array =
         plotted
         |> Array.mapi (fun j s ->
-            match s.FactField with
-            | None -> Array.create n None
-            | Some field ->
-                rows
-                |> List.mapi (fun i r ->
-                    match spans.[j].[i], BindingResolver.projectRowFieldString r field with
-                    | None, _
-                    | _, "" -> None
-                    | Some _, fact -> Some fact)
-                |> List.toArray)
+            rows
+            |> List.mapi (fun i r -> spans.[j].[i] |> Option.bind (fun _ -> factOf s.FactField r))
+            |> List.toArray)
 
     let sizes: float option array =
         match scatterChannel spec spec.SizeField with
@@ -3458,6 +3617,8 @@ module private ValueScale =
         | Some(ChartYScale.SymLog threshold) -> DrawingScales.symLog threshold
         | Some ChartYScale.IncludeZero
         | Some ChartYScale.FitData
+        | Some ChartYScale.Temporal
+        | Some ChartYScale.Instant
         | None -> id
 
     /// How many decades one tick may stand from the next, so that `decades` of them
@@ -3540,7 +3701,10 @@ module private ValueScale =
             List.head ticks, List.last ticks, 1.0, ticks
 
         match scale with
-        | Some ChartYScale.FitData ->
+        | Some ChartYScale.FitData
+        // An axis of dates has a calendar's domain and ticks (`datedAxis`).
+        | Some ChartYScale.Temporal
+        | Some ChartYScale.Instant ->
             let lo, hi = padded lo hi
             niceDomain targetTicks lo hi
         | Some ChartYScale.Log10 -> ended (decadeTicks targetTicks lo hi)
@@ -3624,6 +3788,9 @@ type private ValueAxis =
         /// that one line may mark it. False where either is scaled any other way than
         /// from zero (D91).
         SharedZero: bool
+        /// Phase 3130 (D95) — how an axis of dates that runs ACROSS writes its ticks: each
+        /// one's own words, and those of the day it is in where they go in a row beneath.
+        Dated: ((float -> string) * (float -> string) option) option
     }
 
 /// Phase 3126 (D90) — two axes on one set of gridlines. Each keeps its own nice
@@ -3789,7 +3956,8 @@ let private axisOver
       Right = None
       Scale = scale
       Place = ValueScale.place scale
-      SharedZero = true }
+      SharedZero = true
+      Dated = None }
 
 /// Computes `ValueAxis`.
 let private valueAxis<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (data: SeriesData) : ValueAxis =
@@ -4234,6 +4402,8 @@ let private scaleWords (axis: ValueAxis) : string =
     | Some(ChartYScale.SymLog _) -> " (symmetric log scale)"
     | Some ChartYScale.IncludeZero
     | Some ChartYScale.FitData
+    | Some ChartYScale.Temporal
+    | Some ChartYScale.Instant
     | None -> ""
 
 /// Computes `Frame`.
@@ -4788,6 +4958,56 @@ type private PlotArea =
         XScale: float -> float
     }
 
+/// Ticks' words along an axis that runs across: every tick that can carry its own and
+/// stand clear of the next, by the smallest stride that lets them, the rest `""`. With
+/// `dayText` a second row under them names the day where it changes, kept inside the
+/// canvas and clear of the next name too.
+let private spacedTicks
+    (style: ChartStyle)
+    (tickSize: float)
+    (placeAt: float -> float)
+    (ticks: float list)
+    (text: float -> string)
+    (dayText: (float -> string) option)
+    : string array * (float * string) list =
+    let place (text: string) (at: float) : float =
+        let half = TextMetrics.width tickSize text / 2.0
+        r2 (min (style.Width - half) (max half (placeAt at)))
+
+    let apart (row: (float * string) list) : bool =
+        List.pairwise row
+        |> List.forall (fun ((a, textA), (b, textB)) ->
+            (TextMetrics.width tickSize textA + TextMetrics.width tickSize textB) / 2.0
+            + style.AxisLabelPadding
+            <= b - a)
+
+    let rowsAt (stride: int) =
+        let labelled =
+            ticks
+            |> List.mapi (fun k at -> k, at)
+            |> List.filter (fun (k, _) -> k % stride = 0)
+
+        let named =
+            match dayText with
+            | None -> []
+            | Some dayText ->
+                ("", 0.0) :: (labelled |> List.map (fun (_, at) -> dayText at, at))
+                |> List.pairwise
+                |> List.choose (fun ((before, _), (day, at)) -> if day = before then None else Some(place day at, day))
+
+        labelled |> List.map (fun (_, at) -> placeAt at, text at), named
+
+    let stride =
+        Seq.initInfinite (fun k -> k + 1)
+        |> Seq.find (fun stride ->
+            let own, named = rowsAt stride
+            stride >= ticks.Length || apart own && apart named)
+
+    ticks
+    |> List.mapi (fun k at -> if k % stride = 0 then text at else "")
+    |> List.toArray,
+    snd (rowsAt stride)
+
 /// Computes `PlotArea`.
 let private plotArea<'Msg>
     (style: ChartStyle)
@@ -4939,44 +5159,7 @@ let private plotArea<'Msg>
     // every third, and so on. An unlabelled tick keeps its place, with no words.
     let xClockRows: (string array * (float * string) list) option =
         categoryAxis.XClock
-        |> Option.map (fun (timeText, dayText) ->
-            let place (text: string) (at: float) : float =
-                let half = TextMetrics.width tickSize text / 2.0
-                r2 (min (style.Width - half) (max half (xScaleRaw at)))
-
-            let apart (row: (float * string) list) : bool =
-                List.pairwise row
-                |> List.forall (fun ((a, textA), (b, textB)) ->
-                    (TextMetrics.width tickSize textA + TextMetrics.width tickSize textB) / 2.0
-                    + style.AxisLabelPadding
-                    <= b - a)
-
-            let rowsAt (stride: int) =
-                let labelled =
-                    xTicks
-                    |> List.mapi (fun k at -> k, at)
-                    |> List.filter (fun (k, _) -> k % stride = 0)
-
-                let times = labelled |> List.map (fun (_, at) -> xScaleRaw at, timeText at)
-
-                let named =
-                    ("", 0.0) :: (labelled |> List.map (fun (_, at) -> dayText at, at))
-                    |> List.pairwise
-                    |> List.choose (fun ((before, _), (day, at)) ->
-                        if day = before then None else Some(place day at, day))
-
-                times, named
-
-            let stride =
-                Seq.initInfinite (fun k -> k + 1)
-                |> Seq.find (fun stride ->
-                    let times, named = rowsAt stride
-                    stride >= xTicks.Length || apart times && apart named)
-
-            xTicks
-            |> List.mapi (fun k at -> if k % stride = 0 then timeText at else "")
-            |> List.toArray,
-            snd (rowsAt stride))
+        |> Option.map (fun (timeText, dayText) -> spacedTicks style tickSize xScaleRaw xTicks timeText (Some dayText))
 
     /// The labels the ladder decides on, AS AUTHORED (see below).
     let xLabelsAsAuthored =
@@ -6974,8 +7157,6 @@ let private legendAndTitles<'Msg>
     (axisChrome: AxisChrome)
     : LegendAndTitles =
     let tickSize = frame.TickSize
-    let titleSize = frame.TitleSize
-    let subtitleSize = frame.SubtitleSize
     let subtitleBand = frame.SubtitleBand
     let plotX0 = frame.PlotX0
     let legendEntries = legendLayout.LegendEntries
@@ -7117,36 +7298,8 @@ let private legendAndTitles<'Msg>
                 let row, x = legendLayout.BandPlaces.[j]
                 boxAt j x (top + pitch * float row))
 
-    // ── Visible title (a Label — bigger + emphasised) + the a11y Title ──
-    let titleX, titleAnchor =
-        match style.TitleAlignment with
-        | ChartTitleAlignment.Left -> r2 plotX0, TextAnchor.Start
-        | ChartTitleAlignment.Centre -> r2 ((plotX0 + plotX1) / 2.0), TextAnchor.Middle
-        | ChartTitleAlignment.Right -> r2 plotX1, TextAnchor.End
-
-    let titleShapes =
-        match spec.Title with
-        | Some t ->
-            titleLabels style titleX plotW (textStyle style None titleAnchor titleSize Emphasis.Loud) titleSize t
-        | None -> []
-
-    // ── Subtitle (Phase 878) — the muted line under the title ──
-    //
-    // MUTED (label-role opacity, not full-strength ink) and SMALLER than the
-    // title, sharing its x and its anchor, so the pair reads as one block and
-    // the subtitle is unmistakably subordinate. It draws independently of the
-    // title: an author who sets one and not the other gets what they asked
-    // for, and the top margin has already reserved the line either way.
-    let subtitleShapes =
-        match spec.Subtitle with
-        | Some s ->
-            [ Shape.Label(
-                  titleX,
-                  style.SubtitleBaselineY,
-                  boundText subtitleSize plotW s,
-                  textStyle style (Some style.LabelOpacity) titleAnchor subtitleSize Emphasis.Normal
-              ) ]
-        | None -> []
+    let titleShapes, subtitleShapes =
+        titleBlock style spec.Title spec.Subtitle plotX0 plotX1
 
     { Legend = legend
       LegendBoxes = legendBoxes
@@ -7859,21 +8012,9 @@ let private accessibleSummaryOf<'Msg>
             // Phase 3127 (D91) — a scale other than the linear one from zero is said
             // before any value read on it.
             let scaleClause =
-                let words (axis: string) (scale: ChartYScale option) : string list =
-                    match scale with
-                    | Some ChartYScale.FitData -> [ axis + " does not start at zero" ]
-                    | Some ChartYScale.Log10 -> [ axis + " is logarithmic" ]
-                    | Some(ChartYScale.SymLog threshold) ->
-                        [ axis
-                          + " is symmetric logarithmic, linear within "
-                          + DrawingSvg.formatNum threshold
-                          + " of zero" ]
-                    | Some ChartYScale.IncludeZero
-                    | None -> []
-
-                words "Value axis" valueAxis.Scale
+                scaleClauses "Value axis" valueAxis.Scale
                 @ (match valueAxis.Right with
-                   | Some right -> words "Right axis" right.Scale
+                   | Some right -> scaleClauses "Right axis" right.Scale
                    | None -> [])
 
             let clauses =
@@ -8009,19 +8150,16 @@ let private heatmapGrid<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Heatmap
       Cells = cells
       Withheld = withheld
       Facts =
-        match spec.FactField with
-        | None -> Map.empty
-        | Some field ->
-            keyed
-            |> List.distinctBy (fun (x, y, _) -> x, y)
-            |> List.choose (fun (x, y, r) ->
-                let at = xIndex.[x], rowIndex.[y]
+        keyed
+        |> List.distinctBy (fun (x, y, _) -> x, y)
+        |> List.choose (fun (x, y, r) ->
+            let at = xIndex.[x], rowIndex.[y]
 
-                match BindingResolver.projectRowFieldString r field with
-                | "" -> None
-                | fact when cells.ContainsKey at -> Some(at, fact)
-                | _ -> None)
-            |> Map.ofList }
+            if cells.ContainsKey at then
+                factOf spec.FactField r |> Option.map (fun fact -> at, fact)
+            else
+                None)
+        |> Map.ofList }
 
 /// A declared bound, or the data's own when it is absent or non-finite.
 let private boundOr (declared: float option) (fallback: float) : float =
@@ -8154,6 +8292,24 @@ type internal LayoutMeasures =
         ScatterCells: int
     }
 
+/// A picture with no label, no legend and no plot: what an arm that measures its own adds
+/// to.
+let private unmeasured: LayoutMeasures =
+    { XLabelDegrees = None
+      XLabelStride = 0
+      TruncatedCategoryLabels = 0
+      TruncatedTickLabels = 0
+      TruncatedLegendLabels = 0
+      SuppressedDataLabels = 0
+      SuppressedAnnotationLabels = 0
+      LegendPlacement = ChartLegendPosition.None
+      LegendBandOverflow = None
+      HiddenLegendEntries = 0
+      UnplacedSeriesLabels = 0
+      PlotUnits = 0.0
+      ScatterMarks = 0
+      ScatterCells = 0 }
+
 /// A drawing, and what its lowering measured — read only when asked.
 type private Lowered =
     {
@@ -8240,20 +8396,14 @@ let private sharedMeasures<'Msg>
             |> Seq.length
         | _ -> 0
 
-    { XLabelDegrees = None
-      XLabelStride = 0
-      TruncatedCategoryLabels = 0
-      TruncatedTickLabels = 0
-      TruncatedLegendLabels = truncatedCount (legendLayout.LegendEntries |> Array.map snd) legendLayout.LegendTexts
-      SuppressedDataLabels = declaredDataLabels spec data - List.length dataLabelShapes
-      SuppressedAnnotationLabels = declaredAnnotationLabels data categoryAxis - List.length annotationLabelShapes
-      LegendPlacement = legendLayout.LegendPos
-      LegendBandOverflow = legendLayout.BandOverflow
-      HiddenLegendEntries = hidden
-      UnplacedSeriesLabels = 0
-      PlotUnits = max 0.0 plot.PlotW * max 0.0 plot.PlotH
-      ScatterMarks = 0
-      ScatterCells = 0 }
+    { unmeasured with
+        TruncatedLegendLabels = truncatedCount (legendLayout.LegendEntries |> Array.map snd) legendLayout.LegendTexts
+        SuppressedDataLabels = declaredDataLabels spec data - List.length dataLabelShapes
+        SuppressedAnnotationLabels = declaredAnnotationLabels data categoryAxis - List.length annotationLabelShapes
+        LegendPlacement = legendLayout.LegendPos
+        LegendBandOverflow = legendLayout.BandOverflow
+        HiddenLegendEntries = hidden
+        PlotUnits = max 0.0 plot.PlotW * max 0.0 plot.PlotH }
 
 /// What a chart in the vertical frame measured.
 let private verticalMeasures<'Msg>
@@ -8481,6 +8631,9 @@ module ChartLayoutDiagnostics =
             | NegativeShares count -> "negative-shares", count, 0
             | NonPositiveOnLog(_, _, _, count) -> "non-positive-on-log", count, 0
             | NotAnInstant(_, count) -> "not-an-instant", count, 0
+            | MarkShape _ -> "mark-shape", 1, 0
+            | TooManyFlows(flows, limit) -> "too-many-flows", flows, limit
+            | TooManyFlowNodes(nodes, limit) -> "too-many-flow-nodes", nodes, limit
             | BadBin(bin, bins, problem) ->
                 (match problem with
                  | ChartBins.Problem.Unbounded -> "bin-unbounded"
@@ -8803,35 +8956,8 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
 
             swatches @ labels @ withheldKey
 
-    // ── Title + subtitle (as `legendAndTitles` draws them) ──
-    let titleX, titleAnchor =
-        match style.TitleAlignment with
-        | ChartTitleAlignment.Left -> r2 plotX0, TextAnchor.Start
-        | ChartTitleAlignment.Centre -> r2 ((plotX0 + plotX1) / 2.0), TextAnchor.Middle
-        | ChartTitleAlignment.Right -> r2 plotX1, TextAnchor.End
-
-    let titleShapes =
-        match spec.Title with
-        | Some t ->
-            titleLabels
-                style
-                titleX
-                plotW
-                (textStyle style None titleAnchor style.TitleFontSize Emphasis.Loud)
-                style.TitleFontSize
-                t
-        | None -> []
-
-    let subtitleShapes =
-        match spec.Subtitle with
-        | Some s ->
-            [ Shape.Label(
-                  titleX,
-                  style.SubtitleBaselineY,
-                  boundText style.SubtitleFontSize plotW s,
-                  textStyle style (Some style.LabelOpacity) titleAnchor style.SubtitleFontSize Emphasis.Normal
-              ) ]
-        | None -> []
+    let titleShapes, subtitleShapes =
+        titleBlock style spec.Title spec.Subtitle plotX0 plotX1
 
     // ── The accessible summary (Phase 921's posture, the heatmap's clauses) ──
     let name (s: string) = clampText summaryMaxNameChars s
@@ -8855,49 +8981,34 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
           yield! withheldClause grid.Withheld.Count ]
 
     { Drawing =
-        { ViewBox =
-            { MinX = 0.0
-              MinY = 0.0
-              Width = style.Width
-              Height = style.Height }
-          Shapes =
-            cells
-            @ cellLabels
-            @ rowLabelShapes
-            @ columnLabelShapes
-            @ axisTitles
-            @ legend
-            @ titleShapes
-            @ subtitleShapes
-          Style = emptyStyle
-          Title = spec.Title
-          Description =
-            Some(TextSource.Literal(clampText summaryMaxChars (String.concat summaryClauseSeparator clauses + ".")))
-          Handles = []
-          Manipulation = None }
+        cells
+        @ cellLabels
+        @ rowLabelShapes
+        @ columnLabelShapes
+        @ axisTitles
+        @ legend
+        @ titleShapes
+        @ subtitleShapes
+        |> onCanvas
+            style
+            spec.Title
+            (Some(clampText summaryMaxChars (String.concat summaryClauseSeparator clauses + ".")))
       Measure =
         fun () ->
-            { XLabelDegrees = if n = 0 then None else Some 0.0
-              XLabelStride = min 1 n
-              TruncatedCategoryLabels = truncatedCount grid.XKeys columnLabels + truncatedCount grid.RowKeys rowLabels
-              TruncatedTickLabels = 0
-              TruncatedLegendLabels = 0
-              SuppressedDataLabels =
-                (match spec.DataLabels with
-                 | Some ChartDataLabels.Ends -> List.length values - List.length cellLabels
-                 | _ -> 0)
-              SuppressedAnnotationLabels = 0
-              UnplacedSeriesLabels = 0
-              LegendPlacement =
-                (if List.isEmpty legend then
-                     ChartLegendPosition.None
-                 else
-                     ChartLegendPosition.Right)
-              LegendBandOverflow = None
-              HiddenLegendEntries = 0
-              PlotUnits = max 0.0 plotW * max 0.0 plotH
-              ScatterMarks = 0
-              ScatterCells = 0 }
+            { unmeasured with
+                XLabelDegrees = if n = 0 then None else Some 0.0
+                XLabelStride = min 1 n
+                TruncatedCategoryLabels = truncatedCount grid.XKeys columnLabels + truncatedCount grid.RowKeys rowLabels
+                SuppressedDataLabels =
+                    (match spec.DataLabels with
+                     | Some ChartDataLabels.Ends -> List.length values - List.length cellLabels
+                     | _ -> 0)
+                LegendPlacement =
+                    (if List.isEmpty legend then
+                         ChartLegendPosition.None
+                     else
+                         ChartLegendPosition.Right)
+                PlotUnits = max 0.0 plotW * max 0.0 plotH }
       Readout = fun () -> None }
 
 /// Phase 3129 (D94) — how near a pointer must be to a chart's handle: a target of 24 units
@@ -8986,14 +9097,8 @@ let private handleWords<'Msg> (spec: ChartSpec<'Msg>) (valueAxis: ValueAxis) (in
     let handle = spec.Handles.[index]
 
     match handleKind spec handle, handle.Moves with
-    | DrawingScaleKind.Day, _ -> Temporal.label { Unit = Temporal.Unit.Days; Count = 1 } (int v)
-    | DrawingScaleKind.Instant _, _ ->
-        let step =
-            [ 60000.0; 1000.0 ]
-            |> List.tryFind (fun step -> v % step = 0.0)
-            |> Option.defaultValue 1.0
-
-        Instants.label (Instants.Step.Clock step) v
+    | DrawingScaleKind.Day, _ -> Temporal.dayText (int v)
+    | DrawingScaleKind.Instant _, _ -> Instants.exactText v
     | _, ChartHandleMove.ReferenceLineX _ -> numberKey v
     | _, ChartHandleMove.Point(_, _, field, _) when
         spec.Series
@@ -9147,6 +9252,7 @@ let private readoutOf<'Msg>
          elif categoryAxis.IsContinuousX then 0.0
          else plot.BandW)
       Stops = stops
+      Marks = [||]
       Series = readoutSeries style data
       Legend = legend
       Shares = data.Normalized
@@ -9182,6 +9288,7 @@ let private legendReadout
       Axis = ChartReadoutAxis.Category
       Band = 0.0
       Stops = [||]
+      Marks = [||]
       Series = readoutSeries style data
       Legend = legend
       Shares = data.Normalized
@@ -9385,19 +9492,8 @@ let private lowerVertical<'Msg>
             @ cut annotations.AnnotationLabelShapes
 
     { Drawing =
-        { ViewBox =
-            { MinX = 0.0
-              MinY = 0.0
-              Width = style.Width
-              Height = style.Height }
-          Shapes = shapes
-          Style = emptyStyle
-          Title = spec.Title
-          Description =
-            accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
-            |> Option.map TextSource.Literal
-          Handles = handles
-          Manipulation = None }
+        { onCanvas style spec.Title (accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses) shapes with
+            Handles = handles }
       Measure =
         fun () ->
             verticalMeasures
@@ -9549,17 +9645,24 @@ let rec private placeInPanel (facet: string) (dx: float) (dy: float) (shape: Sha
     | Shape.Ellipse(cx, cy, rx, ry, s) -> Shape.Ellipse(r2 (cx + dx), r2 (cy + dy), rx, ry, st s)
     | Shape.Label(x, y, t, s) -> Shape.Label(r2 (x + dx), r2 (y + dy), t, st s)
 
-/// Phase 2843 (D86) — a horizontal Bar from the stages it shares with the
-/// vertical one (the data, the value axis, the frame's text sizes and titles).
-let private lowerHorizontalBar<'Msg>
+/// The horizontal frame as laid out: its text sizes and titles, its legend, where values
+/// and categories stand, and its chrome.
+[<RequireQualifiedAccess>]
+type private HorizontalFrame =
+    { Frame: Frame
+      Legend: LegendLayout
+      Plot: PlotArea
+      Chrome: AxisChrome }
+
+/// Phase 2843 (D86) — the frame of a horizontal chart, from the stages it shares with the
+/// vertical one: the categories down the left and the value axis along the bottom.
+let private horizontalFrame<'Msg>
     (style: ChartStyle)
     (spec: ChartSpec<'Msg>)
     (data: SeriesData)
     (valueAxis: ValueAxis)
-    (categoryAxis: CategoryAxis)
     (frame: Frame)
-    (layoutClauses: string list)
-    : Lowered =
+    : HorizontalFrame =
     let n = data.N
     let tickSize = frame.TickSize
     let lineHeight = frame.LineHeight
@@ -9597,6 +9700,9 @@ let private lowerHorizontalBar<'Msg>
     // which never tilt.
     let requiredBottom =
         style.CategoryLabelOffsetY
+        + (match valueAxis.Dated with
+           | Some(_, Some _) -> lineHeight
+           | _ -> 0.0)
         + style.AxisLabelPadding
         + lineHeight
         + style.AxisTitleBottomOffset
@@ -9615,7 +9721,8 @@ let private lowerHorizontalBar<'Msg>
     let boundaryY (i: int) : float = r2 (plotY0 + bandH * float i)
 
     let valueXRaw (v: float) : float =
-        plotX0 + (v - niceLo) / (niceHi - niceLo) * plotW
+        let from = valueAxis.Place niceLo
+        plotX0 + (valueAxis.Place v - from) / (valueAxis.Place niceHi - from) * plotW
 
     let valueX (v: float) : float = r2 (valueXRaw v)
 
@@ -9640,12 +9747,6 @@ let private lowerHorizontalBar<'Msg>
           Y2Scale = valueX
           XScaleRaw = valueXRaw
           XScale = valueX }
-
-    // The marks, in the transposed plot: the stage lays its slots out from
-    // `PlotX0`, which here is the plot's top edge.
-    let marks =
-        seriesMarks style spec data valueAxis categoryAxis { frame with PlotX0 = plotY0 } plot
-        |> shownMarks data
 
     let axisStyle = styleStrokeInk style style.AxisOpacity style.AxisStrokeWidth
     let gridStyle = styleStrokeInk style style.GridOpacity style.GridStrokeWidth
@@ -9673,7 +9774,7 @@ let private lowerHorizontalBar<'Msg>
     let axisTitleStyle (anchor: TextAnchor) : DrawStyle =
         textStyle style None anchor tickSize Emphasis.Normal
 
-    let axisChrome: AxisChrome =
+    let chrome: AxisChrome =
         { Axes =
             [ Shape.Line(r2 plotX0, r2 plotY0, r2 plotX0, r2 plotY1, axisStyle)
               Shape.Line(r2 plotX0, r2 plotY1, r2 plotX1, r2 plotY1, axisStyle) ]
@@ -9684,21 +9785,30 @@ let private lowerHorizontalBar<'Msg>
                 Shape.Line(x, r2 plotY0, x, r2 plotY1, gridStyle))
           XGridlines = []
           ZeroLine =
-            if niceLo < 0.0 && niceHi > 0.0 then
+            if niceLo < 0.0 && niceHi > 0.0 && valueAxis.SharedZero then
                 let x = valueX 0.0
                 [ Shape.Line(x, r2 plotY0, x, r2 plotY1, axisStyle) ]
             else
                 []
           TickMarks = tickMarks
           YTickLabels =
-            ticks
-            |> List.map (fun t ->
+            let label (dy: float) (x: float, text: string) =
                 Shape.Label(
-                    valueX t,
-                    r2 (plotY1 + style.CategoryLabelOffsetY),
-                    TextSource.Literal(valueAxis.YTickText t),
+                    x,
+                    r2 (plotY1 + style.CategoryLabelOffsetY + dy),
+                    TextSource.Literal text,
                     labelStyle TextAnchor.Middle
-                ))
+                )
+
+            match valueAxis.Dated with
+            | None -> ticks |> List.map (fun t -> label 0.0 (valueX t, valueAxis.YTickText t))
+            | Some(text, dayText) ->
+                let texts, days = spacedTicks style tickSize valueXRaw ticks text dayText
+
+                (List.zip (List.map valueX ticks) (List.ofArray texts)
+                 |> List.filter (fun (_, text) -> text <> "")
+                 |> List.map (label 0.0))
+                @ List.map (label lineHeight) days
           XLabels =
             categoryTexts
             |> Array.mapi (fun i c ->
@@ -9716,7 +9826,7 @@ let private lowerHorizontalBar<'Msg>
                       Shape.Label(
                           r2 ((plotX0 + plotX1) / 2.0),
                           r2 (style.Height - legendLayout.LegendBandH - style.AxisTitleBottomOffset),
-                          boundText tickSize plotW t,
+                          boundTextWith tickSize plotW frame.YTitleSuffix t,
                           axisTitleStyle TextAnchor.Middle
                       )
               | None -> ()
@@ -9739,6 +9849,39 @@ let private lowerHorizontalBar<'Msg>
                           TextSource.Literal valueAxis.YDisplayUnit.Label,
                           axisTitleStyle TextAnchor.Start
                       ) ] }
+
+    { Frame = frame
+      Legend = legendLayout
+      Plot = plot
+      Chrome = chrome }
+
+/// Phase 2843 (D86) — a horizontal Bar from the stages it shares with the
+/// vertical one (the data, the value axis, the frame's text sizes and titles).
+let private lowerHorizontalBar<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (data: SeriesData)
+    (valueAxis: ValueAxis)
+    (categoryAxis: CategoryAxis)
+    (frame: Frame)
+    (layoutClauses: string list)
+    : Lowered =
+    let n = data.N
+    let laid = horizontalFrame style spec data valueAxis frame
+    let frame = laid.Frame
+    let legendLayout = laid.Legend
+    let plot = laid.Plot
+    let axisChrome = laid.Chrome
+    let plotX0 = frame.PlotX0
+    let plotX1 = plot.PlotX1
+    let plotY1 = plot.PlotY1
+    let valueX = plot.XScale
+
+    // The marks, in the transposed plot: the stage lays its slots out from
+    // `PlotX0`, which here is the plot's top edge.
+    let marks =
+        seriesMarks style spec data valueAxis categoryAxis { frame with PlotX0 = plot.PlotY0 } plot
+        |> shownMarks data
 
     // A reference line addresses the value axis, which runs across: it is drawn
     // and labelled as an x reference line is, keeping its own mark identity.
@@ -9833,34 +9976,25 @@ let private lowerHorizontalBar<'Msg>
         let along = valueScaleAt valueAxis (plotX0, plotX1)
         drawingHandles data true along (along false) (pointAcross data marks plotY1) spec
 
+    let shapes =
+        axisChrome.Gridlines
+        @ axisChrome.ZeroLine
+        @ axisChrome.Axes
+        @ axisChrome.TickMarks
+        @ axisChrome.YTickLabels
+        @ axisChrome.XLabels
+        @ axisChrome.AxisTitles
+        @ (marks.SeriesShapes |> List.map transpose)
+        @ dataLabelShapes
+        @ referenceLineShapes
+        @ titles.Legend
+        @ titles.TitleShapes
+        @ titles.SubtitleShapes
+        @ annotations.AnnotationLabelShapes
+
     { Drawing =
-        { ViewBox =
-            { MinX = 0.0
-              MinY = 0.0
-              Width = style.Width
-              Height = style.Height }
-          Shapes =
-            axisChrome.Gridlines
-            @ axisChrome.ZeroLine
-            @ axisChrome.Axes
-            @ axisChrome.TickMarks
-            @ axisChrome.YTickLabels
-            @ axisChrome.XLabels
-            @ axisChrome.AxisTitles
-            @ (marks.SeriesShapes |> List.map transpose)
-            @ dataLabelShapes
-            @ referenceLineShapes
-            @ titles.Legend
-            @ titles.TitleShapes
-            @ titles.SubtitleShapes
-            @ annotations.AnnotationLabelShapes
-          Style = emptyStyle
-          Title = spec.Title
-          Description =
-            accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
-            |> Option.map TextSource.Literal
-          Handles = handles
-          Manipulation = None }
+        { onCanvas style spec.Title (accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses) shapes with
+            Handles = handles }
       Measure =
         fun () ->
             { sharedMeasures
@@ -9874,7 +10008,7 @@ let private lowerHorizontalBar<'Msg>
                   annotations.AnnotationLabelShapes with
                 XLabelDegrees = if n = 0 then None else Some 0.0
                 XLabelStride = min 1 n
-                TruncatedCategoryLabels = truncatedCount data.Categories categoryTexts }
+                TruncatedCategoryLabels = truncatedCount data.Categories plot.XLabelTexts }
       Readout = fun () -> Some(legendReadout spec style data valueAxis titles.LegendBoxes) }
 
 /// One chart's lowering from its rows read once (Phase 3059): `spec` with its
@@ -10089,23 +10223,11 @@ let private lowerFaceted<'Msg>
                 panel.Drawing.Shapes |> List.map (placeInPanel key dx dy), panel.Measure)
 
         { Drawing =
-            { ViewBox =
-                { MinX = 0.0
-                  MinY = 0.0
-                  Width = style.Width
-                  Height = style.Height }
-              Shapes =
-                List.collect fst panels
-                @ titles.Legend
-                @ titles.TitleShapes
-                @ titles.SubtitleShapes
-              Style = emptyStyle
-              Title = spec.Title
-              Description =
-                accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses
-                |> Option.map TextSource.Literal
-              Handles = []
-              Manipulation = None }
+            List.collect fst panels
+            @ titles.Legend
+            @ titles.TitleShapes
+            @ titles.SubtitleShapes
+            |> onCanvas style spec.Title (accessibleSummaryOf spec data valueAxis categoryAxis frame layoutClauses)
           Measure =
             fun () ->
                 facetedMeasures
@@ -10113,21 +10235,1180 @@ let private lowerFaceted<'Msg>
                     (panels |> List.map (fun (_, measure) -> measure ()))
           Readout = fun () -> Some(legendReadout spec style data valueAxis titles.LegendBoxes) }
 
+// ═══ Boxes, spans, tiles and flows (Phase 3130, D95) ════════════════════════
+//
+//  Four kinds whose marks are not a value a category: `BoxPlot`, `RangeBar`, `Treemap`
+//  and `Sankey`. `ChartMarks` reads the rows and says what is wrong with them,
+//  `ChartGeometry` places tiles, nodes and ribbons, and this section draws them.
+//
+//  A box plot and a range bar are drawn in the frame a `Bar` has, either way up, over one
+//  band a group (`laneFrame`), so their margins, labels, ticks and titles are its own. A
+//  treemap and a flow diagram have no axis and take the whole width (`plainFrame`).
+//
+//  Each arm answers with the marks a client steps through (`ChartReadout.Marks`) in the
+//  order they are read, from the very numbers and words they were drawn with.
+//
+//  D95 states every constant below, and `chart-lowering/marks/` pins them for every host.
+
+/// What the four arms hand their caller.
+let private laid
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (clauses: string list)
+    (shapes: Shape list)
+    (measure: unit -> LayoutMeasures)
+    (marks: unit -> ChartReadoutMark array)
+    : Lowered =
+    { Drawing =
+        shapes
+        |> onCanvas
+            style
+            spec.Title
+            (Some(clampText summaryMaxChars (String.concat summaryClauseSeparator clauses + ".")))
+      Measure = measure
+      Readout = fun () -> Some(markReadout (marks ())) }
+
+/// A name as a summary says it.
+let private said (name: string) : string = clampText summaryMaxNameChars name
+
+/// "1 box", "2 boxes".
+let private counted (count: int) (one: string) (many: string) : string =
+    sprintf "%d %s" count (if count = 1 then one else many)
+
+// ── The frame a box plot and a range bar are drawn in ───────────────────────
+
+/// How far the ends of an axis of dates stand beyond its first and last date, as a share
+/// of the time between them: room for a milestone's mark at either.
+[<Literal>]
+let private DatedAxisRoom = 0.025
+
+/// The least length of a span along its axis, in drawing units.
+[<Literal>]
+let private SpanLeast = 2.0
+
+/// How strongly a span is filled, so that two that overlap show that they do.
+[<Literal>]
+let private SpanOpacity = 0.8
+
+/// A milestone's mark: a square on its corner, this far across.
+[<Literal>]
+let private MilestoneSize = 12.0
+
+/// How strongly a box is filled: its outline, its median and its whiskers are the ink's.
+[<Literal>]
+let private BoxOpacity = 0.35
+
+/// An outlier's radius.
+[<Literal>]
+let private OutlierRadius = 3.0
+
+/// The most groups whose medians a summary names one by one.
+[<Literal>]
+let private MediansNamed = 4
+
+/// A value axis of dates or instants (D95): the calendar's ticks over the time the rows
+/// hold, and a little room beyond each end that no tick stands in.
+let private datedAxis (style: ChartStyle) (instants: bool) (places: float list) : ValueAxis =
+    let places = List.toArray places
+
+    let lo, hi =
+        if instants then
+            Instants.domain places
+        else
+            let lo, hi = Temporal.domain (Array.map int places)
+            float lo, float hi
+
+    /// The step an x axis of time would take, or the next finer that ticks twice: one date
+    /// alone tells nobody how long anything is.
+    let rec stepped (maxTicks: int) =
+        let step =
+            if instants then
+                Instants.chooseStep maxTicks lo hi
+            else
+                Instants.Step.Calendar(Temporal.chooseStep maxTicks (int lo) (int hi))
+
+        let ticks, text =
+            match step with
+            | Instants.Step.Calendar days when not instants ->
+                Temporal.ticks days (int lo) (int hi) |> List.map float, (fun v -> Temporal.label days (int v))
+            | step -> Instants.ticks step lo hi, Instants.label step
+
+        if ticks.Length < 2 then
+            stepped (maxTicks + 1)
+        else
+            step, ticks, text
+
+    let step, ticks, text = stepped (int style.TargetTickCount + 1)
+
+    let room = (hi - lo) * DatedAxisRoom
+
+    { axisOver style None false None (lo - room, hi + room, 1.0, ticks) with
+        YDisplayUnit = noDisplayUnit
+        YTickText = text
+        TipValueText =
+            (if instants then
+                 Instants.exactText
+             else
+                 int >> Temporal.dayText)
+        SharedZero = false
+        Dated =
+            match step with
+            | Instants.Step.Clock stepMs -> Some(Instants.timeText stepMs, Some Instants.dayText)
+            | _ -> Some(text, None) }
+
+/// One band a name in the frame of a `Bar`, upright or across.
+type private LaneFrame =
+    {
+        ValueAxis: ValueAxis
+        Plot: PlotArea
+        /// How thick a mark is across its band.
+        Thickness: float
+        Horizontal: bool
+        /// Everything but the marks, on either side of them.
+        Beneath: Shape list
+        Above: Shape list
+        Measure: unit -> LayoutMeasures
+    }
+
+let private laneFrame<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (names: string array)
+    (values: float list)
+    : LaneFrame =
+    let dated = ChartMarks.onTime spec
+    let instants = spec.YScale = Some ChartYScale.Instant
+    let horizontal = spec.Orientation = Orientation.Horizontal
+
+    // A `Bar` over the names with one series that has no column, and so no title of its
+    // own and nothing to draw: the stages lay its axes out and draw no mark.
+    let bar =
+        { spec with
+            Kind = ChartKind.Bar
+            YFields = [ "" ]
+            YTitle =
+                (if instants && spec.YTitle.IsNone then
+                     Some(TextSource.Literal "UTC")
+                 else
+                     spec.YTitle)
+            SortBy = None
+            WithheldField = None
+            FactField = None
+            DataLabels = None }
+
+    let rows =
+        names
+        |> Array.toList
+        |> List.map (fun name -> Map [ spec.XField, (name :> obj) ])
+
+    let data =
+        let read = seriesData [] [||] bar rows
+
+        if values.IsEmpty then
+            read
+        else
+            { read with
+                DataMin = List.min values
+                DataMax = List.max values }
+
+    let valueAxis =
+        if dated then
+            datedAxis style instants values
+        else
+            valueAxis style bar data
+
+    let categoryAxis = categoryAxis None style bar rows data
+
+    let frame =
+        let frame = frame style bar data valueAxis categoryAxis
+
+        if instants && spec.YTitle.IsSome then
+            { frame with YTitleSuffix = " (UTC)" }
+        else
+            frame
+
+    let frame, legendLayout, plot, chrome =
+        if horizontal then
+            let laid = horizontalFrame style bar data valueAxis frame
+            laid.Frame, laid.Legend, laid.Plot, laid.Chrome
+        else
+            let legendLayout = legendLayout style bar data frame false
+            let plot = plotArea style bar data valueAxis categoryAxis frame legendLayout
+            frame, legendLayout, plot, axisChrome style bar data valueAxis categoryAxis frame legendLayout plot
+
+    let titles = legendAndTitles style bar frame legendLayout plot chrome
+
+    { ValueAxis = valueAxis
+      Plot = plot
+      Thickness = r2 (min style.BarMaxThickness (plot.BandW * style.BarGroupWidthFraction * style.BarWidthFraction))
+      Horizontal = horizontal
+      Beneath =
+        chrome.Gridlines
+        @ chrome.XGridlines
+        @ chrome.ZeroLine
+        @ chrome.Axes
+        @ chrome.TickMarks
+        @ chrome.YTickLabels
+        @ chrome.XLabels
+        @ chrome.AxisTitles
+      Above = titles.TitleShapes @ titles.SubtitleShapes
+      Measure =
+        fun () ->
+            if horizontal then
+                { sharedMeasures style bar data categoryAxis legendLayout plot [] [] with
+                    XLabelDegrees = if names.Length = 0 then None else Some 0.0
+                    XLabelStride = min 1 names.Length
+                    TruncatedCategoryLabels = truncatedCount names plot.XLabelTexts }
+            else
+                verticalMeasures style bar data valueAxis categoryAxis frame legendLayout plot [] [] [] 0 }
+
+/// A lane chart's marks as a client reads them, and as they are painted: laid out upright,
+/// and turned for a horizontal chart.
+let private laneMark
+    (frame: LaneFrame)
+    (id: string)
+    (title: string)
+    (lines: (string * string) list)
+    (state: ChartReadoutState)
+    (centre: float)
+    (thickness: float)
+    (a: float)
+    (b: float)
+    : ChartReadoutMark =
+    let x0, x1 = r2 (centre - thickness / 2.0), r2 (centre + thickness / 2.0)
+    // One of no length is still somewhere a reader can stand.
+    let middle, reach = (a + b) / 2.0, max (SpanLeast / 2.0) (abs (a - b) / 2.0)
+    let y0, y1 = r2 (middle - reach), r2 (middle + reach)
+
+    { MarkId = id
+      Title = title
+      Lines = List.toArray lines
+      State = state
+      X0 = if frame.Horizontal then y0 else x0
+      Y0 = if frame.Horizontal then x0 else y0
+      X1 = if frame.Horizontal then y1 else x1
+      Y1 = if frame.Horizontal then x1 else y1
+      Ribbon = None }
+
+let private paintedOver (frame: LaneFrame) (marks: Shape list) : Shape list =
+    frame.Beneath
+    @ (if frame.Horizontal then List.map transpose marks else marks)
+    @ frame.Above
+
+/// A lane something is withheld in (D38): the placeholder's outline over the whole axis,
+/// which is the same whatever is behind it.
+let private withheldLane (style: ChartStyle) (frame: LaneFrame) (id: string) (name: string) (centre: float) =
+    let from, till = frame.ValueAxis.NiceLo, frame.ValueAxis.NiceHi
+    let a, b = frame.Plot.YScale from, frame.Plot.YScale till
+    let half = frame.Thickness / 2.0
+
+    Shape.Rectangle(
+        r2 (centre - half),
+        min a b,
+        frame.Thickness,
+        r2 (abs (a - b)),
+        None,
+        { (withheldStyle style |> withTip (name + tipSeparator + withheldWord)) with
+            MarkId = Some id }
+    ),
+    laneMark frame id name [ "", withheldWord ] ChartReadoutState.Withheld centre frame.Thickness a b
+
+let private lowerBoxes<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.Lanes<ChartMarks.Group>)
+    : Lowered =
+    let groups = List.toArray read.Lanes
+    let rowArray = List.toArray rows
+    let fields = List.toArray spec.YFields
+    let median = fields.[2]
+    let outlierField = Option.defaultValue "" spec.OutlierField
+
+    let frame =
+        laneFrame
+            style
+            spec
+            (groups |> Array.map _.Name)
+            [ for g in groups do
+                  match g.Box with
+                  | Some(five, _) ->
+                      yield five.[0]
+                      yield five.[4]
+                  | None -> ()
+
+                  yield! List.map fst g.Outliers ]
+
+    let words = frame.ValueAxis.TipValueText
+    let along = frame.Plot.YScale
+    let half = frame.Thickness / 2.0
+    let colour = colourFor style 0
+    let ink = styleStrokeInk style style.AxisOpacity style.AxisStrokeWidth
+
+    let boxOf (g: ChartMarks.Group) (centre: float) (five: float array) (row: int) =
+        let id = markOf [ median; g.Name ]
+
+        let level (v: float) (reach: float) paint =
+            Shape.Line(r2 (centre - reach), along v, r2 (centre + reach), along v, paint)
+
+        let upper, lower =
+            min (along five.[1]) (along five.[3]), max (along five.[1]) (along five.[3])
+
+        let tall = max 1.0 (r2 (lower - upper))
+
+        let outline paint =
+            Shape.Rectangle(r2 (centre - half), upper, frame.Thickness, tall, None, paint)
+
+        let tip =
+            [ g.Name
+              "median " + words five.[2]
+              "quartiles " + words five.[1] + intervalDash + words five.[3]
+              "range " + words five.[0] + intervalDash + words five.[4] ]
+            |> String.concat tipSeparator
+
+        Shape.Group(
+            [ Shape.Line(centre, along five.[0], centre, along five.[1], ink)
+              Shape.Line(centre, along five.[3], centre, along five.[4], ink)
+              level five.[0] (half / 2.0) ink
+              level five.[4] (half / 2.0) ink
+              outline (styleFillOpacity colour BoxOpacity)
+              outline
+                  { ink with
+                      Fill = Some(Binding.Static(Some "none")) }
+              level five.[2] half (styleStroke style.Ink style.SeriesStrokeWidth) ],
+            { (emptyStyle |> withTip tip |> withFact (factOf spec.FactField rowArray.[row])) with
+                MarkId = Some id }
+        ),
+        laneMark
+            frame
+            id
+            g.Name
+            [ for k in 0..4 -> fields.[k], words five.[k] ]
+            ChartReadoutState.Released
+            centre
+            frame.Thickness
+            (along five.[0])
+            (along five.[4])
+
+    let outlierOf (g: ChartMarks.Group) (centre: float) (v: float, row: int) =
+        let id =
+            markOf
+                [ outlierField
+                  g.Name
+                  BindingResolver.projectRowFieldString rowArray.[row] outlierField ]
+
+        let at = along v
+
+        Shape.Circle(
+            centre,
+            at,
+            OutlierRadius,
+            { (styleFill colour
+               |> withTip (g.Name + tipSeparator + "outlier " + words v)
+               |> withFact (
+                   if g.Box |> Option.exists (fun (_, boxed) -> boxed = row) then
+                       None
+                   else
+                       factOf spec.FactField rowArray.[row]
+               )) with
+                MarkId = Some id }
+        ),
+        laneMark
+            frame
+            id
+            g.Name
+            [ outlierField, words v ]
+            ChartReadoutState.Released
+            centre
+            (2.0 * OutlierRadius)
+            (at - OutlierRadius)
+            (at + OutlierRadius)
+
+    let marks =
+        [ for i in 0 .. groups.Length - 1 do
+              let g = groups.[i]
+              let centre = frame.Plot.CentreX i
+
+              if g.Withheld then
+                  yield withheldLane style frame (markOf [ median; g.Name ]) g.Name centre
+
+              match g.Box with
+              | Some(five, row) -> yield boxOf g centre five row
+              | None -> ()
+
+              yield! g.Outliers |> List.sortBy fst |> List.map (outlierOf g centre) ]
+
+    let medians =
+        [ for g in groups do
+              match g.Box with
+              | Some(five, _) -> yield g.Name, five.[2]
+              | None -> () ]
+
+    let outliers = groups |> Array.sumBy (fun g -> g.Outliers.Length)
+
+    let clauses =
+        [ yield sprintf "%s by %s" (summaryKindWords spec.Kind false [||]) (said spec.XField)
+          yield counted groups.Length "group" "groups"
+          yield! scaleClauses "Value axis" spec.YScale
+          match medians with
+          | [] -> yield (if outliers = 0 then "No values" else "No boxes")
+          | _ when medians.Length <= MediansNamed ->
+              yield
+                  "Medians "
+                  + String.concat ", " (medians |> List.map (fun (name, v) -> said name + " " + words v))
+          | _ ->
+              let low, high = List.minBy snd medians, List.maxBy snd medians
+
+              yield
+                  sprintf
+                      "Medians from %s (%s) to %s (%s)"
+                      (words (snd low))
+                      (said (fst low))
+                      (words (snd high))
+                      (said (fst high))
+          if outliers > 0 then
+              yield counted outliers "outlier" "outliers"
+          if read.Incomplete > 0 then
+              yield counted read.Incomplete "row without a box" "rows without a box"
+          yield! withheldClause (groups |> Array.filter _.Withheld |> Array.length) ]
+
+    laid style spec clauses (paintedOver frame (List.map fst marks)) frame.Measure (fun () ->
+        marks |> List.map snd |> List.toArray)
+
+let private lowerSpans<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.Lanes<ChartMarks.Lane>)
+    : Lowered =
+    let lanes = List.toArray read.Lanes
+    let rowArray = List.toArray rows
+    let fromField, tillField = spec.YFields.[0], spec.YFields.[1]
+
+    let spans =
+        [ for lane in lanes do
+              yield! lane.Spans |> List.map (fun span -> lane.Name, span) ]
+
+    let frame =
+        laneFrame style spec (lanes |> Array.map _.Name) (spans |> List.collect (fun (_, s) -> [ s.From; s.To ]))
+
+    let words = frame.ValueAxis.TipValueText
+    let along = frame.Plot.YScale
+    let colour = colourFor style 0
+
+    let spanOf (name: string) (centre: float) (span: ChartMarks.Span) =
+        let row = rowArray.[span.Row]
+        let text = BindingResolver.projectRowFieldString row
+        let id = markOf [ fromField; name; text fromField; text tillField ]
+        let moment = span.From = span.To
+        let a, b = along span.From, along span.To
+
+        let paint (style: DrawStyle) =
+            let tip =
+                name
+                + tipSeparator
+                + (if moment then
+                       words span.From
+                   else
+                       words span.From + intervalDash + words span.To)
+
+            { (style |> withTip tip |> withFact (factOf spec.FactField row)) with
+                MarkId = Some id }
+
+        if moment then
+            let half = min (MilestoneSize / 2.0) (max (SpanLeast / 2.0) (frame.Thickness / 2.0))
+
+            Shape.Polygon(
+                [ dp centre (r2 (a - half))
+                  dp (r2 (centre + half)) a
+                  dp centre (r2 (a + half))
+                  dp (r2 (centre - half)) a ],
+                paint
+                    { styleStrokeInk style 1.0 style.AxisStrokeWidth with
+                        Fill = Some(Binding.Static(Some colour)) }
+            ),
+            laneMark
+                frame
+                id
+                name
+                [ fromField, words span.From; tillField, words span.To ]
+                ChartReadoutState.Released
+                centre
+                (2.0 * half)
+                (a - half)
+                (a + half)
+        else
+            // Two that meet are a gap apart, which each gives half of.
+            let length = max SpanLeast (abs (a - b) - style.StackSegmentGap)
+            let start = (a + b) / 2.0 - length / 2.0
+
+            Shape.Rectangle(
+                r2 (centre - frame.Thickness / 2.0),
+                r2 start,
+                frame.Thickness,
+                r2 length,
+                None,
+                paint (styleFillOpacity colour SpanOpacity)
+            ),
+            laneMark
+                frame
+                id
+                name
+                [ fromField, words span.From; tillField, words span.To ]
+                ChartReadoutState.Released
+                centre
+                frame.Thickness
+                start
+                (start + length)
+
+    let marks =
+        [ for i in 0 .. lanes.Length - 1 do
+              let lane = lanes.[i]
+              let centre = frame.Plot.CentreX i
+
+              if not lane.Withheld.IsEmpty then
+                  yield withheldLane style frame (markOf [ fromField; lane.Name ]) lane.Name centre
+
+              yield!
+                  lane.Spans
+                  |> List.sortWith (fun a b -> compare a.From b.From)
+                  |> List.map (spanOf lane.Name centre) ]
+
+    let moments = spans |> List.filter (fun (_, s) -> s.From = s.To) |> List.length
+
+    let clauses =
+        [ yield sprintf "%s by %s" (summaryKindWords spec.Kind false [||]) (said spec.XField)
+          yield
+              counted lanes.Length "group" "groups"
+              + (if spans.Length > moments then
+                     ", " + counted (spans.Length - moments) "span" "spans"
+                 else
+                     "")
+              + (if moments > 0 then
+                     ", " + counted moments "milestone" "milestones"
+                 else
+                     "")
+          if spec.YScale <> Some ChartYScale.FitData then
+              yield! scaleClauses "Value axis" spec.YScale
+          match spans with
+          | [] -> yield "No values"
+          | _ ->
+              let first, last =
+                  List.minBy (fun (_, s: ChartMarks.Span) -> s.From) spans,
+                  List.maxBy (fun (_, s: ChartMarks.Span) -> s.To) spans
+
+              yield
+                  sprintf
+                      "From %s (%s) to %s (%s)"
+                      (words (snd first).From)
+                      (said (fst first))
+                      (words (snd last).To)
+                      (said (fst last))
+          if read.Incomplete > 0 then
+              yield counted read.Incomplete "row without a span" "rows without a span"
+          yield! withheldClause (lanes |> Array.sumBy (fun lane -> lane.Withheld.Length)) ]
+
+    laid style spec clauses (paintedOver frame (List.map fst marks)) frame.Measure (fun () ->
+        marks |> List.map snd |> List.toArray)
+
+// ── The frame a treemap and a flow diagram are drawn in ─────────────────────
+
+/// The canvas under the title, and a line at its foot for what the picture leaves out.
+type private PlainFrame =
+    { Box: ChartGeometry.Box
+      Titles: Shape list
+      Note: Shape list }
+
+let private plainFrame<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (note: string list) : PlainFrame =
+    let lineHeight =
+        TextMetrics.lineHeight style.TickFontSize style.TextLineHeightFactor
+
+    let x0, x1 = style.MarginRight, style.Width - style.MarginRight
+    let foot = style.Height - style.MarginRight
+
+    let top =
+        style.MarginTop
+        + (match spec.Subtitle with
+           | Some _ -> TextMetrics.lineHeight style.SubtitleFontSize style.TextLineHeightFactor
+           | None -> 0.0)
+
+    let titleShapes, subtitleShapes = titleBlock style spec.Title spec.Subtitle x0 x1
+
+    { Box =
+        { X0 = x0
+          Y0 = r2 top
+          X1 = x1
+          Y1 = r2 (if note.IsEmpty then foot else foot - lineHeight) }
+      Titles = titleShapes @ subtitleShapes
+      Note =
+        if note.IsEmpty then
+            []
+        else
+            [ Shape.Label(
+                  r2 x0,
+                  r2 (foot + style.TickLabelBaselineDy),
+                  boundText style.TickFontSize (x1 - x0) (TextSource.Literal(String.concat ", " note)),
+                  textStyle style (Some style.LabelOpacity) TextAnchor.Start style.TickFontSize Emphasis.Normal
+              ) ] }
+
+/// The space between a tile's edge and its words.
+[<Literal>]
+let private TilePadding = 5.0
+
+/// The least of a tile, a node or a ribbon that is drawn, in drawing units: a value too
+/// small to see is still there.
+[<Literal>]
+let private LeastDrawn = 1.0
+
+let private shareWords (share: float) : string =
+    exactValueText (Some(Format.Percent(Some 1))) share
+
+/// What a mark's words call a share of, where something is withheld from the total.
+let private totalWords (withheld: int) : string =
+    if withheld > 0 then "of total shown" else "of total"
+
+/// A treemap's group, or all of it where it has none.
+type private TileGroup =
+    { Name: string
+      Colour: string
+      Tiles: ChartMarks.Tile array
+      Total: float }
+
+let private lowerTiles<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.Tiles)
+    : Lowered =
+    let valueField = List.head spec.YFields
+    let rowArray = List.toArray rows
+    let words = exactValueText spec.ValueFormat
+    let total = read.Tiles |> List.fold (fun sum tile -> sum + tile.Value) 0.0
+    let ofTotal = totalWords read.Withheld
+    let grouped = spec.GroupField.IsSome
+
+    let frame =
+        plainFrame
+            style
+            spec
+            [ if read.Tiles.IsEmpty then
+                  yield "no values"
+              yield! withheldClause read.Withheld ]
+
+    // One tile a group, and in it one a member; a treemap without groups is one group
+    // that says nothing of itself.
+    let groups =
+        read.Tiles
+        |> List.groupBy _.Group
+        |> List.mapi (fun g (name, tiles) ->
+            { TileGroup.Name = name
+              Colour = colourFor style g
+              Tiles = List.toArray tiles
+              Total = tiles |> List.fold (fun sum tile -> sum + tile.Value) 0.0 })
+        |> List.toArray
+
+    let size = style.DataLabelFontSize
+    let line = TextMetrics.lineHeight size style.TextLineHeightFactor
+    let strip = line + 2.0 * style.DataLabelPadding
+    let gap = style.HeatmapCellGap
+
+    /// A box drawn in from its neighbours by half the gap, and never away to nothing nor
+    /// out of the plot.
+    let drawnBox (box: ChartGeometry.Box) : ChartGeometry.Box =
+        let inset (edge: float) (a: float) (b: float) =
+            let half = min (gap / 2.0) (max 0.0 ((b - a - LeastDrawn) / 2.0))
+            let a = min (a + half) (edge - LeastDrawn)
+            r2 a, r2 (max (a + LeastDrawn) (b - half))
+
+        let x0, x1 = inset frame.Box.X1 box.X0 box.X1
+        let y0, y1 = inset frame.Box.Y1 box.Y0 box.Y1
+        { X0 = x0; Y0 = y0; X1 = x1; Y1 = y1 }
+
+    let laidGroups =
+        ChartGeometry.tiles frame.Box (groups |> Array.map _.Total)
+        |> Array.map2
+            (fun (group: TileGroup) box ->
+                if not grouped then
+                    group, box, None
+                else
+                    let inner = drawnBox box
+                    let room = inner.Width - 2.0 * TilePadding
+                    let name = TextMetrics.truncateToWidth size room group.Name
+
+                    // The name takes a strip of the group's own, where that leaves its tiles
+                    // the greater part, and is cut to it; else the group goes unnamed.
+                    if inner.Height >= 3.0 * strip && (name = group.Name || name.Length > 3) then
+                        group,
+                        { inner with
+                            Y0 = r2 (inner.Y0 + strip) },
+                        Some(name, inner)
+                    else
+                        group, inner, None)
+            groups
+        |> Array.sortWith (fun (a: TileGroup, _, _) (b: TileGroup, _, _) -> compare b.Total a.Total)
+
+    let headers =
+        [ for group, _, header in laidGroups do
+              match header with
+              | Some(name, inner) ->
+                  Shape.Label(
+                      r2 (inner.X0 + TilePadding),
+                      r2 (inner.Y0 + style.DataLabelPadding + line - TextMetrics.lineHeight size 0.25),
+                      TextSource.Literal name,
+                      textStyle style None TextAnchor.Start size Emphasis.Loud
+                  )
+              | None -> () ]
+
+    let wantsValue = spec.DataLabels = Some ChartDataLabels.Ends
+
+    let tiles =
+        [ for group, box, _ in laidGroups do
+              let placed = ChartGeometry.tiles box (group.Tiles |> Array.map _.Value)
+
+              yield!
+                  Array.zip group.Tiles placed
+                  |> Array.toList
+                  |> List.sortWith (fun (a: ChartMarks.Tile, _) (b: ChartMarks.Tile, _) -> compare b.Value a.Value)
+                  |> List.map (fun (tile, box) ->
+                      let box = drawnBox box
+                      let row = rowArray.[tile.Row]
+                      let share = shareWords (tile.Value / total)
+
+                      let id =
+                          markOf (valueField :: (if grouped then [ group.Name ] else []) @ [ tile.Label ])
+
+                      let ink = ChartPalette.inkOn group.Colour |> Option.defaultValue style.Ink
+
+                      let label (k: int) (text: string) =
+                          Shape.Label(
+                              r2 (box.X0 + TilePadding),
+                              r2 (box.Y0 + TilePadding + line * float (k + 1) - TextMetrics.lineHeight size 0.25),
+                              TextSource.Literal text,
+                              { textStyle style None TextAnchor.Start size Emphasis.Normal with
+                                  Fill = Some(Binding.Static(Some ink)) }
+                          )
+
+                      let fits (lines: int) (text: string) =
+                          TextMetrics.width size text <= box.Width - 2.0 * TilePadding
+                          && line * float lines <= box.Height - 2.0 * TilePadding
+
+                      let named = fits 1 tile.Label
+
+                      let labels =
+                          [ if named then
+                                yield label 0 tile.Label
+
+                                if wantsValue && fits 2 (words tile.Value) then
+                                    yield label 1 (words tile.Value) ]
+
+                      let tip =
+                          [ if grouped then
+                                yield group.Name
+                            yield tile.Label
+                            yield words tile.Value
+                            yield share + " " + ofTotal ]
+                          |> String.concat tipSeparator
+
+                      {| Shape =
+                          Shape.Group(
+                              Shape.Rectangle(
+                                  box.X0,
+                                  box.Y0,
+                                  r2 box.Width,
+                                  r2 box.Height,
+                                  None,
+                                  styleFill group.Colour
+                              )
+                              :: labels,
+                              { (emptyStyle |> withTip tip |> withFact (factOf spec.FactField row)) with
+                                  MarkId = Some id }
+                          )
+                         Labels = labels.Length
+                         Mark =
+                          { MarkId = id
+                            Title = tile.Label
+                            Lines =
+                              [| match spec.GroupField with
+                                 | Some field -> yield field, group.Name
+                                 | None -> ()
+
+                                 yield valueField, words tile.Value
+                                 yield ofTotal, share |]
+                            State = ChartReadoutState.Released
+                            X0 = box.X0
+                            Y0 = box.Y0
+                            X1 = box.X1
+                            Y1 = box.Y1
+                            Ribbon = None } |}) ]
+
+    let clauses =
+        [ yield sprintf "%s of %s by %s" (summaryKindWords spec.Kind false [||]) (said valueField) (said spec.XField)
+          yield
+              counted read.Tiles.Length "tile" "tiles"
+              + (if grouped then
+                     " in " + counted groups.Length "group" "groups"
+                 else
+                     "")
+          match tiles with
+          | [] -> yield "No values"
+          | _ ->
+              let largest = read.Tiles |> List.maxBy _.Value
+              yield sprintf "%s %s" (if read.Withheld > 0 then "Total shown" else "Total") (words total)
+
+              yield sprintf "Largest %s, %s %s" (said largest.Label) (shareWords (largest.Value / total)) ofTotal
+          if read.Empty > 0 then
+              yield counted read.Empty "row of no size" "rows of no size"
+          yield! withheldClause read.Withheld ]
+
+    let placedHeaders = headers.Length
+
+    laid
+        style
+        spec
+        clauses
+        ((tiles |> List.map _.Shape) @ headers @ frame.Note @ frame.Titles)
+        (fun () ->
+            { unmeasured with
+                TruncatedCategoryLabels =
+                    laidGroups
+                    |> Array.filter (fun (group, _, header) ->
+                        header |> Option.exists (fun (name, _) -> name <> group.Name))
+                    |> Array.length
+                SuppressedDataLabels =
+                    tiles.Length * (if wantsValue then 2 else 1) - (tiles |> List.sumBy _.Labels)
+                    + (if grouped then groups.Length - placedHeaders else 0)
+                PlotUnits = max 0.0 frame.Box.Width * max 0.0 frame.Box.Height })
+        (fun () -> tiles |> List.map _.Mark |> List.toArray)
+
+/// How wide a node is.
+[<Literal>]
+let private FlowNodeWidth = 14.0
+
+/// The gap between two nodes of a column, where there is room for it.
+[<Literal>]
+let private FlowNodeGap = 12.0
+
+/// How strongly a ribbon is filled, so that one shows through another.
+[<Literal>]
+let private RibbonOpacity = 0.35
+
+let private lowerFlows<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.Flows)
+    : Lowered =
+    let targetField, valueField = spec.YFields.[0], spec.YFields.[1]
+    let rowArray = List.toArray rows
+    let words (v: float) = exactValueText spec.ValueFormat v
+    let flows = List.toArray read.Flows
+    let names = ChartMarks.nodesOf read.Flows
+    let placeOf = names |> Array.mapi (fun i name -> name, i) |> Map.ofArray
+
+    let frame =
+        plainFrame
+            style
+            spec
+            [ if flows.Length = 0 then
+                  yield "no values"
+              yield! withheldFlowsClause read.Withheld.Length ]
+
+    let box = frame.Box
+
+    let links: ChartGeometry.Link array =
+        flows
+        |> Array.map (fun flow ->
+            { From = placeOf.[flow.Source]
+              Into = placeOf.[flow.Target]
+              Value = flow.Value })
+
+    let layout = ChartGeometry.flow box.Y0 box.Y1 FlowNodeGap names.Length links
+
+    let pitch =
+        if layout.Columns > 1 then
+            (box.Width - FlowNodeWidth) / float (layout.Columns - 1)
+        else
+            0.0
+
+    let left (node: int) =
+        r2 (box.X0 + pitch * float layout.Nodes.[node].Column)
+
+    let right (node: int) = r2 (left node + FlowNodeWidth)
+
+    let ribbons =
+        [ for k in 0 .. flows.Length - 1 do
+              let flow = flows.[k]
+              let ribbon = layout.Ribbons.[k]
+              let x0, x1 = right links.[k].From, left links.[k].Into
+              let middle = r2 ((x0 + x1) / 2.0)
+              let thick = max LeastDrawn ribbon.Thickness
+              let y0, y1 = r2 ribbon.FromY, r2 ribbon.IntoY
+              let y2, y3 = r2 (ribbon.FromY + thick), r2 (ribbon.IntoY + thick)
+              let id = markOf [ valueField; flow.Source; flow.Target ]
+              let title = flow.Source + " to " + flow.Target
+
+              let fact =
+                  match flow.Rows with
+                  | [ row ] -> factOf spec.FactField rowArray.[row]
+                  | _ -> None
+
+              {| Shape =
+                  Shape.Curve(
+                      [ CurveCommand.MoveTo(dp x0 y0)
+                        CurveCommand.CubicTo(dp middle y0, dp middle y1, dp x1 y1)
+                        CurveCommand.LineTo(dp x1 y3)
+                        CurveCommand.CubicTo(dp middle y3, dp middle y2, dp x0 y2)
+                        CurveCommand.Close ],
+                      { (styleFillOpacity (colourFor style links.[k].From) RibbonOpacity
+                         |> withTip (title + tipSeparator + words flow.Value)
+                         |> withFact fact) with
+                          MarkId = Some id }
+                  )
+                 Value = flow.Value
+                 Mark =
+                  { MarkId = id
+                    Title = title
+                    Lines = [| valueField, words flow.Value |]
+                    State = ChartReadoutState.Released
+                    X0 = x0
+                    Y0 = min y0 y1
+                    X1 = x1
+                    Y1 = max y2 y3
+                    Ribbon =
+                      Some
+                          { FromY = y0
+                            IntoY = y1
+                            Thickness = r2 thick } } |} ]
+        |> List.toArray
+
+    /// A node's two totals in words: one where nothing enters or nothing leaves, or where
+    /// they are the same.
+    let through (node: ChartGeometry.FlowNode) : (string * string) list =
+        let into, out = words node.In, words node.Out
+
+        if node.In <= 0.0 then [ "out", out ]
+        elif node.Out <= 0.0 then [ "in", into ]
+        elif into = out then [ "through", into ]
+        else [ "in", into; "out", out ]
+
+    let nodes =
+        [ for i in 0 .. names.Length - 1 do
+              let node = layout.Nodes.[i]
+              let id = markOf [ spec.XField; names.[i] ]
+              let y = r2 node.Y0
+              let tall = r2 (max LeastDrawn (node.Y1 - node.Y0))
+
+              let tip =
+                  names.[i] :: (through node |> List.map (fun (word, v) -> word + " " + v))
+                  |> String.concat tipSeparator
+
+              Shape.Rectangle(
+                  left i,
+                  y,
+                  FlowNodeWidth,
+                  tall,
+                  None,
+                  { (styleFill (colourFor style i) |> withTip tip) with
+                      MarkId = Some id }
+              ),
+              { MarkId = id
+                Title = names.[i]
+                Lines = List.toArray (through node)
+                State = ChartReadoutState.Released
+                X0 = left i
+                Y0 = y
+                X1 = right i
+                Y1 = r2 (y + tall)
+                Ribbon = None } ]
+        |> List.toArray
+
+    // ── The names, each beside its node, on the side the picture has more of: the thicker
+    //    first, and one that would meet a node or a name already there is left out ──
+    let size = style.DataLabelFontSize
+    let line = TextMetrics.lineHeight size style.TextLineHeightFactor
+    let wantsValue = spec.DataLabels = Some ChartDataLabels.Ends
+
+    let labels =
+        let mutable taken: (float * float * float * float) list = []
+
+        [ for i in
+              [ 0 .. names.Length - 1 ]
+              |> List.sortWith (fun a b -> compare layout.Nodes.[b].Size layout.Nodes.[a].Size) do
+              let node = layout.Nodes.[i]
+              let onRight = 2 * node.Column < layout.Columns - 1
+              let middle = (node.Y0 + node.Y1) / 2.0
+
+              let attempt (text: string) =
+                  let wide = TextMetrics.width size text
+
+                  let x0 =
+                      if onRight then
+                          right i + TilePadding
+                      else
+                          left i - TilePadding - wide
+
+                  let y0 = middle - line / 2.0
+                  let x1, y1 = x0 + wide, y0 + line
+
+                  let meets (a0: float, b0: float, a1: float, b1: float) =
+                      x0 < a1 && a0 < x1 && y0 < b1 && b0 < y1
+
+                  if
+                      x0 >= box.X0
+                      && x1 <= box.X1
+                      && not (List.exists meets taken)
+                      && not (
+                          nodes
+                          |> Array.exists (fun (_, mark) -> meets (mark.X0, mark.Y0, mark.X1, mark.Y1))
+                      )
+                  then
+                      taken <- (x0, y0, x1, y1) :: taken
+
+                      Some(
+                          Shape.Label(
+                              r2 (if onRight then x0 else x1),
+                              r2 (middle + style.TickLabelBaselineDy),
+                              TextSource.Literal text,
+                              textStyle
+                                  style
+                                  None
+                                  (if onRight then TextAnchor.Start else TextAnchor.End)
+                                  size
+                                  Emphasis.Normal
+                          )
+                      )
+                  else
+                      None
+
+              let whole =
+                  if wantsValue then
+                      attempt (names.[i] + tipSeparator + words node.Size)
+                  else
+                      None
+
+              match whole with
+              | Some label -> yield label, 2
+              | None ->
+                  match attempt names.[i] with
+                  | Some label -> yield label, 1
+                  | None -> () ]
+
+    let touched = read.Withheld |> List.collect (fun (a, b) -> [ a; b ]) |> Set.ofList
+
+    let uneven =
+        [ for i in 0 .. names.Length - 1 do
+              let node = layout.Nodes.[i]
+
+              if
+                  node.In > 0.0
+                  && node.Out > 0.0
+                  && words node.In <> words node.Out
+                  && not (touched.Contains names.[i])
+              then
+                  yield names.[i], node ]
+
+    let clauses =
+        [ yield
+              sprintf
+                  "%s of %s from %s to %s"
+                  (summaryKindWords spec.Kind false [||])
+                  (said valueField)
+                  (said spec.XField)
+                  (said targetField)
+          yield counted names.Length "node" "nodes" + ", " + counted flows.Length "flow" "flows"
+          if flows.Length = 0 then
+              yield "No values"
+          else
+              let largest = read.Flows |> List.maxBy _.Value
+
+              let total =
+                  layout.Nodes
+                  |> Array.fold (fun sum node -> sum + max 0.0 (node.Out - node.In)) 0.0
+
+              yield sprintf "Largest %s to %s, %s" (said largest.Source) (said largest.Target) (words largest.Value)
+              yield sprintf "%s %s" (if read.Withheld.IsEmpty then "Total" else "Total shown") (words total)
+          match uneven with
+          | [] -> ()
+          | (name, node) :: more ->
+              yield
+                  sprintf "%s takes in %s and gives out %s" (said name) (words node.In) (words node.Out)
+                  + (if more.IsEmpty then
+                         ""
+                     else
+                         sprintf ", and %d more do not balance" more.Length)
+          if read.Empty > 0 then
+              yield counted read.Empty "row of no size" "rows of no size"
+          yield! withheldFlowsClause read.Withheld.Length ]
+
+    laid
+        style
+        spec
+        clauses
+        ((ribbons
+          |> Array.toList
+          |> List.sortWith (fun a b -> compare b.Value a.Value)
+          |> List.map _.Shape)
+         @ (nodes |> Array.toList |> List.map fst)
+         @ List.map fst labels
+         @ frame.Note
+         @ frame.Titles)
+        (fun () ->
+            { unmeasured with
+                SuppressedDataLabels = names.Length * (if wantsValue then 2 else 1) - List.sumBy snd labels
+                PlotUnits = max 0.0 box.Width * max 0.0 box.Height })
+        (fun () ->
+            // Column by column from the top, each node and then what leaves it, from the top.
+            let leaving =
+                [| 0 .. flows.Length - 1 |]
+                |> Array.groupBy (fun k -> links.[k].From)
+                |> Map.ofArray
+
+            [| for i in
+                   [ 0 .. names.Length - 1 ]
+                   |> List.sortWith (fun a b ->
+                       compare
+                           (layout.Nodes.[a].Column, layout.Nodes.[a].Y0)
+                           (layout.Nodes.[b].Column, layout.Nodes.[b].Y0)) do
+                   yield snd nodes.[i]
+
+                   for k in
+                       Map.tryFind i leaving
+                       |> Option.defaultValue [||]
+                       |> List.ofArray
+                       |> List.sortWith (fun a b -> compare layout.Ribbons.[a].FromY layout.Ribbons.[b].FromY) do
+                       yield ribbons.[k].Mark |])
+
+/// What the rows of one of the four kinds hold, read once.
+[<RequireQualifiedAccess>]
+type private MarkRows =
+    | Boxes of ChartMarks.Lanes<ChartMarks.Group>
+    | Spans of ChartMarks.Lanes<ChartMarks.Lane>
+    | Tiles of ChartMarks.Tiles
+    | Flows of ChartMarks.Flows
+
+/// The rows of one of the four kinds, in drawing order, as what the kind draws, or what is
+/// wrong with them.
+let private markRows<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Result<MarkRows, string> =
+    match ChartMarks.fieldProblem spec, spec.Kind with
+    | Some problem, _ -> Error problem
+    | None, ChartKind.BoxPlot -> ChartMarks.groups spec rows |> Result.map MarkRows.Boxes
+    | None, ChartKind.RangeBar -> ChartMarks.lanes spec rows |> Result.map MarkRows.Spans
+    | None, ChartKind.Treemap -> ChartMarks.tiles spec rows |> Result.map MarkRows.Tiles
+    | None, _ -> ChartMarks.flows spec rows |> Result.map MarkRows.Flows
+
+let private lowerMarks<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (rows: Row list) (read: MarkRows) : Lowered =
+    match read with
+    | MarkRows.Boxes groups -> lowerBoxes style spec rows groups
+    | MarkRows.Spans lanes -> lowerSpans style spec rows lanes
+    | MarkRows.Tiles tiles -> lowerTiles style spec rows tiles
+    | MarkRows.Flows flows -> lowerFlows style spec rows flows
+
 /// The drawing a refused lowering produces (Phase 790) under an explicit style:
 /// the style's canvas, no shapes, and the refusal as the a11y `<desc>` — bounded
 /// output that says why it is empty rather than a blank picture that does not.
 let refusalDrawingWithStyle<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (refusal: ChartRefusal) : DrawingSpec =
-    { ViewBox =
-        { MinX = 0.0
-          MinY = 0.0
-          Width = style.Width
-          Height = style.Height }
-      Shapes = refusalShapes style spec.Title (describeRefusal refusal)
-      Style = emptyStyle
-      Title = spec.Title
-      Description = Some(TextSource.Literal(describeRefusal refusal))
-      Handles = []
-      Manipulation = None }
+    let words = describeRefusal refusal
+    onCanvas style spec.Title (Some words) (refusalShapes style spec.Title words)
 
 /// The refusal drawing under the shipped default style.
 let refusalDrawing<'Msg> (spec: ChartSpec<'Msg>) (refusal: ChartRefusal) : DrawingSpec =
@@ -10136,11 +11417,16 @@ let refusalDrawing<'Msg> (spec: ChartSpec<'Msg>) (refusal: ChartRefusal) : Drawi
 /// What the cost caps admitted (Phase 790): the spec with its series resolved
 /// and the rows read, or a heatmap's rows with the cell grid its cap was
 /// measured on. The drawing and the data table (Phase 2776) are both built from
-/// it, so a chart the caps refuse offers neither.
+/// it, so a chart whose rows or series the caps refuse offers neither. Phase 3130 (D95):
+/// what is wrong with rows that were read is `refusalOf`'s, and refuses the drawing alone,
+/// for the values are as good to read as they ever were.
 [<RequireQualifiedAccess>]
 type private Admitted<'Msg> =
     | Series of ChartSpec<'Msg> * Row list
     | Heatmap of ChartSpec<'Msg> * Row list * HeatmapGrid
+    /// Phase 3130 (D95) — a kind read by `ChartMarks`: its rows in drawing order, and what
+    /// they hold or what is wrong with them, read when first asked for.
+    | Marks of ChartSpec<'Msg> * Row list * Lazy<Result<MarkRows, string>>
 
 /// Phase 3059 — every field a chart's lowering, data table and export read off a
 /// row: the x field, the series, the withheld flag and every column a channel names
@@ -10222,159 +11508,184 @@ let private admit<'Msg>
         else
             Ok fields
 
-    // Phase 2843 (D86) — each facet panel replicates the whole frame, so the
-    // panel count is held to its own cap, refused and never truncated.
-    let capFacets (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
-        match admitted with
-        | Admitted.Series(spec, rows) ->
-            match facetApplies spec with
-            | Some field ->
-                let count = facetKeysOf field rows |> List.length
+    match spec.Kind, spec.YFields with
+    | ChartKind.Heatmap, _ ->
+        capRows ()
+        |> Result.map (fun capped -> Admitted.Heatmap(spec, capped, heatmapGrid spec capped))
+    | kind, _ when ChartMarks.isOne kind ->
+        capRows ()
+        |> Result.map (fun capped ->
+            let drawn = sortedRows spec capped
 
-                if count > limits.MaxFacets then
-                    Error(TooManyFacets(count, limits.MaxFacets))
-                else
-                    Ok admitted
-            | None -> Ok admitted
-        | Admitted.Heatmap _ -> Ok admitted
+            Admitted.Marks(
+                spec,
+                drawn,
+                // What is wrong is said of the rows as they came, as the validator
+                // reads them.
+                lazy
+                    (match ChartMarks.problem spec capped with
+                     | Some problem -> Error problem
+                     | None -> markRows spec drawn)
+            ))
+    // Phase 2568 — derived series are counted only once the rows are read, so the
+    // point cap is applied first; a table with more numeric columns than
+    // `MaxSeries` is the same typed refusal an authored list that long is, never a
+    // truncation to the first `MaxSeries` columns.
+    // Phase 2976 — the order is read off the source before it is capped: the
+    // capped copy is a plain list.
+    | _, [] when spec.Series.IsNone ->
+        match table with
+        | Some t ->
+            // The point cap first, as below; the rows are read once the series are.
+            underCap ()
+            |> Result.bind (fun () ->
+                capSeries (derived (derivedSeriesFieldsOfTable (BindingResolver.statedColumns rows) spec.XField t)))
+            |> Result.map (fun fields ->
+                let spec = { spec with YFields = fields }
+                Admitted.Series(spec, rowsFor spec))
+        | None ->
+            capRows ()
+            |> Result.bind (fun capped ->
+                capSeries (derived (derivedSeriesFieldsIn (BindingResolver.statedColumns rows) spec.XField capped))
+                |> Result.map (fun fields -> Admitted.Series({ spec with YFields = fields }, capped)))
+    | _, authored ->
+        capSeries authored
+        |> Result.bind (fun _ -> capRows ())
+        |> Result.map (fun capped -> Admitted.Series(spec, capped))
 
-    // Phase 3126 (D90) — a share of a total is read off values that add up to it,
-    // so a chart of shares holding a negative value is refused, never drawn.
+/// Why a chart whose rows were read is not drawn, or `None` where it is: the first of the
+/// rules its picture depends on that its rows break. A withheld value is neither read nor
+/// counted.
+let private refusalOf<'Msg> (limits: ChartLimits) (admitted: Admitted<'Msg>) : ChartRefusal option =
     let released (spec: ChartSpec<'Msg>) (rows: Row list) : Row list =
         rows |> List.filter (isWithheldRow spec.WithheldField >> not)
 
-    let capShares (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
-        match admitted with
-        | Admitted.Series(spec, rows) ->
-            let plotted = plottedSeries spec
+    // Phase 2843 (D86) — each facet panel replicates the whole frame, so the panel count is
+    // held to its own cap, refused and never truncated.
+    let facets (spec: ChartSpec<'Msg>) (rows: Row list) =
+        facetApplies spec
+        |> Option.map (fun field -> facetKeysOf field rows |> List.length)
+        |> Option.filter (fun count -> count > limits.MaxFacets)
+        |> Option.map (fun count -> TooManyFacets(count, limits.MaxFacets))
 
-            if normalizedApplies spec plotted then
-                let negatives =
-                    plotted
-                    |> Array.filter _.Stacked
-                    |> Array.sumBy (fun s ->
-                        released spec rows
-                        |> List.filter (fun r -> presentValueOf r s.Field |> Option.exists (fun v -> v < 0.0))
-                        |> List.length)
+    let bins (spec: ChartSpec<'Msg>) (rows: Row list) =
+        if spec.Kind <> ChartKind.Histogram then
+            None
+        else
+            match spec.YFields with
+            | [ _ ] ->
+                rows
+                |> List.map (binBounds spec)
+                |> ChartBins.firstProblem
+                |> Option.map (fun (at, problem) -> BadBin(at + 1, List.length rows, problem))
+            | fields -> Some(TooManySeries(List.length fields, 1))
 
-                if negatives > 0 then
-                    Error(NegativeShares negatives)
-                else
-                    Ok admitted
-            else
-                Ok admitted
-        | Admitted.Heatmap _ -> Ok admitted
-
-    // Phase 3127 (D91) — a value its axis has no place for refuses the chart by name: a
-    // point left out would be a gap that says nothing, and one drawn at the foot of the
-    // plot would be a lie. A withheld value is neither read nor counted.
-    let capLogarithms (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
-        match admitted with
-        | Admitted.Series(spec, rows) when spec.YScale = Some ChartYScale.Log10 || spec.Y2Scale = Some ChartYScale.Log10 ->
-            let unplaced =
-                [ for s in plottedSeries spec do
-                      let scale, format =
-                          if s.Secondary then
-                              spec.Y2Scale, spec.Y2Format
-                          else
-                              spec.YScale, spec.ValueFormat
-
-                      if scale = Some ChartYScale.Log10 then
-                          let fields =
-                              s.Field
-                              :: (match s.Interval with
-                                  | Some iv -> [ iv.Low; iv.High ]
-                                  | None -> [])
-
-                          for r in released spec rows do
-                              for field in fields do
-                                  match presentValueOf r field with
-                                  | Some v when v <= 0.0 -> yield s, r, exactValueText format v
-                                  | _ -> () ]
-
-            match unplaced with
-            | [] -> Ok admitted
-            | (s, r, value) :: _ ->
-                Error(
-                    NonPositiveOnLog(
-                        clampText summaryMaxNameChars s.Words,
-                        clampText summaryMaxNameChars (BindingResolver.projectRowFieldString r spec.XField),
-                        value,
-                        List.length unplaced
-                    )
-                )
-        | _ -> Ok admitted
-
-    let capBins (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
-        match admitted with
-        | Admitted.Series(spec, rows) when spec.Kind = ChartKind.Histogram ->
-            match spec.YFields, rows |> List.map (binBounds spec) |> ChartBins.firstProblem with
-            | [ _ ], Some(at, problem) -> Error(BadBin(at + 1, List.length rows, problem))
-            | [ _ ], None -> Ok admitted
-            | fields, _ -> Error(TooManySeries(List.length fields, 1))
-        | _ -> Ok admitted
-
-    let capInstants (admitted: Admitted<'Msg>) : Result<Admitted<'Msg>, ChartRefusal> =
-        match admitted with
-        | Admitted.Series(spec, rows) when drawsTimeAxis spec && spec.XScale = Some ChartXScale.Instant ->
+    let instants (spec: ChartSpec<'Msg>) (rows: Row list) =
+        if drawsTimeAxis spec && spec.XScale = Some ChartXScale.Instant then
             match
                 rows
                 |> List.map (fun r -> BindingResolver.projectRowFieldString r spec.XField)
                 |> List.filter (ChartColumns.timePlace spec >> Option.isNone)
             with
-            | [] -> Ok admitted
-            | first :: _ as unplaced -> Error(NotAnInstant(clampText summaryMaxNameChars first, List.length unplaced))
-        | _ -> Ok admitted
+            | [] -> None
+            | first :: _ as unplaced -> Some(NotAnInstant(clampText summaryMaxNameChars first, List.length unplaced))
+        else
+            None
 
-    let admitted =
-        match spec.Kind, spec.YFields with
-        // Phase 2655 — a heatmap's work is its CELL GRID (every column × every row,
-        // present or not), which the row cap alone does not bound: n distinct x keys
-        // and n distinct row keys from n rows draw n² cells. The grid is held to the
-        // same Phase-790 `MaxPointsPerSeries` budget — a heatmap is one value series
-        // whose points are its cells — and refused with the same typed case.
-        | ChartKind.Heatmap, _ ->
-            capRows ()
-            |> Result.bind (fun capped ->
-                let grid = heatmapGrid spec capped
-                let cells = grid.XKeys.Length * grid.RowKeys.Length
+    // Phase 3126 (D90) — a share of a total is read off values that add up to it, so a
+    // chart of shares holding a negative value is refused, never drawn.
+    let shares (spec: ChartSpec<'Msg>) (rows: Row list) =
+        let plotted = plottedSeries spec
 
-                if cells > limits.MaxPointsPerSeries then
-                    Error(TooManyPoints(cells, limits.MaxPointsPerSeries))
-                else
-                    Ok(Admitted.Heatmap(spec, capped, grid)))
-        // Phase 2568 — derived series are counted only once the rows are read, so the
-        // point cap is applied first; a table with more numeric columns than
-        // `MaxSeries` is the same typed refusal an authored list that long is, never a
-        // truncation to the first `MaxSeries` columns.
-        // Phase 2976 — the order is read off the source before it is capped: the
-        // capped copy is a plain list.
-        | _, [] when spec.Series.IsNone ->
-            match table with
-            | Some t ->
-                // The point cap first, as below; the rows are read once the series are.
-                underCap ()
-                |> Result.bind (fun () ->
-                    capSeries (derived (derivedSeriesFieldsOfTable (BindingResolver.statedColumns rows) spec.XField t)))
-                |> Result.map (fun fields ->
-                    let spec = { spec with YFields = fields }
-                    Admitted.Series(spec, rowsFor spec))
-            | None ->
-                capRows ()
-                |> Result.bind (fun capped ->
-                    capSeries (derived (derivedSeriesFieldsIn (BindingResolver.statedColumns rows) spec.XField capped))
-                    |> Result.map (fun fields -> Admitted.Series({ spec with YFields = fields }, capped)))
-        | _, authored ->
-            capSeries authored
-            |> Result.bind (fun _ -> capRows ())
-            |> Result.map (fun capped -> Admitted.Series(spec, capped))
+        if normalizedApplies spec plotted then
+            let negatives =
+                plotted
+                |> Array.filter _.Stacked
+                |> Array.sumBy (fun s ->
+                    released spec rows
+                    |> List.filter (fun r -> presentValueOf r s.Field |> Option.exists (fun v -> v < 0.0))
+                    |> List.length)
 
-    admitted
-    |> Result.bind capFacets
-    |> Result.bind capBins
-    |> Result.bind capInstants
-    |> Result.bind capShares
-    |> Result.bind capLogarithms
+            if negatives > 0 then
+                Some(NegativeShares negatives)
+            else
+                None
+        else
+            None
+
+    // Phase 3127 (D91) — a value its axis has no place for refuses the chart by name: a
+    // point left out would be a gap that says nothing, and one drawn at the foot of the
+    // plot would be a lie.
+    let onLogarithm (spec: ChartSpec<'Msg>) (held: (string * Row * Format option * float) list) =
+        match held |> List.filter (fun (_, _, _, v) -> v <= 0.0) with
+        | [] -> None
+        | (series, row, format, v) :: _ as unplaced ->
+            Some(
+                NonPositiveOnLog(
+                    clampText summaryMaxNameChars series,
+                    clampText summaryMaxNameChars (BindingResolver.projectRowFieldString row spec.XField),
+                    exactValueText format v,
+                    List.length unplaced
+                )
+            )
+
+    let logarithms (spec: ChartSpec<'Msg>) (rows: Row list) =
+        onLogarithm
+            spec
+            [ for s in plottedSeries spec do
+                  let scale, format =
+                      if s.Secondary then
+                          spec.Y2Scale, spec.Y2Format
+                      else
+                          spec.YScale, spec.ValueFormat
+
+                  if scale = Some ChartYScale.Log10 then
+                      let fields =
+                          s.Field
+                          :: (match s.Interval with
+                              | Some iv -> [ iv.Low; iv.High ]
+                              | None -> [])
+
+                      for r in released spec rows do
+                          for field in fields do
+                              match presentValueOf r field with
+                              | Some v -> yield s.Words, r, format, v
+                              | None -> () ]
+
+    match admitted with
+    | Admitted.Series(spec, rows) ->
+        [ facets; bins; instants; shares; logarithms ]
+        |> List.tryPick (fun rule -> rule spec rows)
+    // Phase 2655 — a heatmap's work is its CELL GRID (every column × every row, present or
+    // not), which the row cap alone does not bound: n distinct x keys and n distinct row
+    // keys from n rows draw n² cells. The grid is held to the same Phase-790
+    // `MaxPointsPerSeries` budget — a heatmap is one value series whose points are its
+    // cells — and refused with the same typed case.
+    | Admitted.Heatmap(_, _, grid) ->
+        let cells = grid.XKeys.Length * grid.RowKeys.Length
+
+        if cells > limits.MaxPointsPerSeries then
+            Some(TooManyPoints(cells, limits.MaxPointsPerSeries))
+        else
+            None
+    | Admitted.Marks(spec, rows, read) ->
+        match read.Force() with
+        | Error problem -> Some(MarkShape problem)
+        | Ok(MarkRows.Flows flows) ->
+            let count = List.length flows.Flows
+            let nodes = ChartMarks.nodesOf flows.Flows |> Array.length
+
+            if count > limits.MaxFlows then
+                Some(TooManyFlows(count, limits.MaxFlows))
+            elif nodes > limits.MaxFlowNodes then
+                Some(TooManyFlowNodes(nodes, limits.MaxFlowNodes))
+            else
+                None
+        | Ok _ when spec.YScale = Some ChartYScale.Log10 ->
+            ChartMarks.axisNumbers spec rows
+            |> List.map (fun (field, row, v) -> field, row, spec.ValueFormat, v)
+            |> onLogarithm spec
+        | Ok _ -> None
 
 /// Phase 3059 — an admitted chart READ ONCE: a series chart's spec as admitted and
 /// with its layout neutralised, its rows in drawing order and the series read off
@@ -10386,10 +11697,12 @@ let private admit<'Msg>
 type private Read<'Msg> =
     | Series of admitted: ChartSpec<'Msg> * layout: ChartSpec<'Msg> * sorted: Row list * data: SeriesData
     | Heatmap of ChartSpec<'Msg> * Row list * HeatmapGrid
+    | Marks of ChartSpec<'Msg> * Row list * Lazy<Result<MarkRows, string>>
 
 let private readAdmitted<'Msg> (admitted: Admitted<'Msg>) : Read<'Msg> =
     match admitted with
     | Admitted.Heatmap(spec, rows, grid) -> Read.Heatmap(spec, rows, grid)
+    | Admitted.Marks(spec, rows, read) -> Read.Marks(spec, rows, read)
     | Admitted.Series(spec, rows) ->
         let layout, sorted, data = readRows [] [] spec rows
         Read.Series(spec, layout, sorted, data)
@@ -10403,6 +11716,7 @@ let private readAdmitted<'Msg> (admitted: Admitted<'Msg>) : Read<'Msg> =
 /// under a drag.
 let private viewedRead<'Msg> (view: ChartView) (read: Read<'Msg>) : Read<'Msg> =
     match read with
+    | Read.Marks _
     | Read.Heatmap _ -> read
     | Read.Series(spec, layout, sorted, data) ->
         let rest =
@@ -10488,6 +11802,10 @@ let private viewedRead<'Msg> (view: ChartView) (read: Read<'Msg>) : Read<'Msg> =
 let private lowerRead<'Msg> (window: ChartWindow option) (style: ChartStyle) (read: Read<'Msg>) : Lowered =
     match read with
     | Read.Heatmap(spec, _, grid) -> lowerHeatmap style spec grid
+    | Read.Marks(spec, rows, read) ->
+        match read.Force() with
+        | Ok held -> lowerMarks style spec rows held
+        | Error problem -> invalidOp ("a refused chart is not lowered: it " + problem)
     | Read.Series(spec, layout, sorted, data) ->
         match facetApplies layout with
         | Some field -> lowerFaceted style layout field sorted data
@@ -10495,6 +11813,18 @@ let private lowerRead<'Msg> (window: ChartWindow option) (style: ChartStyle) (re
             let window = window |> Option.filter (fun _ -> (ChartColumns.noWindow spec).IsNone)
 
             lowerSortedWith window None (layoutClausesOf spec None) style layout sorted data
+
+/// The reading of a chart that is drawn, or why it is not.
+let private admitDrawn<'Msg>
+    (limits: ChartLimits)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row seq)
+    : Result<Read<'Msg>, ChartRefusal> =
+    admit limits spec rows
+    |> Result.bind (fun admitted ->
+        match refusalOf limits admitted with
+        | Some refusal -> Error refusal
+        | None -> Ok(readAdmitted admitted))
 
 /// Lower under explicit cost caps AND an explicit style (Phase 885), refusing
 /// rather than doing unbounded work (Phase 790). The two parameters compose:
@@ -10508,8 +11838,8 @@ let tryLowerWithStyle<'Msg>
     (spec: ChartSpec<'Msg>)
     (rows: Row seq)
     : Result<DrawingSpec, ChartRefusal> =
-    admit limits spec rows
-    |> Result.map (fun admitted -> (lowerRead None style (readAdmitted admitted)).Drawing)
+    admitDrawn limits spec rows
+    |> Result.map (fun read -> (lowerRead None style read).Drawing)
 
 /// `tryLowerWithStyle`, and what that lowering measured of its own legibility
 /// (Phase 3124, D88): the same drawing, byte for byte, from the same one pass.
@@ -10520,9 +11850,9 @@ let tryLowerWithDiagnostics<'Msg>
     (spec: ChartSpec<'Msg>)
     (rows: Row seq)
     : Result<DrawingSpec * ChartLayoutDiagnostics, ChartRefusal> =
-    admit limits spec rows
-    |> Result.map (fun admitted ->
-        let lowered = lowerRead None style (readAdmitted admitted)
+    admitDrawn limits spec rows
+    |> Result.map (fun read ->
+        let lowered = lowerRead None style read
         lowered.Drawing, ChartLayoutDiagnostics(style, lowered.Measure()))
 
 /// Lower under explicit cost caps and the shipped default style, refusing rather
@@ -10718,17 +12048,50 @@ let private heatmapTable<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) (grid: H
       Rows = List.truncate tableRowLimit cells
       RowCount = List.length cells }
 
+/// The table of a kind read by `ChartMarks` (Phase 3130, D95): the document's own columns
+/// in the order it names them, one row a row, in the order they are drawn.
+let private marksTable<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Accessibility.ChartTable =
+    let text (field: string) =
+        field, (fun row -> BindingResolver.projectRowFieldString row field)
+
+    /// A value: withheld with its row, and otherwise as the chart writes it.
+    let value (field: string) =
+        field,
+        (fun row ->
+            if ChartMarks.onTime spec && not (isWithheldRow spec.WithheldField row) then
+                BindingResolver.projectRowFieldString row field
+            else
+                tableCell spec.ValueFormat (isWithheldRow spec.WithheldField row) (presentValueOf row field))
+
+    let columns =
+        List.map text (ChartMarks.namesOf spec)
+        @ List.map value (ChartMarks.valuesOf spec)
+
+    let headers = List.map fst columns
+
+    { Caption = tableCaption spec false [||]
+      Columns = headers
+      Fields = headers
+      Rows =
+        rows
+        |> List.truncate tableRowLimit
+        |> List.map (fun row -> columns |> List.map (fun (_, cell) -> cell row))
+      RowCount = List.length rows }
+
 /// The table of a chart read once, or `None` when it has no rows.
 let private tableOfRead<'Msg> (read: Read<'Msg>) : Accessibility.ChartTable option =
     match read with
     | Read.Series(_, _, [], _)
+    | Read.Marks(_, [], _)
     | Read.Heatmap(_, [], _) -> None
+    | Read.Marks(spec, rows, _) -> Some(marksTable spec rows)
     | Read.Series(spec, _, sorted, data) -> Some(seriesTable spec sorted data)
     | Read.Heatmap(spec, rows, grid) -> Some(heatmapTable spec rows grid)
 
 /// The data-table alternative of a chart under explicit cost caps: the values
 /// its marks are drawn from, or `None` when there are none to read, because the
-/// caps refuse the chart (it is drawn as the refusal) or it has no rows.
+/// caps refuse to read its rows or its series, or it has no rows. A chart that is
+/// refused for what its rows hold still has its table (Phase 3130, D95).
 let tableModelWith<'Msg>
     (limits: ChartLimits)
     (spec: ChartSpec<'Msg>)
@@ -10837,7 +12200,7 @@ type StagedChart<'Msg>
             table (heldAlone view)
 
     /// The rows in drawing order, an export's records (`sortedRows`): empty for a
-    /// chart the caps refuse.
+    /// chart whose rows or series the caps refuse to read.
     member _.DrawnRows = wholeRows.Force()
 
     /// The rows in drawing order with the values a reader holds in them.
@@ -10850,14 +12213,21 @@ type StagedChart<'Msg>
 /// Read a chart once under explicit cost caps (Phase 3059). Nothing is read until
 /// a drawing, the table or the drawn rows are first asked for.
 let stageWith<'Msg> (limits: ChartLimits) (spec: ChartSpec<'Msg>) (rows: Row seq) : StagedChart<'Msg> =
-    let read = lazy (admit limits spec rows |> Result.map readAdmitted)
+    let admitted = lazy (admit limits spec rows)
+    let read = lazy (admitted.Force() |> Result.map readAdmitted)
+
+    let drawn =
+        lazy
+            (match admitted.Force() |> Result.map (refusalOf limits) with
+             | Ok(Some refusal) -> Error refusal
+             | _ -> read.Force())
 
     StagedChart(
         spec,
         rows,
         limits,
         (fun view style ->
-            read.Force()
+            drawn.Force()
             |> Result.map (fun read ->
                 let lowered = lowerRead view.Window style (viewedRead view read)
                 lowered.Drawing, lowered.Readout)),
@@ -10866,6 +12236,7 @@ let stageWith<'Msg> (limits: ChartLimits) (spec: ChartSpec<'Msg>) (rows: Row seq
             match read.Force() |> Result.map (viewedRead view) with
             | Ok(Read.Series(_, _, sorted, _)) -> sorted
             | Ok(Read.Heatmap(spec, rows, _)) -> sortedRows spec rows
+            | Ok(Read.Marks(_, rows, _)) -> rows
             | Error _ -> [])
     )
 

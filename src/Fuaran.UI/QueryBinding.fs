@@ -191,6 +191,14 @@ let chartXClass (spec: ChartSpec<'Msg>) : BindingSinkClass =
     | _, (ChartKind.Scatter | ChartKind.Histogram) -> BindingSinkClass.Numeric
     | _ -> BindingSinkClass.Categorical
 
+/// The sink class of one of a chart's `yFields` (Phase 3130, D95): a number, but for the
+/// node a flow goes to, which is a name, and a range bar's ends on an axis of dates.
+let chartYClass (spec: ChartSpec<'Msg>) (field: string) : BindingSinkClass =
+    match spec.Kind, spec.YFields with
+    | ChartKind.Sankey, first :: _ when first = field -> BindingSinkClass.Categorical
+    | _ when ChartMarks.onTime spec -> BindingSinkClass.Temporal
+    | _ -> BindingSinkClass.Numeric
+
 let private queryBoundRefsOfNode (n: Node<'Msg>) : QueryBoundRef list =
     // `Node.Id` is a bare string since the swap.
     let nid = n.Id
@@ -237,7 +245,7 @@ let private queryBoundRefsOfNode (n: Node<'Msg>) : QueryBoundRef list =
             for yf in ChartColumns.series spec do
                 acc.Add
                     { Column = yf
-                      Sink = BindingSinkClass.Numeric
+                      Sink = chartYClass spec yf
                       NodeId = nid }
         | _ -> ()
     | NodeKind.Form spec ->

@@ -6555,7 +6555,36 @@ and private renderChartDrawing
                                 : DrawingManipulationControl.ResolvedHandle))
                         | _ -> []
 
+                    let picture view detailsId =
+                        match canvasOf None view reading with
+                        | Some draw -> draw detailsId
+                        | None ->
+                            let svg = svgOf view layout reading
+
+                            Emit.planWith
+                                (attachTo None)
+                                (ElementPlan.VisPlan.loweredChart (
+                                    match detailsId with
+                                    | Some id -> DrawingSvg.withDetails id svg
+                                    | None -> svg
+                                ))
+
+                    let named (otherwise: string) =
+                        match spec.Title with
+                        | Some title -> BindingResolver.resolveTextSource ctx.Sources title
+                        | None -> otherwise
+
                     match reading.Readout(Fuaran.UI.ChartExploration.ChartView.whole, style) with
+                    // Phase 3130 (D95) — a chart whose marks stand on no axis.
+                    | Some whole when whole.Marks.Length > 0 ->
+                        Some(fun detailsId ->
+                            ChartExplorationControl.marked
+                                {| name = named (Fuaran.UI.Charts.kindWords spec)
+                                   size = (style.Width, style.Height)
+                                   marks = whole.Marks
+                                   picture = picture Fuaran.UI.ChartExploration.ChartView.whole detailsId
+                                   hostRef = hostRef
+                                   pick = pick |})
                     | Some whole when
                         whole.Stops.Length > 0
                         || (whole.Series.Length > 1 && whole.Legend.Length > 0)
@@ -6567,26 +6596,10 @@ and private renderChartDrawing
                             let state = BindingResolver.stateJVal ctx.Sources
 
                             ChartExplorationControl.surface
-                                {| name =
-                                    (match spec.Title with
-                                     | Some title -> BindingResolver.resolveTextSource ctx.Sources title
-                                     | None -> "Chart of " + String.concat ", " (whole.Series |> Array.map _.Name))
+                                {| name = named ("Chart of " + String.concat ", " (whole.Series |> Array.map _.Name))
                                    size = (style.Width, style.Height)
                                    readout = fun view -> reading.Readout(view, style)
-                                   picture =
-                                    fun view ->
-                                        match canvasOf None view reading with
-                                        | Some draw -> draw detailsId
-                                        | None ->
-                                            let svg = svgOf view layout reading
-
-                                            Emit.planWith
-                                                (attachTo None)
-                                                (ElementPlan.VisPlan.loweredChart (
-                                                    match detailsId with
-                                                    | Some id -> DrawingSvg.withDetails id svg
-                                                    | None -> svg
-                                                ))
+                                   picture = fun view -> picture view detailsId
                                    hostRef = hostRef
                                    window = inState.Window
                                    held = inState.Held

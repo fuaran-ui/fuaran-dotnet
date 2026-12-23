@@ -102,6 +102,9 @@ public static partial class Fuaran
                 options.ShowNavigator,
                 // Phase 3129 — the values a reader drags.
                 Fs.List((options.Handles ?? Enumerable.Empty<ChartHandle>()).Select(h => h.Inner)),
+                // Phase 3130 — a box plot's outliers and a treemap's groups.
+                options.OutlierField is { } of ? Fs.Some(of) : Fs.None<string>(),
+                options.GroupField is { } gf ? Fs.Some(gf) : Fs.None<string>(),
                 Fs.None<Microsoft.FSharp.Core.FSharpFunc<FsRow, FsAction>>())));
 
     /// <summary>A static (non-data-bound) HTML table.</summary>
@@ -380,6 +383,14 @@ public sealed record ChartOptions
     /// <summary>What a reader can drag on the chart (Phase 3129): threshold lines, markers and
     /// single plotted values, each holding its value under a State key other nodes can read.</summary>
     public IEnumerable<ChartHandle>? Handles { get; init; }
+
+    /// <summary>The column holding a box plot's outliers (Phase 3130), one a row, each under
+    /// its own group's name.</summary>
+    public string? OutlierField { get; init; }
+
+    /// <summary>The column a treemap's tiles are grouped by (Phase 3130): one level, each
+    /// group its own colour. Unset groups none.</summary>
+    public string? GroupField { get; init; }
 
     /// <summary>
     /// An interval on the single series (Phase 2654): the columns holding each

@@ -610,6 +610,8 @@ let chart<'Msg> : ChartSpec<'Msg> =
       BrushStateKey = Option.None
       ShowNavigator = false
       Handles = []
+      OutlierField = Option.None
+      GroupField = Option.None
       OnPointClick = Option.None
       Stacked = false }
 

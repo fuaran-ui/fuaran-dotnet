@@ -283,6 +283,48 @@ let chartTableSsrTests =
                   "every case with values to read offers the table"
           }
 
+          test "a chart refused for what its rows hold still offers its rows (Phase 3130)" {
+              let refused (kind: ChartKind) (ys: string list) (change: ChartSpec<obj> -> ChartSpec<obj>) rows =
+                  let rows = rows |> List.map Map.ofList
+
+                  let spec =
+                      change
+                          { Defaults.chart with
+                              Kind = kind
+                              Source = Binding.Static(Some(Seq.ofList rows))
+                              XField = "a"
+                              YFields = ys }
+
+                  Render.render BindingResolver.empty (Fuaran.chart "refused" spec)
+
+              let cells = [ [ "a", box "One"; "b", box 0.0 ]; [ "a", box "Two"; "b", box 10.0 ] ]
+
+              for name, html in
+                  [ "a logarithm of zero",
+                    refused
+                        ChartKind.Bar
+                        [ "b" ]
+                        (fun c ->
+                            { c with
+                                YScale = Some ChartYScale.Log10 })
+                        cells
+                    "a circle of flows",
+                    refused
+                        ChartKind.Sankey
+                        [ "to"; "b" ]
+                        id
+                        [ [ "a", box "One"; "to", box "Two"; "b", box 1.0 ]
+                          [ "a", box "Two"; "to", box "One"; "b", box 2.0 ] ] ] do
+                  match disclosureOf html with
+                  | Some d ->
+                      let rows =
+                          d.Descendants(XName.Get "tbody") |> Seq.collect _.Elements(XName.Get "tr")
+
+                      Expect.hasLength (List.ofSeq rows) 2 (name + ": every row")
+                      Expect.stringContains html "One" (name + ": as it was given")
+                  | None -> failtestf "%s: no table" name
+          }
+
           test "the disclosure needs no script, and the drawing names it" {
               for name, node in ChartTableCases.cases do
                   let html = renderOn node
