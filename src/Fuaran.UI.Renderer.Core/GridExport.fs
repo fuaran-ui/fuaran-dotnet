@@ -402,14 +402,7 @@ let chartRecords<'Msg>
                     BindingResolver.projectRowFieldString r xField, BindingResolver.projectRowFieldString r rowField)
                 |> List.map (fun r -> [ cell r xField; cell r rowField; valueCell r valueField ])
             | _ ->
-                // The x, bin-end, facet and path-order cells, and the names a mark goes by,
-                // say WHERE a row was drawn, which a withheld row still is; every other
-                // column is a value.
-                let positional =
-                    set (
-                        ChartMarks.namesOf spec
-                        @ List.choose id [ spec.BinEndField; spec.FacetField; spec.PathField ]
-                    )
+                let positional = set (ChartMarks.positionsOf spec)
 
                 sorted
                 |> List.map (fun r ->

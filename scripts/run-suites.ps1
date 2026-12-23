@@ -6,7 +6,7 @@
 .DESCRIPTION
   The one suite runner of this repository. `run.ps1` and `Build.fs`'s `Test` target each choose
   WHICH suites run (the lane, the manifest, the corpus gate) and hand the list here, so the two entry
-  points cannot come to run suites in different ways. The decision record is docs/DECISIONS.md, D99.
+  points cannot come to run suites in different ways. The decision record is docs/DECISIONS.md, D100.
 
   - At most N suites run at once, the longest first by the roster's `seconds`. N is half the logical
     cores, no more than $MaxDegree, unless FUARAN_SUITE_PARALLELISM names another.

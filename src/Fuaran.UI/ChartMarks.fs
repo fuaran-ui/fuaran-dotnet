@@ -129,6 +129,22 @@ module ChartMarks =
         | ChartKind.Sankey, target :: _ -> [ spec.XField; target ]
         | _ -> [ spec.XField ]
 
+    /// The columns that say WHERE a row was drawn, which a withheld row still is: the names
+    /// its mark goes by, and the bin's end, the panel and the path order where the kind
+    /// reads them. Every other column is a value, and a withheld row's reach no file.
+    let positionsOf (spec: ChartSpec<'Msg>) : string list =
+        let channel =
+            match spec.Kind with
+            | ChartKind.Heatmap -> List.truncate 1 spec.YFields
+            | ChartKind.Histogram -> Option.toList spec.BinEndField
+            | ChartKind.Scatter -> List.choose id [ spec.FacetField; spec.PathField ]
+            | ChartKind.Bar
+            | ChartKind.Line
+            | ChartKind.Area -> Option.toList spec.FacetField
+            | _ -> []
+
+        namesOf spec @ channel
+
     /// The columns that hold what a mark is worth, in the same order.
     let valuesOf (spec: ChartSpec<'Msg>) : string list =
         match spec.Kind, spec.YFields with

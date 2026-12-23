@@ -196,7 +196,7 @@ try {
     }
 
     Write-Host '── The runner stopped ──' -ForegroundColor Cyan
-    # Windows only: elsewhere a killed runner has nothing left that could stop its suites (D99).
+    # Windows only: elsewhere a killed runner has nothing left that could stop its suites (D100).
     if ($IsWindows) {
         $body = "Set-Content `"`$PSScriptRoot/{0}.pid`" `$PID; Start-Sleep 120"
         $list = New-Roster ([ordered]@{ a = @{ Body = $body -f 'a' }; b = @{ Body = $body -f 'b' } })
