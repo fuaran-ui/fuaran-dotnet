@@ -60,7 +60,7 @@ fuaran-dotnet/
 | `Fuaran.UI` | The language. §4b typed record tree, Defaults, smart constructors. | `FSharp.Core` only. |
 | `Fuaran.UI.Renderer` | Per-`NodeKind` dispatch to Feliz `ReactElement`. Binding resolution. Reference CSS. | `Fable.Core`, `Feliz`, `Fuaran.UI`. |
 | `Fuaran.UI.Ops` | Tree-op apply engine (§4g) – the 10-op vocabulary + `apply` engine. | `Fuaran.UI`. |
-| `Fuaran.UI.AiTools` | Runtime introspection surface (`fuaran.getNodeState`, §4i). | `Fuaran.UI`. |
+| `Fuaran.UI.AiTools` | Runtime introspection surface (§4i): `fuaran.getNodeState` / `getBindingValue` / `getDerivationTrace` / `getRenderedDom` / `getRuntimeErrors`. Also `fuaran.formFromSchema`, and chart legibility before a render. | `Fuaran.UI`, `Fuaran.UI.Ops`, `Fuaran.UI.Core.Function`, `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Charts`; `Fuaran.Core.Function`. |
 | `Fuaran.UI.Validator` | Build-time F# AST walker (lint rules over author code). | `FSharp.Compiler.Service`. |
 | `Fuaran.UI.OpStream.*` | Op-stream type contract + canonical-JSON + hash-chain; in-memory / SQLite sinks; replay. | `Fuaran.UI` (+ sink backends). |
 | `Fuaran.UI.LayoutObserver.*` | Flag DU + observer interface; in-memory + browser (ResizeObserver) observers. | `Fuaran.UI`. |
