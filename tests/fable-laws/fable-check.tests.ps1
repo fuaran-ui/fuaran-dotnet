@@ -65,9 +65,19 @@
 
     13a. Plenty of memory leaves the cap in charge; little lowers the degree and names memory; less
          than one compile's worth still gives 1; an unreadable figure drops the bound, never the run.
-    13b. The compile count, the cap and the cores are each named when they are the tightest.
+    13b. The job count, the cap and the cores are each named when they are the tightest.
     13c. The override beats the cap and the memory, `1` is still sequential, and it never exceeds the
-         compile count.
+         job count.
+
+  THE POOL (Phase 3258), lifted the same way and run over test doubles, because the property at risk is
+  that a job's failure is lost among the others:
+
+    13d. A step that fails is named with its command and its exit code, the steps after it do not run,
+         and the jobs beside it are still reported.
+    13e. A job that returns nothing is a failure naming its leg, and does not take the others with it.
+    13f. Every step that ran prints one line as it ends, and the output is then reported whole, leg by
+         leg, in the order the legs were queued.
+    13g. Two jobs that would write one directory, or one inside the other, never start.
 
   FABLE'S OWN COMPILATION SEMANTICS, AND THE GROUPING REFUSAL (Phase 1621). Two properties of
   `dotnet fable` that this stage's DESIGN rests on and that nothing had ever executed. They are
@@ -301,7 +311,10 @@ function Assert {
 Write-Host '── fable-check choice of parallelism ──────────────────────' -ForegroundColor Cyan
 
 $gateAst = [Management.Automation.Language.Parser]::ParseFile($gate, [ref] $null, [ref] $null)
-foreach ($wanted in 'function Get-CompileParallelism ', '$FableStageMaxParallelCompiles = ', '$FableCompilePeakMB = ') {
+foreach ($wanted in 'function Get-CompileParallelism ', '$FableStageMaxParallelCompiles = ', '$FableCompilePeakMB = ',
+    '$LegTailLines = ', 'function Get-ExitMeaning ', 'function Get-HostMemory ', 'function Get-HostPressure ', 'function Write-LegFailure ', 'function Invoke-Leg ',
+    'function Add-Timing ', 'function Get-FableTiming ',
+    'function Add-Job ', 'function Get-SharedWrite ', 'function Invoke-Pool ', 'function Get-LegResult ', 'function Receive-Leg ') {
     $found = @($gateAst.EndBlock.Statements | Where-Object { $_.Extent.Text.StartsWith($wanted) })
     if ($found.Count -ne 1) { throw "expected one top-level '$wanted' in $gate, found $($found.Count)" }
     . ([scriptblock]::Create($found[0].Extent.Text))
@@ -326,12 +339,82 @@ Assert-Parallelism 'less memory than one compile needs' 1 'memory' -count 23 -fr
 Assert-Parallelism 'no free memory at all, which is a reading' 1 'memory' -count 23 -freeMB 0
 Assert-Parallelism 'unreadable memory' $cap 'cap' -count 23 -freeMB $null
 Assert-Parallelism 'unreadable memory on a small machine' 2 'cores' -count 23 -freeMB $null -cores 2
-Assert-Parallelism 'fewer compiles than the cap' 1 'compile count' -count 1 -freeMB $plenty
+Assert-Parallelism 'fewer jobs than the cap' 1 'job count' -count 1 -freeMB $plenty
 Assert-Parallelism 'the override beats the cap and the memory' ($cap + 3) 'FUARAN_FABLE_PARALLELISM' -count 23 -freeMB 0 -override "$($cap + 3)"
 Assert-Parallelism 'the override of 1' 1 'FUARAN_FABLE_PARALLELISM' -count 23 -freeMB $plenty -override ' 1 '
-Assert-Parallelism 'an override past the compile count' 2 'compile count' -count 2 -freeMB $plenty -override '12'
+Assert-Parallelism 'an override past the job count' 2 'job count' -count 2 -freeMB $plenty -override '12'
 Assert-Parallelism 'an unparseable override' 2 'memory' -count 23 -freeMB (2 * $FableCompilePeakMB) -override 'not-a-number'
 Assert-Parallelism 'a non-positive override' $cap 'cap' -count 23 -freeMB $plenty -override '0'
+
+# ── 13d-13g. The pool, over test doubles (Phase 3258) ──
+#
+# The gate's own functions again, given jobs that are one-line children. Nothing is compiled.
+
+Write-Host '── fable-check pool ───────────────────────────────────────' -ForegroundColor Cyan
+
+function New-DoubleStep([string] $leg, [string] $command) {
+    @{ Leg = $leg; Exe = 'pwsh'; Arguments = @('-NoProfile', '-Command', $command) }
+}
+
+function Invoke-PoolDouble {
+    # Queues each `@{ Steps; Writes }`, runs the pool two at a time and reports `$report`, as the stage
+    # does. The lists are this function's own, so the failures asserted on are not this script's.
+    param([hashtable[]] $queue, [string[]] $report)
+    $scriptRoot = $PSScriptRoot
+    $failures = New-Object System.Collections.Generic.List[string]
+    $timings = New-Object System.Collections.Generic.List[object]
+    $jobs = New-Object System.Collections.Generic.List[object]
+    foreach ($job in $queue) { Add-Job @job }
+    $text = . {
+        $results = Invoke-Pool -Jobs $jobs -Degree 2
+        foreach ($leg in $report) { [void] (Receive-Leg $leg -Row $leg -State 'ran') }
+    } *>&1 | ForEach-Object { [string] $_ }
+    [pscustomobject]@{ Text = $text -join "`n"; Failures = $failures -join "`n"; Rows = @($timings | ForEach-Object { "$($_.Label) $($_.State)" }) }
+}
+
+$pool = Invoke-PoolDouble -report 'slow', 'red', 'quick' -queue @(
+    @{ Steps = @(New-DoubleStep 'slow' 'Start-Sleep 3; "one from slow"; "two from slow"') }
+    @{ Steps = (New-DoubleStep 'red' '"about to fail"; exit 7'), (New-DoubleStep 'after red' '"must not run"') }
+    @{ Steps = @(New-DoubleStep 'quick' '"one from quick"') }
+)
+Assert 'a failing leg is named with its exit code' ($pool.Failures -match '(?m)^red FAILED \(exit 7 ') $pool.Failures
+Assert 'and with its command' ($pool.Text -match '(?s)LEG FAILED: red\s+command : pwsh -NoProfile -Command "about to fail"; exit 7') $pool.Text
+Assert 'it is the only failure, and a FAILED row beside its siblings' `
+(($pool.Failures -split "`n").Count -eq 1 -and ($pool.Rows -join ', ') -eq 'slow ran, red FAILED, quick ran') "$($pool.Rows -join ', ')`n$($pool.Failures)"
+Assert 'a step after a failed one does not run' ($pool.Text -notmatch 'after red|must not run"?\s*$') $pool.Text
+Assert 'each step that ran prints one line as it ends' `
+(@([regex]::Matches($pool.Text, '(?m)^\s+\[\d/4\] finished (slow|red|quick) \(exit [07], [\d.]+s\)')).Count -eq 3) $pool.Text
+Assert 'the output is whole and in queue order, though the first leg ended last' `
+($pool.Text -match '(?s)finished quick.*finished slow.*one from slow\s+two from slow.*one from quick') $pool.Text
+
+# A runspace that dies leaves no result. The pool hands its runspaces the text of `Invoke-Leg`, so this one,
+# which throws for a single leg, reaches the runspace that leg runs in.
+$lost = & {
+    function Invoke-Leg {
+        param([string] $Exe, [string[]] $Arguments, [switch] $Quiet)
+        if ($Exe -eq 'dies') { throw 'the runspace died' }
+        [pscustomobject]@{ Exit = 0; Seconds = 1; Output = @("ran $Exe"); Command = $Exe }
+    }
+    Invoke-PoolDouble -report 'lost', 'kept' -queue @{ Steps = @(@{ Leg = 'lost'; Exe = 'dies'; Arguments = @('now') }) }, @{ Steps = @(@{ Leg = 'kept'; Exe = 'lives'; Arguments = @() }) }
+}
+Assert 'a leg that returns nothing is a failure naming the leg' `
+($lost.Failures -match '^lost FAILED \(exit none .*the concurrent job returned no result') "$($lost.Failures)`n$($lost.Text)"
+Assert 'and the job beside it is still reported' `
+(($lost.Rows -join ', ') -eq 'lost NO RESULT, kept ran' -and $lost.Text -match 'ran lives') "$($lost.Rows -join ', ')`n$($lost.Text)"
+
+function Assert-Writes {
+    param([string] $what, [bool] $refused, [string[]] $first, [string[]] $second)
+    $step = @(@{ Leg = 'a double'; Exe = 'pwsh'; Arguments = @('-NoProfile', '-Command', 'exit 0') })
+    $message = ''
+    try { [void] (Invoke-PoolDouble -report @() -queue @{ Steps = $step; Writes = $first }, @{ Steps = $step; Writes = $second }) }
+    catch { $message = $_.Exception.Message }
+    Assert $what (($message -match '^two jobs would write one directory: ') -eq $refused) "message: '$message'"
+}
+
+$tempRoot = [IO.Path]::GetTempPath()
+Assert-Writes 'two jobs writing one directory never start' $true (Join-Path $tempRoot 'a'), (Join-Path $tempRoot 'b') (Join-Path $tempRoot 'x' '..' 'b')
+Assert-Writes 'nor one writing inside the other''s' $true (Join-Path $tempRoot 'a') (Join-Path $tempRoot 'a' 'obj')
+Assert-Writes 'directories that only share a prefix are two directories' $false (Join-Path $tempRoot 'a') (Join-Path $tempRoot 'a-2')
 
 # No conditional arm at all — so this package is in the gate's scope only through the reference
 # graph, which is precisely what assertion 3 measures.
@@ -408,13 +491,12 @@ try {
     (@($restores | Where-Object { $_ -match 'crack=True' }).Count -eq 0) ($restores -join "`n")
 
     # That run cracked SelfTest.Armed twice at once: it is an entry AND SelfTest.Root references it.
-    # A crack used to run the F# SDK's ILLink-substitutions target in every project of its closure,
-    # rewriting `obj/<cfg>/<tfm>/ILLink.Substitutions.xml` each time, so two concurrent cracks of one
-    # referenced project raced on that file ("being used by another process"). The stage now turns
-    # the target off for its compiles; no such file may appear anywhere in the scratch tree.
-    $illink = @(Get-ChildItem -Path $scratch -Recurse -File -Filter 'ILLink.Substitutions.xml' -ErrorAction SilentlyContinue)
-    Assert 'concurrent cracks write no ILLink.Substitutions.xml into a shared obj/' `
-    ($illink.Count -eq 0) (($illink | ForEach-Object FullName) -join "`n")
+    # A crack used to rewrite two files in the `obj/` of every project of its closure, so two concurrent
+    # cracks of one referenced project raced on them ("being used by another process"). The stage turns
+    # both off for its pool; neither may appear anywhere in the scratch tree.
+    $rewritten = @(Get-ChildItem -Path $scratch -Recurse -File -Include 'ILLink.Substitutions.xml', '*.assets.cache' -ErrorAction SilentlyContinue)
+    Assert 'concurrent cracks write no ILLink.Substitutions.xml or assets cache into a shared obj/' `
+    ($rewritten.Count -eq 0) (($rewritten | ForEach-Object FullName) -join "`n")
 
     # ── 2. The proof. One source file changes; no list anywhere does. ──
     $defectiveSource | Set-Content -Path (Join-Path $scratch 'SelfTest.Root/Library.fs') -Encoding utf8NoBOM
@@ -552,7 +634,7 @@ try {
 
     # The default degree follows the machine's free memory, so a run on a full one is not held to a
     # number: what is asserted is that the stage says what it ran at and what set it.
-    $choice = '(?m)^\s+parallelism (\d+) over 2 compile\(s\), set by (compile count|cap|cores|memory) \('
+    $choice = '(?m)^\s+parallelism (\d+) over 2 job\(s\), set by (job count|cap|cores|memory) \('
     $degree, $bound = if ($full.Text -match $choice) { [int] $Matches[1], $Matches[2] } else { 0, '' }
     Assert 'the stage names the degree it ran at and the bound that set it' ($degree -gt 0) $full.Text
     Assert 'two independent entries run concurrently unless memory or cores forbid it' `
@@ -593,7 +675,7 @@ try {
     # 13. The parallelism override, and its unreadable-value fallback.
     $sequential = Invoke-Gate -lane 'full' -environment @{ FUARAN_FABLE_PARALLELISM = '1' }
     Assert 'FUARAN_FABLE_PARALLELISM=1 runs the compiles in sequence' `
-    (($sequential.Exit -eq 0) -and ($sequential.Text -match '(?m)^\s+parallelism 1 over 2 compile\(s\), set by FUARAN_FABLE_PARALLELISM')) $sequential.Text
+    (($sequential.Exit -eq 0) -and ($sequential.Text -match '(?m)^\s+parallelism 1 over 2 job\(s\), set by FUARAN_FABLE_PARALLELISM')) $sequential.Text
 
     $garbled = Invoke-Gate -lane 'full' -environment @{ FUARAN_FABLE_PARALLELISM = 'not-a-number' }
     Assert 'an unreadable parallelism override falls back to the default choice' `

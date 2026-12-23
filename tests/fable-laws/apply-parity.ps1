@@ -29,12 +29,17 @@
 
 .PARAMETER KeepOutput
   Leave -OutDir in place after the run.
+
+.PARAMETER NoRestore
+  Restore neither the .NET tools nor the project: the caller has done both. The Fable stage passes
+  it, because a restore rewrites the `obj/` files its other compiles are reading.
 #>
 param(
     [string] $OutDir,
     [string] $Golden,
     [switch] $SkipCompile,
-    [switch] $KeepOutput
+    [switch] $KeepOutput,
+    [switch] $NoRestore
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,20 +63,23 @@ if (-not (Get-Command node -CommandType Application -ErrorAction SilentlyContinu
 }
 
 if (-not $SkipCompile) {
-    $global:LASTEXITCODE = 0
-    & dotnet tool restore | Out-Host
+    if (-not $NoRestore) {
+        $global:LASTEXITCODE = 0
+        & dotnet tool restore | Out-Host
 
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "apply parity: dotnet tool restore failed (exit $LASTEXITCODE)" -ForegroundColor Red
-        exit 1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "apply parity: dotnet tool restore failed (exit $LASTEXITCODE)" -ForegroundColor Red
+            exit 1
+        }
     }
 
     Remove-Item -Recurse -Force -LiteralPath $OutDir -ErrorAction SilentlyContinue
 
     # --noCache: a stale Fable cache must not stand in for the compile under test. The call is not
     # piped, so its own exit status is the one read.
+    $fableArguments = @('fable', $project, '-o', $OutDir, '--noCache') + $(if ($NoRestore) { '--noRestore' })
     $global:LASTEXITCODE = 0
-    & dotnet fable $project -o $OutDir --noCache
+    & dotnet @fableArguments
 
     if ($LASTEXITCODE -ne 0) {
         Write-Host "apply parity: the Fable compile of $project failed (exit $LASTEXITCODE)" -ForegroundColor Red
