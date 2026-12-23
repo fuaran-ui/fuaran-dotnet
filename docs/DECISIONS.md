@@ -10,6 +10,45 @@ consequence.
 
 ---
 
+## 2026-12-23 — D99: the gate's test suites run several at a time, through one runner that both entry points call
+
+**Decided (Phase 3259).** `scripts/run-suites.ps1` runs a list of suites. `run.ps1` and `Build.fs`'s `Test` target choose
+the list, as they did before (the lane, the manifest, the corpus check), and neither starts a suite itself. The suites, the
+tests and the verdict are those of the sequential run.
+
+1. **At most six suites run at once, and no more than half the logical cores.** `FUARAN_SUITE_PARALLELISM` names another
+   number, and one that cannot be read gives the default. The stage cannot end before its longest suite does, and at six it
+   nearly reaches that: 107 s and 109 s for a longest suite of 104 s, against 271 s and 369 s one after another, on a
+   16-core machine doing other work. Four took 121 s and eight took 101 s.
+2. **The longest starts first**, by `seconds` in `test-suites.json`. A wrong value costs time and nothing else.
+3. **Each suite has a temp folder of its own.** The command-line tool's suite writes fixed file names under the temp folder.
+4. **Output is printed whole, in roster order**, with a line as each suite finishes, so a log still says which suite printed
+   what.
+5. **Every suite in the list runs, and every red one is named.** The exit code and the `verify FAILED at` line are those of
+   the first red suite in roster order, so two runs of one red tree name the same suite. A suite that does not start, or
+   exits 0 having printed nothing, is red.
+6. **`FUARAN_SUITE_PARALLELISM=1` is the run as it was:** roster order, live output, stopping at the first red suite. A run
+   that also builds (`run.ps1 -SkipBuild`, where each suite is built as it is run) is always this one: suites share the
+   projects they reference, and one may not write an output folder that another is running from.
+7. **A suite that must run alone says why**, in `alone`. Two do. `Fuaran.UI.Renderer.Web.Tests` drives a real browser and
+   deletes its profile folder when it exits; beside other suites, once in six runs, a helper process of the browser still
+   held a file there and the test failed. `Fuaran.UI.Program.Bench` asserts only that its query commits, so company could not
+   turn it red, but it prints a time that would read as slower code.
+8. **A runner that is stopped stops its suites.** On Windows this holds when the runner is killed, through a job object. On
+   other systems it holds for an interrupt; after a kill the suites run to their own end.
+
+**This degree and the Fable stage's do not add up.** The Fable stage starts when the test stage has ended, in both entry
+points, so at no time do both apply. Each has its own number because their work differs: a Fable compile is bounded by the
+memory it takes, and a suite by the cores it shares.
+
+**What was left alone.** Suites that assert a time run beside the others. Each bound is far above the reading (5 s for a
+chart's lowering, 2 s for a refusal) or compares two readings taken together, and none failed at four, six or eight at a time.
+
+**The gate does not run `scripts/run-suites.tests.ps1`.** Like `fable-check.tests.ps1`, it proves something about the runner
+and nothing about the repository, and it takes about forty seconds. Run it when the runner changes.
+
+---
+
 ## 2026-12-23 — D97: a chart with three real axes is a package over the 3D drawing, turned through state, with no wire form
 
 **Decided (Phase 3131).** `Fuaran.UI.Charts3D` draws data that has three real axes and nothing else: a response surface,

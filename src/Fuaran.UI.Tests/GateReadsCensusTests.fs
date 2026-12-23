@@ -302,6 +302,7 @@ let tests =
                     "launch-demo.ps1"
                     "select-tests.ps1"
                     "fable-check.ps1"
+                    "run-suites.ps1"
                     "fuaran-codes.ps1"
                     "sync-renderer-web.ps1"
                     "check-coverage.mjs"
