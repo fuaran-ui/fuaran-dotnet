@@ -54,7 +54,6 @@ module Fuaran.UI.OpStream.Tests.PersistenceLawsTests
 //      after a telemetry failure through the keyed entry point.
 
 open System
-open System.IO
 open Expecto
 open Fuaran.UI
 open Fuaran.UI.Types
@@ -64,6 +63,7 @@ open Fuaran.UI.OpStream.InMemory
 open Fuaran.UI.OpStream.Sqlite
 open Fuaran.UI.OpStream.Replay
 open Fuaran.UI.Telemetry.Abstractions
+open Fuaran.UI.Testing
 
 module UiApply = Fuaran.UI.Ops.Apply
 module Introspect = Fuaran.UI.Ops.Introspect
@@ -265,26 +265,17 @@ let private nodeCodec: INodeJsonCodec<obj> =
         member _.DecodeNode json =
             JsonDecode.decodeNodeObj json |> Result.mapError CodecError.Decode }
 
-let private freshDbPath () : string =
-    Path.Combine(Path.GetTempPath(), sprintf "fuaran-persistence-laws-%s.db" (Guid.NewGuid().ToString("N")))
-
 /// Run `body` against each durable port in turn. The SQLite leg owns a temp database per run,
-/// deleted in `finally` (best-effort: Microsoft.Data.Sqlite holds its pool open, so deletion may
-/// race — the file is small and the name is unique per run).
+/// which `TempDb` deletes.
 /// (Not private, for the reason given at `eqOpSw`: fuaran#1480's attribution-durability test runs
 /// over the same two ports through the same shipped codecs.)
 let overBothStores (body: string -> IOpStreamCheckpointSink<obj> -> unit) : unit =
     body "InMemory" (InMemorySink.createWithCheckpoints<obj> ())
 
-    let path = freshDbPath ()
+    use db = TempDb.create "persistence-laws"
+    let path = db.Path
 
-    try
-        body "Sqlite" (SqliteSink.createWithCheckpoints<obj> (sprintf "Data Source=%s" path) opCodec nodeCodec)
-    finally
-        try
-            File.Delete path
-        with _ ->
-            ()
+    body "Sqlite" (SqliteSink.createWithCheckpoints<obj> (sprintf "Data Source=%s" path) opCodec nodeCodec)
 
 let private storeTree () : Node<obj> =
     unwrap (mkStack "dash" [ mkLeaf "left"; mkLeaf "right" ])
@@ -357,16 +348,11 @@ let private overBothPortSinks (body: string -> IOpStreamCasSink<obj> -> IOpStrea
     let mem = InMemorySink<obj>()
     body "InMemory" mem mem
 
-    let path = freshDbPath ()
+    use db = TempDb.create "persistence-laws"
+    let path = db.Path
 
-    try
-        let sq = SqliteSink<obj>(sprintf "Data Source=%s" path, opCodec, nodeCodec)
-        body "Sqlite" sq sq
-    finally
-        try
-            File.Delete path
-        with _ ->
-            ()
+    let sq = SqliteSink<obj>(sprintf "Data Source=%s" path, opCodec, nodeCodec)
+    body "Sqlite" sq sq
 
 /// Build a record that chains onto an EXPLICIT head, which is what a compare-and-append caller
 /// has: it holds the head it expects, not the record the head belongs to. (`buildObjRecord` takes
@@ -710,16 +696,11 @@ let tests =
 
               let mem = InMemorySink<obj>()
               run "InMemory" mem mem
-              let path = freshDbPath ()
+              use db = TempDb.create "persistence-laws"
+              let path = db.Path
 
-              try
-                  let sq = SqliteSink<obj>(sprintf "Data Source=%s" path, opCodec, nodeCodec)
-                  run "Sqlite" sq sq
-              finally
-                  try
-                      File.Delete path
-                  with _ ->
-                      ()
+              let sq = SqliteSink<obj>(sprintf "Data Source=%s" path, opCodec, nodeCodec)
+              run "Sqlite" sq sq
 
           testCase "both durable stores refuse a stale-head append with a typed StaleHead naming the actual head"
           <| fun _ ->

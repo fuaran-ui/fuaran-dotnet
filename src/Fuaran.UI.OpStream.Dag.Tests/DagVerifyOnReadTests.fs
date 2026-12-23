@@ -12,6 +12,7 @@ open Fuaran.UI.OpStream.Dag.Abstractions
 open Fuaran.UI.OpStream.Dag.InMemory
 open Fuaran.UI.OpStream.Dag.Sqlite
 open Fuaran.UI.OpStream.TestSupport
+open Fuaran.UI.Testing
 
 // ============================================================================
 //  Phase 793 wired `DagVerify` at the DAG sinks' READ paths; Phase 2716 moved

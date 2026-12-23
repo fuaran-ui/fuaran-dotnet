@@ -1,7 +1,6 @@
 module Fuaran.UI.OpStream.Tests.CheckpointTests
 
 open System
-open System.IO
 open Expecto
 open Fuaran.UI
 open Fuaran.UI.Types
@@ -12,6 +11,7 @@ open Fuaran.UI.OpStream.InMemory
 open Fuaran.UI.OpStream.Sqlite
 open Fuaran.UI.OpStream.Replay
 open Fuaran.UI.OpStream.TestSupport
+open Fuaran.UI.Testing
 
 // ============================================================================
 //  Checkpoint + compaction acceptance.
@@ -398,48 +398,43 @@ let tests =
 
           test "Sqlite — Append + List + Truncate round-trip the new op_checkpoint table" {
               let name = sprintf "fuaran-checkpoint-%s.db" (Guid.NewGuid().ToString("N"))
-              let path = Path.Combine(Path.GetTempPath(), name)
+              use db = TempDb.create "checkpoint"
+              let path = db.Path
               let connStr = sprintf "Data Source=%s" path
 
-              try
-                  // Sqlite checkpoint snapshot round-trip needs a node codec.
-                  // For this test we don't read the snapshot back (we only verify
-                  // schema + truncate + list), so the encodeOnly node codec is
-                  // sufficient — ListCheckpoints with the encodeOnly codec would
-                  // fail at snapshot decode, so we only test AppendCheckpoint +
-                  // TruncateOpsThrough; List/LatestCheckpointAtOrBefore are
-                  // exercised against InMemory above.
-                  let sink: IOpStreamCheckpointSink<TestMsg> =
-                      SqliteSink.createWithCheckpoints connStr testCodec (NodeJsonCodec.encodeOnly ())
+              // Sqlite checkpoint snapshot round-trip needs a node codec.
+              // For this test we don't read the snapshot back (we only verify
+              // schema + truncate + list), so the encodeOnly node codec is
+              // sufficient — ListCheckpoints with the encodeOnly codec would
+              // fail at snapshot decode, so we only test AppendCheckpoint +
+              // TruncateOpsThrough; List/LatestCheckpointAtOrBefore are
+              // exercised against InMemory above.
+              let sink: IOpStreamCheckpointSink<TestMsg> =
+                  SqliteSink.createWithCheckpoints connStr testCodec (NodeJsonCodec.encodeOnly ())
 
-                  let op1 = TreeOp.RemoveNode(NodeId "x"): TreeOp<TestMsg>
-                  let op2 = TreeOp.RemoveNode(NodeId "y"): TreeOp<TestMsg>
-                  let r1 = buildRecord "stream" 1 op1 None (timestamp 100L)
-                  let r2 = buildRecord "stream" 2 op2 (Some r1) (timestamp 200L)
-                  sink.Append r1 |> Async.RunSynchronously
-                  sink.Append r2 |> Async.RunSynchronously
+              let op1 = TreeOp.RemoveNode(NodeId "x"): TreeOp<TestMsg>
+              let op2 = TreeOp.RemoveNode(NodeId "y"): TreeOp<TestMsg>
+              let r1 = buildRecord "stream" 1 op1 None (timestamp 100L)
+              let r2 = buildRecord "stream" 2 op2 (Some r1) (timestamp 200L)
+              sink.Append r1 |> Async.RunSynchronously
+              sink.Append r2 |> Async.RunSynchronously
 
-                  // Build a synthetic checkpoint at sequence 2.
-                  let cp: Checkpoint<TestMsg> =
-                      { StreamId = "stream"
-                        Sequence = 2
-                        PreviousChainHead = r2.Hash
-                        SnapshotHash = String.replicate 64 "a"
-                        Snapshot = buildDashboard ()
-                        Timestamp = DateTimeOffset.FromUnixTimeSeconds 300L }
+              // Build a synthetic checkpoint at sequence 2.
+              let cp: Checkpoint<TestMsg> =
+                  { StreamId = "stream"
+                    Sequence = 2
+                    PreviousChainHead = r2.Hash
+                    SnapshotHash = String.replicate 64 "a"
+                    Snapshot = buildDashboard ()
+                    Timestamp = DateTimeOffset.FromUnixTimeSeconds 300L }
 
-                  sink.AppendCheckpoint cp |> Async.RunSynchronously
+              sink.AppendCheckpoint cp |> Async.RunSynchronously
 
-                  let truncated = sink.TruncateOpsThrough("stream", 1) |> Async.RunSynchronously
+              let truncated = sink.TruncateOpsThrough("stream", 1) |> Async.RunSynchronously
 
-                  Expect.equal truncated 1 "One op truncated (sequence 1)"
+              Expect.equal truncated 1 "One op truncated (sequence 1)"
 
-                  let surviving = sink.Replay("stream", 1, 10) |> Async.RunSynchronously
+              let surviving = sink.Replay("stream", 1, 10) |> Async.RunSynchronously
 
-                  Expect.equal (surviving |> List.map _.Sequence) [ 2 ] "Only sequence 2 survives in the live stream"
-              finally
-                  try
-                      File.Delete path
-                  with _ ->
-                      ()
+              Expect.equal (surviving |> List.map _.Sequence) [ 2 ] "Only sequence 2 survives in the live stream"
           } ]
