@@ -206,7 +206,7 @@ function Start-Suite {
         $suite.Output.Attach($suite.Process)
     }
     catch {
-        if ($suite.Process) { throw }
+        if ($suite.Process) { $suite.Process.Kill($true); throw }
         $suite.Finished = $true
         $suite.Red = $true
         $suite.Exit = 1
