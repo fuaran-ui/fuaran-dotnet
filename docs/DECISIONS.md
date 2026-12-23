@@ -16,9 +16,6 @@ consequence.
 the list, as they did before (the lane, the manifest, the corpus check), and neither starts a suite itself. The suites, the
 tests and the verdict are those of the sequential run.
 
-**`run.ps1` does not call the runner yet.** `Build.fs`'s `Test` target does. `run.ps1` still starts its suites itself, one
-after another, until its own change lands. What this entry says of `run.ps1` is the decision, not yet the script.
-
 1. **At most six suites run at once, and no more than half the logical cores.** `FUARAN_SUITE_PARALLELISM` names another
    number, and one that cannot be read gives the default. The stage cannot end before its longest suite does, and at six it
    nearly reaches that: 107 to 109 s in three runs whose longest suite took 101 to 104 s, against 271 s and 369 s one
