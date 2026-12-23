@@ -18,8 +18,8 @@ tests and the verdict are those of the sequential run.
 
 1. **At most six suites run at once, and no more than half the logical cores.** `FUARAN_SUITE_PARALLELISM` names another
    number, and one that cannot be read gives the default. The stage cannot end before its longest suite does, and at six it
-   nearly reaches that: 107 s and 109 s for a longest suite of 104 s, against 271 s and 369 s one after another, on a
-   16-core machine doing other work. Four took 121 s and eight took 101 s.
+   nearly reaches that: 107 to 109 s in three runs whose longest suite took 101 to 104 s, against 271 s and 369 s one
+   after another, on a 16-core machine doing other work. Four took 121 s and eight took 101 s.
 2. **The longest starts first**, by `seconds` in `test-suites.json`. A wrong value costs time and nothing else.
 3. **Each suite has a temp folder of its own.** The command-line tool's suite writes fixed file names under the temp folder.
 4. **Output is printed whole, in roster order**, with a line as each suite finishes, so a log still says which suite printed
@@ -31,7 +31,7 @@ tests and the verdict are those of the sequential run.
    that also builds (`run.ps1 -SkipBuild`, where each suite is built as it is run) is always this one: suites share the
    projects they reference, and one may not write an output folder that another is running from.
 7. **A suite that must run alone says why**, in `alone`. Two do. `Fuaran.UI.Renderer.Web.Tests` drives a real browser and
-   deletes its profile folder when it exits; beside other suites, once in six runs, a helper process of the browser still
+   deletes its profile folder when it exits; beside other suites, once in five runs, a helper process of the browser still
    held a file there and the test failed. `Fuaran.UI.Program.Bench` asserts only that its query commits, so company could not
    turn it red, but it prints a time that would read as slower code.
 8. **A runner that is stopped stops its suites.** On Windows this holds when the runner is killed, through a job object. On
