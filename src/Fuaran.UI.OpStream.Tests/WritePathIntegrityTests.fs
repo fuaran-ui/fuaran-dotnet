@@ -1,7 +1,6 @@
 ﻿module Fuaran.UI.OpStream.Tests.WritePathIntegrityTests
 
 open System
-open System.IO
 open Expecto
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
@@ -11,6 +10,7 @@ open Fuaran.UI.OpStream.Sqlite
 open Fuaran.UI.OpStream.Replay
 open Fuaran.UI.Telemetry.Abstractions
 open Fuaran.UI.OpStream.TestSupport
+open Fuaran.UI.Testing
 
 // ============================================================================
 //  Phase 1525 — the WRITE path.
@@ -40,9 +40,6 @@ open Fuaran.UI.OpStream.TestSupport
 
 let private removeRight = TreeOp.RemoveNode(NodeId "right"): TreeOp<TestMsg>
 let private removeLeft = TreeOp.RemoveNode(NodeId "left"): TreeOp<TestMsg>
-
-let private freshDbPath () : string =
-    Path.Combine(Path.GetTempPath(), sprintf "fuaran-write-path-%s.db" (Guid.NewGuid().ToString("N")))
 
 /// A collecting telemetry sink — the rows are the assertion.
 type private CollectingTelemetry() =
@@ -202,34 +199,27 @@ let tests =
 
           testCase "SqliteSink refuses a broken record at the write, and the store survives it"
           <| fun _ ->
-              let path = freshDbPath ()
+              use db = TempDb.create "write-path"
+              let path = db.Path
 
-              try
-                  let sink: IOpStreamSink<TestMsg> =
-                      SqliteSink.create (sprintf "Data Source=%s" path) testCodec
+              let sink: IOpStreamSink<TestMsg> =
+                  SqliteSink.create (sprintf "Data Source=%s" path) testCodec
 
-                  let r1 = buildRecord "sql-adm" 1 removeRight None (timestamp 100L)
-                  sink.Append r1 |> Async.RunSynchronously
+              let r1 = buildRecord "sql-adm" 1 removeRight None (timestamp 100L)
+              sink.Append r1 |> Async.RunSynchronously
 
-                  let misChained = buildRecord "sql-adm" 2 removeLeft None (timestamp 200L)
+              let misChained = buildRecord "sql-adm" 2 removeLeft None (timestamp 200L)
 
-                  let message =
-                      refusalMessage "SqliteSink.Append" (fun () -> sink.Append misChained |> Async.RunSynchronously)
+              let message =
+                  refusalMessage "SqliteSink.Append" (fun () -> sink.Append misChained |> Async.RunSynchronously)
 
-                  Expect.stringContains message "SqliteSink" "names the sink"
-                  Expect.stringContains message "sql-adm" "names the stream"
+              Expect.stringContains message "SqliteSink" "names the sink"
+              Expect.stringContains message "sql-adm" "names the stream"
 
-                  Expect.equal
-                      (sink.Replay("sql-adm", 1, 10) |> Async.RunSynchronously |> List.length)
-                      1
-                      "the durable store survives the refused append"
-              finally
-                  // WAL leaves the pooled connection holding the file; the repo's
-                  // other Sqlite tests clear the pool for exactly this reason.
-                  Fuaran.UI.OpStream.TestSupport.SqlitePool.release path
-
-                  if File.Exists path then
-                      File.Delete path
+              Expect.equal
+                  (sink.Replay("sql-adm", 1, 10) |> Async.RunSynchronously |> List.length)
+                  1
+                  "the durable store survives the refused append"
 
           testCase "WriteAdmission.Off is real, and has to be named"
           <| fun _ ->

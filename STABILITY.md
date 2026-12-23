@@ -10,7 +10,7 @@ This document declares which Fuaran *language-tier* surfaces are stable, what co
 |---|---|---|
 | `Fuaran.UI` | Apache-2.0 | pre-1.0 |
 | `Fuaran.UI.Drawing3D` | Apache-2.0 | pre-1.0 — arrived in 0.114.0 (fuaran#3078), see that slot |
-| `Fuaran.UI.Charts3D` | Apache-2.0 | pre-1.0 — arrives in 0.125.0 (Phase 3131), see that slot |
+| `Fuaran.UI.Charts3D` | Apache-2.0 | pre-1.0 — arrived in 0.125.0 (Phase 3131), see that slot |
 | `Fuaran.UI.Renderer.Core` | Apache-2.0 | pre-1.0 |
 | `Fuaran.UI.Renderer` | Apache-2.0 | pre-1.0 |
 | `Fuaran.UI.Ops.Abstractions` | Apache-2.0 | pre-1.0 |
@@ -7817,7 +7817,37 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.125.0 — the slot after 0.124.0 (DRAFT — untagged), opened by Phase 3125 (a chart with many marks), whose change is breaking
+## 0.126.0 (DRAFT — untagged) — the slot after 0.125.0, opened by the redaction of withheld rows in a chart's provenance document, whose change is additive
+
+- **The slot opened after 0.125.0 was released (tagged `v0.125.0` at 8e58c3be).**
+
+### What rides this slot — a withheld value reaches no emitted file
+
+**Class: additive on the .NET surface, with one corrected behaviour.** Nothing on the wire moves, and no golden does. The
+decision is D99 (`docs/DECISIONS.md`).
+
+**What was wrong.** From 0.106.0, a chart SVG written under `ChartProvenance.SpecAndData` held the values of rows its
+`WithheldField` marks as withheld, readable in the file and through `Charts.tryRecover`. `SpecOnly` held them where the
+spec states its own rows, and its fingerprint moved with them. `ChartProvenance.Off`, the default, was never affected.
+
+**What a consumer gains.**
+
+- **The document leaves a withheld row's values out**, in the feed, in the spec's own rows and in both hashes.
+- **`Charts.withheldValuesRemoved`** keeps only what says where a withheld row was drawn. It kept the columns the chart
+  does not plot, and removed nothing from a chart that reads its series from its rows.
+- **`ChartMarks.positionsOf`** — the columns that say where a row was drawn, which the downloaded file reads too. A
+  channel the chart's kind does not read is now a value there: a bar chart naming its value as `pathField` wrote it.
+
+**What a consumer pays.**
+
+- **Files written before this should be written again** if their charts withhold rows: they hold the values, and their
+  stamps no longer re-derive.
+- **A chart that declares `WithheldField` over a `Transform` with an inline table has no provenance document**, under
+  either scope; `Charts.tryRecover` says there is none. Naming the table keeps it.
+
+---
+
+## 0.125.0 (RELEASED — tagged v0.125.0 at 8e58c3be, 2026-12-23) — the slot after 0.124.0, opened by Phase 3125 (a chart with many marks), whose change is breaking
 
 - **The slot opened after 0.124.0 was released (tagged `v0.124.0` at fc4e4aad).** Phase 3125's entries follow.
 

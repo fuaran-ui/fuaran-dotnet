@@ -36,15 +36,6 @@ let private grandfathered =
         [ // Fixed-name files (`fuaran-cli-good.json`, `fuaran-cli-bad.json`) are rewritten, not deleted.
           "src/Fuaran.UI.Cli.Tests/CliTests.fs"
           "src/Fuaran.UI.OpStream.Contract.Tests/Cells.fs"
-          // The SQLite cases here delete best-effort behind an open connection pool, the leak `TempDb`
-          // fixes in this suite.
-          "src/Fuaran.UI.OpStream.Tests/ActionInvocationTests.fs"
-          "src/Fuaran.UI.OpStream.Tests/CheckpointTests.fs"
-          "src/Fuaran.UI.OpStream.Tests/CodecSeamTests.fs"
-          "src/Fuaran.UI.OpStream.Tests/PersistenceLawsTests.fs"
-          "src/Fuaran.UI.OpStream.Tests/SqliteTests.fs"
-          "src/Fuaran.UI.OpStream.Tests/VerifyOnReadTests.fs"
-          "src/Fuaran.UI.OpStream.Tests/WritePathIntegrityTests.fs"
           "src/Fuaran.UI.Site.Tests/ExportTests.fs"
           "src/Fuaran.UI.Tests/IdlCertificationSupport.fs"
           // Compiled into Build.fsproj (a packaging check, Phase 1865), not into a suite that links the

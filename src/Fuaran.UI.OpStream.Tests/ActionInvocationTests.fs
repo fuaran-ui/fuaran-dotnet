@@ -10,12 +10,12 @@ module Fuaran.UI.OpStream.Tests.ActionInvocationTests
 #nowarn "44"
 
 open System
-open System.IO
 open Expecto
 open Fuaran.Core
 open Fuaran.UI.Generated
 open Fuaran.UI.Ops.ActionInvocation
 open Fuaran.UI.OpStream.Sqlite
+open Fuaran.UI.Testing
 
 // ============================================================================
 //  Phase 889 — the user-action record, its redaction default, and its durable
@@ -260,9 +260,6 @@ let optInTests =
 
 // ─── The durable sink ───────────────────────────────────────────────────────
 
-let private freshDbPath () : string =
-    Path.Combine(Path.GetTempPath(), sprintf "fuaran-actionlog-%s.db" (Guid.NewGuid().ToString("N")))
-
 let private connStringFor (path: string) : string = sprintf "Data Source=%s" path
 
 let private fixedAt = DateTimeOffset(2026, 8, 18, 9, 30, 0, TimeSpan.Zero)
@@ -272,7 +269,8 @@ let durabilityTests =
     testList
         "Phase 889 — the durable user-action log"
         [ test "every field of every outcome round-trips through SQLite" {
-              let path = freshDbPath ()
+              use db = TempDb.create "action-log"
+              let path = db.Path
 
               let sink =
                   ActionInvocationSqliteSink(connStringFor path, ActionCaptureMode.PayloadBearing, fun () -> fixedAt)
@@ -317,15 +315,11 @@ let durabilityTests =
                   (read |> List.map _.At)
                   [ fixedAt; fixedAt; fixedAt ]
                   "the HOST stamped the instant — the record carries none, so the driver stays deterministic"
-
-              try
-                  File.Delete path
-              with _ ->
-                  ()
           }
 
           test "each provenance has its own token, and the two older tokens are unchanged (Phase 2559)" {
-              let path = freshDbPath ()
+              use db = TempDb.create "action-log"
+              let path = db.Path
 
               let sink =
                   ActionInvocationSqliteSink(connStringFor path, ActionCaptureMode.Redacted, fun () -> fixedAt)
@@ -366,17 +360,11 @@ let durabilityTests =
                   tokens
                   [ "tree-declared"; "renderer-synthesised"; "agent-operation" ]
                   "a log already on disk keeps decoding: the older tokens did not move"
-
-              Fuaran.UI.OpStream.TestSupport.SqlitePool.release path
-
-              try
-                  File.Delete path
-              with _ ->
-                  ()
           }
 
           test "the log outlives the sink instance — that is what durable means here" {
-              let path = freshDbPath ()
+              use db = TempDb.create "action-log"
+              let path = db.Path
               let conn = connStringFor path
 
               let first =
@@ -397,23 +385,14 @@ let durabilityTests =
 
               Expect.equal (List.length read) 1 "the row is on disk, not in the first instance"
               Expect.equal read.Head.Invocation.Action "Navigate(/home)" "and it was written redacted"
-
-              try
-                  File.Delete path
-              with _ ->
-                  ()
           }
 
           test "the sink's own capture mode is what a host wired" {
-              let path = freshDbPath ()
+              use db = TempDb.create "action-log"
+              let path = db.Path
 
               Expect.equal
                   ((ActionInvocationSqliteSink(connStringFor path) :> IActionInvocationSink).CaptureMode)
                   ActionCaptureMode.Redacted
                   "the one-argument ctor — the shape a host reaches for by default — is redacted"
-
-              try
-                  File.Delete path
-              with _ ->
-                  ()
           } ]

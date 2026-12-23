@@ -2386,40 +2386,23 @@ let private factOf (field: string option) (row: Row) : string option =
     |> Option.map (BindingResolver.projectRowFieldString row)
     |> Option.filter (fun fact -> fact <> "")
 
-/// Phase 2810 (D38) — the rows a host-side chart library is handed, with every
-/// WITHHELD row's value cells removed, so a withheld number reaches no render
-/// path: the first-party lowering never reads one, and an adapter that draws
-/// from the rows themselves is never given one. The value cells are the series
-/// fields (`YFields`), except on a `Heatmap`, whose `YFields[0]` is the row key a
-/// cell is placed by, and a `Sankey`, whose `YFields[0]` is where a flow goes: there
-/// only the value field goes. The row's own keys (the x field, the row key, the
-/// withheld flag) stay, so the datum keeps its identity.
+/// Phase 2810 (D38) — the rows with every WITHHELD row cut to the cells that say
+/// where it was drawn (`ChartMarks.positionsOf`) and its flag, so a withheld number
+/// reaches neither a chart library handed the rows nor a file that carries them
+/// (D99). What stays is named and everything else goes, a column the chart does not
+/// plot included: such a column may state the value again. The drawing of the result
+/// is the drawing of `rows`, which never reads what is removed.
 /// A chart that declares no `WithheldField` gets its rows back unchanged.
 let withheldValuesRemoved<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Row list =
     match spec.WithheldField with
     | None -> rows
-    | Some _ ->
-        let seriesFields =
-            match spec.Kind, ChartColumns.series spec with
-            | (ChartKind.Heatmap | ChartKind.Sankey), _ :: values -> values
-            | (ChartKind.Heatmap | ChartKind.Sankey), [] -> []
-            | _, fields -> fields
-
-        // Phase 2654 (D39) — a withheld row's interval ends and its size are
-        // values of the datum too, so they go with it. Its sort key and path
-        // order are positions, not readouts, and stay.
-        let valueFields =
-            seriesFields
-            @ (Option.toList spec.Interval
-               @ (spec.Series |> Option.defaultValue [] |> List.choose _.Interval)
-               |> List.collect (fun iv -> [ iv.Low; iv.High ]))
-            @ Option.toList spec.SizeField
-            @ Option.toList spec.OutlierField
+    | Some flag ->
+        let kept = set (flag :: ChartMarks.positionsOf spec)
 
         rows
         |> List.map (fun row ->
             if isWithheldRow spec.WithheldField row then
-                valueFields |> List.fold (fun acc field -> Map.remove field acc) row
+                row |> Map.filter (fun column _ -> kept.Contains column)
             else
                 row)
 
@@ -12987,7 +12970,8 @@ type ChartProvenance =
     | Off
     /// The stamp + the canonical `ChartSpec` wire JSON.
     | SpecOnly
-    /// The stamp, the spec, AND the resolved row feed as canonical wire JSON.
+    /// The stamp, the spec, AND the resolved row feed as canonical wire JSON: every
+    /// column of every row, but for what a withheld row holds (D99).
     | SpecAndData
 
 /// The canonical wire JSON of a `ChartSpec` — the exact bytes the wire carries
@@ -13036,20 +13020,92 @@ let dataFingerprintOf (rows: Row seq option) : string =
         |> Fuaran.Core.Hash.sha256Hex
         |> fun h -> "sha256:" + h
 
+/// Whether a binding of a table's wire form states the table itself, and does not
+/// only name where it is.
+let rec private statesTable (binding: Binding<Fuaran.Core.JVal>) : bool =
+    match binding with
+    | Binding.Static value
+    | Binding.Filter(_, value)
+    | Binding.State(_, value)
+    | Binding.Selection(_, _, value, _) -> value.IsSome
+    | Binding.Local(_, _, initialFrom, _, _, _, _) -> statesTable initialFrom
+    | _ -> false
+
+/// D99 — the chart with no withheld value in it, or `None` where it cannot be said
+/// to have none. Rows a spec states are redacted as the feed is. A pipeline over a
+/// table the document states is refused: the withheld column is the pipeline's
+/// output, so nothing here says which of the table's own cells it covers.
+let private withheldSpecRemoved<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> option =
+    let stated (rows: Row seq option) : Row seq option =
+        rows
+        |> Option.map (fun rows -> withheldValuesRemoved spec (List.ofSeq rows) :> Row seq)
+
+    let isTable (source: Fuaran.Core.DataSource) =
+        match source with
+        | Fuaran.Core.DataSource.Embedded _ -> true
+        | Fuaran.Core.DataSource.Ref _ -> false
+
+    let rec released (source: Binding<Row seq>) : Binding<Row seq> option =
+        match source with
+        | Binding.Static rows -> Some(Binding.Static(stated rows))
+        | Binding.Filter(name, rows) -> Some(Binding.Filter(name, stated rows))
+        | Binding.State(key, rows) -> Some(Binding.State(key, stated rows))
+        | Binding.Selection(node, accessor, rows, field) -> Some(Binding.Selection(node, accessor, stated rows, field))
+        | Binding.Local(flushOn, format, initialFrom, onCommit, parse, codec, commitTo) ->
+            released initialFrom
+            |> Option.map (fun from -> Binding.Local(flushOn, format, from, onCommit, parse, codec, commitTo))
+        | Binding.Transform(from, pipeline, _) ->
+            let fromTable =
+                match from with
+                | TransformSource.Data table -> isTable table
+                | TransformSource.Live(binding, _) -> statesTable binding
+
+            if
+                fromTable
+                || pipeline
+                   |> List.exists (Fuaran.Compute.Transform.sourcesOf >> List.exists isTable)
+            then
+                None
+            else
+                Some source
+        | _ -> Some source
+
+    match spec.WithheldField with
+    | None -> Some spec
+    | Some _ -> released spec.Source |> Option.map (fun source -> { spec with Source = source })
+
 /// Derive the provenance stamp. Pure and total: no clock, no counter, no host
 /// identity — same inputs, same stamp, on any machine and either runtime.
+///
+/// Both hashes are over what the document may carry (D99), so neither moves with a
+/// withheld value and a guess at one cannot be tried against them. A spec whose
+/// withheld rows cannot be told apart is hashed as it is given; it has no document.
 let stampOf<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq option) : ChartStamp =
-    { SpecHash = specHashOf spec
-      DataFingerprint = dataFingerprintOf rows
+    { SpecHash = specHashOf (withheldSpecRemoved spec |> Option.defaultValue spec)
+      DataFingerprint =
+        rows
+        |> Option.map (fun rows -> withheldValuesRemoved spec (List.ofSeq rows) :> Row seq)
+        |> dataFingerprintOf
       LoweringVersion = loweringVersion }
 
 /// The canonical-JSON provenance document embedded in a self-describing SVG, or
 /// `None` under `ChartProvenance.Off`.
+///
+/// A withheld value is not in it (D99): a withheld row keeps only what says where it
+/// was drawn, in the feed and in rows the spec states alike. Every other row is
+/// carried whole, columns the chart does not plot included. A chart that declares a
+/// `WithheldField` over a pipeline whose table the spec states has no document, since
+/// that table is what the rows were made from and its withheld cells are not marked.
 let provenanceDocument<'Msg> (provenance: ChartProvenance) (spec: ChartSpec<'Msg>) (rows: Row seq) : string option =
-    match provenance with
-    | ChartProvenance.Off -> Option.None
-    | _ ->
-        let materialised = List.ofSeq rows
+    let carried =
+        match provenance with
+        | ChartProvenance.Off -> Option.None
+        | _ -> withheldSpecRemoved spec
+
+    match carried with
+    | Option.None -> Option.None
+    | Option.Some spec ->
+        let materialised = withheldValuesRemoved spec (List.ofSeq rows)
         let stamp = stampOf spec (Option.Some(materialised :> Row seq))
 
         let fields =
@@ -13072,7 +13128,8 @@ let provenanceDocument<'Msg> (provenance: ChartProvenance) (spec: ChartSpec<'Msg
 type RecoveredChart =
     {
         /// The canonical `ChartSpec` wire JSON — byte-identical to
-        /// `specWireJson` of the spec that produced the artefact.
+        /// `specWireJson` of the spec that produced the artefact, less the withheld
+        /// values of any rows it states (D99).
         SpecJson: string
         /// The canonical row-feed wire JSON, present only when the artefact was
         /// emitted `SpecAndData`.

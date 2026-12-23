@@ -942,8 +942,14 @@
          ChartCapability to AgAdapterOptions (a record field is breaking for
          a consumer that constructs the record), which a pre-1.0 line takes
          as the next minor: this number. An UNTAGGED DRAFT: changes of this
-         class or lower ride it. See STABILITY.md "0.125.0". -->
-    <Version>0.125.0</Version>
+         class or lower ride it. See STABILITY.md "0.125.0".
+         0.126.0 (2026-12-23) - v0.125.0 is RELEASED (tagged at 8e58c3be), so
+         nothing rides it. This slot is opened after it by the redaction of
+         withheld rows in a chart's provenance document, which adds
+         ChartMarks.positionsOf and corrects what the document holds. An
+         UNTAGGED DRAFT: additive changes ride it, a higher class advances it.
+         See STABILITY.md "0.126.0". -->
+    <Version>0.126.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org

@@ -19,7 +19,6 @@ module Fuaran.UI.OpStream.Tests.CodecSeamTests
 #nowarn "3261"
 
 open System
-open System.IO
 open Expecto
 open Fuaran.UI
 open Fuaran.UI.Types
@@ -28,6 +27,7 @@ open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.OpStream.Sqlite
 open Fuaran.UI.OpStream.TestSupport
+open Fuaran.UI.Testing
 
 /// An op document missing its required target — a decode refusal with a real
 /// code and path, not just a message.
@@ -59,17 +59,8 @@ let private dispatchingButton: Node<obj> =
       Tooltip = None
       Visible = None }
 
-let private withTempDb (body: string -> unit) =
-    let path =
-        Path.Combine(Path.GetTempPath(), sprintf "fuaran-codec-seam-%s.db" (Guid.NewGuid().ToString("N")))
-
-    try
-        body (sprintf "Data Source=%s;Pooling=False" path)
-    finally
-        try
-            File.Delete path
-        with _ ->
-            ()
+let private withConnection (body: string -> unit) =
+    TempDb.withTempDb "codec-seam" (fun path -> body (sprintf "Data Source=%s;Pooling=False" path))
 
 [<Tests>]
 let tests =
@@ -157,7 +148,7 @@ let tests =
                       member _.EncodeOp _ = opMissingTarget
                       member _.DecodeOp json = reader.DecodeOp json }
 
-              withTempDb (fun connStr ->
+              withConnection (fun connStr ->
                   let sink = SqliteSink.create connStr codec
 
                   let record =
@@ -193,7 +184,7 @@ let tests =
                           |> Result.mapError CodecError.Decode
                           |> Result.map (fun _ -> buildDashboard ()) }
 
-              withTempDb (fun connStr ->
+              withConnection (fun connStr ->
                   let sink = SqliteSink.createWithCheckpoints connStr testCodec nodeCodec
 
                   let record =

@@ -33,6 +33,7 @@ open Fuaran.UI.OpStream.Dag.Abstractions
 open Fuaran.UI.OpStream.Dag.InMemory
 open Fuaran.UI.OpStream.Dag.Sqlite
 open Fuaran.UI.OpStream.TestSupport
+open Fuaran.UI.Testing
 
 let private run (a: Async<'T>) : 'T = Async.RunSynchronously a
 
