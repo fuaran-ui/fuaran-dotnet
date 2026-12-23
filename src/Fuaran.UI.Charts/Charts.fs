@@ -3867,6 +3867,9 @@ type private CategoryAxis =
         PlaceOf: ChartStop -> float option
         /// Each row's own stretch of the axis: a point, except for a bin.
         Places: (float * float) array
+        /// Phase 3130 (D95) — the rows whose bars stand on a time axis, whose slots the
+        /// axis is inset for; 0 where it draws no bar. A facet grid's panels share one.
+        BarRows: int
     }
 
     /// Whether the window holds a row.
@@ -4175,7 +4178,20 @@ let private categoryAxis<'Msg>
       XClock = xClock
       Window = window
       PlaceOf = placeOf
-      Places = places }
+      Places = places
+      BarRows =
+        if
+            isTemporal
+            && data.Plotted |> Array.exists (fun s -> s.Kind = ChartSeriesKind.Bar)
+        then
+            match window with
+            | Some(lo, hi) ->
+                places
+                |> Array.filter (fun (from, till) -> from >= lo && till <= hi)
+                |> Array.length
+            | None -> places.Length
+        else
+            0 }
 
 /// The frame the plot sits in, as far as it can be decided before the legend: the text sizes, the axis
 /// titles and subtitle band, the top and left margins, and the pie arm's values and refusal.
@@ -4837,6 +4853,17 @@ let private plotArea<'Msg>
 
     let bandW = if held > 0 then marksW / float held else marksW
 
+    // Phase 3130 (D95) — a bar on a time axis stands over its date, so the axis's first
+    // and last dates stand half a slot in from the plot's ends, as the first and last
+    // categories of a band axis do, and never more than a quarter of the way.
+    let inset =
+        if categoryAxis.BarRows > 0 then
+            marksW * min 0.25 (0.5 / float categoryAxis.BarRows)
+        else
+            0.0
+
+    let scaleW = marksW - 2.0 * inset
+
     let centreX (i: int) : float =
         r2 (plotX0 + bandW * (float (i - firstBand) + 0.5))
 
@@ -4897,14 +4924,14 @@ let private plotArea<'Msg>
                     List.zip (List.truncate (ts.Length - 1) ts) (List.tail ts)
                     |> List.fold (fun acc (a, b) -> min acc (b - a)) span
 
-                marksW * minGap / span
+                scaleW * minGap / span
 
     /// The x-scale before rounding. Split out by Phase 882 so the bar arms can
     /// derive an UNROUNDED slot origin from it: rounding a centre and then
     /// subtracting half a width would round twice, and the band arms' goldens
     /// pin the single-rounding form.
     let xScaleRaw (v: float) : float =
-        plotX0 + (v - xNiceLo) / (xNiceHi - xNiceLo) * marksW
+        plotX0 + inset + (v - xNiceLo) / (xNiceHi - xNiceLo) * scaleW
 
     // Phase 3127 (D91) — times within a day take two rows: the times, and under the
     // first of each day the day's name, so no two midnights look alike. A time is never
@@ -5646,16 +5673,9 @@ let private seriesMarks<'Msg>
     // the data's, not the layout's. `BarMaxThickness` already bounds the other
     // direction.
     //
-    // A CONSEQUENCE, RECORDED RATHER THAN PATCHED: because the domain is the
-    // data's own extent, the first and last bars are centred ON the plot's
-    // edges, so each overhangs it by half its thickness (~7 px at the shipped
-    // constants — inside the canvas, never clipped; `bar-temporal-monthly` pins
-    // it). Padding the domain by half a pitch for the bar arms was the
-    // alternative and is worse: it would make the DOMAIN kind-dependent, so a
-    // Line and a Bar over identical rows would disagree about where a given date
-    // sits — two pictures of one dataset that cannot be read against each other.
-    // A mark's position is the datum; a bar's width is a legibility affordance,
-    // and the affordance is what yields at the edge.
+    // The axis is inset by half such a slot at each end (Phase 3130, D95), so the first
+    // and last bars stand inside the plot; a line on the same chart is drawn over the
+    // same scale.
 
     /// The x a datum's mark centres on.
     let xCentre (i: int) : float =
@@ -9888,7 +9908,8 @@ let private lowerSortedWith<'Msg>
                 XNiceHi = s.Axis.XNiceHi
                 XTicks = s.Axis.XTicks
                 XTickText = s.Axis.XTickText
-                XClock = s.Axis.XClock }
+                XClock = s.Axis.XClock
+                BarRows = s.Axis.BarRows }
         | _ -> categoryAxis
 
     let frame = frame style spec data valueAxis categoryAxis
@@ -9964,10 +9985,19 @@ let private lowerFaceted<'Msg>
                 plot
                 (axisChrome style spec data valueAxis categoryAxis frame legendLayout plot)
 
+        let panelCount (key: string) : int =
+            rows |> List.filter (fun r -> facetKeyOf field r = key) |> List.length
+
         let shared =
             { DataMin = data.DataMin
               DataMax = data.DataMax
-              Axis = categoryAxis }
+              Axis =
+                // One scale for every panel, so its ends leave room for the widest slot.
+                if categoryAxis.BarRows > 0 then
+                    { categoryAxis with
+                        BarRows = keys |> List.map panelCount |> List.min }
+                else
+                    categoryAxis }
 
         // The grid: the smallest square number of columns that holds the panels,
         // under the title band (when a title, a subtitle or a top legend is
