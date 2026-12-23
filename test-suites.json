@@ -117,7 +117,6 @@
     },
     {
       "project": "src/Fuaran.UI.Renderer.Web.Tests/Fuaran.UI.Renderer.Web.Tests.fsproj",
-      "alone": "it deletes the browser's profile folder as soon as the browser exits; beside other suites the browser's helper processes have held a file there for longer than the delete is retried, and the test fails",
       "note": "Phase 2572 — no longer pure: a browser-driven test mounts the embedded bundle in a real headless Chromium (FUARAN_BROWSER, else the usual install paths; none found fails)."
     },
     {

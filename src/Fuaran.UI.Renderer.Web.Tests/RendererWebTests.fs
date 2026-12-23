@@ -685,6 +685,69 @@ let renderExportCanvasTests =
               Expect.isError (Fuaran.UI.Renderer.RenderExport.planCanvas "n" 10.0 10.0 9.0) "scale"
           } ]
 
+/// A started process and every process it starts, waited for as one.
+///
+/// On Windows a file another process has open cannot be deleted, and a browser's helper processes
+/// outlive its main process: `chrome_debug.log` in the profile folder has been held for more than two
+/// seconds after the main process exited, on a busy machine. `Process.WaitForExit` sees the main process
+/// only, and once that has gone its helpers can no longer be found from it. So the process goes into a
+/// job object, which its children join, and `Dispose` waits until the job is empty.
+///
+/// Elsewhere an open file can be deleted and there is nothing to wait for.
+module private ProcessTree =
+    open System.Diagnostics
+    open System.Runtime.InteropServices
+    open System.Threading
+
+    [<DllImport("kernel32.dll", SetLastError = true)>]
+    extern nativeint private CreateJobObjectW(nativeint security, nativeint name)
+
+    [<DllImport("kernel32.dll", SetLastError = true)>]
+    extern bool private AssignProcessToJobObject(nativeint job, nativeint proc)
+
+    [<DllImport("kernel32.dll", SetLastError = true)>]
+    extern bool private QueryInformationJobObject(nativeint job, int kind, byte[] info, int size, nativeint returned)
+
+    [<DllImport("kernel32.dll")>]
+    extern bool private CloseHandle(nativeint handle)
+
+    /// JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: its size, and where its `ActiveProcesses` is.
+    let private accountingSize, private activeProcessesAt = 48, 40
+
+    let private activeProcesses (job: nativeint) : int =
+        let info = Array.zeroCreate<byte> accountingSize
+
+        if not (QueryInformationJobObject(job, 1, info, accountingSize, 0n)) then
+            raise (ComponentModel.Win32Exception())
+
+        BitConverter.ToInt32(info, activeProcessesAt)
+
+    /// Call it as soon as the process has started: a child started before this returns is not waited for.
+    /// Dispose waits for the whole tree, for 30 seconds at most. It does not raise when a process is
+    /// still running after that: the directory's own delete then fails, and says which file is held.
+    let track (p: Process) : IDisposable =
+        if not (OperatingSystem.IsWindows()) then
+            { new IDisposable with
+                member _.Dispose() = () }
+        else
+            let job = CreateJobObjectW(0n, 0n)
+
+            if job = 0n then
+                raise (ComponentModel.Win32Exception())
+
+            // A process that has already ended cannot be assigned.
+            if not (AssignProcessToJobObject(job, p.Handle)) && not (p.HasExited) then
+                let e = ComponentModel.Win32Exception()
+                CloseHandle job |> ignore
+                raise e
+
+            { new IDisposable with
+                member _.Dispose() =
+                    try
+                        SpinWait.SpinUntil((fun () -> activeProcesses job = 0), 30000) |> ignore
+                    finally
+                        CloseHandle job |> ignore }
+
 // ─── Phase 2572 — a modal dismisses on its backdrop, not on a click inside it ─
 //
 // Browser-driven: the embedded bundle (the renderer a .NET host serves) mounts
@@ -875,6 +938,9 @@ module private ModalBrowser =
             | null -> failwithf "the browser at '%s' did not start" browser
             | started -> started
 
+        // Released before `tmp`, which holds the browser's profile folder.
+        use _tree = ProcessTree.track p
+
         let stderr = p.StandardError.ReadToEndAsync()
         let stdout = p.StandardOutput.ReadToEnd()
 
@@ -894,6 +960,40 @@ module private ModalBrowser =
                 (e.Substring(max 0 (e.Length - 2000)))
 
         Convert.FromBase64String m.Groups[1].Value |> Encoding.UTF8.GetString
+
+[<Tests>]
+let processTreeTests =
+    testList
+        "Fuaran.UI.Renderer.Web — a browser's folder is deleted once its helper processes have gone"
+        [ if OperatingSystem.IsWindows() then
+              test "a child that outlives its parent and holds a file does not fail the delete" {
+                  use tmp = Fuaran.UI.Testing.TempDir.create "process-tree"
+                  // `cmd` waits for a line of input, so it starts nothing before it is tracked, and then
+                  // returns at once. `ping` holds the file for about three seconds, which is longer than
+                  // the directory's delete is retried.
+                  let psi =
+                      Diagnostics.ProcessStartInfo(
+                          "cmd.exe",
+                          "/d /c set /p go=& start /b ping -n 4 127.0.0.1 > held.txt",
+                          WorkingDirectory = tmp.Path,
+                          RedirectStandardInput = true,
+                          UseShellExecute = false,
+                          CreateNoWindow = true
+                      )
+
+                  use p =
+                      match Diagnostics.Process.Start psi with
+                      | null -> failwith "cmd.exe did not start"
+                      | started -> started
+
+                  use _tree = ProcessTree.track p
+                  p.StandardInput.WriteLine "go"
+                  Expect.isTrue (p.WaitForExit 30000) "the parent exits"
+
+                  Expect.throws
+                      (fun () -> IO.File.Delete(IO.Path.Combine(tmp.Path, "held.txt")))
+                      "the child still holds the file"
+              } ]
 
 [<Tests>]
 let modalDismissBrowserTests =
