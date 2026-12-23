@@ -1089,6 +1089,23 @@ let refusalTests =
               Expect.isEmpty (refusedOf (find "flow-circle-refused").Spec) "a circle is in the rows"
           }
 
+          test "a chart that states its series is refused for those, whatever columns it names, and never read by none" {
+              for case in cases do
+                  let spec =
+                      { (over case) with
+                          YFields = []
+                          Series = Some [ Defaults.chartSeries "a" ] }
+
+                  let found = refusedOf spec
+                  Expect.isNonEmpty found case.Name
+                  Expect.isFalse (found |> List.exists (fun (code, _) -> code = "FUARAN218")) case.Name
+
+                  match diagnosed { case with Spec = spec } with
+                  | Error(Charts.ChartRefusal.MarkShape problem) ->
+                      Expect.stringContains problem "names 0 value columns" case.Name
+                  | drawn -> failtestf "%s: %A" case.Name drawn
+          }
+
           test "dates are written by their axis, so a value format is refused with them" {
               let found =
                   refusedOf

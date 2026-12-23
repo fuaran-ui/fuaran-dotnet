@@ -124,7 +124,7 @@ module ChartMarks =
         let named = List.length spec.YFields
 
         let needs (count: int) (what: string) =
-            if spec.Series.IsSome || named = count then
+            if named = count then
                 None
             else
                 Some(sprintf "names %d value %s; %s" named (if named = 1 then "column" else "columns") what)

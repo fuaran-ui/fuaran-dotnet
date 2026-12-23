@@ -6452,7 +6452,10 @@ module private ChartRules =
                 "declares valueFormat for ends that are dates, which the axis writes itself; drop valueFormat"
 
         match ChartMarks.fieldProblem spec, spec.Source with
-        | Some problem, _ -> refuse "yFields" problem
+        // A chart that states series is refused for those, and may name any number of columns.
+        | Some problem, _ ->
+            if spec.Series.IsNone then
+                refuse "yFields" problem
         | None, Binding.Static(Some rows) -> ChartMarks.problem spec (List.ofSeq rows) |> Option.iter (refuse "source")
         | None, _ -> ()
 
