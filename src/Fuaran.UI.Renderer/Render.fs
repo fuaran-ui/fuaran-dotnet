@@ -6640,11 +6640,21 @@ and private renderChartDrawing
         emitChart ctx.ChartLayout DrawingCanvas.Availability.none None
 #endif
 
-/// What a handle's drag writes: each value under its key, and none to put back a key that
-/// held nothing (Phase 3129, D94).
+/// What a handle's drag writes (Phase 3129, D94): each value as the `SetState` a host may
+/// refuse, and nothing under a key that held nothing before the drag.
 and private writeHeld (ctx: RenderContext<'Msg>) (values: (string * JVal option) list) : unit =
+    match
+        [ for key, value in values do
+              if value.IsSome then
+                  Action.SetState(key, value, None) ]
+    with
+    | [] -> ()
+    | [ one ] -> runAction ctx one
+    | many -> runAction ctx (Action.Chain many)
+
     for key, value in values do
-        writeBackTo ctx (Binding.State(key, None): Binding<obj>) (Option.map box value)
+        if value.IsNone then
+            writeBackTo ctx (Binding.State(key, None): Binding<obj>) None
 
 /// Hand a CSV document to the reader (Phase 1125).
 ///

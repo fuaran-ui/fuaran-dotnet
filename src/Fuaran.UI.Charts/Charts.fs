@@ -9981,7 +9981,8 @@ let private lowerFaceted<'Msg>
                             Subtitle = None
                             LegendPosition = Some ChartLegendPosition.None
                             SortBy = None
-                            FacetField = None }
+                            FacetField = None
+                            Handles = [] }
                         (panelRows key)
 
                 let dx = r2 (float (i % columns) * cellW)

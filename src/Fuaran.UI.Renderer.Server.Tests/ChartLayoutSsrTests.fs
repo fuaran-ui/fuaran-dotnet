@@ -247,3 +247,51 @@ let chartLayoutSsrTests =
               Expect.equal (drawings html) [ wideSvg ] "one drawing, the wide one"
               Expect.isFalse (html.Contains "fuaran-chart-layout") "no layout container"
           } ]
+
+/// Phase 3129 (D94) — a chart whose values a reader drags is served as a picture: drawn with
+/// what state holds under each key, and saying nothing of a slider until a script makes one.
+[<Tests>]
+let heldValueTests =
+    let node =
+        Fuaran.chart
+            "held"
+            { Defaults.chart<obj> with
+                Kind = ChartKind.Bar
+                XField = "quarter"
+                YFields = [ "revenue" ]
+                Source =
+                    Binding.Static(
+                        Some(
+                            Seq.ofList
+                                [ Map.ofList [ "quarter", box "Q1"; "revenue", box 120.0 ]
+                                  Map.ofList [ "quarter", box "Q2"; "revenue", box 150.0 ] ]
+                        )
+                    )
+                Handles =
+                    [ Fuaran.movableLine "Target" "secret.target" (0.0, 200.0) 100.0
+                      Fuaran.movablePoint "The second" "secret.second" (0.0, 200.0) "revenue" "Q2" ] }
+
+    let drawn (state: (string * obj) list) =
+        Render.renderWithChartLayout
+            wide
+            Registry.empty
+            { BindingResolver.empty with
+                State = Map.ofList state }
+            node
+
+    testList
+        "Phase 3129 — a chart whose values are in state"
+        [ test "it is drawn with them, and at rest where state holds nothing it can use" {
+              let rest = drawn []
+              let held = drawn [ "secret.target", box 160.0; "secret.second", box 40.0 ]
+              Expect.notEqual (drawings held) (drawings rest) "the picture moves"
+              Expect.stringContains held "Peak revenue at Q1, 120." "and what it says is of what it draws"
+              Expect.equal (drawn [ "secret.target", box "high" ]) rest "a value of the wrong kind is none"
+          }
+
+          test "no slider, no tab stop and no key reaches the page" {
+              let html = drawn [ "secret.target", box 160.0 ]
+
+              for word in [ "slider"; "tabindex"; "secret"; "fuaran-drawing-handle" ] do
+                  Expect.isFalse (html.Contains word) word
+          } ]
