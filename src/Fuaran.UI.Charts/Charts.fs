@@ -10440,6 +10440,19 @@ let private laneFrame<'Msg>
             let plot = plotArea style bar data valueAxis categoryAxis frame legendLayout
             frame, legendLayout, plot, axisChrome style bar data valueAxis categoryAxis frame legendLayout plot
 
+    // Names down the side stand clear of one another: every one, or every second, third...
+    let stride =
+        if horizontal then
+            max 1 (int (ceil (frame.LineHeight / plot.BandW)))
+        else
+            1
+
+    let named =
+        chrome.XLabels
+        |> List.indexed
+        |> List.filter (fun (i, _) -> i % stride = 0)
+        |> List.map snd
+
     let titles = legendAndTitles style bar frame legendLayout plot chrome
 
     { ValueAxis = valueAxis
@@ -10453,7 +10466,7 @@ let private laneFrame<'Msg>
         @ chrome.Axes
         @ chrome.TickMarks
         @ chrome.YTickLabels
-        @ chrome.XLabels
+        @ named
         @ chrome.AxisTitles
       Above = titles.TitleShapes @ titles.SubtitleShapes
       Measure =
@@ -10461,7 +10474,7 @@ let private laneFrame<'Msg>
             if horizontal then
                 { sharedMeasures style bar data categoryAxis legendLayout plot [] [] with
                     XLabelDegrees = if names.Length = 0 then None else Some 0.0
-                    XLabelStride = min 1 names.Length
+                    XLabelStride = min stride names.Length
                     TruncatedCategoryLabels = truncatedCount names plot.XLabelTexts }
             else
                 verticalMeasures style bar data valueAxis categoryAxis frame legendLayout plot [] [] [] 0 }

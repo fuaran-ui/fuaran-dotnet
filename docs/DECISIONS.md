@@ -67,7 +67,9 @@ a host's number is every host's number. Coordinates are rounded once, as they ar
 
 - **Lanes** share the plot equally. A box takes the band a bar would. Fill opacity 0.35 for a box, 0.8 for a span; an
   outlier's radius is 3; a milestone is 12 across with an outline of ink. A span is at least 2 wide. A date axis keeps
-  2.5% of its length free at each end, and its step is refined until it has two ticks.
+  2.5% of its length free at each end, and its step is refined until it has two ticks. Names down the side that are
+  closer than a line of text are written every second, third or so on, enough to stand clear; every lane is still
+  drawn, and its card and the table still name it.
 - **Tiles** are a squarified treemap. The largest first, equals in the rows' order. Strips are laid along the shorter
   side of what is left, along the left edge where the sides are equal, and a strip takes the next tile while its worst
   aspect is no worse for it. A strip's worst is `max(s²·a₁/S², S²/(s²·aₙ))` for a side `s`, a sum `S`, and its largest

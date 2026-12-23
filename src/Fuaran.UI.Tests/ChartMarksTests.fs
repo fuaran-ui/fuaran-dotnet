@@ -217,6 +217,15 @@ let private spanCases: Case list =
             [ t "Room 1"; t "2026-01-08"; t "2026-01-15" ]
             [ t "Room 1"; t "2026-01-15"; t "2026-01-20" ]
             [ t "Room 1"; t "2026-01-18"; t "2026-01-18" ] ]
+      // Lanes closer together than their names are tall.
+      spanOf
+          "range-many"
+          dated
+          [ for i in 1..30 ->
+                let day (d: int) =
+                    System.DateTime(2026, 1, 1).AddDays(float d).ToString "yyyy-MM-dd"
+
+                [ t $"Task {i}"; t (day (i * 3)); t (day (i * 3 + 9)) ] ]
       spanOf
           "range-incomplete"
           dated
