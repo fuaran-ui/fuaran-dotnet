@@ -10,6 +10,60 @@ consequence.
 
 ---
 
+## 2026-12-23 — D101: every leg of the Fable stage runs in one bounded pool, and what the legs share is written before it starts
+
+**Decided (Phase 3258).** `tests/fable-laws/fable-check.ps1` queues each leg as a job and runs the jobs several at a time,
+under the one degree D98 chooses. Before this the portability compiles overlapped and eight legs then ran one after another.
+The legs, what each must show, and every `--noCache` are unchanged.
+
+1. **The jobs.** Each portability entry is one. So are: the .NET run of the laws; their Fable compile and Node run; the render
+   suite's compile and Node run; the Core gate; the program parity compile and Node run; the apply parity leg; the packed
+   consumer; its cache-repair self-test; and the watch leg. A step that needs another's output is in the same job.
+2. **What more than one leg reads is written first, one step at a time**: the render suite's `npm ci` when its lock file moved,
+   the .NET build of the laws, the build of the packages the packed consumer packs, then a restore of each project a job
+   compiles. Inside the pool a compile runs `--noRestore`, the laws run `--no-build` and the packs are `--no-build`.
+3. **Every directory a job writes is its own**, and each job names them. Two jobs that would write one directory, or one inside
+   the other, stop the stage before the pool starts.
+4. **With more than one job at a time the other legs start before the portability entries.** The entries are the short jobs, so
+   they fill the slots the long ones leave.
+5. **`FUARAN_FABLE_PARALLELISM=1` runs the jobs in the order they had**: the entries, then the other legs as
+   point 1 lists them.
+6. **One line is printed as each step finishes, and each leg's output is then printed whole, in the order it always had.** A leg
+   that leaves no result fails by name.
+7. **The memory allowed for one job is 1,928 MB**, up from 1,503, because the law harness's compile is now in the pool.
+   The other legs need between 1,182 and 1,910 MB.
+
+**What each leg writes that another may read.** Measured by comparing every file in the tree before and after each leg.
+
+| Leg | Written in a shared place, before this decision | Now |
+|---|---|---|
+| any Fable compile | the restore output of its closure (`src/*/obj/project.assets.json` and its neighbours) | restored before the pool |
+| any Fable compile | `ILLink.Substitutions.xml` and `<project>.assets.cache` in `src/*/obj/Release` | both turned off for the pool |
+| the laws on .NET | the restore output, `src/*/obj/Release` and `src/*/bin/Release` of 20 projects | built before the pool |
+| the packed consumer | the same for 15 projects | built before the pool; each pack writes one `.nuspec` nothing else reads |
+| the watch leg | the restore output, and `src/*/obj/Debug` of 9 projects | restored before the pool; the only compile in Debug |
+| the Core gate, the self-test | nothing: no reference into `src/`, and folders of their own | unchanged |
+
+No leg had to run alone.
+
+**Measured** on 16 logical cores and 32,281 MB, 2026-12-23, the full lane at degree 4, nothing skipped, one session.
+
+| | Wall clock | Sum of the legs | The machine |
+|---|---|---|---|
+| Before | 1,071.8 s | 2,012.0 s | other builds for the first third, then near idle |
+| Before, a second run | 1,621.4 s | 3,157.9 s | a full gate of another repository beside it throughout |
+| After | 717.1 s | 2,501.8 s | other builds beside it throughout |
+
+A step's own time rises when others run beside it, so the sums are not comparable between rows; the wall clock is. With
+`FUARAN_FABLE_PARALLELISM=1`, a run of the legs without the entries finished them in the order of point 5.
+
+**Rejected.** A private copy of the source tree for each leg that builds: it would build the same projects again in each.
+Running the legs that build after the pool: the packed consumer alone is 160 to 190 s. A pool that starts each leg as its
+own copy of this script: the skip by address and the records would then be decided in several processes.
+
+**Consequence.** A leg added to the stage is queued with `Add-Job`. If it builds or restores anything under `src/`, that step
+is its `-Prepare` or its `-Restore`, never a step of the job.
+
 ## 2026-12-23 — D100: the gate's test suites run several at a time, through one runner that both entry points call
 
 **Decided (Phase 3259).** `scripts/run-suites.ps1` runs a list of suites. `run.ps1` and `Build.fs`'s `Test` target choose
