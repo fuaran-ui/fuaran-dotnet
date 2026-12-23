@@ -2559,6 +2559,32 @@ let private buildDialectFewShotJsonl () =
     |> String.concat "\n"
     |> fun body -> body + "\n"
 
+/// Whether the committed lenient pack was generated from the canonical pack as it stands.
+/// Build-free, so a `--family --write` can ask it. A hand block's shorthand is kept only when
+/// the decoder proved it, and that verdict is not re-run here: it is read off the committed
+/// file, which holds the shorthand exactly when the proof passed.
+let private lenientPackIsCurrent () =
+    let read name =
+        let path = Path.Combine(dialectPackDir, name)
+
+        if File.Exists path then
+            normalizeEol (File.ReadAllText path)
+        else
+            ""
+
+    let prompt = read "system-prompt.md"
+    buildDialectSystemPrompt None |> ignore
+
+    let verdicts =
+        dialectProofPairs
+        |> Seq.filter (fun (label, _, dialect) ->
+            label.StartsWith "hand:" && prompt.Contains $"```json\n{dialect}\n```")
+        |> Seq.map (fun (label, _, _) -> label, "ok")
+        |> Map.ofSeq
+
+    normalizeEol (buildDialectSystemPrompt (Some verdicts)) = prompt
+    && normalizeEol (buildDialectFewShotJsonl ()) = read "few-shot.jsonl"
+
 /// How long the decoder proof may run. Its normal run is a few seconds; this is
 /// generous enough for a cold machine and still ends a stall.
 let private dialectProofTimeout = TimeSpan.FromMinutes 2.0
@@ -4629,6 +4655,23 @@ if familyMode then
     match host with
     | Some r -> printfn "  host registry %s — %d component(s), %s" r.HostId r.Components.Length r.Sha256
     | None -> ()
+
+    // Before any file is written: a variant compiled from a stale lenient pack would describe
+    // text the next lenient regeneration replaces, and the run would still exit 0.
+    let lenientFamilies =
+        families
+        |> List.filter (fun f ->
+            match Map.tryFind f dialectVerdicts with
+            | Some("lenient", _, _) -> true
+            | _ -> false)
+
+    if writeMode && not lenientFamilies.IsEmpty && not (lenientPackIsCurrent ()) then
+        eprintfn
+            "docs/prompt-pack-lenient is out of date with the canonical pack, and these families compile from it: %s.\n\
+             Nothing was written. Run this first: dotnet fsi docs/tools/authoring-pack.fsx --write --dialect lenient"
+            (String.concat ", " lenientFamilies)
+
+        exit 1
 
     for family in families do
         let outDir =

@@ -553,6 +553,7 @@
     <Compile Include="..\..\tests\temp-dir\TempDir.fs" Link="TempDir.fs" />
     <Compile Include="ChangeSetHandEditTests.fs" />
     <Compile Include="SelectTestsTests.fs" />
+    <Compile Include="AuthoringPackOrderTests.fs" />
     <!-- Phase 2749 - the derivation trace over the law corpus and the resolver, the
          fuaran.getDerivationTrace tool, and the renderer affordance under its policy. -->
     <Compile Include="DerivationTests.fs" />
