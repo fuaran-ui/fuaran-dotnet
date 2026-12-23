@@ -10,6 +10,41 @@ consequence.
 
 ---
 
+## 2026-12-23 — D99: a withheld value reaches no emitted file, the provenance document included
+
+**Decided.** A chart's SVG can carry the chart it was drawn from (`ChartProvenance.SpecOnly`, `SpecAndData`). The
+drawing never stated a withheld value (D38), and that document did: it encoded the rows as they were given, so the number
+behind a `withheld` placeholder was in the same file. D38 says the flag column is read "whatever its own value cells
+hold", so a host was never told to blank them, and the chart's downloaded file already kept them out. The document now
+does too.
+
+1. **A withheld row keeps where it was drawn, and nothing else**: its x cell, the names its mark goes by, the bin's end,
+   the panel and the path order where the kind reads them, and the flag. What stays is named (`ChartMarks.positionsOf`,
+   which the downloaded file reads as well) and the rest goes, so a column the chart does not plot goes with it: it may
+   be the same value in another currency.
+2. **Rows the spec states are redacted as the feed is**, whether they are its source or the default of a `State`,
+   `Filter` or `Selection` source. `SpecOnly` carried those.
+3. **Both hashes are over what the file carries.** A fingerprint that moved with a withheld value would let a reader try
+   guesses at it, with no row in the file at all.
+4. **Where it cannot be told, there is no document.** A `Transform` over a table the document states, or with a step that
+   reads one, makes the flag column itself, so nothing says which cells of that table it covers. The chart is drawn, and
+   the file does not describe itself. A table that is only named is no such case.
+5. **A released row is carried whole**, columns the chart does not plot included: recovering the data is what
+   `SpecAndData` is for. A host that must not send a column takes it out of the rows first.
+
+**Rejected.** Leaving it to the host: every host would have to know the rule, and one that forgot would send the number
+in a file whose picture says it was withheld. Writing the word `withheld` in the value cells, as the downloaded file
+does: that file is read by people, and here a text cell in a column of numbers would change which series a chart reads
+from its rows.
+
+**Consequence.** A chart that declares no `withheldField` has the document it had, byte for byte, and no picture moves.
+The stamp of a chart that does declare one moves where a row is withheld, so a file written before this no longer
+re-derives; such a file holds the values and should be written again. A chart that reads its series from its rows
+(`yFields` empty) reads them from the released rows when it is recovered. No wire member and no corpus fixture is
+involved, and no other host writes the document.
+
+---
+
 ## 2026-12-23 — D97: a chart with three real axes is a package over the 3D drawing, turned through state, with no wire form
 
 **Decided (Phase 3131).** `Fuaran.UI.Charts3D` draws data that has three real axes and nothing else: a response surface,
@@ -2291,7 +2326,8 @@ Seven rulings follow; 2656's charter walk argues against the first.
    takes the row off the path. A WITHHELD row reads no interval and no size, its sort key is treated as missing
    (its position must not say what its value is), and its point, absent, BREAKS a path rather than being joined
    across: the path order is a position and is still read, so a withheld season is a visible break. The AG adapter
-   strips a withheld row's interval ends and size with its series values (`Charts.withheldValuesRemoved`).
+   strips a withheld row's interval ends and size with its series values (`Charts.withheldValuesRemoved`, which since
+   D99 keeps only what says where the row was drawn).
 7. **The heatmap reads no channel.** Its row and value fields are the grid; an interval, a size, a path and an x
    reference line have no mark there to qualify, and a declared order would fight the grid's own row and column
    order. Each is refused there by FUARAN172.

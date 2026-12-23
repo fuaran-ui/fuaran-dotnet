@@ -501,3 +501,345 @@ let tests =
                   // leaves it installed changes what every later test renders.
                   clearChartProvenance ()
           } ]
+
+// ─── Withheld rows and the embedded document (D38) ───────────────────────────
+//
+// `ChartSpec.WithheldField` marks a row whose values a disclosure gate
+// suppressed, and the drawing never states them. The embedded document is a
+// second way the same numbers can leave in the same file, so it is searched
+// here for a number that appears nowhere but in a withheld row.
+
+/// The withheld row's value: digits no coordinate, tick or hash spells by chance.
+let private secret = 7391846.25
+
+let private secretDigits = "7391846"
+
+/// A released row's value, found by the same search, so a search that finds
+/// nothing is known to be able to find something.
+let private releasedDigits = "5120937"
+
+let private gatedRowsWith (withheldValue: float) : Map<string, obj> list =
+    [ Map.ofList [ "quarter", box "Q1"; "revenue", box 5120937.5; "suppressed", box false ]
+      Map.ofList [ "quarter", box "Q2"; "revenue", box withheldValue; "suppressed", box true ] ]
+
+let private gatedRows = gatedRowsWith secret
+
+/// The rows come from a binding, so the spec itself carries none of them.
+let private gatedBound: ChartSpec<obj> =
+    { boundSpec with
+        Title = None
+        WithheldField = Some "suppressed" }
+
+/// The rows are stated inside the spec.
+let private gatedInline: ChartSpec<obj> =
+    { gatedBound with
+        Source = Binding.Static(Some(gatedRows :> Map<string, obj> seq)) }
+
+/// One chart of each kind: its last row is withheld and holds the secret in every
+/// column that says a value, one of them a column no chart here plots. Beside each
+/// stand the columns that say where the row was drawn.
+let private kinds: (string * ChartSpec<obj> * Map<string, obj> list * string list) list =
+    let chart kind x ys =
+        { gatedBound with
+            Kind = kind
+            XField = x
+            YFields = ys }
+
+    let row suppressed (places: (string * obj) list) (values: string list) (value: string -> float) =
+        Map.ofList (
+            ("suppressed", box suppressed)
+            :: ("unplotted", box (value "unplotted"))
+            :: places
+            @ [ for v in values -> v, box (value v) ]
+        )
+
+    let two placeA placeB values (amount: string -> float) =
+        [ row false placeA values amount; row true placeB values (fun _ -> secret) ]
+
+    let one _ = 5120937.5
+    let named n = [ "name", box n ]
+
+    let simple kind =
+        string kind, chart kind "name" [ "v" ], two (named "a") (named "b") [ "v" ] one, [ "name" ]
+
+    [ simple ChartKind.Line
+      simple ChartKind.Area
+      simple ChartKind.Pie
+      simple ChartKind.Donut
+      simple ChartKind.Treemap
+      "Bar with every channel it reads",
+      { chart ChartKind.Bar "name" [ "v" ] with
+          Interval = Some { Low = "low"; High = "high" }
+          FactField = Some "fact"
+          SortBy =
+              Some
+                  { Field = "rank"
+                    Direction = SortDirection.Asc } },
+      two (named "a") (named "b") [ "v"; "low"; "high"; "rank"; "fact" ] one,
+      [ "name" ]
+      "Bar in panels",
+      { chart ChartKind.Bar "name" [ "v" ] with
+          FacetField = Some "panel" },
+      two (("panel", box "p") :: named "a") (("panel", box "q") :: named "b") [ "v" ] one,
+      [ "name"; "panel" ]
+      "Scatter with a path and a size",
+      { chart ChartKind.Scatter "x" [ "v" ] with
+          PathField = Some "step"
+          SizeField = Some "size" },
+      two [ "x", box 1.0; "step", box 1.0 ] [ "x", box 2.0; "step", box 2.0 ] [ "v"; "size" ] one,
+      [ "step"; "x" ]
+      "Histogram",
+      { chart ChartKind.Histogram "from" [ "v" ] with
+          BinEndField = Some "till" },
+      two [ "from", box 0.0; "till", box 1.0 ] [ "from", box 1.0; "till", box 2.0 ] [ "v" ] one,
+      [ "from"; "till" ]
+      "Heatmap",
+      chart ChartKind.Heatmap "name" [ "line"; "v" ],
+      two (("line", box "l") :: named "a") (("line", box "l") :: named "b") [ "v" ] one,
+      [ "line"; "name" ]
+      "BoxPlot",
+      { chart ChartKind.BoxPlot "name" [ "q0"; "q1"; "q2"; "q3"; "q4" ] with
+          OutlierField = Some "out" },
+      two (named "a") (named "b") [ "q0"; "q1"; "q2"; "q3"; "q4"; "out" ] (fun v ->
+          match v with
+          | "out" -> 9.0
+          | "unplotted" -> 0.0
+          | q -> float q.[1] - float '0'),
+      [ "name" ]
+      "RangeBar",
+      chart ChartKind.RangeBar "name" [ "from"; "till" ],
+      two (named "a") (named "b") [ "from"; "till" ] (fun v -> if v = "from" then 1.0 else 2.0),
+      [ "name" ]
+      "Treemap in groups",
+      { chart ChartKind.Treemap "name" [ "v" ] with
+          GroupField = Some "group" },
+      two (("group", box "g") :: named "a") (("group", box "g") :: named "b") [ "v" ] one,
+      [ "group"; "name" ]
+      "Sankey",
+      chart ChartKind.Sankey "name" [ "target"; "v" ],
+      two (("target", box "t") :: named "a") (("target", box "t") :: named "b") [ "v" ] one,
+      [ "name"; "target" ]
+      "Choropleth",
+      { chart ChartKind.Choropleth "name" [ "v" ] with
+          Regions =
+              [ for k, at in [ "a", 0.0; "b", 2.0 ] ->
+                    { Key = k
+                      Label = None
+                      LabelAt = None
+                      Outline = [ [ at; 0.0; at + 1.0; 0.0; at + 1.0; 1.0 ] ] } ] },
+      two (named "a") (named "b") [ "v" ] one,
+      [ "name" ] ]
+
+let private recoveredText (svg: string) : string =
+    match tryRecover svg with
+    | Error e -> failtestf "recovery failed: %s" e
+    | Ok recovered -> recovered.SpecJson + "\n" + Option.defaultValue "" recovered.DataJson
+
+[<Tests>]
+let withheldTests =
+    testList
+        "Chart provenance and withheld rows (D38)"
+        [ test "the drawing itself never states a withheld value" {
+              let svg = emit ChartProvenance.Off gatedBound gatedRows
+              Expect.isFalse (svg.Contains secretDigits) "no withheld number without the document"
+              Expect.stringContains svg "withheld" "and the row is drawn as withheld"
+          }
+
+          test "SpecAndData does not embed a withheld value" {
+              let svg = emit ChartProvenance.SpecAndData gatedBound gatedRows
+              Expect.stringContains svg releasedDigits "the search can find a released value"
+              Expect.isFalse (svg.Contains secretDigits) "the SVG text holds no withheld value"
+          }
+
+          test "tryRecover does not return a withheld value" {
+              let text = recoveredText (emit ChartProvenance.SpecAndData gatedBound gatedRows)
+              Expect.stringContains text releasedDigits "the search can find a released value"
+              Expect.isFalse (text.Contains secretDigits) "the recovered feed holds no withheld value"
+          }
+
+          test "the staged path both renderers use does not embed a withheld value" {
+              let svg =
+                  renderStagedSvgAt
+                      ChartLayout.Wide
+                      ChartProvenance.SpecAndData
+                      BindingResolver.empty
+                      textOf
+                      (stage gatedBound gatedRows)
+
+              Expect.isFalse (svg.Contains secretDigits) "the SVG text holds no withheld value"
+          }
+
+          test "SpecOnly does not embed a withheld value stated inside the spec" {
+              let svg = emit ChartProvenance.SpecOnly gatedInline gatedRows
+              Expect.isFalse (svg.Contains secretDigits) "the spec's own rows hold no withheld value"
+          }
+
+          test "the data fingerprint does not depend on a withheld value" {
+              // SpecOnly over a bound source prints no row, but a digest that moves
+              // with the withheld value lets a reader test a guess at it.
+              let fingerprint value =
+                  match tryRecover (emit ChartProvenance.SpecOnly gatedBound (gatedRowsWith value)) with
+                  | Error e -> failtestf "recovery failed: %s" e
+                  | Ok recovered -> recovered.Stamp.DataFingerprint
+
+              Expect.equal (fingerprint secret) (fingerprint 1.0) "two withheld values, one fingerprint"
+          }
+
+          test "a withheld row's unplotted column is not embedded" {
+              let withExtra =
+                  match gatedRowsWith 1.0 with
+                  | [ released; withheld ] -> [ released; Map.add "revenueLocal" (box secret) withheld ]
+                  | other -> other
+
+              let svg = emit ChartProvenance.SpecAndData gatedBound withExtra
+              Expect.isFalse (svg.Contains secretDigits) "a withheld row's other columns stay out of the file"
+          }
+
+          test "a released row's unplotted column is embedded" {
+              // What the document does today, stated so that a change to it is seen.
+              let withExtra =
+                  match gatedRowsWith 1.0 with
+                  | [ released; withheld ] -> [ Map.add "revenueLocal" (box secret) released; withheld ]
+                  | other -> other
+
+              let svg = emit ChartProvenance.SpecAndData gatedBound withExtra
+              Expect.stringContains svg secretDigits "the whole feed is carried, plotted or not"
+          }
+
+          test "every kind's document leaves the withheld row's values out and draws the same" {
+              // The drawing never reads a withheld value, so taking it out of the
+              // rows costs a recovered file nothing it could have drawn.
+              for name, spec, rows, positions in kinds do
+                  let released, withheld = List.head rows, List.last rows
+                  let kept = "suppressed" :: positions |> List.sort
+                  let redacted = withheldValuesRemoved spec rows
+
+                  Expect.equal (List.head redacted) released (name + ": a released row is carried whole")
+
+                  Expect.equal
+                      (List.last redacted |> Map.toList |> List.map fst)
+                      kept
+                      (name + ": a withheld row keeps where it was drawn and its flag")
+
+                  Expect.isTrue (Map.count withheld > List.length kept) (name + ": the redaction removed something")
+
+                  Expect.equal
+                      (emit ChartProvenance.Off spec redacted)
+                      (emit ChartProvenance.Off spec rows)
+                      (name + ": the same drawing")
+
+                  let svg = emit ChartProvenance.SpecAndData spec rows
+                  Expect.stringContains svg "<metadata" (name + ": the chart is drawn, with its document")
+                  Expect.isFalse (svg.Contains secretDigits) (name + ": no withheld value")
+          }
+
+          test "a channel the kind does not read is a value like any other" {
+              let spec =
+                  { gatedBound with
+                      PathField = Some "revenue"
+                      BinEndField = Some "revenue" }
+
+              Expect.equal
+                  (withheldValuesRemoved spec gatedRows |> List.last |> Map.containsKey "revenue")
+                  false
+                  "a bar chart reads neither, so naming the value there does not release it"
+
+              let file =
+                  GridExport.chartRecords spec (tableModel spec gatedRows) (sortedRows spec gatedRows)
+                  |> sprintf "%A"
+
+              Expect.stringContains file releasedDigits "the downloaded file holds the released value"
+              Expect.isFalse (file.Contains secretDigits) "and not the withheld one"
+          }
+
+          test "rows a binding carries as its default are redacted too" {
+              let stated = Some(gatedRows :> Map<string, obj> seq)
+
+              for name, source in
+                  [ "State", Binding.State("feed", stated)
+                    "Filter", Binding.Filter("feed", stated)
+                    "Selection", Binding.Selection("grid", (fun _ -> Seq.empty), stated, None) ] do
+                  let spec = { gatedBound with Source = source }
+                  let svg = emit ChartProvenance.SpecOnly spec gatedRows
+                  Expect.stringContains svg releasedDigits (name + ": the released rows are carried")
+                  Expect.isFalse (svg.Contains secretDigits) (name + ": the withheld value is not")
+          }
+
+          test "a pipeline over a table the document states has no document, and the chart is still drawn" {
+              let table: Fuaran.Core.Table =
+                  { Schema = [ Fuaran.Core.Field.create "revenue" Fuaran.Core.ColumnType.FloatType ]
+                    Columns =
+                      [ Fuaran.Core.Column.ofCells
+                            "revenue"
+                            Fuaran.Core.ColumnType.FloatType
+                            [ Fuaran.Core.Cell.Float secret ]
+                        |> Result.defaultWith (fun e -> failwithf "the column must build: %A" e) ] }
+
+              let embedded = Fuaran.Core.DataSource.Embedded table
+              let named = Fuaran.Core.DataSource.Ref "sales"
+
+              let over source pipeline =
+                  { gatedBound with
+                      Source = Binding.Transform(TransformSource.Data source, pipeline, None) }
+
+              let union source =
+                  [ Fuaran.Compute.Transform.Union source ]
+
+              for scope in [ ChartProvenance.SpecOnly; ChartProvenance.SpecAndData ] do
+                  for name, spec in
+                      [ "its own table", over embedded []
+                        "a table a step reads", over named (union embedded) ] do
+                      let svg = emit scope spec gatedRows
+                      Expect.equal svg (emit ChartProvenance.Off spec gatedRows) (name + ": the drawing alone")
+
+                  // NON-VACUITY: the pipeline is not what refuses it.
+                  Expect.stringContains (emit scope (over named (union named)) gatedRows) "<metadata" "a named table"
+
+                  Expect.stringContains
+                      (emit
+                          scope
+                          { over embedded [] with
+                              WithheldField = None }
+                          gatedRows)
+                      "<metadata"
+                      "a chart that withholds nothing is carried as it was"
+          }
+
+          test "a chart that declares no withheld column carries its rows as they are" {
+              let spec =
+                  { gatedInline with
+                      WithheldField = None }
+
+              match tryRecover (emit ChartProvenance.SpecAndData spec gatedRows) with
+              | Error e -> failtestf "recovery failed: %s" e
+              | Ok recovered ->
+                  Expect.equal recovered.SpecJson (specWireJson spec) "the spec byte for byte"
+                  Expect.equal recovered.DataJson (Some(dataWireJson gatedRows)) "the feed byte for byte"
+          }
+
+          test "a document's stamp is the one its source re-derives, and the one its own content does" {
+              match tryRecover (emit ChartProvenance.SpecAndData gatedInline gatedRows) with
+              | Error e -> failtestf "recovery failed: %s" e
+              | Ok recovered ->
+                  Expect.equal recovered.Stamp (stampOf gatedInline (Some gatedRows)) "from the chart and its rows"
+
+                  Expect.equal
+                      recovered.Stamp.SpecHash
+                      ("sha256:" + Fuaran.Core.Hash.sha256Hex recovered.SpecJson)
+                      "from the spec the file carries"
+
+                  Expect.equal
+                      recovered.Stamp.DataFingerprint
+                      (dataFingerprintOf (Some(withheldValuesRemoved gatedInline gatedRows)))
+                      "from the rows the file carries"
+          }
+
+          test "withheldValuesRemoved clears a chart whose series are read off its rows" {
+              let derived = { gatedBound with YFields = [] }
+
+              let left =
+                  withheldValuesRemoved derived gatedRows
+                  |> List.exists (Map.containsKey "revenue" >> not)
+
+              Expect.isTrue left "the withheld row loses the series value the chart derives"
+          } ]
