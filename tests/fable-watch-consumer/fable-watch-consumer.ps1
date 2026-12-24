@@ -34,7 +34,13 @@ param(
     # The longest the first watch compile may take before the leg fails as hung.
     [int] $TimeoutSeconds = 900,
     # Keep the emitted JavaScript and the captured output in the scratch root for inspection.
-    [switch] $KeepOutput
+    [switch] $KeepOutput,
+    # Do not restore: the caller has restored the project, and this run must not rewrite the restore
+    # output other compiles are reading. The Fable stage passes it.
+    [switch] $NoRestore,
+    # The scratch root to use. The Fable stage names it, because no two of its jobs may write one
+    # directory; the default is the same path.
+    [string] $Scratch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,7 +63,7 @@ function Fail([string] $message) {
 $sha = [Security.Cryptography.SHA256]::Create()
 $treeKey = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($PSScriptRoot.ToLowerInvariant()))) -replace '-', '').Substring(0, 12).ToLowerInvariant()
 $sha.Dispose()
-$scratch = Join-Path ([IO.Path]::GetTempPath()) "fuaran-fable-watch-consumer-$treeKey"
+if (-not $Scratch) { $Scratch = Join-Path ([IO.Path]::GetTempPath()) "fuaran-fable-watch-consumer-$treeKey" }
 $outDir = Join-Path $scratch 'out'
 $marker = Join-Path $scratch 'run-reached.marker'
 $runScript = Join-Path $scratch 'mark.ps1'
@@ -74,15 +80,17 @@ Set-Content -LiteralPath $Path -Value 'reached' -Encoding utf8NoBOM
 
 # ── Restore ─────────────────────────────────────────────────────────────────
 
-Write-Host "==== fable-watch-consumer: restoring $project"
-& dotnet restore $project --nologo
-if ($LASTEXITCODE -ne 0) { Fail "restore exited $LASTEXITCODE" }
+if (-not $NoRestore) {
+    Write-Host "==== fable-watch-consumer: restoring $project"
+    & dotnet restore $project --nologo
+    if ($LASTEXITCODE -ne 0) { Fail "restore exited $LASTEXITCODE" }
+}
 
 # ── The watch compile ───────────────────────────────────────────────────────
 
 $pwshPath = (Get-Process -Id $PID).Path
 $psi = [Diagnostics.ProcessStartInfo]::new('dotnet')
-foreach ($arg in @('fable', 'watch', $project, '-o', $outDir, '--noCache', '--run', $pwshPath, '-NoProfile', '-File', $runScript, $marker)) {
+foreach ($arg in @('fable', 'watch', $project, '-o', $outDir, '--noCache', '--noRestore', '--run', $pwshPath, '-NoProfile', '-File', $runScript, $marker)) {
     $psi.ArgumentList.Add($arg)
 }
 $psi.WorkingDirectory = $PSScriptRoot

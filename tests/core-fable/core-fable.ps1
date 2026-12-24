@@ -106,7 +106,10 @@ param(
     # A cut-time run of the second producer: a folder holding the compute candidate's .nupkg files.
     [string] $ComputeFeed,
     # Keep the emitted JavaScript and both captured outputs in the scratch root for inspection.
-    [switch] $KeepOutput
+    [switch] $KeepOutput,
+    # The scratch root to use. The Fable stage names it, because no two of its jobs may write one
+    # directory; the default is the same path.
+    [string] $Scratch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -201,7 +204,7 @@ Test-ParityDecision
 $sha = [Security.Cryptography.SHA256]::Create()
 $treeKey = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($PSScriptRoot.ToLowerInvariant()))) -replace '-', '').Substring(0, 12).ToLowerInvariant()
 $sha.Dispose()
-$scratch = Join-Path ([IO.Path]::GetTempPath()) "fuaran-core-fable-$treeKey"
+if (-not $Scratch) { $Scratch = Join-Path ([IO.Path]::GetTempPath()) "fuaran-core-fable-$treeKey" }
 Remove-Item -Recurse -Force $scratch -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $scratch | Out-Null
 $outDir = Join-Path $scratch 'out'
