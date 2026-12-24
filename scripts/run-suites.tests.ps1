@@ -1,7 +1,8 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-  The go-red proof for `run-suites.ps1`: each rule it states, pinned with small stand-in suites.
+  The go-red proof for `run-suites.ps1`: each rule it states, pinned with small stand-in suites. It
+  also pins that `run.ps1` writes a redirected log in UTF-8.
 
 .DESCRIPTION
   A stand-in suite is a few lines of PowerShell listed in a roster of its own under the temp folder,
@@ -9,7 +10,7 @@
   `pwsh` of its own, and reads what it printed and its exit code.
 
   It is NOT part of the gate: it proves a property of the runner rather than of the repository. Run it
-  when `run-suites.ps1` changes:
+  when `run-suites.ps1` changes, or how `run.ps1` sets the console's encoding:
 
       pwsh -NoProfile -File scripts/run-suites.tests.ps1
 
@@ -205,6 +206,43 @@ try {
                 "       bytes: $($lines | ForEach-Object { $_.Groups[1].Value })"
             Assert "degree $degree, ${from}: and so does its heading" ($hex.Contains('E29480E29480204578706563746F3A20776964652E707331'))
         }
+    }
+
+    # The gate script, with every stage it can skip skipped: it restores the tools, prints one heading and
+    # its verdict, and ends. The refusal is written by Write-Error, so it is the error stream's case.
+    $gate = Join-Path $PSScriptRoot '../run.ps1'
+    $star = [string] [char]0x2605
+    $skips = 'Format', 'Build', 'Tests', 'Fable', 'ValidatorCoverage', 'CodesCheck', 'ContentJs', 'DriftChecks', 'PublishCheck' | ForEach-Object { "-Skip$_" }
+    $cases = @(
+        @{ What = 'run.ps1: its heading and its verdict'; Script = $gate; Arguments = $skips; Exit = 0; Stream = 'out'
+            Expected = "$([char]0x2500)$([char]0x2500) dotnet tool restore ", "$([char]0x2713) Verify passed." }
+        @{ What = 'run.ps1: an error'; Script = $gate; Arguments = '-Lane', 'selected', '-Manifest', "absent-$star.json"; Exit = 1; Stream = 'err'
+            Expected = , "absent-$star.json" }
+        @{ What = 'the runner: a refused list'; Script = $runner; Arguments = '-Suites', "absent-$star", '-Roster', (Join-Path $scratch 'roster.json'); Exit = 1; Stream = 'out'
+            Expected = , "absent-$star." }
+    )
+    foreach ($case in $cases) {
+        # The caller notes the code page it is left with, in a file, so that the log is the script's own.
+        $quoted = @($case.Arguments | ForEach-Object { if ($_ -like '-*') { $_ } else { "'$_'" } }) -join ' '
+        Set-Content -Path $caller -Encoding utf8NoBOM -Value @"
+`$before = [Console]::OutputEncoding.CodePage
+try { & '$($case.Script)' $quoted } finally { Set-Content '$scratch/left' "`$before `$([Console]::OutputEncoding.CodePage)" }
+exit `$LASTEXITCODE
+"@
+        try {
+            try { [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437) } catch { }
+            $process = Start-Process pwsh -ArgumentList '-NoProfile', '-File', $caller -PassThru -NoNewWindow `
+                -RedirectStandardOutput (Join-Path $scratch 'live.out') -RedirectStandardError (Join-Path $scratch 'live.err')
+            $ended = $process.WaitForExit(120000)
+        }
+        finally { try { [Console]::OutputEncoding = $utf8 } catch { } }
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $scratch "live.$($case.Stream)"))
+        $text = try { [Text.UTF8Encoding]::new($false, $true).GetString($bytes) } catch { '' }
+        Assert "$($case.What) reaches a redirected log as UTF-8, with nothing in it that is not" `
+            ($ended -and $process.ExitCode -eq $case.Exit -and @($case.Expected | Where-Object { -not $text.Contains($_) }).Count -eq 0) `
+            "       exit $($process.ExitCode), bytes: $([Convert]::ToHexString($bytes, 0, [Math]::Min(80, $bytes.Length)))"
+        $left = -split (Get-Content (Join-Path $scratch 'left'))
+        Assert "$($case.What): the caller's own encoding is put back" ($left[0] -eq $left[1]) "       $left"
     }
 
     Write-Host '── The degree ──' -ForegroundColor Cyan

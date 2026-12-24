@@ -40,6 +40,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# The suites write UTF-8 to a redirected stream only when the console they share says so, and so does
+# this script. PowerShell's host keeps the encoding it finds at its first write, so this comes before
+# anything is printed. With no console there is nothing to set and UTF-8 is already the default. The
+# `finally` that puts the caller's encoding back is at the end of the file, and what lies between is not
+# indented for it.
+$encoding = [Console]::OutputEncoding
+try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { $encoding = $null }
+try {
+
 $MaxDegree = 6
 
 function Get-SuiteDegree {
@@ -140,9 +149,9 @@ $ansi = [regex] '\x1B\[[0-9;?]*[A-Za-z]'
 $expectoSummary = [regex] '([\d,]+) tests run in \S+ for .+? ([\d,]+) passed, ([\d,]+) ignored, ([\d,]+) failed, ([\d,]+) errored'
 
 function Write-SuiteText {
-    # For text that may hold characters outside ASCII. PowerShell's host keeps the encoding the console
-    # had when it first wrote a line, so in a redirected log Write-Host would replace what that code page
-    # lacks, whatever is set below. [Console]::Out follows the setting.
+    # For a suite's own text, which may hold characters outside ASCII. A caller in this process that has
+    # already printed has fixed the encoding Write-Host uses (see the top of this script), so in a
+    # redirected log Write-Host would replace what that code page lacks. [Console]::Out follows the setting.
     param([string] $text, [hashtable] $style = @{})
     if ([Console]::IsOutputRedirected) { [Console]::Out.WriteLine($text) }
     else { Write-Host $text @style }
@@ -299,11 +308,6 @@ $running = [Collections.Generic.List[object]]::new()
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $finished = 0
 
-# The suites write UTF-8 to a redirected stream only when the console they share says so, and
-# Write-SuiteText does too. With no console there is nothing to set and UTF-8 is already the default.
-$encoding = [Console]::OutputEncoding
-try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { $encoding = $null }
-
 try {
     while ($queue.Count -gt 0 -or $running.Count -gt 0) {
         while ($queue.Count -gt 0 -and $running.Count -lt $degree) {
@@ -346,7 +350,6 @@ finally {
         if ($suite.Process) { try { $suite.Process.Kill($true) } catch { } }
     }
     $job.Dispose()
-    if ($encoding) { [Console]::OutputEncoding = $encoding }
     Remove-Item -Recurse -Force $tempRoot -ErrorAction SilentlyContinue
 }
 
@@ -361,3 +364,8 @@ if ($red.Count -gt 0) {
     exit $(if ($red[0].Exit) { $red[0].Exit } else { 1 })
 }
 exit 0
+
+}
+finally {
+    if ($encoding) { [Console]::OutputEncoding = $encoding }
+}

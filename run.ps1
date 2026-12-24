@@ -147,6 +147,15 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# A redirected log is UTF-8, whatever code page the console started in. PowerShell's host keeps the
+# encoding it finds at its first write, so this comes before anything is printed; it covers the scripts
+# called from here too. With no console there is nothing to set. The `finally` that puts the caller's
+# encoding back is at the end of the file, and what lies between is not indented for it.
+$consoleEncoding = [Console]::OutputEncoding
+try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { $consoleEncoding = $null }
+try {
+
 Set-Location $PSScriptRoot
 
 function Write-Step {
@@ -635,3 +644,15 @@ Write-Host ""
 Write-Host "FUARAN_GATE_ARM=$Lane"
 Write-Host "✓ Verify passed." -ForegroundColor Green
 exit 0
+
+}
+catch {
+    # Left to end the script, an error is printed after the `finally`, in the caller's encoding. So a
+    # redirected one is printed here, in the same words and with the same exit code.
+    if (-not [Console]::IsErrorRedirected) { throw }
+    [Console]::Error.Write(($_ | Out-String))
+    exit 1
+}
+finally {
+    if ($consoleEncoding) { [Console]::OutputEncoding = $consoleEncoding }
+}
