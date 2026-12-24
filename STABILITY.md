@@ -7817,7 +7817,7 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.126.0 (DRAFT — untagged) — the slot after 0.125.0, opened by the redaction of withheld rows in a chart's provenance document, whose change is additive, and advanced to the breaking class by Phase 3233 (a standard deviation over very small values, on `Fuaran.Core` 0.49.2)
+## 0.126.0 (RELEASED — tagged v0.126.0 at 7b61c60e, 2026-12-24) — the slot after 0.125.0, opened by the redaction of withheld rows in a chart's provenance document, whose change is additive, and advanced to the breaking class by Phase 3233 (a standard deviation over very small values, on `Fuaran.Core` 0.49.2)
 
 - **The slot opened after 0.125.0 was released (tagged `v0.125.0` at 8e58c3be).**
 
