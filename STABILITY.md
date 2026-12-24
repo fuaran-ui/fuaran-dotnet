@@ -7823,8 +7823,8 @@ document that declares no ceiling is exactly the control it was.
 
 ### What rides this slot — Phase 3265 (`Fuaran.Compute` 0.55.2)
 
-**Class: patch.** No public type or member of a `Fuaran.UI.*` package moves, no wire byte or golden does, and no answer
-does: `Fuaran.Compute.*` 0.55.2 has the sources of 0.55.1, on the same `Fuaran.Core` and mathematics.
+**Class: patch.** No public type or member of a `Fuaran.UI.*` package moves, no wire byte or golden does, and no .NET
+answer does: `Fuaran.Compute.*` 0.55.2 has the sources of 0.55.1, on the same `Fuaran.Core` and mathematics.
 
 **What a consumer gains.**
 
@@ -7832,6 +7832,9 @@ does: `Fuaran.Compute.*` 0.55.2 has the sources of 0.55.1, on the same `Fuaran.C
   the derivation trace over them. This tier already did, and does, what they say. A `sum` that leaves the float range
   over finite values, or whose final total is outside the int32 band, is refused as an `OverflowError`. A `mean`, and
   the `median` of an even count, answer their finite figure where the plain formula overflows.
+- **The browser bundle in `Fuaran.UI.Renderer.Web` answers as this tier does.** It is rebuilt from `@fuaran-ui/renderer`
+  0.33.2, whose evaluator now refuses, or answers, those aggregates the same way, and refuses an integer result outside
+  the int32 band (Phase 2444).
 
 **What a consumer pays.**
 
