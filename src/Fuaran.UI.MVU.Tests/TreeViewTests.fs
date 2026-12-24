@@ -129,14 +129,15 @@ let tests =
         "Fuaran.UI.MVU — TreeView.map (Phase 3175)"
         [ test "the fixture reaches every slot it is built to exercise" {
               // The laws below are only as strong as the set they range over: a walk that found nothing would
-              // pass every one of them.
+              // pass every one of them. A confirmation's `onCancel` comes before its `onConfirm`: the generated
+              // fold visits each value where its bytes start, and that key sorts first.
               Expect.equal
                   (messages fixture)
                   [ Inc
                     Inc
                     Dec
-                    Confirmed
                     Cancelled
+                    Confirmed
                     Typed "typed"
                     Submitted
                     Dismissed

@@ -184,41 +184,31 @@
   for: switches, named in whatever command a result quotes, for exactly the reason `-SkipFable` is
   not a lane.
 
-  THE CONCURRENT COMPILES, THE TIMINGS AND THE BUDGET (Phase 1620). The compiles above are
-  independent by construction — each enters a different project, each emits into its own output
-  directory, and `--noCache` means none of them reads another's leavings — so they are run
-  CONCURRENTLY, at a degree chosen from the machine as it is just then: the smallest of the compile
-  count, a cap, the cores and the free memory (Phase 3257; see `Get-CompileParallelism`), printed with
-  the bound that set it. `FUARAN_FABLE_PARALLELISM` overrides the choice.
-  Everything that is not `dotnet fable` itself stays in this runspace: the address is derived here,
-  the skip decision is taken here, the record is written here. A parallel runspace holds none of
-  this script's functions or state, so keeping it to the one process invocation is what makes the
-  concurrency a change of SCHEDULING rather than a second implementation of the stage.
+  THE POOL, THE TIMINGS AND THE BUDGET (Phases 1620, 3257, 3258). Every leg above runs as a JOB of one
+  bounded pool: each portability entry, the two halves of the laws, the render suite, the Core gate, the
+  program and apply parity legs, the packed consumer and its self-test, and the watch leg. The degree is
+  chosen from the machine as it is just then: the smallest of the job count, a cap, the cores and the
+  free memory (`Get-CompileParallelism`), printed with the bound that set it.
+  `FUARAN_FABLE_PARALLELISM` overrides the choice, and `1` runs the jobs one at a time in the order the
+  sections below stand in. A leg's section decides (the address, the skip, what to run) and says how the
+  outcome is read; the pool only runs commands. So the concurrency changes WHEN a leg runs and nothing
+  about what it must show.
 
-  A JOB THAT RETURNS NOTHING IS A FAILURE, NOT AN ABSENCE. Results are collated back in derivation
-  order and matched to the queue by name; a queued compile with no result is named and fails, the
-  same as one that exited non-zero. That property is worth stating because the obvious way to write
-  this loses a failure quietly: interleaved live output makes a red compile hard to find, and a
-  dropped job makes it impossible.
+  THE LOG READS IN SECTION ORDER whatever order the jobs end in. One line is printed as each step
+  finishes, with its exit and its seconds, and each leg's output is then printed whole under its own
+  heading. A JOB THAT RETURNS NOTHING IS A FAILURE, NOT AN ABSENCE: a queued leg with no result is named
+  and fails like one that exited non-zero, because the obvious way to write a pool loses it quietly.
 
-  THE OUTPUT DIRECTORIES ARE PER-COMPILE, AND WERE ALREADY. The scratch ROOT is per tree
-  (`Get-TreeScratchRoot`, after two separate incidents where concurrent gates wiped each other's
-  output mid-compile); each entry emits into its own leaf beneath it. Concurrency here is the same
-  hazard one level down, and it is answered the same way — by never pointing two compiles at one
-  directory, rather than by serialising them.
-
-  THE CRACKS SHARE THE REFERENCED PROJECTS' `obj/`, which output directories do not cover. A crack
-  design-time-builds every project in its closure in place, and the F# SDK's ILLink-substitutions
-  target rewrote `obj/<cfg>/<tfm>/ILLink.Substitutions.xml` on each one, so two compiles cracking one
-  referenced project at once raced on that file. The stage sets `DisableILLinkSubstitutions=true`
-  for its compiles (a trimming resource a Fable compile never uses), after which a crack of a
-  restored tree writes nothing under `obj/`; `fable-check.tests.ps1` asserts no such file appears.
-
-  THE RESTORE WRITES THEM TOO, so it is not left to the compiles. Each `dotnet fable` restores its
-  entry's closure by default, and two concurrent restores of a shared project raced on writing its
-  `obj/*.nuget.g.props` ("already exists", intermittently, on Linux). The stage restores every queued
-  entry serially, under the restore properties Fable's crack uses, and compiles with `--noRestore`;
-  `fable-check.tests.ps1` asserts no compile's crack restores.
+  WHAT JOBS SHARE IS WRITTEN BEFORE THE POOL STARTS, OR NOT AT ALL. `docs/DECISIONS.md` D101 lists what
+  each leg writes. In short:
+    * Output directories are one per job, named by the job (`-Writes`), and `Invoke-Pool` refuses to
+      start when two jobs would write one directory or one inside the other.
+    * RESTORES and .NET BUILDS write the `src/*/obj` and `src/*/bin` every crack reads, and two at once
+      raced on them ("already exists", intermittently, on Linux). They run first, one at a time, and
+      every job then runs `--noRestore` / `--no-build`.
+    * A CRACK design-time-builds every project of its closure in place and rewrites two files there.
+      Both are turned off for the pool: see section 2f.
+  `fable-check.tests.ps1` asserts that no crack restores and that neither file appears.
 
   THE TIMINGS ARE PRINTED because the stage's cost was invisible: it is ~65% of this repo's gate and
   nothing said so until someone measured a whole run by hand. Every compile reports its wall-clock
@@ -437,12 +427,10 @@
       intermediates there, re-parses part of the project, and reports errors against files the
       change never touched — an hour of looking in the wrong place.
 
-  `dotnet fable` is a .NET local tool and `node` is a real executable, so the workspace's
-  `Invoke-Npm` / `Invoke-Npx` convention does not apply here: there is no npm/npx PowerShell shim
-  in this path to be defeated by.
+  `dotnet fable` is a .NET local tool and `node` is a real executable, so neither meets the npm
+  PowerShell shim. The one npm command here, the render suite's install, goes through `Invoke-NpmAnyOs`.
 
-  EXIT 0 = every portability compile succeeded AND (where Node is present) the law harness reported
-  zero violations on both pipelines with byte-identical output.
+  EXIT 0 = every leg this run was asked for is green, and each one skipped is named.
 #>
 [CmdletBinding()]
 param(
@@ -500,28 +488,25 @@ $stageClock = [Diagnostics.Stopwatch]::StartNew()
 
 # ── The declared cost of this stage (Phase 1620) ────────────────────────────
 #
-# MEASURED 2026-12-23 (Phase 3257) on 16 logical cores and 32,281 MB of memory: the full lane, 23
-# portability entries plus the law harness and the other legs, nothing skipped by address, warm NuGet
-# caches, no other gate running, `FUARAN_FABLE_PARALLELISM` unset. The stage chose 4, set by the cap.
+# MEASURED 2026-12-23 on 16 logical cores and 32,281 MB of memory: the full lane, 23 portability entries
+# plus the law harness and the other legs, nothing skipped by address, warm NuGet caches,
+# `FUARAN_FABLE_PARALLELISM` unset. The stage chose 4, set by the cap.
 #
-#   33 compiles, 1956.8s of compile                    1033.7s of wall-clock
+#   Phase 3257, the entries in the pool and eight legs after it, no other gate running      1033.7s
+#   Phase 3258, every leg in the pool, beside other sessions' builds                          717.1s
 #
-# Two more runs of the same tree that day, each beside another session's gate, took 1452.3s and
-# 1514.6s. The portability entries are the concurrent part and about a third of the wall-clock; the
-# legs after them run one at a time. A compile's own wall-clock inflates under contention, so a row in
-# the timing table is what that compile cost ON THIS RUN, never what it would cost alone.
+# A compile's own wall-clock inflates under contention, so a row in the timing table is what that
+# compile cost ON THIS RUN, never what it would cost alone.
 #
 # The budget is the stage's WALL CLOCK, because that is what a person waits for and what grew
-# unnoticed. It is 1.5x the measurement: room for a machine that is also building something else,
-# which is how this one is mostly used, and no more. A budget nobody can breach and a budget everybody
-# breaches are the same artefact; the 480s this replaces, set over 12 entries, had become the second.
-#
-# CI's `fable-portability` job is the one other host. It runs `-SkipLaws` on a 4-core Linux runner and
-# took 1440.5s on 2026-12-23. When a run no longer fits, raise the number WITH a fresh measurement
-# beside it, never silently: a budget whose provenance has been edited away is not a measurement.
+# unnoticed. It is 1.5x the first figure, and Phase 3258 left it: its own runs were never alone on the
+# machine, and CI's `fable-portability` job, the one other host, took 1440.5s before the pool held
+# every leg (`-SkipLaws`, a 4-core Linux runner, 2026-12-23) and has not been timed since. Move the
+# number WITH a fresh measurement beside it, never silently: a budget whose provenance has been edited
+# away is not a measurement.
 $FableStageBudgetSeconds = 1550
 
-# How many `dotnet fable` processes may run at once, whatever the machine. The degree is also held to
+# How many jobs may run at once, whatever the machine; each has at most one `dotnet fable` at a time. The degree is also held to
 # the core count and to the free memory: see `Get-CompileParallelism`.
 #
 # The cap is a measured bound. Phase 2253 ran the portability half, then 17 compiles, at 12 at once on
@@ -529,18 +514,20 @@ $FableStageBudgetSeconds = 1550
 # for far longer. Raising it adds the load that gets a leg killed without shortening the stage.
 $FableStageMaxParallelCompiles = 4
 
-# The memory one compile needs, in MB: the peak working set of the WHOLE process tree of one
-# `dotnet fable --noCache --noRestore`, sampled about three times a second, for the largest entry.
-# MEASURED 2026-12-23 (Phase 3257), Fable 5.0.0, 16 logical cores, 32,281 MB, one compile at a time:
+# The memory one job needs, in MB: the peak working set of the WHOLE process tree of the largest job in
+# the pool, sampled about three times a second. MEASURED 2026-12-23 on 16 logical cores and 32,281 MB,
+# Fable 5.0.0. The entries and the law harness's 1,928 MB were taken one at a time (Phase 3257); the rest
+# are the higher of a run on its own and a run in the pool (Phase 3258), where the law harness read less:
 #
-#   Fuaran.UI.Design.Seam (small)      264 MB
-#   Fuaran.UI.Ops (middle)           1,187 MB
-#   Fuaran.UI.Charts3D (large)       1,292 MB
-#   Fuaran.UI.MVU (the largest)      1,503 MB
+#   the law harness's Fable compile    1,928 MB     the program parity leg      1,501 MB
+#   the packed consumer                1,910 MB     the Core gate               1,182 MB
+#   the watch leg                      1,819 MB     Fuaran.UI.Ops (middle)      1,187 MB
+#   the apply parity leg               1,798 MB     Fuaran.UI.Design.Seam         264 MB
+#   the render suite                   1,704 MB
+#   Fuaran.UI.Program (an entry)       1,515 MB
 #
 # The peak is the compiler process at the end of the emit; MSBuild's own processes are gone by then.
-# The law harness is not an entry and needs more: 1,928 MB by the same measurement.
-$FableCompilePeakMB = 1503
+$FableCompilePeakMB = 1928
 
 # One row per compile this run performed, skipped, or failed — in the order it met them.
 $timings = New-Object System.Collections.Generic.List[object]
@@ -604,7 +591,7 @@ function Get-CompileParallelism {
         [int] $Cores = [Environment]::ProcessorCount
     )
 
-    $bounds = @([pscustomobject]@{ Name = 'compile count'; Limit = $Count })
+    $bounds = @([pscustomobject]@{ Name = 'job count'; Limit = $Count })
     $requested = 0
     if ([int]::TryParse("$env:FUARAN_FABLE_PARALLELISM".Trim(), [ref] $requested) -and $requested -ge 1) {
         $bounds += [pscustomobject]@{ Name = 'FUARAN_FABLE_PARALLELISM'; Limit = $requested }
@@ -620,7 +607,7 @@ function Get-CompileParallelism {
     $tightest = $bounds[0]
     foreach ($bound in $bounds) { if ($bound.Limit -lt $tightest.Limit) { $tightest = $bound } }
 
-    $memory = if ($null -eq $FreeMB) { 'free memory unreadable' } else { "$FreeMB MB free at $FableCompilePeakMB MB a compile" }
+    $memory = if ($null -eq $FreeMB) { 'free memory unreadable' } else { "$FreeMB MB free at $FableCompilePeakMB MB a job" }
     return [pscustomobject]@{
         Degree   = [Math]::Max(1, $tightest.Limit)
         Bound    = $tightest.Name
@@ -1003,13 +990,13 @@ function Get-TreeScratchRoot {
       Not per-PROCESS: two concurrent gates in one worktree would still collide, and that is
       deliberate. A stable per-tree path is what makes a failed compile's output still there to
       read afterwards, which is most of why these roots are outside the repo in the first place.
-    #>
-    param([Parameter(Mandatory)] [string] $Name)
 
-    if (-not $script:treeScratchKey) {
-        $script:treeScratchKey = (Get-TextSha256 $PSScriptRoot.ToLowerInvariant()).Substring(0, 12)
-    }
-    return Join-Path ([IO.Path]::GetTempPath()) "$Name-$script:treeScratchKey"
+      `-Of` keys it on another directory: the core, pack and watch scripts key their own roots on where
+      THEY stand, and the pool names those roots as what their jobs write.
+    #>
+    param([Parameter(Mandatory)] [string] $Name, [string] $Of = $PSScriptRoot)
+
+    return Join-Path ([IO.Path]::GetTempPath()) "$Name-$((Get-TextSha256 $Of.ToLowerInvariant()).Substring(0, 12))"
 }
 
 $fileHashCache = @{}
@@ -1303,7 +1290,7 @@ function Get-NodeVersionTag {
 }
 
 function Get-LawsSemantics {
-    "dotnet run -c Release + dotnet fable -o output --noCache + node $(Get-NodeVersionTag), byte-compared"
+    "dotnet run --no-build -c Release + dotnet fable -o output --noCache --noRestore + node $(Get-NodeVersionTag), byte-compared"
 }
 
 function Get-AddressSubjects {
@@ -1513,6 +1500,200 @@ if ($laneMaySkip) {
     }
 }
 
+# ── The pool: every leg runs as a job (Phases 1620, 3258) ───────────────────
+#
+# A leg's section below only DECIDES. It works out whether the leg runs, queues what it runs with
+# `Add-Job`, and says with `Add-Report` how the outcome is read. Section 2f then runs the jobs, several
+# at a time, and the reports, one after another in the order the sections stand in.
+
+$nodePresent = [bool] (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)
+# The derivation's self-test redirects `-SrcRoot`, and only the portability entries and the laws follow it.
+# Read off `$PSBoundParameters`, never off `$SrcRoot`: PowerShell variables are case-insensitive, so the
+# `$srcRoot = ...` default above has already filled it.
+$redirected = $PSBoundParameters.ContainsKey('SrcRoot')
+
+$jobs = New-Object System.Collections.Generic.List[object]
+$reports = New-Object System.Collections.Generic.List[object]
+# What each step that ran left behind, by its leg's name: `Invoke-Leg`'s object.
+$results = @{}
+
+function Add-Job {
+    <#
+      Queues one job. It holds one slot of the pool and runs its `-Steps` in order, stopping at the
+      first that fails, so a step that needs the one before it (a Node run over a compile) belongs in the
+      same job. A step is `@{ Leg; Exe; Arguments }`, and `Leg` is the name a failure is reported under.
+
+      `-Writes` names every directory the job writes. No two jobs may share one (`Get-SharedWrite`).
+      `-Prepare` is a step that writes what other jobs read (a build under `src/`), and `-Restore` the
+      project a job's compile cracks: both are run before the pool starts, one at a time.
+      `-Entry` marks a portability compile, which gives way to the other legs when jobs overlap.
+    #>
+    param(
+        [Parameter(Mandatory)] [hashtable[]] $Steps,
+        [string[]] $Writes = @(),
+        [hashtable] $Prepare,
+        [string] $Restore,
+        [switch] $Entry
+    )
+    $jobs.Add([pscustomobject]@{
+            Steps = $Steps; Writes = $Writes; Prepare = $Prepare; Restore = $Restore; Entry = [bool] $Entry; NotStarted = ''
+        })
+}
+
+function Add-Report {
+    # `-Data` is what a report shared by several legs is told about this one.
+    param([scriptblock] $Body, [object] $Data = $null)
+    $reports.Add([pscustomobject]@{ Body = $Body; Data = $Data })
+}
+
+function Get-SharedWrite {
+    <#
+      Every pair of jobs that would write one directory, or a directory inside the other's, as a sentence
+      each. Two jobs writing one place is the collision `Get-TreeScratchRoot` answers between gates, met
+      inside one: it shows as path exceptions and F# errors in files nobody touched.
+    #>
+    param([object[]] $Jobs)
+    $claims = @(foreach ($job in $Jobs) {
+            foreach ($directory in $job.Writes) {
+                [pscustomobject]@{ Job = $job; Path = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($directory)) + [IO.Path]::DirectorySeparatorChar }
+            }
+        })
+    for ($i = 0; $i -lt $claims.Count; $i++) {
+        for ($j = $i + 1; $j -lt $claims.Count; $j++) {
+            $a, $b = $claims[$i], $claims[$j]
+            if ([object]::ReferenceEquals($a.Job, $b.Job)) { continue }
+            if ($a.Path.StartsWith($b.Path, [StringComparison]::OrdinalIgnoreCase) -or $b.Path.StartsWith($a.Path, [StringComparison]::OrdinalIgnoreCase)) {
+                "'$($a.Job.Steps[0].Leg)' writes $($a.Path) and '$($b.Job.Steps[0].Leg)' writes $($b.Path)"
+            }
+        }
+    }
+}
+
+function Invoke-Preparation {
+    <#
+      Runs one step before the pool starts, and reports it there and then. `Directory` is where it runs,
+      `Row` its line in the timing table, `OnGreen` what to do when it succeeds. Returns whether it did.
+    #>
+    param([hashtable] $Step)
+    if ($Step.Directory) { Push-Location $Step.Directory }
+    try { $result = Invoke-Leg -Exe $Step.Exe -Arguments $Step.Arguments -Quiet }
+    finally { if ($Step.Directory) { Pop-Location } }
+
+    $green = $result.Exit -eq 0
+    if ($Step.Row) {
+        Add-Timing $Step.Row $(if ($green) { 'ran' } else { 'FAILED' }) $result.Seconds
+        Write-Host ('  before the pool: {0} (exit {1}, {2:F1}s)' -f $Step.Leg, ($result.Exit ?? 'none'), $result.Seconds)
+    }
+    if (-not $green) {
+        $failures.Add((Write-LegFailure -Leg $Step.Leg -Command $result.Command -Exit $result.Exit -Seconds $result.Seconds -Output $result.Output))
+    }
+    elseif ($Step.OnGreen) { & $Step.OnGreen }
+    return $green
+}
+
+function Invoke-Pool {
+    <#
+      Runs `-Jobs`, at most `-Degree` at a time, and returns what each step left, by its leg's name.
+      One line is printed as each step finishes; its output is kept for the leg's report, because a
+      dozen interleaved live streams cannot be read.
+
+      A parallel runspace holds none of this script's functions, so it is given the text of the one it
+      needs: a step in the pool is run, timed and read by the same `Invoke-Leg` as a step outside it. A
+      runspace that dies takes its own result with it and no other's, and `Get-LegResult` names the leg.
+    #>
+    param([Parameter(Mandatory)] [object[]] $Jobs, [Parameter(Mandatory)] [int] $Degree)
+
+    # A mistake in this script and not in the tree, so it stops the stage before anything is written.
+    $sharedWrites = @(Get-SharedWrite $Jobs)
+    if ($sharedWrites.Count -gt 0) { throw "two jobs would write one directory: $($sharedWrites -join '; ')" }
+
+    # A runspace that throws reports it here as an error, and `Stop` would end the pool for the others.
+    $ErrorActionPreference = 'Continue'
+    $collected = @{}
+    $total = @($Jobs | ForEach-Object { $_.Steps }).Count
+    $runner = ${function:Invoke-Leg}.ToString()
+    try {
+        $Jobs | ForEach-Object -ThrottleLimit $Degree -Parallel {
+            # A runspace starts in a location of its own. Fable prints paths relative to this one.
+            Set-Location $using:scriptRoot
+            ${function:Invoke-Leg} = $using:runner
+            foreach ($step in $_.Steps) {
+                $result = Invoke-Leg -Exe $step.Exe -Arguments $step.Arguments -Quiet
+                $result | Add-Member -NotePropertyName Leg -NotePropertyValue $step.Leg -PassThru
+                if ($result.Exit -ne 0) { break }
+            }
+        } | ForEach-Object {
+            $collected[$_.Leg] = $_
+            Write-Host ('  [{0}/{1}] finished {2} (exit {3}, {4:F1}s)' -f $collected.Count, $total, $_.Leg, ($_.Exit ?? 'none'), $_.Seconds)
+        }
+    }
+    catch {
+        # Recorded rather than rethrown, so the reports still name every leg that has no result.
+        $failures.Add("the pool raised: $($_.Exception.Message)")
+    }
+    return $collected
+}
+
+function Get-LegResult {
+    # A queued leg with no result did not complete, and nothing proves it succeeded. It is given one that
+    # reads as the failure it is, never left out.
+    param([string] $Leg)
+    if ($results.ContainsKey($Leg)) { return $results[$Leg] }
+    $job = $jobs | Where-Object { $_.Steps.Leg -contains $Leg } | Select-Object -First 1
+    $step = $job.Steps | Where-Object { $_.Leg -eq $Leg }
+    return [pscustomobject]@{
+        Exit    = $null
+        Seconds = 0
+        Output  = @()
+        Command = (@($step.Exe) + $step.Arguments) -join ' '
+        Note    = if ($job.NotStarted) { $job.NotStarted } else { 'the concurrent job returned no result, so it did not complete (its runspace died or was stopped)' }
+    }
+}
+
+function Receive-Leg {
+    <#
+      Reports one leg that was queued: its output, its row in the timing table, and its failure if it
+      failed or left no result. `-Figures` reads Fable's own two figures into the row. Returns the result.
+    #>
+    param([string] $Leg, [string] $Row, [string] $State = 'compiled', [string] $Indent = '  ', [switch] $Figures, [switch] $Quiet)
+
+    $result = Get-LegResult $Leg
+    if (-not $Quiet) { foreach ($line in $result.Output) { Write-Host "$Indent$line" } }
+
+    if ($result.Exit -ne 0) {
+        $failures.Add((Write-LegFailure -Leg $Leg -Command $result.Command -Exit $result.Exit -Seconds $result.Seconds -Output $result.Output -Note $result.Note))
+        $State = if ($result.Note) { 'NO RESULT' } else { 'FAILED' }
+    }
+    if ($Row) {
+        $timing = if ($Figures) { Get-FableTiming $result.Output }
+        Add-Timing $Row $State $result.Seconds $timing.ParsedMs $timing.EmittedMs
+    }
+    return $result
+}
+
+function Write-LegSkip {
+    # A leg that does not run says so, by name, on every run.
+    param([string] $Message, [ConsoleColor] $Colour = 'Yellow')
+    Write-Host ''
+    Write-Host "  $Message" -ForegroundColor $Colour
+}
+
+function Write-AddressSkip {
+    # Names what a narrow lane skipped and prints the address it matched, rather than merely using it.
+    param([string] $Label, [string] $Address, [object] $Recorded)
+    Add-Timing $Label 'skipped' 0
+    Write-Host "  SKIPPED BY ADDRESS $Label" -ForegroundColor Yellow
+    Write-Host "    address $Address" -ForegroundColor DarkGray
+    Write-Host "    recorded green in lane '$($Recorded.lane)' at $($Recorded.recordedUtc)" -ForegroundColor DarkGray
+}
+
+function Save-LegRecord {
+    # Written on EVERY lane and consulted on the narrow ones only, so the full lane's greens are what the
+    # next narrow run stands on. A red leg clears its record.
+    param([string] $Subject, [string] $Address, [string] $Semantics, [bool] $Green)
+    if ($Green) { Write-RecordedGreen $Subject $Address $Semantics } else { Clear-RecordedGreen $Subject }
+}
+
 # Outside the repo tree on purpose: Fable emits a deep `fable_modules/` graph, and a deep output
 # path under an already-deep worktree hits MAX_PATH, where fsc fails without a readable error.
 # Keyed per tree because being outside the repo is precisely what made every worktree share one
@@ -1520,213 +1701,76 @@ if ($laneMaySkip) {
 $portabilityRoot = Get-TreeScratchRoot 'fuaran-fable-portability'
 
 if (-not $SkipPortability) {
-    Write-Stage "portability — $($entries.Count) entries covering $($covered.Count) of $($gated.Count) gated projects (lane '$lane': $(if ($laneMaySkip) { 'an unchanged entry may be skipped by address' } else { 'every entry compiles' }))"
-
-    # Printed because it is not guessable and it is where a confusing failure comes from: a wiped
-    # or half-wiped output root surfaces as path exceptions and cascading F# errors that name
-    # `Fuaran.Core.*` and read as a portability break. Seeing the root is most of the diagnosis.
-    Write-Host "  output root: $portabilityRoot" -ForegroundColor DarkGray
-
-    foreach ($project in $exempt) {
-        Write-Host "  EXEMPT $($project.Relative) — $($project.Exemption)" -ForegroundColor Yellow
-    }
-
-    # A derivation that stops seeing part of the tree is the silent gap this stage exists to close,
-    # so it fails rather than quietly compiling a smaller set.
-    foreach ($project in $uncovered) {
-        $failures.Add("$($project.Relative) ships fable\ sources, is not exempt, and no entry reaches it")
-    }
-
-    foreach ($project in $orphanArms) {
-        $failures.Add("$($project.Relative) holds a #if FABLE_COMPILER arm but packs no fable\ sources — the arm is compiled by nothing")
-    }
-
     Remove-Item -Recurse -Force $portabilityRoot -ErrorAction SilentlyContinue
 
-    $skipped = 0
-
-    # The address is derived, and the skip decided, HERE — in this runspace, before anything runs
-    # concurrently. A parallel runspace carries none of this script's functions, caches or record
-    # store, so what the concurrency below covers is exactly one thing: invoking `dotnet fable`.
-    $queue = New-Object System.Collections.Generic.List[object]
-
     foreach ($project in $entries) {
+        # The address is derived, and the skip decided, before anything runs: a leg's output directory
+        # may stand inside a tree an address is taken over.
         $address = Get-CompileAddress $project.Path $portabilitySemantics
 
         # The full lane never reaches the second operand: `$laneMaySkip` is false there, so the
         # record is written below and never read, and the skip is unreachable rather than declined.
         $recorded = if ($laneMaySkip) { Test-RecordedGreen $project.Name $address $portabilitySemantics } else { $null }
 
-        if ($recorded) {
-            # A NAMED skip, never a silent one — the posture the Node-absent branch below takes, and
-            # the reason the address is printed rather than merely consulted.
-            $skipped++
-            Write-Host "  SKIPPED BY ADDRESS $($project.Relative)" -ForegroundColor Yellow
-            Write-Host "    address $address" -ForegroundColor DarkGray
-            Write-Host "    recorded green in lane '$($recorded.lane)' at $($recorded.recordedUtc)" -ForegroundColor DarkGray
-            Add-Timing $project.Relative 'skipped' 0
-            continue
-        }
+        # Its OWN leaf under the per-tree root.
+        $outDir = Join-Path $portabilityRoot $project.Name
 
-        $queue.Add([pscustomobject]@{
-                Name     = $project.Name
-                Relative = $project.Relative
-                Reason   = (Get-EntryReason $project)
-                Path     = $project.Path
-                Address  = $address
-                # Its OWN leaf under the per-tree root. Two compiles must never share one directory:
-                # that is the collision `Get-TreeScratchRoot` answers between gates, met again here
-                # between the compiles of a single gate.
-                OutDir   = (Join-Path $portabilityRoot $project.Name)
-            })
-    }
-
-    $completed = @()
-
-    if ($queue.Count -gt 0) {
-        # The RESTORE is serial, and done here, before any compile starts. Left to Fable, every
-        # compile restores its own entry's closure, and nearly every closure holds `Fuaran.UI`, so
-        # concurrent compiles restored that one project at once and raced on writing its
-        # `obj/*.nuget.g.props` ("The file ... already exists", intermittently, on Linux CI). Each
-        # queued entry is restored in turn with the restore-relevant properties Fable's own crack
-        # passes, and the compiles below run `--noRestore`, so nothing they do writes restore output.
-        # A failed restore is named on its own account; its compile then fails too, which is right.
-        $restoreClock = [Diagnostics.Stopwatch]::StartNew()
-        foreach ($job in $queue) {
-            $restoreLeg = Invoke-Leg -Exe 'dotnet' -Quiet -Arguments @(
-                'msbuild', $job.Path, '-t:Restore', '-nologo', '-v:q',
-                '-p:Configuration=Release', '-p:DesignTimeBuild=True',
-                '-p:RestoreUseStaticGraphEvaluation=False', '-p:RestoreLockedMode=false',
-                '-p:RestorePackagesWithLockFile=false', '-p:NuGetLockFilePath=Fable.lock',
-                '-p:FABLE_COMPILER=True', '-p:FABLE_COMPILER_5=True', '-p:FABLE_COMPILER_JAVASCRIPT=True')
-            if ($restoreLeg.Exit -ne 0) {
-                $failures.Add((Write-LegFailure -Leg "Fable portability restore $($job.Relative)" `
-                            -Command $restoreLeg.Command -Exit $restoreLeg.Exit -Seconds $restoreLeg.Seconds -Output $restoreLeg.Output))
+        if (-not $recorded) {
+            # --noCache is mandatory: a stale .fable cache can serve a compile that no longer reflects
+            # the sources, which is the one answer this stage must never give. The address does not
+            # soften that — it decides whether to INVOKE Fable at all, and it moves with every byte
+            # Fable would read. It also costs almost all of the `parsed` figure in the timing table:
+            # see "THE PROJECT CRACK, AND WHY `--noCache` STAYS" in the header before dropping it.
+            Add-Job -Entry -Restore $project.Path -Writes $outDir -Steps @{
+                Leg = "Fable portability compile $($project.Relative)"; Exe = 'dotnet'
+                Arguments = @('fable', $project.Path, '-o', $outDir, '--noCache', '--noRestore')
             }
         }
-        $restoreClock.Stop()
-        Write-Host ("  restored {0} entr{1} serially in {2:N1}s; the compiles run --noRestore" -f $queue.Count, $(if ($queue.Count -eq 1) { 'y' } else { 'ies' }), $restoreClock.Elapsed.TotalSeconds) -ForegroundColor DarkGray
+        $project | Add-Member -NotePropertyMembers @{ Address = $address; Recorded = $recorded }
+    }
 
-        # Chosen here and not before the restore, so the memory it reads is what the compiles will have.
-        $parallelism = Get-CompileParallelism -Count $queue.Count -FreeMB (Get-HostMemory).FreeMB
-        Write-Host "  parallelism $($parallelism.Degree) over $($queue.Count) compile(s), set by $($parallelism.Bound) ($($parallelism.Readings))" -ForegroundColor DarkGray
+    Add-Report {
+        Write-Stage "portability — $($entries.Count) entries covering $($covered.Count) of $($gated.Count) gated projects (lane '$lane': $(if ($laneMaySkip) { 'an unchanged entry may be skipped by address' } else { 'every entry compiles' }))"
 
-        # The compiles' OUTPUT is per-compile, but their CRACKS are not: each runs design-time
-        # builds of every project in its closure, in that project's own `obj/`, and nearly every
-        # entry's closure holds `Fuaran.UI`. The F# SDK's `GenerateFSharpILLinkSubstitutions` target
-        # (BeforeTargets="CoreCompile", no Inputs/Outputs) rewrites `obj/<cfg>/<tfm>/ILLink.Substitutions.xml`
-        # on every crack, so two concurrent cracks of one referenced project raced on that file and
-        # one died ("being used by another process", exit 0xE0434352). The file is a trimming
-        # resource for the .NET assembly, which a Fable compile never produces; with it off, a crack
-        # of a restored tree writes nothing under any `obj/`. MSBuild reads the environment as
-        # properties, and the child `dotnet fable` processes inherit it; it is restored after the
-        # compiles, so nothing else this process runs builds without the resource.
-        $priorILLinkSubstitutions = $env:DisableILLinkSubstitutions
-        $env:DisableILLinkSubstitutions = 'true'
+        # Printed because it is not guessable and it is where a confusing failure comes from: a wiped
+        # or half-wiped output root surfaces as path exceptions and cascading F# errors that name
+        # `Fuaran.Core.*` and read as a portability break. Seeing the root is most of the diagnosis.
+        Write-Host "  output root: $portabilityRoot" -ForegroundColor DarkGray
 
-        try {
-            $completed = @($queue | ForEach-Object -ThrottleLimit $parallelism.Degree -Parallel {
-                    # A parallel runspace starts with its own preference variables and its own
-                    # location. `Continue` so that a native command writing to stderr under `2>&1`
-                    # cannot terminate the runspace before its exit code is read — the exit code is
-                    # what decides a compile, never the stream. The location is set so the compile
-                    # runs from exactly where it ran when it ran in sequence: Fable prints paths
-                    # relative to it, and every argument below is absolute regardless.
-                    $ErrorActionPreference = 'Continue'
-                    Set-Location $using:scriptRoot
-
-                    $job = $_
-                    $clock = [Diagnostics.Stopwatch]::StartNew()
-
-                    # ASSIGNMENT, not a pipe. The standing rule is that `dotnet fable` is never
-                    # piped, because a pipeline reports its LAST command's status and a failed
-                    # compile then reads as a pass. Capturing does not move `$LASTEXITCODE`; it
-                    # still carries Fable's own. And capture is what concurrency forces — a dozen
-                    # interleaved live streams cannot be read, so each compile's output is replayed
-                    # whole, in derivation order, by the collation below.
-                    #
-                    # --noCache is mandatory: a stale .fable cache can serve a compile that no
-                    # longer reflects the sources, which is the one answer this stage must never
-                    # give. The address does not soften that — it decides whether to INVOKE Fable at
-                    # all, and it moves with every byte Fable would read.
-                    #
-                    # It also costs almost all of the `parsed` figure below, and that was
-                    # investigated rather than assumed: see "THE PROJECT CRACK, AND WHY `--noCache`
-                    # STAYS" in the header for the measurement and for the two findings that closed
-                    # Phase 1622 as a no-op. Do not drop this flag to recover that time without
-                    # answering both of them.
-                    # Seeded `$null`, not left to whatever the runspace held: a compile that never
-                    # started then reads as "no status" and fails, rather than as a zero.
-                    $global:LASTEXITCODE = $null
-                    $output = & dotnet fable $job.Path -o $job.OutDir --noCache --noRestore 2>&1
-                    $exit = $LASTEXITCODE
-                    $clock.Stop()
-
-                    [pscustomobject]@{
-                        Name    = $job.Name
-                        Exit    = $exit
-                        Seconds = $clock.Elapsed.TotalSeconds
-                        Output  = @($output | ForEach-Object { [string] $_ })
-                        Command = "dotnet fable $($job.Path) -o $($job.OutDir) --noCache --noRestore"
-                    }
-                })
-        }
-        catch {
-            # A runspace that died takes its result with it. Recorded as a failure of the stage
-            # rather than rethrown, so the collation below still names every compile that has no
-            # result — which is more useful than one exception naming none of them.
-            $failures.Add("the concurrent portability compiles raised: $($_.Exception.Message)")
-        }
-        finally {
-            $env:DisableILLinkSubstitutions = $priorILLinkSubstitutions
+        foreach ($project in $exempt) {
+            Write-Host "  EXEMPT $($project.Relative) — $($project.Exemption)" -ForegroundColor Yellow
         }
 
-        $byName = @{}
-        foreach ($result in $completed) { $byName[$result.Name] = $result }
+        # A derivation that stops seeing part of the tree is the silent gap this stage exists to close,
+        # so it fails rather than quietly compiling a smaller set.
+        foreach ($project in $uncovered) {
+            $failures.Add("$($project.Relative) ships fable\ sources, is not exempt, and no entry reaches it")
+        }
 
-        # Collated in DERIVATION order, not completion order, so the stage reads the same way it did
-        # when it ran in sequence and two runs of an unchanged tree print the same thing.
-        foreach ($job in $queue) {
-            Write-Host "  fable $($job.Relative)  [$($job.Reason)]" -ForegroundColor DarkGray
+        foreach ($project in $orphanArms) {
+            $failures.Add("$($project.Relative) holds a #if FABLE_COMPILER arm but packs no fable\ sources — the arm is compiled by nothing")
+        }
 
-            $result = $byName[$job.Name]
-
-            if (-not $result) {
-                # A queued compile with NO result is a failure, never an absence. Nothing proves it
-                # succeeded, and the record is cleared for the same reason a red compile clears it.
-                $failures.Add((Write-LegFailure -Leg "Fable portability compile $($job.Relative)" `
-                            -Command "dotnet fable $($job.Path) -o $($job.OutDir) --noCache --noRestore" -Exit $null -Seconds 0 `
-                            -Note 'the concurrent job returned no result, so it did not complete (its runspace died or was stopped)'))
-                Clear-RecordedGreen $job.Name
-                Add-Timing $job.Relative 'NO RESULT' 0
+        # Reported in DERIVATION order, not completion order, so two runs of an unchanged tree print
+        # the same thing.
+        foreach ($project in $entries) {
+            if ($project.Recorded) {
+                Write-AddressSkip $project.Relative $project.Address $project.Recorded
                 continue
             }
-
-            foreach ($line in $result.Output) { Write-Host "    $line" }
-
-            $figures = Get-FableTiming $result.Output
-
-            if ($result.Exit -ne 0) {
-                $failures.Add((Write-LegFailure -Leg "Fable portability compile $($job.Relative)" `
-                            -Command $result.Command -Exit $result.Exit -Seconds $result.Seconds -Output $result.Output))
-                Clear-RecordedGreen $job.Name
-                Add-Timing $job.Relative 'FAILED' $result.Seconds $figures.ParsedMs $figures.EmittedMs
-            }
-            else {
-                # Written on EVERY lane, consulted on the narrow ones only — so the full lane's greens
-                # are what the next narrow run stands on.
-                Write-RecordedGreen $job.Name $job.Address $portabilitySemantics
-                Add-Timing $job.Relative 'compiled' $result.Seconds $figures.ParsedMs $figures.EmittedMs
-            }
+            Write-Host "  fable $($project.Relative)  [$(Get-EntryReason $project)]" -ForegroundColor DarkGray
+            $compile = Receive-Leg "Fable portability compile $($project.Relative)" -Row $project.Relative -Indent '    ' -Figures
+            Save-LegRecord $project.Name $project.Address $portabilitySemantics ($compile.Exit -eq 0)
         }
-    }
 
-    if ($skipped -gt 0) {
-        Write-Host "  $skipped of $($entries.Count) entries skipped by address (lane '$lane'); the full lane compiles all $($entries.Count)." -ForegroundColor Yellow
-    }
+        $skipped = @($entries | Where-Object Recorded).Count
+        if ($skipped -gt 0) {
+            Write-Host "  $skipped of $($entries.Count) entries skipped by address (lane '$lane'); the full lane compiles all $($entries.Count)." -ForegroundColor Yellow
+        }
 
-    if (-not $KeepOutput) {
-        Remove-Item -Recurse -Force $portabilityRoot -ErrorAction SilentlyContinue
+        if (-not $KeepOutput) {
+            Remove-Item -Recurse -Force $portabilityRoot -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -1759,8 +1803,6 @@ $lineShape = '^(MERGE|MERGELAW|MERGEFINDING|MERGEFAIL|ADEQUACY|KIT|KITFAIL|DEFLA
 $nodeChatter = '^\(node:\d+\) |^\(Use `node --trace-'
 
 if (-not $SkipLaws) {
-    Write-Stage 'laws — DagMerge.mergeDag + FoldConfluence.laneFoldLaws + Deflate.inflate + Formatting.formatNumber, .NET vs Node'
-
     # The laws stage is one addressed subject rather than two: its record stands for the whole
     # green — both legs run, byte-identical, zero violations — so honouring it skips exactly the
     # work that produced it. Its semantics string carries the `node` version, because one side of
@@ -1768,73 +1810,69 @@ if (-not $SkipLaws) {
     $lawsSemantics = Get-LawsSemantics
     $lawsAddress = Get-CompileAddress $lawsProject $lawsSemantics
     $lawsRecorded = if ($laneMaySkip) { Test-RecordedGreen 'FableLaws' $lawsAddress $lawsSemantics } else { $null }
-    $lawsFailuresBefore = $failures.Count
-    $nodePresent = [bool] (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)
-
     $lawsLabel = ConvertTo-RepoRelative $lawsProject
 
-    if ($lawsRecorded) {
-        Add-Timing $lawsLabel 'skipped' 0
-        Write-Host "  SKIPPED BY ADDRESS $(ConvertTo-RepoRelative $lawsProject)" -ForegroundColor Yellow
-        Write-Host "    address $lawsAddress" -ForegroundColor DarkGray
-        Write-Host "    recorded green in lane '$($lawsRecorded.lane)' at $($lawsRecorded.recordedUtc)" -ForegroundColor DarkGray
-        Write-Host "    (the full lane runs both legs and byte-compares them regardless)" -ForegroundColor DarkGray
-    }
-    elseif (-not $nodePresent) {
-        Add-Timing $lawsLabel 'no node' 0
-        # A NAMED skip, never a silent one — the posture `test-suites.json`'s corpus gate takes.
-        # The portability stage above needed no Node and has already run, so the compile half of
-        # this gate is intact on a machine that has never installed one.
-        Write-Host 'SKIPPED — no `node` on PATH; the law harness needs a JS runtime.' -ForegroundColor Yellow
-        Write-Host '         (The portability compiles above ran; only the behavioural half is skipped.)' -ForegroundColor Yellow
-    }
-    else {
+    if ($nodePresent -and -not $lawsRecorded) {
         Remove-Item -Recurse -Force $lawsOut -ErrorAction SilentlyContinue
 
-        # The three legs are timed separately because they answer different cost questions: the
-        # .NET run is a build plus an execution, the Fable compile is one more `--noCache` parse of
-        # the same shape the portability stage measures, and the Node run is the only figure in this
-        # stage that is a JS runtime's. A single laws number would hide which of them grew.
+        # Two jobs, because the .NET run and the Fable compile need nothing of each other. The BUILD under
+        # the .NET run writes `src/*/obj` and `src/*/bin`, which every crack reads, so it is done before
+        # the pool and the run is `--no-build`.
+        Add-Job -Prepare @{
+            Leg = 'law harness .NET build'; Row = "$lawsLabel (.NET build)"; Exe = 'dotnet'
+            Arguments = @('build', $lawsProject, '-c', 'Release', '--nologo')
+        } -Steps @{
+            Leg = 'law harness .NET run'; Exe = 'dotnet'
+            Arguments = @('run', '--no-build', '--project', $lawsProject, '-c', 'Release')
+        }
+        Add-Job -Restore $lawsProject -Writes $lawsOut -Steps @{
+            Leg = 'law harness Fable compile'; Exe = 'dotnet'
+            Arguments = @('fable', $lawsProject, '-o', $lawsOut, '--noCache', '--noRestore')
+        }, @{
+            Leg = 'law harness Node run'; Exe = 'node'; Arguments = @((Join-Path $lawsOut 'Program.js'))
+        }
+    }
+
+    Add-Report {
+        Write-Stage 'laws — DagMerge.mergeDag + FoldConfluence.laneFoldLaws + Deflate.inflate + Formatting.formatNumber, .NET vs Node'
+
+        if ($lawsRecorded) {
+            Write-AddressSkip $lawsLabel $lawsAddress $lawsRecorded
+            Write-Host "    (the full lane runs both legs and byte-compares them regardless)" -ForegroundColor DarkGray
+            return
+        }
+        if (-not $nodePresent) {
+            Add-Timing $lawsLabel 'no node' 0
+            # A NAMED skip, never a silent one — the posture `test-suites.json`'s corpus gate takes.
+            # The portability stage needs no Node, so the compile half of this gate is intact on a
+            # machine that has never installed one.
+            Write-Host 'SKIPPED — no `node` on PATH; the law harness needs a JS runtime.' -ForegroundColor Yellow
+            Write-Host '         (The portability compiles above ran; only the behavioural half is skipped.)' -ForegroundColor Yellow
+            return
+        }
+
+        $before = $failures.Count
+
+        # The legs are timed separately because they answer different cost questions: the .NET run is an
+        # execution, the Fable compile is one more `--noCache` parse of the same shape the portability
+        # stage measures, and the Node run is a JS runtime's. A single laws number would hide which of
+        # them grew.
         #
-        # This compile is the stage's largest UN-OVERLAPPED item — the portability compiles run
-        # concurrently and this one does not — and its `parsed` figure is the project crack almost
-        # in full. Phase 1622 measured that and declined to cache it; the header says why.
-
-        # The .NET leg. Filtered to the harness's own line shapes so build chatter can never enter
-        # the comparison.
-        # Every line is kept (quietly) and only the comparison is filtered: a build that fails before
-        # the harness runs prints its errors in lines the filter drops, and those are the account of it.
-        $dotnetLeg = Invoke-Leg -Exe 'dotnet' -Quiet -Arguments @('run', '--project', (Join-Path $PSScriptRoot 'FableLaws.fsproj'), '-c', 'Release')
+        # The .NET leg is filtered to the harness's own line shapes so that nothing `dotnet run` says
+        # can enter the comparison; its failure account still carries every line.
+        $dotnetLeg = Receive-Leg 'law harness .NET run' -Row "$lawsLabel (.NET run)" -State 'ran' -Quiet
         $dotnetOut = @($dotnetLeg.Output | Where-Object { $_ -cmatch $lineShape })
-        $dotnetExit = $dotnetLeg.Exit
-        Add-Timing "$lawsLabel (.NET run)" 'ran' $dotnetLeg.Seconds
-        if ($dotnetExit -ne 0) {
-            $failures.Add((Write-LegFailure -Leg 'law harness .NET run' -Command $dotnetLeg.Command -Exit $dotnetExit -Seconds $dotnetLeg.Seconds -Output $dotnetLeg.Output))
-        }
 
-        # Captured rather than streamed, so Fable's own `parsed in Nms` can be read out of it —
-        # the same figure the portability compiles report. Assignment is not a pipe, so
-        # `$LASTEXITCODE` still carries Fable's status; the output is echoed immediately below so
-        # nothing a live stream would have shown is lost.
-        $lawsFableLeg = Invoke-Leg -Exe 'dotnet' -Arguments @('fable', (Join-Path $PSScriptRoot 'FableLaws.fsproj'), '-o', $lawsOut, '--noCache')
-        $lawsFableExit = $lawsFableLeg.Exit
+        $lawsFableLeg = Receive-Leg 'law harness Fable compile' -Row "$lawsLabel (Fable compile)" -Figures
 
-        $lawsFigures = Get-FableTiming $lawsFableLeg.Output
-        Add-Timing "$lawsLabel (Fable compile)" $(if ($lawsFableExit -eq 0) { 'compiled' } else { 'FAILED' }) `
-            $lawsFableLeg.Seconds $lawsFigures.ParsedMs $lawsFigures.EmittedMs
-
-        if ($lawsFableExit -ne 0) {
-            $failures.Add((Write-LegFailure -Leg 'law harness Fable compile' -Command $lawsFableLeg.Command -Exit $lawsFableExit -Seconds $lawsFableLeg.Seconds -Output $lawsFableLeg.Output))
-        }
-        else {
-            $nodeLeg = Invoke-Leg -Exe 'node' -Quiet -Arguments @((Join-Path $lawsOut 'Program.js'))
+        if ($lawsFableLeg.Exit -eq 0) {
+            $nodeLeg = Receive-Leg 'law harness Node run' -Row "$lawsLabel (Node run)" -State 'ran' -Quiet
             $fableOut = @($nodeLeg.Output | Where-Object { $_ -cmatch $lineShape })
-            $fableExit = $nodeLeg.Exit
 
             # The unshaped-line guard. A harness line `$lineShape` does not name is dropped from
             # BOTH captures and so is compared by nobody; refusing it here is what keeps the
             # pattern total over what the laws print. Read off the Node leg because it carries no
-            # build chatter (the .NET leg's `dotnet run` may print MSBuild warnings).
+            # chatter of a tool's (`dotnet run` may print some).
             $unshaped = @($nodeLeg.Output | Where-Object {
                     -not [string]::IsNullOrWhiteSpace($_) -and $_ -cnotmatch $lineShape -and $_ -notmatch $nodeChatter
                 })
@@ -1843,10 +1881,6 @@ if (-not $SkipLaws) {
                 foreach ($line in $unshaped | Select-Object -First 10) {
                     Write-Host "    unshaped: $line" -ForegroundColor Red
                 }
-            }
-            Add-Timing "$lawsLabel (Node run)" 'ran' $nodeLeg.Seconds
-            if ($fableExit -ne 0) {
-                $failures.Add((Write-LegFailure -Leg 'law harness Node run' -Command $nodeLeg.Command -Exit $fableExit -Seconds $nodeLeg.Seconds -Output $nodeLeg.Output))
             }
 
             if ($dotnetOut.Count -eq 0) {
@@ -1891,18 +1925,11 @@ if (-not $SkipLaws) {
         if (-not $KeepOutput) {
             Remove-Item -Recurse -Force $lawsOut -ErrorAction SilentlyContinue
         }
-    }
 
-    # Only a run that actually PERFORMED the comparison may record it. A skipped-by-address run has
-    # nothing new to say, and a Node-absent run ran half the stage — recording either would be a
-    # green standing on work nobody did.
-    if ((-not $lawsRecorded) -and $nodePresent) {
-        if ($failures.Count -eq $lawsFailuresBefore) {
-            Write-RecordedGreen 'FableLaws' $lawsAddress $lawsSemantics
-        }
-        else {
-            Clear-RecordedGreen 'FableLaws'
-        }
+        # Only a run that actually PERFORMED the comparison may record it. A skipped-by-address run has
+        # nothing new to say, and a Node-absent run ran half the stage — recording either would be a
+        # green standing on work nobody did.
+        Save-LegRecord 'FableLaws' $lawsAddress $lawsSemantics ($failures.Count -eq $before)
     }
 }
 
@@ -1925,10 +1952,6 @@ if (-not $SkipLaws) {
 # behavioural half that runs under Node (CI's portability job passes `-SkipLaws` and keeps its scope).
 # Not run under a redirected `-SrcRoot`, for 2b's reason. Addressed like every other subject: the
 # project's transitive sources plus the driver, the lock file and the node version.
-#
-# This leg is the one place in the script that shells npm, so the header's note that the npm shim
-# convention does not apply here holds for every leg but this one: `npm ci` goes through the
-# `Invoke-Npm` / `Invoke-NpmAnyOs` helpers below, never a bare `& npm`.
 #
 # `FUARAN_FABLE_RENDER_PLANT` (memo | prop | sink) is read by `fable-check.tests.ps1` alone: the leg
 # passes it to `drive.mjs --plant`, which edits the compiled renderer to re-create one regression the
@@ -1972,112 +1995,132 @@ $renderStamp = Join-Path $renderDir 'node_modules' '.fuaran-lock.sha256'
 $renderPlant = if ($env:FUARAN_FABLE_RENDER_PLANT) { $env:FUARAN_FABLE_RENDER_PLANT.Trim() } else { '' }
 
 if ($SkipRender -or $SkipLaws) {
-    Write-Host ''
-    Write-Host "  the client render suite: SKIPPED by $(if ($SkipRender) { '-SkipRender' } else { '-SkipLaws' })" -ForegroundColor Yellow
+    Add-Report { Write-LegSkip "the client render suite: SKIPPED by $(if ($SkipRender) { '-SkipRender' } else { '-SkipLaws' })" }
 }
-elseif ($PSBoundParameters.ContainsKey('SrcRoot')) {
-    Write-Host ''
-    Write-Host '  the client render suite: not run under a redirected -SrcRoot' -ForegroundColor DarkGray
+elseif ($redirected) {
+    Add-Report { Write-LegSkip 'the client render suite: not run under a redirected -SrcRoot' DarkGray }
 }
-elseif (-not (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) {
+elseif (-not $nodePresent) {
     # A NAMED skip, as the law harness takes it: the portability half needs no Node and has run.
-    Write-Host ''
-    Write-Host '  the client render suite: SKIPPED - no `node` on PATH; the suite needs a JS runtime.' -ForegroundColor Yellow
+    Add-Report { Write-LegSkip 'the client render suite: SKIPPED - no `node` on PATH; the suite needs a JS runtime.' }
 }
 else {
     $renderLabel = ConvertTo-RepoRelative $renderProject
-    Write-Stage "the client render suite — $renderLabel under Node + jsdom"
-    $renderFailuresBefore = $failures.Count
-
-    if ($renderPlant) {
-        Write-Host "  PLANTED REGRESSION '$renderPlant' (FUARAN_FABLE_RENDER_PLANT): this run must go red, and records nothing" -ForegroundColor Yellow
-    }
-
+    $renderLockSha = Get-CachedFileSha256 $renderLock
     $renderSemantics = @(
-        "dotnet fable -o output --noCache + node drive.mjs $(Get-CachedFileSha256 $renderDrive)"
-        "lock $(Get-CachedFileSha256 $renderLock)"
+        "dotnet fable -o output --noCache --noRestore + node drive.mjs $(Get-CachedFileSha256 $renderDrive)"
+        "lock $renderLockSha"
         "node $(Get-NodeVersionTag)"
     ) -join ' + '
     $renderAddress = Get-CompileAddress $renderProject $renderSemantics
-    $renderRecorded = if ($laneMaySkip -and (-not $renderPlant) -and $renderAddress) { Test-RecordedGreen 'FableRender' $renderAddress $renderSemantics } else { $null }
+    $renderRecorded = if ($laneMaySkip -and (-not $renderPlant)) { Test-RecordedGreen 'FableRender' $renderAddress $renderSemantics } else { $null }
 
-    if ($renderRecorded) {
-        Add-Timing $renderLabel 'skipped' 0
-        Write-Host "  SKIPPED BY ADDRESS $renderLabel" -ForegroundColor Yellow
-        Write-Host "    address $renderAddress" -ForegroundColor DarkGray
-        Write-Host "    recorded green in lane '$($renderRecorded.lane)' at $($renderRecorded.recordedUtc)" -ForegroundColor DarkGray
-    }
-    else {
+    if (-not $renderRecorded) {
+        Remove-Item -Recurse -Force $renderOut -ErrorAction SilentlyContinue
+
         # The install. Keyed on the lock file's bytes through a stamp written after a green `npm ci`,
         # so an edited lock reinstalls and an unchanged one costs nothing.
-        $lockSha = Get-CachedFileSha256 $renderLock
-        $stamped = if (Test-Path -LiteralPath $renderStamp -PathType Leaf) { (Get-Content -LiteralPath $renderStamp -Raw).Trim() } else { '' }
-        $installed = $stamped -eq $lockSha
-
-        if (-not $installed) {
-            Push-Location $renderDir
-            try {
-                $npmLeg = Invoke-Leg -Exe 'Invoke-NpmAnyOs' -Quiet -Arguments @('ci', '--no-fund', '--no-audit')
-            }
-            finally {
-                Pop-Location
-            }
-            Add-Timing "$renderLabel (npm ci)" $(if ($npmLeg.Exit -eq 0) { 'ran' } else { 'FAILED' }) $npmLeg.Seconds
-
-            if ($npmLeg.Exit -eq 0) {
-                Set-Content -LiteralPath $renderStamp -Value $lockSha -NoNewline
-                $installed = $true
-            }
-            else {
-                $failures.Add((Write-LegFailure -Leg 'the client render suite npm ci' -Command $npmLeg.Command -Exit $npmLeg.Exit -Seconds $npmLeg.Seconds -Output $npmLeg.Output))
+        $renderStamped = if (Test-Path -LiteralPath $renderStamp -PathType Leaf) { (Get-Content -LiteralPath $renderStamp -Raw).Trim() } else { '' }
+        $renderInstall = if ($renderStamped -ne $renderLockSha) {
+            @{
+                Leg = 'the client render suite npm ci'; Row = "$renderLabel (npm ci)"; Directory = $renderDir
+                Exe = 'Invoke-NpmAnyOs'; Arguments = @('ci', '--no-fund', '--no-audit')
+                OnGreen = { Set-Content -LiteralPath $renderStamp -Value $renderLockSha -NoNewline }
             }
         }
 
-        if ($installed) {
-            Remove-Item -Recurse -Force $renderOut -ErrorAction SilentlyContinue
+        Add-Job -Prepare $renderInstall -Restore $renderProject -Writes $renderOut -Steps @{
+            Leg = 'the client render suite Fable compile'; Exe = 'dotnet'
+            Arguments = @('fable', $renderProject, '-o', $renderOut, '--noCache', '--noRestore')
+        }, @{
+            Leg = 'the client render suite run under node'; Exe = 'node'
+            Arguments = @($renderDrive, $renderOut) + $(if ($renderPlant) { @('--plant', $renderPlant) } else { @() })
+        }
+    }
 
-            $renderFableLeg = Invoke-Leg -Exe 'dotnet' -Arguments @('fable', $renderProject, '-o', $renderOut, '--noCache')
-            $renderFigures = Get-FableTiming $renderFableLeg.Output
-            Add-Timing "$renderLabel (Fable compile)" $(if ($renderFableLeg.Exit -eq 0) { 'compiled' } else { 'FAILED' }) `
-                $renderFableLeg.Seconds $renderFigures.ParsedMs $renderFigures.EmittedMs
+    Add-Report {
+        Write-Stage "the client render suite — $renderLabel under Node + jsdom"
 
-            if ($renderFableLeg.Exit -ne 0) {
-                $failures.Add((Write-LegFailure -Leg 'the client render suite Fable compile' -Command $renderFableLeg.Command -Exit $renderFableLeg.Exit -Seconds $renderFableLeg.Seconds -Output $renderFableLeg.Output))
-            }
-            else {
-                $renderArguments = @($renderDrive, $renderOut) + $(if ($renderPlant) { @('--plant', $renderPlant) } else { @() })
-                $renderNodeLeg = Invoke-Leg -Exe 'node' -Arguments $renderArguments
-                Add-Timing "$renderLabel (Node run)" $(if ($renderNodeLeg.Exit -eq 0) { 'ran' } else { 'FAILED' }) $renderNodeLeg.Seconds
+        if ($renderPlant) {
+            Write-Host "  PLANTED REGRESSION '$renderPlant' (FUARAN_FABLE_RENDER_PLANT): this run must go red, and records nothing" -ForegroundColor Yellow
+        }
+        if ($renderRecorded) {
+            Write-AddressSkip $renderLabel $renderAddress $renderRecorded
+            return
+        }
 
-                # Both signals, so neither is the only one: the exit status AND the summary line, which
-                # must count at least one case and no failure.
-                $renderTotal = $renderNodeLeg.Output | Where-Object { $_ -match '^TOTAL tests=\d+ failed=\d+$' } | Select-Object -Last 1
+        $before = $failures.Count
 
-                if ($renderNodeLeg.Exit -ne 0) {
-                    $failures.Add((Write-LegFailure -Leg 'the client render suite run under node' -Command $renderNodeLeg.Command -Exit $renderNodeLeg.Exit -Seconds $renderNodeLeg.Seconds -Output $renderNodeLeg.Output))
-                }
-                elseif (-not $renderTotal) {
+        if ((Receive-Leg 'the client render suite Fable compile' -Row "$renderLabel (Fable compile)" -Figures).Exit -eq 0) {
+            $renderNodeLeg = Receive-Leg 'the client render suite run under node' -Row "$renderLabel (Node run)" -State 'ran'
+
+            # Both signals, so neither is the only one: the exit status AND the summary line, which
+            # must count at least one case and no failure.
+            $renderTotal = $renderNodeLeg.Output | Where-Object { $_ -match '^TOTAL tests=\d+ failed=\d+$' } | Select-Object -Last 1
+
+            if ($renderNodeLeg.Exit -eq 0) {
+                if (-not $renderTotal) {
                     $failures.Add('the client render suite printed no TOTAL line - it did not run to completion')
                 }
                 elseif ($renderTotal -notmatch '^TOTAL tests=([1-9]\d*) failed=0$') {
                     $failures.Add("the client render suite exited 0 over a red or empty summary: $renderTotal")
                 }
             }
+        }
 
-            if (-not $KeepOutput) {
-                Remove-Item -Recurse -Force $renderOut -ErrorAction SilentlyContinue
+        if (-not $KeepOutput) {
+            Remove-Item -Recurse -Force $renderOut -ErrorAction SilentlyContinue
+        }
+
+        # Only an unplanted run may record the suite, and a red one clears the record.
+        if (-not $renderPlant) {
+            Save-LegRecord 'FableRender' $renderAddress $renderSemantics ($failures.Count -eq $before)
+        }
+    }
+}
+
+# ── The legs that are one script with a verdict of its own (2b, 2c', 2d, 2e) ─
+#
+# Each is a child process, never piped: its exit status is the verdict, and the environment variables
+# it sets are its own. That second half is why these are not calls in a runspace of the pool: runspaces
+# share one process environment.
+
+function Add-ScriptLeg {
+    <#
+      Queues one such leg and its report. `-Leg` names it in a failure, `-Heading` in the log and
+      `-Subject` in the record store. `-Semantics` lists what its record stands for beyond the project's
+      own address; the script's bytes are added here. An empty entry is something that could not be
+      read, so the leg gets no address, and no address means no skip.
+    #>
+    param(
+        [string] $Leg, [string] $Heading, [string] $Subject, [string] $Script, [string] $Project,
+        [string[]] $Semantics = @(), [string[]] $Arguments = @(), [string[]] $Writes, [hashtable] $Prepare, [string] $Restore
+    )
+
+    $data = [pscustomobject]@{
+        Leg = $Leg; Heading = $Heading; Subject = $Subject; Label = ConvertTo-RepoRelative $Project
+        Missing = if (Test-Path -LiteralPath $Script -PathType Leaf) { '' } else { $Script }
+        Semantics = ''; Address = $null; Recorded = $null
+    }
+
+    if (-not $data.Missing) {
+        $data.Semantics = (@("pwsh $(Split-Path -Leaf $Script) $(Get-CachedFileSha256 $Script)") + $Semantics) -join ' + '
+        if ($Semantics -notcontains '') { $data.Address = Get-CompileAddress $Project $data.Semantics }
+        $data.Recorded = if ($laneMaySkip) { Test-RecordedGreen $Subject $data.Address $data.Semantics } else { $null }
+
+        if (-not $data.Recorded) {
+            Add-Job -Prepare $Prepare -Restore $Restore -Writes $Writes -Steps @{
+                Leg = $Leg; Exe = 'pwsh'; Arguments = @('-NoProfile', '-File', $Script) + $Arguments
             }
         }
     }
 
-    # Only an unplanted run that performed the suite may record it, and a red one clears the record.
-    if ((-not $renderRecorded) -and (-not $renderPlant) -and $renderAddress) {
-        if ($failures.Count -eq $renderFailuresBefore) {
-            Write-RecordedGreen 'FableRender' $renderAddress $renderSemantics
-        }
-        else {
-            Clear-RecordedGreen 'FableRender'
-        }
+    Add-Report -Data $data {
+        param($leg)
+        Write-Stage $leg.Heading
+        if ($leg.Missing) { $failures.Add("$($leg.Leg): the script is missing: $($leg.Missing)") }
+        elseif ($leg.Recorded) { Write-AddressSkip $leg.Label $leg.Address $leg.Recorded }
+        else { Save-LegRecord $leg.Subject $leg.Address $leg.Semantics ((Receive-Leg $leg.Leg -Row $leg.Label).Exit -eq 0) }
     }
 }
 
@@ -2096,62 +2139,28 @@ else {
 # of the comparison. Any of them moving misses the record.
 #
 # Not run under a redirected `-SrcRoot`: that is the derivation's self-test, and this subject is not
-# derived from the tree it redirects. Read off `$PSBoundParameters`, never off `$SrcRoot` itself:
-# PowerShell variables are case-insensitive, so the `$srcRoot = ...` default above has already
-# filled it, and testing the variable skipped this subject SILENTLY on every ordinary run — found
-# by reading a green stage's timings for a row that was not there. A skip here is always named.
+# derived from the tree it redirects. A skip here is always named.
+
+$coreFableDir = Join-Path $repoRoot 'tests' 'core-fable'
 
 if ($SkipCoreFable) {
-    Write-Host ''
-    Write-Host '  the Fuaran.Core Fable gate: SKIPPED by -SkipCoreFable' -ForegroundColor Yellow
+    Add-Report { Write-LegSkip 'the Fuaran.Core Fable gate: SKIPPED by -SkipCoreFable' }
 }
-elseif ($PSBoundParameters.ContainsKey('SrcRoot')) {
-    Write-Host ''
-    Write-Host '  the Fuaran.Core Fable gate: not run under a redirected -SrcRoot' -ForegroundColor DarkGray
+elseif ($redirected) {
+    Add-Report { Write-LegSkip 'the Fuaran.Core Fable gate: not run under a redirected -SrcRoot' DarkGray }
 }
 else {
-    $coreFableDir = Join-Path $repoRoot 'tests' 'core-fable'
-    $coreFableScript = Join-Path $coreFableDir 'core-fable.ps1'
-    $coreFableProject = Join-Path $coreFableDir 'CoreFable.fsproj'
-
-    Write-Stage "the Fuaran.Core Fable gate — $(ConvertTo-RepoRelative $coreFableScript)"
-
-    if (-not (Test-Path -LiteralPath $coreFableScript -PathType Leaf)) {
-        $failures.Add("the Fuaran.Core Fable gate script is missing: $coreFableScript")
-    }
-    else {
-        $coreFableSemantics = @(
-            "pwsh core-fable.ps1 $(Get-CachedFileSha256 $coreFableScript)"
-            "pins $(Get-CachedFileSha256 (Join-Path $repoRoot 'Directory.Packages.props'))"
-            "exclusions $(Get-CachedFileSha256 (Join-Path $coreFableDir 'exclusions.json'))"
-            "node $(Get-NodeVersionTag)"
-        ) -join ' + '
-        $coreFableAddress = Get-CompileAddress $coreFableProject $coreFableSemantics
-        $coreFableRecorded = if ($laneMaySkip) { Test-RecordedGreen 'CoreFable' $coreFableAddress $coreFableSemantics } else { $null }
-        $coreFableLabel = ConvertTo-RepoRelative $coreFableProject
-
-        if ($coreFableRecorded) {
-            Add-Timing $coreFableLabel 'skipped' 0
-            Write-Host "  SKIPPED BY ADDRESS $coreFableLabel" -ForegroundColor Yellow
-            Write-Host "    address $coreFableAddress" -ForegroundColor DarkGray
-            Write-Host "    recorded green in lane '$($coreFableRecorded.lane)' at $($coreFableRecorded.recordedUtc)" -ForegroundColor DarkGray
-        }
-        else {
-            # A child process, never piped: its exit status is the verdict, and the script restores
-            # the environment it sets rather than leaking it into the rest of this stage.
-            $coreFableLeg = Invoke-Leg -Exe 'pwsh' -Arguments @('-NoProfile', '-File', $coreFableScript)
-
-            if ($coreFableLeg.Exit -eq 0) {
-                Add-Timing $coreFableLabel 'compiled' $coreFableLeg.Seconds
-                Write-RecordedGreen 'CoreFable' $coreFableAddress $coreFableSemantics
-            }
-            else {
-                Add-Timing $coreFableLabel 'FAILED' $coreFableLeg.Seconds
-                Clear-RecordedGreen 'CoreFable'
-                $failures.Add((Write-LegFailure -Leg 'the Fuaran.Core Fable gate' -Command $coreFableLeg.Command -Exit $coreFableLeg.Exit -Seconds $coreFableLeg.Seconds -Output $coreFableLeg.Output))
-            }
-        }
-    }
+    $coreFableScratch = Get-TreeScratchRoot 'fuaran-core-fable' -Of $coreFableDir
+    Add-ScriptLeg -Leg 'the Fuaran.Core Fable gate' -Subject 'CoreFable' `
+        -Heading 'the Fuaran.Core Fable gate — tests/core-fable/core-fable.ps1' `
+        -Script (Join-Path $coreFableDir 'core-fable.ps1') -Project (Join-Path $coreFableDir 'CoreFable.fsproj') `
+        -Arguments '-Scratch', $coreFableScratch `
+        -Writes $coreFableScratch, (Join-Path $coreFableDir 'obj'), (Join-Path $coreFableDir 'bin') `
+        -Semantics @(
+        "pins $(Get-CachedFileSha256 (Join-Path $repoRoot 'Directory.Packages.props'))"
+        "exclusions $(Get-CachedFileSha256 (Join-Path $coreFableDir 'exclusions.json'))"
+        "node $(Get-NodeVersionTag)"
+    )
 }
 
 # ── 2c. The program UI adapter's tier-parity leg under Fable (fuaran#2012) ───
@@ -2176,61 +2185,54 @@ $programSpecRoot =
     else { Join-Path $repoRoot '..' 'fuaran-program-spec' }
 $programSpecCorpus = Join-Path $programSpecRoot 'wire-fixtures'
 
-if ($PSBoundParameters.ContainsKey('SrcRoot')) {
-    Write-Host ''
-    Write-Host '  the program UI parity leg: not run under a redirected -SrcRoot' -ForegroundColor DarkGray
+if ($redirected) {
+    Add-Report { Write-LegSkip 'the program UI parity leg: not run under a redirected -SrcRoot' DarkGray }
 }
 elseif (-not (Test-Path -LiteralPath (Join-Path $programSpecCorpus 'manifest.json') -PathType Leaf)) {
-    Write-Host ''
-    Write-Host "  the program UI parity leg: RED - the program specification corpus is absent at $programSpecCorpus" -ForegroundColor Red
-    $failures.Add("the program UI parity leg could not run: the program specification corpus is absent at $programSpecCorpus - clone https://github.com/Fuaran-Core/fuaran-program-specification beside this repository as 'fuaran-program-spec', or point FUARAN_PROGRAM_SPEC at a clone of it")
+    Add-Report {
+        Write-LegSkip "the program UI parity leg: RED - the program specification corpus is absent at $programSpecCorpus" Red
+        $failures.Add("the program UI parity leg could not run: the program specification corpus is absent at $programSpecCorpus - clone https://github.com/Fuaran-Core/fuaran-program-specification beside this repository as 'fuaran-program-spec', or point FUARAN_PROGRAM_SPEC at a clone of it")
+    }
 }
-elseif (-not (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) {
-    Write-Host ''
-    Write-Host '  the program UI parity leg: SKIPPED - no `node` on PATH; the leg needs a JS runtime.' -ForegroundColor Yellow
+elseif (-not $nodePresent) {
+    Add-Report { Write-LegSkip 'the program UI parity leg: SKIPPED - no `node` on PATH; the leg needs a JS runtime.' }
 }
 else {
     $programParityLabel = ConvertTo-RepoRelative $programParityProject
-    Write-Stage "the program UI parity leg (c) — $programParityLabel"
-
+    $programParityOut = Join-Path (Split-Path -Parent $programParityProject) 'output'
     $programParitySemantics = @(
-        "dotnet fable -o output --noCache + node $(Get-NodeVersionTag) over the driver-semantics family"
+        "dotnet fable -o output --noCache --noRestore + node $(Get-NodeVersionTag) over the driver-semantics family"
         "corpus $(Get-CachedFileSha256 (Join-Path $programSpecCorpus 'manifest.json'))"
     ) -join ' + '
     $programParityAddress = Get-CompileAddress $programParityProject $programParitySemantics
     $programParityRecorded = if ($laneMaySkip) { Test-RecordedGreen 'ProgramUiParity' $programParityAddress $programParitySemantics } else { $null }
 
-    if ($programParityRecorded) {
-        Add-Timing $programParityLabel 'skipped' 0
-        Write-Host "  SKIPPED BY ADDRESS $programParityLabel" -ForegroundColor Yellow
-        Write-Host "    address $programParityAddress" -ForegroundColor DarkGray
-        Write-Host "    recorded green in lane '$($programParityRecorded.lane)' at $($programParityRecorded.recordedUtc)" -ForegroundColor DarkGray
-    }
-    else {
-        $programParityOut = Join-Path (Split-Path -Parent $programParityProject) 'output'
+    if (-not $programParityRecorded) {
         Remove-Item -Recurse -Force $programParityOut -ErrorAction SilentlyContinue
 
-        $programParityFableLeg = Invoke-Leg -Exe 'dotnet' -Arguments @('fable', $programParityProject, '-o', $programParityOut, '--noCache')
-
-        if ($programParityFableLeg.Exit -ne 0) {
-            Add-Timing "$programParityLabel (Fable compile)" 'FAILED' $programParityFableLeg.Seconds
-            Clear-RecordedGreen 'ProgramUiParity'
-            $failures.Add((Write-LegFailure -Leg 'program UI parity Fable compile' -Command $programParityFableLeg.Command -Exit $programParityFableLeg.Exit -Seconds $programParityFableLeg.Seconds -Output $programParityFableLeg.Output))
+        Add-Job -Restore $programParityProject -Writes $programParityOut -Steps @{
+            Leg = 'program UI parity Fable compile'; Exe = 'dotnet'
+            Arguments = @('fable', $programParityProject, '-o', $programParityOut, '--noCache', '--noRestore')
+        }, @{
+            Leg = 'program UI parity run under node'; Exe = 'node'
+            Arguments = @((Join-Path $programParityOut 'Main.js'), (Resolve-Path -LiteralPath $programSpecCorpus).Path)
         }
-        else {
-            $programParityNodeLeg = Invoke-Leg -Exe 'node' -Arguments @((Join-Path $programParityOut 'Main.js'), (Resolve-Path -LiteralPath $programSpecCorpus).Path)
-            $programParitySeconds = $programParityFableLeg.Seconds + $programParityNodeLeg.Seconds
+    }
 
-            if ($programParityNodeLeg.Exit -eq 0) {
-                Add-Timing $programParityLabel 'compiled' $programParitySeconds
-                Write-RecordedGreen 'ProgramUiParity' $programParityAddress $programParitySemantics
-            }
-            else {
-                Add-Timing $programParityLabel 'FAILED' $programParitySeconds
-                Clear-RecordedGreen 'ProgramUiParity'
-                $failures.Add((Write-LegFailure -Leg 'program UI parity run under node' -Command $programParityNodeLeg.Command -Exit $programParityNodeLeg.Exit -Seconds $programParityNodeLeg.Seconds -Output $programParityNodeLeg.Output))
-            }
+    Add-Report {
+        Write-Stage "the program UI parity leg (c) — $programParityLabel"
+
+        if ($programParityRecorded) {
+            Write-AddressSkip $programParityLabel $programParityAddress $programParityRecorded
+            return
         }
+
+        # One row for the leg: the compile and the run together, or the compile alone when it failed.
+        $compile = Receive-Leg 'program UI parity Fable compile'
+        $run = if ($compile.Exit -eq 0) { Receive-Leg 'program UI parity run under node' }
+        $green = $run.Exit -eq 0 -and $null -ne $run
+        Add-Timing "$programParityLabel$(if (-not $run) { ' (Fable compile)' })" $(if ($green) { 'compiled' } else { 'FAILED' }) ($compile.Seconds + $run.Seconds)
+        Save-LegRecord 'ProgramUiParity' $programParityAddress $programParitySemantics $green
 
         if (-not $KeepOutput) {
             Remove-Item -Recurse -Force $programParityOut -ErrorAction SilentlyContinue
@@ -2247,209 +2249,193 @@ else {
 # needs only Node. A narrow lane may skip it by content address; the full lane always runs it. Not
 # run under a redirected -SrcRoot, for 2b's reason.
 
-$applyParityScript = Join-Path $scriptRoot 'apply-parity.ps1'
-$applyParityProject = Join-Path $repoRoot 'samples' 'apply-demo' 'ApplyDemo.fsproj'
-$applyParityRunner = Join-Path $repoRoot 'samples' 'apply-demo' 'parity-runner.mjs'
-$applyParityGolden = Join-Path $repoRoot 'src' 'Fuaran.UI.Ops.Tests' 'apply-parity.golden.json'
-
 if ($SkipApplyParity -or $SkipLaws) {
-    Write-Host ''
-    Write-Host '  the apply parity leg: skipped (-SkipApplyParity or -SkipLaws)' -ForegroundColor DarkGray
+    Add-Report { Write-LegSkip 'the apply parity leg: skipped (-SkipApplyParity or -SkipLaws)' DarkGray }
 }
-elseif ($PSBoundParameters.ContainsKey('SrcRoot')) {
-    Write-Host ''
-    Write-Host '  the apply parity leg: not run under a redirected -SrcRoot' -ForegroundColor DarkGray
+elseif ($redirected) {
+    Add-Report { Write-LegSkip 'the apply parity leg: not run under a redirected -SrcRoot' DarkGray }
 }
-elseif (-not (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) {
-    Write-Host ''
-    Write-Host '  the apply parity leg: SKIPPED - no `node` on PATH; the leg needs a JS runtime.' -ForegroundColor Yellow
+elseif (-not $nodePresent) {
+    Add-Report { Write-LegSkip 'the apply parity leg: SKIPPED - no `node` on PATH; the leg needs a JS runtime.' }
 }
 else {
-    $applyParityLabel = ConvertTo-RepoRelative $applyParityProject
-    Write-Stage "the apply parity leg — $applyParityLabel"
-
-    $applyParitySemantics = @(
-        "dotnet fable -o output --noCache + node $(Get-NodeVersionTag) over the apply golden"
-        "runner $(Get-CachedFileSha256 $applyParityRunner)"
-        "golden $(Get-CachedFileSha256 $applyParityGolden)"
-        "script $(Get-CachedFileSha256 $applyParityScript)"
-    ) -join ' + '
-    $applyParityAddress = Get-CompileAddress $applyParityProject $applyParitySemantics
-    $applyParityRecorded = if ($laneMaySkip) { Test-RecordedGreen 'ApplyParity' $applyParityAddress $applyParitySemantics } else { $null }
-
-    if ($applyParityRecorded) {
-        Add-Timing $applyParityLabel 'skipped' 0
-        Write-Host "  SKIPPED BY ADDRESS $applyParityLabel" -ForegroundColor Yellow
-        Write-Host "    address $applyParityAddress" -ForegroundColor DarkGray
-        Write-Host "    recorded green in lane '$($applyParityRecorded.lane)' at $($applyParityRecorded.recordedUtc)" -ForegroundColor DarkGray
-    }
-    else {
-        $applyParityArguments = @('-NoProfile', '-File', $applyParityScript)
-        if ($KeepOutput) { $applyParityArguments += '-KeepOutput' }
-
-        $applyParityLeg = Invoke-Leg -Exe 'pwsh' -Arguments $applyParityArguments
-
-        if ($applyParityLeg.Exit -eq 0) {
-            Add-Timing $applyParityLabel 'compiled' $applyParityLeg.Seconds
-            Write-RecordedGreen 'ApplyParity' $applyParityAddress $applyParitySemantics
-        }
-        else {
-            Add-Timing $applyParityLabel 'FAILED' $applyParityLeg.Seconds
-            Clear-RecordedGreen 'ApplyParity'
-            $failures.Add((Write-LegFailure -Leg 'apply parity (Fable compile + node against the golden)' -Command $applyParityLeg.Command -Exit $applyParityLeg.Exit -Seconds $applyParityLeg.Seconds -Output $applyParityLeg.Output))
-        }
-    }
+    $applyDemoDir = Join-Path $repoRoot 'samples' 'apply-demo'
+    $applyParityProject = Join-Path $applyDemoDir 'ApplyDemo.fsproj'
+    $applyParityOut = Join-Path $applyDemoDir 'output'
+    Add-ScriptLeg -Leg 'apply parity (Fable compile + node against the golden)' -Subject 'ApplyParity' `
+        -Heading 'the apply parity leg — samples/apply-demo/ApplyDemo.fsproj' `
+        -Script (Join-Path $scriptRoot 'apply-parity.ps1') -Project $applyParityProject `
+        -Arguments (@('-NoRestore', '-OutDir', $applyParityOut) + $(if ($KeepOutput) { '-KeepOutput' })) `
+        -Restore $applyParityProject -Writes $applyParityOut `
+        -Semantics @(
+        "node $(Get-NodeVersionTag)"
+        "runner $(Get-CachedFileSha256 (Join-Path $applyDemoDir 'parity-runner.mjs'))"
+        "golden $(Get-CachedFileSha256 (Join-Path $repoRoot 'src' 'Fuaran.UI.Ops.Tests' 'apply-parity.golden.json'))"
+    )
 }
 
 # ── 2d. The packed-consumer leg (Phase 2128) ───────────────────────────────
 #
-# Every compile above reaches its dependencies by ProjectReference, and Fable compiles a
+# Every other compile here reaches its dependencies by ProjectReference, and Fable compiles a
 # ProjectReference from source whatever the package ships — so this stage could not see that
 # `Fuaran.UI.Telemetry.Default` packed no `fable/` sources, and every downstream Fable consumer of it
 # failed with FS0074. `tests/fable-pack-consumer/fable-pack-consumer.ps1` packs it and its
 # ProjectReference closure, restores a consumer against those PACKAGES and Fable-compiles it; its
-# header says what green means. Run as a child process, like 2b, and recorded like any other subject.
+# header says what green means.
 #
 # The address is the consumer's own PLUS each producer root's: `Get-CompileAddress` over every root
 # the script packs covers every source and project file in the closure, so an edit to any packed
 # package misses the record; and the CLI's `Scaffold.fs`, whose panel the consumer compiles. Not run
 # under a redirected -SrcRoot, for 2b's reason.
 
+$packConsumerDir = Join-Path $repoRoot 'tests' 'fable-pack-consumer'
+$packConsumerScript = Join-Path $packConsumerDir 'fable-pack-consumer.ps1'
+
 if ($SkipPackConsumer) {
-    Write-Host ''
-    Write-Host '  the packed-consumer leg: SKIPPED by -SkipPackConsumer' -ForegroundColor Yellow
+    Add-Report { Write-LegSkip 'the packed-consumer leg: SKIPPED by -SkipPackConsumer' }
 }
-elseif ($PSBoundParameters.ContainsKey('SrcRoot')) {
-    Write-Host ''
-    Write-Host '  the packed-consumer leg: not run under a redirected -SrcRoot' -ForegroundColor DarkGray
+elseif ($redirected) {
+    Add-Report { Write-LegSkip 'the packed-consumer leg: not run under a redirected -SrcRoot' DarkGray }
 }
 else {
-    $packConsumerDir = Join-Path $repoRoot 'tests' 'fable-pack-consumer'
-    $packConsumerScript = Join-Path $packConsumerDir 'fable-pack-consumer.ps1'
-    $packConsumerProject = Join-Path $packConsumerDir 'FablePackConsumer.fsproj'
     # Every producer root the script packs, so an edit to any packed package misses the record.
-    $packProducerProjects = @(
-        (Join-Path $repoRoot 'src' 'Fuaran.UI.Telemetry.Default' 'Fuaran.UI.Telemetry.Default.fsproj')
-        (Join-Path $repoRoot 'src' 'Fuaran.UI.OpStream.Dag.Merge' 'Fuaran.UI.OpStream.Dag.Merge.fsproj')
-        (Join-Path $repoRoot 'src' 'Fuaran.UI.Ops' 'Fuaran.UI.Ops.fsproj')
-        (Join-Path $repoRoot 'src' 'Fuaran.UI.Renderer.Feliz' 'Fuaran.UI.Renderer.Feliz.fsproj')
+    $packProducerAddresses = @(
+        foreach ($name in 'Fuaran.UI.Telemetry.Default', 'Fuaran.UI.OpStream.Dag.Merge', 'Fuaran.UI.Ops', 'Fuaran.UI.Renderer.Feliz') {
+            Get-CompileAddress (Join-Path $repoRoot 'src' $name "$name.fsproj") 'packed producer'
+        }
     )
-    # The scaffold panel the second consumer (`scaffold-panel/`) compiles is read from this file.
-    $packScaffoldSource = Join-Path $repoRoot 'src' 'Fuaran.UI.Cli' 'Scaffold.fs'
+    $packConsumerScratch = Get-TreeScratchRoot 'fuaran-fable-pack-consumer' -Of $packConsumerDir
 
-    Write-Stage "the packed-consumer leg — $(ConvertTo-RepoRelative $packConsumerScript)"
+    # `dotnet pack` builds, and restores under a version of its own, in the `src/*/obj` every crack reads.
+    # So the build is done before the pool, and the packs are `--no-build`: what they still write under
+    # `src/` is each package's own `obj/Release/<id>.<version>.nuspec`, which nothing else reads.
+    Add-ScriptLeg -Leg 'the packed-consumer leg' -Subject 'PackConsumer' `
+        -Heading 'the packed-consumer leg — tests/fable-pack-consumer/fable-pack-consumer.ps1' `
+        -Script $packConsumerScript -Project (Join-Path $packConsumerDir 'FablePackConsumer.fsproj') `
+        -Prepare @{
+        Leg = 'the packed-consumer build'; Row = 'tests/fable-pack-consumer/FablePackConsumer.fsproj (.NET build)'
+        Exe = 'pwsh'; Arguments = @('-NoProfile', '-File', $packConsumerScript, '-BuildOnly')
+    } `
+        -Arguments '-NoBuild', '-Scratch', $packConsumerScratch `
+        -Writes $packConsumerScratch, (Join-Path $packConsumerDir 'obj'), (Join-Path $packConsumerDir 'scaffold-panel' 'obj') `
+        -Semantics @(
+        # An unresolvable producer address must never match a record.
+        $(if ($packProducerAddresses -notcontains $null) { "producer $($packProducerAddresses -join ' ')" } else { '' })
+        # The scaffold panel the second consumer (`scaffold-panel/`) compiles is read from the CLI's source.
+        "scaffold $(Get-CachedFileSha256 (Join-Path $repoRoot 'src' 'Fuaran.UI.Cli' 'Scaffold.fs')) $(Get-CachedFileSha256 (Join-Path $packConsumerDir 'scaffold-panel' 'ScaffoldPanel.fsproj'))"
+        "version $(Get-CachedFileSha256 (Join-Path $repoRoot 'Directory.Build.props'))"
+    )
 
-    if (-not (Test-Path -LiteralPath $packConsumerScript -PathType Leaf)) {
-        $failures.Add("the packed-consumer leg script is missing: $packConsumerScript")
-    }
-    else {
-        $packProducerAddresses = @($packProducerProjects | ForEach-Object { Get-CompileAddress $_ 'packed producer' })
-        $packProducerAddress = if (@($packProducerAddresses | Where-Object { -not $_ }).Count -eq 0) { $packProducerAddresses -join ' ' } else { $null }
-        $packConsumerSemantics = @(
-            "pwsh fable-pack-consumer.ps1 $(Get-CachedFileSha256 $packConsumerScript)"
-            "producer $packProducerAddress"
-            "scaffold $(Get-CachedFileSha256 $packScaffoldSource) $(Get-CachedFileSha256 (Join-Path $packConsumerDir 'scaffold-panel' 'ScaffoldPanel.fsproj'))"
-            "version $(Get-CachedFileSha256 (Join-Path $repoRoot 'Directory.Build.props'))"
-        ) -join ' + '
-        # An unresolvable producer address must never match a record: `$null` means "compile".
-        $packConsumerAddress = if ($packProducerAddress) { Get-CompileAddress $packConsumerProject $packConsumerSemantics } else { $null }
-        $packConsumerRecorded = if ($laneMaySkip -and $packConsumerAddress) { Test-RecordedGreen 'PackConsumer' $packConsumerAddress $packConsumerSemantics } else { $null }
-        $packConsumerLabel = ConvertTo-RepoRelative $packConsumerProject
-
-        if ($packConsumerRecorded) {
-            Add-Timing $packConsumerLabel 'skipped' 0
-            Write-Host "  SKIPPED BY ADDRESS $packConsumerLabel" -ForegroundColor Yellow
-            Write-Host "    address $packConsumerAddress" -ForegroundColor DarkGray
-            Write-Host "    recorded green in lane '$($packConsumerRecorded.lane)' at $($packConsumerRecorded.recordedUtc)" -ForegroundColor DarkGray
+    # ── 2d'. The packed-consumer leg's cache repair (Phase 2789) ───────────
+    #
+    # The leg reuses a cached package only when it is whole. Its `-SelfTest` seeds an emptied entry in
+    # a throwaway cache and requires the repair to delete it and keep a whole one. It compiles nothing,
+    # costs about a second, and runs wherever the leg itself is not skipped, so the repair cannot rot.
+    if (Test-Path -LiteralPath $packConsumerScript -PathType Leaf) {
+        Add-Job -Steps @{
+            Leg = 'the packed-consumer cache-repair self-test'; Exe = 'pwsh'
+            Arguments = @('-NoProfile', '-File', $packConsumerScript, '-SelfTest')
         }
-        else {
-            # A child process, never piped: its exit status is the verdict.
-            $packConsumerLeg = Invoke-Leg -Exe 'pwsh' -Arguments @('-NoProfile', '-File', $packConsumerScript)
-
-            if ($packConsumerLeg.Exit -eq 0) {
-                Add-Timing $packConsumerLabel 'compiled' $packConsumerLeg.Seconds
-                if ($packConsumerAddress) { Write-RecordedGreen 'PackConsumer' $packConsumerAddress $packConsumerSemantics }
-            }
-            else {
-                Add-Timing $packConsumerLabel 'FAILED' $packConsumerLeg.Seconds
-                Clear-RecordedGreen 'PackConsumer'
-                $failures.Add((Write-LegFailure -Leg 'the packed-consumer leg' -Command $packConsumerLeg.Command -Exit $packConsumerLeg.Exit -Seconds $packConsumerLeg.Seconds -Output $packConsumerLeg.Output))
-            }
+        Add-Report {
+            Write-Stage "the packed-consumer leg's cache repair — $(ConvertTo-RepoRelative $packConsumerScript) -SelfTest"
+            [void] (Receive-Leg 'the packed-consumer cache-repair self-test')
         }
-    }
-}
-
-# ── 2d'. The packed-consumer leg's cache repair (Phase 2789) ───────────────
-#
-# The leg reuses a cached package only when it is whole. Its `-SelfTest` seeds an emptied entry in a
-# throwaway cache and requires the repair to delete it and keep a whole one. It compiles nothing,
-# costs about a second, and runs wherever the leg itself is not skipped, so the repair cannot rot.
-
-if (-not $SkipPackConsumer -and -not $PSBoundParameters.ContainsKey('SrcRoot') -and (Test-Path -LiteralPath $packConsumerScript -PathType Leaf)) {
-    Write-Stage "the packed-consumer leg's cache repair — $(ConvertTo-RepoRelative $packConsumerScript) -SelfTest"
-    $packCacheLeg = Invoke-Leg -Exe 'pwsh' -Arguments @('-NoProfile', '-File', $packConsumerScript, '-SelfTest')
-    if ($packCacheLeg.Exit -ne 0) {
-        $failures.Add((Write-LegFailure -Leg 'the packed-consumer cache-repair self-test' -Command $packCacheLeg.Command -Exit $packCacheLeg.Exit -Seconds $packCacheLeg.Seconds -Output $packCacheLeg.Output))
     }
 }
 
 # ── 2e. The watch-mode leg (Phase 2174) ────────────────────────────────────
 #
-# Every compile above is Fable's one-shot compile, and Fable's watch mode reports diagnostics the
+# Every other compile here is Fable's one-shot compile, and Fable's watch mode reports diagnostics the
 # one-shot compile does not — two "Cannot get type info of generic parameter T" errors in Fuaran.UI
 # 0.92.0 among them, which kept a consumer's `fable watch --run vite` from ever starting Vite.
 # `tests/fable-watch-consumer/fable-watch-consumer.ps1` compiles a client-tier consumer under
 # `dotnet fable watch`, stops the watcher, and requires no error and a reached `--run` command; its
-# header says what green means. Run as a child process, like 2d, and recorded like any other subject.
+# header says what green means.
 # The address is the consumer project's, which covers the transitive source graph of everything it
 # references, plus the script's own bytes. Not run under a redirected -SrcRoot, for 2b's reason.
 
 if ($SkipWatchConsumer) {
-    Write-Host ''
-    Write-Host '  the watch-mode leg: SKIPPED by -SkipWatchConsumer' -ForegroundColor Yellow
+    Add-Report { Write-LegSkip 'the watch-mode leg: SKIPPED by -SkipWatchConsumer' }
 }
-elseif ($PSBoundParameters.ContainsKey('SrcRoot')) {
-    Write-Host ''
-    Write-Host '  the watch-mode leg: not run under a redirected -SrcRoot' -ForegroundColor DarkGray
+elseif ($redirected) {
+    Add-Report { Write-LegSkip 'the watch-mode leg: not run under a redirected -SrcRoot' DarkGray }
 }
 else {
     $watchConsumerDir = Join-Path $repoRoot 'tests' 'fable-watch-consumer'
-    $watchConsumerScript = Join-Path $watchConsumerDir 'fable-watch-consumer.ps1'
     $watchConsumerProject = Join-Path $watchConsumerDir 'FableWatchConsumer.fsproj'
+    $watchConsumerScratch = Get-TreeScratchRoot 'fuaran-fable-watch-consumer' -Of $watchConsumerDir
+    Add-ScriptLeg -Leg 'the watch-mode leg' -Subject 'WatchConsumer' `
+        -Heading 'the watch-mode leg — tests/fable-watch-consumer/fable-watch-consumer.ps1' `
+        -Script (Join-Path $watchConsumerDir 'fable-watch-consumer.ps1') -Project $watchConsumerProject `
+        -Arguments '-NoRestore', '-Scratch', $watchConsumerScratch `
+        -Restore $watchConsumerProject -Writes $watchConsumerScratch
+}
 
-    Write-Stage "the watch-mode leg — $(ConvertTo-RepoRelative $watchConsumerScript)"
+# ── 2f. The pool runs, and every leg reports (Phase 3258) ──────────────────
 
-    if (-not (Test-Path -LiteralPath $watchConsumerScript -PathType Leaf)) {
-        $failures.Add("the watch-mode leg script is missing: $watchConsumerScript")
+if ($jobs.Count -gt 0) {
+    Write-Stage "the pool — $($jobs.Count) job(s) queued"
+
+    # WHAT JOBS SHARE IS WRITTEN HERE, one step at a time, before any job starts. Builds come first:
+    # each restores what it builds, and the restores after them have the last word on every
+    # `obj/project.assets.json` the cracks read.
+    foreach ($job in $jobs | Where-Object Prepare) {
+        if (-not (Invoke-Preparation $job.Prepare)) { $job.NotStarted = "not started, because $($job.Prepare.Leg) failed: see its account above" }
     }
-    else {
-        $watchConsumerSemantics = "pwsh fable-watch-consumer.ps1 $(Get-CachedFileSha256 $watchConsumerScript)"
-        $watchConsumerAddress = Get-CompileAddress $watchConsumerProject $watchConsumerSemantics
-        $watchConsumerRecorded = if ($laneMaySkip -and $watchConsumerAddress) { Test-RecordedGreen 'WatchConsumer' $watchConsumerAddress $watchConsumerSemantics } else { $null }
-        $watchConsumerLabel = ConvertTo-RepoRelative $watchConsumerProject
 
-        if ($watchConsumerRecorded) {
-            Add-Timing $watchConsumerLabel 'skipped' 0
-            Write-Host "  SKIPPED BY ADDRESS $watchConsumerLabel" -ForegroundColor Yellow
-            Write-Host "    address $watchConsumerAddress" -ForegroundColor DarkGray
-            Write-Host "    recorded green in lane '$($watchConsumerRecorded.lane)' at $($watchConsumerRecorded.recordedUtc)" -ForegroundColor DarkGray
+    # The RESTORE. Left to Fable, every compile restores its own entry's closure, and nearly every
+    # closure holds `Fuaran.UI`, so concurrent compiles restored that one project at once and raced on
+    # writing its `obj/*.nuget.g.props` ("The file ... already exists", intermittently, on Linux CI).
+    # Each job's project is restored in turn with the restore-relevant properties Fable's own crack
+    # passes, and every compile in the pool runs `--noRestore`, so nothing it does writes restore output.
+    $restoreClock = [Diagnostics.Stopwatch]::StartNew()
+    $restored = @($jobs | Where-Object Restore)
+    foreach ($job in $restored) {
+        $restore = @{
+            Leg = "Fable restore $(ConvertTo-RepoRelative $job.Restore)"; Exe = 'dotnet'
+            Arguments = @(
+                'msbuild', $job.Restore, '-t:Restore', '-nologo', '-v:q',
+                '-p:Configuration=Release', '-p:DesignTimeBuild=True',
+                '-p:RestoreUseStaticGraphEvaluation=False', '-p:RestoreLockedMode=false',
+                '-p:RestorePackagesWithLockFile=false', '-p:NuGetLockFilePath=Fable.lock',
+                '-p:FABLE_COMPILER=True', '-p:FABLE_COMPILER_5=True', '-p:FABLE_COMPILER_JAVASCRIPT=True')
         }
-        else {
-            # A child process, never piped: its exit status is the verdict.
-            $watchConsumerLeg = Invoke-Leg -Exe 'pwsh' -Arguments @('-NoProfile', '-File', $watchConsumerScript)
+        if (-not (Invoke-Preparation $restore)) { $job.NotStarted = "not started, because $($restore.Leg) failed: see its account above" }
+    }
+    $restoreClock.Stop()
+    Write-Host ("  restored {0} project(s) serially in {1:N1}s; the compiles run --noRestore" -f $restored.Count, $restoreClock.Elapsed.TotalSeconds) -ForegroundColor DarkGray
 
-            if ($watchConsumerLeg.Exit -eq 0) {
-                Add-Timing $watchConsumerLabel 'compiled' $watchConsumerLeg.Seconds
-                if ($watchConsumerAddress) { Write-RecordedGreen 'WatchConsumer' $watchConsumerAddress $watchConsumerSemantics }
-            }
-            else {
-                Add-Timing $watchConsumerLabel 'FAILED' $watchConsumerLeg.Seconds
-                Clear-RecordedGreen 'WatchConsumer'
-                $failures.Add((Write-LegFailure -Leg 'the watch-mode leg' -Command $watchConsumerLeg.Command -Exit $watchConsumerLeg.Exit -Seconds $watchConsumerLeg.Seconds -Output $watchConsumerLeg.Output))
-            }
-        }
+    $ready = @($jobs | Where-Object { -not $_.NotStarted })
+    if ($ready.Count -gt 0) {
+        # Chosen here and not before the preparations, so the memory it reads is what the jobs will have.
+        $parallelism = Get-CompileParallelism -Count $ready.Count -FreeMB (Get-HostMemory).FreeMB
+        Write-Host "  parallelism $($parallelism.Degree) over $($ready.Count) job(s), set by $($parallelism.Bound) ($($parallelism.Readings))" -ForegroundColor DarkGray
+
+        # One at a time, the jobs run in the order their sections stand in. Overlapped, the portability
+        # compiles go last: they are the short ones, so they fill the slots the long legs leave and the
+        # stage does not end on one long leg with three slots empty.
+        if ($parallelism.Degree -gt 1) { $ready = @($ready | Sort-Object -Stable Entry) }
+
+        # A CRACK OF A RESTORED TREE WRITES TWO KINDS OF FILE, both turned off for every process of the
+        # pool. A crack is a design-time build of every project in the closure, in that project's own
+        # `obj/`, and nearly every closure holds `Fuaran.UI`.
+        #   * `obj/<cfg>/<tfm>/ILLink.Substitutions.xml`: the F# SDK's `GenerateFSharpILLinkSubstitutions`
+        #     (BeforeTargets="CoreCompile", no Inputs/Outputs) rewrote it on every crack, and two cracks of
+        #     one project raced on it ("being used by another process", exit 0xE0434352). It is a trimming
+        #     resource for a .NET assembly, which a Fable compile never produces.
+        #   * `obj/<cfg>/<tfm>/<project>.assets.cache`: the .NET SDK's own reading of
+        #     `project.assets.json`, rewritten by the first crack after a restore changed that file. With
+        #     the cache off, a crack reads the assets file itself.
+        # MSBuild reads the environment as properties, and the pool's processes inherit it. No job builds
+        # .NET output that ships or that another leg runs, and both are put back afterwards.
+        $prior = $env:DisableILLinkSubstitutions, $env:DisablePackageAssetsCache
+        $env:DisableILLinkSubstitutions = $env:DisablePackageAssetsCache = 'true'
+        try { $results = Invoke-Pool -Jobs $ready -Degree $parallelism.Degree }
+        finally { $env:DisableILLinkSubstitutions, $env:DisablePackageAssetsCache = $prior }
     }
 }
+
+foreach ($report in $reports) { & $report.Body $report.Data }
 
 # ── 3. Timings and the declared budget (Phase 1620) ─────────────────────────
 #

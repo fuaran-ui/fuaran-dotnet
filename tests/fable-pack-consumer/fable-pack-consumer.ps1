@@ -59,7 +59,15 @@ param(
     # Keep the emitted JavaScript and the packed packages in the scratch root for inspection.
     [switch] $KeepOutput,
     # Prove the cache repair against a seeded, emptied entry and exit; packs and compiles nothing.
-    [switch] $SelfTest
+    [switch] $SelfTest,
+    # Build the producers and exit; packs and compiles nothing. The Fable stage runs this before its
+    # pool, since a build writes the `obj/` files its other compiles are reading.
+    [switch] $BuildOnly,
+    # Pack what `-BuildOnly` built, without building or restoring it again.
+    [switch] $NoBuild,
+    # The scratch root to use. The Fable stage names it, because no two of its jobs may write one
+    # directory; the default is the same path.
+    [string] $Scratch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -162,6 +170,14 @@ function Get-Closure([string[]] $roots) {
     , $found.ToArray()
 }
 
+if ($BuildOnly) {
+    foreach ($fsproj in $producerRoots + $panelProducerRoots) {
+        & dotnet build $fsproj -c Release --nologo
+        if ($LASTEXITCODE -ne 0) { Fail "dotnet build $([IO.Path]::GetFileName($fsproj)) (exit $LASTEXITCODE)" }
+    }
+    exit 0
+}
+
 function Get-PackageIds([string[]] $projects) { @($projects | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }) }
 
 $consumerClosure = Get-Closure $producerRoots
@@ -189,7 +205,7 @@ if (-not $panelMatch.Success -or $panelMatch.Groups[1].Value -notmatch '^module 
 $sha = [Security.Cryptography.SHA256]::Create()
 $treeKey = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($PSScriptRoot.ToLowerInvariant()))) -replace '-', '').Substring(0, 12).ToLowerInvariant()
 $sha.Dispose()
-$scratch = Join-Path ([IO.Path]::GetTempPath()) "fuaran-fable-pack-consumer-$treeKey"
+if (-not $Scratch) { $Scratch = Join-Path ([IO.Path]::GetTempPath()) "fuaran-fable-pack-consumer-$treeKey" }
 $feed = Join-Path $scratch 'feed'
 $packages = Join-Path $scratch 'packages'
 $outDir = Join-Path $scratch 'out'
@@ -293,8 +309,9 @@ try {
     # `PackageVersion`, not `Version`: the package (and its dependencies on the others packed here)
     # carry the throwaway number while the assemblies are the ones the gate already built, so the
     # pack is an incremental no-op build rather than a rebuild of the closure.
+    $packArguments = @('-o', $feed, "-p:PackageVersion=$packVersion", '--nologo') + $(if ($NoBuild) { '--no-build' })
     foreach ($fsproj in $closure) {
-        $packOutput = & dotnet pack $fsproj -o $feed "-p:PackageVersion=$packVersion" --nologo 2>&1
+        $packOutput = & dotnet pack $fsproj @packArguments 2>&1
         $packExit = $LASTEXITCODE
         if ($packExit -ne 0) {
             foreach ($line in @($packOutput | ForEach-Object { [string] $_ })) { Write-Host "  $line" }
