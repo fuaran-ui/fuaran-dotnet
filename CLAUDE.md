@@ -137,9 +137,10 @@ the measured reason below.
 
 **Phase 1619 narrowed that last point rather than retiring it: the lane now reaches the Fable stage
 too**, where a narrow lane may skip a compile whose CONTENT ADDRESS matches its last recorded green.
-Measured on this repo: the stage runs **475s cold**, **2s on an unchanged tree** (12 entries plus
-the law harness, every one skipped by name with its address printed), and **38s after editing one
-file in `Fuaran.UI.Renderer`** — one recompile, twelve skips. An edit deep in the substrate
+Measured when that landed, over 12 entries and the law harness: **475s cold**, **2s on an unchanged
+tree** (every one skipped by name with its address printed), and **38s after editing one file in
+`Fuaran.UI.Renderer`** — one recompile, twelve skips. The stage has grown since: 23 entries and the
+other legs took **592s cold** at four jobs at a time (Phase 3258). An edit deep in the substrate
 invalidates most entries and approaches the cold figure; the skip is worth what the edit is narrow.
 `full` writes addresses and consults none, so the skip is structurally unreachable on the lane a
 release cites, and `-SkipFable` remains the right switch for a loop that wants no Fable stage at
@@ -170,6 +171,13 @@ never arm the skip — is pinned as a source read in
 [`LaneTests.fs`](src/Fuaran.UI.Tests/LaneTests.fs), claim 4.
 
 ## The Fable stage
+
+**Every leg is a job of one bounded pool** (Phase 3258, [`docs/DECISIONS.md`](docs/DECISIONS.md) D101).
+The stage picks how many run at once from the job count, a cap of 4, the cores and the free memory,
+and prints which one decided; `FUARAN_FABLE_PARALLELISM` overrides it, and `1` runs the legs in
+sequence. What the legs share is written before the pool starts: the .NET builds and every restore.
+A new leg is queued with `Add-Job`, and a step that builds or restores under `src/` is its
+`-Prepare` or its `-Restore`, never a step of the job.
 
 `Check` and `run.ps1` both run [`tests/fable-laws/fable-check.ps1`](tests/fable-laws/fable-check.ps1)
 — declared once, called by both, the same posture `test-suites.json` takes for the test roster. It
