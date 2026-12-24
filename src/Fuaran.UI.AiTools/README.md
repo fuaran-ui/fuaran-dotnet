@@ -83,9 +83,9 @@ construction, mirrors the `Fuaran.UI.Ops.Introspect` shape).
 - Theme-aware DOM (concrete CSS classes / computed styles via the §4n theme
   function) — geometry probe stays renderer-side; this package's contract is
   the rectangle + overflow flag, not the rendered HTML body.
-- `simulateInteraction` / `runEvalAssertions` / `applyOps` / `beginDebugSession`
-  — the remaining six §4i tools. `applyOps` is already covered by `Fuaran.UI.Ops`;
-  the rest sequence into Phase 12 follow-up sessions + downstream AI-consumer work.
+- `getDispatchLog` / `simulateInteraction` / `runEvalAssertions` / `beginDebugSession` /
+  `endDebugSession` / `revertToTurn` / `escalate` — the seven §4i tools not yet
+  shipped. A downstream AI consumer provides them. `applyOps` is in `Fuaran.UI.Ops`.
 
 See the workspace roadmap entry for Phase 12 (`Fern → Fuaran` carve-out)
 for the phase-scoped tasks and acceptance criteria.
