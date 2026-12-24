@@ -79,8 +79,10 @@
          `envelopeBin`: the decoder's step match and the published TransformStep schema name both.
          Raised 0.55.0 -> 0.55.1 for Phase 3233, the first built on Fuaran.Core 0.49.2, which the Core pins
          above meet: a standard deviation and an effective sample size over very small values answer the true
-         figure, and the parity family gains a vector for each. No public surface moves. -->
-    <FuaranCoreComputeVersion>0.55.1</FuaranCoreComputeVersion>
+         figure, and the parity family gains a vector for each. No public surface moves.
+         Raised 0.55.1 -> 0.55.2 for Phase 3265, on the same Core and mathematics: the parity family gains
+         eight vectors for aggregates that overflow. The packages' sources are 0.55.1's. -->
+    <FuaranCoreComputeVersion>0.55.2</FuaranCoreComputeVersion>
     <!-- The pinned mathematics (Fuaran.Compute.LinearAlgebra, Elementary, Regression, Solvers,
          Distributions), which Fuaran.Compute.DataFrame depends on. Shipped by the compute producer through
          0.53.0, and from 0.55.0 by a repository of its own on its own version line (fuaran-core#806), so

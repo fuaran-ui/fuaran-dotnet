@@ -7817,6 +7817,28 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
+## 0.126.1 — the slot after 0.126.0 (DRAFT — untagged), opened by Phase 3265 (the parity vectors for aggregates that overflow), whose change is a patch
+
+- **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** Phase 3265's entry follows.
+
+### What rides this slot — Phase 3265 (`Fuaran.Compute` 0.55.2)
+
+**Class: patch.** No public type or member of a `Fuaran.UI.*` package moves, no wire byte or golden does, and no answer
+does: `Fuaran.Compute.*` 0.55.2 has the sources of 0.55.1, on the same `Fuaran.Core` and mathematics.
+
+**What a consumer gains.**
+
+- **The corpus says what an aggregate that overflows answers**, in eight new vectors of `laws/dataframe-parity.json` and
+  the derivation trace over them. This tier already did, and does, what they say. A `sum` that leaves the float range
+  over finite values, or whose final total is outside the int32 band, is refused as an `OverflowError`. A `mean`, and
+  the `median` of an even count, answer their finite figure where the plain formula overflows.
+
+**What a consumer pays.**
+
+- **`Fuaran.Compute.*` 0.55.2** is the version the packages depend on. A consumer that pins 0.55.1 raises it.
+
+---
+
 ## 0.126.0 (RELEASED — tagged v0.126.0 at 7b61c60e, 2026-12-24) — the slot after 0.125.0, opened by the redaction of withheld rows in a chart's provenance document, whose change is additive, and advanced to the breaking class by Phase 3233 (a standard deviation over very small values, on `Fuaran.Core` 0.49.2)
 
 - **The slot opened after 0.125.0 was released (tagged `v0.125.0` at 8e58c3be).**
