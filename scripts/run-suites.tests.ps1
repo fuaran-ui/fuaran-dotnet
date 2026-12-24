@@ -58,8 +58,8 @@ function Get-Mark {
 }
 
 function Get-RunnerArguments {
-    param([string] $list, [string[]] $extra)
-    @('-NoProfile', '-File', $runner, '-Suites', $list, '-Roster', (Join-Path $scratch 'roster.json')) + $extra
+    param([string] $list, [string[]] $extra, [string] $script = $runner)
+    @('-NoProfile', '-File', $script, '-Suites', $list, '-Roster', (Join-Path $scratch 'roster.json')) + $extra
 }
 
 $standIn = 'pwsh;-NoProfile;-File;{suite}'
@@ -75,11 +75,11 @@ function Invoke-Runner {
 
 function Start-Runner {
     # The runner left running, its output going to a file.
-    param([string] $list, [string] $degree)
+    param([string] $list, [string] $degree, [string] $script = $runner)
     $previous = $env:FUARAN_SUITE_PARALLELISM
     $env:FUARAN_SUITE_PARALLELISM = $degree
     try {
-        Start-Process pwsh -ArgumentList (Get-RunnerArguments $list @('-Launch', $standIn)) -PassThru -NoNewWindow `
+        Start-Process pwsh -ArgumentList (Get-RunnerArguments $list @('-Launch', $standIn) $script) -PassThru -NoNewWindow `
             -RedirectStandardOutput (Join-Path $scratch 'live.out') -RedirectStandardError (Join-Path $scratch 'live.err')
     }
     finally { $env:FUARAN_SUITE_PARALLELISM = $previous }
@@ -101,6 +101,10 @@ function Get-Headings {
     param($run)
     @($run.Lines | Where-Object { $_ -match '^── Expecto: (\S+)\.ps1' } | ForEach-Object { $_ -replace '^── Expecto: (\S+)\.ps1.*', '$1' }) -join ','
 }
+
+# The runner writes UTF-8, so that is how Invoke-Runner must read it.
+$console = [Console]::OutputEncoding
+try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
 
 try {
     Write-Host '── Side by side ──' -ForegroundColor Cyan
@@ -177,6 +181,32 @@ try {
     Set-Content (Join-Path $scratch 'go') ''
     Assert 'and the runner then ends' ($process.WaitForExit(30000))
 
+    Write-Host '── Characters outside ASCII ──' -ForegroundColor Cyan
+    # The file's bytes are read, because reading it as text would go through an encoding of its own. The
+    # console starts in a code page that holds neither character, as a Windows console does by default.
+    $list = New-Roster ([ordered]@{ wide = @{ Body = "`"wide=`$([char]0x2013)`$([char]0x2605)=`"" } })
+    $caller = Join-Path $scratch 'caller.ps1'
+    Set-Content -Path $caller -Value "Write-Host 'printed first'`
+& '$runner' @args" -Encoding utf8NoBOM
+    $utf8 = [Console]::OutputEncoding
+    foreach ($degree in '1', '2') {
+        foreach ($script in $runner, $caller) {
+            try {
+                try { [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437) } catch { Write-Host '  note no console, so no code page to set' }
+                $process = Start-Runner "$list;$list" $degree $script
+                $ended = $process.WaitForExit(30000)
+            }
+            finally { try { [Console]::OutputEncoding = $utf8 } catch { } }
+            $hex = [Convert]::ToHexString([IO.File]::ReadAllBytes((Join-Path $scratch 'live.out')))
+            $from = if ($script -eq $caller) { 'called from a script that has printed' } else { 'started on its own' }
+            $lines = [regex]::Matches($hex, '776964653D(.*?)3D') # wide=...=
+            Assert "degree $degree, ${from}: a suite's characters reach a redirected log as UTF-8" `
+                ($ended -and $lines.Count -eq 2 -and @($lines | Where-Object { $_.Groups[1].Value -ne 'E28093E29885' }).Count -eq 0) `
+                "       bytes: $($lines | ForEach-Object { $_.Groups[1].Value })"
+            Assert "degree $degree, ${from}: and so does its heading" ($hex.Contains('E29480E29480204578706563746F3A20776964652E707331'))
+        }
+    }
+
     Write-Host '── The degree ──' -ForegroundColor Cyan
     $list = New-Roster ([ordered]@{ a = @{ Body = "'a'" }; b = @{ Body = "'b'" }; c = @{ Body = "'c'" }; d = @{ Body = "'d'" }; e = @{ Body = "'e'" }; f = @{ Body = "'f'" }; g = @{ Body = "'g'" } })
     $expected = [Math]::Max(1, [Math]::Min(6, [Math]::Floor([Environment]::ProcessorCount / 2)))
@@ -211,6 +241,7 @@ try {
     else { Write-Host '  skip killing the runner (Windows only)' -ForegroundColor Yellow }
 }
 finally {
+    try { [Console]::OutputEncoding = $console } catch { }
     Remove-Item -Recurse -Force $scratch -ErrorAction SilentlyContinue
 }
 
