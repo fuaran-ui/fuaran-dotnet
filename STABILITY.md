@@ -7817,9 +7817,36 @@ document that declares no ceiling is exactly the control it was.
 
 ---
 
-## 0.126.1 — the slot after 0.126.0 (DRAFT — untagged), opened by Phase 3265 (the parity vectors for aggregates that overflow), whose change is a patch
+## 0.127.0 — the slot after 0.126.0 (DRAFT — untagged), opened as 0.126.1 by Phase 3265 (the parity vectors for aggregates that overflow), whose change is a patch, and advanced to the breaking class by Phase 3266 (text that ends in U+0000 is no number, on `Fuaran.Compute` 0.56.0)
 
-- **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** Phase 3265's entry follows.
+- **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** 0.126.1 was never tagged, so
+  everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
+  slot to the next minor.
+
+### What rides this slot — Phase 3266 (`Fuaran.Compute` 0.56.0)
+
+**Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden
+does. `Fuaran.Compute.*` 0.56.0 is built on the same `Fuaran.Core` and mathematics as 0.55.2.
+
+**What is refused that was answered.**
+
+- **Text that ends in U+0000**, by a cast to `int`, a cast to `float` and `datePart` over text, as a `TypeError`. The
+  number in front of it was read.
+
+**What a consumer gains.**
+
+- **A cast of text to `int`, and `datePart` over text, answer alike on every machine.** The signs were read by the
+  machine's culture, so `-5` was refused under some cultures; `-` and `+` are now the signs under all of them.
+- **The evaluator compiled to JavaScript reads text as a number the way .NET does.** `1_000`, `0x10` and a digit beside a
+  no-break space are refused there too, and `NaN` and `Infinity` are answered.
+- **The corpus says what a cast to `int`, `float`, `date` and `timestamp` answers and refuses**, in sixty-six new
+  vectors of `laws/dataframe-parity.json` and the derivation trace over them. Apart from the text above, this tier
+  already did what they say.
+
+**What a consumer pays.**
+
+- **`Fuaran.Compute.*` 0.56.0** is the version the packages depend on. A consumer that pins 0.55.2 raises it.
+- A pipeline over text padded with U+0000 strips it before the cast.
 
 ### What rides this slot — Phase 3265 (`Fuaran.Compute` 0.55.2)
 

@@ -959,8 +959,14 @@
          it for Phase 3265, which raises Fuaran.Compute to 0.55.2, whose
          sources are 0.55.1's: no public member and no answer moves here,
          which is a patch: this number. An UNTAGGED DRAFT: a patch rides it,
-         a higher class advances it. See STABILITY.md "0.126.1". -->
-    <Version>0.126.1</Version>
+         a higher class advances it.
+         0.127.0 (Phase 3266, 2026-12-25) - the draft 0.126.1 was never
+         tagged, and ADVANCES to this number with everything that rode it:
+         Phase 3266 raises Fuaran.Compute to 0.56.0, which refuses a text
+         that ends in U+0000 where 0.55.2 read a number from it. A pipeline
+         that answered is refused, which is above the patch class. An
+         UNTAGGED DRAFT. See STABILITY.md "0.127.0". -->
+    <Version>0.127.0</Version>
   </PropertyGroup>
 
   <!-- Package metadata for the published Fuaran.UI.* packages (nuget.org
