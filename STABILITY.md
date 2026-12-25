@@ -7825,8 +7825,9 @@ document that declares no ceiling is exactly the control it was.
 
 ### What rides this slot — Phase 3267 (`Fuaran.Compute` 0.56.1)
 
-**Class: patch.** No public type or member of a `Fuaran.UI.*` package moves, no wire byte or golden does, and no .NET
-answer does: `Fuaran.Compute.*` 0.56.1 has the sources of 0.56.0, on the same `Fuaran.Core` and mathematics.
+**Class: patch on the .NET surface, with one breaking behaviour in the browser bundle.** No public type or member of a
+`Fuaran.UI.*` package moves, no wire byte or golden does, and no .NET answer does: `Fuaran.Compute.*` 0.56.1 has the
+sources of 0.56.0, on the same `Fuaran.Core` and mathematics.
 
 **What a consumer gains.**
 
@@ -7834,6 +7835,9 @@ answer does: `Fuaran.Compute.*` 0.56.1 has the sources of 0.56.0, on the same `F
   `laws/dataframe-parity.json` and the derivation trace over them. This tier already did, and does, what they say.
   `dateDiffDays` reads the first ten characters, and refuses a day that does not exist (`2026-02-31`) and a signed or
   padded part (`+026-01-01`) as a `TypeError`. `datePart` finds its part by counting UTF-16 units.
+- **The browser bundle in `Fuaran.UI.Renderer.Web` answers as this tier does.** It is rebuilt from the `@fuaran-ui/renderer`
+  0.33.2 draft, whose evaluator now refuses in `dateDiffDays` what this tier refuses: a day that does not exist, and a
+  signed or space-padded part, which it answered with a day count. That is breaking for a page that relied on it.
 
 **What a consumer pays.**
 
