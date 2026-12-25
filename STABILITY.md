@@ -7821,7 +7821,23 @@ document that declares no ceiling is exactly the control it was.
 
 - **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** 0.126.1 was never tagged, so
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
-  slot to the next minor.
+  slot to the next minor. Phase 3267 rides it.
+
+### What rides this slot — Phase 3267 (`Fuaran.Compute` 0.56.1)
+
+**Class: patch.** No public type or member of a `Fuaran.UI.*` package moves, no wire byte or golden does, and no .NET
+answer does: `Fuaran.Compute.*` 0.56.1 has the sources of 0.56.0, on the same `Fuaran.Core` and mathematics.
+
+**What a consumer gains.**
+
+- **The corpus says what `dateDiffDays` and `datePart` read from text**, in a hundred new vectors of
+  `laws/dataframe-parity.json` and the derivation trace over them. This tier already did, and does, what they say.
+  `dateDiffDays` reads the first ten characters, and refuses a day that does not exist (`2026-02-31`) and a signed or
+  padded part (`+026-01-01`) as a `TypeError`. `datePart` finds its part by counting UTF-16 units.
+
+**What a consumer pays.**
+
+- **`Fuaran.Compute.*` 0.56.1** is the version the packages depend on. A consumer that pins 0.56.0 raises it.
 
 ### What rides this slot — Phase 3266 (`Fuaran.Compute` 0.56.0)
 

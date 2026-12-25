@@ -84,8 +84,11 @@
          eight vectors for aggregates that overflow. The packages' sources are 0.55.1's.
          Raised 0.55.2 -> 0.56.0 for Phase 3266, on the same Core and mathematics: the evaluator checks the
          form of a text itself before it reads a number from it, so text that ends in U+0000 is refused, and
-         the parity family gains sixty-six vectors for the casts to int, float, date and timestamp. -->
-    <FuaranCoreComputeVersion>0.56.0</FuaranCoreComputeVersion>
+         the parity family gains sixty-six vectors for the casts to int, float, date and timestamp.
+         Raised 0.56.0 -> 0.56.1 for Phase 3267, on the same Core and mathematics: the parity family gains
+         a hundred vectors for what dateDiffDays and datePart read from text. The packages' sources are
+         0.56.0's. -->
+    <FuaranCoreComputeVersion>0.56.1</FuaranCoreComputeVersion>
     <!-- The pinned mathematics (Fuaran.Compute.LinearAlgebra, Elementary, Regression, Solvers,
          Distributions), which Fuaran.Compute.DataFrame depends on. Shipped by the compute producer through
          0.53.0, and from 0.55.0 by a repository of its own on its own version line (fuaran-core#806), so
