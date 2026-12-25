@@ -7842,6 +7842,11 @@ does. `Fuaran.Compute.*` 0.56.0 is built on the same `Fuaran.Core` and mathemati
 - **The corpus says what a cast to `int`, `float`, `date` and `timestamp` answers and refuses**, in sixty-six new
   vectors of `laws/dataframe-parity.json` and the derivation trace over them. Apart from the text above, this tier
   already did what they say.
+- **The browser bundle in `Fuaran.UI.Renderer.Web` answers as this tier does.** It is rebuilt from the `@fuaran-ui/renderer`
+  0.33.2 draft, whose evaluator now casts by the same rules. It refuses, where it answered: a NaN, an infinity or a
+  float outside the int32 band to `int`, text outside the band to `int`, a number in white space other than a space and
+  U+0009 to U+000D, and text that is not a canonical date or instant to `date` and `timestamp`. It answers, where it
+  refused: `NaN`, `Infinity` and a number past the range to `float`, and a timestamp to `date`.
 
 **What a consumer pays.**
 
