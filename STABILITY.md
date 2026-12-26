@@ -7821,7 +7821,18 @@ document that declares no ceiling is exactly the control it was.
 
 - **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** 0.126.1 was never tagged, so
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
-  slot to the next minor. Phases 3267 and 3268 ride it.
+  slot to the next minor. Phases 3267, 3268 and 3269 ride it.
+
+### What rides this slot — Phase 3269 (the browser bundle changes case as the reference does)
+
+**Class: BREAKING (behaviour), in the browser bundle alone.** No public type or member of a `Fuaran.UI.*` package moves, no
+wire byte or golden does, and no .NET answer does.
+
+- **`upper` and `lower` in the bundle of `Fuaran.UI.Renderer.Web` answer from the table `Fuaran.Compute` 0.57.0 does**, so
+  a pipeline evaluated in the browser answers what this tier answers. `upper` of `straße` is `STRAßE` there, where it was
+  `STRASSE`; `lower` of `ΟΔΟΣ` ends in `σ`, where it ended in `ς`; `lower` of `İ` (U+0130) is `i`, where it was `i` and a
+  combining dot; and a letter that Unicode first mapped after version 16 is unchanged in every browser.
+- **The package carries a `NOTICE`**: the bundle holds that table, made from Unicode data under the Unicode License v3.
 
 ### What rides this slot — Phase 3268 (`Fuaran.Compute` 0.57.0)
 
@@ -7852,7 +7863,7 @@ can be refused, and `upper` and `lower` answer some letters differently.
   `laws/dataframe-parity.json` and the derivation trace over them.
 - **The browser bundle in `Fuaran.UI.Renderer.Web` refuses in `datePart` and `substr` what this tier refuses.** It is
   rebuilt from the `@fuaran-ui/renderer` 0.33.2 draft, whose evaluator answered the same signed part and the same half
-  character. Its `upper` and `lower` do not change in this slot, so there `upper` of `straße` is still `STRASSE`.
+  character.
 
 **What a consumer pays.**
 
