@@ -87,8 +87,12 @@
          the parity family gains sixty-six vectors for the casts to int, float, date and timestamp.
          Raised 0.56.0 -> 0.56.1 for Phase 3267, on the same Core and mathematics: the parity family gains
          a hundred vectors for what dateDiffDays and datePart read from text. The packages' sources are
-         0.56.0's. -->
-    <FuaranCoreComputeVersion>0.56.1</FuaranCoreComputeVersion>
+         0.56.0's.
+         Raised 0.56.1 -> 0.57.0 for Phase 3268, on the same Core and mathematics: datePart refuses a part
+         that is not all ASCII digits, substr refuses a cut inside a character above U+FFFF, upper and lower
+         answer from one fixed table (Unicode 16.0.0) on every machine, and the parity family gains
+         thirty-five vectors for the four and for length. -->
+    <FuaranCoreComputeVersion>0.57.0</FuaranCoreComputeVersion>
     <!-- The pinned mathematics (Fuaran.Compute.LinearAlgebra, Elementary, Regression, Solvers,
          Distributions), which Fuaran.Compute.DataFrame depends on. Shipped by the compute producer through
          0.53.0, and from 0.55.0 by a repository of its own on its own version line (fuaran-core#806), so

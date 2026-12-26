@@ -7821,7 +7821,44 @@ document that declares no ceiling is exactly the control it was.
 
 - **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** 0.126.1 was never tagged, so
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
-  slot to the next minor. Phase 3267 rides it.
+  slot to the next minor. Phases 3267 and 3268 ride it.
+
+### What rides this slot — Phase 3268 (`Fuaran.Compute` 0.57.0)
+
+**Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden
+does. `Fuaran.Compute.*` 0.57.0 is built on the same `Fuaran.Core` and mathematics as 0.56.1. A pipeline that answered
+can be refused, and `upper` and `lower` answer some letters differently.
+
+**What is refused that was answered.**
+
+- **A year, month or day that is not all ASCII digits, by `datePart` over text**, as a `TypeError`. The part was read as a
+  signed number with white space around it, so the month of `2026--5-07` was `-5` and the year of `+026-12-25` was `26`.
+  A part of digits answers as it did, and is not held to a range.
+- **A cut inside a character, by `substr`**, as a `TypeError`: a start or an end between the two halves of a character
+  above U+FFFF, also where the length is zero or below. Half the character was answered.
+
+**What answers differently.**
+
+- **`upper` and `lower` answer from one fixed table**, the simple case mapping of Unicode 16.0.0, and no longer from the
+  machine's Unicode data. `lower` of `İ` (U+0130) is now `i` and `upper` of `ı` (U+0131) is now `I`; both were unchanged.
+  A letter that Unicode first mapped in version 16 is mapped on every machine, and one it first mapped later is unchanged
+  on every machine. Compiled to JavaScript, one letter is always one letter: `upper` of `straße` is `STRAßE`, where it was
+  `STRASSE`, and `lower` of `ΟΔΟΣ` ends in `σ`, where it ended in `ς`.
+- `length`, and `substr` over text with no character above U+FFFF, answer as they did.
+
+**What a consumer gains.**
+
+- **The corpus says what the five functions answer and refuse**, in thirty-five new vectors of
+  `laws/dataframe-parity.json` and the derivation trace over them.
+- **The browser bundle in `Fuaran.UI.Renderer.Web` refuses in `datePart` and `substr` what this tier refuses.** It is
+  rebuilt from the `@fuaran-ui/renderer` 0.33.2 draft, whose evaluator answered the same signed part and the same half
+  character. Its `upper` and `lower` do not change in this slot, so there `upper` of `straße` is still `STRASSE`.
+
+**What a consumer pays.**
+
+- **`Fuaran.Compute.*` 0.57.0** is the version the packages depend on. A consumer that pins 0.56.1 raises it.
+- Repair a date text before `datePart` where its source writes signs or spaces in the date, and give `substr` bounds that
+  stand between characters.
 
 ### What rides this slot — Phase 3267 (`Fuaran.Compute` 0.56.1)
 
