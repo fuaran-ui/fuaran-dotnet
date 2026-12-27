@@ -91,8 +91,11 @@
          Raised 0.56.1 -> 0.57.0 for Phase 3268, on the same Core and mathematics: datePart refuses a part
          that is not all ASCII digits, substr refuses a cut inside a character above U+FFFF, upper and lower
          answer from one fixed table (Unicode 16.0.0) on every machine, and the parity family gains
-         thirty-five vectors for the four and for length. -->
-    <FuaranCoreComputeVersion>0.57.0</FuaranCoreComputeVersion>
+         thirty-five vectors for the four and for length.
+         Raised 0.57.0 -> 0.57.1 for Phase 3278, on the same Core and mathematics: the parity family gains
+         fourteen vectors for the order of text, which is by UTF-16 unit. The packages' sources are
+         0.57.0's. -->
+    <FuaranCoreComputeVersion>0.57.1</FuaranCoreComputeVersion>
     <!-- The pinned mathematics (Fuaran.Compute.LinearAlgebra, Elementary, Regression, Solvers,
          Distributions), which Fuaran.Compute.DataFrame depends on. Shipped by the compute producer through
          0.53.0, and from 0.55.0 by a repository of its own on its own version line (fuaran-core#806), so

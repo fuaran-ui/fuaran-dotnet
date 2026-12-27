@@ -7821,7 +7821,23 @@ document that declares no ceiling is exactly the control it was.
 
 - **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** 0.126.1 was never tagged, so
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
-  slot to the next minor. Phases 3267, 3268 and 3269 ride it.
+  slot to the next minor. Phases 3267, 3268, 3269 and 3278 ride it.
+
+### What rides this slot — Phase 3278 (`Fuaran.Compute` 0.57.1)
+
+**Class: patch.** No public type or member of a `Fuaran.UI.*` package moves, no wire byte or golden does, and no answer
+does: `Fuaran.Compute.*` 0.57.1 has the sources of 0.57.0, on the same `Fuaran.Core` and mathematics.
+
+**What a consumer gains.**
+
+- **The corpus says how a pipeline orders text**, in fourteen new vectors of `laws/dataframe-parity.json` and the
+  derivation trace over them: by UTF-16 unit, so a character above U+FFFF stands below U+E000 to U+FFFF (`😀` below `Ａ`,
+  U+FF21). They pin a sort, the six comparisons, `min`, `max`, a sort after a group, and `rank`. This tier and the browser
+  bundle in `Fuaran.UI.Renderer.Web` already did, and do, what they say.
+
+**What a consumer pays.**
+
+- **`Fuaran.Compute.*` 0.57.1** is the version the packages depend on. A consumer that pins 0.57.0 raises it.
 
 ### What rides this slot — Phase 3269 (the browser bundle changes case as the reference does)
 
