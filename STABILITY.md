@@ -7821,7 +7821,25 @@ document that declares no ceiling is exactly the control it was.
 
 - **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** 0.126.1 was never tagged, so
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
-  slot to the next minor. Phases 3267, 3268, 3269 and 3278 ride it.
+  slot to the next minor. Phases 3267, 3268, 3269, 3278 and 3279 ride it.
+
+### What rides this slot — Phase 3279 (a grid sorts text as the evaluator does)
+
+**Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden
+does. Some rows of a sorted grid stand elsewhere.
+
+- **A `DataGrid` sorts a text column by the lower case `Fuaran.Compute` gives it**, where it asked the runtime. It does so
+  for every sort: a header's, a `sortStateKey` value's, a `defaultSort` and an exported file's, on .NET and in a browser,
+  and in the browser bundle of `Fuaran.UI.Renderer.Web`. `GridModel.sortRowsByDescriptor` and `sortIndexedByDescriptor` keep
+  their signatures. So the pipeline `Stdlib.refinedPipeline` returns gives exactly the rows a `refinable-table` shows, in
+  text of any script, and a server and every browser give one order.
+- **Rows that move on .NET** hold a letter the two lower otherwise: `İa` stands before `ib`, where it stood after; U+A7CB
+  sorts as U+0264, its lower case, and so do the other letters Unicode paired in version 16. **In a browser**, `İa` moves
+  the same way; `ΟΔΟΣ` sorts after `οδος`, where the two were equal; and U+A7CE and U+A7CF sort apart.
+- Text is ordered by UTF-16 unit, as it was. ASCII and Latin text sorts as it did, `İ` aside, and so do numbers, decimals,
+  booleans, dates, empty cells and ties, in both directions.
+- `fuaran-reference-tables.js`, which sorts authored static tables in a page, is unchanged: no pipeline stands behind
+  those rows.
 
 ### What rides this slot — Phase 3278 (`Fuaran.Compute` 0.57.1)
 

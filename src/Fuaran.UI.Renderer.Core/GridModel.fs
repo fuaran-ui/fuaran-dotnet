@@ -21,6 +21,7 @@ module Fuaran.UI.Renderer.GridModel
 
 open Fuaran.UI.Types
 open Fuaran.Core
+open Fuaran.Compute
 
 // ─── Data-bound grid sort (Phase 818 — `sortStateKey`) ───────────────────────
 //
@@ -88,8 +89,33 @@ let private compareCells (a: CellValue) (b: CellValue) : int =
         |> Option.defaultWith (fun () -> System.String.CompareOrdinal(x, y))
     | CellValue.Bool x, CellValue.Bool y -> compare x y
     | CellValue.Date x, CellValue.Date y -> compare x y
-    | CellValue.Text x, CellValue.Text y -> System.String.CompareOrdinal(x.ToLowerInvariant(), y.ToLowerInvariant())
+    // Two texts never reach here: `sortByDescriptorOn` ranks a column's texts together.
     | _ -> compare (cellSortRank a) (cellSortRank b)
+
+/// The place of each text in the order of their lower-cased values, equal ones sharing a place
+/// (Phase 3279). The evaluator lowers and orders them, so a pipeline that derives `lower` and sorts
+/// by it gives the grid's order, on .NET and in a browser alike. It refuses no column whose cells
+/// are all text, so a refusal is a defect in the pipeline below and throws.
+let private textRanks (texts: string list) : int list =
+    let table =
+        { Schema = [ Field.create "text" StringType ]
+          Columns = [ Column.ofStrs "text" (Vector.ofList texts) AllValid ] }
+
+    let ranked =
+        DataFrame.evalPipeline
+            [ Derive("lower", ApplyFn(Lower, [ Col "text" ]))
+              Window
+                  { PartitionBy = []
+                    OrderBy = [ "lower", Asc ]
+                    Fn = DenseRank
+                    Of = "lower"
+                    As = "rank" } ]
+            table
+        |> Result.map (Table.tryColumn "rank" >> Option.bind Column.tryInts)
+
+    match ranked with
+    | Ok(Some ranks) -> Vector.toList ranks
+    | other -> failwithf "the grid's order of text was refused: %A" other
 
 // The one sort, generic over what carries the row, so the plain view and the
 // indexed view (Phase 2900) are the same ordering rather than two that agree.
@@ -108,15 +134,35 @@ let private sortByDescriptorOn
         match List.tryItem colIndex columns |> Option.bind Fuaran.UI.GridColumn.dataField with
         | None -> items
         | Some field ->
-            items
-            |> List.map (fun x -> Fuaran.UI.HostPrelude.RowProjection.value (rowOf x) field, x)
-            |> List.sortWith (fun (ka, _) (kb, _) ->
+            let cells =
+                items
+                |> List.map (fun x -> Fuaran.UI.HostPrelude.RowProjection.value (rowOf x) field)
+
+            let texts =
+                cells
+                |> List.choose (function
+                    | CellValue.Text t -> Some t
+                    | _ -> None)
+
+            // Each cell beside its text's place, or 0 where it holds no text.
+            let keys, _ =
+                ((if List.isEmpty texts then [] else textRanks texts), cells)
+                ||> List.mapFold (fun ranks cell ->
+                    match cell, ranks with
+                    | CellValue.Text _, rank :: rest -> (cell, rank), rest
+                    | _ -> (cell, 0), ranks)
+
+            List.zip keys items
+            |> List.sortWith (fun ((ka, ra), _) ((kb, rb), _) ->
                 match ka, kb with
                 | CellValue.Empty, CellValue.Empty -> 0
                 | CellValue.Empty, _ -> 1
                 | _, CellValue.Empty -> -1
                 | _ ->
-                    let c = compareCells ka kb
+                    let c =
+                        match ka, kb with
+                        | CellValue.Text _, CellValue.Text _ -> compare ra rb
+                        | _ -> compareCells ka kb
 
                     (match direction with
                      | Fuaran.UI.Types.SortDirection.Asc -> c

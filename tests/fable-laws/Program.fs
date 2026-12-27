@@ -292,6 +292,12 @@ let main _ =
     for line in charts3D.Lines do
         printfn "%s" line
 
+    // ---- law 26 (Phase 3279): a grid sorts text in the evaluator's order on both pipelines ----
+    let gridTextOrder = GridTextOrderLaw.gridTextOrderLaw ()
+
+    for line in gridTextOrder.Lines do
+        printfn "%s" line
+
     let violations =
         Laws.mergeViolations mergeVerdict
         + laneFailures
@@ -321,6 +327,7 @@ let main _ =
         + drawing3DLabel.Violations
         + charts3D.Violations
         + fieldValue.Violations
+        + gridTextOrder.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----
     // Phase 2570. Asynchronous, as WebCrypto is: the TOTAL line is printed once

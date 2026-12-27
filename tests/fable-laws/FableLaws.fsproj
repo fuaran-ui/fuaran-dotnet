@@ -97,6 +97,8 @@
          from the same camera, over the charts the .NET suite pins, linked from that suite. -->
     <Compile Include="..\..\src\Fuaran.UI.Tests\Charts3DCases.fs" Link="Charts3DCases.fs" />
     <Compile Include="Charts3DLaw.fs" />
+    <!-- Law 26 (Phase 3279): a grid sorts text in one order on both pipelines, which is the evaluator's. -->
+    <Compile Include="GridTextOrderLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

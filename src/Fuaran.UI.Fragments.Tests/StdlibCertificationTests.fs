@@ -294,6 +294,35 @@ let private ordersTable: RefinableTable =
             Filter = None } ]
       PageSize = 3 }
 
+/// Orders by these customers and nobody else, in this order, all on one page.
+let private ordersBy (customers: string list) : RefinableTable =
+    let text name values =
+        nullableColumn name Fuaran.Core.StringType (values |> List.map (Some >> strCell))
+
+    { ordersTable with
+        Source =
+            Fuaran.Core.Embedded
+                { Schema =
+                    [ "order"; "customer"; "region"; "total" ]
+                    |> List.map (fun name -> Fuaran.Core.Field.create name Fuaran.Core.StringType)
+                  Columns =
+                    [ text "order" (customers |> List.mapi (fun i _ -> string i))
+                      text "customer" customers
+                      text "region" (customers |> List.map (fun _ -> "north"))
+                      text "total" (customers |> List.map (fun _ -> "1")) ] }
+        PageSize = List.length customers }
+
+/// Lists of two to eight texts drawn from `letters`, the same on every run.
+let private drawnTexts (letters: string list) (lists: int) : string list list =
+    let mutable state = 3279u
+
+    let next (n: int) =
+        state <- state * 1664525u + 1013904223u
+        int (state >>> 8) % n
+
+    [ for _ in 1..lists ->
+          [ for _ in 1 .. 2 + next 7 -> System.String.Concat [ for _ in 1 .. next 5 -> letters[next letters.Length] ] ] ]
+
 let private ordersOf (sources: string -> Fuaran.Core.Schema option) (table: RefinableTable) =
     Stdlib.refinableTableOf<unit> "orders" "Orders" sources table
 
@@ -355,11 +384,12 @@ let private shownAndView (tree: Node<unit>) (sources: BindingSources) (selected:
        Filters = [ "region", selected ] }
     : RefinableView)
 
+/// Evaluate a pipeline over `rows` with nothing bound.
+let private evaluatedOver (rows: Fuaran.Core.DataSource) (pipeline: Fuaran.Compute.Transform list) : Row list =
+    resolvedRows Fuaran.UI.Renderer.BindingResolver.empty (Binding.Transform(TransformSource.Data rows, pipeline, None))
+
 /// Evaluate a pipeline over the order rows with nothing bound.
-let private evaluated (pipeline: Fuaran.Compute.Transform list) : Row list =
-    resolvedRows
-        Fuaran.UI.Renderer.BindingResolver.empty
-        (Binding.Transform(TransformSource.Data orderRows, pipeline, None))
+let private evaluated (pipeline: Fuaran.Compute.Transform list) : Row list = evaluatedOver orderRows pipeline
 
 /// A row as the cells a reader sees: the key and each displayed field.
 let private visible (row: Row) : Fuaran.UI.HostPrelude.CellValue list =
@@ -1500,6 +1530,123 @@ let tests =
                           Fuaran.Compute.Limit(Fuaran.Compute.Slot.Lit 3, Fuaran.Compute.Slot.Lit 0) ]
 
                     Expect.notEqual (evaluated ordinal |> List.map visible) shownCells "an ordinal sort disagrees"
+                }
+
+                test "a text column's rows are the evaluator's for text of any script (Phase 3279)" {
+                    // Letters a runtime's own table may move otherwise, among their neighbours.
+                    let rare =
+                        [ "\u0130"
+                          "i"
+                          "I"
+                          "\u0131"
+                          "\u03a3"
+                          "\u03c2"
+                          "\u03c3"
+                          "\ua7cb"
+                          "\u0264"
+                          "\u0265" ]
+                        @ [ "\ua7ce"
+                            "\ua7cf"
+                            "\ua7d2"
+                            "\ua7d4"
+                            "\ua7da"
+                            "\ua7dc"
+                            "\u019b"
+                            "\u1c89"
+                            "\u1c8a" ]
+                        @ [ "\U00010d50"; "\U00010d70"; "\u1e9e"; "\u00df" ]
+
+                    // Either side of the surrogates: UTF-16 orders these otherwise than code points do.
+                    let wide =
+                        [ "\ud7ff"; "\ue000"; "\uff21"; "\ufffd"; "\U00010400"; "\U00010428" ]
+                        @ [ "\U0001f600"; "\U0010ffff"; "a"; "B" ]
+
+                    let named =
+                        [ [ "\u0130a"; "ib" ]
+                          [ "\u039f\u0394\u039f\u03a3"; "\u03bf\u03b4\u03bf\u03c2" ]
+                          [ "\ua7cba"; "\u0265a" ]
+                          [ "\ua7cfa"; "\ua7ceb" ]
+                          [ "\uff21"; "\U0001f600" ] ]
+
+                    let differ =
+                        [ for customers in named @ drawnTexts rare 200 @ drawnTexts wide 200 do
+                              let table = ordersBy customers
+
+                              let grid = tableOrFail table
+
+                              for direction in [ "asc"; "desc" ] do
+                                  let shown, view = shownAndView grid (sourcesFor (Some(0, direction)) None None) []
+                                  let pipeline = Stdlib.refinedPipeline "orders" table view
+
+                                  Expect.equal shown.Length customers.Length "every row is shown"
+
+                                  if
+                                      evaluatedOver table.Source pipeline |> List.map visible
+                                      <> List.map visible shown
+                                  then
+                                      customers, direction ]
+
+                    Expect.isEmpty
+                        differ
+                        (sprintf
+                            "the grid and the evaluator order %d lists otherwise, the first %A"
+                            differ.Length
+                            (List.truncate 6 differ))
+                }
+
+                test "ASCII and Latin text stands as it did (Phase 3279)" {
+                    let ascii = [ for c in "abcXYZ019 _-~" -> string c ]
+
+                    let latin =
+                        [ for c in
+                              "aZ\u00c0\u00e0\u00c9\u00e9\u00df\u00ff\u0178\u0100\u0101\u0141\u0142\u017d\u017e\u017f" ->
+                              string c ]
+
+                    for customers in drawnTexts ascii 100 @ drawnTexts latin 100 do
+                        for direction in [ "asc"; "desc" ] do
+                            let shown, _ =
+                                shownAndView
+                                    (tableOrFail (ordersBy customers))
+                                    (sourcesFor (Some(0, direction)) None None)
+                                    []
+
+                            let before =
+                                List.indexed customers
+                                |> List.sortWith (fun (_, a) (_, b) ->
+                                    let c = System.String.CompareOrdinal(a.ToLowerInvariant(), b.ToLowerInvariant())
+                                    if direction = "asc" then c else -c)
+
+                            Expect.equal
+                                (shown
+                                 |> List.map (fun row -> Fuaran.UI.HostPrelude.RowProjection.value row "order"))
+                                (before
+                                 |> List.map (fun (i, _) -> Fuaran.UI.HostPrelude.CellValue.Text(string i)))
+                                (sprintf "%A %s" customers direction)
+                }
+
+                test "every row of a mixed column keeps its place, half a surrogate pair among them (Phase 3279)" {
+                    // The decoder refuses half a pair, but a host's own rows have met no decoder.
+                    let half = string (char 0xd800)
+                    let _, spec = gridIn (tableOrFail ordersTable)
+
+                    let rows: Row list =
+                        [ Some(boxed "\ue000"); None; Some(boxed half); Some(boxed 5); Some(boxed "A") ]
+                        |> List.map (Option.map (fun cell -> "customer", cell) >> Option.toList >> Map.ofList)
+
+                    let sorted direction =
+                        rows
+                        |> Fuaran.UI.Renderer.GridModel.sortRowsByDescriptor spec.Columns (Some(0, direction))
+                        |> List.map (Map.tryFind "customer" >> Option.map string)
+
+                    Expect.equal
+                        (sorted SortDirection.Asc)
+                        [ Some "5"; Some "A"; Some half; Some "\ue000"; None ]
+                        "ascending"
+
+                    Expect.equal
+                        (sorted SortDirection.Desc)
+                        [ Some "\ue000"; Some half; Some "A"; Some "5"; None ]
+                        "descending"
                 }
 
                 test "refused: a sortable column the pipeline's static schema does not produce" {
