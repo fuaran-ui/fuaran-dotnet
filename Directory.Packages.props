@@ -94,8 +94,11 @@
          thirty-five vectors for the four and for length.
          Raised 0.57.0 -> 0.57.1 for Phase 3278, on the same Core and mathematics: the parity family gains
          fourteen vectors for the order of text, which is by UTF-16 unit. The packages' sources are
-         0.57.0's. -->
-    <FuaranCoreComputeVersion>0.57.1</FuaranCoreComputeVersion>
+         0.57.0's.
+         Raised 0.57.1 -> 0.58.0 for Phase 3294, on the same Core and mathematics: a cast of an instant to a
+         timestamp unit that does not hold its fraction is refused, where it kept the instant, and the parity
+         family gains twelve vectors for it. -->
+    <FuaranCoreComputeVersion>0.58.0</FuaranCoreComputeVersion>
     <!-- The pinned mathematics (Fuaran.Compute.LinearAlgebra, Elementary, Regression, Solvers,
          Distributions), which Fuaran.Compute.DataFrame depends on. Shipped by the compute producer through
          0.53.0, and from 0.55.0 by a repository of its own on its own version line (fuaran-core#806), so

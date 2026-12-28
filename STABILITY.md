@@ -7821,7 +7821,32 @@ document that declares no ceiling is exactly the control it was.
 
 - **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** 0.126.1 was never tagged, so
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
-  slot to the next minor. Phases 3267, 3268, 3269, 3278 and 3279 ride it.
+  slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279 and 3294 ride it.
+
+### What rides this slot — Phase 3294 (`Fuaran.Compute` 0.58.0: a cast of an instant its unit cannot hold is refused)
+
+**Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden
+does. A pipeline that answered is refused.
+
+- **A cast of an instant to `timestamp`, `timestamp_ms`, `timestamp_us` or `timestamp_ns` whose fraction is finer than
+  that unit holds is refused**, as a `TypeError`: `cannot cast '<instant>' to <unit>: a <unit> value's fraction is finer
+  than the target unit holds: <unit that does> or finer is needed`. It kept the instant, in a column whose own text
+  cannot be read back. The refusal is the cast's own, so a comparison, a filter, `isNull` or a further cast over it is
+  refused too.
+- **The grids and the metrics of this tier now refuse a cast of an instant finer than the target timestamp unit**, where
+  they answered before: each evaluates its pipeline through `Fuaran.Compute.DataFrame`. The browser bundle in
+  `Fuaran.UI.Renderer.Web` is re-synced and refuses the same casts in the same words. It refused such a value only when it
+  wrote the column, so a comparison, a filter or a further cast over the cast answered.
+- **The value decides, not the type of its column.** `10:20:30Z` in a `timestamp_ms` column casts to `timestamp` as it
+  did, and `10:20:30.5Z` beside it does not. **Cast to a unit that holds the instant instead**; no cast rounds one.
+- An instant the unit holds, a null, and every cast from text answer, and are refused, as they were.
+- `laws/dataframe-parity.json` gains twelve vectors for it, one that answers and one that is refused for each pair of a
+  finer and a coarser unit, and the derivation trace is taken over them.
+
+**What a consumer pays.**
+
+- **`Fuaran.Compute.*` 0.58.0** is the version the packages depend on. A consumer that pins 0.57.1 raises it. `Fuaran.Core`
+  and the mathematics do not move.
 
 ### What rides this slot — Phase 3279 (a grid sorts text as the evaluator does)
 
