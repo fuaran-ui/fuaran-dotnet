@@ -22,16 +22,26 @@ open Fuaran.UI.Renderer
 open Fuaran.UI.Renderer.Server
 open Fuaran.UI.Ops
 
+let private decoded (json: string) : Node<obj> =
+    match JsonDecode.decodeNodeObj json with
+    | Ok node -> node
+    | Error e -> failwithf "the fixture does not decode: %A" e
+
 let private metric (format: string) (value: string) : Node<obj> =
-    let json =
+    decoded (
         sprintf
             """{"id":"m","kind":{"$type":"Metric","format":%s,"label":"Figure","value":{"$type":"Static","value":%s}}}"""
             format
             value
+    )
 
-    match JsonDecode.decodeNodeObj json with
-    | Ok node -> node
-    | Error e -> failwithf "the Metric fixture does not decode: %A" e
+let private boundText (format: string) (value: string) : Node<obj> =
+    decoded (
+        sprintf
+            """{"id":"t","kind":{"$type":"Text","text":{"$type":"Bound","binding":{"$type":"Format","format":%s,"locale":{"$type":"Ambient"},"source":{"$type":"Static","value":%s}}}}}"""
+            format
+            value
+    )
 
 /// Run `f` with the thread's current culture (and UI culture) set to `name`.
 let private under (name: string) (f: unit -> 'T) : 'T =
@@ -69,6 +79,25 @@ let tests =
                       let html, email =
                           under culture (fun () ->
                               Render.render BindingResolver.empty node, Email.render BindingResolver.empty node)
+
+                      Expect.isTrue (contains expected html) (sprintf "SSR did not render %s: %s" expected html)
+                      Expect.isTrue (contains expected email) (sprintf "email did not render %s: %s" expected email)
+                  }
+
+          // Phase 3305 — a count no calendar holds is its word, and one past 32 bits
+          // is its digits: neither fails the render. `Text` is the binding path.
+          for (value, expected) in
+              [ "\"-Infinity\"", "-Infinity"
+                "\"Infinity\"", "Infinity"
+                "\"NaN\"", "NaN"
+                "-3e9", "3000000000 days ago"
+                "-2147483648", "2147483648 days ago" ] do
+              for (path, node) in
+                  [ "Metric", metric """{"$type":"RelativeTime","unit":"Day"}""" value
+                    "Format binding", boundText """{"$type":"RelativeTime","unit":"Day"}""" value ] do
+                  test (sprintf "a relative time of %s in a %s renders %s (SSR and email)" value path expected) {
+                      let html = Render.render BindingResolver.empty node
+                      let email = Email.render BindingResolver.empty node
 
                       Expect.isTrue (contains expected html) (sprintf "SSR did not render %s: %s" expected html)
                       Expect.isTrue (contains expected email) (sprintf "email did not render %s: %s" expected email)

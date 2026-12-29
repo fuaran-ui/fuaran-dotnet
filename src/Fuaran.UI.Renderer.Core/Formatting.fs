@@ -294,6 +294,20 @@ let private relativeUnitSeconds (u: RelativeTimeUnit) : float =
     | RelativeTimeUnit.Month -> 2629746.0
     | RelativeTimeUnit.Year -> 31556952.0
 
+/// `String(x)`, shared with the theme's own number text (Phase 2683).
+let private jsNumberText (value: float) : string =
+    Fuaran.UI.Renderer.Theme.jsNumberText value
+
+/// The whole part of a count of time units, exact at any magnitude (Phase 3305): the ONE read
+/// behind a duration's seconds, a relative time's count and `Since`'s, on both pipelines. It
+/// truncates, so a caller that rounds does so first. An infinity or a NaN has no whole part, and
+/// is `Error` of the word an unformatted number shows, which is the whole text of such a value.
+let private wholeCount (value: float) : Result<bigint, string> =
+    if System.Double.IsNaN value || System.Double.IsInfinity value then
+        Error(jsNumberText value)
+    else
+        Ok(bigint value)
+
 /// The `Format.Since` reduction: a signed delta in seconds becomes a
 /// `(unit, count)` pair the relative-time renderers already know how to say.
 ///
@@ -302,7 +316,8 @@ let private relativeUnitSeconds (u: RelativeTimeUnit) : float =
 /// threshold ladder in WIRE_FORMAT 4b. The count TRUNCATES toward zero rather
 /// than rounding, so 3599 seconds is "59 minutes" and never "1 hour" — the
 /// ladder and the count then agree at every boundary, which rounding would break
-/// exactly at the point a reader is most likely to check.
+/// exactly at the point a reader is most likely to check. A delta that is not
+/// finite is its own count, for the renderers to spell.
 let sinceUnitAndCount (declared: RelativeTimeUnit option) (deltaSeconds: float) : RelativeTimeUnit * float =
     let unit =
         match declared with
@@ -318,7 +333,12 @@ let sinceUnitAndCount (declared: RelativeTimeUnit option) (deltaSeconds: float) 
             elif m < 31556952.0 then RelativeTimeUnit.Month
             else RelativeTimeUnit.Year
 
-    unit, float (int (deltaSeconds / relativeUnitSeconds unit))
+    let count = deltaSeconds / relativeUnitSeconds unit
+
+    unit,
+    (match wholeCount count with
+     | Ok whole -> float whole
+     | Error _ -> count)
 
 // ─── Duration decomposition (Phase 819) ─────────────────────────────────────
 //
@@ -329,7 +349,8 @@ let sinceUnitAndCount (declared: RelativeTimeUnit option) (deltaSeconds: float) 
 // formatter at this API surface — so no locale is consulted and SSR ↔ CSR
 // parity is exact by construction. The numeric source counts `unit`s
 // (Seconds = 1, Minutes = 60, Hours = 3600); negatives render with a leading
-// "-" once the rounded magnitude is nonzero.
+// "-" once the rounded magnitude is nonzero, and a source whose seconds are not
+// finite is the word `wholeCount` gives.
 
 let private durationUnitSeconds (u: DurationUnit) : float =
     match u with
@@ -339,53 +360,59 @@ let private durationUnitSeconds (u: DurationUnit) : float =
 
 /// Render `value` (a signed count of `unit`s) per the bounded `DurationStyle`.
 let formatDuration (unit: DurationUnit) (style: DurationStyle) (value: float) : string =
-    let totalSeconds = value * durationUnitSeconds unit
-    let total = int (round (abs totalSeconds))
-    let sign = if totalSeconds < 0.0 && total > 0 then "-" else ""
-    let hours = total / 3600
-    let minutes = (total % 3600) / 60
-    let seconds = total % 60
+    match wholeCount (round (value * durationUnitSeconds unit)) with
+    | Error word -> word
+    | Ok signed ->
+        let total = abs signed
+        let sign = if signed < total then "-" else ""
+        let hours = total / bigint 3600
+        let withinHour = int (total % bigint 3600)
+        let minutes = withinHour / 60
+        let seconds = withinHour % 60
 
-    let body =
-        match style with
-        | DurationStyle.Compact ->
-            // Largest two grains, zero tails omitted: "1h 20m" / "2h" /
-            // "5m 30s" / "42s"; zero → "0s".
-            if hours >= 1 then
-                if minutes > 0 then
-                    sprintf "%dh %dm" hours minutes
+        let body =
+            match style with
+            | DurationStyle.Compact ->
+                // Largest two grains, zero tails omitted: "1h 20m" / "2h" /
+                // "5m 30s" / "42s"; zero → "0s".
+                if hours >= bigint 1 then
+                    if minutes > 0 then
+                        sprintf "%sh %dm" (string hours) minutes
+                    else
+                        sprintf "%sh" (string hours)
+                elif minutes >= 1 then
+                    if seconds > 0 then
+                        sprintf "%dm %ds" minutes seconds
+                    else
+                        sprintf "%dm" minutes
                 else
-                    sprintf "%dh" hours
-            elif minutes >= 1 then
-                if seconds > 0 then
-                    sprintf "%dm %ds" minutes seconds
+                    sprintf "%ds" seconds
+            | DurationStyle.Clock ->
+                // "h:mm:ss" from one hour up, "m:ss" below it.
+                if hours >= bigint 1 then
+                    sprintf "%s:%02d:%02d" (string hours) minutes seconds
                 else
-                    sprintf "%dm" minutes
-            else
-                sprintf "%ds" seconds
-        | DurationStyle.Clock ->
-            // "h:mm:ss" from one hour up, "m:ss" below it.
-            if hours >= 1 then
-                sprintf "%d:%02d:%02d" hours minutes seconds
-            else
-                sprintf "%d:%02d" minutes seconds
-        | DurationStyle.Long ->
-            // English words, singular/plural, zero components omitted;
-            // zero → "0 minutes".
-            let part (n: int) (word: string) : string option =
-                if n = 0 then None
-                elif n = 1 then Some(sprintf "1 %s" word)
-                else Some(sprintf "%d %ss" n word)
+                    sprintf "%d:%02d" minutes seconds
+            | DurationStyle.Long ->
+                // English words, singular/plural, zero components omitted;
+                // zero → "0 minutes".
+                let part (count: string) (word: string) : string option =
+                    match count with
+                    | "0" -> None
+                    | "1" -> Some("1 " + word)
+                    | _ -> Some(count + " " + word + "s")
 
-            let parts =
-                [ part hours "hour"; part minutes "minute"; part seconds "second" ]
-                |> List.choose id
+                let parts =
+                    [ part (string hours) "hour"
+                      part (string minutes) "minute"
+                      part (string seconds) "second" ]
+                    |> List.choose id
 
-            match parts with
-            | [] -> "0 minutes"
-            | ps -> String.concat " " ps
+                match parts with
+                | [] -> "0 minutes"
+                | ps -> String.concat " " ps
 
-    sign + body
+        sign + body
 
 /// English relative-time rendering over a signed count of `unit` — "in 2
 /// hours" / "3 minutes ago" / "this minute" (Phase 819). Shared above the
@@ -395,19 +422,22 @@ let formatDuration (unit: DurationUnit) (style: DurationStyle) (value: float) : 
 /// below delegates to it (the browser `Format` path stays
 /// `Intl.RelativeTimeFormat`).
 let formatRelativeEnglish (unit: RelativeTimeUnit) (value: float) : string =
-    let n = int (round value)
     let unitWord = relativeUnitStr unit
 
-    if n = 0 then
-        sprintf "this %s" unitWord
-    else
-        let magnitude = abs n
-        let plural = if magnitude = 1 then unitWord else unitWord + "s"
+    match wholeCount (round value) with
+    | Error word -> word
+    | Ok count ->
+        let magnitude = abs count
 
-        if n < 0 then
-            sprintf "%d %s ago" magnitude plural
+        if magnitude = bigint 0 then
+            sprintf "this %s" unitWord
         else
-            sprintf "in %d %s" magnitude plural
+            let plural = if magnitude = bigint 1 then unitWord else unitWord + "s"
+
+            if count < magnitude then
+                sprintf "%s %s ago" (string magnitude) plural
+            else
+                sprintf "in %s %s" (string magnitude) plural
 
 /// ISO-4217 code → symbol for the common currencies, the ONE table both the
 /// locale-aware .NET `format` fallback below and the chart value axis read
@@ -487,10 +517,6 @@ let currencySymbol (isoCode: string) : string =
 let private fixedDigits (digits: int) : int = max 0 (min 100 digits)
 
 let private precisionDigits (digits: int) : int = max 1 (min 100 digits)
-
-/// `String(x)`, shared with the theme's own number text (Phase 2683).
-let private jsNumberText (value: float) : string =
-    Fuaran.UI.Renderer.Theme.jsNumberText value
 
 #if FABLE_COMPILER
 
@@ -780,6 +806,13 @@ let private intlDate (locale: obj) (options: obj) (unixSeconds: float) : string 
 [<Emit("new Intl.RelativeTimeFormat($0, { numeric: 'auto' }).format($1, $2)")>]
 let private intlRelative (locale: obj) (value: float) (unit: string) : string = jsNative
 
+/// A relative time in the browser's own words for the locale. `Intl` throws a RangeError for an
+/// infinity and a NaN, so those are answered above it, as they read on .NET (Phase 3305).
+let private relativeText (localeTag: string) (unit: RelativeTimeUnit) (value: float) : string =
+    match wholeCount value with
+    | Error word -> word
+    | Ok _ -> intlRelative (localeArg localeTag) value (relativeUnitStr unit)
+
 let private numberOptions (fmt: Format) : obj =
     match fmt with
     | Format.Number(Some d) -> createObj [ "minimumFractionDigits" ==> d; "maximumFractionDigits" ==> d ]
@@ -826,14 +859,14 @@ let format (localeTag: string) (fmt: Format) (value: float) : string =
                       | None -> () ]
 
             intlDate (localeArg localeTag) options value
-    | Format.RelativeTime unit -> intlRelative (localeArg localeTag) value (relativeUnitStr unit)
+    | Format.RelativeTime unit -> relativeText localeTag unit value
     // Phase 1533 — for `Since`, `value` is the signed delta in SECONDS that the
     // binding resolver has ALREADY taken against the host instant. This function
     // stays a pure projection of its arguments in both pipelines; the one place
     // that reads `sources.Now` is the resolver.
     | Format.Since declared ->
         let unit, count = sinceUnitAndCount declared value
-        intlRelative (localeArg localeTag) count (relativeUnitStr unit)
+        relativeText localeTag unit count
     | Format.Duration(unit, style) -> formatDuration unit style value
 
 #else

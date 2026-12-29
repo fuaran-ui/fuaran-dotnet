@@ -17,6 +17,8 @@
 //      `Fuaran.UI.Renderer.Formatting` (Compact / Clock / Long, <1min, >=1h,
 //      zero, negative). Locale-independent by design, so the expectations
 //      are exact strings.
+//   2b. The same reads at any magnitude, with RelativeTime and Since
+//      (Phase 3305).
 //   3. Didactic rejects — an unknown `DurationStyle` / `IconSize` names the
 //      allowed cases (the decoder's teaching contract).
 // ============================================================================
@@ -253,6 +255,92 @@ let durationDecomposition =
               Expect.equal (compact -4800.0) "-1h 20m" "compact"
               Expect.equal (clock -330.0) "-5:30" "clock"
               Expect.equal (long -90.0) "-1 minute 30 seconds" "long") ]
+
+// ─── 2b. A count of time units is read whole (Phase 3305) ────────────────
+//
+//  Duration, RelativeTime and Since read their count exactly at any magnitude,
+//  and an infinity or a NaN is its word alone. `tests/fable-laws` law 7 holds the
+//  browser build to the same texts.
+
+let private durationOf (style: DurationStyle) (unit: DurationUnit) =
+    Formatting.formatNumber (CellFormat.Duration(unit, style))
+
+let private relativeDays =
+    Formatting.formatNumber (CellFormat.RelativeTime RelativeTimeUnit.Day)
+
+/// (value, compact, clock, long, relative) - durations in seconds, relative in days.
+let private countRows =
+    [ infinity, "Infinity", "Infinity", "Infinity", "Infinity"
+      -infinity, "-Infinity", "-Infinity", "-Infinity", "-Infinity"
+      nan, "NaN", "NaN", "NaN", "NaN"
+      3e9, "833333h 20m", "833333:20:00", "833333 hours 20 minutes", "in 3000000000 days"
+      -3e9, "-833333h 20m", "-833333:20:00", "-833333 hours 20 minutes", "3000000000 days ago"
+      2147483646.0, "596523h 14m", "596523:14:06", "596523 hours 14 minutes 6 seconds", "in 2147483646 days"
+      2147483647.0, "596523h 14m", "596523:14:07", "596523 hours 14 minutes 7 seconds", "in 2147483647 days"
+      2147483648.0, "596523h 14m", "596523:14:08", "596523 hours 14 minutes 8 seconds", "in 2147483648 days"
+      -2147483647.0, "-596523h 14m", "-596523:14:07", "-596523 hours 14 minutes 7 seconds", "2147483647 days ago"
+      -2147483648.0, "-596523h 14m", "-596523:14:08", "-596523 hours 14 minutes 8 seconds", "2147483648 days ago"
+      -2147483649.0, "-596523h 14m", "-596523:14:09", "-596523 hours 14 minutes 9 seconds", "2147483649 days ago" ]
+
+[<Tests>]
+let wholeCounts =
+    testList
+        "Phase 3305 — a count of time units is read whole"
+        [ for (value, compact, clock, long, relative) in countRows do
+              testCase (sprintf "%.0f on the number-format path" value) (fun () ->
+                  Expect.equal (durationOf DurationStyle.Compact DurationUnit.Seconds value) compact "compact"
+                  Expect.equal (durationOf DurationStyle.Clock DurationUnit.Seconds value) clock "clock"
+                  Expect.equal (durationOf DurationStyle.Long DurationUnit.Seconds value) long "long"
+                  Expect.equal (relativeDays value) relative "relative time")
+
+              testCase (sprintf "%.0f on the Format-binding path" value) (fun () ->
+                  let bound format = Formatting.format "en-US" format value
+
+                  Expect.equal
+                      (bound (Format.Duration(DurationUnit.Seconds, DurationStyle.Compact)))
+                      compact
+                      "duration"
+
+                  Expect.equal (bound (Format.RelativeTime RelativeTimeUnit.Day)) relative "relative time"
+
+                  Expect.equal
+                      (bound (Format.Since(Some RelativeTimeUnit.Second)))
+                      (relative.Replace("day", "second"))
+                      "since")
+
+          testCase "the digits are exact past 64 bits" (fun () ->
+              Expect.equal (relativeDays 1e22) "in 10000000000000000000000 days" "1e22 days"
+
+              Expect.equal (durationOf DurationStyle.Compact DurationUnit.Hours 1e15) "1000000000000000h" "1e15 hours"
+
+              Expect.equal
+                  (durationOf DurationStyle.Compact DurationUnit.Seconds 1e22)
+                  "2777777777777777777h 46m"
+                  "1e22 seconds")
+
+          testCase "a duration whose seconds leave the float range is an infinity" (fun () ->
+              Expect.equal (durationOf DurationStyle.Long DurationUnit.Hours 1e308) "Infinity" "positive"
+              Expect.equal (durationOf DurationStyle.Long DurationUnit.Hours -1e308) "-Infinity" "negative")
+
+          testCase "rounding stays half to even, and Since still truncates" (fun () ->
+              Expect.equal (durationOf DurationStyle.Compact DurationUnit.Seconds 2.5) "2s" "tie to even"
+
+              Expect.equal
+                  (durationOf DurationStyle.Clock DurationUnit.Seconds 2147483649.5)
+                  "596523:14:10"
+                  "past 2^31"
+
+              Expect.equal (relativeDays 3000000000.5) "in 3000000000 days" "tie to even past 2^31"
+
+              Expect.equal
+                  (Formatting.sinceUnitAndCount (Some RelativeTimeUnit.Second) 3000000000.9)
+                  (RelativeTimeUnit.Second, 3000000000.0)
+                  "Since truncates past 2^31"
+
+              // Half a second ago is a count of zero, and never a negative zero.
+              let _, count = Formatting.sinceUnitAndCount (Some RelativeTimeUnit.Second) -0.5
+
+              Expect.equal (1.0 / count) infinity "positive zero") ]
 
 // ─── 3. Didactic rejects ─────────────────────────────────────────────────
 

@@ -7821,7 +7821,27 @@ document that declares no ceiling is exactly the control it was.
 
 - **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** 0.126.1 was never tagged, so
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
-  slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294 and 3298 ride it.
+  slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
+
+### What rides this slot — Phase 3305 (a duration and a relative time of any size are formatted)
+
+**Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden
+does. The text of `Duration`, `RelativeTime` and `Since` changes for a count outside the 32-bit range, for an infinity
+and for a NaN. That text was wrong, or the render failed. No text inside the range changes.
+
+- **An infinity or a NaN shows `Infinity`, `-Infinity` or `NaN`**, the word an unformatted number shows, with no unit and
+  no `in` or `ago`. A duration whose seconds pass the range of a float shows the infinity of its sign. A relative time
+  of `-Infinity` ended the .NET render, and a `RelativeTime` of any of the three in a `Format` binding threw a
+  `RangeError` in the browser.
+- **A finite count shows its exact digits at any size.** 3,000,000,000 seconds is `833333h 20m`; it was `596523h 14m` on
+  .NET and `-16s` in the browser. 3,000,000,000 days is `in 3000000000 days`. A count of -2147483648 or less ended the
+  .NET render, and does not. Rounding is still half to even, and `Since` still truncates.
+- **`Formatting.sinceUnitAndCount` returns the whole count at any size**, and a delta that is not finite as itself.
+- **A finite relative time or `Since` in a `Format` binding is still phrased by the browser's own formatter in the
+  browser**, per locale and on purpose: `in 3,000,000,000 days` in English there, `in 3000000000 days` on .NET.
+- **Not changed:** a duration whose seconds are within 1e-8 of a half without being one is rounded as a tie in the
+  browser and not on .NET, so the two can differ by a second. 1.025 minutes, 61.49999999999999 seconds as a float, is
+  `1m 2s` in the browser and `1m 1s` on .NET.
 
 ### What rides this slot — Phase 3298 (a grid edit nested past the wire's limit is refused)
 

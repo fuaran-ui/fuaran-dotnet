@@ -922,18 +922,93 @@ let checkpointViolations (cases: CheckpointCase list) : int =
 //  The sweep's values are PARSED from decimal text rather than computed, because
 //  a correctly-rounded parse gives the same double on both runtimes while a
 //  power-of-ten multiply need not.
+//
+//  Phase 3305 adds the three formats that read a count of time units, on both of
+//  their paths: the `CellFormat` projection, and `Formatting.format`, which a
+//  `Binding.Format` renders through. A finite `RelativeTime` or `Since` on the
+//  second path is phrased by `Intl.RelativeTimeFormat` in the browser and in
+//  English on .NET, on purpose, so for those two the law compares the digits of
+//  the count and not the phrase.
 
 type NumberFormatCase =
     { Name: string
       Passed: bool
       Outcome: string }
 
-let private numberFormatCase (name: string) (format: CellFormat) (value: float) (expected: string) =
-    let actual = Formatting.formatNumber format value
+/// The text, or `threw`: a formatter that fails on either runtime is a refuted
+/// case here, not the end of the harness.
+let private textOrThrew (render: unit -> string) : string =
+    try
+        render ()
+    with _ ->
+        "threw"
 
+let private textCase (name: string) (expected: string) (actual: string) : NumberFormatCase =
     { Name = name
       Passed = actual = expected
       Outcome = actual }
+
+let private numberFormatCase (name: string) (format: CellFormat) (value: float) (expected: string) =
+    textCase name expected (textOrThrew (fun () -> Formatting.formatNumber format value))
+
+/// The `Binding.Format` path.
+let private bindingFormatCase (name: string) (format: Format) (value: float) (expected: string) =
+    textCase name expected (textOrThrew (fun () -> Formatting.format "en" format value))
+
+/// The `Binding.Format` path of a finite relative time: the count's digits, without
+/// the phrase and the grouping that are each pipeline's own.
+let private bindingDigitsCase (name: string) (format: Format) (value: float) (expected: string) =
+    textOrThrew (fun () -> Formatting.format "en" format value)
+    |> String.filter (fun c -> c >= '0' && c <= '9')
+    |> textCase name expected
+
+/// Phase 3305 - a count of time units, at and past the edges a 32-bit read has.
+let private timeCountCases () : NumberFormatCase list =
+    let compact = CellFormat.Duration(DurationUnit.Seconds, DurationStyle.Compact)
+    let clock = CellFormat.Duration(DurationUnit.Seconds, DurationStyle.Clock)
+    let long = CellFormat.Duration(DurationUnit.Seconds, DurationStyle.Long)
+    let hours = CellFormat.Duration(DurationUnit.Hours, DurationStyle.Compact)
+    let days = CellFormat.RelativeTime RelativeTimeUnit.Day
+
+    let words =
+        [ for (word, value) in [ "Infinity", infinity; "-Infinity", -infinity; "NaN", nan ] do
+              for (name, format) in [ "compact", compact; "clock", clock; "long", long; "relative", days ] do
+                  numberFormatCase (name + "-" + word) format value word
+
+              for (name, format) in
+                  [ "duration", Format.Duration(DurationUnit.Seconds, DurationStyle.Compact)
+                    "relative", Format.RelativeTime RelativeTimeUnit.Day
+                    "since", Format.Since(Some RelativeTimeUnit.Second)
+                    "since-auto", Format.Since None ] do
+                  bindingFormatCase ("binding-" + name + "-" + word) format value word ]
+
+    words
+    @ [ numberFormatCase "compact-3e9" compact 3e9 "833333h 20m"
+        numberFormatCase "compact-negative-3e9" compact -3e9 "-833333h 20m"
+        numberFormatCase "clock-int32-max" clock 2147483647.0 "596523:14:07"
+        numberFormatCase "clock-past-int32-max" clock 2147483648.0 "596523:14:08"
+        numberFormatCase "clock-int32-min" clock -2147483648.0 "-596523:14:08"
+        numberFormatCase "clock-past-int32-min" clock -2147483649.0 "-596523:14:09"
+        numberFormatCase "long-1e15" long 1e15 "277777777777 hours 46 minutes 40 seconds"
+        numberFormatCase "hours-1e15" hours 1e15 "1000000000000000h"
+        numberFormatCase "hours-past-the-float-range" hours 1e308 "Infinity"
+        numberFormatCase "hours-past-the-float-range-negative" hours -1e308 "-Infinity"
+        bindingFormatCase
+            "binding-duration-3e9"
+            (Format.Duration(DurationUnit.Seconds, DurationStyle.Compact))
+            3e9
+            "833333h 20m"
+        numberFormatCase "relative-3e9" days 3e9 "in 3000000000 days"
+        numberFormatCase "relative-int32-max" days 2147483647.0 "in 2147483647 days"
+        numberFormatCase "relative-past-int32-max" days 2147483648.0 "in 2147483648 days"
+        numberFormatCase "relative-int32-min" days -2147483648.0 "2147483648 days ago"
+        numberFormatCase "relative-past-int32-min" days -2147483649.0 "2147483649 days ago"
+        numberFormatCase "relative-1e22" days 1e22 "in 10000000000000000000000 days"
+        bindingDigitsCase "binding-relative-3e9" (Format.RelativeTime RelativeTimeUnit.Day) 3e9 "3000000000"
+        bindingDigitsCase "binding-since-3e9" (Format.Since(Some RelativeTimeUnit.Second)) 3e9 "3000000000"
+        bindingDigitsCase "binding-since-negative-3e9" (Format.Since(Some RelativeTimeUnit.Second)) -3e9 "3000000000"
+        // `Since` truncates where the other two round.
+        bindingDigitsCase "binding-since-truncates" (Format.Since(Some RelativeTimeUnit.Hour)) 10799.0 "2" ]
 
 /// The formats the sweep runs each value through.
 let private sweepFormats: (string * CellFormat) list =
@@ -945,7 +1020,26 @@ let private sweepFormats: (string * CellFormat) list =
       "percent", CellFormat.Percent(None, None)
       "sig1", CellFormat.SignificantDigits 1
       "sig3", CellFormat.SignificantDigits 3
-      "sig17", CellFormat.SignificantDigits 17 ]
+      "sig17", CellFormat.SignificantDigits 17
+      "compact", CellFormat.Duration(DurationUnit.Seconds, DurationStyle.Compact)
+      "clock", CellFormat.Duration(DurationUnit.Seconds, DurationStyle.Clock)
+      "long", CellFormat.Duration(DurationUnit.Seconds, DurationStyle.Long)
+      "relative", CellFormat.RelativeTime RelativeTimeUnit.Day ]
+
+/// The sweep's texts for one value: every `CellFormat` above, then the
+/// `Binding.Format` path as far as the two pipelines share it - a duration's text,
+/// and the count and unit `Since` reduces to, which is what each pipeline phrases.
+let private sweepTexts (value: float) : string list =
+    [ for (_, format) in sweepFormats do
+          textOrThrew (fun () -> Formatting.formatNumber format value)
+
+      textOrThrew (fun () ->
+          Formatting.format "en" (Format.Duration(DurationUnit.Seconds, DurationStyle.Compact)) value)
+
+      for declared in [ None; Some RelativeTimeUnit.Second ] do
+          textOrThrew (fun () ->
+              let unit, count = Formatting.sinceUnitAndCount declared value
+              Formatting.formatRelativeEnglish unit count) ]
 
 let numberFormatCases (seed: int) (values: int) : NumberFormatCase list =
     let known =
@@ -976,13 +1070,14 @@ let numberFormatCases (seed: int) (values: int) : NumberFormatCase list =
         let exponent = PortableRng.below 50 - 28
         let value = float (sign + digits + "e" + string exponent)
 
-        for (_, format) in sweepFormats do
-            for c in Formatting.formatNumber format value + "|" do
+        for text in sweepTexts value do
+            for c in text + "|" do
                 digest <- (digest * 31 + int c) % 1000003
 
             count <- count + 1
 
     known
+    @ timeCountCases ()
     @ [ { Name = "sweep-texts=" + string count + "-digest"
           Passed = true
           Outcome = string digest } ]
