@@ -6,7 +6,8 @@ module Fuaran.UI.ServerDriven.Tests.GridEditTests
 //  Five claims, each stated over the real tier code rather than a model of it:
 //
 //    (a) THE WIRE. `GridEdit` round-trips every op kind byte for byte and refuses
-//        what it cannot apply faithfully. The corpus's `grid-edit/` vectors are
+//        what it cannot apply faithfully, an edit nested past `MaxJsonDepth`
+//        among it. The corpus's `grid-edit/` vectors are
 //        what this host emits, and this host agrees with every one of them.
 //    (b) THE HISTORY. Undo is the inverse, redo is the op again, the bound folds
 //        the oldest edit into the base, and — the law — replaying the chained
@@ -167,6 +168,110 @@ let private wireTests =
                   match GridEdit.decode text with
                   | Ok e -> failtestf "%s: decoded %A" why e
                   | Error _ -> () ]
+
+// ---------------------------------------------------------------------------
+//  the nesting limit (Phase 3298)
+// ---------------------------------------------------------------------------
+
+/// An `applyTransform` edit whose filter nests `not`, the deepest-framed read there
+/// is, so that the whole text nests `depth` levels: five are the edit's own.
+let private nestedEdit (depth: int) : string =
+    let nots = depth - 5
+
+    "{\"$type\":\"GridEdit\",\"key\":\"k\",\"op\":{\"$type\":\"applyTransform\",\"pipeline\":[{\"$type\":\"filter\",\"pred\":"
+    + String.replicate nots "{\"$type\":\"not\",\"expr\":"
+    + "{\"$type\":\"col\",\"name\":\"x\"}"
+    + String.replicate nots "}"
+    + "}]}}"
+
+/// The child's half of the tests below (`Program.fs`): read the edit of `depth` levels on
+/// the main thread, or on one of `stackKb` KB, and print the answer.
+let internal depthProbe (depth: int) (stackKb: int) : int =
+    let read () =
+        match GridEdit.decode (nestedEdit depth) with
+        | Ok _ -> printf "read"
+        | Error m -> printf "refused: %s" m
+
+    if stackKb = 0 then
+        read ()
+    else
+        let thread = Threading.Thread(read, stackKb * 1024)
+        thread.Start()
+        thread.Join()
+
+    0
+
+/// `depthProbe` in a process of its own: a stack overflow cannot be caught, so in
+/// this one it would end the run and name no test.
+let private readInChild (depth: int) (stackKb: int) : string =
+    let psi = ProcessStartInfo "dotnet"
+    psi.ArgumentList.Add(Reflection.Assembly.GetExecutingAssembly().Location)
+    psi.ArgumentList.Add "--grid-edit-depth-probe"
+    psi.ArgumentList.Add(string depth)
+    psi.ArgumentList.Add(string stackKb)
+    psi.RedirectStandardOutput <- true
+    psi.RedirectStandardError <- true
+    psi.UseShellExecute <- false
+
+    match Process.Start psi with
+    | null -> failtest "the child process did not start"
+    | child ->
+        use child = child
+        // Both pipes are drained together, an overflow writes its stack to stderr; and the
+        // wait is bounded, because a process that overflows off its main thread can hang.
+        let stdout = child.StandardOutput.ReadToEndAsync()
+        let stderr = child.StandardError.ReadToEndAsync()
+
+        if not (child.WaitForExit 60000) then
+            child.Kill true
+            failtestf "reading %d levels did not end within a minute" depth
+
+        if child.ExitCode <> 0 then
+            let error = stderr.Result
+
+            failtestf
+                "reading %d levels ended the process (exit %d): %s"
+                depth
+                child.ExitCode
+                (error.Substring(0, min 200 error.Length))
+
+        stdout.Result
+
+let private depthTests =
+    testList
+        "the GridEdit nesting limit"
+        [ for stackKb, thread in [ 0, "the main thread"; 1024, "a 1 MB stack" ] do
+              testCase (sprintf "an edit at MaxJsonDepth is read, and one past it is refused, on %s" thread)
+              <| fun () ->
+                  Expect.equal (readInChild WireLimits.MaxJsonDepth stackKb) "read" "at the limit"
+
+                  // One past the limit, and the deepest text Core's own default cap admits.
+                  for depth in [ WireLimits.MaxJsonDepth + 1; 512 ] do
+                      Expect.equal
+                          (readInChild depth stackKb)
+                          "refused: GridEdit: LIMIT_EXCEEDED: JSON nesting deeper than the wire limit MaxJsonDepth = 256"
+                          (sprintf "%d levels" depth)
+
+          testCase "the depth is the only bound: a long string and a long array are read"
+          <| fun () ->
+              let edit (op: ColumnOp) =
+                  { Key = "k"
+                    RowKeyField = None
+                    Op = op }
+
+              for op in
+                  [ SetCell("note", 0, Str(String.replicate (WireLimits.MaxStringLength + 1) "a"))
+                    SetColumn(column "qty" IntType (List.replicate (WireLimits.MaxArrayLength + 1) (Int 1))) ] do
+                  Expect.equal (GridEdit.decode (GridEdit.encode (edit op)) |> ok) (edit op) "read as it was"
+
+          testCase "text that is not JSON keeps its account and position"
+          <| fun () ->
+              Expect.equal
+                  (GridEdit.decode "{\"key\":null}")
+                  (Json.parse "{\"key\":null}"
+                   |> Result.map (fun _ -> failtest "a null is refused")
+                   |> Result.mapError (fun m -> "GridEdit: not json: " + m))
+                  "Core's own sentence" ]
 
 // ---------------------------------------------------------------------------
 //  the tier's grid-edit generator (also the kit families' witness, below)
@@ -941,4 +1046,10 @@ let private kitTests =
 let tests =
     testList
         "Phase 1891 — grid edits as ColumnOps"
-        [ wireTests; corpusTests; historyTests; refreshTests; costTests; kitTests ]
+        [ wireTests
+          depthTests
+          corpusTests
+          historyTests
+          refreshTests
+          costTests
+          kitTests ]

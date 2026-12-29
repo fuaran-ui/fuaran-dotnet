@@ -7821,7 +7821,22 @@ document that declares no ceiling is exactly the control it was.
 
 - **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** 0.126.1 was never tagged, so
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
-  slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279 and 3294 ride it.
+  slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294 and 3298 ride it.
+
+### What rides this slot — Phase 3298 (a grid edit nested past the wire's limit is refused)
+
+**Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden
+does. Text that was read, or that ended the process, is refused.
+
+- **`GridEdit.decode` refuses text that nests past 256 levels**, `WireLimits.MaxJsonDepth` and WIRE_FORMAT §21.1:
+  `GridEdit: LIMIT_EXCEEDED: JSON nesting deeper than the wire limit MaxJsonDepth = 256`. It parsed up to 512, and a deep
+  enough `applyTransform` then overflowed the stack, which ends the process and cannot be caught: past 293 levels on a
+  1 MB stack, past 440 on a Windows main thread. In a browser the same text is refused in the same words.
+- An edit within the limit reads as it did, and the depth is the only bound: a long string or a long array is read.
+- **A thread with a smaller stack than 1 MB is still too small for an edit within the limit.** The deepest expression that
+  was read nests 142 levels on 512 KB and 67 on 256 KB. Read an edit you do not trust on a stack of 1 MB or more.
+- `GridEdit.decodeJson` and `LiveTransform.applyRecord` take a value that is already parsed, and bound nothing. A host
+  that parses the value itself reads it under `WireLimits.MaxJsonDepth`.
 
 ### What rides this slot — Phase 3294 (`Fuaran.Compute` 0.58.0: a cast of an instant its unit cannot hold is refused)
 

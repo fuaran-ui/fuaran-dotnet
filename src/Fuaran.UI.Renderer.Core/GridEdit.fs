@@ -97,11 +97,26 @@ module GridEdit =
                 | _ -> Error "GridEdit: $type must be \"GridEdit\""
         | _ -> Error "GridEdit: expected an object"
 
-    /// Decode a payload from its wire string.
+    /// What an edit's text is read under (Phase 3298): the nesting limit of
+    /// WIRE_FORMAT §21.1, and in all else the strict read of `Json.parse`, whose
+    /// own cap of 512 levels is past what the op's recursive decode has stack for.
+    let private readOptions: ReadOptions =
+        { ReadOptions.strict with
+            Limits = JsonLimits.depthOnly Fuaran.UI.WireLimits.MaxJsonDepth }
+
+    /// Decode a payload from its wire string. Text nested past
+    /// `WireLimits.MaxJsonDepth` is refused as `LIMIT_EXCEEDED` before any of it is
+    /// decoded: past that depth the decode could overflow the stack, which nothing
+    /// can catch.
     let decode (text: string) : Result<GridEdit, string> =
-        match Json.parse text with
-        | Error m -> Error("GridEdit: not json: " + m)
+        match Json.read readOptions text with
         | Ok el -> decodeJson el
+        | Error(JsonRefusal.LimitExceeded breach) ->
+            Error(
+                "GridEdit: LIMIT_EXCEEDED: JSON nesting deeper than the wire limit MaxJsonDepth = "
+                + string breach.Declared
+            )
+        | Error malformed -> Error("GridEdit: not json: " + (DecodeError.ofJsonRefusal malformed).Message)
 
     /// Why a declared cell edit was refused before either write (Phase 2750).
     type Refusal =
