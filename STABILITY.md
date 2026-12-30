@@ -7823,6 +7823,31 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2820 (shared-source diffing in `LiveTransformStore` and additive `PreparedLiveTransformStore` seam)
+
+**Class: ADDITIVE (minor).** No existing public type, interface, or signature moves or breaks; no wire byte or golden
+changes. Rides the standing untagged `0.127.0` draft without raising its class.
+
+- **`LiveTransformStore` diffs each shared `(identityColumn, before, after)` table pair once per source version** and
+  shares the resulting `TableDelta` across every site advancing between those two references, instead of running
+  `Delta.diff` once per site. Cached diffs are pruned immediately once no live site still references `before` or
+  `after` (including on LRU eviction and `Clear()`), so the store retains no table the sites no longer reference.
+- **New additive base class `Fuaran.UI.PreparedLiveTransformStore`** (inherited by
+  `Fuaran.UI.Renderer.BindingResolver.RefreshMarksStore`, with a default `TryEvaluatePrepared` returning `None` so any
+  existing `ILiveTransformStore` or `RefreshMarksStore` implementation remains source- and binary-compatible).
+  `BindingResolver` dispatches `Prepared` sources to `TryEvaluatePrepared` when implemented, and `LiveTransformStore`
+  implements it via `EvaluatePrepared`, preserving `PreparedSources` and `PreparedEdit` across priming and refresh
+  rather than dropping back to `DataFrame.toTable`.
+- **New observability properties on `LiveTransformStore`:** `DiffComputations` (cumulative `Delta.diff` calls since
+  construction or `Clear()`) and `CachedDiffs` (live shared-diff entries currently held).
+- **Internal hot-path cleanups:** dropped the redundant primitive-boxing `prior.Source = source` structural scan ahead
+  of `Delta.diff` (using unboxed `Delta.diffByOrdinal` only on the unkeyed `identityColumn = ""` branch for identical
+  static tables), and replaced `GridEditLog.chain`'s O(n) `log.Versions @ [ after ]` and in-fold `List.length` with an
+  O(1)-amortized two-list version queue and tracked record count.
+- **Measurements and verdict recorded in `docs/SERVER-DRIVEN-STEP-COST.md`** (`## Phase 2820`): on the 24-site,
+  10,000-row board, whole-table write resolution drops from `9.49–12.82 ms` to `1.49–2.54 ms` (`1` diff instead of
+  `24`), and `applyEdit` drops from `38.31 ms` to `1.15–1.33 ms` (`29–33×` faster via `PreparedLiveTransformStore`).
+
 ### What rides this slot — Phase 3305 (a duration and a relative time of any size are formatted)
 
 **Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden
