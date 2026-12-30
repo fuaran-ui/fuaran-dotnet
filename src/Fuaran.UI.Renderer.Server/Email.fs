@@ -32,6 +32,12 @@ module Fuaran.UI.Renderer.Server.Email
 //  completeness is measured against the same manifest's kind list, so a new
 //  `NodeKind` cannot arrive with no declared email posture.
 //
+//  LIMITS. `Email.renderChecked` / `Email.renderCheckedWith` refuse a tree
+//  over the declared `HostLimits` (Phase 1817; `HostLimits.email` by default)
+//  through `PreEmitValidate.validateWithLimits` with the 1817 code before any
+//  HTML is produced; the rendered HTML's own UTF-8 size is then held to the
+//  same `MaxSerializedBytes`, with the same code.
+//
 //  DETERMINISM. Same tree, same options ⇒ same bytes. There is no clock, no
 //  identifier minting, and no iteration over an unordered collection anywhere
 //  in this file; text resolves through `Render.renderText` and figures through
@@ -48,6 +54,7 @@ module Fuaran.UI.Renderer.Server.Email
 //  questions about one tree. See `docs/SSR.md` "Email-safe render projection".
 // ============================================================================
 
+open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 
@@ -256,6 +263,18 @@ type EmailOptions =
         /// remembered to allowlist itself.
         EgressPolicy: Sanitize.EgressPolicy
     }
+
+/// Why no email was rendered. Never a silent omission: a tree the target cannot
+/// carry is a typed refusal naming the declaration that refused it.
+[<RequireQualifiedAccess>]
+type EmailRefusal =
+    /// The tree is over the declared host limits (Phase 1817). Each finding is
+    /// the `FUARAN*` code and its message, exactly as `PreEmitValidate`
+    /// describes the defect.
+    | HostLimitsExceeded of limits: string * findings: (string * string) list
+    /// The rendered HTML's own UTF-8 size is over the declared
+    /// `MaxSerializedBytes`; `code` is the 1817 code for that limit.
+    | EmailPayloadExceeded of limits: string * code: string * limit: int * measured: int
 
 /// The conventional defaults: no live surface declared, a 600px column, and a
 /// system font stack with no webfont (a webfont is an external asset request
@@ -1424,3 +1443,73 @@ let renderDocument
         + ";\">\n"
 
     head + renderWith opts sources node + "\n</body>\n</html>"
+
+/// Shared pre-emit host-limits check (Phase 1817) used by both `Email` and
+/// `AdaptiveCard` projections so neither duplicates the validation sequence.
+let internal validateHostLimits (limits: HostLimits) (root: Node<obj>) : (string * string) list =
+    let limitCodes =
+        HostLimits.kinds |> List.map PreEmitValidate.hostLimitCode |> Set.ofList
+
+    match PreEmitValidate.validateWithLimits limits root with
+    | Ok() -> []
+    | Error defects ->
+        defects
+        |> List.map PreEmitValidate.describe
+        |> List.filter (fun (code, _, _) -> limitCodes.Contains code)
+        |> List.map (fun (code, _, message) -> code, message)
+
+/// Shared post-projection UTF-8 byte ceiling check against `MaxSerializedBytes`.
+let internal checkSerializedBytes (limits: HostLimits) (payload: string) : (string * int * int) option =
+    let bytes = System.Text.Encoding.UTF8.GetByteCount(payload)
+
+    match limits.MaxSerializedBytes with
+    | Some limit when bytes > limit -> Some(PreEmitValidate.hostLimitCode HostLimitKind.SerializedBytes, limit, bytes)
+    | _ -> None
+
+/// Render a tree to an email-safe body fragment, refusing a tree over `limits`
+/// (Phase 1817) before projecting and holding the rendered HTML's UTF-8 byte
+/// count to `limits.MaxSerializedBytes`. Returns `Ok html` identical to
+/// `renderWith opts sources node` when within budget.
+let renderCheckedWith
+    (limits: HostLimits)
+    (opts: EmailOptions)
+    (sources: BindingResolver.BindingSources)
+    (node: Node<obj>)
+    : Result<string, EmailRefusal> =
+    let overLimits = validateHostLimits limits node
+
+    if not overLimits.IsEmpty then
+        Error(EmailRefusal.HostLimitsExceeded(limits.Identity, overLimits))
+    else
+        let html = renderWith opts sources node
+
+        match checkSerializedBytes limits html with
+        | Some(code, limit, measured) ->
+            Error(EmailRefusal.EmailPayloadExceeded(limits.Identity, code, limit, measured))
+        | None -> Ok html
+
+/// Render under `HostLimits.email` and the conventional default options,
+/// refusing an over-budget tree or oversized rendered body.
+let renderChecked (sources: BindingResolver.BindingSources) (node: Node<obj>) : Result<string, EmailRefusal> =
+    renderCheckedWith HostLimits.email defaults sources node
+
+/// Render a static tree under `HostLimits.email` and the conventional default
+/// options, refusing an over-budget tree or oversized rendered body.
+let renderCheckedStatic (node: Node<obj>) : Result<string, EmailRefusal> =
+    renderChecked BindingResolver.empty node
+
+/// A refusal as one log-safe line.
+let describeRefusal (refusal: EmailRefusal) : string =
+    match refusal with
+    | EmailRefusal.HostLimitsExceeded(limits, findings) ->
+        sprintf
+            "the tree is over the '%s' host limits: %s"
+            limits
+            (findings |> List.map (fun (code, msg) -> code + " " + msg) |> String.concat "; ")
+    | EmailRefusal.EmailPayloadExceeded(limits, code, limit, measured) ->
+        sprintf
+            "%s the rendered email is %d UTF-8 bytes, over the '%s' host limits' maxSerializedBytes of %d"
+            code
+            measured
+            limits
+            limit

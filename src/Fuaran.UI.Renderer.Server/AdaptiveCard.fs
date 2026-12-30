@@ -657,17 +657,7 @@ let projectWith
     (ctx: Render.ServerRenderContext)
     (root: Node<obj>)
     : Result<JsonObject * Degradation list, ProjectionRefusal> =
-    let limitCodes =
-        HostLimits.kinds |> List.map PreEmitValidate.hostLimitCode |> Set.ofList
-
-    let overLimits =
-        match PreEmitValidate.validateWithLimits options.Limits root with
-        | Ok() -> []
-        | Error defects ->
-            defects
-            |> List.map PreEmitValidate.describe
-            |> List.filter (fun (code, _, _) -> limitCodes.Contains code)
-            |> List.map (fun (code, _, message) -> code, message)
+    let overLimits = Email.validateHostLimits options.Limits root
 
     if not overLimits.IsEmpty then
         Error(ProjectionRefusal.HostLimitsExceeded(options.Limits.Identity, overLimits))
@@ -1387,19 +1377,10 @@ let projectWith
                   "version", jstr SchemaVersion
                   "body", jarr (body |> List.map (fun e -> e :> JsonNode)) ]
 
-        let bytes = Text.Encoding.UTF8.GetByteCount(card.ToJsonString())
-
-        match options.Limits.MaxSerializedBytes with
-        | Some limit when bytes > limit ->
-            Error(
-                ProjectionRefusal.CardPayloadExceeded(
-                    options.Limits.Identity,
-                    PreEmitValidate.hostLimitCode HostLimitKind.SerializedBytes,
-                    limit,
-                    bytes
-                )
-            )
-        | _ -> Ok(card, List.ofSeq degraded)
+        match Email.checkSerializedBytes options.Limits (card.ToJsonString()) with
+        | Some(code, limit, measured) ->
+            Error(ProjectionRefusal.CardPayloadExceeded(options.Limits.Identity, code, limit, measured))
+        | None -> Ok(card, List.ofSeq degraded)
 
 /// Project under the default options (no live surface, `HostLimits.card`).
 let project
