@@ -7823,6 +7823,23 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2343 (the binding-slot enumerator is generated, and the AI tools read it)
+
+**Class: ADDITIVE.** `Fuaran.UI.Generated` gains `slotsOfBinding : Node<'Msg> -> (string * obj) list` (requested via
+`Derivation.SlotsOf "Binding"` in `src/Fuaran.UI.Idl/Support.fs`), enumerating every present `Binding`-typed field on a
+node's kind spec and envelope (`Visible`). No wire byte or golden changes.
+
+- **`Fuaran.UI.AiTools.Tools` reads `Generated.slotsOfBinding` in place of its hand-written binding-slot tables.**
+  `getNodeState`, `getBindingValue`, and `getDerivationTrace` now reach every binding slot in the IDL vocabulary
+  (including `DataGrid.RowTotal`, `Embed.Src`, `Image.Src`, `Media.Src`, `Modal.Open`, `Select.Values`, `Switch.On`,
+  `Toast.Open`, and `Node.Visible`) by regeneration alone.
+- **One absent-optional-slot policy across the AI tool surface**, documented in `Fuaran.UI.AiTools/README.md` and
+  `Tools.fs`: `getNodeState.bindings` enumerates only currently bound slots (matching `Generated.slotsOfBinding`),
+  while single-slot tools distinguish a declared optional slot holding no binding (`getBindingValue` returns `Ok` with
+  `$none` / `ResolvedValue = None`; `getDerivationTrace` returns `Ok (Error DerivationRefusal.Absent)`, wire code
+  `"absent"`) from an undeclared slot (`Error SlotNotFound`). Single-select `Select.Value` when `None` now follows
+  this same policy instead of returning `SlotNotFound`.
+
 ### What rides this slot — Phase 3305 (a duration and a relative time of any size are formatted)
 
 **Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden

@@ -917,14 +917,8 @@ let rec canonicaliseVector (v: IdlValue) : IdlValue =
 /// kind, a host projection, and is honoured since fuaran-core#403 because
 /// `switchProjection` declares its own `MapMsg` member.
 ///
-/// One request is still ABSENT: `SlotsOf "Binding"`. Since fuaran-core#403 the
-/// generator reads `Switch` through its `RecordFields` and the emission is right,
-/// but it does not compile in this tier, which builds with nullness checking on.
-/// A slot enumerator over a generic union boxes each value into a `let ofKind`
-/// that carries no type annotation, so the list is inferred at `objnull`, and
-/// appending it under the declared `(string * obj) list` result is FS3261. The
-/// fix is the generator's (annotate `ofKind` with the result's element type);
-/// the request waits for a Core release that carries it.
+/// Phase 2343 adds `SlotsOf "Binding"`, which 2188 had to leave out pending
+/// Core's nullness annotation on the emitted `ofKind` binding (fuaran-core#540).
 let derivations: Derivation list =
     [
       // `wireTag` / `allWireTags` / `children` / `withChildren`, with
@@ -954,6 +948,10 @@ let derivations: Derivation list =
       // replaces the hand-written structural map `NodeMap` carried, so a new
       // kind or field cannot leave the map behind.
       Derivation.MapMsg
+      // Phase 2343 — `bindingSlots`, the generated binding-slot enumerator over
+      // every node's envelope and kind spec. Replaces the hand-written binding
+      // slot tables in `Fuaran.UI.AiTools`.
+      Derivation.SlotsOf "Binding"
       // Phase 2639 — the collecting decoders and the public per-spec entries
       // (Core's `CollectingDecoders` record). `JsonDecode` reads the kind specs
       // it has moved off its own structure through them, supplying its policy

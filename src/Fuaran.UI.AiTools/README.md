@@ -17,6 +17,28 @@ Five read-only tools, deterministic contract (same inputs → same observable st
 - `Tools.getRuntimeErrors` — FIFO drain of `ErrorEntry` records since an optional
   turn watermark.
 
+## Binding slots and absent optional slots
+
+Binding-slot enumeration is read directly from the IDL-generated
+`Fuaran.UI.Generated.slotsOfBinding` enumerator (both kind-level slots and
+envelope slots such as `Visible`), so any new binding slot declared in the UI
+vocabulary reaches `getNodeState`, `getBindingValue`, and `getDerivationTrace`
+by regeneration.
+
+An absent optional binding slot (a declared `Binding<'T> option` field holding
+`None`, such as `Metric.Trend`, `Button.Disabled`, `DataGrid.RowTotal`,
+`Embed.Src`, `Select.Value` on a single-select, or `Node.Visible`) has one
+meaning across the tool surface:
+
+- `getNodeState` (`bindings` block) enumerates only slots that currently hold a
+  binding and omits absent optional slots, matching `Generated.slotsOfBinding`.
+- `getBindingValue` returns `Ok (Resolved { Expression = "$none"; ResolvedValue = None; TypeHint = None; Source = Static })`
+  for a declared optional slot holding no binding, distinguishing "slot exists,
+  no override" from an undeclared slot (`Error SlotNotFound`).
+- `getDerivationTrace` returns `Ok (Error DerivationRefusal.Absent)` (wire code
+  `"absent"`) for a declared optional slot holding no binding, and
+  `Error SlotNotFound` only for an undeclared slot.
+
 One more tool answers before there is a rendered tree:
 
 - `Tools.chartLegibility` — what drawing a `ChartSpec` over its rows would cost
