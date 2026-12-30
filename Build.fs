@@ -141,6 +141,10 @@ let private packableProjects =
       "Fuaran.UI.Renderer.Web"
       "Fuaran.UI.Ops.Abstractions"
       "Fuaran.UI.Ops"
+      // Phase 2771 (D102) — language-subset profiles: ProfileDocument codec, load-with-check,
+      // profile-enforced decode, and Draft 2020-12 tool JSON Schema + description generation,
+      // packed with the draft `publishing` profile artefacts.
+      "Fuaran.UI.Profiles"
       "Fuaran.UI.AiTools"
       // Phase 2234 (D17) — the one hole value-space / effect projection onto the Core
       // function model. AiTools and Validator both project-reference it, so their nupkgs

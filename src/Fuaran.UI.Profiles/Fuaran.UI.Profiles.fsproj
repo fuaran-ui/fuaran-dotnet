@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.UI.Profiles</PackageId>
+    <Description>Language-subset profiles for Fuaran UI: a canonical JSON profile document naming the admitted node kinds, fields, binding forms, data-source forms, pipeline verbs and expression forms; load-time validation against the language's type model; profile-enforced wire decoding; and runtime Draft 2020-12 tool JSON Schema and description generation. Ships the draft publishing profile and its generated tool artefacts as package content. Fable-portable. Apache-2.0 licensed.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>fuaran;ui;profiles;json-schema;tools;fable</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <Content Include="profiles/publishing.profile.json" Pack="true" PackagePath="profiles/" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="profiles/publishing.schema.json" Pack="true" PackagePath="profiles/" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="profiles/publishing.description.md" Pack="true" PackagePath="profiles/" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable/" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Profile.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
+    <ProjectReference Include="..\Fuaran.UI.Ops.Abstractions\Fuaran.UI.Ops.Abstractions.fsproj" />
+    <ProjectReference Include="..\Fuaran.UI.Ops\Fuaran.UI.Ops.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <PackageReference Include="Fuaran.Core.Wire" />
+  </ItemGroup>
+</Project>

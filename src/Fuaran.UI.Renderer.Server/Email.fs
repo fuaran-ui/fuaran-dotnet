@@ -1021,7 +1021,8 @@ and private renderKind
         // the SSR anchor does — Phase 1026's ambient destination policy, read
         // off the shared `ServerRenderContext`.
         let resolvedHref =
-            BindingResolver.tryResolve ctx.Sources spec.Href |> Option.defaultValue ""
+            BindingResolver.tryResolveScalarText ctx.Sources spec.Href
+            |> Option.defaultValue ""
 
         // The refusal ATTRIBUTE is deliberately dropped here where the SSR
         // anchor keeps it: `data-*` attributes do not survive the sanitisers
@@ -1046,7 +1047,8 @@ and private renderKind
 
     | NodeKind.Image spec ->
         let resolvedSrc =
-            BindingResolver.tryResolve ctx.Sources spec.Src |> Option.defaultValue ""
+            BindingResolver.tryResolveScalarText ctx.Sources spec.Src
+            |> Option.defaultValue ""
 
         // Phase 1026 — `Media`, and in a digest this is precisely the tracking
         // pixel: an undeclared `src` here is fetched by each recipient's client

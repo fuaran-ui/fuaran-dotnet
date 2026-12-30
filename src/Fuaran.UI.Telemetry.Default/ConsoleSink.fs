@@ -221,6 +221,34 @@ module private Format =
             t.Capacity
             (isoTimestamp t.Timestamp)
 
+    /// Phase 1763 — recompute footprint + elapsed time. Carries structural
+    /// site identifiers, state keys, counts, decline-reason tokens and timing
+    /// (no user ids or node content).
+    let recompute (t: RecomputeTelemetry) : string =
+        let keys =
+            match t.KeysWritten with
+            | [] -> "-"
+            | ks -> String.concat "," ks
+
+        let declinedDetail =
+            match t.SitesDeclined with
+            | [] -> ""
+            | ds ->
+                let items = ds |> List.map (fun d -> sprintf "%s:%s" d.Site d.Reason)
+                " declinedSites=" + String.concat "," items
+
+        sprintf
+            "[fuaran.telemetry] recompute write=%s keys=%s dirty=%d reused=%d declined=%d rows=%d ms=%.3f%s ts=%s"
+            t.WriteId
+            keys
+            (List.length t.SitesDirty)
+            (List.length t.SitesReused)
+            (List.length t.SitesDeclined)
+            t.RowsEvaluated
+            t.ElapsedMs
+            declinedDetail
+            (isoTimestamp t.Timestamp)
+
 /// Writes every telemetry record to stdout. `disclosure` decides whether the
 /// user id and the free-text failure detail are written verbatim; the
 /// parameterless constructor is `Redacted`, so the safe posture is what a host
@@ -271,6 +299,13 @@ type ConsoleSink(disclosure: ConsoleDisclosure) =
         member _.RecordValidateOutcome telemetry =
             try
                 Console.WriteLine(Format.validateOutcome telemetry)
+            with _ ->
+                ()
+
+    interface IRecomputeTelemetrySink with
+        member _.RecordRecompute telemetry =
+            try
+                Console.WriteLine(Format.recompute telemetry)
             with _ ->
                 ()
 

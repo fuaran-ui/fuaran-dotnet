@@ -307,3 +307,105 @@ The Phase 2822 section of `BoundedDriverTests.fs` pins them on every run:
 | the bounded driver re-resolves no league table, so a shared-table write patches nothing | no op on the board, while site 5's top ten did move |
 | the counterfactual cone step is identical to the whole step on both board writes | the restriction gives the same tree and patches as the whole step on the board |
 | an Invoke reader is in no write's cone, yet the whole re-resolve asks its invoker every step | the gap that makes the cone unsound in general |
+
+## Phase 2820 — Shared-source diffing in LiveTransformStore
+
+Phase 2820 measured the four store strategies on 1762's 24-site board before choosing a remedy, on `Fuaran.Compute`
+0.58.0, and implemented shared-source diffing plus the additive `PreparedLiveTransformStore` seam.
+
+**Decision: ship shared-source diffing + `PreparedLiveTransformStore` (and record why neither shared diff nor zero-diff
+`applyEdit` beats `resolve (full)` on this board's `[Filter; Sort; Limit 10]` shape).**
+
+### What was measured
+
+The same 24-site orders board at 1,000 and 10,000 rows, the same two writes (`one key (target-03)` and
+`one order (site 05)`), median of 51 runs after 25 warm-up runs in Release build (`FUARAN_STEP_COST=1` on
+`RestrictedStepTests.fs`), comparing five paths against `resolve (full)` (all verified identical to `resolve (full)`
+with site 5's top ten verified moved on `one order`):
+
+| strategy | what is timed |
+|---|---|
+| `resolve (full)` | all 24 league tables through `BindingResolver.resolve`, no store (`PreparedSources` + `DataFrame.evalPrepared`) |
+| `per-site diff (pre-2820)` | pre-2820 store behaviour: `prior.Source = source` structural scan + per-site `Delta.diff` over `Table` (24 diffs per write) |
+| `1x Delta.diff` | a single `Delta.diff idw before after` call on its own |
+| `shipped store (shared diff)` | shipped `LiveTransformStore`: one `Delta.diff` per `(identityColumn, before, after)` reference pair shared across all 24 sites, no structural `=` scan ahead of `Delta.diff`, `PreparedLiveTransformStore` seam |
+| `ref (evalPrepared, no prime)` | counterfactual store that drops primed state and runs `DataFrame.evalPrepared` directly when no recorded edit exists |
+| `ref (FullRefresh re-prime)` | counterfactual store that hands `FullRefresh` to `Incremental.refreshOnPrepared` (re-priming all 24 sites) when no recorded edit exists |
+| `shipped store (applyEdit)` | shipped `LiveTransformStore` with `LiveTransform.applyEdit` (`GridEditLog`, op-derived delta, 0 diffs) through `PreparedLiveTransformStore` |
+
+To reproduce:
+
+```powershell
+$env:FUARAN_STEP_COST = "1"
+dotnet run --project src/Fuaran.UI.ServerDriven.Tests -c Release -- --filter "Phase 1762" --sequenced
+```
+
+### The reading
+
+Two runs on one development machine, 2026-12-30, Release build (`Fuaran.Compute` 0.58.0; concurrent builds running on
+the machine, so read the **ratios** alongside the absolute figures):
+
+Run 1:
+
+| rows | write | resolve (full) | per-site diff (pre-2820) | 1x Delta.diff | shipped store (shared diff) | ref (evalPrepared, no prime) | ref (FullRefresh re-prime) | shipped store (applyEdit) | diff calls (shipped) | cached after wave | all identical |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 1000 | one key (target-03) | 0.156 | 0.058 | 0.000 | 0.068 | 0.051 | 0.064 | 0.074 | 0 | 0 | true |
+| 1000 | one order (site 05) | 0.164 | 1.116 | 0.031 | 0.359 | 0.159 | 7.271 | 0.356 | 1 | 0 | true |
+| 10000 | one key (target-03) | 0.414 | 0.098 | 0.000 | 0.102 | 0.048 | 0.086 | 0.095 | 0 | 0 | true |
+| 10000 | one order (site 05) | 0.409 | 12.822 | 0.290 | 2.538 | 0.480 | 95.292 | 1.330 | 1 | 0 | true |
+
+Run 2:
+
+| rows | write | resolve (full) | per-site diff (pre-2820) | 1x Delta.diff | shipped store (shared diff) | ref (evalPrepared, no prime) | ref (FullRefresh re-prime) | shipped store (applyEdit) | diff calls (shipped) | cached after wave | all identical |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 1000 | one key (target-03) | 0.158 | 0.060 | 0.000 | 0.066 | 0.048 | 0.060 | 0.063 | 0 | 0 | true |
+| 1000 | one order (site 05) | 0.157 | 1.044 | 0.031 | 0.285 | 0.157 | 6.045 | 0.312 | 1 | 0 | true |
+| 10000 | one key (target-03) | 0.409 | 0.084 | 0.000 | 0.090 | 0.046 | 0.077 | 0.094 | 0 | 0 | true |
+| 10000 | one order (site 05) | 0.428 | 9.490 | 0.311 | 1.515 | 0.407 | 75.533 | 1.149 | 1 | 0 | true |
+
+In 1762's main table on the same two runs, `resolve (session store)` on `10000 / one order (site 05)` dropped from
+`8.481–13.569 ms` (pre-2820 baseline on this machine) to **`1.492 ms`** (Run 1) and **`1.542 ms`** (Run 2).
+
+An additional pre-fix measurement of `applyEdit` through the old `Table`-only `ILiveTransformStore` seam (before
+`PreparedLiveTransformStore` preserved `Prepared` across prime) read `4.528 ms` at 1,000 rows and **`38.310 ms`** at
+10,000 rows — because dropping `Prepared` on prime left `state.Prepared = None`, silently disabling
+`Incremental`'s in-place `PreparedEdit` fast path and falling back to a full key-index walk on all 24 sites.
+Preserving `Prepared` via `PreparedLiveTransformStore` dropped `applyEdit` to **`0.312–0.356 ms`** (1,000 rows) and
+**`1.149–1.330 ms`** (10,000 rows) — a **29–33× speedup** on the op-derived path.
+
+### What the reading says, and why no contract-preserving remedy reaches 0.41 ms on this board
+
+1. **Shared-source diffing removes the `N × Delta.diff` multiplier.** Diffing once per `(identityColumn, before, after)`
+   reference pair cuts the 10,000-row whole-table write from `9.49–12.82 ms` (`22–31×` reference) to `1.49–2.54 ms`
+   (`3.6–6.2×` reference) — a **5–8× speedup** — while executing `Delta.diff` **1 time** instead of 24 and retaining
+   **0 cached diffs** once all 24 sites advance off the prior table.
+2. **A single `Delta.diff` is no longer the dominant cost.** On `Fuaran.Compute` 0.58.0, `1x Delta.diff` at 10,000 rows
+   takes `0.29–0.31 ms` (down from 1762's ~2.7 ms estimate on an earlier Compute version).
+3. **Why neither shared diff (`1.52 ms`) nor zero-diff `applyEdit` (`1.15 ms`) reaches `resolve (full)` (`0.41 ms`) on
+   this board:** subtracting `1x Delta.diff` (`0.31 ms`) from `shipped store (shared diff)` (`1.52 ms`) leaves
+   `~1.21 ms`, matching `shipped store (applyEdit)` (`1.15 ms`, zero diffs). That `~1.15 ms` (`~0.048 ms` per site ×
+   24 sites) is the per-site `Incremental.refreshOnPrepared` floor on `[Filter; Sort; Limit 10]`, whereas
+   `resolve (full)` (`DataFrame.evalPrepared`) runs Compute's fused `Sort+Limit(10)` top-K kernel in `~0.017 ms` per
+   site (`0.41 ms` total). Even a zero-diff write cannot undercut `resolve (full)` on this specific pipeline shape
+   without upstream changes to per-site refresh dispatch or a row-aware site cone.
+4. **Why the two reference-when-undiffed alternatives were rejected:**
+   - **Re-priming (`FullRefresh`):** `75.5–95.3 ms` at 10,000 rows (`176–233×` slower than `resolve (full)` — 7–8× worse
+     than pre-2820!).
+   - **Direct `evalPrepared` (dropping primed state):** `0.41–0.48 ms`, matching `resolve (full)`, **but** discarding
+     primed state breaks the store's contract for every consumer of whole-table updates: `LiveTransformCorpusTests`
+     (restricted refresh evaluates strictly fewer rows), `GridEditTests` (`Diffed` delta on unrecorded writes), and
+     `RefreshMarksTests` (Phase 2751 cell refresh marks).
+5. **On unchanged-table writes (`one key (target-03)`), the store remains 4–4.6× faster than `resolve (full)`**
+   (`0.087–0.102 ms` vs `0.404–0.414 ms` at 10,000 rows).
+
+### The facts the decision stands on
+
+`LiveTransformCorpusTests.fs` (`Phase 2820 — shared-source diffing in LiveTransformStore`) pins them on every run:
+
+| test | what it pins |
+|---|---|
+| `N sites sharing one source compute Delta.diff once per source version, not N times` | 24 sites advancing `t0 -> t1` compute `Delta.diff` once (`DiffComputations = 1`), match reference, move site 5, and evict `CachedDiffs` to `0` once all 24 leave `t0`; a second version `t2` increments `DiffComputations` to `2` |
+| `a single-site store caches no diff, and LRU eviction releases any table no site holds` | a solo site leaves `CachedDiffs = 0`; LRU eviction of the last site holding `t0` prunes `(t0 -> t1)` immediately; `Clear()` resets both counters |
+| `PreparedLiveTransformStore preserves PreparedSources and PreparedEdit through BindingResolver` | `BindingResolver.resolve` dispatches `Prepared` directly to `TryEvaluatePrepared`, falls back cleanly for plain `ILiveTransformStore`, and keeps chunk sharing (`<= 1024` rows on a 4,096-row `Derive` table) |
+| `distinct Table instances with equal cells reuse prior on both keyed and unkeyed stores` | removing `prior.Source = source` structural scan keeps `ReusedPrior` via unboxed `Delta.diff` (keyed) and `Delta.diffByOrdinal` (unkeyed) |
+| `GridEditLog.chain folds oldest versions in exact FIFO order across capacities` | O(1)-amortized two-list version queue + tracked `RecordCount` preserves chain verification, anchor sequence, and byte-exact replay |

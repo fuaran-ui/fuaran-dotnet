@@ -16,6 +16,7 @@
     "proofs.json",
     "samples/apply-demo/parity-runner.mjs",
     "scripts/**",
+    "src/Fuaran.UI.Profiles/profiles/**",
     "test-suites.json",
     "tools/select-tests.ps1",
     "validator-coverage.json"

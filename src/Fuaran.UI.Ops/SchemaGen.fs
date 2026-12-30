@@ -2790,3 +2790,1583 @@ let wireFormatSchema: string =
     writeJ sb 0 root
     sb.Append '\n' |> ignore
     sb.ToString()
+
+// ─── Language vocabulary & subset schema projection ─────────────────────────
+//
+// Profile-agnostic introspection and schema narrowing over the definitions
+// above. Holds no profile names, policy or document codec; downstream callers
+// supply plain construct sets and metadata strings.
+
+/// Structural requirement summary for one `NodeKind` on the wire.
+type KindVocabulary =
+    {
+        /// Every wire member declared on this kind, excluding `$type`.
+        AllFields: Set<string>
+        /// Wire members unconditionally required on this kind, excluding `$type`.
+        RequiredFields: Set<string>
+        /// Disjunctive required groups (at least one member of each group must be admitted).
+        AnyOfRequired: Set<string> list
+    }
+
+/// Structural inventory of the full language's wire constructs, derived from
+/// `SchemaGen`'s own definitions and the compute codecs.
+type LanguageVocabulary =
+    {
+        /// Optional node-envelope wire members (excluding structural `id` and `kind`).
+        NodeFields: Set<string>
+        /// Every `NodeKind` wire `$type` discriminator mapped to its wire field summary.
+        Kinds: Map<string, KindVocabulary>
+        /// Every `Binding` wire `$type` discriminator.
+        Bindings: Set<string>
+        /// `Binding` forms that evaluate a `Transform` pipeline over a data source.
+        PipelineBindingForms: Set<string>
+        /// `Binding` forms that evaluate a standalone scalar `ColExpr` with no row context.
+        ScalarExprBindingForms: Set<string>
+        /// `Binding` forms admissible directly in a `Transform.source` live-channel slot.
+        LiveSourceBindingForms: Set<string>
+        /// Every `DataSource` wire form (`"embedded"`, `"ref"`).
+        DataSources: Set<string>
+        /// Every `Transform` pipeline step wire `$type` discriminator.
+        PipelineVerbs: Set<string>
+        /// The subset of `PipelineVerbs` whose wire payload embeds `ColExpr`.
+        ExprBearingVerbs: Set<string>
+        /// Every `ColExpr` wire `$type` discriminator.
+        ExprForms: Set<string>
+        /// `ColExpr` forms that read a current row and are therefore inadmissible in scalar `Binding` expressions.
+        RowScopedExprForms: Set<string>
+    }
+
+/// Category of a wire construct observed while inspecting a `Node` JSON value.
+[<RequireQualifiedAccess>]
+type WireConstructKind =
+    | NodeKind
+    | NodeField
+    | KindField of kind: string
+    | UnknownMember of holder: string
+    | BindingForm
+    | DataSourceForm
+    | PipelineVerb
+    | ExprForm
+
+/// One wire construct observed in a `Node` JSON value, with its `$`-rooted path.
+type WireConstruct =
+    { Path: string
+      Kind: WireConstructKind
+      Name: string }
+
+/// Narrowing parameters for emitting a closed, `Node`-rooted Draft 2020-12 JSON Schema
+/// over an admitted subset of the wire vocabulary.
+type SchemaSubset =
+    { SchemaId: string
+      Title: string
+      Description: string
+      NodeFields: Set<string>
+      Kinds: Map<string, Set<string>>
+      Bindings: Set<string>
+      DataSources: Set<string>
+      PipelineVerbs: Set<string>
+      ExprForms: Set<string> }
+
+/// Canonical wire form name of a `Fuaran.Core.DataSource`.
+let dataSourceTag (ds: Fuaran.Core.DataSource) : string =
+    match ds with
+    | Fuaran.Core.DataSource.Embedded _ -> "embedded"
+    | Fuaran.Core.DataSource.Ref _ -> "ref"
+
+/// Canonical wire `$type` discriminator of a `Fuaran.Compute.Transform` step.
+let transformVerbTag (step: Fuaran.Compute.Transform) : string =
+    match step with
+    | Fuaran.Compute.Filter _ -> "filter"
+    | Fuaran.Compute.Project _ -> "project"
+    | Fuaran.Compute.Derive _ -> "derive"
+    | Fuaran.Compute.GroupBy _ -> "groupBy"
+    | Fuaran.Compute.Join _ -> "join"
+    | Fuaran.Compute.Window _ -> "window"
+    | Fuaran.Compute.Pivot _ -> "pivot"
+    | Fuaran.Compute.Unpivot _ -> "unpivot"
+    | Fuaran.Compute.Sort _ -> "sort"
+    | Fuaran.Compute.Distinct -> "distinct"
+    | Fuaran.Compute.Limit _ -> "limit"
+    | Fuaran.Compute.Union _ -> "union"
+    | Fuaran.Compute.Intersect _ -> "intersect"
+    | Fuaran.Compute.Except _ -> "except"
+    | Fuaran.Compute.Define _ -> "define"
+    | Fuaran.Compute.Fit _ -> "fit"
+    | Fuaran.Compute.Predict _ -> "predict"
+    | Fuaran.Compute.KMeans _ -> "kmeans"
+    | Fuaran.Compute.Bootstrap _ -> "bootstrap"
+    | Fuaran.Compute.Lttb _ -> "lttb"
+    | Fuaran.Compute.EnvelopeBin _ -> "envelopeBin"
+
+/// Canonical wire `$type` discriminator of a `Fuaran.Compute.ColExpr` node.
+let colExprTag (expr: Fuaran.Compute.ColExpr) : string =
+    match expr with
+    | Fuaran.Compute.Col _ -> "col"
+    | Fuaran.Compute.ColExpr.Lit _ -> "lit"
+    | Fuaran.Compute.ColExpr.Param _ -> "param"
+    | Fuaran.Compute.Binary _ -> "binary"
+    | Fuaran.Compute.Not _ -> "not"
+    | Fuaran.Compute.Coalesce _ -> "coalesce"
+    | Fuaran.Compute.Case _ -> "case"
+    | Fuaran.Compute.Cast _ -> "cast"
+    | Fuaran.Compute.ApplyFn _ -> "apply"
+    | Fuaran.Compute.InList _
+    | Fuaran.Compute.InParam _ -> "in"
+    | Fuaran.Compute.IsNull _ -> "isNull"
+    | Fuaran.Compute.Now _ -> "now"
+    | Fuaran.Compute.Quotient _ -> "quotient"
+    | Fuaran.Compute.Rounded _ -> "rounded"
+    | Fuaran.Compute.Convert _ -> "convert"
+    | Fuaran.Compute.Arg _ -> "arg"
+    | Fuaran.Compute.Call _ -> "invoke"
+    | Fuaran.Compute.Interpolate _
+    | Fuaran.Compute.InterpolateParam _
+    | Fuaran.Compute.InterpolateBound _ -> "interpolate"
+
+let private defsMap: Map<string, J> = Map.ofList defs
+
+let private tryFindJField (key: string) (fields: (string * J) list) : J option =
+    fields |> List.tryFind (fun (k, _) -> k = key) |> Option.map snd
+
+let private isForbiddingNot (item: J) : bool =
+    match item with
+    | JObj [ "not", JObj [ "required", JArr [ JStr _ ] ] ] -> true
+    | _ -> false
+
+let private stripForbidding (j: J) : J =
+    match j with
+    | JObj fields when tryFindJField "properties" fields |> Option.isSome ->
+        let cleaned =
+            fields
+            |> List.choose (fun (k, v) ->
+                if k = "allOf" then
+                    match v with
+                    | JArr items ->
+                        let kept = items |> List.filter (not << isForbiddingNot)
+
+                        if List.isEmpty kept then None else Some(k, JArr kept)
+                    | _ -> Some(k, v)
+                else
+                    Some(k, v))
+
+        JObj cleaned
+    | _ -> j
+
+let private tryExtractDisc (j: J) : string option =
+    match j with
+    | JObj fields ->
+        match tryFindJField "properties" fields with
+        | Some(JObj props) ->
+            match tryFindJField "$type" props with
+            | Some(JObj [ "const", JStr disc ]) -> Some disc
+            | _ -> None
+        | _ -> None
+    | _ -> None
+
+let private tryExtractRefName (j: J) : string option =
+    match j with
+    | JObj [ "$ref", JStr s ] when s.StartsWith("#/$defs/", System.StringComparison.Ordinal) ->
+        Some(s.Substring "#/$defs/".Length)
+    | _ -> None
+
+/// Inline `duCaseHoisted disc specDef` (`allOf [ duCase disc [] [], ref specDef ]`)
+/// into a single flat object with `"$type": {"const": disc}` prepended to `specDef`'s
+/// `properties` and `required`, so `additionalProperties: false` composes cleanly.
+let private flattenHoistedBranch (lu: Map<string, J>) (branch: J) : J =
+    match branch with
+    | JObj [ "allOf", JArr [ head; tail ] ] ->
+        match tryExtractDisc head, tryExtractRefName tail with
+        | Some disc, Some specName ->
+            match Map.tryFind specName lu with
+            | Some specJ ->
+                match stripForbidding specJ with
+                | JObj specFields ->
+                    let existingProps =
+                        match tryFindJField "properties" specFields with
+                        | Some(JObj ps) -> ps
+                        | _ -> []
+
+                    let existingReq =
+                        match tryFindJField "required" specFields with
+                        | Some(JArr rs) ->
+                            rs
+                            |> List.choose (function
+                                | JStr s -> Some s
+                                | _ -> None)
+                        | _ -> []
+
+                    let mergedProps =
+                        ("$type", JObj [ "const", JStr disc ])
+                        :: (existingProps |> List.filter (fun (k, _) -> k <> "$type"))
+
+                    let mergedReq =
+                        "$type" :: (existingReq |> List.filter (fun k -> k <> "$type")) |> List.map JStr
+
+                    let others =
+                        specFields
+                        |> List.filter (fun (k, _) -> k <> "type" && k <> "properties" && k <> "required")
+
+                    JObj(
+                        [ "type", JStr "object"
+                          "properties", JObj mergedProps
+                          "required", JArr mergedReq ]
+                        @ others
+                    )
+                | other -> other
+            | None -> branch
+        | _ -> branch
+    | _ -> branch
+
+/// Flatten all 45 `NodeKind` branches from `NodeKind` and its four category `$defs`.
+let private allNormalizedKindBranches (lu: Map<string, J>) : (string * J) list =
+    let rawBranches =
+        match Map.tryFind "NodeKind" lu with
+        | Some(JObj fields) ->
+            match tryFindJField "oneOf" fields with
+            | Some(JArr items) ->
+                items
+                |> List.collect (fun item ->
+                    match tryExtractRefName item with
+                    | Some catName ->
+                        match Map.tryFind catName lu with
+                        | Some(JObj catFields) ->
+                            match tryFindJField "oneOf" catFields with
+                            | Some(JArr subItems) -> subItems
+                            | _ -> [ item ]
+                        | _ -> [ item ]
+                    | None -> [ item ])
+            | _ -> []
+        | _ -> []
+
+    rawBranches
+    |> List.choose (fun b ->
+        let flat = flattenHoistedBranch lu b
+
+        match flat with
+        | JObj [ "allOf", JArr(head :: _) ] -> tryExtractDisc head |> Option.map (fun d -> d, flat)
+        | _ -> tryExtractDisc flat |> Option.map (fun d -> d, flat))
+
+let private summarizeKindBranch (branch: J) : KindVocabulary =
+    let extractPropsAndReq (objFields: (string * J) list) =
+        let allProps =
+            match tryFindJField "properties" objFields with
+            | Some(JObj ps) -> ps |> List.map fst |> List.filter ((<>) "$type") |> Set.ofList
+            | _ -> Set.empty
+
+        let reqProps =
+            match tryFindJField "required" objFields with
+            | Some(JArr rs) ->
+                rs
+                |> List.choose (function
+                    | JStr s when s <> "$type" -> Some s
+                    | _ -> None)
+                |> Set.ofList
+            | _ -> Set.empty
+
+        let ifElseGroups =
+            match tryFindJField "if" objFields, tryFindJField "else" objFields with
+            | Some(JObj ifF), Some(JObj elseF) ->
+                let ifKeys =
+                    match tryFindJField "required" ifF with
+                    | Some(JArr rs) ->
+                        rs
+                        |> List.choose (function
+                            | JStr s -> Some s
+                            | _ -> None)
+                    | _ -> []
+
+                let elseKeys =
+                    match tryFindJField "required" elseF with
+                    | Some(JArr rs) ->
+                        rs
+                        |> List.choose (function
+                            | JStr s -> Some s
+                            | _ -> None)
+                    | _ -> []
+
+                let unionKeys = Set.ofList (ifKeys @ elseKeys)
+                if Set.isEmpty unionKeys then [] else [ unionKeys ]
+            | _ -> []
+
+        allProps, reqProps, ifElseGroups
+
+    let extractAnyOfGroups (extras: J list) : Set<string> list =
+        extras
+        |> List.collect (function
+            | JObj fields ->
+                match tryFindJField "anyOf" fields with
+                | Some(JArr arms) ->
+                    let keys =
+                        arms
+                        |> List.collect (function
+                            | JObj armF ->
+                                match tryFindJField "required" armF with
+                                | Some(JArr rs) ->
+                                    rs
+                                    |> List.choose (function
+                                        | JStr s -> Some s
+                                        | _ -> None)
+                                | _ -> []
+                            | _ -> [])
+                        |> Set.ofList
+
+                    if Set.isEmpty keys then [] else [ keys ]
+                | _ -> []
+            | _ -> [])
+
+    match stripForbidding branch with
+    | JObj [ "allOf", JArr(JObj headFields :: extras) ] ->
+        let allP, reqP, ifG = extractPropsAndReq headFields
+        let anyG = extractAnyOfGroups extras
+
+        { AllFields = allP
+          RequiredFields = reqP
+          AnyOfRequired = ifG @ anyG }
+    | JObj fields ->
+        let allP, reqP, ifG = extractPropsAndReq fields
+
+        { AllFields = allP
+          RequiredFields = reqP
+          AnyOfRequired = ifG }
+    | _ ->
+        { AllFields = Set.empty
+          RequiredFields = Set.empty
+          AnyOfRequired = [] }
+
+let private extractUnionTags (defName: string) : Set<string> =
+    match Map.tryFind defName defsMap with
+    | Some(JObj fields) ->
+        match tryFindJField "oneOf" fields with
+        | Some(JArr branches) -> branches |> List.choose tryExtractDisc |> Set.ofList
+        | _ -> Set.empty
+    | _ -> Set.empty
+
+let private allColExprForms: string list =
+    [ "apply"
+      "arg"
+      "binary"
+      "case"
+      "cast"
+      "coalesce"
+      "col"
+      "convert"
+      "in"
+      "interpolate"
+      "invoke"
+      "isNull"
+      "lit"
+      "not"
+      "now"
+      "param"
+      "quotient"
+      "rounded" ]
+
+let private exprBearingPipelineVerbs: Set<string> =
+    Set.ofList [ "filter"; "derive"; "define"; "fit"; "predict"; "kmeans" ]
+
+/// The full language's wire construct inventory, derived from `SchemaGen`'s definitions.
+let languageVocabulary: LanguageVocabulary =
+    let nodeFields =
+        match Map.tryFind "Node" defsMap with
+        | Some(JObj fields) ->
+            match tryFindJField "properties" fields with
+            | Some(JObj ps) ->
+                ps
+                |> List.map fst
+                |> List.filter (fun k -> k <> "id" && k <> "kind")
+                |> Set.ofList
+            | _ -> Set.empty
+        | _ -> Set.empty
+
+    let kinds =
+        allNormalizedKindBranches defsMap
+        |> List.map (fun (disc, b) -> disc, summarizeKindBranch b)
+        |> Map.ofList
+
+    { NodeFields = nodeFields
+      Kinds = kinds
+      Bindings = extractUnionTags "Binding_json"
+      PipelineBindingForms = Set.singleton "Transform"
+      ScalarExprBindingForms = Set.singleton "Expr"
+      LiveSourceBindingForms = Set.ofList [ "Query"; "Selection"; "State" ]
+      DataSources = Set.ofList [ "embedded"; "ref" ]
+      PipelineVerbs = extractUnionTags "TransformStep"
+      ExprBearingVerbs = exprBearingPipelineVerbs
+      ExprForms = Set.ofList allColExprForms
+      RowScopedExprForms = Set.singleton "col" }
+
+// ─── Wire construct inspection over a `Node` JSON value ─────────────────────
+
+let private wireUnionAllowedMembers: Map<string, Map<string, Set<string>>> =
+    let fromSchemaUnion defName =
+        match Map.tryFind defName defsMap with
+        | Some(JObj fields) ->
+            match tryFindJField "oneOf" fields with
+            | Some(JArr branches) ->
+                branches
+                |> List.choose (fun b ->
+                    let flat = flattenHoistedBranch defsMap b
+
+                    let inner =
+                        match stripForbidding flat with
+                        | JObj [ "allOf", JArr(head :: _) ] -> head
+                        | other -> other
+
+                    match inner with
+                    | JObj f ->
+                        match tryExtractDisc inner, tryFindJField "properties" f with
+                        | Some disc, Some(JObj ps) -> Some(disc, ps |> List.map fst |> Set.ofList)
+                        | _ -> None
+                    | _ -> None)
+                |> Map.ofList
+            | _ -> Map.empty
+        | _ -> Map.empty
+
+    let bindingAllowed = fromSchemaUnion "Binding_json"
+    let actionAllowed = fromSchemaUnion "Action"
+
+    WireShapes.unions
+    |> Map.map (fun uName cases ->
+        if
+            uName = "Binding"
+            || uName.StartsWith("Binding[", System.StringComparison.Ordinal)
+        then
+            bindingAllowed
+        elif uName = "Action" then
+            actionAllowed
+        else
+            cases |> Map.map (fun _ fields -> fields |> List.map fst |> Set.ofList))
+
+let private wireRecordAllowedMembers: Map<string, Set<string>> =
+    WireShapes.records
+    |> Map.map (fun _ fields -> fields |> List.map fst |> Set.ofList)
+
+let private transformEmbeddedSources (step: Fuaran.Compute.Transform) : (string * Fuaran.Core.DataSource) list =
+    match step with
+    | Fuaran.Compute.Join(src, _, _) -> [ "source", src ]
+    | Fuaran.Compute.Union src -> [ "source", src ]
+    | Fuaran.Compute.Intersect src -> [ "source", src ]
+    | Fuaran.Compute.Except src -> [ "source", src ]
+    | Fuaran.Compute.Predict spec ->
+        match spec.Model with
+        | Fuaran.Compute.PredictModel.Training src
+        | Fuaran.Compute.PredictModel.Coefficients src -> [ "model.source", src ]
+    | Fuaran.Compute.Filter _
+    | Fuaran.Compute.Project _
+    | Fuaran.Compute.Derive _
+    | Fuaran.Compute.GroupBy _
+    | Fuaran.Compute.Window _
+    | Fuaran.Compute.Pivot _
+    | Fuaran.Compute.Unpivot _
+    | Fuaran.Compute.Sort _
+    | Fuaran.Compute.Distinct
+    | Fuaran.Compute.Limit _
+    | Fuaran.Compute.Define _
+    | Fuaran.Compute.Fit _
+    | Fuaran.Compute.KMeans _
+    | Fuaran.Compute.Bootstrap _
+    | Fuaran.Compute.Lttb _
+    | Fuaran.Compute.EnvelopeBin _ -> []
+
+let private fitEmbeddedExprs (prefix: string) (spec: Fuaran.Compute.FitSpec) : (string * Fuaran.Compute.ColExpr) list =
+    let preds =
+        spec.Predictors
+        |> List.mapi (fun i (_, e) -> sprintf "%spredictors[%d].expr" prefix i, e)
+
+    let off =
+        match spec.Offset with
+        | Some e -> [ prefix + "offset", e ]
+        | None -> []
+
+    preds @ off
+
+let private transformEmbeddedExprs (step: Fuaran.Compute.Transform) : (string * Fuaran.Compute.ColExpr) list =
+    match step with
+    | Fuaran.Compute.Filter pred -> [ "pred", pred ]
+    | Fuaran.Compute.Derive(_, expr) -> [ "expr", expr ]
+    | Fuaran.Compute.Define fd -> [ "body", fd.Body ]
+    | Fuaran.Compute.Fit spec -> fitEmbeddedExprs "" spec
+    | Fuaran.Compute.Predict spec -> fitEmbeddedExprs "fit." spec.Fit
+    | Fuaran.Compute.KMeans spec -> spec.Features |> List.mapi (fun i (_, e) -> sprintf "features[%d].expr" i, e)
+    | Fuaran.Compute.Project _
+    | Fuaran.Compute.GroupBy _
+    | Fuaran.Compute.Join _
+    | Fuaran.Compute.Window _
+    | Fuaran.Compute.Pivot _
+    | Fuaran.Compute.Unpivot _
+    | Fuaran.Compute.Sort _
+    | Fuaran.Compute.Distinct
+    | Fuaran.Compute.Limit _
+    | Fuaran.Compute.Union _
+    | Fuaran.Compute.Intersect _
+    | Fuaran.Compute.Except _
+    | Fuaran.Compute.Bootstrap _
+    | Fuaran.Compute.Lttb _
+    | Fuaran.Compute.EnvelopeBin _ -> []
+
+let private colExprChildren (expr: Fuaran.Compute.ColExpr) : Fuaran.Compute.ColExpr list =
+    match expr with
+    | Fuaran.Compute.Col _
+    | Fuaran.Compute.ColExpr.Lit _
+    | Fuaran.Compute.ColExpr.Param _
+    | Fuaran.Compute.Now _
+    | Fuaran.Compute.Arg _ -> []
+    | Fuaran.Compute.Binary(_, l, r) -> [ l; r ]
+    | Fuaran.Compute.Not x
+    | Fuaran.Compute.Cast(_, x)
+    | Fuaran.Compute.Convert(x, _)
+    | Fuaran.Compute.Interpolate(x, _, _, _)
+    | Fuaran.Compute.InterpolateParam(x, _, _, _)
+    | Fuaran.Compute.InterpolateBound(x, _, _, _, _)
+    | Fuaran.Compute.IsNull x
+    | Fuaran.Compute.InParam(x, _)
+    | Fuaran.Compute.Rounded(x, _) -> [ x ]
+    | Fuaran.Compute.Quotient(a, b, _) -> [ a; b ]
+    | Fuaran.Compute.Coalesce xs
+    | Fuaran.Compute.ApplyFn(_, xs)
+    | Fuaran.Compute.Call(_, xs) -> xs
+    | Fuaran.Compute.Case(cases, elseExpr) -> (cases |> List.collect (fun (w, t) -> [ w; t ])) @ [ elseExpr ]
+    | Fuaran.Compute.InList(x, items) -> x :: items
+
+/// Enumerate every wire construct present in a parsed `Node` JSON value, in walk order.
+let collectNodeConstructs (nodeJVal: Fuaran.Core.JVal) : WireConstruct list =
+    let acc = ResizeArray<WireConstruct>()
+
+    let emit path kind name =
+        acc.Add(
+            { Path = path
+              Kind = kind
+              Name = name }
+        )
+
+    let rec walkColExpr (path: string) (expr: Fuaran.Compute.ColExpr) =
+        emit path WireConstructKind.ExprForm (colExprTag expr)
+        colExprChildren expr |> List.iter (walkColExpr path)
+
+    let rec walkParams (path: string) (v: Fuaran.Core.JVal) =
+        match v with
+        | Fuaran.Core.JArr items ->
+            items
+            |> List.iteri (fun i item ->
+                let pPath = sprintf "%s[%d]" path i
+                walkShape pPath (WireShapes.Shape.Record "TransformParam") item)
+        | Fuaran.Core.JObj entries ->
+            // Lenient §3.6 map shorthand `{ "<name>": <Binding> }`.
+            for (k, bVal) in entries do
+                walkBinding (path + "." + k) bVal
+        | _ -> ()
+
+    and walkTransformSource (path: string) (srcVal: Fuaran.Core.JVal) =
+        match srcVal with
+        | Fuaran.Core.JObj fields ->
+            let tryField key =
+                fields |> List.tryFind (fun (k, _) -> k = key) |> Option.map snd
+
+            match tryField "$type" with
+            | Some(Fuaran.Core.JStr(("State" | "Selection" | "Query") as _liveTag)) ->
+                walkBinding path srcVal
+
+                match tryField "defaultValue" with
+                | Some(Fuaran.Core.JArr(_ :: _))
+                | Some(Fuaran.Core.JObj _) -> emit (path + ".defaultValue") WireConstructKind.DataSourceForm "embedded"
+                | _ -> ()
+            | Some(Fuaran.Core.JStr _) ->
+                // Any other `$type` wrapper (such as lenient `Static`) normalises to embedded data.
+                emit path WireConstructKind.DataSourceForm "embedded"
+            | _ ->
+                if tryField "ref" |> Option.isSome then
+                    emit path WireConstructKind.DataSourceForm "ref"
+
+                    for (k, _) in fields do
+                        if k <> "ref" && k <> "schema" then
+                            emit (path + "." + k) (WireConstructKind.UnknownMember "DataSource") k
+                else
+                    emit path WireConstructKind.DataSourceForm "embedded"
+        | _ ->
+            // Lenient row-major array `[{...}]` normalises to embedded data.
+            emit path WireConstructKind.DataSourceForm "embedded"
+
+    and walkBinding (path: string) (v: Fuaran.Core.JVal) =
+        match v with
+        | Fuaran.Core.JObj fields ->
+            let tryField key =
+                fields |> List.tryFind (fun (k, _) -> k = key) |> Option.map snd
+
+            match tryField "$type" with
+            | Some(Fuaran.Core.JStr bTag) ->
+                emit (path + ".$type") WireConstructKind.BindingForm bTag
+
+                match Map.tryFind "Binding" wireUnionAllowedMembers |> Option.bind (Map.tryFind bTag) with
+                | Some allowed ->
+                    for (k, _) in fields do
+                        if not (Set.contains k allowed) then
+                            emit (path + "." + k) (WireConstructKind.UnknownMember("Binding." + bTag)) k
+                | None -> ()
+
+                if bTag = "Transform" then
+                    match tryField "source" with
+                    | Some srcVal -> walkTransformSource (path + ".source") srcVal
+                    | None -> ()
+
+                    match tryField "pipeline" with
+                    | Some pipeVal ->
+                        match Fuaran.Compute.DataFrameCodec.decodePipelineJson pipeVal with
+                        | Ok steps ->
+                            steps
+                            |> List.iteri (fun i step ->
+                                let stepPath = sprintf "%s.pipeline[%d]" path i
+                                emit (stepPath + ".$type") WireConstructKind.PipelineVerb (transformVerbTag step)
+
+                                for (slot, ds) in transformEmbeddedSources step do
+                                    emit (stepPath + "." + slot) WireConstructKind.DataSourceForm (dataSourceTag ds)
+
+                                for (slot, expr) in transformEmbeddedExprs step do
+                                    walkColExpr (stepPath + "." + slot) expr)
+                        | Error _ -> ()
+                    | None -> ()
+
+                    match tryField "params" with
+                    | Some psVal -> walkParams (path + ".params") psVal
+                    | None -> ()
+                elif bTag = "Expr" then
+                    match tryField "expr" with
+                    | Some exprVal ->
+                        match Fuaran.Compute.DataFrameCodec.decodeExpr exprVal with
+                        | Ok expr -> walkColExpr (path + ".expr") expr
+                        | Error _ -> ()
+                    | None -> ()
+
+                    match tryField "params" with
+                    | Some psVal -> walkParams (path + ".params") psVal
+                    | None -> ()
+                else
+                    match Map.tryFind "Binding" WireShapes.unions |> Option.bind (Map.tryFind bTag) with
+                    | Some shapeFields ->
+                        let shapeMap = Map.ofList shapeFields
+
+                        for (k, fv) in fields do
+                            if k <> "$type" then
+                                match Map.tryFind k shapeMap with
+                                | Some sh -> walkShape (path + "." + k) sh fv
+                                | None -> ()
+                    | None -> ()
+            | _ ->
+                // A `$type`-less object at a pair-binding slot is a static literal pair.
+                emit path WireConstructKind.BindingForm "Static"
+        | _ ->
+            // A non-object (such as a two-element array at a pair-binding slot) is a static literal.
+            emit path WireConstructKind.BindingForm "Static"
+
+    and walkTextSource (path: string) (v: Fuaran.Core.JVal) =
+        match v with
+        | Fuaran.Core.JStr _ -> ()
+        | Fuaran.Core.JObj fields ->
+            let tryField key =
+                fields |> List.tryFind (fun (k, _) -> k = key) |> Option.map snd
+
+            match tryField "$type" with
+            | Some(Fuaran.Core.JStr "Literal") ->
+                for (k, _) in fields do
+                    if k <> "$type" && k <> "text" then
+                        emit (path + "." + k) (WireConstructKind.UnknownMember "TextSource.Literal") k
+            | Some(Fuaran.Core.JStr "Bound") ->
+                for (k, fv) in fields do
+                    if k = "binding" then
+                        walkBinding (path + ".binding") fv
+                    elif k <> "$type" then
+                        emit (path + "." + k) (WireConstructKind.UnknownMember "TextSource.Bound") k
+            | Some(Fuaran.Core.JStr "I18n") ->
+                emit (path + ".$type") WireConstructKind.BindingForm "I18n"
+
+                for (k, fv) in fields do
+                    if k = "args" then
+                        match fv with
+                        | Fuaran.Core.JObj argEntries ->
+                            for (ak, av) in argEntries do
+                                match av with
+                                | Fuaran.Core.JObj af when af |> List.exists (fun (fk, _) -> fk = "$type") ->
+                                    walkBinding (path + ".args." + ak) av
+                                | _ -> ()
+                        | _ -> ()
+                    elif k <> "$type" && k <> "key" then
+                        emit (path + "." + k) (WireConstructKind.UnknownMember "TextSource.I18n") k
+            | _ -> ()
+        | _ -> ()
+
+    and walkShape (path: string) (shape: WireShapes.Shape) (v: Fuaran.Core.JVal) =
+        match shape with
+        | WireShapes.Shape.Leaf -> ()
+        | WireShapes.Shape.Op -> ()
+        | WireShapes.Shape.List inner ->
+            match v with
+            | Fuaran.Core.JArr items ->
+                items
+                |> List.iteri (fun i item -> walkShape (sprintf "%s[%d]" path i) inner item)
+            | _ -> ()
+        | WireShapes.Shape.Map inner ->
+            match v with
+            | Fuaran.Core.JObj entries ->
+                for (k, ev) in entries do
+                    walkShape (path + "." + k) inner ev
+            | _ -> ()
+        | WireShapes.Shape.Node ->
+            match v with
+            | Fuaran.Core.JObj fields ->
+                let shapeMap = Map.ofList WireShapes.node
+
+                for (k, fv) in fields do
+                    if k = "id" then
+                        ()
+                    elif k = "kind" then
+                        walkShape (path + ".kind") WireShapes.Shape.Kind fv
+                    elif Set.contains k languageVocabulary.NodeFields then
+                        emit (path + "." + k) WireConstructKind.NodeField k
+
+                        match Map.tryFind k shapeMap with
+                        | Some sh -> walkShape (path + "." + k) sh fv
+                        | None -> ()
+                    else
+                        emit (path + "." + k) (WireConstructKind.UnknownMember "Node") k
+            | _ -> ()
+        | WireShapes.Shape.Kind ->
+            match v with
+            | Fuaran.Core.JObj fields ->
+                let tryField key =
+                    fields |> List.tryFind (fun (k, _) -> k = key) |> Option.map snd
+
+                match tryField "$type" with
+                | Some(Fuaran.Core.JStr kindTag) ->
+                    emit (path + ".$type") WireConstructKind.NodeKind kindTag
+
+                    let allowedFields =
+                        match Map.tryFind kindTag languageVocabulary.Kinds with
+                        | Some kv -> kv.AllFields
+                        | None -> Set.empty
+
+                    let shapeMap =
+                        Map.tryFind kindTag WireShapes.kinds |> Option.defaultValue [] |> Map.ofList
+
+                    for (k, fv) in fields do
+                        if k <> "$type" then
+                            if Set.contains k allowedFields then
+                                emit (path + "." + k) (WireConstructKind.KindField kindTag) k
+
+                                match Map.tryFind k shapeMap with
+                                | Some sh -> walkShape (path + "." + k) sh fv
+                                | None -> ()
+                            else
+                                emit (path + "." + k) (WireConstructKind.UnknownMember kindTag) k
+                | _ -> ()
+            | _ -> ()
+        | WireShapes.Shape.Record recName ->
+            match v with
+            | Fuaran.Core.JObj fields ->
+                let allowed =
+                    Map.tryFind recName wireRecordAllowedMembers |> Option.defaultValue Set.empty
+
+                let shapeMap =
+                    Map.tryFind recName WireShapes.records |> Option.defaultValue [] |> Map.ofList
+
+                for (k, fv) in fields do
+                    if Set.contains k allowed then
+                        match Map.tryFind k shapeMap with
+                        | Some sh -> walkShape (path + "." + k) sh fv
+                        | None -> ()
+                    else
+                        emit (path + "." + k) (WireConstructKind.UnknownMember recName) k
+            | _ -> ()
+        | WireShapes.Shape.Union uName ->
+            if uName = "TextSource" then
+                walkTextSource path v
+            elif
+                uName = "Binding"
+                || uName.StartsWith("Binding[", System.StringComparison.Ordinal)
+            then
+                walkBinding path v
+            else
+                match v with
+                | Fuaran.Core.JObj fields ->
+                    let tryField key =
+                        fields |> List.tryFind (fun (k, _) -> k = key) |> Option.map snd
+
+                    match tryField "$type" with
+                    | Some(Fuaran.Core.JStr cTag) ->
+                        let allowed =
+                            Map.tryFind uName wireUnionAllowedMembers
+                            |> Option.bind (Map.tryFind cTag)
+                            |> Option.defaultValue Set.empty
+
+                        let shapeMap =
+                            Map.tryFind uName WireShapes.unions
+                            |> Option.bind (Map.tryFind cTag)
+                            |> Option.defaultValue []
+                            |> Map.ofList
+
+                        for (k, fv) in fields do
+                            if k <> "$type" then
+                                if Set.contains k allowed then
+                                    if
+                                        uName = "FormFieldKind"
+                                        && (cTag = "Range" || cTag = "DateTimeRange")
+                                        && k = "value"
+                                    then
+                                        walkBinding (path + ".value") fv
+                                    else
+                                        match Map.tryFind k shapeMap with
+                                        | Some sh -> walkShape (path + "." + k) sh fv
+                                        | None -> ()
+                                else
+                                    emit (path + "." + k) (WireConstructKind.UnknownMember(uName + "." + cTag)) k
+                    | _ -> ()
+                | _ -> ()
+
+    walkShape "$" WireShapes.Shape.Node nodeJVal
+    List.ofSeq acc
+
+// ─── Subset schema emitter ──────────────────────────────────────────────────
+
+let private buildColExprDef (selfRefName: string) (admittedForms: Set<string>) : J =
+    let exprRef = ref selfRefName
+
+    let branches =
+        [ if Set.contains "col" admittedForms then
+              yield duCase "col" [ "name" ] [ "name", str ]
+          if Set.contains "lit" admittedForms then
+              yield duCase "lit" [ "cell" ] [ "cell", ref "ColCell" ]
+          if Set.contains "param" admittedForms then
+              yield duCase "param" [ "name" ] [ "name", str ]
+          if Set.contains "binary" admittedForms then
+              yield
+                  duCase "binary" [ "left"; "op"; "right" ] [ "left", exprRef; "op", ref "BinaryOp"; "right", exprRef ]
+          if Set.contains "not" admittedForms then
+              yield duCase "not" [ "expr" ] [ "expr", exprRef ]
+          if Set.contains "coalesce" admittedForms then
+              yield duCase "coalesce" [ "exprs" ] [ "exprs", arrayOf exprRef ]
+          if Set.contains "case" admittedForms then
+              yield
+                  duCase
+                      "case"
+                      [ "cases"; "else" ]
+                      [ "cases", arrayOf (record [ "then"; "when" ] [ "then", exprRef; "when", exprRef ])
+                        "else", exprRef ]
+          if Set.contains "cast" admittedForms then
+              yield duCase "cast" [ "expr"; "type" ] [ "expr", exprRef; "type", ref "ColumnType" ]
+          if Set.contains "apply" admittedForms then
+              yield duCase "apply" [ "args"; "fn" ] [ "args", arrayOf exprRef; "fn", ref "ScalarFn" ]
+          if Set.contains "in" admittedForms then
+              yield duCase "in" [ "expr"; "items" ] [ "expr", exprRef; "items", arrayOf exprRef ]
+              yield duCase "in" [ "expr"; "param" ] [ "expr", exprRef; "param", str ]
+          if Set.contains "isNull" admittedForms then
+              yield duCase "isNull" [ "expr" ] [ "expr", exprRef ]
+          if Set.contains "now" admittedForms then
+              yield duCase "now" [ "grain" ] [ "grain", enumDef [ "date"; "timestamp" ] ]
+          if Set.contains "quotient" admittedForms then
+              yield
+                  duCase
+                      "quotient"
+                      [ "dividend"; "divisor"; "rounding" ]
+                      [ "dividend", exprRef; "divisor", exprRef; "rounding", ref "RoundingPolicy" ]
+          if Set.contains "rounded" admittedForms then
+              yield duCase "rounded" [ "expr"; "rounding" ] [ "expr", exprRef; "rounding", ref "RoundingPolicy" ]
+          if Set.contains "convert" admittedForms then
+              yield duCase "convert" [ "expr"; "unit" ] [ "expr", exprRef; "unit", str ]
+          if Set.contains "arg" admittedForms then
+              yield duCase "arg" [ "name" ] [ "name", str ]
+          if Set.contains "invoke" admittedForms then
+              yield duCase "invoke" [ "args"; "name" ] [ "args", arrayOf exprRef; "name", str ]
+          if Set.contains "interpolate" admittedForms then
+              yield
+                  duCase
+                      "interpolate"
+                      [ "expr"; "kind"; "knots"; "outside" ]
+                      [ "expr", exprRef
+                        "kind", ref "CurveMethod"
+                        "knots", arrayOf (pairArray number)
+                        "outside", enumDef [ "clamp"; "null" ] ]
+
+              yield
+                  duCase
+                      "interpolate"
+                      [ "expr"; "kind"; "outside"; "param" ]
+                      [ "expr", exprRef
+                        "kind", ref "CurveMethod"
+                        "outside", enumDef [ "clamp"; "null" ]
+                        "param", str
+                        "value", arrayOf (ref "ColCell") ] ]
+
+    match branches with
+    | [] -> JObj [ "not", JBool true ]
+    | [ single ] -> single
+    | many -> union many
+
+let private computeAuxDefs: (string * J) list =
+    [ "ColumnType",
+      enumDef
+          [ "int"
+            "float"
+            "bool"
+            "string"
+            "date"
+            "timestamp"
+            "timestamp_ms"
+            "timestamp_us"
+            "timestamp_ns"
+            "decimal" ]
+      "BinaryOp",
+      enumDef
+          [ "add"
+            "sub"
+            "mul"
+            "div"
+            "mod"
+            "eq"
+            "ne"
+            "lt"
+            "le"
+            "gt"
+            "ge"
+            "and"
+            "or"
+            "contains"
+            "startsWith"
+            "endsWith" ]
+      "ScalarFn",
+      enumDef
+          [ "abs"
+            "round"
+            "floor"
+            "ceil"
+            "length"
+            "lower"
+            "upper"
+            "substr"
+            "datePart"
+            "concat"
+            "trim"
+            "replace"
+            "dateDiffDays"
+            "sqrt"
+            "least"
+            "greatest"
+            "indexOf"
+            "pow"
+            "exp"
+            "ln"
+            "log10"
+            "dateTrunc" ]
+      "ColCell",
+      union
+          [ duCase "Null" [] []
+            duCase "Int" [ "value" ] [ "value", integer ]
+            duCase "Float" [ "value" ] [ "value", number ]
+            duCase "Bool" [ "value" ] [ "value", boolean ]
+            duCase "Str" [ "value" ] [ "value", str ]
+            duCase "Date" [ "value" ] [ "value", str ]
+            duCase "Timestamp" [ "value" ] [ "value", str ]
+            duCase "Decimal" [ "value" ] [ "value", str ] ]
+      "RoundingPolicy",
+      record
+          [ "mode"; "scale" ]
+          [ "mode", enumDef [ "half-even"; "half-up"; "half-down"; "up"; "down"; "ceiling"; "floor" ]
+            "scale", paramSlot integer ]
+      "DataSourceSchemaField",
+      record
+          [ "name"; "type" ]
+          [ "description", str
+            "name", JObj [ "type", JStr "string"; "minLength", JInt 1 ]
+            "source", str
+            "type", ref "ColumnType"
+            "unit", str ] ]
+
+/// Recursively inline `duCaseHoisted` inside unions (such as `BoxLayout`) and close
+/// every property-bearing object with `"additionalProperties": false`.
+let rec private closeAndNormalize (lu: Map<string, J>) (j: J) : J =
+    let flattened = flattenHoistedBranch lu j
+
+    match stripForbidding flattened with
+    | JObj fields ->
+        let mappedFields = fields |> List.map (fun (k, v) -> k, closeAndNormalize lu v)
+        let hasObjectType = tryFindJField "type" mappedFields = Some(JStr "object")
+        let hasProps = tryFindJField "properties" mappedFields |> Option.isSome
+        let hasAddProps = tryFindJField "additionalProperties" mappedFields |> Option.isSome
+
+        if hasObjectType && hasProps && not hasAddProps then
+            JObj(mappedFields @ [ "additionalProperties", JBool false ])
+        else
+            JObj mappedFields
+    | JArr items -> JArr(items |> List.map (closeAndNormalize lu))
+    | other -> other
+
+let private filterRecordFields (keepKey: string -> bool) (objFields: (string * J) list) : (string * J) list =
+    let filteredProps =
+        match tryFindJField "properties" objFields with
+        | Some(JObj ps) -> ps |> List.filter (fun (k, _) -> keepKey k)
+        | _ -> []
+
+    let filteredReq =
+        match tryFindJField "required" objFields with
+        | Some(JArr rs) ->
+            rs
+            |> List.choose (function
+                | JStr s when keepKey s -> Some s
+                | _ -> None)
+        | _ -> []
+
+    // Adjust `SelectSpec`-style `if`/`else` when `multiple` or `value` was pruned.
+    let hasIfElse =
+        tryFindJField "if" objFields |> Option.isSome
+        && tryFindJField "else" objFields |> Option.isSome
+
+    let extraReq, keepIfElse, forceMultipleTrue =
+        if not hasIfElse then
+            [], false, false
+        elif not (keepKey "multiple") then
+            (if keepKey "value" then [ "value" ] else []), false, false
+        elif not (keepKey "value") then
+            [ "multiple" ], false, true
+        else
+            [], true, false
+
+    let finalProps =
+        if forceMultipleTrue then
+            filteredProps
+            |> List.map (fun (k, v) ->
+                if k = "multiple" then
+                    k, JObj [ "const", JBool true ]
+                else
+                    k, v)
+        else
+            filteredProps
+
+    let finalReq = (filteredReq @ extraReq) |> List.distinct |> List.map JStr
+
+    let rest =
+        objFields
+        |> List.filter (fun (k, _) ->
+            k <> "type"
+            && k <> "properties"
+            && k <> "required"
+            && (keepIfElse || (k <> "if" && k <> "else")))
+
+    [ "type", JStr "object"; "properties", JObj finalProps ]
+    @ (if List.isEmpty finalReq then
+           []
+       else
+           [ "required", JArr finalReq ])
+    @ rest
+
+let private filterKindBranch (admittedFields: Set<string>) (branch: J) : J =
+    let keepKey k =
+        k = "$type" || Set.contains k admittedFields
+
+    match stripForbidding branch with
+    | JObj [ "allOf", JArr(JObj headFields :: extras) ] ->
+        let baseFields = filterRecordFields keepKey headFields
+
+        let narrowedExtras =
+            extras
+            |> List.choose (function
+                | JObj f ->
+                    match tryFindJField "anyOf" f with
+                    | Some(JArr arms) ->
+                        let keptArms =
+                            arms
+                            |> List.filter (function
+                                | JObj armF ->
+                                    match tryFindJField "required" armF with
+                                    | Some(JArr rs) ->
+                                        rs
+                                        |> List.forall (function
+                                            | JStr s -> keepKey s
+                                            | _ -> false)
+                                    | _ -> true
+                                | _ -> true)
+
+                        Some(Choice1Of2 keptArms)
+                    | _ -> Some(Choice2Of2(JObj f))
+                | other -> Some(Choice2Of2 other))
+
+        let mutable promotedReq: string list = []
+        let mutable keptAllOfExtras: J list = []
+
+        for item in narrowedExtras do
+            match item with
+            | Choice1Of2 [ JObj armF ] ->
+                match tryFindJField "required" armF with
+                | Some(JArr rs) ->
+                    for r in rs do
+                        match r with
+                        | JStr s -> promotedReq <- promotedReq @ [ s ]
+                        | _ -> ()
+                | _ -> ()
+            | Choice1Of2 arms when not (List.isEmpty arms) ->
+                keptAllOfExtras <- keptAllOfExtras @ [ JObj [ "anyOf", JArr arms ] ]
+            | Choice1Of2 _ -> ()
+            | Choice2Of2 e -> keptAllOfExtras <- keptAllOfExtras @ [ e ]
+
+        let mergedHead =
+            if List.isEmpty promotedReq then
+                JObj baseFields
+            else
+                let existingReq =
+                    match tryFindJField "required" baseFields with
+                    | Some(JArr rs) ->
+                        rs
+                        |> List.choose (function
+                            | JStr s -> Some s
+                            | _ -> None)
+                    | _ -> []
+
+                let newReq = (existingReq @ promotedReq) |> List.distinct |> List.map JStr
+
+                JObj(
+                    (baseFields |> List.filter (fun (k, _) -> k <> "required"))
+                    @ [ "required", JArr newReq ]
+                )
+
+        if List.isEmpty keptAllOfExtras then
+            mergedHead
+        else
+            JObj [ "allOf", JArr(mergedHead :: keptAllOfExtras) ]
+    | JObj fields -> JObj(filterRecordFields keepKey fields)
+    | other -> other
+
+let private rewriteTransformStep (stepBranch: J) : J =
+    let replaceProp (propName: string) (newSchema: J) (fields: (string * J) list) =
+        fields
+        |> List.map (fun (k, v) ->
+            if k = "properties" then
+                match v with
+                | JObj ps -> k, JObj(ps |> List.map (fun (pk, pv) -> if pk = propName then pk, newSchema else pk, pv))
+                | _ -> k, v
+            else
+                k, v)
+
+    match tryExtractDisc stepBranch, stepBranch with
+    | Some "filter", JObj fields -> JObj(replaceProp "pred" (ref "ColExpr") fields)
+    | Some "derive", JObj fields -> JObj(replaceProp "expr" (ref "ColExpr") fields)
+    | Some("join" | "union" | "intersect" | "except"), JObj fields ->
+        JObj(replaceProp "source" (ref "DataSource") fields)
+    | Some "limit", JObj fields ->
+        JObj(
+            fields
+            |> replaceProp "n" (paramSlot integer)
+            |> replaceProp "offset" (paramSlot integer)
+        )
+    | Some "define", JObj fields ->
+        let paramSchema =
+            arrayOf (
+                record
+                    [ "name" ]
+                    [ "default", JObj [ "anyOf", JArr [ ref "ColCell"; record [ "$param" ] [ "$param", str ] ] ]
+                      "name", str ]
+            )
+
+        JObj(fields |> replaceProp "body" (ref "ColExpr") |> replaceProp "params" paramSchema)
+    | Some "fit", JObj fields ->
+        let predictorsSchema =
+            arrayOf (record [ "expr"; "name" ] [ "expr", ref "ColExpr"; "name", str ])
+
+        JObj(
+            fields
+            |> replaceProp "predictors" predictorsSchema
+            |> replaceProp "offset" (ref "ColExpr")
+        )
+    | Some "predict", JObj fields ->
+        let modelSchema =
+            record [ "from"; "source" ] [ "from", enumDef [ "training"; "coefficients" ]; "source", ref "DataSource" ]
+
+        JObj(replaceProp "model" modelSchema fields)
+    | Some "kmeans", JObj fields ->
+        let featuresSchema =
+            arrayOf (record [ "expr"; "name" ] [ "expr", ref "ColExpr"; "name", str ])
+
+        JObj(replaceProp "features" featuresSchema fields)
+    | _ -> stepBranch
+
+let rec private rewriteRefs (rename: string -> string) (j: J) : J =
+    match j with
+    | JObj [ "$ref", JStr s ] when s.StartsWith("#/$defs/", System.StringComparison.Ordinal) ->
+        let target = s.Substring "#/$defs/".Length
+        ref (rename target)
+    | JObj fields -> JObj(fields |> List.map (fun (k, v) -> k, rewriteRefs rename v))
+    | JArr items -> JArr(items |> List.map (rewriteRefs rename))
+    | other -> other
+
+let rec private collectRefs (acc: Set<string>) (j: J) : Set<string> =
+    match j with
+    | JObj [ "$ref", JStr s ] when s.StartsWith("#/$defs/", System.StringComparison.Ordinal) ->
+        Set.add (s.Substring "#/$defs/".Length) acc
+    | JObj fields -> fields |> List.fold (fun st (_, v) -> collectRefs st v) acc
+    | JArr items -> items |> List.fold collectRefs acc
+    | _ -> acc
+
+/// Emit a closed, `Node`-rooted Draft 2020-12 JSON Schema for `subset`, pruning
+/// `$defs` to definitions transitively reachable from the root `Node`.
+let subsetNodeSchema (subset: SchemaSubset) : string =
+    let scalarExprDefName =
+        if Set.contains "col" subset.ExprForms then
+            "ScalarColExpr"
+        else
+            "ColExpr"
+
+    let narrowBindingDef (bDef: J) : J =
+        match bDef with
+        | JObj fields ->
+            match tryFindJField "oneOf" fields with
+            | Some(JArr branches) ->
+                let kept =
+                    branches
+                    |> List.choose (fun br ->
+                        match tryExtractDisc br with
+                        | Some disc when Set.contains disc subset.Bindings ->
+                            match disc, br with
+                            | "Transform", JObj bf ->
+                                let pipeSchema =
+                                    if Set.isEmpty subset.PipelineVerbs then
+                                        JObj [ "type", JStr "array"; "maxItems", JInt 0 ]
+                                    else
+                                        arrayOf (ref "TransformStep")
+
+                                let updated =
+                                    bf
+                                    |> List.map (fun (k, v) ->
+                                        if k = "properties" then
+                                            match v with
+                                            | JObj ps ->
+                                                k,
+                                                JObj(
+                                                    ps
+                                                    |> List.map (fun (pk, pv) ->
+                                                        if pk = "source" then pk, ref "TransformSource"
+                                                        elif pk = "pipeline" then pk, pipeSchema
+                                                        else pk, pv)
+                                                )
+                                            | _ -> k, v
+                                        else
+                                            k, v)
+
+                                Some(JObj updated)
+                            | "Expr", JObj bf ->
+                                let updated =
+                                    bf
+                                    |> List.map (fun (k, v) ->
+                                        if k = "properties" then
+                                            match v with
+                                            | JObj ps ->
+                                                k,
+                                                JObj(
+                                                    ps
+                                                    |> List.map (fun (pk, pv) ->
+                                                        if pk = "expr" then pk, ref scalarExprDefName else pk, pv)
+                                                )
+                                            | _ -> k, v
+                                        else
+                                            k, v)
+
+                                Some(JObj updated)
+                            | _ -> Some br
+                        | _ -> None)
+
+                match kept with
+                | [] -> JObj [ "not", JBool true ]
+                | [ single ] -> single
+                | many -> union many
+            | _ -> bDef
+        | _ -> bDef
+
+    let dataSourceBranches =
+        [ if Set.contains "ref" subset.DataSources then
+              yield
+                  record
+                      [ "ref" ]
+                      [ "ref", JObj [ "type", JStr "string"; "minLength", JInt 1 ]
+                        "schema", arrayOf (ref "DataSourceSchemaField") ]
+          if Set.contains "embedded" subset.DataSources then
+              yield
+                  record
+                      [ "columns" ]
+                      [ "columns", JObj [ "type", JStr "object"; "additionalProperties", JObj [ "type", JStr "array" ] ]
+                        "schema", arrayOf (ref "DataSourceSchemaField") ] ]
+
+    let liveSourceBranches =
+        match Map.tryFind "Binding_json" defsMap with
+        | Some(JObj fields) ->
+            match tryFindJField "oneOf" fields with
+            | Some(JArr branches) ->
+                branches
+                |> List.filter (fun br ->
+                    match tryExtractDisc br with
+                    | Some(("Query" | "Selection" | "State") as tag) -> Set.contains tag subset.Bindings
+                    | _ -> false)
+            | _ -> []
+        | _ -> []
+
+    let toUnionOrSingle (branches: J list) : J =
+        match branches with
+        | [] -> JObj [ "not", JBool true ]
+        | [ single ] -> single
+        | many -> union many
+
+    let narrowedTextSource: J =
+        let objBranches =
+            [ yield duCase "Literal" [ "text" ] [ "text", str ]
+              if not (Set.isEmpty subset.Bindings) then
+                  yield duCase "Bound" [ "binding" ] [ "binding", binding "str" ]
+              if Set.contains "I18n" subset.Bindings then
+                  yield
+                      duCase
+                          "I18n"
+                          [ "args"; "key" ]
+                          [ "args",
+                            JObj
+                                [ "type", JStr "object"
+                                  "additionalProperties", JObj [ "anyOf", JArr [ binding "json"; jsonValueNotBinding ] ] ]
+                            "key", str ] ]
+
+        union (str :: objBranches)
+
+    let narrowedNode: J =
+        match Map.tryFind "Node" defsMap with
+        | Some(JObj fields) ->
+            let keepKey k =
+                k = "id" || k = "kind" || Set.contains k subset.NodeFields
+
+            JObj(filterRecordFields keepKey fields)
+        | _ -> object_
+
+    let narrowedNodeKind: J =
+        allNormalizedKindBranches defsMap
+        |> List.choose (fun (disc, branch) ->
+            match Map.tryFind disc subset.Kinds with
+            | Some admittedFields -> Some(filterKindBranch admittedFields branch)
+            | None -> None)
+        |> toUnionOrSingle
+
+    let narrowedTransformStep: J =
+        match Map.tryFind "TransformStep" defsMap with
+        | Some(JObj fields) ->
+            match tryFindJField "oneOf" fields with
+            | Some(JArr branches) ->
+                branches
+                |> List.filter (fun br ->
+                    match tryExtractDisc br with
+                    | Some verb -> Set.contains verb subset.PipelineVerbs
+                    | None -> false)
+                |> List.map rewriteTransformStep
+                |> toUnionOrSingle
+            | _ -> object_
+        | _ -> object_
+
+    let narrowedFitSpec: J =
+        let predictorsSchema =
+            arrayOf (record [ "expr"; "name" ] [ "expr", ref "ColExpr"; "name", str ])
+
+        let updatedMembers =
+            fitMembers
+            |> List.map (fun (k, v) ->
+                if k = "predictors" then k, predictorsSchema
+                elif k = "offset" then k, ref "ColExpr"
+                else k, v)
+
+        record fitRequired updatedMembers
+
+    let rawCandidateDefs: (string * J) list =
+        (defs
+         |> List.map (fun (name, body) ->
+             if name = "Node" then
+                 name, narrowedNode
+             elif name = "NodeKind" then
+                 name, narrowedNodeKind
+             elif name = "TextSource" then
+                 name, narrowedTextSource
+             elif name = "TransformStep" then
+                 name, narrowedTransformStep
+             elif name = "TransformFitSpec" then
+                 name, narrowedFitSpec
+             elif name.StartsWith("Binding_", System.StringComparison.Ordinal) then
+                 name, narrowBindingDef body
+             else
+                 name, body))
+        @ computeAuxDefs
+        @ [ "DataSource", toUnionOrSingle dataSourceBranches
+            "TransformSource", toUnionOrSingle (dataSourceBranches @ liveSourceBranches)
+            "ColExpr", buildColExprDef "ColExpr" subset.ExprForms ]
+        @ (if scalarExprDefName = "ScalarColExpr" then
+               [ "ScalarColExpr", buildColExprDef "ScalarColExpr" (Set.remove "col" subset.ExprForms) ]
+           else
+               [])
+
+    let rawLookup = Map.ofList rawCandidateDefs
+
+    let closedDefs: (string * J) list =
+        rawCandidateDefs
+        |> List.map (fun (name, body) -> name, closeAndNormalize rawLookup body)
+
+    let closedNodeRoot = closedDefs |> List.find (fun (n, _) -> n = "Node") |> snd
+
+    // First reachability pass to see which `Binding_*` definitions are actually reached.
+    let closedLookup = Map.ofList closedDefs
+
+    let rec walkReach (seen: Set<string>) (frontier: Set<string>) : Set<string> =
+        if Set.isEmpty frontier then
+            seen
+        else
+            let nextSeen = Set.union seen frontier
+
+            let discovered =
+                frontier
+                |> Seq.fold
+                    (fun acc name ->
+                        match Map.tryFind name closedLookup with
+                        | Some body -> collectRefs acc body
+                        | None -> acc)
+                    Set.empty
+
+            walkReach nextSeen (Set.difference discovered nextSeen)
+
+    let initialRoots = collectRefs Set.empty closedNodeRoot
+    let initiallyReached = walkReach Set.empty initialRoots
+
+    let reachedBindings =
+        closedDefs
+        |> List.filter (fun (n, _) ->
+            n.StartsWith("Binding_", System.StringComparison.Ordinal)
+            && Set.contains n initiallyReached)
+
+    // When every reached `Binding_*` instantiation has the exact same closed body
+    // (for example, when `Static`, `State`, `Filter`, `Selection` and `Local` are all
+    // excluded), collapse them into one `#/$defs/Binding` definition.
+    let unifyBindings =
+        match reachedBindings with
+        | []
+        | [ _ ] -> None
+        | (_, firstBody) :: rest ->
+            let canonicalFirst =
+                rewriteRefs
+                    (fun t ->
+                        if t.StartsWith("Binding_", System.StringComparison.Ordinal) then
+                            "Binding"
+                        else
+                            t)
+                    firstBody
+
+            let allEqual =
+                rest
+                |> List.forall (fun (_, b) ->
+                    let canonicalB =
+                        rewriteRefs
+                            (fun t ->
+                                if t.StartsWith("Binding_", System.StringComparison.Ordinal) then
+                                    "Binding"
+                                else
+                                    t)
+                            b
+
+                    canonicalB = canonicalFirst)
+
+            if allEqual then Some canonicalFirst else None
+
+    let renameRef (t: string) =
+        match unifyBindings with
+        | Some _ when t.StartsWith("Binding_", System.StringComparison.Ordinal) -> "Binding"
+        | _ -> t
+
+    let rec hoistWireNumber (j: J) : J =
+        if j = number then
+            ref "WireNumber"
+        else
+            match j with
+            | JObj fields -> JObj(fields |> List.map (fun (k, v) -> k, hoistWireNumber v))
+            | JArr items -> JArr(items |> List.map hoistWireNumber)
+            | other -> other
+
+    let rec writeJCompact (sb: StringBuilder) (j: J) : unit =
+        match j with
+        | JStr s -> appendEscaped sb s
+        | JInt n -> sb.Append(string n) |> ignore
+        | JBool b -> sb.Append(if b then "true" else "false") |> ignore
+        | JArr items ->
+            sb.Append '[' |> ignore
+            let mutable first = true
+
+            for item in items do
+                if not first then
+                    sb.Append ',' |> ignore
+
+                first <- false
+                writeJCompact sb item
+
+            sb.Append ']' |> ignore
+        | JObj fields ->
+            sb.Append '{' |> ignore
+            let mutable first = true
+
+            for (key, value) in fields do
+                if not first then
+                    sb.Append ',' |> ignore
+
+                first <- false
+                appendEscaped sb key
+                sb.Append ':' |> ignore
+                writeJCompact sb value
+
+            sb.Append '}' |> ignore
+
+    let finalRootNode = rewriteRefs renameRef closedNodeRoot |> hoistWireNumber
+
+    let finalDefCandidates: (string * J) list =
+        (match unifyBindings with
+         | None -> closedDefs |> List.map (fun (n, b) -> n, hoistWireNumber b)
+         | Some unifiedBody ->
+             (closedDefs
+              |> List.filter (fun (n, _) -> not (n.StartsWith("Binding_", System.StringComparison.Ordinal)))
+              |> List.map (fun (n, b) -> n, rewriteRefs renameRef b |> hoistWireNumber))
+             @ [ "Binding", hoistWireNumber unifiedBody ])
+        @ [ "WireNumber", number ]
+
+    let finalLookup = Map.ofList finalDefCandidates
+
+    let rec walkFinalReach (seen: Set<string>) (frontier: Set<string>) : Set<string> =
+        if Set.isEmpty frontier then
+            seen
+        else
+            let nextSeen = Set.union seen frontier
+
+            let discovered =
+                frontier
+                |> Seq.fold
+                    (fun acc name ->
+                        match Map.tryFind name finalLookup with
+                        | Some body -> collectRefs acc body
+                        | None -> acc)
+                    Set.empty
+
+            walkFinalReach nextSeen (Set.difference discovered nextSeen)
+
+    let finalReached = walkFinalReach Set.empty (collectRefs Set.empty finalRootNode)
+
+    let rootPropsAndReq =
+        match finalRootNode with
+        | JObj fields -> fields
+        | _ -> [ "type", JStr "object" ]
+
+    let prunedDefs =
+        finalDefCandidates
+        |> List.filter (fun (n, _) -> Set.contains n finalReached)
+        |> List.sortBy fst
+
+    let root =
+        JObj(
+            [ "$schema", JStr "https://json-schema.org/draft/2020-12/schema"
+              "$id", JStr subset.SchemaId
+              "title", JStr subset.Title
+              "description", JStr subset.Description ]
+            @ rootPropsAndReq
+            @ [ "$defs", JObj prunedDefs ]
+        )
+
+    let sb = StringBuilder()
+    writeJCompact sb root
+    sb.Append '\n' |> ignore
+    sb.ToString()

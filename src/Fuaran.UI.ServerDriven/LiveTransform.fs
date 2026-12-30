@@ -5,6 +5,7 @@ open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI.FragmentMemo
 open Fuaran.UI.Renderer
+open Fuaran.UI.Telemetry.Abstractions
 
 // ============================================================================
 //  LiveTransform — the incremental evaluation of a LIVE Transform source
@@ -191,7 +192,9 @@ type GridEditLog =
           Base: Table
           Anchor: Anchor
           Records: OpRecord<ColumnOp> list
-          Versions: Prepared list
+          RecordCount: int
+          VersionsFront: Prepared list
+          VersionsBack: Prepared list
           Current: Prepared
           Undo: (ColumnOp * ColumnOp) list
           Redo: (ColumnOp * ColumnOp) list }
@@ -211,7 +214,9 @@ module GridEditLog =
           Base = table
           Anchor = Anchor.genesis stream.Config
           Records = []
-          Versions = []
+          RecordCount = 0
+          VersionsFront = []
+          VersionsBack = []
           Current = DataFrame.prepare table
           Undo = []
           Redo = [] }
@@ -266,22 +271,40 @@ module GridEditLog =
                       Hash = "" })
                 log.Records
 
-        let rec fold (log: GridEditLog) =
-            match log.Records, log.Versions with
-            | r :: records, v :: versions when List.length log.Records > log.Capacity ->
-                fold
-                    { log with
-                        Base = DataFrame.toTable v
-                        Anchor = { Seq = r.Seq + 1; PrevHash = r.Hash }
-                        Records = records
-                        Versions = versions }
-            | _ -> log
+        let rec fold
+            (count: int)
+            (baseTable: Table)
+            (anchor: Anchor)
+            (records: OpRecord<ColumnOp> list)
+            (front: Prepared list)
+            (back: Prepared list)
+            =
+            if count > log.Capacity then
+                match records, front with
+                | r :: restRecords, v :: restFront ->
+                    fold
+                        (count - 1)
+                        (DataFrame.toTable v)
+                        { Seq = r.Seq + 1; PrevHash = r.Hash }
+                        restRecords
+                        restFront
+                        back
+                | _ :: _, [] when not (List.isEmpty back) -> fold count baseTable anchor records (List.rev back) []
+                | _ -> count, baseTable, anchor, records, front, back
+            else
+                count, baseTable, anchor, records, front, back
 
-        fold
-            { log with
-                Records = records
-                Versions = log.Versions @ [ after ]
-                Current = after }
+        let count, baseTable, anchor, keptRecords, front, back =
+            fold (log.RecordCount + 1) log.Base log.Anchor records log.VersionsFront (after :: log.VersionsBack)
+
+        { log with
+            Base = baseTable
+            Anchor = anchor
+            Records = keptRecords
+            RecordCount = count
+            VersionsFront = front
+            VersionsBack = back
+            Current = after }
 
     let private step (log: GridEditLog) (op: ColumnOp) (after: Prepared) : EditStep =
         { Before = log.Current
@@ -349,6 +372,175 @@ type internal LiveSiteState =
       Source: Table
       Version: Prepared option }
 
+/// One cached diff between two table versions under one identity column,
+/// matched strictly by reference identity on both tables (Phase 2820).
+type private SharedDiffEntry =
+    { IdentityColumn: string
+      Before: Table
+      After: Table
+      Outcome: Result<TableDelta, DeltaDefect> }
+
+/// Reference-counted live source table held by one or more sites in the store.
+type private SourceRefCount = { Source: Table; mutable Count: int }
+
+/// Bounded, reference-keyed shared-diff cache for `LiveTransformStore`
+/// (Phase 2820). Holds a `(identityColumn, before, after)` diff ONLY while
+/// at least one live site in the store still references `before` and at least
+/// one references `after` — so when the last site advances off `before` or is
+/// evicted from the LRU, every cached diff mentioning `before` is pruned
+/// immediately and the store retains no table the sites no longer reference.
+///
+/// Fable-clean: uses `obj.ReferenceEquals` over small bounded collections,
+/// with no `ConditionalWeakTable`, `WeakReference` or `RuntimeHelpers`.
+type private SharedDiffCache(capacity: int) =
+    let capacity = max 1 capacity
+    let siteSources = System.Collections.Generic.Dictionary<string, Table>()
+    let sourceCounts = ResizeArray<SourceRefCount>()
+    let entries = ResizeArray<SharedDiffEntry>()
+    let mutable diffComputations = 0
+
+    let findCountIndex (table: Table) =
+        let mutable found = -1
+        let mutable i = 0
+
+        while found < 0 && i < sourceCounts.Count do
+            if obj.ReferenceEquals(sourceCounts[i].Source, table) then
+                found <- i
+
+            i <- i + 1
+
+        found
+
+    let countOf (table: Table) =
+        let idx = findCountIndex table
+        if idx >= 0 then sourceCounts[idx].Count else 0
+
+    let pruneReferencing (table: Table) =
+        let mutable i = entries.Count - 1
+
+        while i >= 0 do
+            let e = entries[i]
+
+            if obj.ReferenceEquals(e.Before, table) || obj.ReferenceEquals(e.After, table) then
+                entries.RemoveAt i
+
+            i <- i - 1
+
+    let increment (table: Table) =
+        let idx = findCountIndex table
+
+        if idx >= 0 then
+            sourceCounts[idx].Count <- sourceCounts[idx].Count + 1
+        else
+            sourceCounts.Add { Source = table; Count = 1 }
+
+    let decrement (table: Table) =
+        let idx = findCountIndex table
+
+        if idx >= 0 then
+            let next = sourceCounts[idx].Count - 1
+
+            if next <= 0 then
+                sourceCounts.RemoveAt idx
+                pruneReferencing table
+            else
+                sourceCounts[idx].Count <- next
+
+    member _.DiffComputations = diffComputations
+    member _.Count = entries.Count
+
+    member _.RecordDiffComputation() =
+        diffComputations <- diffComputations + 1
+
+    member _.TryGet(identityColumn: string, before: Table, after: Table) : Result<TableDelta, DeltaDefect> option =
+        let mutable found = None
+        let mutable i = 0
+
+        while found.IsNone && i < entries.Count do
+            let e = entries[i]
+
+            if
+                e.IdentityColumn = identityColumn
+                && obj.ReferenceEquals(e.Before, before)
+                && obj.ReferenceEquals(e.After, after)
+            then
+                found <- Some e.Outcome
+
+            i <- i + 1
+
+        found
+
+    /// Sync the store's site-to-source ownership after `states.Set(site, ...)`.
+    /// When inserting a new key may have triggered LRU eviction in `states`,
+    /// checks which previously tracked site left `states` and prunes any cached
+    /// diff whose table no live site still references.
+    member _.RecordSiteSource(site: string, source: Table, isLiveKey: string -> bool, mayHaveEvicted: bool) =
+        if mayHaveEvicted && siteSources.Count >= capacity then
+            let mutable evicted = None
+
+            for kv in siteSources do
+                if evicted.IsNone && not (isLiveKey kv.Key) then
+                    evicted <- Some(kv.Key, kv.Value)
+
+            match evicted with
+            | Some(key, oldTable) ->
+                siteSources.Remove key |> ignore
+                decrement oldTable
+            | None -> ()
+
+        match siteSources.TryGetValue site with
+        | true, oldTable ->
+            if not (obj.ReferenceEquals(oldTable, source)) then
+                siteSources[site] <- source
+                increment source
+                decrement oldTable
+        | false, _ ->
+            siteSources[site] <- source
+            increment source
+
+    /// Cache a diff only when BOTH `before` and `after` are still referenced by
+    /// live sites in the store (so a single-site store caches nothing, and no
+    /// unreferenced table is ever retained).
+    member _.TryStore(identityColumn: string, before: Table, after: Table, outcome: Result<TableDelta, DeltaDefect>) =
+        if countOf before > 0 && countOf after > 0 then
+            let mutable exists = false
+            let mutable i = 0
+
+            while not exists && i < entries.Count do
+                let e = entries[i]
+
+                if
+                    e.IdentityColumn = identityColumn
+                    && obj.ReferenceEquals(e.Before, before)
+                    && obj.ReferenceEquals(e.After, after)
+                then
+                    exists <- true
+
+                i <- i + 1
+
+            if not exists then
+                if entries.Count >= capacity then
+                    entries.RemoveAt 0
+
+                entries.Add
+                    { IdentityColumn = identityColumn
+                      Before = before
+                      After = after
+                      Outcome = outcome }
+
+    member _.Clear() =
+        siteSources.Clear()
+        sourceCounts.Clear()
+        entries.Clear()
+        diffComputations <- 0
+
+/// Host-supplied telemetry wiring for `LiveTransformStore` (Phase 1763).
+/// The store reads no clock itself: both the sink and the clock come from the
+/// host.
+type LiveTransformTelemetry =
+    { Sink: IRecomputeTelemetrySink
+      Clock: RecomputeClock }
+
 /// The per-connection store of primed live-Transform evaluations, one per SITE.
 ///
 /// A site is whatever the caller says it is, and the caller should make it
@@ -377,10 +569,11 @@ type internal LiveSiteState =
 /// `RenderPolicy.RefreshMarking`. Only a refresh the seam restricted records
 /// any; a prime, a reuse, a decline, a reference-path refresh and a refused
 /// evaluation record none.
-type LiveTransformStore(capacity: int, identityColumn: string) =
+type LiveTransformStore(capacity: int, identityColumn: string, telemetry: LiveTransformTelemetry option) =
     inherit Fuaran.UI.Renderer.BindingResolver.RefreshMarksStore()
     let states = BoundedLru<LiveSiteState>(capacity)
     let mutable recent: EditStep list = []
+    let mutable writeSeq = 0
 
     // Phase 2751 — the marks of each site's last evaluation, beside the primed
     // states under the same bound rather than inside them: reading them must
@@ -389,17 +582,25 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
     let marks =
         BoundedLru<Fuaran.UI.Renderer.BindingResolver.RefreshMarks option>(capacity)
 
+    // Phase 2820 — shared per-version diffs across sites reading one source,
+    // pruned immediately once no live site still references a diff's tables.
+    let diffs = SharedDiffCache(capacity)
+
+    /// A store at an explicit bound and row-identity declaration, with no
+    /// recompute telemetry attached.
+    new(capacity: int, identityColumn: string) = LiveTransformStore(capacity, identityColumn, None)
+
     /// A store at an explicit bound with no declared row identity — correct on
     /// every site, restricting on none. Preserved at its original arity: the
     /// Phase-1179 call sites construct through it and their behaviour is
     /// unchanged, because the 4-argument `Evaluate` below takes the identity
     /// column per call and never consults this one.
-    new(capacity: int) = LiveTransformStore(capacity, "")
+    new(capacity: int) = LiveTransformStore(capacity, "", None)
 
     /// The default bound. Generous relative to the number of live grids one
     /// connection renders, and small enough that a session cycling through many
     /// of them cannot grow without limit.
-    new() = LiveTransformStore(LiveTransformDefaults.Capacity, LiveTransformDefaults.IdentityColumn)
+    new() = LiveTransformStore(LiveTransformDefaults.Capacity, LiveTransformDefaults.IdentityColumn, None)
 
     /// The row-identity declaration this store applies to the interface-driven
     /// calls that carry none of their own. Empty means "none declared".
@@ -415,12 +616,22 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
 
     member _.Misses = states.Misses
 
+    /// How many `Delta.diff` calls this store has executed since construction (or
+    /// the last `Clear`). On a shared-source write across N sites, this rises by
+    /// 1 rather than N (Phase 2820).
+    member _.DiffComputations = diffs.DiffComputations
+
+    /// How many shared-source diff entries are currently cached across sites.
+    /// Drops back to 0 once every site has left the prior version or been evicted.
+    member _.CachedDiffs = diffs.Count
+
     /// Forget every primed state. Correctness-neutral: the next evaluation of any
     /// site re-primes over its current source.
     member _.Clear() =
         states.Clear()
         marks.Clear()
         recent <- []
+        diffs.Clear()
 
     /// Phase 1891 — record an applied edit so that the next evaluation of every
     /// site over its `Before` version refreshes from the edit's own delta rather
@@ -434,41 +645,85 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
     /// How many recorded edits the store currently holds.
     member _.RecordedEdits = List.length recent
 
-    /// Evaluate `pipeline` over `source` for one site, priming on the first sight
-    /// of the site and advancing the primed state on every later one.
-    ///
-    /// `identityColumn` is the column whose value identifies a row — the key the
-    /// edit stream addresses rows by. It is the caller's declaration and not a
-    /// guess: a source keyed by position has no identity, and the seam declines a
-    /// positional delta rather than treating it as an identity one, because a
-    /// cache keyed by position is invalidated wholesale by any insert. With none
-    /// declared (the empty string) a change is handed to the seam as the top
-    /// delta and the evaluation says so (`ReferencePath NoRowIdentityDeclared`).
-    ///
-    /// The delta is DERIVED here, never taken from the caller: from the edits
-    /// recorded with [[Record]] when they lead, version by version, from the
-    /// table the site holds to the one handed in (Phase 1891, `OpDerived`), and
-    /// otherwise by diffing the two (`Diffed`). A caller-supplied delta would be a
-    /// second description of a change the tables already carry, and the seam's
-    /// whole guarantee is conditioned on that description being truthful.
-    ///
-    /// A pipeline reading a HOST-RESOLVED named source is refused by name rather
-    /// than served: the everyday seam call resolves nothing, so there is no
-    /// answer to give and inventing a footprint for one would be worse than the
-    /// refusal. Evaluate such a pipeline through [[LiveTransform.reference]].
-    member _.Evaluate
-        (site: string, identityColumn: string, pipeline: Transform list, source: Table)
-        : Result<LiveTransformEvaluation, string> =
+    member private _.evaluateCore
+        (
+            writeId: string option,
+            keysWritten: string list,
+            site: string,
+            identityColumn: string,
+            pipeline: Transform list,
+            source: Table,
+            prepared: Prepared option
+        ) : Result<LiveTransformEvaluation, string> =
+
+        // `mutable` is load-bearing under Fable: a single-use `let` can be
+        // inlined at its use site after the evaluation, reporting ~0 ms.
+        let mutable startedMs =
+            match telemetry with
+            | Some t -> t.Clock.NowMs()
+            | None -> 0.0
+
+        let emit (eval: LiveTransformEvaluation) =
+            match telemetry with
+            | None -> ()
+            | Some t ->
+                let elapsedMs = max 0.0 (t.Clock.NowMs() - startedMs)
+                writeSeq <- writeSeq + 1
+
+                let id =
+                    match writeId with
+                    | Some w -> w
+                    | None -> sprintf "eval-%d" writeSeq
+
+                let dirty, reused, declined =
+                    match eval.Footprint.Recompute with
+                    | ReusedPrior -> [], [ site ], []
+                    | Primed _
+                    | RowsRecomputed _
+                    | GroupsRecomputed _ -> [ site ], [], []
+                    | FullRecompute(_, reason) ->
+                        [],
+                        [],
+                        [ { Site = site
+                            Reason = Incremental.reasonString reason } ]
+
+                let record: RecomputeTelemetry =
+                    { WriteId = id
+                      KeysWritten = keysWritten
+                      SitesDirty = dirty
+                      SitesReused = reused
+                      SitesDeclined = declined
+                      RowsEvaluated = Incremental.rowsEvaluated eval.Footprint
+                      ElapsedMs = elapsedMs
+                      Timestamp = t.Clock.UtcNow() }
+
+                RecomputeTelemetry.record t.Sink record
+
+            eval
 
         let idw = RowIdentity.byColumn identityColumn
 
-        let toEvaluation (primed: bool) (delta: DeltaSource) (version: Prepared option) (state: IncrementalEval) =
+        let toEvaluation
+            (primed: bool)
+            (delta: DeltaSource)
+            (version: Prepared option)
+            (diffToCache: (string * Table * Table * Result<TableDelta, DeltaDefect>) option)
+            (state: IncrementalEval)
+            =
+            let wasPresent = states.ContainsKey site
+
             states.Set(
                 site,
                 { Eval = state
                   Source = source
                   Version = version }
             )
+
+            diffs.RecordSiteSource(site, source, (fun k -> states.ContainsKey k), not wasPresent)
+
+            match diffToCache with
+            | Some(idCol, before, after, outcome) -> diffs.TryStore(idCol, before, after, outcome)
+            | None -> ()
 
             // Phase 2751 — the refresh's own delta, read against what it
             // produced. A prime has no delta; `SameSource` and the reference
@@ -498,12 +753,19 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
             marks.Set(site, None)
             DataFrame.errorString e
 
-        // The recorded step whose `After` IS the table handed in — matched by
-        // reference, newest first, so the common case (one edit since the last
-        // render) is one comparison against a table already materialised.
-        let stepTo (table: Table) =
-            recent
-            |> List.tryFind (fun s -> obj.ReferenceEquals(DataFrame.toTable s.After, table))
+        // The recorded step whose `After` IS the version handed in — matched by
+        // `Prepared` reference first when available (paying no `DataFrame.toTable`),
+        // then by `Table` reference.
+        let stepTo () =
+            match prepared with
+            | Some p ->
+                recent
+                |> List.tryFind (fun s ->
+                    obj.ReferenceEquals(s.After, p)
+                    || obj.ReferenceEquals(DataFrame.toTable s.After, source))
+            | None ->
+                recent
+                |> List.tryFind (fun s -> obj.ReferenceEquals(DataFrame.toTable s.After, source))
 
         // The recorded steps leading from the version `held` stands for to
         // `last`, oldest first: walked back by VERSION identity, which reads no
@@ -526,57 +788,55 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
 
             back last [] (List.length recent)
 
+        let sameSourceRef (prior: LiveSiteState) =
+            obj.ReferenceEquals(prior.Source, source)
+            || match prior.Version, prepared with
+               | Some pv, Some p -> obj.ReferenceEquals(pv, p)
+               | _ -> false
+
         match states.TryGet site with
         // Phase 1761 — the SAME source object under the same pipeline: the
         // prior result is the answer, and it is handed back without a refresh.
-        // The seam would reach the same verdict (`ReusedPrior`) — the result is
-        // a function of the pipeline and the source, and neither moved — but
-        // only after comparing the two tables STRUCTURALLY, which is linear in
-        // the table and measured at a third of a full evaluation for a
-        // 2,000-row source. A static `Data` site hands the store the table it
-        // decoded, the same object every render, so this is its steady state.
         // Nothing is re-set: the state the store holds is still the one that
         // produced this result.
-        | Some prior when
-            obj.ReferenceEquals(prior.Source, source)
-            && Incremental.pipelineOf prior.Eval = pipeline
-            ->
+        | Some prior when sameSourceRef prior && Incremental.pipelineOf prior.Eval = pipeline ->
             let held = Incremental.result prior.Eval
 
-            Ok
-                { Result = held
-                  Footprint =
-                    { SourceRows = Table.rowCount source
-                      ResultRows = Table.rowCount held
-                      Recompute = ReusedPrior }
-                  Primed = false
-                  Delta = SameSource }
-        // Phase 1891 — a first sight over a recorded edit's version primes over
-        // that prepared version (`primeOnPrepared`), paying no table boundary.
+            Ok(
+                emit
+                    { Result = held
+                      Footprint =
+                        { SourceRows = Table.rowCount source
+                          ResultRows = Table.rowCount held
+                          Recompute = ReusedPrior }
+                      Primed = false
+                      Delta = SameSource }
+            )
+        // Phase 1891 / 2820 — a first sight over a recorded edit's version or a
+        // caller-supplied `Prepared` primes over that prepared version
+        // (`primeOnPrepared`), keeping `PreparedSources` and `PreparedEdit`.
         | None ->
             let primed =
-                match stepTo source with
+                match stepTo () with
                 | Some s ->
                     Incremental.primeOnPrepared idw pipeline s.After
-                    |> Result.map (toEvaluation true NoPrior (Some s.After))
+                    |> Result.map (toEvaluation true NoPrior (Some s.After) None >> emit)
                 | None ->
-                    Incremental.primeOn idw pipeline source
-                    |> Result.map (toEvaluation true NoPrior None)
+                    match prepared with
+                    | Some p ->
+                        Incremental.primeOnPrepared idw pipeline p
+                        |> Result.map (toEvaluation true NoPrior (Some p) None >> emit)
+                    | None ->
+                        Incremental.primeOn idw pipeline source
+                        |> Result.map (toEvaluation true NoPrior None None >> emit)
 
             primed |> Result.mapError refused
         | Some prior ->
-            // Phase 1761 — a source equal to the one the state holds is
-            // truthfully described by the quiet delta under ANY identity scheme,
-            // the undeclared one included, and the seam answers that with
-            // `ReusedPrior`, evaluating nothing. Reference equality first,
-            // because the common case is the same decoded table handed back;
-            // structural equality otherwise, which is also the comparison the
-            // seam itself makes before it reuses anything.
             let edited =
                 if identityColumn = "" then
                     None
                 else
-                    stepTo source
+                    stepTo ()
                     |> Option.bind (fun last -> lineage prior last |> Option.map (fun steps -> steps, last))
 
             match edited with
@@ -591,29 +851,115 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
                     |> List.reduce Delta.compose
 
                 Incremental.refreshOnPrepared idw pipeline prior.Eval delta last.After
-                |> Result.map (toEvaluation false (OpDerived(List.length steps, delta)) (Some last.After))
+                |> Result.map (
+                    toEvaluation false (OpDerived(List.length steps, delta)) (Some last.After) None
+                    >> emit
+                )
                 |> Result.mapError refused
             | None ->
-                let unchanged = obj.ReferenceEquals(prior.Source, source) || prior.Source = source
+                // Phase 2820 — reference equality only; the old primitive-boxing
+                // `prior.Source = source` structural scan ahead of `Delta.diff`
+                // is dropped. When two distinct table objects hold identical
+                // cells, `Delta.diff`'s unboxed typed comparer returns an empty
+                // `RowSet` and the seam answers `ReusedPrior`.
+                let unchanged = sameSourceRef prior
 
                 // A source the witness cannot key is not a source with no change;
                 // it is a source whose change cannot be DESCRIBED. The honest delta
                 // for that is the top element, which the seam answers by
                 // evaluating in full and re-priming its caches — so the next edit
                 // can restrict again — and the evaluation names the reason.
-                let delta, account =
+                let delta, account, diffToCache =
                     if unchanged then
-                        Delta.empty idw.Scheme, SameSource
+                        Delta.empty idw.Scheme, SameSource, None
                     elif identityColumn = "" then
-                        FullRefresh, ReferencePath NoRowIdentityDeclared
-                    else
-                        match Delta.diff idw prior.Source source with
-                        | Ok d -> d, Diffed d
-                        | Error e -> FullRefresh, ReferencePath(Unkeyable(Delta.defectString e))
+                        // No identity column is declared, so `Delta.diff` does not run.
+                        // Two JSON-decoded nodes embedding identical static tables can
+                        // share a content-hashed `dataSiteKey` with distinct `Table`
+                        // instances; check cell equality via `Delta.diffByOrdinal`'s
+                        // unboxed typed column comparers (never F# structural `=`).
+                        let sameUnkeyed =
+                            Table.rowCount prior.Source = Table.rowCount source
+                            && prior.Source.Schema = source.Schema
+                            && match Delta.diffByOrdinal prior.Source source with
+                               | RowSet r -> List.isEmpty r.Rows && List.isEmpty r.InvalidatedColumns
+                               | FullRefresh -> false
 
-                Incremental.refreshOn idw pipeline prior.Eval delta source
-                |> Result.map (toEvaluation false account None)
-                |> Result.mapError refused
+                        if sameUnkeyed then
+                            Delta.empty idw.Scheme, SameSource, None
+                        else
+                            FullRefresh, ReferencePath NoRowIdentityDeclared, None
+                    else
+                        let outcome, toCache =
+                            match diffs.TryGet(identityColumn, prior.Source, source) with
+                            | Some cached -> cached, None
+                            | None ->
+                                diffs.RecordDiffComputation()
+                                let computed = Delta.diff idw prior.Source source
+                                computed, Some(identityColumn, prior.Source, source, computed)
+
+                        match outcome with
+                        | Ok d -> d, Diffed d, toCache
+                        | Error e -> FullRefresh, ReferencePath(Unkeyable(Delta.defectString e)), toCache
+
+                let refreshed =
+                    match prepared with
+                    | Some p ->
+                        Incremental.refreshOnPrepared idw pipeline prior.Eval delta p
+                        |> Result.map (toEvaluation false account (Some p) diffToCache >> emit)
+                    | None ->
+                        Incremental.refreshOn idw pipeline prior.Eval delta source
+                        |> Result.map (toEvaluation false account None diffToCache >> emit)
+
+                refreshed |> Result.mapError refused
+
+    /// Evaluate `pipeline` over `source` for one site, attaching caller-supplied
+    /// write correlation (`writeId`, `keysWritten`) to any emitted
+    /// `RecomputeTelemetry` record (Phase 1763).
+    member this.EvaluateWithContext
+        (
+            writeId: string option,
+            keysWritten: string list,
+            site: string,
+            identityColumn: string,
+            pipeline: Transform list,
+            source: Table
+        ) : Result<LiveTransformEvaluation, string> =
+        this.evaluateCore (writeId, keysWritten, site, identityColumn, pipeline, source, None)
+
+    /// Evaluate `pipeline` over `source` for one site, priming on the first sight
+    /// of the site and advancing the primed state on every later one.
+    ///
+    /// `identityColumn` is the column whose value identifies a row — the key the
+    /// edit stream addresses rows by. It is the caller's declaration and not a
+    /// guess: a source keyed by position has no identity, and the seam declines a
+    /// positional delta rather than treating it as an identity one, because a
+    /// cache keyed by position is invalidated wholesale by any insert. With none
+    /// declared (the empty string) a change is handed to the seam as the top
+    /// delta and the evaluation says so (`ReferencePath NoRowIdentityDeclared`).
+    ///
+    /// The delta is DERIVED here, never taken from the caller: from the edits
+    /// recorded with [[Record]] when they lead, version by version, from the
+    /// table the site holds to the one handed in (Phase 1891, `OpDerived`), and
+    /// otherwise by diffing the two once per `(identityColumn, prior, next)`
+    /// source pair and sharing that delta across sites (Phase 2820, `Diffed`).
+    ///
+    /// A pipeline reading a HOST-RESOLVED named source is refused by name rather
+    /// than served: the everyday seam call resolves nothing, so there is no
+    /// answer to give and inventing a footprint for one would be worse than the
+    /// refusal. Evaluate such a pipeline through [[LiveTransform.reference]].
+    member this.Evaluate
+        (site: string, identityColumn: string, pipeline: Transform list, source: Table)
+        : Result<LiveTransformEvaluation, string> =
+        this.EvaluateWithContext(None, [], site, identityColumn, pipeline, source)
+
+    /// Evaluate `pipeline` over an already-prepared `source` for one site
+    /// (Phase 2820), preserving `PreparedSources` and `PreparedEdit` across both
+    /// priming and refresh instead of dropping back to `Table`.
+    member this.EvaluatePrepared
+        (site: string, identityColumn: string, pipeline: Transform list, source: Prepared)
+        : Result<LiveTransformEvaluation, string> =
+        this.evaluateCore (None, [], site, identityColumn, pipeline, DataFrame.toTable source, Some source)
 
     // Phase 1586 — the renderer's seam, served by the same method above under
     // the store's own identity declaration. ONE key rule, not two: the `site`
@@ -630,6 +976,14 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
     interface Fuaran.UI.ILiveTransformStore with
         member this.Evaluate(site: string, pipeline: Transform list, source: Table) =
             this.Evaluate(site, identityColumn, pipeline, source) |> Result.map _.Result
+
+    /// Phase 2820 — serve the resolver's prepared-source seam directly so
+    /// `PreparedSources` and `PreparedEdit` survive across the boundary.
+    override this.TryEvaluatePrepared(site: string, pipeline: Transform list, source: Prepared) =
+        Some(
+            this.EvaluatePrepared(site, identityColumn, pipeline, source)
+            |> Result.map _.Result
+        )
 
     /// The marks of `site`'s last evaluation (Phase 2751) — `None` when it
     /// primed, declined, ran through the reference path or was refused, and for
@@ -827,6 +1181,32 @@ module LiveTransform =
         : Driver.LiveSession<'Model, 'Msg> * LiveTransformStore =
 
         let store = LiveTransformStore(options.Capacity, options.IdentityColumn)
+        let seam = store :> Fuaran.UI.ILiveTransformStore
+
+        let renderFragment (node: Fuaran.UI.Types.Node<'Msg>) : string =
+            render
+                { sources () with
+                    LiveTransforms = Some seam }
+                node
+
+        Driver.init (servicesFrom renderFragment) update view model, store
+
+    /// Like [[initSession]], with host-supplied recompute telemetry attached to
+    /// the session's `LiveTransformStore` (Phase 1763).
+    let initSessionWithTelemetry
+        (options: LiveTransformOptions)
+        (telemetry: LiveTransformTelemetry)
+        (sources: unit -> Fuaran.UI.BindingSources)
+        (render: Fuaran.UI.BindingSources -> Fuaran.UI.Types.Node<'Msg> -> string)
+        (servicesFrom: (Fuaran.UI.Types.Node<'Msg> -> string) -> Driver.DriverServices<'Msg>)
+        (update: 'Msg -> 'Model -> 'Model)
+        (view: 'Model -> Fuaran.UI.Types.Node<'Msg>)
+        (model: 'Model)
+        : Driver.LiveSession<'Model, 'Msg> * LiveTransformStore =
+
+        let store =
+            LiveTransformStore(options.Capacity, options.IdentityColumn, Some telemetry)
+
         let seam = store :> Fuaran.UI.ILiveTransformStore
 
         let renderFragment (node: Fuaran.UI.Types.Node<'Msg>) : string =

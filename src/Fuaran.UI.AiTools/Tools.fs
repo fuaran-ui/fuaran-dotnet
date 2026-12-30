@@ -16,10 +16,9 @@ module Fuaran.UI.AiTools.Tools
 //  `Sources`.
 //
 //  The Introspect helpers from `Fuaran.UI.Ops.Introspect` (kindName /
-//  availableBindingSlots / findNode / getChildren) are re-used here — both
-//  packages share the reflection-free per-NodeKind dispatch shape, and
-//  promoting them to a common helper module would expand this opener's
-//  scope beyond the declared file set.
+//  findNode / getChildren) are re-used here; binding-slot enumeration is read
+//  from the IDL-generated `Fuaran.UI.Generated.slotsOfBinding` (Phase 2343) so
+//  a new binding slot in the vocabulary reaches every AI tool by regeneration.
 // ============================================================================
 
 open Fuaran.UI.Types
@@ -28,6 +27,87 @@ open Fuaran.UI.AiTools.Types
 open Fuaran.UI.AiTools.Seams
 open Fuaran.UI.AiTools.BindingProbe
 
+// ─── Generated binding-slot enumeration (Phase 2343) ───────────────────────
+//
+// ONE source of truth for Binding-typed slots: `Fuaran.UI.Generated.slotsOfBinding`
+// (emitted from `Derivation.SlotsOf "Binding"` in `Fuaran.UI.Idl/Support.fs`).
+//
+// Absent optional slot policy (one meaning across every AI tool):
+//   - A node's `getNodeState.bindings` map enumerates only slots that currently
+//     hold a binding (`Generated.slotsOfBinding`), so an absent optional slot
+//     is omitted from the map rather than synthesised on every node.
+//   - Single-slot tools (`getBindingValue`, `getDerivationTrace`) distinguish
+//     "declared optional slot holding no binding" from "undeclared slot":
+//       * `getBindingValue` returns `Ok noOverride` (`Resolved` with
+//         `Expression = "$none"`, `ResolvedValue = None`, `Source = Static`).
+//       * `getDerivationTrace` returns `Ok (Error DerivationRefusal.Absent)`
+//         (wire code `"absent"`).
+//       * An undeclared slot returns `Error SlotNotFound`.
+
+let private toPascalCase (wireName: string) : string =
+    if System.String.IsNullOrEmpty wireName then
+        wireName
+    else
+        string (System.Char.ToUpperInvariant wireName.[0]) + wireName.Substring 1
+
+let private bindingTypeDef = typedefof<Binding<_>>
+let private optionTypeDef = typedefof<option<_>>
+
+let private isOptionalBindingType (t: System.Type) : bool =
+    t.IsGenericType
+    && t.GetGenericTypeDefinition() = optionTypeDef
+    && (let inner = t.GetGenericArguments().[0]
+        inner.IsGenericType && inner.GetGenericTypeDefinition() = bindingTypeDef)
+
+let private optionalBindingPropertiesOf (t: System.Type) : string list =
+    t.GetProperties(
+        System.Reflection.BindingFlags.Public
+        ||| System.Reflection.BindingFlags.Instance
+    )
+    |> Array.choose (fun p ->
+        if isOptionalBindingType p.PropertyType then
+            Some p.Name
+        else
+            None)
+    |> Array.toList
+
+let private envelopeOptionalBindingSlots: string list =
+    optionalBindingPropertiesOf typeof<Node<obj>>
+
+let private kindOptionalSlotsCache =
+    System.Collections.Concurrent.ConcurrentDictionary<System.Type, string list>()
+
+let private declaredOptionalBindingSlots (kind: NodeKind<'Msg>) : string list =
+    let kindSlots =
+        kindOptionalSlotsCache.GetOrAdd(
+            kind.GetType() |> Unchecked.nonNull,
+            fun kt ->
+                let _, fields = Microsoft.FSharp.Reflection.FSharpValue.GetUnionFields(kind, kt)
+
+                fields
+                |> Array.toList
+                |> List.collect (fun f ->
+                    match f with
+                    | null -> []
+                    | v -> optionalBindingPropertiesOf (v.GetType() |> Unchecked.nonNull))
+        )
+
+    let filtered =
+        match kind with
+        // Phase 1962 — a multi-select carries `Values`, not `Value`.
+        | NodeKind.Select spec when spec.Multiple -> kindSlots |> List.filter (fun s -> s <> "Value")
+        | _ -> kindSlots
+
+    filtered @ envelopeOptionalBindingSlots
+
+let private availableSlotsFor (node: Node<'Msg>) : string list =
+    let present =
+        Fuaran.UI.Generated.slotsOfBinding node |> List.map (fst >> toPascalCase)
+
+    let optional = declaredOptionalBindingSlots node.Kind
+
+    present @ (optional |> List.filter (fun s -> not (List.contains s present)))
+
 // ─── Error builders ────────────────────────────────────────────────────────
 
 let private nodeNotFound (NodeId rawId) : IntrospectError =
@@ -35,25 +115,17 @@ let private nodeNotFound (NodeId rawId) : IntrospectError =
       Message = sprintf "Node '%s' not found in tree." rawId
       Hint = IntrospectErrorHint.empty }
 
-let private slotNotFound (kind: NodeKind<'Msg>) (NodeId rawId) (slot: string) : IntrospectError =
+let private slotNotFound (node: Node<'Msg>) (NodeId rawId) (slot: string) : IntrospectError =
     { Code = IntrospectErrorCode.SlotNotFound
-      Message = sprintf "Binding slot '%s' not found on node '%s' (kind=%s)." slot rawId (kindName kind)
+      Message = sprintf "Binding slot '%s' not found on node '%s' (kind=%s)." slot rawId (kindName node.Kind)
       Hint =
-        { NodeKind = Some(kindName kind)
-          AvailableFields = availableBindingSlots kind
+        { NodeKind = Some(kindName node.Kind)
+          AvailableFields = availableSlotsFor node
           Suggestion =
             Some
                 "Pick a slot from `available_fields`, or use the node's spec-record top-level fields via getNodeState's `props` block." } }
 
-// ─── Per-NodeKind binding-slot extraction ──────────────────────────────────
-//
-// Mirrors `Fuaran.UI.Ops.Introspect.availableBindingSlots` but returns the
-// resolved value per slot, not just the slot name. Returns an empty Map
-// for Kinds without Binding-typed slots (every Layout except Stepper / Tabs /
-// Disclosure, every Display except Metric/Sparkline/Progress/LabelValueRow,
-// every Input except Button/Select, Visualisation Table, Custom). The Phase 118
-// consistency test pins this table against availableBindingSlots + the
-// Apply-engine replaceBinding dispatch.
+// ─── Per-NodeKind binding-slot resolution ──────────────────────────────────
 
 let private resolveSlot<'T> (ctx: IntrospectionContext) (binding: Binding<'T>) : ResolvedBindingResult =
     tryResolveBinding ctx binding
@@ -67,84 +139,21 @@ let private resolveSlot<'T> (ctx: IntrospectionContext) (binding: Binding<'T>) :
 let private resolveScalarSlot (ctx: IntrospectionContext) (binding: Binding<float>) : ResolvedBindingResult =
     tryResolveScalarBindingWith Fuaran.UI.Renderer.BindingResolver.cellToFloat ctx binding
 
-/// The answer an optional slot gives when it holds no binding: `Resolved` with
-/// no value (Expression `"$none"`), so callers tell "slot exists, no override"
-/// from "slot missing" (the Phase 130 interactive disabled-state shape).
+let private isScalarSlot (kind: NodeKind<'Msg>) (slotName: string) : bool =
+    match kind, slotName with
+    | NodeKind.Metric _, ("Value" | "Trend")
+    | NodeKind.LabelValueRow _, "Value" -> true
+    | _ -> false
+
+/// The single answer `getBindingValue` gives when a declared optional slot holds
+/// no binding: `Resolved` with no value (Expression `"$none"`), so callers tell
+/// "slot exists, no override" from "slot missing" (`SlotNotFound`).
 let private noOverride: ResolvedBindingResult =
     ResolvedBindingResult.Resolved
         { Expression = "$none"
           ResolvedValue = None
           TypeHint = None
           Source = BindingSource.Static }
-
-let private extractBindings (ctx: IntrospectionContext) (kind: NodeKind<'Msg>) : Map<string, ResolvedBindingResult> =
-    match kind with
-    | NodeKind.Metric(spec) ->
-        let baseMap = Map.empty |> Map.add "Value" (resolveScalarSlot ctx spec.Value)
-
-        match spec.Trend with
-        | Some trend -> baseMap |> Map.add "Trend" (resolveScalarSlot ctx trend)
-        | None -> baseMap
-    | NodeKind.Sparkline(spec) -> Map.ofList [ "Source", resolveSlot ctx spec.Source ]
-    | NodeKind.Progress(spec) -> Map.ofList [ "Fraction", resolveSlot ctx spec.Fraction ]
-    // LabelValueRow's single Binding-typed slot.
-    | NodeKind.LabelValueRow(spec) -> Map.ofList [ "Value", resolveScalarSlot ctx spec.Value ]
-    // Link's Href is a Binding<string> slot.
-    | NodeKind.Link(spec) -> Map.ofList [ "Href", resolveSlot ctx spec.Href ]
-    | NodeKind.Stepper(spec) -> Map.ofList [ "ActiveStep", resolveSlot ctx spec.ActiveStep ]
-    // Tabs: ActiveIndex always resolves; ActiveTag is the optional typed-tag
-    // overlay — added only when `Some`, mirroring Metric.Trend's shape above.
-    | NodeKind.Tabs(spec) ->
-        let baseMap = Map.empty |> Map.add "ActiveIndex" (resolveSlot ctx spec.ActiveIndex)
-
-        match spec.ActiveTag with
-        | Some tag -> baseMap |> Map.add "ActiveTag" (resolveSlot ctx tag)
-        | None -> baseMap
-    | NodeKind.Disclosure(spec) -> Map.ofList [ "Open", resolveSlot ctx spec.Open ]
-    // Button: Disabled is the optional bound disabled-state — added only when
-    // `Some`, mirroring Metric.Trend / Tabs.ActiveTag above.
-    | NodeKind.Button(spec) ->
-        match spec.Disabled with
-        | Some disabled -> Map.ofList [ "Disabled", resolveSlot ctx disabled ]
-        | None -> Map.empty
-    // Select: Source always resolves, Value when present (a multi-select has
-    // none — Phase 1962); Disabled is the optional bound
-    // disabled-state (Phase 130) — added only when `Some`, mirroring
-    // Button.Disabled / Metric.Trend.
-    | NodeKind.Select(spec) ->
-        let baseMap =
-            Map.ofList (
-                [ "Source", resolveSlot ctx spec.Source ]
-                @ (spec.Value |> Option.map (fun v -> "Value", resolveSlot ctx v) |> Option.toList)
-            )
-
-        match spec.Disabled with
-        | Some disabled -> baseMap |> Map.add "Disabled" (resolveSlot ctx disabled)
-        | None -> baseMap
-    // Form / FileUpload: the optional bound disabled-state (Phase 130) is the
-    // only Binding-typed slot — added only when `Some`.
-    | NodeKind.Form(spec) ->
-        match spec.Disabled with
-        | Some disabled -> Map.ofList [ "Disabled", resolveSlot ctx disabled ]
-        | None -> Map.empty
-    | NodeKind.FileUpload(spec) ->
-        match spec.Disabled with
-        | Some disabled -> Map.ofList [ "Disabled", resolveSlot ctx disabled ]
-        | None -> Map.empty
-    | NodeKind.DataGrid(spec) -> Map.ofList [ "Source", resolveSlot ctx spec.Source ]
-    | NodeKind.Chart(spec) -> Map.ofList [ "Source", resolveSlot ctx spec.Source ]
-    | NodeKind.Map(spec) -> Map.ofList [ "Source", resolveSlot ctx spec.Source ]
-    | _ -> Map.empty
-
-// ─── Per-NodeKind binding-slot lookup (getBindingValue, getDerivationTrace) ─
-//
-// ONE table of the Binding-typed slots a single-slot tool can address, read by
-// whichever reader the tool needs: `getBindingValue` resolves the slot,
-// `getDerivationTrace` (Phase 2749) traces it. The reader is told how the
-// renderer resolves the slot (generally, or as a numeric scalar) and when an
-// optional slot holds no binding, so a slot added here reaches both tools.
-// `None` means the slot is not declared on the node's kind; callers map it to a
-// `SlotNotFound` error.
 
 /// What a single-slot tool does with the slot it addresses.
 type private SlotReader<'R> =
@@ -153,46 +162,40 @@ type private SlotReader<'R> =
     /// A numeric slot the renderer resolves as a scalar (`Metric.Value`,
     /// `Metric.Trend`, `LabelValueRow.Value`).
     abstract Scalar: Binding<float> -> 'R
-    /// An optional slot that holds no binding.
+    /// A declared optional slot that holds no binding (the single absent-slot policy).
     abstract Absent: unit -> 'R
 
-let private readSlot<'Msg, 'R> (reader: SlotReader<'R>) (kind: NodeKind<'Msg>) (slot: string) : 'R option =
-    // An optional slot exists whether or not it holds a binding: an absent one
-    // is the reader's `Absent`, never `SlotNotFound`, so a caller tells "slot
-    // exists, no override" from "slot missing".
-    let optional (binding: Binding<'T> option) : 'R =
-        match binding with
-        | Some b -> reader.General b
-        | None -> reader.Absent()
+let private dispatchBoxedBinding<'R> (isScalar: bool) (reader: SlotReader<'R>) (boxed: obj) : 'R =
+    match boxed with
+    | :? Binding<float> as b -> if isScalar then reader.Scalar b else reader.General b
+    | :? Binding<bool> as b -> reader.General b
+    | :? Binding<int> as b -> reader.General b
+    | :? Binding<string> as b -> reader.General b
+    | :? Binding<Fuaran.Core.Table> as b -> reader.General b
+    | :? Binding<Map<string, obj> seq> as b -> reader.General b
+    | :? Binding<float list> as b -> reader.General b
+    | :? Binding<SelectOption list> as b -> reader.General b
+    | :? Binding<string list> as b -> reader.General b
+    | :? Binding<Fuaran.Core.JVal> as b -> reader.General b
+    | _ ->
+        let rec tryBindingElemType (t: System.Type | null) : System.Type option =
+            match t with
+            | null -> None
+            | cur when cur.IsGenericType && cur.GetGenericTypeDefinition() = bindingTypeDef ->
+                Some(cur.GetGenericArguments().[0])
+            | cur -> tryBindingElemType cur.BaseType
 
-    match kind, slot with
-    | NodeKind.Metric(spec), "Value" -> Some(reader.Scalar spec.Value)
-    | NodeKind.Metric(spec), "Trend" ->
-        Some(
-            match spec.Trend with
-            | Some trend -> reader.Scalar trend
-            | None -> reader.Absent()
-        )
-    | NodeKind.Sparkline(spec), "Source" -> Some(reader.General spec.Source)
-    | NodeKind.Progress(spec), "Fraction" -> Some(reader.General spec.Fraction)
-    | NodeKind.LabelValueRow(spec), "Value" -> Some(reader.Scalar spec.Value)
-    | NodeKind.Link(spec), "Href" -> Some(reader.General spec.Href)
-    | NodeKind.Stepper(spec), "ActiveStep" -> Some(reader.General spec.ActiveStep)
-    | NodeKind.Tabs(spec), "ActiveIndex" -> Some(reader.General spec.ActiveIndex)
-    | NodeKind.Tabs(spec), "ActiveTag" -> Some(optional spec.ActiveTag)
-    | NodeKind.Disclosure(spec), "Open" -> Some(reader.General spec.Open)
-    | NodeKind.Button(spec), "Disabled" -> Some(optional spec.Disabled)
-    | NodeKind.Select(spec), "Source" -> Some(reader.General spec.Source)
-    // A multi-select has no `Value` slot at all (Phase 1962).
-    | NodeKind.Select(spec), "Value" -> spec.Value |> Option.map reader.General
-    // Phase 130: the optional bound disabled-state of Select / Form / FileUpload.
-    | NodeKind.Select(spec), "Disabled" -> Some(optional spec.Disabled)
-    | NodeKind.Form(spec), "Disabled" -> Some(optional spec.Disabled)
-    | NodeKind.FileUpload(spec), "Disabled" -> Some(optional spec.Disabled)
-    | NodeKind.DataGrid(spec), "Source" -> Some(reader.General spec.Source)
-    | NodeKind.Chart(spec), "Source" -> Some(reader.General spec.Source)
-    | NodeKind.Map(spec), "Source" -> Some(reader.General spec.Source)
-    | _ -> None
+        let t = boxed.GetType() |> Unchecked.nonNull
+
+        match tryBindingElemType t with
+        | Some elemType ->
+            let m =
+                typeof<SlotReader<'R>>.GetMethod("General")
+                |> Unchecked.nonNull
+                |> fun gm -> gm.MakeGenericMethod([| elemType |])
+
+            m.Invoke(reader, [| boxed |]) |> Unchecked.nonNull |> unbox<'R>
+        | None -> failwithf "Generated.slotsOfBinding returned non-Binding payload of type %s" t.FullName
 
 /// The probe's reader: each slot resolved exactly as the renderer resolves it.
 let private probeReader (ctx: IntrospectionContext) : SlotReader<ResolvedBindingResult> =
@@ -200,6 +203,27 @@ let private probeReader (ctx: IntrospectionContext) : SlotReader<ResolvedBinding
         member _.General<'T>(binding: Binding<'T>) = resolveSlot ctx binding
         member _.Scalar binding = resolveScalarSlot ctx binding
         member _.Absent() = noOverride }
+
+let private extractBindings (ctx: IntrospectionContext) (node: Node<'Msg>) : Map<string, ResolvedBindingResult> =
+    let reader = probeReader ctx
+
+    Fuaran.UI.Generated.slotsOfBinding node
+    |> List.map (fun (wireName, boxed) ->
+        let slotName = toPascalCase wireName
+        slotName, dispatchBoxedBinding (isScalarSlot node.Kind slotName) reader boxed)
+    |> Map.ofList
+
+let private readSlot<'Msg, 'R> (reader: SlotReader<'R>) (node: Node<'Msg>) (slot: string) : 'R option =
+    match
+        Fuaran.UI.Generated.slotsOfBinding node
+        |> List.tryFind (fun (wireName, _) -> toPascalCase wireName = slot)
+    with
+    | Some(_, boxed) -> Some(dispatchBoxedBinding (isScalarSlot node.Kind slot) reader boxed)
+    | None ->
+        if declaredOptionalBindingSlots node.Kind |> List.contains slot then
+            Some(reader.Absent())
+        else
+            None
 
 // ─── Per-NodeKind props extraction ─────────────────────────────────────────
 //
@@ -687,6 +711,11 @@ let private liveTransformsOf (node: Node<'Msg>) : LiveTransformSite list =
 /// `fuaran.getNodeState(nodeId, options?)` — returns the full per-node
 /// observable state envelope. `includeKeys = []` returns every block
 /// (matches the §4i default); a non-empty list filters to those blocks.
+///
+/// The `bindings` block enumerates the node's bound slots from
+/// `Fuaran.UI.Generated.slotsOfBinding`; optional slots holding no binding are
+/// omitted (query them individually via `getBindingValue` to distinguish a
+/// declared optional slot holding `$none` from an undeclared slot).
 let getNodeState
     (ctx: IntrospectionContext)
     (includeKeys: IncludeKey list)
@@ -704,7 +733,7 @@ let getNodeState
 
         let bindings =
             if hasInclude includeKeys IncludeKey.Bindings then
-                Some(extractBindings ctx node.Kind)
+                Some(extractBindings ctx node)
             else
                 None
 
@@ -766,10 +795,12 @@ let getNodeState
 // ─── getBindingValue ───────────────────────────────────────────────────────
 
 /// `fuaran.getBindingValue(nodeId, slot)` — returns the resolved value (or
-/// typed BindingError) for a single Binding-typed slot. Returns
-/// `SlotNotFound` IntrospectError when the slot isn't declared on the
-/// node's kind; returns the resolution result (which may itself be a
-/// BindingError) otherwise.
+/// typed BindingError) for a single Binding-typed slot, read from
+/// `Fuaran.UI.Generated.slotsOfBinding`. Returns `SlotNotFound` when the slot
+/// is not declared on the node's kind or envelope; returns `Ok noOverride`
+/// (`Expression = "$none"`, `ResolvedValue = None`, `Source = Static`) when a
+/// declared optional slot holds no binding; returns the resolution result
+/// (which may itself be a BindingError) otherwise.
 let getBindingValue
     (ctx: IntrospectionContext)
     (root: Node<'Msg>)
@@ -779,9 +810,9 @@ let getBindingValue
     match findNode nodeId root with
     | None -> Error(nodeNotFound nodeId)
     | Some node ->
-        match readSlot (probeReader ctx) node.Kind slot with
+        match readSlot (probeReader ctx) node slot with
         | Some result -> Ok result
-        | None -> Error(slotNotFound node.Kind nodeId slot)
+        | None -> Error(slotNotFound node nodeId slot)
 
 // ─── getRenderedDom ────────────────────────────────────────────────────────
 
@@ -1067,9 +1098,9 @@ let getDerivationTrace
                 member _.Absent() =
                     Error Fuaran.UI.Derivation.DerivationRefusal.Absent }
 
-        match readSlot reader node.Kind slot with
+        match readSlot reader node slot with
         | Some traced -> Ok traced
-        | None -> Error(slotNotFound node.Kind nodeId slot)
+        | None -> Error(slotNotFound node nodeId slot)
 
 /// `fuaran.getDerivationTrace` as a tool call: `args` per
 /// `derivationTraceInputSchema`. `Ok` is the trace's canonical JSON

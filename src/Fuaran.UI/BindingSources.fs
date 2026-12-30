@@ -79,6 +79,31 @@ type ILiveTransformStore =
         site: string * pipeline: Fuaran.Compute.Transform list * source: Fuaran.Core.Table ->
             Result<Fuaran.Core.Table, string>
 
+/// Optional base class for an [[ILiveTransformStore]] that accepts a
+/// `Fuaran.Compute.Prepared` source directly (Phase 2820), preserving
+/// `PreparedSources` (Phase 1890) and `PreparedEdit` across the resolver
+/// boundary instead of dropping back to `DataFrame.toTable`.
+///
+/// An abstract CLASS rather than a second interface for the Fable reason
+/// `RefreshMarksStore` takes: the resolver discovers it by a type test on the
+/// `ILiveTransformStore` it was handed, and a type test against an interface
+/// does not survive Fable, whereas a class test (`instanceof`) does.
+///
+/// Existing `ILiveTransformStore` implementations are untouched and continue
+/// to dispatch through `Evaluate`. `TryEvaluatePrepared` defaults to `None` so
+/// a subclass that derives from this base only for a sibling capability (such
+/// as `RefreshMarksStore`) stays source-compatible without overriding it.
+[<AbstractClass>]
+type PreparedLiveTransformStore() =
+    /// Evaluate `pipeline` over the prepared `source` for the reader identified
+    /// by `site`, reusing and updating whatever primed state the store holds for
+    /// it. Return `None` to fall back to `ILiveTransformStore.Evaluate`.
+    abstract TryEvaluatePrepared:
+        site: string * pipeline: Fuaran.Compute.Transform list * source: Fuaran.Compute.Prepared ->
+            Result<Fuaran.Core.Table, string> option
+
+    default _.TryEvaluatePrepared(_, _, _) = None
+
 /// Data sources the renderer consults when it encounters a binding.
 /// Consumers (consumer apps, a future AI consumer) provide
 /// their own implementation; session 3a ships only the in-memory variant.
@@ -218,6 +243,29 @@ type SourceOutcome = Result<string * obj, SourceRefusal>
 /// changed and the source's name, the fresh result or the reason it cannot be had.
 type SourceResolver = ParameterChange list -> string -> Result<ResolvedSource, string>
 
+/// A batch of parameter changes stamped with the monotonic sequence number of
+/// the asking that produced them (Phase 2558). `ParameterChange` itself remains
+/// unchanged (additive); the sequence number orders concurrent async askings so
+/// out-of-order answers are judged by one newest-wins rule.
+type SequencedParameterChange =
+    { Sequence: int
+      Changes: ParameterChange list }
+
+/// The host's async resolver for a query-bound source (Phase 2558): the
+/// Fable-portable async twin of [[SourceResolver]]. Given the parameters that
+/// changed and the source's name, the fresh result or the reason it cannot be
+/// had.
+type SourceResolverAsync = ParameterChange list -> string -> Async<Result<ResolvedSource, string>>
+
+/// Pure newest-wins state for out-of-order re-resolution answers (Phase 2558).
+/// One monotonic sequence counter and, per source name, the sequence number of
+/// the newest asking that targets it. An answer is admitted for a source if and
+/// only if its sequence matches the newest asking recorded for that source; any
+/// older answer is discarded and never drawn.
+type ReResolutionState =
+    { LastSequence: int
+      NewestBySource: Map<string, int> }
+
 /// A column a page projection reads (Phase 3014, WIRE_FORMAT §32.10): a field
 /// the chart drawing the projection's source names, or that chart's series by
 /// its position in the order the chart draws them — the one way to reach a
@@ -298,6 +346,21 @@ module BindingSources =
         |> List.distinct
         |> List.sort
 
+    let private judgeAnswer
+        (check: string -> Schema -> string list)
+        (name: string)
+        (answer: Result<ResolvedSource, string>)
+        : SourceOutcome =
+        let refuse reason =
+            Error { Source = name; Reason = reason }
+
+        match answer with
+        | Error reason -> refuse reason
+        | Ok r ->
+            match r.Schema |> Option.map (check name) |> Option.defaultValue [] with
+            | [] -> Ok(name, r.Value)
+            | defects -> refuse (String.concat "; " defects)
+
     /// Ask the host's resolver again for exactly the sources that depend on
     /// `changes` (Phase 2523) and say what became of each.
     ///
@@ -316,21 +379,87 @@ module BindingSources =
         : SourceOutcome list =
         dependentsOf sources changes
         |> List.map (fun name ->
-            let refuse reason =
-                Error { Source = name; Reason = reason }
-
             let answer =
                 try
                     resolve changes name
                 with ex ->
                     Error ex.Message
 
-            match answer with
-            | Error reason -> refuse reason
-            | Ok r ->
-                match r.Schema |> Option.map (check name) |> Option.defaultValue [] with
-                | [] -> Ok(name, r.Value)
-                | defects -> refuse (String.concat "; " defects))
+            judgeAnswer check name answer)
+
+    /// Ask the host's async resolver again for exactly the sources that depend
+    /// on `changes` (Phase 2558) and say what became of each — the Fable-portable
+    /// async twin of [[reResolve]]. Each dependent is asked, judged by `check`,
+    /// and any thrown exception is turned into a named refusal. Nothing beyond
+    /// the dependents is asked.
+    let reResolveAsync
+        (resolve: SourceResolverAsync)
+        (check: string -> Schema -> string list)
+        (sources: BindingSources)
+        (changes: ParameterChange list)
+        : Async<SourceOutcome list> =
+        let resolveOne name =
+            async {
+                let! answer =
+                    async {
+                        try
+                            return! resolve changes name
+                        with ex ->
+                            return Error ex.Message
+                    }
+
+                return judgeAnswer check name answer
+            }
+
+        match dependentsOf sources changes with
+        | [] -> async { return [] }
+        | [ single ] ->
+            async {
+                let! outcome = resolveOne single
+                return [ outcome ]
+            }
+        | targets ->
+            async {
+                let! outcomes = targets |> List.map resolveOne |> Async.Parallel
+                return Array.toList outcomes
+            }
+
+    /// The initial newest-wins state: no askings recorded yet (Phase 2558).
+    let emptyReResolutionState: ReResolutionState =
+        { LastSequence = 0
+          NewestBySource = Map.empty }
+
+    /// The source name an outcome answers (Phase 2558).
+    let outcomeSource (outcome: SourceOutcome) : string =
+        match outcome with
+        | Ok(name, _) -> name
+        | Error refusal -> refusal.Source
+
+    /// Begin a new asking for `changes` over `targets` (Phase 2558): advances
+    /// the monotonic sequence number by one, stamps `changes` with it, and
+    /// records it as the newest asking for every source in `targets`.
+    let beginAsking
+        (targets: string list)
+        (changes: ParameterChange list)
+        (state: ReResolutionState)
+        : SequencedParameterChange * ReResolutionState =
+        let sequence = state.LastSequence + 1
+
+        let newest =
+            targets
+            |> List.fold (fun acc key -> Map.add key sequence acc) state.NewestBySource
+
+        { Sequence = sequence
+          Changes = changes },
+        { LastSequence = sequence
+          NewestBySource = newest }
+
+    /// The newest-wins rule (Phase 2558): keep only the outcomes whose asking
+    /// `sequence` is still the newest recorded for that outcome's source in
+    /// `state`. Stale answers are discarded and never drawn.
+    let admitOutcomes (state: ReResolutionState) (sequence: int) (outcomes: SourceOutcome list) : SourceOutcome list =
+        outcomes
+        |> List.filter (fun outcome -> Map.tryFind (outcomeSource outcome) state.NewestBySource = Some sequence)
 
     /// Fold `outcomes` into `sources` (Phase 2523): a fresh value replaces the
     /// source's result; a refusal replaces it with the [[SourceRefusal]].
@@ -345,3 +474,14 @@ module BindingSources =
                 sources.QueryResults
 
         { sources with QueryResults = results }
+
+    /// Fold `outcomes` into `sources` under the newest-wins rule (Phase 2558):
+    /// only outcomes whose `sequence` is still the newest for their source in
+    /// `state` are applied; stale answers leave `sources` untouched.
+    let applySequencedOutcomes
+        (state: ReResolutionState)
+        (sequence: int)
+        (sources: BindingSources)
+        (outcomes: SourceOutcome list)
+        : BindingSources =
+        admitOutcomes state sequence outcomes |> applyOutcomes sources

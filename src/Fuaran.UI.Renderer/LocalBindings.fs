@@ -428,7 +428,7 @@ let dispatchFormCommit (formElement: Browser.Types.Element) : unit =
     evt.initEvent ("fuaran-form-commit", true, true)
     formElement.dispatchEvent (evt) |> ignore
 
-// ─── Query-bound sources re-resolve on a parameter write (Phase 2523) ───────
+// ─── Query-bound sources re-resolve on a parameter write (Phase 2523, 2558) ─
 //
 // The browser-driven twin of the server driver's re-resolution. A request
 // parameter lives in the State or Filter store, so the one place that sees every
@@ -437,19 +437,27 @@ let dispatchFormCommit (formElement: Browser.Types.Element) : unit =
 // dispatch gate is not consulted differently: a write that was refused never
 // reaches the store, so it never reaches this.
 //
+// Phase 2558: `resolve` is `SourceResolverAsync` so a browser resolver reaching
+// its data over the wire uses the language tier's seam directly. Out-of-order
+// answers are governed by `BindingSources.beginAsking` / `admitOutcomes`: only
+// the answer to the newest asking for each source is written to `QueryStore`;
+// any stale answer is discarded and never drawn.
+//
 // The outcomes go into `QueryStore`, which the renderer already merges over the
 // host's `QueryResults` per render and re-paints readers of when a name is
 // written. A refused source is written as its `SourceRefusal`, which
 // `BindingResolver` answers with an error naming the source, so the stale value
 // under the host bag is hidden by the store rather than shown.
 
-/// Re-resolve, on every change to a request parameter named in
-/// `sources().ParameterDependents`, exactly the sources that depend on it.
-/// `check` is the typed check (`QueryBinding.check` over the tree the caller
-/// renders). Returns the unsubscribe thunk.
+/// Re-resolve asynchronously, on every change to a request parameter named in
+/// `sources().ParameterDependents`, exactly the sources that depend on it,
+/// discarding stale out-of-order answers under the language tier's newest-wins
+/// rule (Phase 2523, Phase 2558). `check` is the typed check
+/// (`QueryBinding.check` over the tree the caller renders). Returns the
+/// unsubscribe thunk.
 let attachParameterReResolution
     (sources: unit -> Fuaran.UI.BindingSources)
-    (resolve: Fuaran.UI.SourceResolver)
+    (resolve: Fuaran.UI.SourceResolverAsync)
     (check: string -> Fuaran.Core.Schema -> string list)
     : unit -> unit =
     let parameters = (sources ()).ParameterDependents |> Map.toList |> List.map fst
@@ -459,6 +467,38 @@ let attachParameterReResolution
 
     let seen: Map<string, obj option> ref =
         ref (parameters |> List.map (fun p -> p, current p) |> Map.ofList)
+
+#if !FABLE_COMPILER
+    let gate = obj ()
+#endif
+    let mutable newest = Fuaran.UI.BindingSources.emptyReResolutionState
+    let mutable detached = false
+
+    let beginAsking targets changes =
+#if !FABLE_COMPILER
+        lock gate (fun () ->
+            let sequenced, next = Fuaran.UI.BindingSources.beginAsking targets changes newest
+            newest <- next
+            sequenced)
+#else
+        let sequenced, next = Fuaran.UI.BindingSources.beginAsking targets changes newest
+        newest <- next
+        sequenced
+#endif
+
+    let admitIfAttached sequence outcomes =
+#if !FABLE_COMPILER
+        lock gate (fun () ->
+            if detached then
+                []
+            else
+                Fuaran.UI.BindingSources.admitOutcomes newest sequence outcomes)
+#else
+        if detached then
+            []
+        else
+            Fuaran.UI.BindingSources.admitOutcomes newest sequence outcomes
+#endif
 
     let onWrite () =
         let changes =
@@ -476,15 +516,33 @@ let attachParameterReResolution
 
                 change)
 
-        for outcome in Fuaran.UI.BindingSources.reResolve resolve check (sources ()) changes do
-            match outcome with
-            | Ok(name, value) -> QueryStore.set name value
-            | Error refusal -> QueryStore.set refusal.Source (Unchecked.nonNull (box refusal))
+        if not (List.isEmpty changes) then
+            let currentSources = sources ()
+            let targets = Fuaran.UI.BindingSources.dependentsOf currentSources changes
+
+            if not (List.isEmpty targets) then
+                let sequenced = beginAsking targets changes
+
+                async {
+                    let! outcomes =
+                        Fuaran.UI.BindingSources.reResolveAsync resolve check currentSources sequenced.Changes
+
+                    for outcome in admitIfAttached sequenced.Sequence outcomes do
+                        match outcome with
+                        | Ok(name, value) -> QueryStore.set name value
+                        | Error refusal -> QueryStore.set refusal.Source (Unchecked.nonNull (box refusal))
+                }
+                |> Async.StartImmediate
 
     let keys = Set.ofList parameters
     let stopState = StateStore.subscribeKeys keys onWrite
     let stopFilter = FilterStore.subscribeKeys keys onWrite
 
     fun () ->
+#if !FABLE_COMPILER
+        lock gate (fun () -> detached <- true)
+#else
+        detached <- true
+#endif
         stopState ()
         stopFilter ()

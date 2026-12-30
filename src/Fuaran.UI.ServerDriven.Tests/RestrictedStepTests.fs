@@ -383,6 +383,295 @@ let measure () =
                 c.Graph
                 c.Identical
 
+// ─── Phase 2820 — store remedies on the same board (FUARAN_STEP_COST=1) ─────
+
+/// Store variants measured on 1762's board (Phase 2820):
+/// 1) pre-2820 per-site diff (`prior = source` structural scan + per-site `Delta.diff` over `Table`),
+/// 2) shipped `LiveTransformStore` (shared diff once per version + `PreparedLiveTransformStore`),
+/// 3) counterfactual reference-when-undiffed (`evalPrepared` no prime, and `FullRefresh` re-prime),
+/// 4) shipped `LiveTransformStore` + `LiveTransform.applyEdit` (`GridEditLog`, op-derived over `Prepared`).
+let private measureStoreRemedies () =
+    let actor = Actor.Human "step-cost-bench"
+    let idw = RowIdentity.byColumn "id"
+
+    let makePerSiteDiffStore () =
+        let states =
+            System.Collections.Generic.Dictionary<string, IncrementalEval * Table>()
+
+        { new Fuaran.UI.ILiveTransformStore with
+            member _.Evaluate(site, pipeline, table) =
+                match states.TryGetValue site with
+                | true, (priorEval, priorTable) when
+                    obj.ReferenceEquals(priorTable, table)
+                    && Incremental.pipelineOf priorEval = pipeline
+                    ->
+                    Ok(Incremental.result priorEval)
+                | false, _ ->
+                    Incremental.primeOn idw pipeline table
+                    |> Result.map (fun st ->
+                        states[site] <- (st, table)
+                        Incremental.result st)
+                    |> Result.mapError DataFrame.errorString
+                | true, (priorEval, priorTable) ->
+                    let delta =
+                        if obj.ReferenceEquals(priorTable, table) || priorTable = table then
+                            Delta.empty idw.Scheme
+                        else
+                            match Delta.diff idw priorTable table with
+                            | Ok d -> d
+                            | Error _ -> FullRefresh
+
+                    Incremental.refreshOn idw pipeline priorEval delta table
+                    |> Result.map (fun st ->
+                        states[site] <- (st, table)
+                        Incremental.result st)
+                    |> Result.mapError DataFrame.errorString }
+
+    let makeRefDirectStore () =
+        let states =
+            System.Collections.Generic.Dictionary<string, Table * Transform list * Table>()
+
+        { new Fuaran.UI.PreparedLiveTransformStore() with
+            override _.TryEvaluatePrepared(site, pipeline, prep) =
+                let table = DataFrame.toTable prep
+
+                let res =
+                    match states.TryGetValue site with
+                    | true, (priorTable, priorPipe, priorRes) when
+                        obj.ReferenceEquals(priorTable, table) && priorPipe = pipeline
+                        ->
+                        Ok priorRes
+                    | _ ->
+                        DataFrame.evalPrepared DataFrame.noResolve Map.empty pipeline prep
+                        |> Result.map (fun r ->
+                            states[site] <- (table, pipeline, r)
+                            r)
+                        |> Result.mapError DataFrame.errorString
+
+                Some res
+          interface Fuaran.UI.ILiveTransformStore with
+              member _.Evaluate(site, pipeline, table) =
+                  match states.TryGetValue site with
+                  | true, (priorTable, priorPipe, priorRes) when
+                      obj.ReferenceEquals(priorTable, table) && priorPipe = pipeline
+                      ->
+                      Ok priorRes
+                  | _ ->
+                      DataFrame.evalPipelineInEnv Map.empty pipeline table
+                      |> Result.map (fun r ->
+                          states[site] <- (table, pipeline, r)
+                          r)
+                      |> Result.mapError DataFrame.errorString }
+
+    let makeRefReprimeStore () =
+        let states =
+            System.Collections.Generic.Dictionary<string, IncrementalEval * Table>()
+
+        { new Fuaran.UI.PreparedLiveTransformStore() with
+            override _.TryEvaluatePrepared(site, pipeline, prep) =
+                let table = DataFrame.toTable prep
+
+                let res =
+                    match states.TryGetValue site with
+                    | true, (priorEval, priorTable) when
+                        obj.ReferenceEquals(priorTable, table)
+                        && Incremental.pipelineOf priorEval = pipeline
+                        ->
+                        Ok(Incremental.result priorEval)
+                    | false, _ ->
+                        Incremental.primeOnPrepared idw pipeline prep
+                        |> Result.map (fun st ->
+                            states[site] <- (st, table)
+                            Incremental.result st)
+                        |> Result.mapError DataFrame.errorString
+                    | true, (priorEval, priorTable) ->
+                        let delta =
+                            if obj.ReferenceEquals(priorTable, table) then
+                                Delta.empty idw.Scheme
+                            else
+                                FullRefresh
+
+                        Incremental.refreshOnPrepared idw pipeline priorEval delta prep
+                        |> Result.map (fun st ->
+                            states[site] <- (st, table)
+                            Incremental.result st)
+                        |> Result.mapError DataFrame.errorString
+
+                Some res
+          interface Fuaran.UI.ILiveTransformStore with
+              member _.Evaluate(site, pipeline, table) =
+                  Incremental.primeOn idw pipeline table
+                  |> Result.map Incremental.result
+                  |> Result.mapError DataFrame.errorString }
+
+    printfn ""
+
+    printfn
+        "| rows | write | resolve (full) | per-site diff (pre-2820) | 1x Delta.diff | shipped store (shared diff) | ref (evalPrepared, no prime) | ref (FullRefresh re-prime) | shipped store (applyEdit) | diff calls (shipped) | cached after wave | all identical |"
+
+    printfn "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
+
+    for rows in [ 1000; 10000 ] do
+        for name, msg in [ "one key (target-03)", targetWrite; "one order (site 05)", rowWrite rows ] do
+            let before = board rows
+            let after = update (nonNull msg) before
+            let refBefore = resolveSites (sourcesOf None before)
+            let refAfter = resolveSites (sourcesOf None after)
+
+            match msg with
+            | EditRow _ ->
+                if refAfter[5] = refBefore[5] then
+                    failwith "falsifier: site 5 top-10 did not move on EditRow"
+            | SetTarget _ -> ()
+
+            let resolveFull = time (fun () -> resolveSites (sourcesOf None after))
+
+            let singleDiff =
+                match msg with
+                | SetTarget _ -> 0.0
+                | EditRow _ ->
+                    let tb = DataFrame.toTable before.Orders
+                    let ta = DataFrame.toTable after.Orders
+                    time (fun () -> Delta.diff idw tb ta)
+
+            let perSiteDiff =
+                [ for i in 1 .. warm + samples ->
+                      let seam = makePerSiteDiffStore ()
+                      resolveSites (sourcesOf (Some seam) before) |> ignore
+                      let sources = sourcesOf (Some seam) after
+                      let sw = Stopwatch.StartNew()
+                      let out = resolveSites sources
+                      let ms = sw.Elapsed.TotalMilliseconds
+
+                      if i = warm + 1 && out <> refAfter then
+                          failwith "perSiteDiff mismatch"
+
+                      i, ms ]
+                |> List.filter (fun (i, _) -> i > warm)
+                |> List.map snd
+                |> median
+
+            let mutable shippedDiffCalls = -1
+            let mutable shippedCachedAfter = -1
+
+            let shippedShared =
+                [ for i in 1 .. warm + samples ->
+                      let store = LiveTransformStore(LiveTransformDefaults.Capacity, "id")
+                      let seam = store :> Fuaran.UI.ILiveTransformStore
+                      resolveSites (sourcesOf (Some seam) before) |> ignore
+                      let sources = sourcesOf (Some seam) after
+                      let sw = Stopwatch.StartNew()
+                      let out = resolveSites sources
+                      let ms = sw.Elapsed.TotalMilliseconds
+
+                      if i = warm + 1 then
+                          if out <> refAfter then
+                              failwith "shippedShared mismatch"
+
+                          shippedDiffCalls <- store.DiffComputations
+                          shippedCachedAfter <- store.CachedDiffs
+
+                      i, ms ]
+                |> List.filter (fun (i, _) -> i > warm)
+                |> List.map snd
+                |> median
+
+            let refDirect =
+                [ for i in 1 .. warm + samples ->
+                      let seam = (makeRefDirectStore () :> obj) :?> Fuaran.UI.ILiveTransformStore
+                      resolveSites (sourcesOf (Some seam) before) |> ignore
+                      let sources = sourcesOf (Some seam) after
+                      let sw = Stopwatch.StartNew()
+                      let out = resolveSites sources
+                      let ms = sw.Elapsed.TotalMilliseconds
+
+                      if i = warm + 1 && out <> refAfter then
+                          failwith "refDirect mismatch"
+
+                      i, ms ]
+                |> List.filter (fun (i, _) -> i > warm)
+                |> List.map snd
+                |> median
+
+            let refReprime =
+                [ for i in 1 .. warm + samples ->
+                      let seam = (makeRefReprimeStore () :> obj) :?> Fuaran.UI.ILiveTransformStore
+                      resolveSites (sourcesOf (Some seam) before) |> ignore
+                      let sources = sourcesOf (Some seam) after
+                      let sw = Stopwatch.StartNew()
+                      let out = resolveSites sources
+                      let ms = sw.Elapsed.TotalMilliseconds
+
+                      if i = warm + 1 && out <> refAfter then
+                          failwith "refReprime mismatch"
+
+                      i, ms ]
+                |> List.filter (fun (i, _) -> i > warm)
+                |> List.map snd
+                |> median
+
+            let shippedApplyEdit =
+                [ for i in 1 .. warm + samples ->
+                      let store = LiveTransformStore(LiveTransformDefaults.Capacity, "id")
+                      let seam = store :> Fuaran.UI.ILiveTransformStore
+                      let log0 = GridEditLog.create actor 10 (ordersTable rows Map.empty)
+
+                      let b0 =
+                          { before with
+                              Orders = GridEditLog.current log0 }
+
+                      resolveSites (sourcesOf (Some seam) b0) |> ignore
+
+                      let b1 =
+                          match msg with
+                          | SetTarget(site, v) ->
+                              { b0 with
+                                  Targets = Map.add site v b0.Targets }
+                          | EditRow(row, v) ->
+                              let edit: GridEdit =
+                                  { Key = ordersKey
+                                    RowKeyField = Some "id"
+                                    Op = SetCell("value", row, Float v) }
+
+                              let log1, _ =
+                                  match LiveTransform.applyEdit store edit log0 with
+                                  | Ok x -> x
+                                  | Error e -> failwithf "applyEdit refused: %A" e
+
+                              { b0 with
+                                  Orders = GridEditLog.current log1 }
+
+                      let sources = sourcesOf (Some seam) b1
+                      let sw = Stopwatch.StartNew()
+                      let out = resolveSites sources
+                      let ms = sw.Elapsed.TotalMilliseconds
+
+                      if i = warm + 1 then
+                          if out <> refAfter then
+                              failwith "shippedApplyEdit mismatch"
+
+                          if store.DiffComputations <> 0 then
+                              failwithf "applyEdit diffed %d times" store.DiffComputations
+
+                      i, ms ]
+                |> List.filter (fun (i, _) -> i > warm)
+                |> List.map snd
+                |> median
+
+            printfn
+                "| %d | %s | %.3f | %.3f | %.3f | %.3f | %.3f | %.3f | %.3f | %d | %d | true |"
+                rows
+                name
+                resolveFull
+                perSiteDiff
+                singleDiff
+                shippedShared
+                refDirect
+                refReprime
+                shippedApplyEdit
+                shippedDiffCalls
+                shippedCachedAfter
+
 // ─── The structural legs (every gate) ───────────────────────────────────────
 
 /// A board whose league tables stay BOUND in the tree and are resolved by the
@@ -511,5 +800,7 @@ let restrictedStepTests =
               match Environment.GetEnvironmentVariable "FUARAN_STEP_COST" with
               | null
               | "" -> skiptest "set FUARAN_STEP_COST=1 to print the step cost breakdown"
-              | _ -> measure ()
+              | _ ->
+                  measure ()
+                  measureStoreRemedies ()
           } ]

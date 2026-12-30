@@ -27,6 +27,7 @@ This document declares which Fuaran *language-tier* surfaces are stable, what co
 | `Fuaran.UI.Program` | Apache-2.0 | pre-1.0 — arrived in 0.91.0 (fuaran#2012, renamed fuaran#2022), see that slot |
 | `Fuaran.UI.Program.Server` | Apache-2.0 | pre-1.0 — arrived in 0.91.0 (fuaran#2012, renamed fuaran#2022), see that slot |
 | `Fuaran.UI.MVU` | Apache-2.0 | pre-1.0 — arrives in 0.117.0 (fuaran#3175), see that slot |
+| `Fuaran.UI.Profiles` | Apache-2.0 | pre-1.0 — arrives in 0.127.0 (Phase 2771); mechanism is surface, `publishing` profile contents are draft, see that slot |
 
 The language tier is licensed **Apache-2.0**. See [`LICENSE`](LICENSE).
 
@@ -7840,6 +7841,110 @@ keep their exact types and signatures.
   - Both `Email` and `AdaptiveCard` now share the internal `Email.validateHostLimits` and `Email.checkSerializedBytes`
     helpers; `AdaptiveCard`'s public API and behaviour are unchanged.
 
+### What rides this slot — Phase 2820 (shared-source diffing in `LiveTransformStore` and additive `PreparedLiveTransformStore` seam)
+
+**Class: ADDITIVE (minor).** No existing public type, interface, or signature moves or breaks; no wire byte or golden
+changes. Rides the standing untagged `0.127.0` draft without raising its class.
+
+- **`LiveTransformStore` diffs each shared `(identityColumn, before, after)` table pair once per source version** and
+  shares the resulting `TableDelta` across every site advancing between those two references, instead of running
+  `Delta.diff` once per site. Cached diffs are pruned immediately once no live site still references `before` or
+  `after` (including on LRU eviction and `Clear()`), so the store retains no table the sites no longer reference.
+- **New additive base class `Fuaran.UI.PreparedLiveTransformStore`** (inherited by
+  `Fuaran.UI.Renderer.BindingResolver.RefreshMarksStore`, with a default `TryEvaluatePrepared` returning `None` so any
+  existing `ILiveTransformStore` or `RefreshMarksStore` implementation remains source- and binary-compatible).
+  `BindingResolver` dispatches `Prepared` sources to `TryEvaluatePrepared` when implemented, and `LiveTransformStore`
+  implements it via `EvaluatePrepared`, preserving `PreparedSources` and `PreparedEdit` across priming and refresh
+  rather than dropping back to `DataFrame.toTable`.
+- **New observability properties on `LiveTransformStore`:** `DiffComputations` (cumulative `Delta.diff` calls since
+  construction or `Clear()`) and `CachedDiffs` (live shared-diff entries currently held).
+- **Internal hot-path cleanups:** dropped the redundant primitive-boxing `prior.Source = source` structural scan ahead
+  of `Delta.diff` (using unboxed `Delta.diffByOrdinal` only on the unkeyed `identityColumn = ""` branch for identical
+  static tables), and replaced `GridEditLog.chain`'s O(n) `log.Versions @ [ after ]` and in-fold `List.length` with an
+  O(1)-amortized two-list version queue and tracked record count.
+- **Measurements and verdict recorded in `docs/SERVER-DRIVEN-STEP-COST.md`** (`## Phase 2820`): on the 24-site,
+  10,000-row board, whole-table write resolution drops from `9.49–12.82 ms` to `1.49–2.54 ms` (`1` diff instead of
+  `24`), and `applyEdit` drops from `38.31 ms` to `1.15–1.33 ms` (`29–33×` faster via `PreparedLiveTransformStore`).
+
+### What rides this slot — Phase 2771 (new package `Fuaran.UI.Profiles`, with the draft `publishing` profile)
+
+**Class: additive.** Adds the Fable-portable `Fuaran.UI.Profiles` package (`docs/DECISIONS.md` D102) and its
+profile-agnostic vocabulary and schema-narrowing entry points in `Fuaran.UI.Ops.SchemaGen`. No existing type,
+member, wire byte, or corpus golden changes; a tree valid under any profile is an ordinary wire `Node` that every
+existing renderer and host already accepts.
+
+- **Public surface (the generic profile mechanism):**
+  - `Fuaran.UI.Profiles`: `ProfileDocument`, `ProfileCodecErrorCode`, `ProfileCodecError`, `ProfileLoadErrorCode`,
+    `ProfileLoadError`, opaque `LoadedProfile`, `ProfileDecodeErrorCode`, `ProfileDecodeError`, and `Profile`
+    (`encodeDocument`, `decodeDocument`, `check`, `load`, `document`, `name`, `toDecodePolicy`, `decodeNode`,
+    `decodeNodeObj`, `generateToolSchema`, `generateDescription`).
+  - `Fuaran.UI.Ops.SchemaGen`: `KindVocabulary`, `LanguageVocabulary`, `languageVocabulary`, `WireConstructKind`,
+    `WireConstruct`, `collectNodeConstructs`, `SchemaSubset`, and `subsetNodeSchema` (carries no profile names or
+    profile-specific policy).
+- **Draft package content (`profiles/publishing.*`):** `Fuaran.UI.Profiles` packs `profiles/publishing.profile.json`
+  (`2,021` bytes), `profiles/publishing.schema.json` (`32,778` bytes / `8,616` `o200k_base` tokens, within the
+  `40,000`-byte / `10,000`-token budget; `-89.1%` bytes vs the full `300,084`-byte `schema.json`), and
+  `profiles/publishing.description.md` (`2,596` bytes / `677` `o200k_base` tokens, within the `4,000`-byte /
+  `1,000`-token budget). **The `publishing` profile's contents are explicitly marked DRAFT:** which kinds, fields,
+  binding forms, data-source shapes, pipeline verbs, and expression forms belong in `publishing` carries no wire or
+  cross-version conformance claim until an authoring evaluation exercises it; the generic `Profile` mechanism and
+  `ProfileDocument` codec are the package's supported surface.
+
+### What rides this slot — Phase 2558 (an async form of the re-resolution seam and one newest-wins rule)
+
+**Class: ADDITIVE on `Fuaran.UI` and `Fuaran.UI.ServerDriven`; BREAKING (signature) on `Fuaran.UI.Renderer.LocalBindings.attachParameterReResolution` (rides the standing breaking draft `0.127.0`).** No wire byte or golden changes, and the dispatch gate's behaviour and census are unchanged.
+
+- **`Fuaran.UI` (`BindingSources.fs`) — additive:** adds `SequencedParameterChange`, `SourceResolverAsync`,
+  `ReResolutionState`, `BindingSources.emptyReResolutionState`, `BindingSources.outcomeSource`,
+  `BindingSources.beginAsking`, `BindingSources.admitOutcomes`, `BindingSources.applySequencedOutcomes`, and
+  `BindingSources.reResolveAsync`. The synchronous seam (`ParameterChange`, `SourceResolver`,
+  `BindingSources.reResolve`, `BindingSources.applyOutcomes`) remains unchanged. All additions are Fable-portable.
+- **`Fuaran.UI.ServerDriven` (`Driver.fs`) — additive:** adds `SourceReResolutionAsync<'Msg>`,
+  `DriverServices.ReResolutionAsync` (default `None` in `DriverServices.create`; a full `DriverServices` record literal
+  gains `ReResolutionAsync = None`, FS0764), `ReResolutionTracker`, `Driver.resolveEventAsync`, and `Driver.stepAsync`,
+  sharing the exact G1 and `CanDispatch` gate with the synchronous `step` and enforcing `BindingSources`'s newest-wins
+  rule across concurrent askings.
+- **`Fuaran.UI.Renderer` (`LocalBindings.fs`):** `LocalBindings.attachParameterReResolution` now takes
+  `Fuaran.UI.SourceResolverAsync` instead of `Fuaran.UI.SourceResolver` and enforces `BindingSources`'s newest-wins
+  rule (`beginAsking` / `admitOutcomes`) so out-of-order async answers leave the newer drawn in `QueryStore` and
+  discard stale answers (and late answers arriving after detach). Synchronous callers wrap their resolver as
+  `fun changes name -> async { return syncResolve changes name }`.
+
+### What rides this slot — Phase 2397 (the combobox reads a non-string resolved value as text)
+
+**Class: ADDITIVE (behaviour fix).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or
+golden does. A text-reading control or attribute bound to a state or filter key holding a numeric or boolean scalar now
+displays that scalar as text instead of throwing under Fable (`toLowerCase` / `trim is not a function`) or dropping the
+value on .NET.
+
+- **`BindingResolver.resolveScalarWithField` (`resolveScalarText` / `tryResolveScalarText` and its numeric/bool twins)**
+  now coerces any resolved `State`, `Filter`, `Local`, or other binding value through `resolvedToCell` and the slot's
+  coercion rather than falling through to generic `unbox<'T>`. Raw scalars (`int`, `float`, `int64`, `bool`) and wire
+  `JVal` scalars project identically on .NET and Fable, and composite values (`JArr`, `JObj`, host objects) are refused
+  with `Errored` / `None`.
+- **Every renderer arm reading a `Binding<string>`** — `Combobox` (form field and filter chip), `SegmentedChoice`
+  keyboard walk, `Binding.Local` text input, `InputPlan.fieldText` (shared by `Text`, `TextArea`, `DateTime`, `Choice`,
+  `SegmentedChoice`, `Combobox` SSR floor, `Color`, and single `Select`), `TabsModel.ofSpec` (`ActiveTag`),
+  `MediaPlan` (`Link.Href`, `Image.Src`, `Media.Src`, `Embed.Src`, `acceptedMediaUrl`), `DrawingSvg` (`Fill`, `Stroke`),
+  and the server `AdaptiveCard` / `Email` URL readers — now resolves through `BindingResolver.tryResolveScalarText`.
+
+### What rides this slot — Phase 2343 (the binding-slot enumerator is generated, and the AI tools read it)
+
+**Class: ADDITIVE.** `Fuaran.UI.Generated` gains `slotsOfBinding : Node<'Msg> -> (string * obj) list` (requested via
+`Derivation.SlotsOf "Binding"` in `src/Fuaran.UI.Idl/Support.fs`), enumerating every present `Binding`-typed field on a
+node's kind spec and envelope (`Visible`). No wire byte or golden changes.
+
+- **`Fuaran.UI.AiTools.Tools` reads `Generated.slotsOfBinding` in place of its hand-written binding-slot tables.**
+  `getNodeState`, `getBindingValue`, and `getDerivationTrace` now reach every binding slot in the IDL vocabulary
+  (including `DataGrid.RowTotal`, `Embed.Src`, `Image.Src`, `Media.Src`, `Modal.Open`, `Select.Values`, `Switch.On`,
+  `Toast.Open`, and `Node.Visible`) by regeneration alone.
+- **One absent-optional-slot policy across the AI tool surface**, documented in `Fuaran.UI.AiTools/README.md` and
+  `Tools.fs`: `getNodeState.bindings` enumerates only currently bound slots (matching `Generated.slotsOfBinding`),
+  while single-slot tools distinguish a declared optional slot holding no binding (`getBindingValue` returns `Ok` with
+  `$none` / `ResolvedValue = None`; `getDerivationTrace` returns `Ok (Error DerivationRefusal.Absent)`, wire code
+  `"absent"`) from an undeclared slot (`Error SlotNotFound`). Single-select `Select.Value` when `None` now follows
+  this same policy instead of returning `SlotNotFound`.
+
 ### What rides this slot — Phase 3305 (a duration and a relative time of any size are formatted)
 
 **Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden
@@ -8050,6 +8155,35 @@ answer does: `Fuaran.Compute.*` 0.55.2 has the sources of 0.55.1, on the same `F
 **What a consumer pays.**
 
 - **`Fuaran.Compute.*` 0.55.2** is the version the packages depend on. A consumer that pins 0.55.1 raises it.
+
+### What rides this slot — Phase 1763 (recompute footprint and elapsed time as telemetry)
+
+**Class: additive.** No existing sink contract changes: `IFuaranTelemetrySink` stays at its six members (still pinned by
+`ProviderSubjectTests.fs`), and `NoOpSink` is unchanged.
+
+**What a consumer gains.**
+
+- **`RecomputeTelemetry`, `DeclinedSite`, `RecomputeClock`, and `IRecomputeTelemetrySink`** in
+  `Fuaran.UI.Telemetry.Abstractions` (Fable-portable): one record per state write or live-transform evaluation carrying
+  `WriteId`, `KeysWritten`, `SitesDirty`, `SitesReused`, `SitesDeclined` (each with its stable decline-reason token),
+  `RowsEvaluated`, `ElapsedMs`, and `Timestamp`. The clock is supplied by the host through `RecomputeClock`; the
+  language tier reads no clock itself.
+- **`InMemorySink` and `ConsoleSink`** in `Fuaran.UI.Telemetry.Default` implement `IRecomputeTelemetrySink` alongside
+  `IFuaranTelemetrySink` (`InMemorySink.RecomputeRecords`, `ConsoleSink` `[fuaran.telemetry] recompute ...` lines), and
+  `RecomputeClock.system` supplies the default Fable-portable monotonic + UTC host clock. `NoOpSink` is untouched.
+- **`LiveTransformStore`** in `Fuaran.UI.ServerDriven` gains an opt-in `LiveTransformTelemetry` constructor parameter,
+  `EvaluateWithContext`, and `LiveTransform.initSessionWithTelemetry` to emit `RecomputeTelemetry` from the
+  live-transform evaluate path. (Phase 1762 shipped as a measured no-go in `docs/SERVER-DRIVEN-STEP-COST.md`, so no
+  restricted `Driver` step exists to wire.)
+- **`RecomputeDrift`** in `Fuaran.UI.Telemetry.Drift` checks window-over-window regressions across three rules: reuse
+  share falling (`ReuseShareFalling`), full-recompute share rising both window-wide and per site
+  (`FullRecomputeShareRising`, naming the flipped site and its decline-reason tokens), and elapsed time per evaluated
+  row expression rising with a flat footprint (`TimePerExpressionRising`).
+
+**What a consumer pays.**
+
+- Nothing: existing `IFuaranTelemetrySink`, `NoOpSink`, `LiveTransformStore`, and `LiveTransformOptions` call sites
+  compile and behave identically.
 
 ---
 

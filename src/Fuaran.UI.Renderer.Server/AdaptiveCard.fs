@@ -1185,7 +1185,9 @@ let projectWith
                     | "" -> kindOf n
                     | l -> l
 
-                let raw = BindingResolver.tryResolve ctx.Sources spec.Href |> Option.defaultValue ""
+                let raw =
+                    BindingResolver.tryResolveScalarText ctx.Sources spec.Href
+                    |> Option.defaultValue ""
 
                 match cardUrl ctx Sanitize.EgressClass.Hyperlink "href" raw with
                 | Ok url ->
@@ -1198,7 +1200,10 @@ let projectWith
                     [ Piece.Element(line label []) ]
             | NodeKind.Image spec ->
                 let alt = normalise (text spec.Alt)
-                let raw = BindingResolver.tryResolve ctx.Sources spec.Src |> Option.defaultValue ""
+
+                let raw =
+                    BindingResolver.tryResolveScalarText ctx.Sources spec.Src
+                    |> Option.defaultValue ""
 
                 let caption =
                     spec.Caption
@@ -1219,7 +1224,10 @@ let projectWith
                     @ caption
             | NodeKind.Media spec ->
                 let label = normalise (text spec.Label)
-                let raw = BindingResolver.tryResolve ctx.Sources spec.Src |> Option.defaultValue ""
+
+                let raw =
+                    BindingResolver.tryResolveScalarText ctx.Sources spec.Src
+                    |> Option.defaultValue ""
 
                 match cardUrl ctx Sanitize.EgressClass.Media "src" raw with
                 | Error rule -> openLive n rule label
@@ -1231,7 +1239,8 @@ let projectWith
                             match spec.Kind with
                             | MediaKind.Video(_, Some posterBinding) ->
                                 let rawPoster =
-                                    BindingResolver.tryResolve ctx.Sources posterBinding |> Option.defaultValue ""
+                                    BindingResolver.tryResolveScalarText ctx.Sources posterBinding
+                                    |> Option.defaultValue ""
 
                                 match cardUrl ctx Sanitize.EgressClass.Media "poster" rawPoster with
                                 | Ok p -> [ "poster", jstr p ]
