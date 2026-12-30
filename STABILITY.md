@@ -7824,6 +7824,20 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2554 (`fuaran.getPageDocument` and `BindingErrorCode.SourceRefusal`)
+
+**Class: ADDITIVE.** No existing type signature or wire format breaks; existing exhaustive matches on `BindingErrorCode`
+gain `BindingErrorCode.SourceRefusal` (`FS0025` warning, handled in `ResponseRender`).
+
+- **`Fuaran.UI.AiTools.Types`:** adds `PageRequestEntry`, `PageVerificationState` (`Unverified` / `Verified` /
+  `Refused`), `PageDocumentIntrospection`, and `BindingErrorCode.SourceRefusal`.
+- **`Fuaran.UI.AiTools.BindingProbe`:** distinguishes a `Fuaran.UI.SourceRefusal` in `BindingSources.QueryResults`
+  as `BindingErrorCode.SourceRefusal` (carrying the source name and reason) instead of passing it to the query accessor
+  and reporting `AccessorThrew`.
+- **`Fuaran.UI.AiTools.Tools`:** adds `PageDocumentToolName` (`"fuaran.getPageDocument"`), `pageDocumentDescription`,
+  `pageDocumentInputSchema`, `verificationStateOf`, `getPageDocument`, `encodePageDocument`, and `pageDocument`,
+  returning the mounted page's request map, `parameterDependents`, `DemandedPage`, and verification state with no rows.
+
 ### What rides this slot — Phase 2823 (email projection host-limit checking: `Email.renderChecked`)
 
 **Class: ADDITIVE.** `EmailOptions`, `Email.render`, `Email.renderWith`, `Email.renderStatic`, and `Email.renderDocument`

@@ -900,3 +900,209 @@ let bindingSlotConsistencyTests =
                   | Ok(Error Fuaran.UI.Derivation.DerivationRefusal.Absent) -> ()
                   | other -> failtestf "getDerivationTrace on absent %s.%s expected Absent, got %A" node.Id slot other
           } ]
+
+[<Tests>]
+let pageDocumentTests =
+    let twoRequestPage () : Fuaran.UI.PageDocument =
+        let m1: Node<obj> =
+            Fuaran.metric
+                "m-sales"
+                { Defaults.metric with
+                    Label = TextSource.Literal "Regional sales"
+                    Value = binding.query "salesByRegion" (fun (r: obj) -> unbox<float> r) }
+
+        let m2: Node<obj> =
+            Fuaran.metric
+                "m-orders"
+                { Defaults.metric with
+                    Label = TextSource.Literal "Regional orders"
+                    Value = binding.query "ordersByRegion" (fun (r: obj) -> unbox<float> r) }
+
+        let tree: Node<obj> =
+            Fuaran.stack
+                "root"
+                { Defaults.stack<obj> with
+                    Children = [ m1; m2 ] }
+
+        let salesPayload =
+            Fuaran.Core.JObj
+                [ "tableId", Fuaran.Core.JStr "sales"
+                  "metrics", Fuaran.Core.JArr [ Fuaran.Core.JStr "revenue" ] ]
+
+        let ordersPayload =
+            Fuaran.Core.JObj
+                [ "tableId", Fuaran.Core.JStr "sales"
+                  "metrics", Fuaran.Core.JArr [ Fuaran.Core.JStr "orders" ] ]
+
+        { Tree = tree
+          Requests =
+            Map.ofList
+                [ "salesByRegion",
+                  { Kind = Fuaran.UI.PageRequestKind.Presentation
+                    Payload = salesPayload
+                    DependsOn = [ "region" ] }
+                  "ordersByRegion",
+                  { Kind = Fuaran.UI.PageRequestKind.Presentation
+                    Payload = ordersPayload
+                    DependsOn = [ "region" ] } ]
+          Provenance =
+            { SeededFrom = None
+              OpsHeads = Map.empty
+              Author = "test"
+              At = "2026-10-31T00:00:00Z" } }
+
+    testList
+        "Phase 2554 — fuaran.getPageDocument and SourceRefusal"
+        [ test "PageDocumentToolName and input schema follow the AiTools convention" {
+              Expect.equal Tools.PageDocumentToolName "fuaran.getPageDocument" "tool name"
+
+              match Tools.pageDocumentInputSchema with
+              | Fuaran.Core.JObj fields ->
+                  let hasAdditionalFalse =
+                      fields
+                      |> List.exists (fun (k, v) -> k = "additionalProperties" && v = Fuaran.Core.JBool false)
+
+                  Expect.isTrue hasAdditionalFalse "default-deny by shape"
+              | other -> failtestf "expected JObj schema, got %A" other
+          }
+
+          test
+              "getPageDocument returns request map, parameter dependents (two requests on one parameter), demanded document and verification state with no rows" {
+              let doc = twoRequestPage ()
+
+              match Tools.getPageDocument doc PageVerificationState.Unverified with
+              | Error e -> failtestf "getPageDocument failed: %A" e
+              | Ok snap ->
+                  Expect.equal
+                      (snap.Requests |> List.map _.Key)
+                      [ "ordersByRegion"; "salesByRegion" ]
+                      "both requests in key order"
+
+                  Expect.equal
+                      (Map.tryFind "region" snap.ParameterDependents)
+                      (Some(Set.ofList [ "ordersByRegion"; "salesByRegion" ]))
+                      "both requests depend on region"
+
+                  Expect.equal snap.Demanded.RequestKinds [ "presentation" ] "demanded requestKinds"
+                  Expect.equal snap.Verification PageVerificationState.Unverified "verification state"
+
+              match Tools.pageDocument doc PageVerificationState.Unverified (Fuaran.Core.JObj []) with
+              | Error e -> failtestf "pageDocument JSON call failed: %s" e
+              | Ok json ->
+                  let parsed = System.Text.Json.JsonDocument.Parse(json).RootElement
+                  let reqs = parsed.GetProperty("requests")
+                  Expect.equal (reqs.GetProperty("salesByRegion").GetProperty("kind").GetString()) "presentation" "kind"
+
+                  Expect.equal
+                      (reqs.GetProperty("salesByRegion").GetProperty("payload").GetProperty("tableId").GetString())
+                      "sales"
+                      "canonical payload"
+
+                  let deps =
+                      [ for el in parsed.GetProperty("parameterDependents").GetProperty("region").EnumerateArray() ->
+                            el.GetString() ]
+
+                  Expect.equal deps [ "ordersByRegion"; "salesByRegion" ] "two requests on one parameter"
+
+                  Expect.equal
+                      (parsed.GetProperty("demanded").GetProperty("kind").GetString())
+                      "demandedPage"
+                      "demanded document"
+
+                  Expect.equal
+                      (parsed.GetProperty("verification").GetProperty("status").GetString())
+                      "unverified"
+                      "verification status"
+
+                  let mutable ignored = System.Text.Json.JsonElement()
+                  Expect.isFalse (parsed.TryGetProperty("rows", &ignored)) "no rows in response"
+          }
+
+          test "pageDocument surfaces Verified and Refused verification states and enforces default-deny by shape" {
+              let doc = twoRequestPage ()
+
+              let verifiedState =
+                  Tools.verificationStateOf (
+                      Some(
+                          Ok
+                              { TreeHash = "sha256:aaa"
+                                RequestsHash = "sha256:bbb"
+                                Demanded = Fuaran.UI.DemandedPage.empty
+                                KeyId = "k1" }
+                      )
+                  )
+
+              match
+                  Tools.pageDocument
+                      doc
+                      verifiedState
+                      (Fuaran.Core.JObj [ "include", Fuaran.Core.JArr [ Fuaran.Core.JStr "verification" ] ])
+              with
+              | Error e -> failtestf "verified pageDocument failed: %s" e
+              | Ok json ->
+                  let parsed = System.Text.Json.JsonDocument.Parse(json).RootElement
+                  let ver = parsed.GetProperty("verification")
+                  Expect.equal (ver.GetProperty("status").GetString()) "verified" "verified status"
+                  Expect.equal (ver.GetProperty("keyId").GetString()) "k1" "keyId"
+                  let mutable ignored = System.Text.Json.JsonElement()
+                  Expect.isFalse (parsed.TryGetProperty("requests", &ignored)) "include filter respected"
+
+              let refusedState =
+                  Tools.verificationStateOf (Some(Error Fuaran.UI.PageVerifyRefusal.NoKey))
+
+              match
+                  Tools.pageDocument
+                      doc
+                      refusedState
+                      (Fuaran.Core.JObj [ "include", Fuaran.Core.JArr [ Fuaran.Core.JStr "verification" ] ])
+              with
+              | Error e -> failtestf "refused pageDocument failed: %s" e
+              | Ok json ->
+                  let parsed = System.Text.Json.JsonDocument.Parse(json).RootElement
+                  let ver = parsed.GetProperty("verification")
+                  Expect.equal (ver.GetProperty("status").GetString()) "refused" "refused status"
+                  Expect.equal (ver.GetProperty("code").GetString()) "NoKey" "refusal code"
+
+              // Default-deny by shape: non-object, unknown arg, unknown include key.
+              match Tools.pageDocument doc PageVerificationState.Unverified (Fuaran.Core.JStr "bad") with
+              | Error msg -> Expect.stringContains msg "invalid-arguments" "non-object refused"
+              | Ok _ -> failtest "expected refusal for non-object args"
+
+              match
+                  Tools.pageDocument
+                      doc
+                      PageVerificationState.Unverified
+                      (Fuaran.Core.JObj [ "extra", Fuaran.Core.JBool true ])
+              with
+              | Error msg -> Expect.stringContains msg "invalid-arguments" "unknown argument refused"
+              | Ok _ -> failtest "expected refusal for unknown arg"
+
+              match
+                  Tools.pageDocument
+                      doc
+                      PageVerificationState.Unverified
+                      (Fuaran.Core.JObj [ "include", Fuaran.Core.JArr [ Fuaran.Core.JStr "rows" ] ])
+              with
+              | Error msg -> Expect.stringContains msg "invalid-arguments" "unknown include key refused"
+              | Ok _ -> failtest "expected refusal for unknown include key"
+          }
+
+          test "getBindingValue distinguishes SourceRefusal (name, reason) from AccessorThrew" {
+              let refusal: Fuaran.UI.SourceRefusal =
+                  { Source = "totalRevenue"
+                    Reason = "upstream timeout" }
+
+              let ctx = contextWithSources (withQuery "totalRevenue" (nn refusal))
+
+              match Tools.getBindingValue ctx dashboard (NodeId "revenue-metric") "Value" with
+              | Ok(ResolvedBindingResult.Failed err) ->
+                  Expect.equal err.Code BindingErrorCode.SourceRefusal "SourceRefusal code"
+                  Expect.stringContains err.Message "totalRevenue" "source name in message"
+                  Expect.stringContains err.Message "upstream timeout" "refusal reason in message"
+
+                  let json =
+                      ResponseRender.renderResolvedBindingResult (ResolvedBindingResult.Failed err)
+
+                  Expect.stringContains json "\"SourceRefusal\"" "rendered code token"
+              | other -> failtestf "expected SourceRefusal failure, got %A" other
+          } ]

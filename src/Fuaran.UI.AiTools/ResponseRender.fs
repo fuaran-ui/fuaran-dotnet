@@ -56,6 +56,7 @@ let private bindingErrorCodeToken (code: BindingErrorCode) : string =
     | BindingErrorCode.NotResolvedYet -> "NotResolvedYet"
     | BindingErrorCode.AccessorThrew -> "AccessorThrew"
     | BindingErrorCode.TypeMismatch -> "TypeMismatch"
+    | BindingErrorCode.SourceRefusal -> "SourceRefusal"
 
 let private introspectErrorCodeToken (code: IntrospectErrorCode) : string =
     match code with

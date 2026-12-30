@@ -396,4 +396,29 @@ let delegationTests =
                       BindingErrorCode.TypeMismatch
                       "a filter store value of the wrong type is a TypeMismatch"
               | ResolvedBindingResult.Resolved r -> failtestf "a mistyped filter resolved to %A" r.ResolvedValue
+          }
+
+          test "Phase 2554 — a refused Query source is SourceRefusal (name, reason), not AccessorThrew" {
+              let refusedQuery: Fuaran.UI.Types.Binding<float> =
+                  Fuaran.UI.Types.Binding.Query("revenue", (fun o -> unbox<float> o), None)
+
+              let refusal: Fuaran.UI.SourceRefusal =
+                  { Source = "revenue"
+                    Reason = "region not permitted" }
+
+              let ctx =
+                  contextWith
+                      { Fuaran.UI.BindingSources.empty with
+                          QueryResults = Map.ofList [ "revenue", nn refusal ] }
+
+              match BindingProbe.tryResolveBinding ctx refusedQuery with
+              | ResolvedBindingResult.Failed f ->
+                  Expect.equal
+                      f.Code
+                      BindingErrorCode.SourceRefusal
+                      "a SourceRefusal in QueryResults must surface as SourceRefusal, not AccessorThrew"
+
+                  Expect.stringContains f.Message "revenue" "refusal names the source"
+                  Expect.stringContains f.Message "region not permitted" "refusal carries the reason"
+              | ResolvedBindingResult.Resolved r -> failtestf "a refused query resolved to %A" r.ResolvedValue
           } ]

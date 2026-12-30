@@ -184,6 +184,11 @@ let rec private resolveThrough<'T>
 
     | Binding.Query(name, accessor, _) ->
         match Map.tryFind name ctx.Sources.QueryResults with
+        | Some(:? Fuaran.UI.SourceRefusal as refusal) ->
+            failed
+                BindingErrorCode.SourceRefusal
+                (sprintf "Source '%s' refused: %s" refusal.Source refusal.Reason)
+                (Some "The host's source resolver refused this query; check the request parameters or host policy.")
         | Some raw ->
             try
                 resolvedOk (accessor raw)

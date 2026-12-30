@@ -1187,3 +1187,206 @@ let chartLegibility
         spec
         rows
     |> Result.map snd
+
+// ─── getPageDocument (Phase 2554) ──────────────────────────────────────────
+//
+// Introspects a mounted `PageDocument`: its request map (key, kind, canonical
+// payload, parameter dependencies), inverted parameter dependents map,
+// derived demanded document, and verification state. Never returns resolved
+// query rows.
+
+/// The tool's name, as a model calls it.
+[<Literal>]
+let PageDocumentToolName = "fuaran.getPageDocument"
+
+/// The tool's description, for a tool listing.
+let pageDocumentDescription =
+    "Inspect the mounted stored page document: returns its request map (key, kind, canonical payload), "
+    + "inverted parameter dependents map, derived demanded document, and signature verification state. "
+    + "Never returns resolved query rows."
+
+let private pageDocumentIncludeKeys =
+    [ "requests"; "parameterDependents"; "demanded"; "verification" ]
+
+/// The tool's input schema: optional `include` array filtering the four
+/// top-level sections (`requests`, `parameterDependents`, `demanded`,
+/// `verification`); default-deny by shape (`additionalProperties: false`).
+let pageDocumentInputSchema: Fuaran.Core.JVal =
+    Fuaran.Core.JObj
+        [ "type", Fuaran.Core.JStr "object"
+          "required", Fuaran.Core.JArr []
+          "properties",
+          Fuaran.Core.JObj
+              [ "include",
+                Fuaran.Core.JObj
+                    [ "type", Fuaran.Core.JStr "array"
+                      "items",
+                      Fuaran.Core.JObj
+                          [ "type", Fuaran.Core.JStr "string"
+                            "enum", Fuaran.Core.JArr(pageDocumentIncludeKeys |> List.map Fuaran.Core.JStr) ]
+                      "description",
+                      Fuaran.Core.JStr
+                          "Which sections to return (`requests`, `parameterDependents`, `demanded`, `verification`). Omit or pass [] for all." ] ]
+          "additionalProperties", Fuaran.Core.JBool false ]
+
+let private describePageRefusal (refusal: Fuaran.UI.PageRefusal) : string =
+    match refusal with
+    | Fuaran.UI.PageRefusal.Malformed e -> sprintf "%A: %s" e.Code e.Message
+    | Fuaran.UI.PageRefusal.Unbound defects ->
+        defects
+        |> List.map (function
+            | Fuaran.UI.PageDocumentDefect.DanglingRequestKey(nodeId, key) ->
+                sprintf "dangling query '%s' on node '%s'" key nodeId
+            | Fuaran.UI.PageDocumentDefect.UnnamedRequest key -> sprintf "unnamed request '%s'" key)
+        |> String.concat "; "
+
+let private describeVerifyRefusal (refusal: Fuaran.UI.PageVerifyRefusal) : string =
+    match refusal with
+    | Fuaran.UI.PageVerifyRefusal.NoKey -> "no verification key supplied"
+    | Fuaran.UI.PageVerifyRefusal.ForeignKey(expected, actual) ->
+        sprintf "key id '%s' does not match signed key '%s'" actual expected
+    | Fuaran.UI.PageVerifyRefusal.InvalidDocument r -> describePageRefusal r
+    | Fuaran.UI.PageVerifyRefusal.PageRulesBroken defects ->
+        defects
+        |> List.map (fun d ->
+            let code, _, msg = Fuaran.UI.PreEmitValidate.describe d
+            sprintf "%s: %s" code msg)
+        |> String.concat "; "
+    | Fuaran.UI.PageVerifyRefusal.Drift _ -> "recomputed demanded document differs from signed demanded document"
+    | Fuaran.UI.PageVerifyRefusal.BadSignature(carriedTree, recomputedTree, carriedReq, recomputedReq) ->
+        if carriedTree <> recomputedTree || carriedReq <> recomputedReq then
+            "document hashes differ from signed record"
+        else
+            "signature verification failed"
+
+/// Project a host's `SignedPage.verify` outcome (or `None` when unsigned /
+/// unverified) onto `PageVerificationState`.
+let verificationStateOf
+    (verification: Result<Fuaran.UI.VerifiedPage, Fuaran.UI.PageVerifyRefusal> option)
+    : PageVerificationState =
+    match verification with
+    | None -> PageVerificationState.Unverified
+    | Some(Ok verified) -> PageVerificationState.Verified(verified.KeyId, verified.TreeHash, verified.RequestsHash)
+    | Some(Error refusal) ->
+        PageVerificationState.Refused(Fuaran.UI.SignedPage.refusalName refusal, describeVerifyRefusal refusal)
+
+/// `fuaran.getPageDocument` (typed). Computes the demanded document via
+/// `DemandedPage.ofDocument`, collects the request map and `parameterDependents`,
+/// and attaches the verification state. Never reads or returns query rows.
+let getPageDocument
+    (doc: Fuaran.UI.PageDocument)
+    (verification: PageVerificationState)
+    : Result<PageDocumentIntrospection, Fuaran.UI.PageRefusal> =
+    Fuaran.UI.DemandedPage.ofDocument doc
+    |> Result.map (fun demanded ->
+        let requests =
+            doc.Requests
+            |> Map.toList
+            |> List.map (fun (key, req) ->
+                { Key = key
+                  Kind = req.Kind
+                  Payload = req.Payload
+                  DependsOn = req.DependsOn })
+
+        { Requests = requests
+          ParameterDependents = Fuaran.UI.PageDocument.parameterDependents doc
+          Demanded = demanded
+          Verification = verification })
+
+/// Encode a `PageDocumentIntrospection` snapshot as canonical JSON, filtered
+/// to `includeKeys` (empty list includes all four sections).
+let encodePageDocument (includeKeys: string list) (snapshot: PageDocumentIntrospection) : string =
+    let wanted key =
+        List.isEmpty includeKeys || List.contains key includeKeys
+
+    let requestsJson () =
+        snapshot.Requests
+        |> List.map (fun r ->
+            r.Key,
+            Fuaran.Core.JObj
+                [ "kind", Fuaran.Core.JStr r.Kind
+                  "payload", r.Payload
+                  "dependsOn", Fuaran.Core.JArr(r.DependsOn |> List.map Fuaran.Core.JStr) ])
+        |> Fuaran.Core.JObj
+
+    let dependentsJson () =
+        snapshot.ParameterDependents
+        |> Map.toList
+        |> List.map (fun (param, keys) -> param, keys |> Set.toList |> List.map Fuaran.Core.JStr |> Fuaran.Core.JArr)
+        |> Fuaran.Core.JObj
+
+    let verificationJson () =
+        match snapshot.Verification with
+        | PageVerificationState.Unverified -> Fuaran.Core.JObj [ "status", Fuaran.Core.JStr "unverified" ]
+        | PageVerificationState.Verified(keyId, treeHash, requestsHash) ->
+            Fuaran.Core.JObj
+                [ "status", Fuaran.Core.JStr "verified"
+                  "keyId", Fuaran.Core.JStr keyId
+                  "treeHash", Fuaran.Core.JStr treeHash
+                  "requestsHash", Fuaran.Core.JStr requestsHash ]
+        | PageVerificationState.Refused(code, detail) ->
+            Fuaran.Core.JObj
+                [ "status", Fuaran.Core.JStr "refused"
+                  "code", Fuaran.Core.JStr code
+                  "detail", Fuaran.Core.JStr detail ]
+
+    let fields =
+        [ if wanted "requests" then
+              "requests", requestsJson ()
+          if wanted "parameterDependents" then
+              "parameterDependents", dependentsJson ()
+          if wanted "demanded" then
+              "demanded", Fuaran.UI.DemandedPage.toJson snapshot.Demanded
+          if wanted "verification" then
+              "verification", verificationJson () ]
+
+    Fuaran.Core.Canonical.write Fuaran.Core.Rendering.CrossHost (Fuaran.Core.JObj fields)
+
+/// `fuaran.getPageDocument` as a tool call: `args` per `pageDocumentInputSchema`.
+/// Default-deny by shape (FGP 3): non-object arguments, unknown properties, or
+/// unknown `include` keys are refused with `invalid-arguments`.
+let pageDocument
+    (doc: Fuaran.UI.PageDocument)
+    (verification: PageVerificationState)
+    (args: Fuaran.Core.JVal)
+    : Result<string, string> =
+    let members =
+        match args with
+        | Fuaran.Core.JObj ms -> Some ms
+        | _ -> None
+
+    let find name =
+        members |> Option.bind (List.tryFind (fun (k, _) -> k = name)) |> Option.map snd
+
+    let unknown =
+        members
+        |> Option.defaultValue []
+        |> List.map fst
+        |> List.filter (fun k -> k <> "include")
+
+    let parseInclude (value: Fuaran.Core.JVal option) : Result<string list, string> =
+        match value with
+        | None -> Ok []
+        | Some(Fuaran.Core.JArr items) ->
+            let rec loop acc remaining =
+                match remaining with
+                | [] -> Ok(List.rev acc)
+                | Fuaran.Core.JStr s :: rest when List.contains s pageDocumentIncludeKeys -> loop (s :: acc) rest
+                | Fuaran.Core.JStr s :: _ ->
+                    Error(refusalEnvelope "invalid-arguments" "/include" (sprintf "unknown include key '%s'" s))
+                | _ -> Error(refusalEnvelope "invalid-arguments" "/include" "include entries must be strings")
+
+            loop [] items
+        | Some _ -> Error(refusalEnvelope "invalid-arguments" "/include" "include must be an array of strings")
+
+    match members with
+    | None -> Error(refusalEnvelope "invalid-arguments" "" "the arguments are not an object")
+    | Some _ when not unknown.IsEmpty ->
+        Error(refusalEnvelope "invalid-arguments" ("/" + unknown.Head) "unknown argument")
+    | Some _ ->
+        match parseInclude (find "include") with
+        | Error e -> Error e
+        | Ok includeKeys ->
+            match getPageDocument doc verification with
+            | Error refusal -> Error(refusalEnvelope "invalid-page-document" "" (describePageRefusal refusal))
+            | Ok snapshot -> Ok(encodePageDocument includeKeys snapshot)
