@@ -26,8 +26,8 @@ Two qualifications, because a safety claim with no stated edge is not worth much
 
 The table describes this tier. The wire format is language-neutral and §19 and §21 are obligations on
 every conformant host, but adoption is per host and the specification records where each one stands:
-§21.5 currently names the F# host as the only one enforcing the resource limits. A tree vetted here
-is not thereby vetted elsewhere.
+§21.5 records the F# host as enforcing every resource limit and the four remaining hosts as having
+since adopted them. A tree vetted here is not thereby vetted elsewhere.
 
 Some surfaces are the host's by design, and are written down as such rather than quietly counted as
 covered. A registered custom renderer's output is not policed (see "Custom-renderer trust boundary"
