@@ -926,3 +926,171 @@ let securityHardeningTests =
 
               Expect.isEmpty (Email.lint goodHtml) "valid FontStack lints clean"
           } ]
+
+[<Tests>]
+let renderCheckedLimits =
+    let nestedStack depth =
+        let rec build d =
+            if d <= 1 then
+                Fuaran.markdown "leaf" "hello"
+            else
+                Fuaran.stack
+                    (sprintf "s-%d" d)
+                    { Defaults.stack with
+                        Children = [ build (d - 1) ] }
+
+        build depth
+
+    let gridWithRows id count =
+        bare
+            id
+            (NodeKind.DataGrid
+                { Defaults.dataGrid with
+                    Source = Binding.Static Option.None
+                    StaticRows =
+                        Some
+                            { Citations = []
+                              DefaultSort = Option.None
+                              Headers = [ lit "Col" ]
+                              Rows = [ for i in 1..count -> [ lit (sprintf "row-%d" i) ] ]
+                              Sortable = Option.None } })
+
+    testList
+        "Email — renderChecked host limits (Phase 2823)"
+        [ test "a tree inside HostLimits.email renders byte-identically to renderWith" {
+              let tree =
+                  Fuaran.stack
+                      "root"
+                      { Defaults.stack with
+                          Children =
+                              [ Fuaran.heading
+                                    "h"
+                                    { Defaults.heading with
+                                        Text = lit "Digest" }
+                                Fuaran.markdown "m" "Everything within budget." ] }
+
+              Expect.equal
+                  (Email.renderChecked BindingResolver.empty tree)
+                  (Ok(Email.render BindingResolver.empty tree))
+                  "renderChecked matches Email.render"
+
+              Expect.equal
+                  (Email.renderCheckedWith HostLimits.email baseOpts BindingResolver.empty tree)
+                  (Ok(Email.renderWith baseOpts BindingResolver.empty tree))
+                  "renderCheckedWith matches Email.renderWith"
+
+              Expect.equal
+                  (Email.renderCheckedStatic tree)
+                  (Ok(Email.renderStatic tree))
+                  "renderCheckedStatic matches Email.renderStatic"
+          }
+
+          test "each declared host limit refuses an over-budget tree with its 1817 code" {
+              let cases =
+                  [ HostLimitKind.Nodes,
+                    { HostLimits.named "tight-nodes" with
+                        MaxNodes = Some 5 },
+                    Fuaran.stack
+                        "many"
+                        { Defaults.stack with
+                            Children = [ for i in 1..6 -> Fuaran.markdown (sprintf "m%d" i) "item" ] }
+                    HostLimitKind.Depth,
+                    { HostLimits.named "tight-depth" with
+                        MaxDepth = Some 3 },
+                    nestedStack 5
+                    HostLimitKind.Children,
+                    { HostLimits.named "tight-children" with
+                        MaxChildren = Some 3 },
+                    Fuaran.stack
+                        "wide"
+                        { Defaults.stack with
+                            Children = [ for i in 1..4 -> Fuaran.markdown (sprintf "c%d" i) "item" ] }
+                    HostLimitKind.GridRows,
+                    { HostLimits.named "tight-grid" with
+                        MaxGridRows = Some 4 },
+                    gridWithRows "g" 5
+                    HostLimitKind.SerializedBytes,
+                    { HostLimits.named "tight-tree-bytes" with
+                        MaxSerializedBytes = Some 10 },
+                    Fuaran.markdown "big-tree" "more than ten bytes of serialized node JSON" ]
+
+              for kind, limits, tree in cases do
+                  let expectedCode = PreEmitValidate.hostLimitCode kind
+
+                  match Email.renderCheckedWith limits baseOpts BindingResolver.empty tree with
+                  | Error(Email.EmailRefusal.HostLimitsExceeded(name, findings)) ->
+                      Expect.equal name limits.Identity "the refusing declaration is named"
+
+                      Expect.contains
+                          (findings |> List.map fst)
+                          expectedCode
+                          (sprintf "limit kind %A refuses with its 1817 code %s" kind expectedCode)
+
+                      Expect.stringContains
+                          (Email.describeRefusal (Email.EmailRefusal.HostLimitsExceeded(name, findings)))
+                          expectedCode
+                          "describeRefusal includes the 1817 code"
+                  | other -> failtestf "expected HostLimitsExceeded for %A, got %A" kind other
+
+                  match Email.renderCheckedWith HostLimits.unbounded baseOpts BindingResolver.empty tree with
+                  | Ok html -> Expect.isNonEmpty html (sprintf "same tree renders when unbounded (%A)" kind)
+                  | Error e -> failtestf "expected Ok under unbounded for %A, got %A" kind e
+          }
+
+          test "an over-size rendered HTML body is refused with MaxSerializedBytes and its 1817 code" {
+              let tree =
+                  Fuaran.stack
+                      "c"
+                      { Defaults.stack with
+                          Children =
+                              [ Fuaran.heading
+                                    "h"
+                                    { Defaults.heading with
+                                        Text = lit "Title" }
+                                Fuaran.markdown "m" "Body" ] }
+
+              let treeBytes = HostLimits.serializedBytes tree
+
+              let htmlBytes =
+                  System.Text.Encoding.UTF8.GetByteCount(Email.renderWith baseOpts BindingResolver.empty tree)
+
+              Expect.isGreaterThan htmlBytes treeBytes "precondition: rendered HTML is larger than tree JSON"
+
+              let tight =
+                  { HostLimits.unbounded with
+                      Identity = "tight-html"
+                      MaxSerializedBytes = Some treeBytes }
+
+              let expectedCode = PreEmitValidate.hostLimitCode HostLimitKind.SerializedBytes
+
+              match Email.renderCheckedWith tight baseOpts BindingResolver.empty tree with
+              | Error(Email.EmailRefusal.EmailPayloadExceeded(name, code, limit, measured)) ->
+                  Expect.equal name "tight-html" "the declaration is named"
+                  Expect.equal code expectedCode "the 1817 code"
+                  Expect.equal limit treeBytes "the declared limit"
+                  Expect.equal measured htmlBytes "the measured HTML byte count"
+
+                  Expect.stringContains
+                      (Email.describeRefusal (Email.EmailRefusal.EmailPayloadExceeded(name, code, limit, measured)))
+                      expectedCode
+                      "describeRefusal includes the 1817 code"
+              | other -> failtestf "expected EmailPayloadExceeded, got %A" other
+          }
+
+          test "default HostLimits.email refuses a tree exceeding 400 nodes" {
+              let bigTree =
+                  Fuaran.stack
+                      "over-email"
+                      { Defaults.stack with
+                          Children = [ for i in 1..405 -> Fuaran.markdown (sprintf "n%d" i) "x" ] }
+
+              match Email.renderChecked BindingResolver.empty bigTree with
+              | Error(Email.EmailRefusal.HostLimitsExceeded(name, findings)) ->
+                  Expect.equal name "email" "default convenience form uses HostLimits.email"
+
+                  Expect.contains
+                      (findings |> List.map fst)
+                      (PreEmitValidate.hostLimitCode HostLimitKind.Nodes)
+                      "node count limit refuses"
+              | other -> failtestf "expected HostLimitsExceeded, got %A" other
+          } ]

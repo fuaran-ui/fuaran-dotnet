@@ -7823,6 +7823,23 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2823 (email projection host-limit checking: `Email.renderChecked`)
+
+**Class: ADDITIVE.** `EmailOptions`, `Email.render`, `Email.renderWith`, `Email.renderStatic`, and `Email.renderDocument`
+keep their exact types and signatures.
+
+- **`Fuaran.UI.Renderer.Server.Email` adds `renderCheckedWith`, `renderChecked`, `renderCheckedStatic`, `EmailRefusal`, and `describeRefusal`.**
+  - `Email.renderCheckedWith : HostLimits -> EmailOptions -> BindingResolver.BindingSources -> Node<obj> -> Result<string, EmailRefusal>`
+    validates the tree against `limits` via `PreEmitValidate.validateWithLimits` before rendering, refuses any
+    declared host-limit defect with `EmailRefusal.HostLimitsExceeded` (carrying the 1817 `FUARAN158`-`FUARAN162` codes
+    and `PreEmitValidate.describe` messages), renders identically to `Email.renderWith` when within budget, and holds
+    the rendered HTML's UTF-8 byte count to `limits.MaxSerializedBytes` (`EmailRefusal.EmailPayloadExceeded` with
+    `FUARAN162`).
+  - `Email.renderChecked` and `Email.renderCheckedStatic` are the convenience forms using `HostLimits.email` and
+    `Email.defaults`.
+  - Both `Email` and `AdaptiveCard` now share the internal `Email.validateHostLimits` and `Email.checkSerializedBytes`
+    helpers; `AdaptiveCard`'s public API and behaviour are unchanged.
+
 ### What rides this slot — Phase 3305 (a duration and a relative time of any size are formatted)
 
 **Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden
