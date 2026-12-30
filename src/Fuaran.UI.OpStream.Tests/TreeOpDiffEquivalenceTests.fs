@@ -430,6 +430,179 @@ let private generatedPairs (seed: int) (count: int) : (string * Node<obj> * Node
           let before = box "root" [ for j in 0 .. rng.Next 5 -> draw $"r{j}" 3 ]
           yield $"generated/{seed}/{i}", before, edit before i ]
 
+/// Phase 2821 — generated pairs that share unmodified subtrees by reference
+/// (`obj.ReferenceEquals`) across edits: leaf prop/binding/style/tooltip edits,
+/// sibling reorders, inserts, removals, parent kind swaps, and cross-parent
+/// moves of reference-equal subtrees.
+let private sharedSubtreePairs (seed: int) (count: int) : (string * Node<obj> * Node<obj>) list =
+    let rng = System.Random(seed)
+
+    let drawLeaf (id: string) : Node<obj> =
+        match rng.Next 6 with
+        | 0 -> Fuaran.markdown id $"md-{id}"
+        | 1 ->
+            Fuaran.metric
+                id
+                { Defaults.metric with
+                    Label = TextSource.Literal $"L-{id}"
+                    Value = Binding.Static(Some(float (rng.Next 100))) }
+        | 2 ->
+            Fuaran.heading
+                id
+                { Defaults.heading with
+                    Level = 1 + rng.Next 4
+                    Text = TextSource.Literal $"H-{id}" }
+        | 3 ->
+            Fuaran.progress
+                id
+                { Defaults.progress with
+                    Indeterminate = rng.Next 2 = 0
+                    Fraction = Binding.Static(Some 0.5) }
+        | 4 ->
+            Fuaran.callout
+                id
+                { Defaults.callout with
+                    Body = TextSource.Literal $"C-{id}"
+                    Dismissable = rng.Next 2 = 0 }
+        | _ ->
+            Fuaran.badge
+                id
+                { Defaults.badge with
+                    Label = TextSource.Literal $"B-{id}" }
+
+    let drawContainer (id: string) (kids: Node<obj> list) : Node<obj> =
+        match rng.Next 2 with
+        | 0 -> Fuaran.stack id { Defaults.stack with Children = kids }
+        | _ -> Fuaran.card id { Defaults.card with Children = kids }
+
+    let rec draw (prefix: string) (depth: int) : Node<obj> =
+        if depth = 0 || (depth < 3 && rng.Next 3 = 0) then
+            drawLeaf prefix
+        else
+            drawContainer prefix [ for i in 0 .. 1 + rng.Next 3 -> draw $"{prefix}.{i}" (depth - 1) ]
+
+    let mutateLeaf (n: Node<obj>) (tag: int) : Node<obj> =
+        match rng.Next 4, n.Kind with
+        | 0, NodeKind.Markdown s ->
+            { n with
+                Kind =
+                    NodeKind.Markdown
+                        { s with
+                            Text = TextSource.Literal $"edited-{tag}" } }
+        | 0, NodeKind.Metric s ->
+            { n with
+                Kind =
+                    NodeKind.Metric
+                        { s with
+                            Value = Binding.Static(Some(float tag)) } }
+        | 0, NodeKind.Heading s ->
+            { n with
+                Kind = NodeKind.Heading { s with Level = (s.Level % 6) + 1 } }
+        | 0, NodeKind.Progress s ->
+            { n with
+                Kind =
+                    NodeKind.Progress
+                        { s with
+                            Indeterminate = not s.Indeterminate } }
+        | 0, NodeKind.Callout s ->
+            { n with
+                Kind =
+                    NodeKind.Callout
+                        { s with
+                            Dismissable = not s.Dismissable } }
+        | 1, _ -> n |> Node.withTone ToneVariant.Warning
+        | 2, _ ->
+            { n with
+                Tooltip = Some(TextSource.Literal $"tip-{tag}") }
+        | _ ->
+            let baseLeaf = Fuaran.markdown n.Id $"swapped-{tag}"
+            { baseLeaf with Style = n.Style }
+
+    let withKids (n: Node<obj>) (kids: Node<obj> list) : Node<obj> =
+        match Introspect.withChildren n.Kind kids with
+        | Some k -> { n with Kind = k }
+        | None -> n
+
+    let swapContainerKind (n: Node<obj>) (kids: Node<obj> list) : Node<obj> =
+        match n.Kind with
+        | NodeKind.SplitPanel _ -> Fuaran.stack n.Id { Defaults.stack with Children = kids }
+        | _ ->
+            Fuaran.splitPanel
+                n.Id
+                { Defaults.splitPanel with
+                    Children = kids }
+
+    let rec editPreservingRefs (freshCounter: int ref) (n: Node<obj>) : Node<obj> =
+        match Introspect.getChildren n.Kind with
+        | None ->
+            if rng.Next 3 = 0 then
+                freshCounter.Value <- freshCounter.Value + 1
+                mutateLeaf n freshCounter.Value
+            else
+                n
+        | Some kids ->
+            // Keep ~60% of children untouched by reference; edit the rest recursively.
+            let editedKids =
+                kids
+                |> List.choose (fun c ->
+                    match rng.Next 10 with
+                    | 0 when kids.Length > 1 -> None // remove
+                    | 1
+                    | 2
+                    | 3 -> Some(editPreservingRefs freshCounter c) // recurse
+                    | _ -> Some c) // keep by exact object reference!
+
+            // Occasionally insert a fresh child beside the kept references.
+            let withInserted =
+                if rng.Next 4 = 0 then
+                    freshCounter.Value <- freshCounter.Value + 1
+                    let inserted = draw $"ins{freshCounter.Value}" (rng.Next 2)
+
+                    if rng.Next 2 = 0 then
+                        inserted :: editedKids
+                    else
+                        editedKids @ [ inserted ]
+                else
+                    editedKids
+
+            // Occasionally reorder siblings while keeping references intact.
+            let reordered =
+                if withInserted.Length > 1 && rng.Next 4 = 0 then
+                    List.rev withInserted
+                else
+                    withInserted
+
+            let sameKids =
+                List.length reordered = List.length kids
+                && List.forall2 (fun x y -> obj.ReferenceEquals(box x, box y)) reordered kids
+
+            if sameKids && rng.Next 6 <> 0 then n
+            elif rng.Next 8 = 0 then swapContainerKind n reordered
+            else withKids n reordered
+
+    let crossParentMove (root: Node<obj>) : Node<obj> =
+        match Introspect.getChildren root.Kind with
+        | Some(c0 :: c1 :: rest) ->
+            match Introspect.getChildren c0.Kind, Introspect.getChildren c1.Kind with
+            | Some(k0 :: kRest), Some k1s ->
+                let c0' = withKids c0 kRest
+                let c1' = withKids c1 (k1s @ [ k0 ]) // k0 moves by exact reference!
+                withKids root (c0' :: c1' :: rest)
+            | _ -> root
+        | _ -> root
+
+    [ for i in 1..count do
+          let before =
+              Fuaran.dashboard
+                  "root"
+                  { Defaults.dashboard with
+                      Children = [ for j in 0 .. 2 + rng.Next 3 -> draw $"s{j}" 2 ] }
+
+          let fresh = ref (i * 100)
+          let after0 = editPreservingRefs fresh before
+          let after = if i % 4 = 0 then crossParentMove after0 else after0
+          yield $"shared/{seed}/{i}", before, after ]
+
 let private relocations (ops: TreeOp<obj> list) : string list =
     ops
     |> List.collect flatten
@@ -673,4 +846,70 @@ let tests =
                   Expect.equal restored.Id "x" "the removed subtree is re-inserted"
                   Expect.equal order [ NodeId "x"; NodeId "y" ] "and put back where it stood"
               | other -> failtestf "expected Core's Batch inverse, got %A" (other |> List.map CanonicalJson.encodeOp)
+          }
+
+          test
+              "Phase 2821 property: trees sharing subtrees by reference emit byte-identical ops with and without the short-circuit" {
+              let pairs = sharedSubtreePairs 20262821 300
+              let mutable withSharedRefs = 0
+              let mutable families = Set.empty<string>
+
+              let rec hasSharedChild (a: Node<obj>) (b: Node<obj>) : bool =
+                  if obj.ReferenceEquals(box a, box b) then
+                      true
+                  else
+                      let ka = Introspect.getChildren a.Kind |> Option.defaultValue []
+                      let kb = Introspect.getChildren b.Kind |> Option.defaultValue []
+
+                      ka |> List.exists (fun x -> kb |> List.exists (fun y -> hasSharedChild x y))
+
+              let deepClone (n: Node<obj>) : Node<obj> =
+                  match Fuaran.UI.Ops.JsonDecode.decodeNodeObj (CanonicalJson.encodeNode n) with
+                  | Ok cloned -> cloned
+                  | Error e -> failtestf "deepClone decode failed: %s" e.Message
+
+              let failures =
+                  [ for label, a, b in pairs do
+                        if hasSharedChild a b then
+                            withSharedRefs <- withSharedRefs + 1
+
+                        let prunedOps = TreeOpDiff.diff a b
+
+                        let unprunedOps =
+                            match TreeOpDiff.tryDiffKeptUnpruned a b with
+                            | Ok ks -> ks |> List.map _.Op
+                            | Error _ -> [ TreeOp.ReplaceRoot b ]
+
+                        let clonedOps = TreeOpDiff.diff a (deepClone b)
+
+                        for op in prunedOps do
+                            families <- Set.add (opFamily op) families
+
+                        if encodeOps prunedOps <> encodeOps unprunedOps then
+                            yield $"{label}: pruned != unpruned"
+                        elif encodeOps prunedOps <> encodeOps clonedOps then
+                            yield $"{label}: shared != deep-cloned"
+                        elif not (roundTrips a b prunedOps) then
+                            yield $"{label}: round-trip failed" ]
+
+              Expect.isEmpty
+                  failures
+                  (sprintf "every shared-subtree pair matches unpruned and round-trips: %A" (List.truncate 10 failures))
+
+              Expect.isGreaterThan
+                  withSharedRefs
+                  200
+                  $"at least 200 pairs share subtrees by reference ({withSharedRefs})"
+
+              for family in
+                  [ "UpdateProp"
+                    "ReplaceBinding"
+                    "EditNode"
+                    "PatchStyle"
+                    "UpdateTooltip"
+                    "InsertChild"
+                    "RemoveNode"
+                    "ReorderChildren"
+                    "MoveNode" ] do
+                  Expect.isTrue (families.Contains family) $"property test reached {family} (seen: {families})"
           } ]

@@ -307,3 +307,136 @@ The Phase 2822 section of `BoundedDriverTests.fs` pins them on every run:
 | the bounded driver re-resolves no league table, so a shared-table write patches nothing | no op on the board, while site 5's top ten did move |
 | the counterfactual cone step is identical to the whole step on both board writes | the restriction gives the same tree and patches as the whole step on the board |
 | an Invoke reader is in no write's cone, yet the whole re-resolve asks its invoker every step | the gap that makes the cone unsound in general |
+
+## Phase 2821 — Reference-equal subtree short-circuit in TreeOpDiff
+
+Phase 2821 measured where `TreeOpDiff.diff` spends its time on Phase 1762's 24-site board (97 nodes: 1 dashboard,
+24 site cards, 24 markdown titles, 24 target metrics, and 24 ten-row tables) across two views:
+
+- **rebuilding view (`rebuild`)**: allocates fresh `Node<obj>` objects for all 24 sites on every step (matching 1762's
+  `bakedView`);
+- **reusing view (`reuse`)**: keeps the exact same `Node<obj>` references (`obj.ReferenceEquals`) for unchanged site
+  cards, rebuilding only the changed site card(s) and the root container.
+
+To reproduce:
+
+```powershell
+$env:FUARAN_STEP_COST = "1"
+dotnet run --project src/Fuaran.UI.OpStream.Tests -c Release -- --filter "Phase 2821" --sequenced
+```
+
+The harness is the Phase 2821 section of `src/Fuaran.UI.OpStream.Tests/TreeOpDiffTests.fs`. Each figure is the median
+of 51 runs after 25 warm-up runs, in milliseconds, Release build, 2026-12-30.
+
+### Before (unmodified `TreeOpDiff.fs`)
+
+Two runs in Release mode, splitting total `TreeOpDiff.diff` time into Core's full `Diff.toOpsWith` call (`core full`),
+Core's structural walk with a constant encoder (`core walk`, isolating `Tree.Index.build`, `Tree.preorder` and passes
+1–4), Core's shell encoding (`core enc = core full − core walk`, with `enc#` canonical shell encodes), and the UI tail
+(`ui tail = diff − core full`, covering `lowerScript`, `extractFieldUpdates`, and `envelopeFloor`):
+
+Run 1 (before):
+
+| scenario | diff ms | core full | core walk | core enc | ui tail | enc# | ops |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| same-root (`a == a`) | 1.361 | 1.265 | 0.489 | 0.776 | 0.096 | 194 | 0 |
+| no-change / rebuild | 1.758 | 1.954 | 0.350 | 1.603 | 0.000 | 194 | 0 |
+| no-change / reuse | 0.665 | 0.574 | 0.226 | 0.347 | 0.092 | 194 | 0 |
+| target-03 / rebuild | 0.766 | 0.862 | 0.277 | 0.585 | 0.000 | 194 | 1 |
+| target-03 / reuse (1/24) | 0.694 | 0.814 | 0.181 | 0.632 | 0.000 | 194 | 1 |
+| order-05 / rebuild | 0.757 | 0.812 | 0.186 | 0.626 | 0.000 | 194 | 2 |
+| order-05 / reuse (1/24) | 0.949 | 0.599 | 0.167 | 0.433 | 0.350 | 194 | 2 |
+| 6 sites / reuse (6/24) | 0.838 | 0.558 | 0.165 | 0.394 | 0.280 | 194 | 6 |
+| 12 sites / reuse (12/24) | 1.147 | 0.580 | 0.170 | 0.411 | 0.567 | 194 | 12 |
+| 24 sites / reuse (24/24) | 1.384 | 0.649 | 0.233 | 0.416 | 0.735 | 194 | 24 |
+
+Run 2 (before):
+
+| scenario | diff ms | core full | core walk | core enc | ui tail | enc# | ops |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| same-root (`a == a`) | 1.249 | 1.227 | 0.478 | 0.749 | 0.022 | 194 | 0 |
+| no-change / rebuild | 1.210 | 1.492 | 0.485 | 1.006 | 0.000 | 194 | 0 |
+| no-change / reuse | 0.581 | 0.584 | 0.218 | 0.366 | 0.000 | 194 | 0 |
+| target-03 / rebuild | 0.669 | 0.576 | 0.210 | 0.365 | 0.093 | 194 | 1 |
+| target-03 / reuse (1/24) | 0.674 | 0.575 | 0.228 | 0.347 | 0.099 | 194 | 1 |
+| order-05 / rebuild | 0.676 | 0.592 | 0.309 | 0.283 | 0.085 | 194 | 2 |
+| order-05 / reuse (1/24) | 0.700 | 0.581 | 0.187 | 0.393 | 0.119 | 194 | 2 |
+| 6 sites / reuse (6/24) | 0.709 | 0.545 | 0.158 | 0.387 | 0.164 | 194 | 6 |
+| 12 sites / reuse (12/24) | 0.770 | 0.565 | 0.159 | 0.405 | 0.205 | 194 | 12 |
+| 24 sites / reuse (24/24) | 1.020 | 0.550 | 0.157 | 0.393 | 0.470 | 194 | 24 |
+
+The before reading confirmed that ~85% of a single-site diff (~0.58 ms of ~0.67 ms) went into Core's `Diff.toOpsWith`:
+~55–60% in canonical shell encoding (`CanonicalJson.encodeNode` called 194 times — twice per node, including all 24
+ten-row tables) and ~25–30% in Core's structural walk (`Tree.Index.build`, `Tree.preorder`, maps and sets). Reusing 23
+of 24 site subtrees saved nothing before the change (`0.674 ms` vs `0.669 ms`). On multi-site updates, the UI tail also
+grew to `0.470 ms` at 24 sites because `extractFieldUpdates`, `stateChanged`, and `traitEdits` re-encoded childless
+shells for unchanged scalar/record fields and `envelopeFloor` ran two full-tree traversals even when neither tree
+carried any `KeptMembers`.
+
+### What changed in `TreeOpDiff.fs`
+
+1. **Reference-equal subtree short-circuit (`pruneReferenceEqual`)**: `tryDiffKept` returns `Ok []` in O(1) when
+   `obj.ReferenceEquals(a, b)`. Otherwise a single top-down tandem walk over free-list containers drops reference-equal
+   child subtrees when a container's child-id list is unchanged in order, and replaces reference-equal children with a
+   minimal childless leaf stub (skipping shell encoding via `ReferenceEquals`) when the parent's child-id list moved
+   (preserving exact `ReorderChildren` order). `lowerScript` indexes original nodes directly from the un-pruned frontier.
+2. **Direct scalar/record field comparisons**: `extractFieldUpdates` checks strings (`sameStr`), `TextSource`
+   (`sameTextSource`), `CellFormat` (`sameCellFormat`), `float` (`=`), `TrendPolarity` (`scalar`), `Progress.Indeterminate`
+   (`scalar`), and reference-equal bindings before falling back to `NodeIndex.encodeShell` swaps; `declaredKindChanged`,
+   `stateChanged`, and `traitEdits` similarly skip shell encodes when unchanged.
+3. **Early `KeptMembers` guard for `envelopeFloor`**: the single tandem walk checks whether any un-pruned node (or
+   non-structural descendant) carries non-empty `KeptMembers`, bypassing `envelopeFloor`'s full-tree `byId`/`seats`/
+   `descendantNodes` traversals when neither tree carries any kept members.
+
+For cross-parent moves of a reference-equal subtree (where the child does not sit under the same parent in both trees),
+Core's own `Diff.passes` still encodes both sides until `fuaran-core#835` lands its `ReferenceEquals` skip in Pass 0.
+
+### After (`TreeOpDiff.fs` with short-circuit, F7 field guards and `envelopeFloor` guard)
+
+Two runs in Release mode, comparing `TreeOpDiff.diff` (`diff ms`, with actual shell-encode count `enc#`) against the
+in-process unpruned baseline (`unpruned ms`) and raw Core (`core full` / `core walk` / `core enc`):
+
+Run 1 (after):
+
+| scenario | diff ms | unpruned ms | core full | core walk | core enc | enc# | ops |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| same-root (`a == a`) | 0.000 | 1.179 | 1.173 | 0.463 | 0.710 | 0 | 0 |
+| no-change / rebuild | 1.228 | 1.159 | 0.812 | 0.212 | 0.600 | 194 | 0 |
+| no-change / reuse | 0.008 | 0.553 | 0.565 | 0.286 | 0.278 | 2 | 0 |
+| target-03 / rebuild | 0.604 | 0.597 | 0.546 | 0.148 | 0.398 | 194 | 1 |
+| target-03 / reuse (1/24) | 0.032 | 0.555 | 0.512 | 0.154 | 0.358 | 10 | 1 |
+| order-05 / rebuild | 0.552 | 0.602 | 0.514 | 0.150 | 0.364 | 194 | 2 |
+| order-05 / reuse (1/24) | 0.035 | 0.570 | 0.485 | 0.147 | 0.339 | 10 | 2 |
+| 6 sites / reuse (6/24) | 0.172 | 0.627 | 0.498 | 0.165 | 0.334 | 50 | 6 |
+| 12 sites / reuse (12/24) | 0.376 | 0.620 | 0.494 | 0.147 | 0.347 | 98 | 12 |
+| 24 sites / reuse (24/24) | 0.987 | 0.710 | 0.579 | 0.148 | 0.431 | 194 | 24 |
+
+Run 2 (after):
+
+| scenario | diff ms | unpruned ms | core full | core walk | core enc | enc# | ops |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| same-root (`a == a`) | 0.000 | 1.153 | 1.150 | 0.463 | 0.687 | 0 | 0 |
+| no-change / rebuild | 1.208 | 1.152 | 0.896 | 0.209 | 0.687 | 194 | 0 |
+| no-change / reuse | 0.008 | 0.539 | 0.539 | 0.206 | 0.333 | 2 | 0 |
+| target-03 / rebuild | 0.597 | 0.589 | 0.519 | 0.156 | 0.363 | 194 | 1 |
+| target-03 / reuse (1/24) | 0.031 | 0.534 | 0.512 | 0.148 | 0.363 | 10 | 1 |
+| order-05 / rebuild | 0.513 | 0.566 | 0.488 | 0.153 | 0.335 | 194 | 2 |
+| order-05 / reuse (1/24) | 0.047 | 0.572 | 0.495 | 0.149 | 0.346 | 10 | 2 |
+| 6 sites / reuse (6/24) | 0.169 | 0.632 | 0.498 | 0.152 | 0.346 | 50 | 6 |
+| 12 sites / reuse (12/24) | 0.330 | 0.616 | 0.479 | 0.152 | 0.327 | 98 | 12 |
+| 24 sites / reuse (24/24) | 0.699 | 0.708 | 0.524 | 0.172 | 0.352 | 194 | 24 |
+
+### What the after reading shows
+
+1. **On the reusing view, diff cost now scales linearly with the changed subtrees.** Shell encodes drop from 194 to 0
+   (`same-root`), 2 (`no-change / reuse`), 10 (`1/24` changed — `target-03` or `order-05`), 50 (`6/24`), 98 (`12/24`),
+   and 194 (`24/24`). Wall time follows the same ratio: `0.000 ms` -> `0.008 ms` -> `0.031–0.047 ms` -> `0.169 ms` ->
+   `0.330 ms` -> `0.699 ms`, a **15× to 22× speedup** on single-site writes (`target-03` and `order-05`) and **~70×**
+   on a rebuilt root over unchanged site cards.
+2. **On the rebuilding view, no regression — and modest net improvement on edits.** Both `target-03 / rebuild`
+   (`0.669 -> 0.597 ms`) and `order-05 / rebuild` (`0.676 -> 0.513–0.552 ms`), plus the 24-site update
+   (`1.020 -> 0.699 ms`), benefit from the direct scalar/record field checks and the early `envelopeFloor` guard.
+3. **Soundness is pinned on every gate.** `TreeOpDiffTests` pins the encode-count bound (`0` for `same-root`, `<= 10`
+   for `1/24` reuse), reorder/insert/remove/move/kind-swap/kept-member/duplicate-id edge cases, and F7 scalar/float/
+   surrogate/closure/trait edge cases. `TreeOpDiffEquivalenceTests` pins a 300-pair shared-subtree property test
+   verifying byte-identical ops against both the unpruned diff and deep-cloned trees alongside `fold apply a (diff a b) = b`.
