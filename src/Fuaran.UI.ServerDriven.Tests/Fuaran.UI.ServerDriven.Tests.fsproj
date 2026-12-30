@@ -60,6 +60,9 @@
     <!-- Phase 2751: the row delta of a live refresh reaches the renderer - the marked cells against
          the corpus edit streams, the declined refresh, the policy off, the live region and reduced motion. -->
     <Compile Include="RefreshMarksTests.fs" />
+    <!-- Phase 1763: recompute footprint + elapsed time telemetry emitted by LiveTransformStore
+         and checked end-to-end by RecomputeDrift. -->
+    <Compile Include="RecomputeTelemetryEmissionTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
@@ -74,6 +77,9 @@
     <!-- Phase 2526: the frame-cost reading and the DOM-equivalence law run the REAL server
          renderer; the lowering's own suites stay on the stub. -->
     <ProjectReference Include="..\Fuaran.UI.Renderer.Server\Fuaran.UI.Renderer.Server.fsproj" />
+    <!-- Phase 1763: end-to-end LiveTransformStore -> InMemorySink -> RecomputeDrift tests. -->
+    <ProjectReference Include="..\Fuaran.UI.Telemetry.Default\Fuaran.UI.Telemetry.Default.fsproj" />
+    <ProjectReference Include="..\Fuaran.UI.Telemetry.Drift\Fuaran.UI.Telemetry.Drift.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The conformance family's own bytes, vendored so these legs run in any

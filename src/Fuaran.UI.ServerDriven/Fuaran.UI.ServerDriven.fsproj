@@ -81,6 +81,9 @@
          Sanitize.fs / Markdown.fs / BindingResolver.fs; do not remove those on
          the grounds that the project property already covers it. -->
     <ProjectReference Include="..\Fuaran.UI.Renderer.Core\Fuaran.UI.Renderer.Core.fsproj" />
+    <!-- Phase 1763: recompute telemetry contract + host-supplied clock seam.
+         Fable-portable; no clock implementation or sink concrete types live here. -->
+    <ProjectReference Include="..\Fuaran.UI.Telemetry.Abstractions\Fuaran.UI.Telemetry.Abstractions.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
