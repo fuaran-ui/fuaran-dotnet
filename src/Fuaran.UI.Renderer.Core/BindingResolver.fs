@@ -223,6 +223,8 @@ module RefreshMarks =
 /// an interface does not survive Fable, where it is a class test or nothing.
 [<AbstractClass>]
 type RefreshMarksStore() =
+    inherit Fuaran.UI.PreparedLiveTransformStore()
+
     /// The marks of the most recent evaluation of `site`: `None` when it primed,
     /// reused, declined, or ran through the reference path.
     abstract LastRefresh: site: string -> RefreshMarks option
@@ -1413,8 +1415,15 @@ and private evalTransformFrameWithinAt
                 match TransformBudget.check budget (Fuaran.Core.Table.rowCount inputTable) (List.length pipeline) with
                 | Error refusal -> Error refusal
                 | Ok() ->
-                    store.Evaluate(siteKey, closedPipeline, inputTable)
-                    |> Result.mapError (fun e -> "Transform evaluation failed: " + e)
+                    let evaluated =
+                        match store with
+                        | :? Fuaran.UI.PreparedLiveTransformStore as preparedStore ->
+                            match preparedStore.TryEvaluatePrepared(siteKey, closedPipeline, input) with
+                            | Some res -> res
+                            | None -> store.Evaluate(siteKey, closedPipeline, inputTable)
+                        | _ -> store.Evaluate(siteKey, closedPipeline, inputTable)
+
+                    evaluated |> Result.mapError (fun e -> "Transform evaluation failed: " + e)
             | _ -> evalTable input
 
         transformInputAt depth render sources source

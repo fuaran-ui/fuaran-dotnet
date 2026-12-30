@@ -79,6 +79,31 @@ type ILiveTransformStore =
         site: string * pipeline: Fuaran.Compute.Transform list * source: Fuaran.Core.Table ->
             Result<Fuaran.Core.Table, string>
 
+/// Optional base class for an [[ILiveTransformStore]] that accepts a
+/// `Fuaran.Compute.Prepared` source directly (Phase 2820), preserving
+/// `PreparedSources` (Phase 1890) and `PreparedEdit` across the resolver
+/// boundary instead of dropping back to `DataFrame.toTable`.
+///
+/// An abstract CLASS rather than a second interface for the Fable reason
+/// `RefreshMarksStore` takes: the resolver discovers it by a type test on the
+/// `ILiveTransformStore` it was handed, and a type test against an interface
+/// does not survive Fable, whereas a class test (`instanceof`) does.
+///
+/// Existing `ILiveTransformStore` implementations are untouched and continue
+/// to dispatch through `Evaluate`. `TryEvaluatePrepared` defaults to `None` so
+/// a subclass that derives from this base only for a sibling capability (such
+/// as `RefreshMarksStore`) stays source-compatible without overriding it.
+[<AbstractClass>]
+type PreparedLiveTransformStore() =
+    /// Evaluate `pipeline` over the prepared `source` for the reader identified
+    /// by `site`, reusing and updating whatever primed state the store holds for
+    /// it. Return `None` to fall back to `ILiveTransformStore.Evaluate`.
+    abstract TryEvaluatePrepared:
+        site: string * pipeline: Fuaran.Compute.Transform list * source: Fuaran.Compute.Prepared ->
+            Result<Fuaran.Core.Table, string> option
+
+    default _.TryEvaluatePrepared(_, _, _) = None
+
 /// Data sources the renderer consults when it encounters a binding.
 /// Consumers (consumer apps, a future AI consumer) provide
 /// their own implementation; session 3a ships only the in-memory variant.
