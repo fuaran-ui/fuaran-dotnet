@@ -40,8 +40,13 @@ let private defaultInstance = StateStoreInstance(FilterPersistPrefix)
 /// Current filter value for `name`, hydrating from persistent storage on first read.
 let get (name: string) : obj option = defaultInstance.Get name
 
-/// Write `name`, persist (string values), and notify subscribers.
+/// Write `name`, persist (string values), and notify subscribers unless `name`
+/// already holds an equal scalar value (Phase 3041).
 let set (name: string) (value: obj) : unit = defaultInstance.Set(name, value)
+
+/// Explicitly notify subscribers of `name` and advance the write generation
+/// without changing the stored value (Phase 3041).
+let notify (name: string) : unit = defaultInstance.Notify name
 
 /// Remove a filter key (a cleared `ChoiceFilter` choice), then notify its
 /// watchers so `Binding.Filter` readers fall back to `BindingSources.Filters`

@@ -265,22 +265,119 @@ module private WeakTable =
         | _ -> None
 #endif
 
-/// Phase 2547 — the subtree memo's table: one entry per `Node` value, held
-/// weakly, so a tree a host drops is collected with its elements.
+/// Phase 2547 / Phase 3041 — the subtree memo's table: one entry per `Node`
+/// value, held weakly, so a tree a host drops is collected with its elements.
+///
+/// Phase 3041 decouples the stable render environment (`RenderEnv`) from the
+/// per-render `RenderContext<'Msg>` wrapper and per-traversal state
+/// (`CurrentNodeId`, `ExpandingFragments`), so a host that constructs a fresh
+/// `RenderContext` record per render over unchanged environment inputs still
+/// achieves deterministic cache hits.
 [<RequireQualifiedAccess>]
 module SubtreeMemo =
+    /// Stable render environment decoupled from the per-render `RenderContext`
+    /// wrapper and per-traversal state (`CurrentNodeId`, `ExpandingFragments`).
+    type RenderEnv =
+        { Sources: BindingResolver.BindingSources
+          Runtime: Runtime.IFuaranRuntime
+          VisAdapter: obj
+          Dispatch: obj
+          TelemetrySink: IFuaranTelemetrySink option
+          Fragments: obj
+          SessionContext: Map<string, string>
+          UploadSink: Fuaran.UI.Ops.UploadSink.IFuaranUploadSink option
+          Policy: RenderPolicy
+          InErrorBoundary: bool
+          ChartProvenance: Fuaran.UI.Charts.ChartProvenance option
+          ChartLayout: Fuaran.UI.Charts.ChartLayout option }
+
+    let private sameOptRef (a: 'T option) (b: 'T option) : bool =
+        match a, b with
+        | None, None -> true
+        | Some x, Some y -> obj.ReferenceEquals(box x, box y)
+        | _ -> false
+
+    let private sameBindingSources (a: BindingResolver.BindingSources) (b: BindingResolver.BindingSources) : bool =
+        obj.ReferenceEquals(a, b)
+        || (obj.ReferenceEquals(a.QueryResults, b.QueryResults)
+            && obj.ReferenceEquals(a.State, b.State)
+            && obj.ReferenceEquals(a.Filters, b.Filters)
+            && obj.ReferenceEquals(a.Selections, b.Selections)
+            && obj.ReferenceEquals(a.ComputedContext, b.ComputedContext)
+            && obj.ReferenceEquals(a.I18n, b.I18n)
+            && obj.ReferenceEquals(a.I18nResolver, b.I18nResolver)
+            && a.Locale = b.Locale
+            && obj.ReferenceEquals(a.CapabilityInvoker, b.CapabilityInvoker)
+            && a.Now = b.Now
+            && sameOptRef a.LiveTransforms b.LiveTransforms
+            && obj.ReferenceEquals(a.ParameterDependents, b.ParameterDependents))
+
+    let private samePolicy (a: RenderPolicy) (b: RenderPolicy) : bool =
+        obj.ReferenceEquals(a, b)
+        || (a.Egress = b.Egress
+            && a.CustomHashFloor = b.CustomHashFloor
+            && a.Csp = b.Csp
+            && a.Scope = b.Scope
+            && a.DerivationTrace = b.DerivationTrace
+            && a.RefreshMarking = b.RefreshMarking
+            && a.ChartTable = b.ChartTable
+            && a.ReaderExport = b.ReaderExport
+            && a.MarkSurface = b.MarkSurface)
+
+    /// Extract the stable render environment from `ctx`, independent of the
+    /// `RenderContext` record wrapper identity and per-traversal state.
+    let envOf (ctx: RenderContext<'Msg>) : RenderEnv =
+        { Sources = ctx.Sources
+          Runtime = ctx.Runtime
+          VisAdapter = box ctx.VisAdapter |> Unchecked.nonNull
+          Dispatch = box ctx.Dispatch |> Unchecked.nonNull
+          TelemetrySink = ctx.TelemetrySink
+          Fragments = box ctx.Fragments |> Unchecked.nonNull
+          SessionContext = ctx.SessionContext
+          UploadSink = ctx.UploadSink
+          Policy = ctx.Policy
+          InErrorBoundary = ctx.InErrorBoundary
+          ChartProvenance = ctx.ChartProvenance
+          ChartLayout = ctx.ChartLayout }
+
+    /// `true` when two extracted render environments carry identical stable
+    /// inputs (by reference for maps/callbacks/services, by value for flags and
+    /// policy fields).
+    let sameEnv (a: RenderEnv) (b: RenderEnv) : bool =
+        obj.ReferenceEquals(a, b)
+        || (sameBindingSources a.Sources b.Sources
+            && obj.ReferenceEquals(a.Runtime, b.Runtime)
+            && obj.ReferenceEquals(a.VisAdapter, b.VisAdapter)
+            && obj.ReferenceEquals(a.Dispatch, b.Dispatch)
+            && sameOptRef a.TelemetrySink b.TelemetrySink
+            && obj.ReferenceEquals(a.Fragments, b.Fragments)
+            && obj.ReferenceEquals(a.SessionContext, b.SessionContext)
+            && sameOptRef a.UploadSink b.UploadSink
+            && samePolicy a.Policy b.Policy
+            && a.InErrorBoundary = b.InErrorBoundary
+            && a.ChartProvenance = b.ChartProvenance
+            && a.ChartLayout = b.ChartLayout)
+
     type Entry =
         { Context: obj
           Generation: int
           Element: RenderedElement }
 
+    let private sameContextOrEnv (held: obj) (current: obj) : bool =
+        if obj.ReferenceEquals(held, current) then
+            true
+        else
+            match held, current with
+            | (:? RenderEnv as a), (:? RenderEnv as b) -> sameEnv a b
+            | _ -> false
+
     /// The memo's decision, as a value: the element an entry holds is served
-    /// only under the context it was built for (by identity) and the store
+    /// only under the context/environment it was built for and the store
     /// generation it was built at. Pure, so the .NET suite pins it; the element
     /// side is exercised in a browser.
     let hit (entry: Entry option) (context: obj) (generation: int) : RenderedElement option =
         match entry with
-        | Some e when obj.ReferenceEquals(e.Context, context) && e.Generation = generation -> Some e.Element
+        | Some e when sameContextOrEnv e.Context context && e.Generation = generation -> Some e.Element
         | _ -> None
 
     let private table = WeakTable.create ()
@@ -466,6 +563,32 @@ module internal ChartScene =
 /// React's style object; a reconciliation key is React's and is emitted;
 /// pre-built markup passes through Trusted Types. The server renderer's
 /// `Emit` is the same mapping onto Feliz.ViewEngine.
+/// Phase 3041 (clause F9) — bounded LRU cache for `Emit.innerHtmlProps`,
+/// replacing clear-all-at-4096 so MRU raw-HTML prop objects survive eviction
+/// under load. Backed by `BoundedLru` on both .NET and Fable.
+#if FABLE_COMPILER
+[<Fable.Core.AttachMembers>]
+#endif
+type InnerHtmlPropCache<'V>(capacity: int) =
+    let lru = Fuaran.UI.FragmentMemo.BoundedLru<'V>(capacity)
+
+    member _.Capacity = lru.Capacity
+    member _.Count = lru.Count
+
+    member _.GetOrAdd(key: string, create: string -> 'V) : 'V =
+        match lru.TryGet key with
+        | Some existing -> existing
+        | None ->
+            let created = create key
+            lru.Set(key, created)
+            created
+
+    member _.TryGet(key: string) : 'V option = lru.TryGet key
+    member _.Clear() : unit = lru.Clear()
+#if FABLE_COMPILER
+    member _.clear() : unit = lru.Clear()
+#endif
+
 [<RequireQualifiedAccess>]
 module private Emit =
     // An inline-document frame's `srcdoc` is a raw-HTML sink: under a host's
@@ -587,23 +710,15 @@ module private Emit =
     // markup strings are few; a stream of unique ones is the case the bound is
     // for).
 #if FABLE_COMPILER
-    let private innerHtmlProps = Dictionary<string, IReactProperty>()
-
     [<Literal>]
     let private InnerHtmlPropBound = 4096
+
+    let private innerHtmlProps = InnerHtmlPropCache<IReactProperty>(InnerHtmlPropBound)
 #endif
 
     let private innerHtml (markup: string) : IReactProperty =
 #if FABLE_COMPILER
-        match innerHtmlProps.TryGetValue markup with
-        | true, p -> p
-        | _ ->
-            if innerHtmlProps.Count >= InnerHtmlPropBound then
-                innerHtmlProps.Clear()
-
-            let p = prop.dangerouslySetInnerHTML (TrustedTypes.html markup)
-            innerHtmlProps[markup] <- p
-            p
+        innerHtmlProps.GetOrAdd(markup, fun m -> prop.dangerouslySetInnerHTML (TrustedTypes.html m))
 #else
         // On .NET the element never reaches React, and a property is a
         // tuple a typed table cannot hold; the identity the cache exists for is
@@ -2117,6 +2232,13 @@ module RenderContext =
     /// or upload sink, an empty session context, and `RenderPolicy.defaults`
     /// (default-deny egress, the process hash floor, `Permissive` CSP, the root
     /// scope).
+    /// Cached per-`'Msg` singleton for `VisAdapter.noOp<'Msg>` (Phase 3041),
+    /// so repeated `RenderContext.ofPrepared` / `create` calls share the same
+    /// default adapter identity instead of allocating a fresh one per render
+    /// (which previously defeated `SubtreeMemo` and `sameContextButSources`).
+    type private NoOpVisCache<'Msg>() =
+        static member val Instance: VisAdapter.IVisualisationAdapter<'Msg> = VisAdapter.noOp<'Msg>
+
     let ofPrepared
         (prepared: PreparedTree<'Msg>)
         (sources: BindingResolver.BindingSources)
@@ -2124,7 +2246,7 @@ module RenderContext =
         : RenderContext<'Msg> =
         { Sources = StateSeeds.applyFacts prepared.Facts prepared.Node sources
           Runtime = Runtime.diagnostic
-          VisAdapter = VisAdapter.noOp<'Msg>
+          VisAdapter = NoOpVisCache<'Msg>.Instance
           Dispatch = dispatch
           TelemetrySink = None
           InErrorBoundary = false
@@ -6863,23 +6985,25 @@ and render (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : RenderedElement =
     | None -> renderMemoised ctx node
 
 and private renderMemoised (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : RenderedElement =
-    // Phase 2547 — the subtree memo. Three keys, all by identity or by count:
-    // the node, the context, and the store write generation. A node under an
-    // action sink is never memoised: `renderPresent` stamps a per-node copy of
-    // the context there, so no two renders share one.
+    // Phase 2547 / Phase 3041 — the subtree memo. Three keys: the node (by
+    // identity), the stable render environment (decoupled from the per-render
+    // `RenderContext` wrapper and per-traversal state), and the store write
+    // generation. A node under an action sink is never memoised: `renderPresent`
+    // stamps a per-node copy of the context there.
     // Skip SubtreeMemo while expanding fragments so every expanded node counts
     // against the render-wide MaxNodes budget rather than returning cached elements.
     if ctx.SubtreeMemo && ctx.ActionSink.IsNone && Set.isEmpty ctx.ExpandingFragments then
         let generation = StateStore.generation ()
+        let env = box (SubtreeMemo.envOf ctx) |> Unchecked.nonNull
 
-        match SubtreeMemo.hit (SubtreeMemo.tryGet (box node)) (box ctx) generation with
+        match SubtreeMemo.hit (SubtreeMemo.tryGet (box node)) env generation with
         | Some element -> element
         | None ->
             let element = renderUnmemoised ctx node
 
             SubtreeMemo.set
                 (box node)
-                { Context = box ctx
+                { Context = env
                   Generation = generation
                   Element = element }
 

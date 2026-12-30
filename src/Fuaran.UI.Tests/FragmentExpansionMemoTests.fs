@@ -348,4 +348,31 @@ let tests =
               Expect.isTrue
                   (reverted.Contains "let namespaced = namespaceNode prefix body")
                   "and sees the bare walk restored"
+          }
+
+          test "Phase 3041 (clause F9): defaultPrefixCapacity exceeds 40 so shell-40 refs do not thrash" {
+              Expect.isGreaterThanOrEqual
+                  FragmentExpansion.defaultPrefixCapacity
+                  128
+                  "defaultPrefixCapacity raised above 32 to at least 128"
+
+              let cache = privateCache ()
+              let calls = ref 0
+              let b = body "shell40"
+
+              // First pass: 48 distinct refs of the same body all miss once.
+              for i = 1 to 48 do
+                  let prefix = sprintf "ref%d." i
+                  cache.Expand(b, prefix, countingCompute calls prefix) |> ignore
+
+              Expect.equal calls.Value 48 "48 distinct refs compute once on the first pass"
+              Expect.equal cache.Hits 0 "no hits on first pass"
+
+              // Second pass: all 48 refs must hit without thrashing.
+              for i = 1 to 48 do
+                  let prefix = sprintf "ref%d." i
+                  cache.Expand(b, prefix, countingCompute calls prefix) |> ignore
+
+              Expect.equal calls.Value 48 "second pass performs zero recomputations across 48 refs"
+              Expect.equal cache.Hits 48 "all 48 refs hit in the cache"
           } ]

@@ -47,8 +47,8 @@ open Fuaran.UI.FragmentMemo
 //  can both spell, whereas reference identity cannot collide across scopes at
 //  all.
 //
-//  BOUND. Two levels, each an LRU: 64 distinct bodies, 32 prefixes per body, so
-//  at most 2048 namespaced bodies are retained and the strong references the
+//  BOUND. Two levels, each an LRU: 64 distinct bodies, 128 prefixes per body, so
+//  at most 8192 namespaced bodies are retained and the strong references the
 //  memo holds to bodies are bounded too. Entries rather than bytes — a portable
 //  byte estimate of an `'Msg`-carrying tree does not exist under Fable, and a
 //  wrong one is worse than a coarse count.
@@ -81,8 +81,9 @@ let inline private guarded (syncRoot: obj) (f: unit -> 'T) : 'T = lock syncRoot 
 /// Default bound: distinct fragment BODY INSTANCES retained.
 let defaultBodyCapacity = 64
 
-/// Default bound: distinct prefixes retained per body.
-let defaultPrefixCapacity = 32
+/// Default bound: distinct prefixes retained per body (Phase 3041 — raised from
+/// 32 to 128 to avoid thrashing on 40+ ref shells).
+let defaultPrefixCapacity = 128
 
 /// A bounded, lifetime-owning memo of namespaced fragment bodies, keyed by
 /// `(body instance, prefix)`.

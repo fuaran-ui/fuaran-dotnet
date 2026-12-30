@@ -142,4 +142,100 @@ let subtreeMemo =
               (StateStore.forScope "memo-scope").Set("k", nn 1.0)
               Expect.isGreaterThan (StateStore.generation ()) before "a scope is an instance of the same store"
               StateStore.resetAllScopes ()
+          }
+
+          test "Phase 3041: fresh RenderContext wrapper with identical stable environment hits SubtreeMemo" {
+              let node = tree ()
+              let prepared = Render.RenderContext.prepare node
+              let sources = BindingResolver.empty
+              let dispatch: obj -> unit = ignore
+
+              let ctx1 =
+                  { Render.RenderContext.ofPrepared prepared sources dispatch with
+                      SubtreeMemo = true }
+
+              let ctx2 =
+                  { Render.RenderContext.ofPrepared prepared sources dispatch with
+                      SubtreeMemo = true
+                      CurrentNodeId = Some "other-node" }
+
+              let env1 = nn (Render.SubtreeMemo.envOf ctx1)
+              let env2 = nn (Render.SubtreeMemo.envOf ctx2)
+
+              Expect.isTrue
+                  (Option.isSome (Render.SubtreeMemo.hit (Some(entry env1 10)) env2 10))
+                  "new RenderContext wrapper and per-traversal CurrentNodeId change still hit when stable env is unchanged"
+          }
+
+          test "Phase 3041: changing any stable environment input misses SubtreeMemo" {
+              let node = tree ()
+              let prepared = Render.RenderContext.prepare node
+              let sources = BindingResolver.empty
+              let dispatch: obj -> unit = ignore
+
+              let baseCtx =
+                  { Render.RenderContext.ofPrepared prepared sources dispatch with
+                      SubtreeMemo = true }
+
+              let baseEnv = nn (Render.SubtreeMemo.envOf baseCtx)
+
+              let diffSources =
+                  { baseCtx with
+                      Sources =
+                          { sources with
+                              Now = "2026-12-30T00:00:00Z" } }
+
+              let diffDispatch =
+                  { baseCtx with
+                      Dispatch = (fun _ -> ()) }
+
+              let diffPolicy =
+                  { baseCtx with
+                      Policy =
+                          { baseCtx.Policy with
+                              Scope = Some "tenant-a" } }
+
+              let diffBoundary = { baseCtx with InErrorBoundary = true }
+
+              Expect.isNone
+                  (Render.SubtreeMemo.hit (Some(entry baseEnv 10)) (nn (Render.SubtreeMemo.envOf diffSources)) 10)
+                  "changed Sources misses"
+
+              Expect.isNone
+                  (Render.SubtreeMemo.hit (Some(entry baseEnv 10)) (nn (Render.SubtreeMemo.envOf diffDispatch)) 10)
+                  "changed Dispatch misses"
+
+              Expect.isNone
+                  (Render.SubtreeMemo.hit (Some(entry baseEnv 10)) (nn (Render.SubtreeMemo.envOf diffPolicy)) 10)
+                  "changed Policy misses"
+
+              Expect.isNone
+                  (Render.SubtreeMemo.hit (Some(entry baseEnv 10)) (nn (Render.SubtreeMemo.envOf diffBoundary)) 10)
+                  "changed InErrorBoundary misses"
+          }
+
+          test "Phase 3041 (clause F9): InnerHtmlPropCache evicts LRU entry instead of clearing whole cache" {
+              let cache = Render.InnerHtmlPropCache<string>(3)
+              let mutable created = 0
+
+              let mk (k: string) =
+                  created <- created + 1
+                  sprintf "%s#%d" k created
+
+              let a = cache.GetOrAdd("<a>", mk)
+              let _ = cache.GetOrAdd("<b>", mk)
+              let c = cache.GetOrAdd("<c>", mk)
+              Expect.equal cache.Count 3 "cache at capacity"
+
+              // Touch <a> so <b> becomes the least-recently-used entry.
+              let aHit = cache.GetOrAdd("<a>", mk)
+              Expect.equal aHit a "hit returns cached value without recreating"
+              Expect.equal created 3 "no new creation on hit"
+
+              // Inserting <d> must evict ONLY <b>, preserving MRU entries <a> and <c>.
+              let _ = cache.GetOrAdd("<d>", mk)
+              Expect.equal cache.Count 3 "count stays bounded at capacity"
+              Expect.equal (cache.TryGet "<a>") (Some a) "MRU <a> survives eviction"
+              Expect.equal (cache.TryGet "<c>") (Some c) "MRU <c> survives eviction"
+              Expect.isNone (cache.TryGet "<b>") "LRU <b> was evicted"
           } ]

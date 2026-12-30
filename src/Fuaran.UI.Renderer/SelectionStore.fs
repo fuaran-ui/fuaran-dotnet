@@ -36,8 +36,13 @@ let private defaultInstance = StateStoreInstance(SelectionPersistPrefix)
 /// Current selection for the node id, if any.
 let get (nodeId: string) : obj option = defaultInstance.Get nodeId
 
-/// Write the selected row for `nodeId` and notify subscribers.
+/// Write the selected row for `nodeId` and notify subscribers unless `nodeId`
+/// already holds an equal scalar value (Phase 3041).
 let set (nodeId: string) (row: obj) : unit = defaultInstance.Set(nodeId, row)
+
+/// Explicitly notify subscribers of `nodeId` and advance the write generation
+/// without changing the stored value (Phase 3041).
+let notify (nodeId: string) : unit = defaultInstance.Notify nodeId
 
 /// Remove a node's selection, then notify its watchers so `Binding.Selection`
 /// readers fall back to `BindingSources.Selections` (or the not-resolved state).
@@ -51,6 +56,10 @@ let subscribe (callback: unit -> unit) : unit -> unit = defaultInstance.Subscrib
 /// selection twin of `StateStore.subscribeKeys`.
 let subscribeKeys (nodeIds: Set<string>) (callback: unit -> unit) : unit -> unit =
     defaultInstance.SubscribeKeys(nodeIds, callback)
+
+/// O(1) selector subscription for `(nodeId, rowKey)` (Phase 3041, clause F9).
+let subscribeSelector (nodeId: string) (rowKey: string) (callback: unit -> unit) : unit -> unit =
+    defaultInstance.SubscribeSelector(nodeId, rowKey, callback)
 
 /// Snapshot the live selection store, keyed by raw node-id string (the caller
 /// re-wraps `NodeId` when merging into `BindingSources.Selections`).

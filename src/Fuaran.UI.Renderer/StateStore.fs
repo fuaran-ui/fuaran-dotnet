@@ -216,6 +216,227 @@ let mutable private writeGeneration = 0
 /// The current write generation (Phase 2547). Monotonic within a process.
 let generation () : int = writeGeneration
 
+// ── Equal-write scalar comparison (Phase 3041) ──────────────────────────────
+//  Strings, booleans and numbers are compared by value; EVERY other value
+//  (records, maps, lists, arrays, rows, objects, options/unions) is treated as
+//  changed (`false`) so an in-place mutation is never missed.
+//
+//  Numeric equality is cross-type and exact across .NET and Fable JS:
+//    - Two `NaN` values (`float` / `float32`) are EQUAL (a repeated `NaN` write
+//      suppresses notification rather than firing forever under IEEE `NaN <> NaN`).
+//    - `int`, `int64`, `uint64`, `float32`, `float`, and `decimal` compare by
+//      mathematical value without losing `int64`/`uint64` precision above 2^53.
+//    - Strings, booleans, and numbers are disjoint categories (`"1" <> 1`,
+//      `true <> 1`).
+
+#if FABLE_COMPILER
+[<Fable.Core.Emit("typeof $0")>]
+let private jsTypeOf (_v: obj) : string = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("$0 === $1")>]
+let private jsStrictEqual (_a: obj) (_b: obj) : bool = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("Number.isFinite($0) && Number.isInteger($0) && BigInt($0) === $1")>]
+let private jsNumberEqualsBigInt (_num: obj) (_bi: obj) : bool = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("String($0)")>]
+let private jsBigIntToString (_bi: obj) : string = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("Number.isFinite($0)")>]
+let private jsIsFinite (_f: float) : bool = Fable.Core.Util.jsNative
+
+let private decimalEqualsFloat (m: decimal) (f: float) : bool =
+    jsIsFinite f
+    && (try
+            decimal f = m && float m = f
+        with _ ->
+            false)
+
+let private decimalEqualsBigInt (m: decimal) (bi: obj) : bool =
+    match System.Decimal.TryParse(jsBigIntToString bi) with
+    | true, parsed -> parsed = m
+    | _ -> false
+
+/// Compare two boxed values under the Phase 3041 equal-write rule: strings,
+/// booleans, and numbers (including `NaN` and mixed numeric types) compare by
+/// value; every structured or other value returns `false` (treated as changed).
+let isEqualScalar (existing: obj) (incoming: obj) : bool =
+    if isNull existing || isNull incoming then
+        false
+    else
+        let ta = jsTypeOf existing
+        let tb = jsTypeOf incoming
+
+        match ta, tb with
+        | "string", "string" -> jsStrictEqual existing incoming
+        | "boolean", "boolean" -> jsStrictEqual existing incoming
+        | "number", "number" ->
+            let fa = unbox<float> existing
+            let fb = unbox<float> incoming
+            (System.Double.IsNaN fa && System.Double.IsNaN fb) || fa = fb
+        | "bigint", "bigint" -> jsStrictEqual existing incoming
+        | "number", "bigint" -> jsNumberEqualsBigInt existing incoming
+        | "bigint", "number" -> jsNumberEqualsBigInt incoming existing
+        | _ ->
+            match existing, incoming with
+            | (:? decimal as a), (:? decimal as b) -> a = b
+            | (:? decimal as m), _ when tb = "number" -> decimalEqualsFloat m (unbox<float> incoming)
+            | _, (:? decimal as m) when ta = "number" -> decimalEqualsFloat m (unbox<float> existing)
+            | (:? decimal as m), _ when tb = "bigint" -> decimalEqualsBigInt m incoming
+            | _, (:? decimal as m) when ta = "bigint" -> decimalEqualsBigInt m existing
+            | _ -> false
+#else
+[<Struct>]
+type private NumericValue =
+    | NumFloat of f: float
+    | NumInt64 of i: int64
+    | NumUInt64 of u: uint64
+    | NumDecimal of m: decimal
+
+let private tryAsNumeric (v: obj) : NumericValue voption =
+    match v with
+    | :? float as f -> ValueSome(NumFloat f)
+    | :? float32 as f -> ValueSome(NumFloat(float f))
+    | :? int as i -> ValueSome(NumInt64(int64 i))
+    | :? int64 as i -> ValueSome(NumInt64 i)
+    | :? int16 as i -> ValueSome(NumInt64(int64 i))
+    | :? sbyte as i -> ValueSome(NumInt64(int64 i))
+    | :? byte as i -> ValueSome(NumInt64(int64 i))
+    | :? uint16 as i -> ValueSome(NumInt64(int64 i))
+    | :? uint32 as i -> ValueSome(NumInt64(int64 i))
+    | :? uint64 as u -> ValueSome(NumUInt64 u)
+    | :? decimal as m -> ValueSome(NumDecimal m)
+    | _ -> ValueNone
+
+let private floatEqualsInt64 (f: float) (i: int64) : bool =
+    System.Double.IsFinite f
+    && System.Math.Truncate f = f
+    && f >= -9223372036854775808.0
+    && f < 9223372036854775808.0
+    && int64 f = i
+
+let private floatEqualsUInt64 (f: float) (u: uint64) : bool =
+    System.Double.IsFinite f
+    && System.Math.Truncate f = f
+    && f >= 0.0
+    && f < 18446744073709551616.0
+    && uint64 f = u
+
+let private floatEqualsDecimal (f: float) (m: decimal) : bool =
+    System.Double.IsFinite f
+    && f >= float System.Decimal.MinValue
+    && f <= float System.Decimal.MaxValue
+    && (try
+            decimal f = m && float m = f
+        with _ ->
+            false)
+
+let private numericEqual (a: NumericValue) (b: NumericValue) : bool =
+    match a, b with
+    | NumFloat x, NumFloat y -> (System.Double.IsNaN x && System.Double.IsNaN y) || x = y
+    | NumInt64 x, NumInt64 y -> x = y
+    | NumUInt64 x, NumUInt64 y -> x = y
+    | NumDecimal x, NumDecimal y -> x = y
+    | NumInt64 i, NumUInt64 u
+    | NumUInt64 u, NumInt64 i -> i >= 0L && uint64 i = u
+    | NumInt64 i, NumDecimal m
+    | NumDecimal m, NumInt64 i -> decimal i = m
+    | NumUInt64 u, NumDecimal m
+    | NumDecimal m, NumUInt64 u -> decimal u = m
+    | NumFloat f, NumInt64 i
+    | NumInt64 i, NumFloat f -> floatEqualsInt64 f i
+    | NumFloat f, NumUInt64 u
+    | NumUInt64 u, NumFloat f -> floatEqualsUInt64 f u
+    | NumFloat f, NumDecimal m
+    | NumDecimal m, NumFloat f -> floatEqualsDecimal f m
+
+/// Compare two boxed values under the Phase 3041 equal-write rule: strings,
+/// booleans, and numbers (including `NaN` and mixed numeric types) compare by
+/// value; every structured or other value returns `false` (treated as changed).
+let isEqualScalar (existing: obj) (incoming: obj) : bool =
+    if isNull existing || isNull incoming then
+        false
+    else
+        match existing, incoming with
+        | (:? string as a), (:? string as b) -> a = b
+        | (:? bool as a), (:? bool as b) -> a = b
+        | _ ->
+            match tryAsNumeric existing, tryAsNumeric incoming with
+            | ValueSome na, ValueSome nb -> numericEqual na nb
+            | _ -> false
+#endif
+
+/// Extract a row key from a stored selection value for O(1) selector dispatch.
+#if FABLE_COMPILER
+[<Fable.Core.Emit("""(() => {
+  const v = $0;
+  if (v == null) return undefined;
+  const t = typeof v;
+  if (t === "string") return v;
+  if (t === "number" || t === "bigint") return String(v);
+  if (typeof v.TryGetValue === "function" || typeof v.get === "function") {
+    const id = typeof v.get === "function" ? (v.get("id") ?? v.get("key")) : undefined;
+    if (id != null) return String(id);
+  }
+  return undefined;
+})()""")>]
+let private jsTryRowKey (_v: obj) : string option = Fable.Core.Util.jsNative
+
+let private tryRowKeyOf (value: obj option) : string option =
+    match value with
+    | None -> None
+    | Some v when isNull v -> None
+    | Some v -> jsTryRowKey v
+#else
+let private tryRowKeyOf (value: obj option) : string option =
+    match value with
+    | None -> None
+    | Some v when isNull v -> None
+    | Some(:? string as s) -> Some s
+    | Some(:? int as i) -> Some(string i)
+    | Some(:? int64 as i) -> Some(string i)
+    | Some(:? Map<string, obj> as row) ->
+        match Map.tryFind "id" row |> Option.orElseWith (fun () -> Map.tryFind "key" row) with
+        | Some(:? string as s) -> Some s
+        | Some v when not (isNull v) -> Some(string v)
+        | _ -> None
+    | _ -> None
+#endif
+
+/// Cached-snapshot subscriber bucket (Phase 3041, clause F9): zero allocation on
+/// the steady-state `NotifyAll` path (replacing per-notify `List.ofSeq`), while
+/// remaining safe if a subscriber unsubscribes during notification.
+type private SubscriberBucket() =
+    let list = ResizeArray<unit -> unit>()
+    let mutable snapshot: (unit -> unit)[] = Array.empty
+    let mutable dirty = false
+
+    member _.Count = list.Count
+
+    member _.Add(cb: unit -> unit) =
+        list.Add cb
+        dirty <- true
+
+    member _.Remove(cb: unit -> unit) =
+        if list.Remove cb then
+            dirty <- true
+
+    member _.Clear() =
+        list.Clear()
+        snapshot <- Array.empty
+        dirty <- false
+
+    member _.NotifyAll() =
+        if list.Count > 0 then
+            if dirty then
+                snapshot <- list.ToArray()
+                dirty <- false
+
+            let snap = snapshot
+
+            for i = 0 to snap.Length - 1 do
+                snap[i]()
+
 type StateStoreInstance(persistPrefix: string, persistence: StatePersistence) =
     let store = Dictionary<string, obj>()
 
@@ -225,27 +446,52 @@ type StateStoreInstance(persistPrefix: string, persistence: StatePersistence) =
     // safe default is the one a host has to opt out of, not into.
     let mutable declared = Set.empty<string>
 
-    // Keyless subscribers: fire on every `Set` (backward-compatible contract,
-    // pinned by an Expecto case). `useStateValue` registers here.
-    let keylessSubscribers = ResizeArray<unit -> unit>()
+    // Keyless subscribers: fire on every non-suppressed `Set` (backward-compatible
+    // contract, pinned by an Expecto case). `useStateValue` registers here.
+    let keylessSubscribers = SubscriberBucket()
 
     // Keyed subscribers: indexed by the key they watch, so a `Set` notifies
     // only the subscribers registered for that key — no per-write fan-out
     // across unrelated keyed subscribers. `useStateKeys` / `subscribeKeys`
     // register here.
-    let keyedSubscribers = Dictionary<string, ResizeArray<unit -> unit>>()
+    let keyedSubscribers = Dictionary<string, SubscriberBucket>()
 
-    let notify (key: string) =
+    // Phase 3041 (clause F9): O(1) selector subscribers keyed by
+    // `(selectionKey, rowKey)`. When `selectionKey` transitions from `oldRowKey`
+    // to `newRowKey`, ONLY those two buckets are notified rather than every row
+    // watching `selectionKey`.
+    let selectorSubscribers = Dictionary<string, Dictionary<string, SubscriberBucket>>()
+
+    let notifySelector (key: string) (previous: obj option) (current: obj option) =
+        match selectorSubscribers.TryGetValue key with
+        | true, rowMap ->
+            let oldRow = tryRowKeyOf previous
+            let newRow = tryRowKeyOf current
+
+            match oldRow with
+            | Some r ->
+                match rowMap.TryGetValue r with
+                | true, bucket -> bucket.NotifyAll()
+                | _ -> ()
+            | None -> ()
+
+            match newRow with
+            | Some r when oldRow <> Some r ->
+                match rowMap.TryGetValue r with
+                | true, bucket -> bucket.NotifyAll()
+                | _ -> ()
+            | _ -> ()
+        | _ -> ()
+
+    let notify (key: string) (previous: obj option) (current: obj option) =
         writeGeneration <- writeGeneration + 1
-        // Iterate copies: a subscriber may unsubscribe during notification.
-        for cb in List.ofSeq keylessSubscribers do
-            cb ()
+        keylessSubscribers.NotifyAll()
 
         match keyedSubscribers.TryGetValue key with
-        | true, list ->
-            for cb in List.ofSeq list do
-                cb ()
+        | true, bucket -> bucket.NotifyAll()
         | _ -> ()
+
+        notifySelector key previous current
 
     /// Persist one declared string value. An undeclared key, and any non-string
     /// value, never reaches the backing store at all.
@@ -293,12 +539,39 @@ type StateStoreInstance(persistPrefix: string, persistence: StatePersistence) =
                 None
 
     /// Write `key`, persist it when the host declared it persistent, and notify
-    /// subscribers. The in-memory write and the notification are unconditional
-    /// — the declaration governs durability, never visibility.
+    /// subscribers unless the key was already present with an equal scalar
+    /// value (Phase 3041). Equal string, number, and boolean writes suppress
+    /// notification and do not advance the write generation while still
+    /// persisting declared keys. The first write of an absent key and any
+    /// structured value always notify.
     member _.Set(key: string, value: obj) : unit =
+        let previous =
+            match store.TryGetValue key with
+            | true, existing -> Some existing
+            | _ -> None
+
         store[key] <- value
         persistDeclared key value
-        notify key
+
+        let unchanged =
+            match previous with
+            | Some existing -> isEqualScalar existing value
+            | None -> false
+
+        if not unchanged then
+            notify key previous (Some value)
+
+    /// Explicitly notify subscribers of `key` and advance the write generation
+    /// without changing the stored value (Phase 3041) — for a host that needs a
+    /// repeat notification when an equal scalar write would otherwise be
+    /// suppressed.
+    member _.Notify(key: string) : unit =
+        let current =
+            match store.TryGetValue key with
+            | true, v -> Some v
+            | _ -> None
+
+        notify key current current
 
     /// Remove `key` from the in-memory store AND from persistent storage, then
     /// notify its watchers so readers fall back to their default/host source
@@ -309,6 +582,11 @@ type StateStoreInstance(persistPrefix: string, persistence: StatePersistence) =
     /// value came back on the next reload, which is indistinguishable from the
     /// clear never having happened.
     member _.Remove(key: string) : unit =
+        let previous =
+            match store.TryGetValue key with
+            | true, existing -> Some existing
+            | _ -> None
+
         let hadValue = store.Remove key
 
         let hadPersisted =
@@ -321,7 +599,7 @@ type StateStoreInstance(persistPrefix: string, persistence: StatePersistence) =
                 false
 
         if hadValue || hadPersisted then
-            notify key
+            notify key previous None
 
     /// Declare which keys this store may persist. Additive and idempotent — a
     /// host states its whole set once at startup, or names keys as the surfaces
@@ -340,16 +618,17 @@ type StateStoreInstance(persistPrefix: string, persistence: StatePersistence) =
     member _.IsPersistent(key: string) : bool = declared.Contains key
 
     /// Subscribe to any state change; returns an unsubscribe thunk. The
-    /// callback fires on every `Set`, regardless of which key changed —
-    /// preserved verbatim for `useStateValue`, which re-reads its own key.
+    /// callback fires on every non-suppressed `Set`, regardless of which key
+    /// changed — preserved verbatim for `useStateValue`, which re-reads its own
+    /// key.
     member _.Subscribe(callback: unit -> unit) : unit -> unit =
         keylessSubscribers.Add callback
-        fun () -> keylessSubscribers.Remove callback |> ignore
+        fun () -> keylessSubscribers.Remove callback
 
     /// Subscribe to changes of a specific set of `keys` only; the callback
-    /// fires when `Set` writes a key in the set and stays silent otherwise.
-    /// Returns an unsubscribe thunk. Empty `keys` registers nothing and
-    /// returns a no-op thunk so callers don't special-case the state-free
+    /// fires when `Set` writes a changed key in the set and stays silent
+    /// otherwise. Returns an unsubscribe thunk. Empty `keys` registers nothing
+    /// and returns a no-op thunk so callers don't special-case the state-free
     /// tree.
     member _.SubscribeKeys(keys: Set<string>, callback: unit -> unit) : unit -> unit =
         if Set.isEmpty keys then
@@ -357,22 +636,57 @@ type StateStoreInstance(persistPrefix: string, persistence: StatePersistence) =
         else
             for k in keys do
                 match keyedSubscribers.TryGetValue k with
-                | true, list -> list.Add callback
+                | true, bucket -> bucket.Add callback
                 | _ ->
-                    let list = ResizeArray<unit -> unit>()
-                    list.Add callback
-                    keyedSubscribers[k] <- list
+                    let bucket = SubscriberBucket()
+                    bucket.Add callback
+                    keyedSubscribers[k] <- bucket
 
             fun () ->
                 for k in keys do
                     match keyedSubscribers.TryGetValue k with
-                    | true, list ->
-                        list.Remove callback |> ignore
+                    | true, bucket ->
+                        bucket.Remove callback
                         // Drop the bucket once empty so `keyedSubscribers`
                         // doesn't accumulate dead keys across mount/unmount.
-                        if list.Count = 0 then
+                        if bucket.Count = 0 then
                             keyedSubscribers.Remove k |> ignore
                     | _ -> ()
+
+    /// O(1) selector subscription for `(selectionKey, rowKey)` (Phase 3041,
+    /// clause F9). Fires ONLY when `selectionKey` enters or leaves `rowKey`
+    /// (or on an explicit `Notify` while `rowKey` is selected), avoiding O(N)
+    /// row fan-out on selection changes.
+    member _.SubscribeSelector(selectionKey: string, rowKey: string, callback: unit -> unit) : unit -> unit =
+        let rowMap =
+            match selectorSubscribers.TryGetValue selectionKey with
+            | true, m -> m
+            | _ ->
+                let m = Dictionary<string, SubscriberBucket>()
+                selectorSubscribers[selectionKey] <- m
+                m
+
+        match rowMap.TryGetValue rowKey with
+        | true, bucket -> bucket.Add callback
+        | _ ->
+            let bucket = SubscriberBucket()
+            bucket.Add callback
+            rowMap[rowKey] <- bucket
+
+        fun () ->
+            match selectorSubscribers.TryGetValue selectionKey with
+            | true, m ->
+                match m.TryGetValue rowKey with
+                | true, bucket ->
+                    bucket.Remove callback
+
+                    if bucket.Count = 0 then
+                        m.Remove rowKey |> ignore
+
+                        if m.Count = 0 then
+                            selectorSubscribers.Remove selectionKey |> ignore
+                | _ -> ()
+            | _ -> ()
 
     /// Snapshot the loaded store into a `BindingSources.State`-shaped map. The
     /// host merges this into `BindingSources.State` so `Binding.State` reads
@@ -428,6 +742,7 @@ type StateStoreInstance(persistPrefix: string, persistence: StatePersistence) =
         writeGeneration <- writeGeneration + 1
         keylessSubscribers.Clear()
         keyedSubscribers.Clear()
+        selectorSubscribers.Clear()
 
     /// Drop every persisted value under this instance's prefix, declared or
     /// not — how a disposed scope's namespace leaves the backing store
@@ -453,8 +768,13 @@ let private defaultInstance = StateStoreInstance(GlobalPersistPrefix)
 /// Current value for `key`, hydrating from persistent storage on first read.
 let get (key: string) : obj option = defaultInstance.Get key
 
-/// Write `key`, persist (string values), and notify subscribers.
+/// Write `key`, persist (string values), and notify subscribers unless the key
+/// already holds an equal scalar value (Phase 3041).
 let set (key: string) (value: obj) : unit = defaultInstance.Set(key, value)
+
+/// Explicitly notify subscribers of `key` and advance the write generation
+/// without changing the stored value (Phase 3041).
+let notify (key: string) : unit = defaultInstance.Notify key
 
 /// Remove `key` from the default store — in memory and, when it was declared
 /// persistent, in storage — and notify its watchers, so readers fall back to
@@ -532,6 +852,10 @@ let subscribe (callback: unit -> unit) : unit -> unit = defaultInstance.Subscrib
 /// value.
 let subscribeKeys (keys: Set<string>) (callback: unit -> unit) : unit -> unit =
     defaultInstance.SubscribeKeys(keys, callback)
+
+/// O(1) selector subscription for `(selectionKey, rowKey)` (Phase 3041, clause F9).
+let subscribeSelector (selectionKey: string) (rowKey: string) (callback: unit -> unit) : unit -> unit =
+    defaultInstance.SubscribeSelector(selectionKey, rowKey, callback)
 
 /// Snapshot the loaded default store into a `BindingSources.State`-shaped map.
 let snapshot () : Map<string, obj> = defaultInstance.Snapshot()

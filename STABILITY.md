@@ -7824,6 +7824,26 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 3041 (Render `SubtreeMemo` stable environment, bounded caches, O(1) selector subscriptions, and equal-write suppression)
+
+**Class: ADDITIVE (behaviour refinement + additive `SubtreeMemo.RenderEnv`, `InnerHtmlPropCache`, `Notify` / `notify`, `isEqualScalar`, and `SubscribeSelector` / `subscribeSelector`; rides the standing untagged `0.127.0` draft without raising its class).** No wire member, node kind, or existing signature breaks.
+
+- **Equal-write suppression across `StateStore`, `FilterStore`, `SelectionStore`, and `QueryStore` (`StateStoreInstance.Set`):**
+  - Writing a string, boolean, or number that equals the value already stored for that key suppresses notification (no keyless, keyed, or selector subscriber fires) and does **not** advance `StateStore.generation ()`.
+  - **First write of an absent key:** always notifies and advances the generation, even when the written value equals a binding's default (`""`, `0`, `false`).
+  - **Persistence preserved:** a declared persistent key is still written through `StatePersistence.Write` on an equal write.
+  - **Structured values always notify:** any value other than a string, boolean, or number (records, maps, lists, arrays, rows, objects, options, discriminated unions) is treated as changed so an in-place mutation is never missed.
+  - **`NaN` and mixed numeric types (.NET and Fable JS parity):** `StateStore.isEqualScalar` compares numbers by exact mathematical value across numeric representations (`int`, `int64`, `uint64`, `float32`, `float`, `decimal` on .NET; JS `number`, `BigInt`, and Fable `Decimal` under Fable). Two `NaN` values (`float` or `float32`) are treated as **equal** so a repeated `NaN` write does not notify forever; `NaN` is unequal to any non-`NaN` number. Cross-type integer/float comparisons preserve full `int64`/`uint64` precision above `2^53` (for example, `9007199254740992.0 <> 9007199254740993L`). Strings, booleans, and numbers are disjoint categories (`"1" <> 1`, `true <> 1`).
+  - **Explicit repeat notification:** `StateStoreInstance.Notify(key)`, `StateStore.notify`, `FilterStore.notify`, `SelectionStore.notify`, and `QueryStore.notify` advance the write generation and notify subscribers without mutating the stored value, for hosts that need a repeat notification.
+- **O(1) selector subscriptions and zero-allocation notify (`StateStore.fs`):**
+  - `StateStoreInstance.SubscribeSelector(selectionKey, rowKey, callback)`, `StateStore.subscribeSelector`, and `SelectionStore.subscribeSelector` notify only the deselected row and newly selected row on selection transitions instead of fanning out to every row.
+  - Subscriber notification uses a cached-snapshot bucket rather than allocating via `List.ofSeq` on every `notify`.
+- **`SubtreeMemo` stable render environment (`Render.fs`):**
+  - `SubtreeMemo.RenderEnv`, `SubtreeMemo.envOf`, and `SubtreeMemo.sameEnv` decouple stable render environment inputs (`Sources`, `Runtime`, `VisAdapter`, `Dispatch`, `TelemetrySink`, `Fragments`, `SessionContext`, `UploadSink`, `Policy`, `InErrorBoundary`, `ChartProvenance`, `ChartLayout`) from the per-render `RenderContext<'Msg>` wrapper and per-traversal fields (`CurrentNodeId`, `ExpandingFragments`), so fresh `RenderContext` wrappers over unchanged inputs achieve deterministic `SubtreeMemo` hits.
+- **Bounded caches (`FragmentExpansion.fs`, `Render.fs`):**
+  - `FragmentExpansion.defaultPrefixCapacity` is raised from `32` to `128` to eliminate thrashing on surfaces with 40+ refs to one fragment body.
+  - `Render.InnerHtmlPropCache<'V>` replaces `Emit.innerHtmlProps` clear-all-at-4096 with bounded LRU eviction so most-recently-used raw-HTML prop objects survive eviction under load.
+
 ### What rides this slot — Phase 2877 (A modal is announced once)
 
 **Class: ADDITIVE (behaviour fix + additive `ElementPlan.LayoutPlan.modalWith`; rides the standing untagged `0.127.0` draft without raising its class).** No wire member, node kind, or existing signature breaks.

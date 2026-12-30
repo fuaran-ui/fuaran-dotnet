@@ -37,8 +37,13 @@ let private defaultInstance = StateStoreInstance(QueryPersistPrefix)
 /// Current written result for the query name, if any.
 let get (name: string) : obj option = defaultInstance.Get name
 
-/// Write the result for `name` and notify subscribers.
+/// Write the result for `name` and notify subscribers unless `name` already
+/// holds an equal scalar value (Phase 3041).
 let set (name: string) (result: obj) : unit = defaultInstance.Set(name, result)
+
+/// Explicitly notify subscribers of `name` and advance the write generation
+/// without changing the stored value (Phase 3041).
+let notify (name: string) : unit = defaultInstance.Notify name
 
 /// Remove a query's written result, then notify its watchers so
 /// `Binding.Query` readers fall back to the host `QueryResults` bag.

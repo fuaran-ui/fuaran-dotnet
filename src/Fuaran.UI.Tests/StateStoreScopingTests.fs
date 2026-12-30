@@ -433,3 +433,275 @@ let mountScopeTests =
           test "the diagnostic runtime's TryLoadGuest is None (seam default)" {
               Expect.isNone (Runtime.diagnostic.TryLoadGuest "any-scope") "the default runtime composes no guest loader"
           } ]
+
+// ============================================================================
+//  Phase 3041 — Equal-writes suppression, explicit notify, and O(1) Selector
+//  subscriptions across StateStore, FilterStore, SelectionStore, QueryStore.
+// ============================================================================
+
+type private TestRowRecord = { Id: string; Count: int }
+
+[<Tests>]
+let equalWritesAndSelectorTests =
+    let verifyStoreEqualWrites
+        (label: string)
+        (resetStore: unit -> unit)
+        (setVal: string -> obj -> unit)
+        (notifyKey: string -> unit)
+        (subscribeKeyed: Set<string> -> (unit -> unit) -> (unit -> unit))
+        (subscribeKeyless: (unit -> unit) -> (unit -> unit))
+        =
+        testList
+            (sprintf "Phase 3041 — equal-writes rule on %s" label)
+            [ test "equal string, number, and boolean writes suppress notification and generation" {
+                  resetStore ()
+                  let mutable keyedHits = 0
+                  let mutable keylessHits = 0
+
+                  let u1 =
+                      subscribeKeyed (Set.ofList [ "s"; "n"; "b" ]) (fun () -> keyedHits <- keyedHits + 1)
+
+                  let u2 = subscribeKeyless (fun () -> keylessHits <- keylessHits + 1)
+
+                  try
+                      // First writes to absent keys ALWAYS notify (even when equal to empty/0/false defaults).
+                      setVal "s" (nn "")
+                      setVal "n" (nn 0)
+                      setVal "b" (nn false)
+                      Expect.equal keyedHits 3 "first write of each absent key notifies even when equal to default"
+                      Expect.equal keylessHits 3 "keyless notified for each first write"
+
+                      let genAfterFirst = StateStore.generation ()
+
+                      // Equal writes suppress notification and do not advance generation.
+                      setVal "s" (nn "")
+                      setVal "n" (nn 0)
+                      setVal "b" (nn false)
+                      Expect.equal keyedHits 3 "equal string/number/bool writes notify no keyed subscriber"
+                      Expect.equal keylessHits 3 "equal string/number/bool writes notify no keyless subscriber"
+                      Expect.equal (StateStore.generation ()) genAfterFirst "equal writes do not advance generation"
+
+                      // Different values DO notify and advance generation.
+                      setVal "s" (nn "next")
+                      setVal "n" (nn 42)
+                      setVal "b" (nn true)
+                      Expect.equal keyedHits 6 "different values notify keyed subscribers"
+                      Expect.equal keylessHits 6 "different values notify keyless subscribers"
+
+                      Expect.isGreaterThan
+                          (StateStore.generation ())
+                          genAfterFirst
+                          "different values advance generation"
+
+                      // Repeat equal writes of non-default values also suppress.
+                      let genAfterDiff = StateStore.generation ()
+                      setVal "s" (nn "next")
+                      setVal "n" (nn 42)
+                      setVal "b" (nn true)
+                      Expect.equal keyedHits 6 "repeated equal non-default writes suppress"
+
+                      Expect.equal
+                          (StateStore.generation ())
+                          genAfterDiff
+                          "generation unchanged on repeated equal write"
+                  finally
+                      u1 ()
+                      u2 ()
+                      resetStore ()
+              }
+
+              test "NaN and mixed numeric types are deterministic" {
+                  resetStore ()
+                  let mutable hits = 0
+                  let u = subscribeKeyed (Set.ofList [ "x" ]) (fun () -> hits <- hits + 1)
+
+                  try
+                      // NaN equals NaN (float and float32), does not equal 0.0.
+                      setVal "x" (nn nan)
+                      Expect.equal hits 1 "first NaN write notifies"
+                      let g1 = StateStore.generation ()
+                      setVal "x" (nn nan)
+                      setVal "x" (nn nanf)
+                      Expect.equal hits 1 "repeated NaN (float or float32) suppresses notification"
+                      Expect.equal (StateStore.generation ()) g1 "repeated NaN does not advance generation"
+
+                      setVal "x" (nn 0.0)
+                      Expect.equal hits 2 "NaN -> 0.0 notifies"
+
+                      // Mixed numeric representations of the same value suppress.
+                      setVal "x" (nn 1)
+                      Expect.equal hits 3 "0.0 -> 1 notifies"
+                      let g3 = StateStore.generation ()
+                      setVal "x" (nn 1.0)
+                      setVal "x" (nn 1L)
+                      setVal "x" (nn 1m)
+                      setVal "x" (nn 1.0f)
+                      Expect.equal hits 3 "1 = 1.0 = 1L = 1m = 1.0f suppresses notification"
+                      Expect.equal (StateStore.generation ()) g3 "mixed equal numeric types do not advance generation"
+
+                      // Fractional vs int64 and precision boundary above 2^53 do NOT falsely match.
+                      setVal "x" (nn 1.5)
+                      Expect.equal hits 4 "1 -> 1.5 notifies"
+                      setVal "x" (nn 1.5m)
+                      Expect.equal hits 4 "1.5 = 1.5m suppresses"
+
+                      setVal "x" (nn 9007199254740992.0)
+                      Expect.equal hits 5 "write 2^53 float notifies"
+                      setVal "x" (nn 9007199254740993L)
+                      Expect.equal hits 6 "2^53 float vs 2^53+1 int64 is NOT equal and notifies"
+
+                      // Disjoint scalar categories: string vs number vs bool never match.
+                      setVal "x" (nn 1)
+                      Expect.equal hits 7 "write int 1 notifies"
+                      setVal "x" (nn "1")
+                      Expect.equal hits 8 "int 1 vs string \"1\" notifies"
+                      setVal "x" (nn true)
+                      Expect.equal hits 9 "string \"1\" vs bool true notifies"
+                      setVal "x" (nn 1)
+                      Expect.equal hits 10 "bool true vs int 1 notifies"
+                  finally
+                      u ()
+                      resetStore ()
+              }
+
+              test "structured values ALWAYS notify even with identical reference or contents" {
+                  resetStore ()
+                  let mutable hits = 0
+
+                  let u =
+                      subscribeKeyed (Set.ofList [ "rec"; "map"; "arr"; "lst" ]) (fun () -> hits <- hits + 1)
+
+                  try
+                      let r = { Id = "r1"; Count = 1 }
+                      let m = Map.ofList [ "id", nn "r1" ]
+                      let a = [| 1; 2; 3 |]
+                      let l = [ 1; 2; 3 ]
+
+                      setVal "rec" (nn r)
+                      setVal "rec" (nn r)
+                      Expect.equal hits 2 "record always notifies even on same reference"
+
+                      setVal "map" (nn m)
+                      setVal "map" (nn m)
+                      Expect.equal hits 4 "map/row always notifies even on same reference"
+
+                      setVal "arr" (nn a)
+                      setVal "arr" (nn a)
+                      Expect.equal hits 6 "array always notifies even on same reference"
+
+                      setVal "lst" (nn l)
+                      setVal "lst" (nn l)
+                      Expect.equal hits 8 "list always notifies even on same reference"
+                  finally
+                      u ()
+                      resetStore ()
+              }
+
+              test "explicit notify fires subscribers and advances generation without changing value" {
+                  resetStore ()
+                  let mutable hits = 0
+                  let u = subscribeKeyed (Set.ofList [ "k" ]) (fun () -> hits <- hits + 1)
+
+                  try
+                      setVal "k" (nn "same")
+                      Expect.equal hits 1 "initial write notifies"
+                      setVal "k" (nn "same")
+                      Expect.equal hits 1 "equal write suppresses"
+                      let before = StateStore.generation ()
+                      notifyKey "k"
+                      Expect.equal hits 2 "explicit notify fires subscriber"
+                      Expect.isGreaterThan (StateStore.generation ()) before "explicit notify advances generation"
+                  finally
+                      u ()
+                      resetStore ()
+              } ]
+
+    testSequenced
+    <| testList
+        "Phase 3041 — equal-writes, persistence & O(1) selector"
+        [ verifyStoreEqualWrites
+              "StateStore"
+              StateStore.reset
+              StateStore.set
+              StateStore.notify
+              StateStore.subscribeKeys
+              StateStore.subscribe
+          verifyStoreEqualWrites
+              "FilterStore"
+              FilterStore.reset
+              FilterStore.set
+              FilterStore.notify
+              FilterStore.subscribeKeys
+              FilterStore.subscribe
+          verifyStoreEqualWrites
+              "SelectionStore"
+              SelectionStore.reset
+              SelectionStore.set
+              SelectionStore.notify
+              SelectionStore.subscribeKeys
+              SelectionStore.subscribe
+          verifyStoreEqualWrites
+              "QueryStore"
+              QueryStore.reset
+              QueryStore.set
+              QueryStore.notify
+              QueryStore.subscribeKeys
+              QueryStore.subscribe
+
+          test "declared persistent key is STILL persisted on an equal write" {
+              let writes = ResizeArray<string * string>()
+
+              let persistence: StateStore.StatePersistence =
+                  { Read = fun _ -> None
+                    Write = fun k v -> writes.Add(k, v)
+                    Remove = fun _ -> ()
+                    RemovePrefix = fun _ -> () }
+
+              let inst = StateStore.StateStoreInstance("test.", persistence)
+              inst.DeclarePersistent [ "theme" ]
+              let mutable hits = 0
+              let u = inst.SubscribeKeys(Set.ofList [ "theme" ], fun () -> hits <- hits + 1)
+
+              try
+                  inst.Set("theme", nn "dark")
+                  inst.Set("theme", nn "dark")
+                  Expect.equal hits 1 "equal write suppressed subscriber notification"
+                  Expect.equal writes.Count 2 "declared key was still persisted on the equal write"
+              finally
+                  u ()
+          }
+
+          test "Phase 3041 (clause F9): O(1) selector subscription notifies only old and new row" {
+              SelectionStore.reset ()
+              let counts = Array.zeroCreate<int> 100
+
+              let unsubs =
+                  [| for i = 0 to 99 do
+                         SelectionStore.subscribeSelector "grid-1" (sprintf "row-%d" i) (fun () ->
+                             counts[i] <- counts[i] + 1) |]
+
+              try
+                  SelectionStore.set "grid-1" (nn "row-5")
+                  Expect.equal counts[5] 1 "newly selected row-5 notified"
+                  Expect.equal (Array.sum counts) 1 "zero other rows notified"
+
+                  // Switch selection from row-5 to row-42 -> only row-5 and row-42 fire.
+                  SelectionStore.set "grid-1" (nn "row-42")
+                  Expect.equal counts[5] 2 "deselected row-5 notified"
+                  Expect.equal counts[42] 1 "newly selected row-42 notified"
+                  Expect.equal (Array.sum counts) 3 "total notifications across 100 rows is O(1)"
+
+                  // Equal scalar write to row-42 suppresses all notifications.
+                  SelectionStore.set "grid-1" (nn "row-42")
+                  Expect.equal (Array.sum counts) 3 "equal selection write notifies nobody"
+
+                  // Clearing selection notifies only row-42.
+                  SelectionStore.clear "grid-1"
+                  Expect.equal counts[42] 2 "cleared row-42 notified"
+                  Expect.equal (Array.sum counts) 4 "only cleared row notified"
+              finally
+                  for u in unsubs do
+                      u ()
+
+                  SelectionStore.reset ()
+          } ]
