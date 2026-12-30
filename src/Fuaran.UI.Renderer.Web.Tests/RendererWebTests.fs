@@ -283,13 +283,18 @@ let tests =
               Expect.isFalse (html.Contains "console.warn") "nothing disagrees, so nothing is said"
           } ]
 
-// ─── Phase 2523 — query-bound sources re-resolve on a parameter write ───────
+// ─── Phase 2523, 2558 — query-bound sources re-resolve on a parameter write ──
 //
 // The browser-driven path: a write to a request parameter in the State or Filter
-// store re-asks exactly the dependent sources and writes the outcomes to the
-// query store, which the renderer merges over the host's results.
+// store re-asks exactly the dependent sources asynchronously through
+// `SourceResolverAsync` and writes admitted outcomes to the query store, which
+// the renderer merges over the host's results. Out-of-order answers obey the
+// language tier's newest-wins rule (`BindingSources.beginAsking` /
+// `admitOutcomes`): a stale answer is discarded and never drawn.
 
 module private ReResolution =
+    open System.Threading
+    open System.Threading.Tasks
     open Fuaran.UI
     open Fuaran.UI.Renderer
 
@@ -297,37 +302,57 @@ module private ReResolution =
         { BindingSources.empty with
             ParameterDependents = Map.ofList [ "day", Set.ofList [ "a"; "b" ]; "site", Set.ofList [ "c" ] ] }
 
-    let attach (answer: string -> Result<ResolvedSource, string>) (asked: ResizeArray<string>) =
+    let attachAsync (resolve: SourceResolverAsync) =
         StateStore.reset ()
         FilterStore.reset ()
         QueryStore.reset ()
+        LocalBindings.attachParameterReResolution (fun () -> sources) resolve (fun _ _ -> [])
 
-        LocalBindings.attachParameterReResolution
-            (fun () -> sources)
-            (fun _ name ->
-                asked.Add name
-                answer name)
-            (fun _ _ -> [])
+    let attach (answer: string -> Result<ResolvedSource, string>) (asked: ResizeArray<string>) =
+        let gate = obj ()
+
+        attachAsync (fun _ name ->
+            async {
+                lock gate (fun () -> asked.Add name)
+                return answer name
+            })
+
+    let waitUntil (predicate: unit -> bool) =
+        let sw = System.Diagnostics.Stopwatch.StartNew()
+
+        while not (predicate ()) && sw.ElapsedMilliseconds < 2000L do
+            Thread.Sleep 5
+
+        Expect.isTrue (predicate ()) "condition was not reached within timeout"
 
     let ok (v: string) : Result<ResolvedSource, string> =
         Ok
             { Value = Unchecked.nonNull (box v)
               Schema = None }
 
+    let tcs () =
+        TaskCompletionSource<Result<ResolvedSource, string>>(TaskCreationOptions.RunContinuationsAsynchronously)
+
 [<Tests>]
 let reResolutionTests =
     // Sequenced: the State, Filter and Query stores are process-global.
     testSequenced
     <| testList
-        "Fuaran.UI.Renderer.LocalBindings (Phase 2523)"
+        "Fuaran.UI.Renderer.LocalBindings (Phase 2523, 2558)"
         [ test "a state write to a parameter re-resolves exactly its dependents into the query store" {
               let asked = ResizeArray()
               let stop = ReResolution.attach (fun _ -> ReResolution.ok "fresh") asked
               Fuaran.UI.Renderer.StateStore.set "day" (Unchecked.nonNull (box "d2"))
+
+              ReResolution.waitUntil (fun () ->
+                  Fuaran.UI.Renderer.QueryStore.get "a" = Some(Unchecked.nonNull (box "fresh"))
+                  && Fuaran.UI.Renderer.QueryStore.get "b" = Some(Unchecked.nonNull (box "fresh")))
+
               stop ()
 
-              Expect.equal (List.ofSeq asked) [ "a"; "b" ] "only the sources that depend on day"
+              Expect.equal (List.sort (List.ofSeq asked)) [ "a"; "b" ] "only the sources that depend on day"
               Expect.equal (Fuaran.UI.Renderer.QueryStore.get "a") (Some(Unchecked.nonNull (box "fresh"))) "a written"
+              Expect.equal (Fuaran.UI.Renderer.QueryStore.get "b") (Some(Unchecked.nonNull (box "fresh"))) "b written"
               Expect.isNone (Fuaran.UI.Renderer.QueryStore.get "c") "c untouched"
           }
 
@@ -336,6 +361,10 @@ let reResolutionTests =
               let stop = ReResolution.attach (fun _ -> ReResolution.ok "x") asked
               Fuaran.UI.Renderer.FilterStore.set "site" (Unchecked.nonNull (box "s2"))
               Fuaran.UI.Renderer.FilterStore.set "site" (Unchecked.nonNull (box "s2"))
+
+              ReResolution.waitUntil (fun () ->
+                  Fuaran.UI.Renderer.QueryStore.get "c" = Some(Unchecked.nonNull (box "x")))
+
               stop ()
 
               Expect.equal (List.ofSeq asked) [ "c" ] "asked once: the second write changed nothing"
@@ -345,6 +374,9 @@ let reResolutionTests =
               let asked = ResizeArray()
               let stop = ReResolution.attach (fun _ -> Error "no") asked
               Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s2"))
+
+              ReResolution.waitUntil (fun () -> Fuaran.UI.Renderer.QueryStore.get "c" |> Option.isSome)
+
               stop ()
 
               match Fuaran.UI.Renderer.QueryStore.get "c" with
@@ -358,6 +390,158 @@ let reResolutionTests =
               stop ()
               Fuaran.UI.Renderer.StateStore.set "day" (Unchecked.nonNull (box "d3"))
               Expect.isEmpty asked "detached"
+          }
+
+          test "Phase 2558: out-of-order answers leave the newer drawn and discard the stale one" {
+              let first = ReResolution.tcs ()
+              let second = ReResolution.tcs ()
+              use firstDone = new System.Threading.CountdownEvent(1)
+
+              let stop =
+                  ReResolution.attachAsync (fun changes _ ->
+                      async {
+                          let value =
+                              changes
+                              |> List.tryPick (fun c ->
+                                  match c.Value with
+                                  | Some(Fuaran.Core.JStr s) -> Some s
+                                  | _ -> None)
+
+                          match value with
+                          | Some "s1" ->
+                              let! answer = Async.AwaitTask first.Task
+                              firstDone.Signal() |> ignore
+                              return answer
+                          | Some "s2" -> return! Async.AwaitTask second.Task
+                          | other -> return Error $"unexpected value {other}"
+                      })
+
+              // Trigger two writes to the same parameter before either answers.
+              Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s1"))
+              Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s2"))
+
+              // Newer answer arrives FIRST.
+              second.SetResult(ReResolution.ok "newer")
+
+              ReResolution.waitUntil (fun () ->
+                  Fuaran.UI.Renderer.QueryStore.get "c" = Some(Unchecked.nonNull (box "newer")))
+
+              // Stale answer arrives SECOND — must be discarded, never drawn.
+              first.SetResult(ReResolution.ok "stale")
+              Expect.isTrue (firstDone.Wait 2000) "stale resolver completed"
+              System.Threading.Thread.Sleep 30
+
+              stop ()
+
+              Expect.equal
+                  (Fuaran.UI.Renderer.QueryStore.get "c")
+                  (Some(Unchecked.nonNull (box "newer")))
+                  "newer answer stays drawn; stale answer discarded"
+          }
+
+          test "Phase 2558: a stale refusal arriving after a newer success is discarded" {
+              let first = ReResolution.tcs ()
+              let second = ReResolution.tcs ()
+              use firstDone = new System.Threading.CountdownEvent(1)
+
+              let stop =
+                  ReResolution.attachAsync (fun changes _ ->
+                      async {
+                          let value =
+                              changes
+                              |> List.tryPick (fun c ->
+                                  match c.Value with
+                                  | Some(Fuaran.Core.JStr s) -> Some s
+                                  | _ -> None)
+
+                          match value with
+                          | Some "s1" ->
+                              let! answer = Async.AwaitTask first.Task
+                              firstDone.Signal() |> ignore
+                              return answer
+                          | _ -> return! Async.AwaitTask second.Task
+                      })
+
+              Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s1"))
+              Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s2"))
+
+              second.SetResult(ReResolution.ok "good")
+
+              ReResolution.waitUntil (fun () ->
+                  Fuaran.UI.Renderer.QueryStore.get "c" = Some(Unchecked.nonNull (box "good")))
+
+              first.SetResult(Error "late refusal")
+              Expect.isTrue (firstDone.Wait 2000) "stale refusal completed"
+              System.Threading.Thread.Sleep 30
+
+              stop ()
+
+              Expect.equal
+                  (Fuaran.UI.Renderer.QueryStore.get "c")
+                  (Some(Unchecked.nonNull (box "good")))
+                  "stale refusal did not overwrite newer success"
+          }
+
+          test "Phase 2558: a newer write to a disjoint parameter does not discard an in-flight answer for another" {
+              let dayA = ReResolution.tcs ()
+              let dayB = ReResolution.tcs ()
+              let siteC = ReResolution.tcs ()
+
+              let stop =
+                  ReResolution.attachAsync (fun _ name ->
+                      match name with
+                      | "a" -> Async.AwaitTask dayA.Task
+                      | "b" -> Async.AwaitTask dayB.Task
+                      | "c" -> Async.AwaitTask siteC.Task
+                      | other -> async { return Error $"unexpected {other}" })
+
+              Fuaran.UI.Renderer.StateStore.set "day" (Unchecked.nonNull (box "d1"))
+              Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s1"))
+
+              // Newer asking (`site`) finishes first.
+              siteC.SetResult(ReResolution.ok "site-fresh")
+
+              ReResolution.waitUntil (fun () ->
+                  Fuaran.UI.Renderer.QueryStore.get "c" = Some(Unchecked.nonNull (box "site-fresh")))
+
+              // Earlier asking (`day`) finishes second — its sources are disjoint, so it MUST still be drawn.
+              dayA.SetResult(ReResolution.ok "day-a")
+              dayB.SetResult(ReResolution.ok "day-b")
+
+              ReResolution.waitUntil (fun () ->
+                  Fuaran.UI.Renderer.QueryStore.get "a" = Some(Unchecked.nonNull (box "day-a"))
+                  && Fuaran.UI.Renderer.QueryStore.get "b" = Some(Unchecked.nonNull (box "day-b")))
+
+              stop ()
+
+              Expect.equal (Fuaran.UI.Renderer.QueryStore.get "a") (Some(Unchecked.nonNull (box "day-a"))) "a drawn"
+              Expect.equal (Fuaran.UI.Renderer.QueryStore.get "b") (Some(Unchecked.nonNull (box "day-b"))) "b drawn"
+
+              Expect.equal
+                  (Fuaran.UI.Renderer.QueryStore.get "c")
+                  (Some(Unchecked.nonNull (box "site-fresh")))
+                  "c drawn"
+          }
+
+          test "Phase 2558: detaching while an asking is in flight discards the late answer" {
+              let inflight = ReResolution.tcs ()
+              use doneSignal = new System.Threading.CountdownEvent(1)
+
+              let stop =
+                  ReResolution.attachAsync (fun _ _ ->
+                      async {
+                          let! answer = Async.AwaitTask inflight.Task
+                          doneSignal.Signal() |> ignore
+                          return answer
+                      })
+
+              Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s1"))
+              stop ()
+              inflight.SetResult(ReResolution.ok "too-late")
+              Expect.isTrue (doneSignal.Wait 2000) "in-flight resolver completed"
+              System.Threading.Thread.Sleep 30
+
+              Expect.isNone (Fuaran.UI.Renderer.QueryStore.get "c") "late answer after detach is discarded"
           } ]
 
 // ============================================================================
