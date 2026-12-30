@@ -1396,3 +1396,190 @@ let localSubmitBrowserTests =
 
               Expect.equal (verdict.GetProperty("afterUnmountDelta").GetInt32()) 0 "an unmounted input commits nothing"
           } ]
+
+module private CheckboxAxBrowser =
+    open System.Diagnostics
+    open System.IO
+    open System.Net
+    open System.Net.Http
+    open System.Net.Sockets
+    open System.Net.WebSockets
+    open System.Threading
+
+    let private sendCdp (ws: ClientWebSocket) (id: int) (methodName: string) : Json.JsonDocument =
+        let payload = sprintf """{"id":%d,"method":"%s"}""" id methodName
+        let bytes = Encoding.UTF8.GetBytes payload
+
+        ws
+            .SendAsync(ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None)
+            .GetAwaiter()
+            .GetResult()
+
+        let buf = Array.zeroCreate<byte> 65536
+        use ms = new MemoryStream()
+        let mutable reply: Json.JsonDocument option = None
+
+        while reply.IsNone do
+            let res =
+                ws.ReceiveAsync(ArraySegment<byte>(buf), CancellationToken.None).GetAwaiter().GetResult()
+
+            ms.Write(buf, 0, res.Count)
+
+            if res.EndOfMessage then
+                let msg = Encoding.UTF8.GetString(ms.ToArray())
+                ms.SetLength 0L
+                let doc = Json.JsonDocument.Parse msg
+                let mutable idProp = Unchecked.defaultof<Json.JsonElement>
+
+                if doc.RootElement.TryGetProperty("id", &idProp) && idProp.GetInt32() = id then
+                    reply <- Some doc
+                else
+                    doc.Dispose()
+
+        reply.Value
+
+    /// Mount a DataGrid with a Checkbox column in a real Chromium-family browser
+    /// and read every checkbox's accessible name from Chromium's accessibility
+    /// tree via CDP `Accessibility.getFullAXTree`.
+    let readCheckboxAxNames (treeJson: string) (expectedCount: int) : string list =
+        let browser = ModalBrowser.browserPath ()
+        use tmp = Fuaran.UI.Testing.TempDir.create "checkbox-ax-browser"
+        let dir = tmp.Path
+
+        File.WriteAllBytes(Path.Combine(dir, "fuaran-renderer.js"), Assets.read Assets.rendererScript)
+
+        let page =
+            "<!doctype html><html><head><meta charset=\"utf-8\">"
+            + "<script src=\"fuaran-renderer.js\"></script></head><body>"
+            + "<script type=\"application/json\" id=\"fuaran-data\">"
+            + treeJson.Replace("</", "<\\/")
+            + "</script><script>"
+            + "(function(){var el=document.createElement('div');document.body.appendChild(el);"
+            + "FuaranRenderer.mount(el,document.getElementById('fuaran-data').textContent,{});})();"
+            + "</script></body></html>"
+
+        let file = Path.Combine(dir, "page.html")
+        File.WriteAllText(file, page, UTF8Encoding(false))
+
+        let strOf (el: Json.JsonElement) : string =
+            match el.GetString() with
+            | null -> ""
+            | s -> s
+
+        let listener = new TcpListener(IPAddress.Loopback, 0)
+        listener.Start()
+        let port = (listener.LocalEndpoint :?> IPEndPoint).Port
+        listener.Stop()
+
+        let psi = ProcessStartInfo(browser)
+
+        for a in
+            [ "--headless=new"
+              sprintf "--remote-debugging-port=%d" port
+              "--disable-gpu"
+              "--no-sandbox"
+              "--no-first-run"
+              "--no-default-browser-check"
+              "--disable-extensions"
+              "--disable-background-networking"
+              "--disable-sync"
+              "--disable-component-update"
+              "--user-data-dir=" + Path.Combine(dir, "profile")
+              Uri(file).AbsoluteUri ] do
+            psi.ArgumentList.Add a
+
+        psi.UseShellExecute <- false
+        psi.CreateNoWindow <- true
+        psi.Environment.Remove "__COMPAT_LAYER" |> ignore
+
+        use p =
+            match Process.Start psi with
+            | null -> failwithf "the browser at '%s' did not start" browser
+            | started -> started
+
+        use _tree = ProcessTree.track p
+        use http = new HttpClient()
+        let mutable wsUrl: string option = None
+        let mutable attempt = 0
+
+        while wsUrl.IsNone && attempt < 60 do
+            Thread.Sleep 150
+            attempt <- attempt + 1
+
+            try
+                let json =
+                    http.GetStringAsync(sprintf "http://127.0.0.1:%d/json/list" port).GetAwaiter().GetResult()
+
+                use doc = Json.JsonDocument.Parse json
+
+                for item in doc.RootElement.EnumerateArray() do
+                    let mutable t = Unchecked.defaultof<Json.JsonElement>
+                    let mutable u = Unchecked.defaultof<Json.JsonElement>
+                    let mutable ws = Unchecked.defaultof<Json.JsonElement>
+
+                    if
+                        wsUrl.IsNone
+                        && item.TryGetProperty("type", &t)
+                        && strOf t = "page"
+                        && item.TryGetProperty("url", &u)
+                        && (strOf u).StartsWith("file://", StringComparison.OrdinalIgnoreCase)
+                        && item.TryGetProperty("webSocketDebuggerUrl", &ws)
+                    then
+                        wsUrl <- Some(strOf ws)
+            with _ ->
+                ()
+
+        let targetWs =
+            match wsUrl with
+            | Some u -> u
+            | None -> failwith "no CDP page target became reachable"
+
+        use ws = new ClientWebSocket()
+        ws.ConnectAsync(Uri targetWs, CancellationToken.None).GetAwaiter().GetResult()
+        use _en = sendCdp ws 1 "Accessibility.enable"
+
+        let mutable names: string list = []
+        let mutable poll = 0
+
+        while names.Length < expectedCount && poll < 40 do
+            Thread.Sleep 100
+            poll <- poll + 1
+            use ax = sendCdp ws (poll + 1) "Accessibility.getFullAXTree"
+            let nodes = ax.RootElement.GetProperty("result").GetProperty("nodes")
+
+            names <-
+                [ for node in nodes.EnumerateArray() do
+                      let mutable role = Unchecked.defaultof<Json.JsonElement>
+                      let mutable rv = Unchecked.defaultof<Json.JsonElement>
+
+                      if
+                          node.TryGetProperty("role", &role)
+                          && role.TryGetProperty("value", &rv)
+                          && strOf rv = "checkbox"
+                      then
+                          let mutable nameProp = Unchecked.defaultof<Json.JsonElement>
+                          let mutable nv = Unchecked.defaultof<Json.JsonElement>
+
+                          if node.TryGetProperty("name", &nameProp) && nameProp.TryGetProperty("value", &nv) then
+                              strOf nv
+                          else
+                              "" ]
+
+        if not p.HasExited then
+            p.Kill true
+            p.WaitForExit 10000 |> ignore
+
+        names
+
+[<Tests>]
+let gridCheckboxAxBrowserTests =
+    testList
+        "Fuaran.UI.Renderer.Web — DataGrid checkbox cells have row-distinct accessible names in Chromium AXTree (Phase 2860)"
+        [ test "in a real browser: every DataGrid checkbox has a non-empty accessible name that differs between rows" {
+              let tree =
+                  """{"id":"g","kind":{"$type":"DataGrid","columns":[{"kind":{"$type":"Checkbox","get":"<closure>"},"label":"Select"},{"field":"name","kind":{"$type":"Text"},"label":"Name"}],"rowKeyField":"id","source":{"$type":"State","defaultValue":[{"id":"r1","name":"Alpha"},{"id":"r2","name":"Beta"}],"key":"rows"}}}"""
+
+              let axNames = CheckboxAxBrowser.readCheckboxAxNames tree 2
+              Expect.equal axNames [ "Select, Alpha"; "Select, Beta" ] "AXTree exposes header + identifying cell"
+              Expect.equal (Set.ofList axNames).Count 2 "accessible names differ between rows"
+          } ]

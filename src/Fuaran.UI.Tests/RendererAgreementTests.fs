@@ -666,3 +666,140 @@ let renderBudgetTests =
               Expect.equal r3 0 "further rows emit 0"
               Expect.isTrue t3 "further rows flagged truncated"
           } ]
+
+[<Tests>]
+let gridCheckboxAccessibleNameTests =
+    let rec collectCheckboxAriaLabels (plan: ElementPlan.Plan<string>) : string list =
+        match plan with
+        | ElementPlan.Plan.Element el ->
+            let self =
+                if
+                    el.Tag = "input"
+                    && el.Props |> List.contains (ElementPlan.Prop.Attr("type", "checkbox"))
+                then
+                    el.Props
+                    |> List.choose (function
+                        | ElementPlan.Prop.Attr("aria-label", v) -> Some v
+                        | _ -> None)
+                else
+                    []
+
+            let children =
+                match el.Content with
+                | ElementPlan.Content.Children cs -> cs |> List.collect collectCheckboxAriaLabels
+                | _ -> []
+
+            self @ children
+        | _ -> []
+
+    let mkPc (sources: BindingResolver.BindingSources) : ElementPlan.PlanContext<obj, string> =
+        { Sources = sources
+          Csp = Csp.CspMode.Permissive
+          Collector = None
+          Egress = Sanitize.permissiveEgress
+          NodeId = "g"
+          Child = fun child -> ElementPlan.Plan.TextNode child.Id }
+
+    let rowOf (pairs: (string * obj) list) : Row = Map.ofList pairs
+
+    let checkboxCol (label: string) : ColumnErased<obj> =
+        { Label = label
+          Field = None
+          Value = None
+          Format = CellFormat.None
+          Kind = CellKindErased.Checkbox((fun _ -> false), None)
+          Width = ColumnWidth.Auto
+          Sortable = None
+          Editable = None }
+
+    let textCol (field: string) (label: string) : ColumnErased<obj> =
+        { Label = label
+          Field = Some field
+          Value = None
+          Format = CellFormat.None
+          Kind = CellKindErased.Text
+          Width = ColumnWidth.Auto
+          Sortable = None
+          Editable = None }
+
+    let gridPlan (sources: BindingResolver.BindingSources) (spec: DataGridSpec<obj>) =
+        ElementPlan.VisPlan.boundGrid (mkPc sources) RenderPolicy.defaults None spec
+
+    testList
+        "Phase 2860 — DataGrid checkbox cells carry deterministic row-distinct accessible names"
+        [ test "ElementPlan and shared client helper derive header + identifying cell" {
+              let rows =
+                  [ rowOf [ "id", ("r1" :> obj); "name", ("Alpha" :> obj) ]
+                    rowOf [ "id", ("r2" :> obj); "name", ("Beta" :> obj) ] ]
+
+              let spec: DataGridSpec<obj> =
+                  { Defaults.dataGrid<obj> with
+                      Source = Binding.Static(Some(rows :> Row seq))
+                      RowKeyField = Some "id"
+                      Columns = [ checkboxCol "Select"; textCol "name" "Name" ] }
+
+              let planLabels = gridPlan BindingResolver.empty spec |> collectCheckboxAriaLabels
+
+              Expect.equal planLabels [ "Select, Alpha"; "Select, Beta" ] "ElementPlan emits header + identifying cell"
+
+              // The client renderer (`Render.fs`) calls the exact same helpers:
+              let rowKeyOf = Some(fun r -> BindingResolver.projectRowFieldString r "id")
+
+              let clientLabels =
+                  ElementPlan.VisPlan.gridRowLabels BindingResolver.empty spec.Columns rowKeyOf 0 rows
+                  |> Array.map (fun rl -> ElementPlan.VisPlan.checkboxAccessibleName spec.Columns[0] 0 rl)
+                  |> Array.toList
+
+              Expect.equal clientLabels planLabels "client and ElementPlan agree on checkbox accessible names"
+              Expect.equal (Set.ofList planLabels).Count planLabels.Length "accessible names differ between rows"
+          }
+
+          test "falls back to row key, then 1-based row ordinal with page offset, and disambiguates collisions" {
+              let keySpec: DataGridSpec<obj> =
+                  { Defaults.dataGrid<obj> with
+                      Source =
+                          Binding.Static(
+                              Some([ rowOf [ "id", ("item-1" :> obj) ]; rowOf [ "id", ("item-2" :> obj) ] ] :> Row seq)
+                          )
+                      RowKeyField = Some "id"
+                      Columns = [ checkboxCol "Include" ] }
+
+              Expect.equal
+                  (gridPlan BindingResolver.empty keySpec |> collectCheckboxAriaLabels)
+                  [ "Include, item-1"; "Include, item-2" ]
+                  "row key fallback when no display cell exists"
+
+              let pagedSources =
+                  { BindingResolver.empty with
+                      State = Map.ofList [ "p", (Fuaran.Core.JObj [ "page", Fuaran.Core.JInt 2 ] :> obj) ] }
+
+              let pagedSpec: DataGridSpec<obj> =
+                  { Defaults.dataGrid<obj> with
+                      Source = Binding.Static(Some([ Map.empty; Map.empty; Map.empty; Map.empty ] :> Row seq))
+                      PageSize = Some 2
+                      PageStateKey = Some "p"
+                      Columns = [ checkboxCol "Pick" ] }
+
+              Expect.equal
+                  (gridPlan pagedSources pagedSpec |> collectCheckboxAriaLabels)
+                  [ "Pick, Row 3"; "Pick, Row 4" ]
+                  "1-based row ordinal reflects page offset"
+
+              let collisionSpec: DataGridSpec<obj> =
+                  { Defaults.dataGrid<obj> with
+                      Source =
+                          Binding.Static(
+                              Some(
+                                  [ rowOf [ "dept", ("Eng" :> obj) ]
+                                    rowOf [ "dept", ("Eng" :> obj) ]
+                                    rowOf [ "dept", ("Ops" :> obj) ] ]
+                                  :> Row seq
+                              )
+                          )
+                      Columns = [ checkboxCol ""; textCol "dept" "Dept" ] }
+
+              Expect.equal
+                  (gridPlan BindingResolver.empty collisionSpec |> collectCheckboxAriaLabels)
+                  [ "Column 1, Eng (Row 1)"; "Column 1, Eng (Row 2)"; "Column 1, Ops" ]
+                  "empty header falls back to Column N and colliding row labels are disambiguated"
+          } ]

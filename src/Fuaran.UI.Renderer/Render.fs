@@ -5919,6 +5919,20 @@ and private renderGrid
                                           ) ]
                                     step "Next" (page + 1) atEnd ] ]
 
+                // Phase 2860 — per-row identifying labels for `Checkbox` cell accessible names.
+                let hasCheckboxCol =
+                    spec.Columns
+                    |> List.exists (fun c ->
+                        match c.Kind with
+                        | CellKindErased.Checkbox _ -> true
+                        | _ -> false)
+
+                let rowLabels =
+                    if hasCheckboxCol then
+                        Some(ElementPlan.VisPlan.gridRowLabels ctx.Sources spec.Columns rowKeyOf rowOffset pageRows)
+                    else
+                        None
+
                 let gridTableWith (before: RenderedElement list) (after: RenderedElement list) =
                     Html.table
                         [ prop.className (
@@ -5947,6 +5961,11 @@ and private renderGrid
                                                     match selectedKey, rowKeyOf with
                                                     | Some sel, Some keyOf -> keyOf row = sel
                                                     | _ -> false
+
+                                                let rowLabel =
+                                                    match rowLabels with
+                                                    | Some labels when rowIndex < labels.Length -> labels[rowIndex]
+                                                    | _ -> sprintf "Row %d" (rowOffset + rowIndex + 1)
 
                                                 // Phase 934 — the cell list is hoisted so the row can
                                                 // prepend the reorder handle without re-shaping the
@@ -6010,7 +6029,14 @@ and private renderGrid
                                                                         + ElementPlan.RefreshPlan.ChangedCellClass
                                                                     )
                                                                 prop.children
-                                                                    [ renderGridCell ctx commit paste col row ] ] ]
+                                                                    [ renderGridCell
+                                                                          ctx
+                                                                          commit
+                                                                          paste
+                                                                          col
+                                                                          columnIndex
+                                                                          rowLabel
+                                                                          row ] ] ]
 
                                                 Html.tr (
                                                     [ // The row's own identity, not its position. This
@@ -6154,6 +6180,8 @@ and private renderGridCell
     // input's native handling.
     (paste: (string -> bool) option)
     (col: ColumnErased<'Msg>)
+    (colIndex: int)
+    (rowLabel: string)
     (row: Row)
     : RenderedElement =
     // Phase 425 — the closure wins when present; else the declarative `Field` projects the row
@@ -6273,6 +6301,7 @@ and private renderGridCell
 
         Html.input
             [ prop.type' "checkbox"
+              prop.custom ("aria-label", ElementPlan.VisPlan.checkboxAccessibleName col colIndex rowLabel)
               prop.isChecked current
               prop.onChange (fun (b: bool) ->
                   match onToggle with

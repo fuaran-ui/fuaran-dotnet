@@ -3614,13 +3614,123 @@ module VisPlan =
               Prop.Attr("data-fuaran-row-count", "0") ]
             (Content.Text(sprintf "[Grid: %s — hydrates client-side]" reason))
 
+    /// Phase 2860 — first non-empty display cell text for a row, used to derive
+    /// an accessible name for `CellKindErased.Checkbox` cells without a wire
+    /// change. Mirrors TS `identifyingCellText` in `@fuaran-ui/renderer/treeModel`.
+    let private identifyingCellText
+        (sources: BindingResolver.BindingSources)
+        (columns: ColumnErased<'Msg> list)
+        (row: Row)
+        : string option =
+        let text = BindingResolver.resolveTextSource sources
+
+        columns
+        |> List.tryPick (fun col ->
+            match col.Kind with
+            | CellKindErased.Text
+            | CellKindErased.Numeric
+            | CellKindErased.Date
+            | CellKindErased.Editable _ ->
+                let value =
+                    match col.Value with
+                    | Some accessor -> accessor row
+                    | None ->
+                        match col.Field with
+                        | Some field -> BindingResolver.projectRowFieldValue row field
+                        | None -> CellValue.Empty
+
+                let formatted =
+                    (Formatting.formatCellValueIn sources.Locale col.Format value).Trim()
+
+                if formatted <> "" then Some formatted else None
+            | CellKindErased.Link(_, label) ->
+                let s = (text (label row)).Trim()
+                if s <> "" then Some s else None
+            | CellKindErased.Pill(label, _) ->
+                let s = (text (label row)).Trim()
+                if s <> "" then Some s else None
+            | CellKindErased.TonedPill(field, toneMap, defaultTone) ->
+                let label, _ = GridModel.tonedPillOf row field toneMap defaultTone
+                let s = label.Trim()
+                if s <> "" then Some s else None
+            | CellKindErased.Checkbox _
+            | CellKindErased.Button _
+            | CellKindErased.ButtonGroup _
+            | CellKindErased.Progress _
+            | CellKindErased.Custom _ -> None)
+
+    /// Phase 2860 — compute a unique, non-empty identifying label for each
+    /// rendered row of a `DataGrid` (for checkbox cell accessible names).
+    /// Priority: first non-empty identifying display cell → usable row key →
+    /// 1-based row ordinal; colliding base labels are disambiguated with
+    /// ` (Row N)`. Shared by `ElementPlan.VisPlan.boundGrid` and `Render.fs`.
+    let gridRowLabels
+        (sources: BindingResolver.BindingSources)
+        (columns: ColumnErased<'Msg> list)
+        (rowKeyOf: (Row -> string) option)
+        (rowOffset: int)
+        (rows: Row list)
+        : string array =
+        let baseLabels =
+            rows
+            |> List.mapi (fun i row ->
+                match identifyingCellText sources columns row with
+                | Some s -> s
+                | None ->
+                    match rowKeyOf with
+                    | Some keyOf ->
+                        let k = (keyOf row).Trim()
+
+                        if k <> "" && k <> "<closure>" then
+                            k
+                        else
+                            sprintf "Row %d" (rowOffset + i + 1)
+                    | None -> sprintf "Row %d" (rowOffset + i + 1))
+
+        let counts =
+            baseLabels
+            |> List.fold
+                (fun acc label ->
+                    let n = Map.tryFind label acc |> Option.defaultValue 0
+                    Map.add label (n + 1) acc)
+                Map.empty
+
+        baseLabels
+        |> List.mapi (fun i label ->
+            if (Map.tryFind label counts |> Option.defaultValue 0) > 1 then
+                sprintf "%s (Row %d)" label (rowOffset + i + 1)
+            else
+                label)
+        |> Array.ofList
+
+    /// Phase 2860 — deterministic accessible name for a `DataGrid` `Checkbox`
+    /// cell: the resolved column header (or `Column <1-based>` when empty) plus
+    /// the row's identifying label. Shared by `ElementPlan` and `Render.fs`.
+    let checkboxAccessibleName (col: ColumnErased<'Msg>) (colIndex: int) (rowLabel: string) : string =
+        let trimmed = col.Label.Trim()
+
+        let colName =
+            if trimmed <> "" then
+                trimmed
+            else
+                sprintf "Column %d" (colIndex + 1)
+
+        sprintf "%s, %s" colName rowLabel
+
     /// One bound-grid cell's content as the first-party client grid draws it
     /// before any interaction (`renderGridCell` with no edit commit): the
     /// column's value projection through its declared format, a pill, a link
     /// through the egress policy, a progress fill, a nested node. A cell that
     /// becomes an input once the grid is editable is its display text here:
     /// editing switches on when the page hydrates.
-    let private boundCell (pc: PlanContext<'Msg, 'E>) (cellId: string) (col: ColumnErased<'Msg>) (row: Row) =
+    let private boundCell
+        (pc: PlanContext<'Msg, 'E>)
+        (cellId: string)
+        (col: ColumnErased<'Msg>)
+        (colIndex: int)
+        (rowLabel: string)
+        (row: Row)
+        =
         let text = BindingResolver.resolveTextSource pc.Sources
 
         let value =
@@ -3647,7 +3757,12 @@ module VisPlan =
         | CellKindErased.Date
         | CellKindErased.Editable _ -> formatted ()
         | CellKindErased.Checkbox(getValue, _) ->
-            Plan.element "input" [ Prop.Attr("type", "checkbox"); Prop.Checked(getValue row, "checked") ] Content.Empty
+            Plan.element
+                "input"
+                [ Prop.Attr("type", "checkbox")
+                  Prop.Attr("aria-label", checkboxAccessibleName col colIndex rowLabel)
+                  Prop.Checked(getValue row, "checked") ]
+                Content.Empty
         | CellKindErased.Button(label, _) -> cellButton None label
         | CellKindErased.ButtonGroup buttons ->
             Plan.classChildren
@@ -3744,17 +3859,19 @@ module VisPlan =
                 let pageInfo = BindingResolver.gridPage pc.Sources spec (List.length rows)
                 let hostWindows = GridModel.gridHostWindows spec
 
-                let pageRows =
+                let pageRows, pageOffset =
                     match pageInfo with
-                    | Some(_, size, page, false, _) when not hostWindows -> GridModel.sliceRowsToPage size page rows
-                    | _ -> rows
+                    | Some(_, size, page, false, _) when not hostWindows ->
+                        GridModel.sliceRowsToPage size page rows, (page - 1) * size
+                    | _ -> rows, 0
 
                 let window = BindingResolver.gridWindow pc.Sources spec pageRows
 
-                let presented =
+                let presented, rowOffset =
                     match window with
-                    | Some w -> w.Rows
-                    | None -> pageRows
+                    | Some w when not hostWindows -> w.Rows, pageOffset + w.Offset
+                    | Some w -> w.Rows, pageOffset
+                    | None -> pageRows, pageOffset
 
                 // The limit: the first rows, and — where no window already
                 // states the range — a window over them that states the total.
@@ -3821,11 +3938,30 @@ module VisPlan =
                               Props = props
                               Content = Content.Text col.Label }
 
+                    // Phase 2860 — per-row identifying labels for `Checkbox` cell accessible names.
+                    let hasCheckboxCol =
+                        spec.Columns
+                        |> List.exists (fun c ->
+                            match c.Kind with
+                            | CellKindErased.Checkbox _ -> true
+                            | _ -> false)
+
+                    let rowLabels =
+                        if hasCheckboxCol then
+                            Some(gridRowLabels pc.Sources spec.Columns rowKeyOf rowOffset presented)
+                        else
+                            None
+
                     let bodyRow (rowIndex: int) (row: Row) : Plan<'E> =
                         let selected =
                             match selectedKey, rowKeyOf with
                             | Some sel, Some keyOf -> keyOf row = sel
                             | _ -> false
+
+                        let rowLabel =
+                            match rowLabels with
+                            | Some labels when rowIndex < labels.Length -> labels[rowIndex]
+                            | _ -> sprintf "Row %d" (rowOffset + rowIndex + 1)
 
                         let cells =
                             [ for columnIndex, col in List.indexed spec.Columns ->
@@ -3846,6 +3982,8 @@ module VisPlan =
                                                     pc
                                                     (sprintf "%s-r%d-c%d" pc.NodeId rowIndex columnIndex)
                                                     col
+                                                    columnIndex
+                                                    rowLabel
                                                     row ] } ]
 
                         Plan.Element

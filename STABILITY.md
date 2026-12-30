@@ -7824,6 +7824,23 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2860 (DataGrid checkbox cells have row-distinct accessible names)
+
+**Class: PATCH (behaviour fix; rides the standing untagged `0.127.0` draft without raising its class).** No wire member,
+node kind, or public API break; a deterministic renderer rule adds `aria-label` to every `CellKindErased.Checkbox`
+input drawn by the first-party table.
+
+- **`Fuaran.UI.Renderer.Core.ElementPlan.VisPlan` (`gridRowLabels`, `checkboxAccessibleName`, `boundCell`, `boundGrid`)
+  and `Fuaran.UI.Renderer.Render` (`renderGrid`, `renderGridCell`):** every `DataGrid` `CellKindErased.Checkbox` cell
+  now carries `aria-label="<column>, <row>"`, where `<column>` is the column's trimmed resolved header (or `Column <N>`
+  when empty, 1-based) and `<row>` is the row's first non-empty identifying display cell (`Text`, `Numeric`, `Date`,
+  `Editable`, `Link`, `Pill`, or `TonedPill`), falling back to a usable row key (`rowKey` / `rowKeyField`), then
+  1-based `Row <N>` (including page/window offset). When two rendered rows share the same base row label, each
+  colliding row is disambiguated as `<base> (Row <N>)` so every checkbox has a non-empty accessible name that differs
+  between rows.
+- **`Fuaran.UI.Renderer.Web`:** embedded `@fuaran-ui/renderer` standalone bundle synced to carry the identical rule
+  (shared with `@fuaran-ui/renderer-server`).
+
 ### What rides this slot — Phase 2859 (a local buffer flushed on submit commits once)
 
 **Class: PATCH (behaviour fix; rides the standing untagged `0.127.0` draft without raising its class).** No node, prop,
