@@ -1,5 +1,6 @@
 namespace Fuaran.UI.OpStream.Replay
 
+open System.Collections.Generic
 open Fuaran.Core
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
@@ -117,12 +118,57 @@ module TreeOpDiff =
     let private accessibilityOf<'Msg> (n: Node<'Msg>) : Accessibility =
         n.Accessibility |> Option.defaultValue Fuaran.UI.Defaults.Accessibility.empty
 
+    // ── Closure-safe fast equality guards (Phase 2821) ───────────────────────
+    //
+    // Each predicate returns `true` ONLY when canonical-JSON equality is
+    // guaranteed (never `true` for a closure mismatch, lone-surrogate vs U+FFFD
+    // edge, or NaN). Returning `false` falls through to `NodeIndex.encodeShell`,
+    // so byte-identity with the shell comparison is preserved while avoiding
+    // shell encodes on unchanged scalar/record fields.
+    let private sameStr (x: string) (y: string) : bool = obj.ReferenceEquals(x, y) || x = y
+
+    let private sameStrOpt (x: string option) (y: string option) : bool =
+        match x, y with
+        | None, None -> true
+        | Some a, Some b -> sameStr a b
+        | _ -> false
+
+    let private sameTextSource (x: TextSource) (y: TextSource) : bool =
+        if obj.ReferenceEquals(box x, box y) then
+            true
+        else
+            match x, y with
+            | TextSource.Literal a, TextSource.Literal b -> sameStr a b
+            | TextSource.I18n(k1, a1), TextSource.I18n(k2, a2) when Map.isEmpty a1 && Map.isEmpty a2 -> sameStr k1 k2
+            | _ -> false
+
+    let private sameTextSourceOpt (x: TextSource option) (y: TextSource option) : bool =
+        match x, y with
+        | None, None -> true
+        | Some a, Some b -> sameTextSource a b
+        | _ -> false
+
+    let private sameCellFormat (x: CellFormat) (y: CellFormat) : bool =
+        if obj.ReferenceEquals(box x, box y) then
+            true
+        else
+            match x, y with
+            | CellFormat.None, CellFormat.None -> true
+            | CellFormat.Number(d1, l1), CellFormat.Number(d2, l2) -> d1 = d2 && l1 = l2
+            | CellFormat.Currency(c1, d1, l1), CellFormat.Currency(c2, d2, l2) -> sameStr c1 c2 && d1 = d2 && l1 = l2
+            | CellFormat.Percent(d1, l1), CellFormat.Percent(d2, l2) -> d1 = d2 && l1 = l2
+            | CellFormat.SignificantDigits d1, CellFormat.SignificantDigits d2 -> d1 = d2
+            | CellFormat.DateTime f1, CellFormat.DateTime f2 -> sameStr f1 f2
+            | CellFormat.Duration(u1, s1), CellFormat.Duration(u2, s2) -> u1 = u2 && s1 = s2
+            | CellFormat.RelativeTime u1, CellFormat.RelativeTime u2 -> u1 = u2
+            | _ -> false
+
     /// The trait ops that take `a`'s envelope to `b`'s, each only when its trait
     /// moved. Closure-safe: the traits are compared by the canonical bytes of `b`
     /// carrying each side's value, and the materialised records make an absent
     /// accessibility and an empty one the same trait. `shellB` is
-    /// `NodeIndex.encodeShell b`; a node with no accessibility on either side,
-    /// the common case, pays no further encoding for it.
+    /// `NodeIndex.encodeShell b`; a node with no accessibility or tooltip drift,
+    /// the common case, pays no further encoding for either trait.
     let private traitEdits<'Msg> (a: Node<'Msg>) (b: Node<'Msg>) (shellB: string) : TreeOp<'Msg> list =
         let withAccessibility (n: Node<'Msg>) =
             NodeIndex.encodeShell
@@ -130,11 +176,15 @@ module TreeOpDiff =
                     Accessibility = Some(accessibilityOf n) }
 
         [ if
-              (a.Accessibility.IsSome || b.Accessibility.IsSome)
+              not (obj.ReferenceEquals(box a.Accessibility, box b.Accessibility))
+              && (a.Accessibility.IsSome || b.Accessibility.IsSome)
               && withAccessibility a <> withAccessibility b
           then
               TreeOp.UpdateAccessibility(NodeId b.Id, accessibilityOf b)
-          if NodeIndex.encodeShell { b with Tooltip = a.Tooltip } <> shellB then
+          if
+              not (sameTextSourceOpt a.Tooltip b.Tooltip)
+              && NodeIndex.encodeShell { b with Tooltip = a.Tooltip } <> shellB
+          then
               TreeOp.UpdateTooltip(NodeId b.Id, b.Tooltip) ]
 
 
@@ -222,14 +272,21 @@ module TreeOpDiff =
     /// `kindChanged` over the DECLARED kind alone: both sides' kept members set to `b`'s, so
     /// a change confined to the kind's kept members does not count (Phase 2880).
     let private declaredKindChanged<'Msg> (a: Node<'Msg>) (b: Node<'Msg>) (shellB: string) : bool =
-        NodeIndex.encodeShell
-            { a with
-                State = b.State
-                Style = b.Style
-                Accessibility = b.Accessibility
-                Tooltip = b.Tooltip
-                KeptMembers = b.KeptMembers }
-        <> shellB
+        if
+            obj.ReferenceEquals(box a.Kind, box b.Kind)
+            && obj.ReferenceEquals(box a.Visible, box b.Visible)
+            && obj.ReferenceEquals(box a.Fallback, box b.Fallback)
+        then
+            false
+        else
+            NodeIndex.encodeShell
+                { a with
+                    State = b.State
+                    Style = b.Style
+                    Accessibility = b.Accessibility
+                    Tooltip = b.Tooltip
+                    KeptMembers = b.KeptMembers }
+            <> shellB
 
     /// `true` when the node's `State` block changed. Substituting `b`'s
     /// childless kind, style and traits into `a` leaves state and id as the
@@ -238,14 +295,21 @@ module TreeOpDiff =
     /// not the kind changed. Closure-safe via canonical JSON; `shellB` is
     /// `NodeIndex.encodeShell b`.
     let private stateChanged<'Msg> (a: Node<'Msg>) (b: Node<'Msg>) (shellB: string) : bool =
-        NodeIndex.encodeShell
-            { a with
-                Kind = b.Kind
-                Style = b.Style
-                Accessibility = b.Accessibility
-                Tooltip = b.Tooltip
-                KeptMembers = b.KeptMembers }
-        <> shellB
+        if
+            obj.ReferenceEquals(box a.State, box b.State)
+            && obj.ReferenceEquals(box a.Visible, box b.Visible)
+            && obj.ReferenceEquals(box a.Fallback, box b.Fallback)
+        then
+            false
+        else
+            NodeIndex.encodeShell
+                { a with
+                    Kind = b.Kind
+                    Style = b.Style
+                    Accessibility = b.Accessibility
+                    Tooltip = b.Tooltip
+                    KeptMembers = b.KeptMembers }
+            <> shellB
 
     /// Launder `box` to a non-null `obj` (F# 10 nullness: `box` yields
     /// `objnull`; `UpdateProp`'s `PropValue.Native` wants non-null).
@@ -374,14 +438,20 @@ module TreeOpDiff =
     /// resolves a `box`ed typed value directly.
     let private extractFieldUpdates<'Msg> (a: Node<'Msg>) (shellA: string) (b: Node<'Msg>) : TreeOp<'Msg> list =
         // Emit UpdateProp(field, b's `PropValue`) only when swapping a's field to
-        // b's value actually changes a's canonical shell. The caller builds the
-        // `PropValue` via the `pv*` encoders above — `Wire` for the fields that are
-        // losslessly wire-representable (task 17: log-replayable), `Native` for the
-        // structured / closure / None residue. `tryFieldLevel`'s verify guarantees
-        // the round-trip regardless of the population chosen.
-        let prop (field: string) (pv: PropValue) (aSwapped: Node<'Msg>) : TreeOp<'Msg> list =
-            if NodeIndex.encodeShell aSwapped <> shellA then
-                [ TreeOp.UpdateProp(NodeId a.Id, field, pv) ]
+        // b's value actually changes a's canonical shell. When `same` already
+        // proved canonical equality (Phase 2821), skip both record allocation and
+        // `NodeIndex.encodeShell`. `tryFieldLevel`'s verify guarantees the
+        // round-trip regardless of the population chosen.
+        let propIf
+            (same: bool)
+            (field: string)
+            (pv: unit -> PropValue)
+            (aSwapped: unit -> Node<'Msg>)
+            : TreeOp<'Msg> list =
+            if same then
+                []
+            elif NodeIndex.encodeShell (aSwapped ()) <> shellA then
+                [ TreeOp.UpdateProp(NodeId a.Id, field, pv ()) ]
             else
                 []
 
@@ -392,7 +462,9 @@ module TreeOpDiff =
         // There `<>` on the values IS the shell comparison, without an encode.
         // Strings and floats are deliberately NOT here: the canonical render
         // aliases a lone surrogate with U+FFFD and `-0` with `0`, so structural
-        // inequality could emit an op the shell comparison would not.
+        // inequality could emit an op the shell comparison would not (they use
+        // `propIf`, which skips on equality and falls back to `encodeShell` on
+        // inequality).
         let scalar (field: string) (pv: PropValue) (differs: bool) : TreeOp<'Msg> list =
             if differs then
                 [ TreeOp.UpdateProp(NodeId a.Id, field, pv) ]
@@ -403,163 +475,136 @@ module TreeOpDiff =
         // transition — see the `pv*Opt` encoders) emits nothing, so the verify in
         // `tryFieldLevel` fails to reproduce `b` and the node takes the `EditNode`
         // floor instead of logging an unreplayable null.
-        let propOpt (field: string) (pv: PropValue option) (aSwapped: Node<'Msg>) : TreeOp<'Msg> list =
-            match pv with
-            | Some v -> prop field v aSwapped
-            | None -> []
+        let propOptIf
+            (same: bool)
+            (field: string)
+            (pv: unit -> PropValue option)
+            (aSwapped: unit -> Node<'Msg>)
+            : TreeOp<'Msg> list =
+            if same then
+                []
+            else
+                match pv () with
+                | Some v -> propIf false field (fun () -> v) aSwapped
+                | None -> []
 
         // Emit ReplaceBinding(slot, b's erased binding) only when swapping a's
-        // slot to b's binding actually changes a's canonical shell.
-        let bind (slot: string) (bObj: Binding<obj>) (aSwapped: Node<'Msg>) : TreeOp<'Msg> list =
-            if NodeIndex.encodeShell aSwapped <> shellA then
-                [ TreeOp.ReplaceBinding(NodeId a.Id, slot, bObj) ]
+        // slot to b's binding actually changes a's canonical shell. Reference-equal
+        // bindings skip erasure and shell encoding.
+        let bindIf
+            (same: bool)
+            (slot: string)
+            (bObj: unit -> Binding<obj>)
+            (aSwapped: unit -> Node<'Msg>)
+            : TreeOp<'Msg> list =
+            if same then
+                []
+            elif NodeIndex.encodeShell (aSwapped ()) <> shellA then
+                [ TreeOp.ReplaceBinding(NodeId a.Id, slot, bObj ()) ]
             else
                 []
 
         match a.Kind, b.Kind with
         | NodeKind.Heading(sa), NodeKind.Heading(sb) ->
             scalar "Level" (pvInt sb.Level) (sa.Level <> sb.Level)
-            @ prop
-                "Text"
-                (pvText sb.Text)
+            @ propIf (sameTextSource sa.Text sb.Text) "Text" (fun () -> pvText sb.Text) (fun () ->
                 { a with
-                    Kind = NodeKind.Heading { sa with Text = sb.Text } }
+                    Kind = NodeKind.Heading { sa with Text = sb.Text } })
         | NodeKind.Markdown(sa), NodeKind.Markdown(sb) ->
-            prop
-                "Text"
-                (pvText sb.Text)
+            propIf (sameTextSource sa.Text sb.Text) "Text" (fun () -> pvText sb.Text) (fun () ->
                 { a with
-                    Kind = NodeKind.Markdown { sa with Text = sb.Text } }
+                    Kind = NodeKind.Markdown { sa with Text = sb.Text } })
         | NodeKind.Text(sa), NodeKind.Text(sb) ->
-            prop
-                "Text"
-                (pvText sb.Text)
+            propIf (sameTextSource sa.Text sb.Text) "Text" (fun () -> pvText sb.Text) (fun () ->
                 { a with
-                    Kind = NodeKind.Text { sa with Text = sb.Text } }
+                    Kind = NodeKind.Text { sa with Text = sb.Text } })
         | NodeKind.Badge(sa), NodeKind.Badge(sb) ->
-            prop
-                "Label"
-                (pvText sb.Label)
+            propIf (sameTextSource sa.Label sb.Label) "Label" (fun () -> pvText sb.Label) (fun () ->
                 { a with
-                    Kind = NodeKind.Badge { sa with Label = sb.Label } }
+                    Kind = NodeKind.Badge { sa with Label = sb.Label } })
         | NodeKind.Metric(sa), NodeKind.Metric(sb) ->
             // Scalar fields + the Source binding slot. The optional Trend slot
             // (Binding option) falls to the EditNode floor (ReplaceBinding only
             // sets Some).
-            prop
-                "Label"
-                (pvText sb.Label)
+            propIf (sameTextSource sa.Label sb.Label) "Label" (fun () -> pvText sb.Label) (fun () ->
                 { a with
-                    Kind = NodeKind.Metric { sa with Label = sb.Label } }
-            @ prop
-                "Format"
-                (pvCellFormat sb.Format)
+                    Kind = NodeKind.Metric { sa with Label = sb.Label } })
+            @ propIf (sameCellFormat sa.Format sb.Format) "Format" (fun () -> pvCellFormat sb.Format) (fun () ->
                 { a with
-                    Kind = NodeKind.Metric { sa with Format = sb.Format } }
-            @ prop
-                "TrendPolarity"
-                (pvTrendPolarity sb.TrendPolarity)
-                { a with
-                    Kind =
-                        NodeKind.Metric
-                            { sa with
-                                TrendPolarity = sb.TrendPolarity } }
-            @ bind
+                    Kind = NodeKind.Metric { sa with Format = sb.Format } })
+            @ scalar "TrendPolarity" (pvTrendPolarity sb.TrendPolarity) (sa.TrendPolarity <> sb.TrendPolarity)
+            @ bindIf
+                (obj.ReferenceEquals(box sa.Value, box sb.Value))
                 "Value"
-                (toObjBinding sb.Value)
-                { a with
-                    Kind = NodeKind.Metric { sa with Value = sb.Value } }
+                (fun () -> toObjBinding sb.Value)
+                (fun () ->
+                    { a with
+                        Kind = NodeKind.Metric { sa with Value = sb.Value } })
         | NodeKind.Callout(sa), NodeKind.Callout(sb) ->
-            propOpt
-                "Heading"
-                (pvTextOpt sb.Heading)
+            propOptIf (sameTextSourceOpt sa.Heading sb.Heading) "Heading" (fun () -> pvTextOpt sb.Heading) (fun () ->
                 { a with
-                    Kind = NodeKind.Callout { sa with Heading = sb.Heading } }
-            @ prop
-                "Body"
-                (pvText sb.Body)
+                    Kind = NodeKind.Callout { sa with Heading = sb.Heading } })
+            @ propIf (sameTextSource sa.Body sb.Body) "Body" (fun () -> pvText sb.Body) (fun () ->
                 { a with
-                    Kind = NodeKind.Callout { sa with Body = sb.Body } }
-            @ propOpt
-                "Icon"
-                (pvIconOpt sb.Icon)
+                    Kind = NodeKind.Callout { sa with Body = sb.Body } })
+            @ propOptIf (sameStrOpt sa.Icon sb.Icon) "Icon" (fun () -> pvIconOpt sb.Icon) (fun () ->
                 { a with
-                    Kind = NodeKind.Callout { sa with Icon = sb.Icon } }
+                    Kind = NodeKind.Callout { sa with Icon = sb.Icon } })
             @ scalar "Dismissable" (pvBool sb.Dismissable) (sa.Dismissable <> sb.Dismissable)
         | NodeKind.Progress(sa), NodeKind.Progress(sb) ->
-            propOpt
-                "Label"
-                (pvTextOpt sb.Label)
+            propOptIf (sameTextSourceOpt sa.Label sb.Label) "Label" (fun () -> pvTextOpt sb.Label) (fun () ->
                 { a with
-                    Kind = NodeKind.Progress { sa with Label = sb.Label } }
-            @ propOpt
-                "Caveat"
-                (pvTextOpt sb.Caveat)
+                    Kind = NodeKind.Progress { sa with Label = sb.Label } })
+            @ propOptIf (sameTextSourceOpt sa.Caveat sb.Caveat) "Caveat" (fun () -> pvTextOpt sb.Caveat) (fun () ->
                 { a with
-                    Kind = NodeKind.Progress { sa with Caveat = sb.Caveat } }
-            @ prop
-                "Indeterminate"
-                (pvBool sb.Indeterminate)
-                { a with
-                    Kind =
-
-                        NodeKind.Progress
-                            { sa with
-                                Indeterminate = sb.Indeterminate } }
-            @ bind
+                    Kind = NodeKind.Progress { sa with Caveat = sb.Caveat } })
+            @ scalar "Indeterminate" (pvBool sb.Indeterminate) (sa.Indeterminate <> sb.Indeterminate)
+            @ bindIf
+                (obj.ReferenceEquals(box sa.Fraction, box sb.Fraction))
                 "Fraction"
-                (toObjBinding sb.Fraction)
-                { a with
-                    Kind = NodeKind.Progress { sa with Fraction = sb.Fraction } }
+                (fun () -> toObjBinding sb.Fraction)
+                (fun () ->
+                    { a with
+                        Kind = NodeKind.Progress { sa with Fraction = sb.Fraction } })
         | NodeKind.LabelValueRow(sa), NodeKind.LabelValueRow(sb) ->
-            prop
-                "Label"
-                (pvText sb.Label)
+            propIf (sameTextSource sa.Label sb.Label) "Label" (fun () -> pvText sb.Label) (fun () ->
                 { a with
-                    Kind = NodeKind.LabelValueRow { sa with Label = sb.Label } }
-            @ prop
-                "Format"
-                (pvCellFormat sb.Format)
+                    Kind = NodeKind.LabelValueRow { sa with Label = sb.Label } })
+            @ propIf (sameCellFormat sa.Format sb.Format) "Format" (fun () -> pvCellFormat sb.Format) (fun () ->
                 { a with
-                    Kind = NodeKind.LabelValueRow { sa with Format = sb.Format } }
-            @ propOpt
-                "Help"
-                (pvTextOpt sb.Help)
+                    Kind = NodeKind.LabelValueRow { sa with Format = sb.Format } })
+            @ propOptIf (sameTextSourceOpt sa.Help sb.Help) "Help" (fun () -> pvTextOpt sb.Help) (fun () ->
                 { a with
-                    Kind = NodeKind.LabelValueRow { sa with Help = sb.Help } }
-            @ bind
+                    Kind = NodeKind.LabelValueRow { sa with Help = sb.Help } })
+            @ bindIf
+                (obj.ReferenceEquals(box sa.Value, box sb.Value))
                 "Value"
-                (toObjBinding sb.Value)
-                { a with
-                    Kind = NodeKind.LabelValueRow { sa with Value = sb.Value } }
+                (fun () -> toObjBinding sb.Value)
+                (fun () ->
+                    { a with
+                        Kind = NodeKind.LabelValueRow { sa with Value = sb.Value } })
         | NodeKind.Link(sa), NodeKind.Link(sb) ->
-            prop
-                "Label"
-                (pvText sb.Label)
+            propIf (sameTextSource sa.Label sb.Label) "Label" (fun () -> pvText sb.Label) (fun () ->
                 { a with
-                    Kind = NodeKind.Link { sa with Label = sb.Label } }
-            @ propOpt
-                "Rel"
-                (pvStrOpt sb.Rel)
+                    Kind = NodeKind.Link { sa with Label = sb.Label } })
+            @ propOptIf (sameStrOpt sa.Rel sb.Rel) "Rel" (fun () -> pvStrOpt sb.Rel) (fun () ->
                 { a with
-                    Kind = NodeKind.Link { sa with Rel = sb.Rel } }
-            @ propOpt
-                "Target"
-                (pvStrOpt sb.Target)
+                    Kind = NodeKind.Link { sa with Rel = sb.Rel } })
+            @ propOptIf (sameStrOpt sa.Target sb.Target) "Target" (fun () -> pvStrOpt sb.Target) (fun () ->
                 { a with
-                    Kind = NodeKind.Link { sa with Target = sb.Target } }
+                    Kind = NodeKind.Link { sa with Target = sb.Target } })
             @ scalar "Download" (pvBool sb.Download) (sa.Download <> sb.Download)
-            @ bind
-                "Href"
-                (toObjBinding sb.Href)
+            @ bindIf (obj.ReferenceEquals(box sa.Href, box sb.Href)) "Href" (fun () -> toObjBinding sb.Href) (fun () ->
                 { a with
-                    Kind = NodeKind.Link { sa with Href = sb.Href } }
+                    Kind = NodeKind.Link { sa with Href = sb.Href } })
         | NodeKind.Sparkline(sa), NodeKind.Sparkline(sb) ->
-            bind
+            bindIf
+                (obj.ReferenceEquals(box sa.Source, box sb.Source))
                 "Source"
-                (toObjBinding sb.Source)
-                { a with
-                    Kind = NodeKind.Sparkline { sa with Source = sb.Source } }
+                (fun () -> toObjBinding sb.Source)
+                (fun () ->
+                    { a with
+                        Kind = NodeKind.Sparkline { sa with Source = sb.Source } })
         | NodeKind.Skeleton(sa), NodeKind.Skeleton(sb) -> scalar "Rows" (pvInt sb.Rows) (sa.Rows <> sb.Rows)
         | NodeKind.Box(sa), NodeKind.Box(sb) ->
             // Phase 390 — diff the layout-mode fields (mirroring the retired
@@ -579,15 +624,12 @@ module TreeOpDiff =
                     @ scalar "Wrap" (pvBool wrapB) (wrapA <> wrapB)
                 | BoxLayout.Grid(colsA, tmplA, gapA), BoxLayout.Grid(colsB, tmplB, _) ->
                     scalar "Cols" (pvInt colsB) (colsA <> colsB)
-                    @ propOpt
-                        "TemplateColumns"
-                        (pvStrOpt tmplB)
+                    @ propOptIf (sameStrOpt tmplA tmplB) "TemplateColumns" (fun () -> pvStrOpt tmplB) (fun () ->
                         { a with
                             Kind =
-
                                 NodeKind.Box
                                     { sa with
-                                        Layout = BoxLayout.Grid(colsA, tmplB, gapA) } }
+                                        Layout = BoxLayout.Grid(colsA, tmplB, gapA) } })
                 // Masonry → Masonry diffs its one settable field. Without this
                 // arm a column-count change between two masonry boxes falls to
                 // `[]` and the diff silently reports no op, so a replay would
@@ -599,50 +641,40 @@ module TreeOpDiff =
                 | _ -> []
 
             layoutOps
-            @ propOpt
-                "Heading"
-                (pvTextOpt sb.Heading)
+            @ propOptIf (sameTextSourceOpt sa.Heading sb.Heading) "Heading" (fun () -> pvTextOpt sb.Heading) (fun () ->
                 { a with
-                    Kind = NodeKind.Box { sa with Heading = sb.Heading } }
+                    Kind = NodeKind.Box { sa with Heading = sb.Heading } })
         | NodeKind.SplitPanel(sa), NodeKind.SplitPanel(sb) ->
-            prop
-                "Weight"
-                (pvFloat sb.Weight)
+            propIf (sa.Weight = sb.Weight) "Weight" (fun () -> pvFloat sb.Weight) (fun () ->
                 { a with
-                    Kind = NodeKind.SplitPanel { sa with Weight = sb.Weight } }
+                    Kind = NodeKind.SplitPanel { sa with Weight = sb.Weight } })
         | NodeKind.Tabs(sa), NodeKind.Tabs(sb) ->
             scalar "Orientation" (pvOrientation sb.Orientation) (sa.Orientation <> sb.Orientation)
         | NodeKind.Divider(sa), NodeKind.Divider(sb) ->
             scalar "Orientation" (pvOrientation sb.Orientation) (sa.Orientation <> sb.Orientation)
-            @ propOpt
-                "Label"
-                (pvTextOpt sb.Label)
+            @ propOptIf (sameTextSourceOpt sa.Label sb.Label) "Label" (fun () -> pvTextOpt sb.Label) (fun () ->
                 { a with
-                    Kind = NodeKind.Divider { sa with Label = sb.Label } }
+                    Kind = NodeKind.Divider { sa with Label = sb.Label } })
         | NodeKind.SummaryList(sa), NodeKind.SummaryList(sb) ->
-            propOpt
-                "Heading"
-                (pvTextOpt sb.Heading)
+            propOptIf (sameTextSourceOpt sa.Heading sb.Heading) "Heading" (fun () -> pvTextOpt sb.Heading) (fun () ->
                 { a with
-                    Kind = NodeKind.SummaryList { sa with Heading = sb.Heading } }
+                    Kind = NodeKind.SummaryList { sa with Heading = sb.Heading } })
         | NodeKind.Disclosure(sa), NodeKind.Disclosure(sb) ->
-            prop
-                "Heading"
-                (pvText sb.Heading)
+            propIf (sameTextSource sa.Heading sb.Heading) "Heading" (fun () -> pvText sb.Heading) (fun () ->
                 { a with
-                    Kind = NodeKind.Disclosure { sa with Heading = sb.Heading } }
+                    Kind = NodeKind.Disclosure { sa with Heading = sb.Heading } })
             @ scalar "DefaultOpen" (pvBool sb.DefaultOpen) (sa.DefaultOpen <> sb.DefaultOpen)
-            @ bind
-                "Open"
-                (toObjBinding sb.Open)
+            @ bindIf (obj.ReferenceEquals(box sa.Open, box sb.Open)) "Open" (fun () -> toObjBinding sb.Open) (fun () ->
                 { a with
-                    Kind = NodeKind.Disclosure { sa with Open = sb.Open } }
+                    Kind = NodeKind.Disclosure { sa with Open = sb.Open } })
         | NodeKind.Stepper(sa), NodeKind.Stepper(sb) ->
-            bind
+            bindIf
+                (obj.ReferenceEquals(box sa.ActiveStep, box sb.ActiveStep))
                 "ActiveStep"
-                (toObjBinding sb.ActiveStep)
-                { a with
-                    Kind = NodeKind.Stepper { sa with ActiveStep = sb.ActiveStep } }
+                (fun () -> toObjBinding sb.ActiveStep)
+                (fun () ->
+                    { a with
+                        Kind = NodeKind.Stepper { sa with ActiveStep = sb.ActiveStep } })
         // Visualisation (Grid/Chart/Map), Input (Button/Select/Form/FileUpload),
         // Custom / ErrorBoundary / Fragment*, and Dashboard fall through to the
         // EditNode floor (still correct via the verify in `tryFieldLevel`).
@@ -749,24 +781,24 @@ module TreeOpDiff =
         NodeIndex.children n |> List.fold structuralIds (Set.add n.Id acc)
 
     /// Lower Core's script onto `TreeOp`, in Core's order. `beforeById` and
-    /// `afterById` index the two trees (the diff witness's positions — Core's
-    /// index), built only when an op needs one;
+    /// `afterById` map every un-pruned structural id to its ORIGINAL node in `a`
+    /// and `b` (never a pruned container shell);
     /// an added region with no survivor below it is one `InsertChild` of the
     /// whole new subtree, and the shell inserts of its descendants are dropped.
     let private lowerScript<'Msg>
-        (beforeById: Lazy<Map<string, Node<'Msg>>>)
-        (afterById: Lazy<Map<string, Node<'Msg>>>)
+        (beforeById: Dictionary<string, Node<'Msg>>)
+        (afterById: Dictionary<string, Node<'Msg>>)
         (script: SkeletonOp<Node<'Msg>, NodeId> list)
         : KeptOp<'Msg> list =
-        let survives (id: string) = Map.containsKey id beforeById.Value
+        let survives (id: string) = beforeById.ContainsKey id
         let mutable covered = Set.empty<string>
 
         [ for op in script do
               match op with
               | SkeletonOp.InsertChild(parent, shell) ->
                   if not (covered.Contains shell.Id) then
-                      match Map.tryFind shell.Id afterById.Value with
-                      | Some whole ->
+                      match afterById.TryGetValue shell.Id with
+                      | true, whole ->
                           let region = structuralIds Set.empty whole
 
                           if region |> Set.exists survives then
@@ -774,22 +806,238 @@ module TreeOpDiff =
                           else
                               covered <- Set.union covered region
                               KeptOp.ofOp (TreeOp.InsertChild(parent, whole))
-                      | None -> KeptOp.ofOp (TreeOp.InsertChild(parent, shell))
+                      | false, _ -> KeptOp.ofOp (TreeOp.InsertChild(parent, shell))
               | SkeletonOp.RemoveNode target -> KeptOp.ofOp (TreeOp.RemoveNode target)
               | SkeletonOp.MoveNode(target, newParent) -> KeptOp.ofOp (TreeOp.MoveNode(target, newParent))
               | SkeletonOp.ReorderChildren(parent, order) -> KeptOp.ofOp (TreeOp.ReorderChildren(parent, order))
-              | SkeletonOp.UpdateNode after ->
-                  match Map.tryFind after.Id beforeById.Value with
-                  | Some before -> yield! lowerUpdate before after
+              | SkeletonOp.UpdateNode afterPruned ->
+                  match beforeById.TryGetValue afterPruned.Id with
+                  | true, before ->
+                      let after =
+                          match afterById.TryGetValue afterPruned.Id with
+                          | true, orig -> orig
+                          | false, _ -> afterPruned
+
+                      yield! lowerUpdate before after
                   // Unreachable: Core updates survivors only.
-                  | None -> ()
+                  | false, _ -> ()
               // Unreachable: the diff emits a flat script.
               | SkeletonOp.Batch _ -> () ]
 
     /// Index a tree by id over its structural positions (Core's index).
-    let private byId<'Msg> (root: Node<'Msg>) : Map<string, Node<'Msg>> =
-        Tree.preorder NodeIndex.witness<'Msg> root
-        |> List.fold (fun (m: Map<string, Node<'Msg>>) n -> Map.add n.Id n m) Map.empty
+    let private byIdDict<'Msg> (root: Node<'Msg>) : Dictionary<string, Node<'Msg>> =
+        let d = Dictionary<string, Node<'Msg>>()
+
+        for n in Tree.preorder NodeIndex.witness<'Msg> root do
+            d.[n.Id] <- n
+
+        d
+
+    // ── Reference-equal subtree short-circuit & kept-member guard (Phase 2821) ──
+    //
+    // A subtree that is the exact same immutable `Node<'Msg>` object on both
+    // sides cannot have changed in content, kept members, or descendant
+    // structure. Walking `(a, b)` top-down over free-list containers lets us:
+    //   1. drop matching reference-equal children when a container's child-id
+    //      list is unchanged in order (so Core neither indexes nor encodes
+    //      them, and work scales with changed subtrees);
+    //   2. replace matching reference-equal children with a tiny leaf stub when
+    //      their parent's child-id list changed (so Core still sees the exact
+    //      child-id sequence for `ReorderChildren` without walking or encoding
+    //      below the stub);
+    //   3. record original `(a, b)` nodes for every un-pruned id and detect
+    //      whether any un-pruned node (or non-structural descendant) carries
+    //      `KeptMembers`, skipping `envelopeFloor`'s full-tree traversals when
+    //      neither side carries any kept members.
+
+    let private stubNode<'Msg> (id: string) : Node<'Msg> =
+        { Id = id
+          Kind = NodeKind.Divider Fuaran.UI.Defaults.divider
+          Accessibility = None
+          ExtraAttributes = None
+          Fallback = None
+          KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
+          Motion = None
+          State = None
+          Style = None
+          Tooltip = None
+          Visible = None }
+
+    let rec private hasKeptSubtree<'Msg> (n: Node<'Msg>) : bool =
+        not (Fuaran.UI.HostPrelude.KeptMembers.isEmpty n.KeptMembers)
+        || (descendantNodes n |> List.exists hasKeptSubtree)
+
+    let private hasKeptOnUnprunedNode<'Msg> (n: Node<'Msg>) : bool =
+        not (Fuaran.UI.HostPrelude.KeptMembers.isEmpty n.KeptMembers)
+        || (if NodeIndex.holdsList n then
+                Fuaran.UI.NodeChildren.children Fuaran.UI.NodeChildren.Reach.nonStructural n
+                |> List.exists hasKeptSubtree
+            else
+                descendantNodes n |> List.exists hasKeptSubtree)
+
+    let private hasUniqueIds<'Msg> (ns: Node<'Msg> list) : bool =
+        match ns with
+        | []
+        | [ _ ] -> true
+        | [ x; y ] -> x.Id <> y.Id
+        | _ ->
+            let seen = HashSet<string>()
+            ns |> List.forall (fun n -> seen.Add n.Id)
+
+    let rec private sameChildIdOrder<'Msg> (xs: Node<'Msg> list) (ys: Node<'Msg> list) : bool =
+        match xs, ys with
+        | [], [] -> true
+        | x :: xt, y :: yt -> x.Id = y.Id && sameChildIdOrder xt yt
+        | _ -> false
+
+    type private PrunedPair<'Msg> =
+        { Before: Node<'Msg>
+          After: Node<'Msg>
+          OrigBefore: Dictionary<string, Node<'Msg>>
+          OrigAfter: Dictionary<string, Node<'Msg>>
+          Stubs: Dictionary<string, Node<'Msg>>
+          HasKept: bool }
+
+    let private pruneReferenceEqual<'Msg> (a: Node<'Msg>) (b: Node<'Msg>) : PrunedPair<'Msg> =
+        let origBefore = Dictionary<string, Node<'Msg>>()
+        let origAfter = Dictionary<string, Node<'Msg>>()
+        let stubs = Dictionary<string, Node<'Msg>>()
+        let mutable hasKept = false
+
+        let checkKept (n: Node<'Msg>) =
+            if not hasKept && hasKeptOnUnprunedNode n then
+                hasKept <- true
+
+        let rec recordSubtree (target: Dictionary<string, Node<'Msg>>) (n: Node<'Msg>) =
+            target.[n.Id] <- n
+            checkKept n
+
+            for c in NodeIndex.children n do
+                recordSubtree target c
+
+        let rebuild (n: Node<'Msg>) (children: Node<'Msg> list) : Node<'Msg> =
+            match withChildren n.Kind children with
+            | Some k -> { n with Kind = k }
+            | None -> n
+
+        let rec pruneNode (x: Node<'Msg>) (y: Node<'Msg>) : Node<'Msg> * Node<'Msg> =
+            origBefore.[x.Id] <- x
+            origAfter.[y.Id] <- y
+            checkKept x
+            checkKept y
+
+            if NodeIndex.holdsList x && NodeIndex.holdsList y then
+                let xs = NodeIndex.children x
+                let ys = NodeIndex.children y
+
+                if xs.IsEmpty && ys.IsEmpty then
+                    x, y
+                elif sameChildIdOrder xs ys && hasUniqueIds xs then
+                    let mutable changed = false
+                    let mutable xsRev = []
+                    let mutable ysRev = []
+
+                    let rec walkLockstep l1 l2 =
+                        match l1, l2 with
+                        | cA :: tA, cB :: tB ->
+                            if obj.ReferenceEquals(box cA, box cB) then
+                                changed <- true
+                            else
+                                let cA', cB' = pruneNode cA cB
+
+                                if
+                                    not (obj.ReferenceEquals(box cA', box cA))
+                                    || not (obj.ReferenceEquals(box cB', box cB))
+                                then
+                                    changed <- true
+
+                                xsRev <- cA' :: xsRev
+                                ysRev <- cB' :: ysRev
+
+                            walkLockstep tA tB
+                        | _ -> ()
+
+                    walkLockstep xs ys
+
+                    if changed then
+                        rebuild x (List.rev xsRev), rebuild y (List.rev ysRev)
+                    else
+                        x, y
+                elif hasUniqueIds xs && hasUniqueIds ys then
+                    let yById = Dictionary<string, Node<'Msg>>()
+
+                    for cB in ys do
+                        yById.[cB.Id] <- cB
+
+                    let prunedY = Dictionary<string, Node<'Msg>>()
+                    let mutable changed = false
+                    let mutable xsRev = []
+
+                    for cA in xs do
+                        match yById.TryGetValue cA.Id with
+                        | true, cB when obj.ReferenceEquals(box cA, box cB) ->
+                            let stub = stubNode cA.Id
+                            stubs.[cA.Id] <- stub
+                            origBefore.[cA.Id] <- cA
+                            origAfter.[cA.Id] <- cB
+                            prunedY.[cA.Id] <- stub
+                            changed <- true
+                            xsRev <- stub :: xsRev
+                        | true, cB ->
+                            let cA', cB' = pruneNode cA cB
+
+                            if
+                                not (obj.ReferenceEquals(box cA', box cA))
+                                || not (obj.ReferenceEquals(box cB', box cB))
+                            then
+                                changed <- true
+
+                            prunedY.[cA.Id] <- cB'
+                            xsRev <- cA' :: xsRev
+                        | false, _ ->
+                            recordSubtree origBefore cA
+                            xsRev <- cA :: xsRev
+
+                    let mutable ysRev = []
+
+                    for cB in ys do
+                        match prunedY.TryGetValue cB.Id with
+                        | true, replacement -> ysRev <- replacement :: ysRev
+                        | false, _ ->
+                            recordSubtree origAfter cB
+                            ysRev <- cB :: ysRev
+
+                    if changed then
+                        rebuild x (List.rev xsRev), rebuild y (List.rev ysRev)
+                    else
+                        x, y
+                else
+                    for c in xs do
+                        recordSubtree origBefore c
+
+                    for c in ys do
+                        recordSubtree origAfter c
+
+                    x, y
+            else
+                if NodeIndex.holdsList x then
+                    for c in NodeIndex.children x do
+                        recordSubtree origBefore c
+
+                if NodeIndex.holdsList y then
+                    for c in NodeIndex.children y do
+                        recordSubtree origAfter c
+
+                x, y
+
+        let a', b' = pruneNode a b
+
+        { Before = a'
+          After = b'
+          OrigBefore = origBefore
+          OrigAfter = origAfter
+          Stubs = stubs
+          HasKept = hasKept }
 
     /// Core's refusal, under the tier's own name for the same defect.
     let private refusal (e: Rejection<NodeId>) : ApplyError =
@@ -830,12 +1078,12 @@ module TreeOpDiff =
     /// such a node is the root or sits where `InsertChild` cannot put it back (a state arm, a
     /// fallback, a case): the caller then replaces the root.
     let private envelopeFloor<'Msg> (a: Node<'Msg>) (b: Node<'Msg>) : KeptOp<'Msg> list option =
-        let beforeById = byId a
+        let beforeById = byIdDict a
 
         let moved (n: Node<'Msg>) =
-            match Map.tryFind n.Id beforeById with
-            | Some old -> Kept.envelope old <> Kept.envelope n
-            | None -> false
+            match beforeById.TryGetValue n.Id with
+            | true, old -> Kept.envelope old <> Kept.envelope n
+            | false, _ -> false
 
         if moved b then
             None
@@ -875,12 +1123,52 @@ module TreeOpDiff =
             else
                 None
 
-    /// `tryDiff` with each op's kept-member slot (WIRE_FORMAT §15.8, Phase 2880): folding the
-    /// script through `Apply.applyKept` against `a` reconstructs `b` with its kept members. A
-    /// change confined to the kind's kept members takes the `EditNode` floor, its slot
-    /// carrying the new kind's; one on a node's envelope removes and re-inserts the node at
-    /// its seat, or replaces the root.
-    let tryDiffKept<'Msg> (a: Node<'Msg>) (b: Node<'Msg>) : Result<KeptOp<'Msg> list, ApplyError> =
+    /// Internal seam allowing test harnesses to observe shell-encoding calls without
+    /// widening the public API surface.
+    let internal tryDiffKeptWith<'Msg>
+        (encode: Node<'Msg> -> string)
+        (a: Node<'Msg>)
+        (b: Node<'Msg>)
+        : Result<KeptOp<'Msg> list, ApplyError> =
+        if obj.ReferenceEquals(box a, box b) then
+            Ok []
+        elif a.Id <> b.Id then
+            Ok [ KeptOp.ofOp (TreeOp.ReplaceRoot b) ]
+        else
+            let pruned = pruneReferenceEqual a b
+
+            let effectiveEncode =
+                if pruned.Stubs.Count = 0 then
+                    encode
+                else
+                    fun (n: Node<'Msg>) ->
+                        match pruned.Stubs.TryGetValue n.Id with
+                        | true, stub when obj.ReferenceEquals(box n, box stub) -> ""
+                        | _ -> encode n
+
+            match
+                Diff.toOpsWith
+                    effectiveEncode
+                    Policy.none
+                    (OpScope.contained canHold NodeIndex.witness<'Msg> idWitness)
+                    pruned.Before
+                    pruned.After
+            with
+            | Ok [] -> Ok []
+            | Ok script ->
+                let lowered = lowerScript pruned.OrigBefore pruned.OrigAfter script
+
+                if not pruned.HasKept then
+                    Ok lowered
+                else
+                    match envelopeFloor a b with
+                    | Some floor -> Ok(lowered @ floor)
+                    | None -> Ok [ KeptOp.ofOp (TreeOp.ReplaceRoot b) ]
+            | Error e -> Error(refusal e)
+
+    /// Internal unpruned baseline for Phase 2821 equivalence property tests (compares
+    /// byte-identical output with and without the reference-equal subtree short-circuit).
+    let internal tryDiffKeptUnpruned<'Msg> (a: Node<'Msg>) (b: Node<'Msg>) : Result<KeptOp<'Msg> list, ApplyError> =
         if a.Id <> b.Id then
             Ok [ KeptOp.ofOp (TreeOp.ReplaceRoot b) ]
         else
@@ -894,12 +1182,20 @@ module TreeOpDiff =
             with
             | Ok [] -> Ok []
             | Ok script ->
-                let lowered = lowerScript (lazy (byId a)) (lazy (byId b)) script
+                let lowered = lowerScript (byIdDict a) (byIdDict b) script
 
                 match envelopeFloor a b with
                 | Some floor -> Ok(lowered @ floor)
                 | None -> Ok [ KeptOp.ofOp (TreeOp.ReplaceRoot b) ]
             | Error e -> Error(refusal e)
+
+    /// `tryDiff` with each op's kept-member slot (WIRE_FORMAT §15.8, Phase 2880): folding the
+    /// script through `Apply.applyKept` against `a` reconstructs `b` with its kept members. A
+    /// change confined to the kind's kept members takes the `EditNode` floor, its slot
+    /// carrying the new kind's; one on a node's envelope removes and re-inserts the node at
+    /// its seat, or replaces the root.
+    let tryDiffKept<'Msg> (a: Node<'Msg>) (b: Node<'Msg>) : Result<KeptOp<'Msg> list, ApplyError> =
+        tryDiffKeptWith CanonicalJson.encodeNode a b
 
     /// Diff `a` → `b` into an applyable `TreeOp` list, or Core's refusal under
     /// the tier's name for it. Folding an `Ok` script through `Apply.apply`
