@@ -231,8 +231,11 @@ let paintAttributes
     (defaultFillNone: bool)
     (style: DrawStyle)
     : PaintAttributes =
-    let resolve binding =
-        binding |> Option.bind (BindingResolver.tryResolve sources)
+    let resolveText binding =
+        binding |> Option.bind (BindingResolver.tryResolveScalarText sources)
+
+    let resolveFloat binding =
+        binding |> Option.bind (BindingResolver.tryResolveScalarFloat sources)
 
     // Phase 1523 — a paint is a CLOSED colour grammar, not a free string.
     // `escape` makes a value safe as MARKUP; it says nothing about what the
@@ -246,12 +249,12 @@ let paintAttributes
     // instead of leaving it unpainted.
     { Fill =
         (match style.Fill with
-         | Some _ -> resolve style.Fill
+         | Some _ -> resolveText style.Fill
          | None -> if defaultFillNone then Some "none" else None)
         |> Option.map Sanitize.sanitizePaintValue
-      Opacity = resolve style.Opacity
-      Stroke = resolve style.Stroke |> Option.map Sanitize.sanitizePaintValue
-      StrokeWidth = resolve style.StrokeWidth
+      Opacity = resolveFloat style.Opacity
+      Stroke = resolveText style.Stroke |> Option.map Sanitize.sanitizePaintValue
+      StrokeWidth = resolveFloat style.StrokeWidth
       StrokeDash =
         style.StrokeDash
         |> Option.filter (Fuaran.UI.EmissionGrammar.strokeDashProblem >> Option.isNone)
@@ -313,7 +316,7 @@ let private styleAttrs (sources: BindingResolver.BindingSources) (defaultFillNon
 /// round cap on the axis and gridline rules would overhang each end by half the
 /// stroke width, lengthening chrome that is positioned exactly.
 let private strokeJoinAttrs (sources: BindingResolver.BindingSources) (style: DrawStyle) : string =
-    match style.Stroke |> Option.bind (BindingResolver.tryResolve sources) with
+    match style.Stroke |> Option.bind (BindingResolver.tryResolveScalarText sources) with
     | Some _ -> " stroke-linejoin=\"round\" stroke-linecap=\"round\""
     | None -> ""
 

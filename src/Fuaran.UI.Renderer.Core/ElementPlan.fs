@@ -1303,7 +1303,7 @@ module TabsModel =
         let resolvedFromTag =
             match spec.TabTags, spec.ActiveTag with
             | Some tags, Some tagBinding ->
-                BindingResolver.tryResolve sources tagBinding
+                BindingResolver.tryResolveScalarText sources tagBinding
                 |> Option.bind (fun tag -> tags |> List.tryFindIndex ((=) tag))
             | _ -> None
 
@@ -1728,7 +1728,8 @@ module MediaPlan =
     /// refused — a refused secondary URL (a srcset candidate, a track, a
     /// poster) is dropped rather than marked.
     let private acceptedMediaUrl (pc: PlanContext<'Msg, 'E>) (src: Binding<string>) : string option =
-        let resolved = BindingResolver.tryResolve pc.Sources src |> Option.defaultValue ""
+        let resolved =
+            BindingResolver.tryResolveScalarText pc.Sources src |> Option.defaultValue ""
 
         let safe, refusal =
             Sanitize.sanitizeUrlForEgress pc.Egress Sanitize.EgressClass.Media resolved
@@ -1753,7 +1754,8 @@ module MediaPlan =
     /// plain address; the document it builds is the same anchor on both tiers.
     let link (pc: PlanContext<'Msg, 'E>) (spec: LinkSpec) (semanticAttrs: (string * string) list) : Plan<'E> =
         let resolvedHref =
-            BindingResolver.tryResolve pc.Sources spec.Href |> Option.defaultValue ""
+            BindingResolver.tryResolveScalarText pc.Sources spec.Href
+            |> Option.defaultValue ""
 
         let safeHref, egressAttrs =
             Sanitize.sanitizeUrlForEgress pc.Egress Sanitize.EgressClass.Hyperlink resolvedHref
@@ -1797,7 +1799,8 @@ module MediaPlan =
     /// an expand link (only for an accepted, unrefused source) and a caption.
     let image (pc: PlanContext<'Msg, 'E>) (spec: ImageSpec) (semanticAttrs: (string * string) list) : Plan<'E> =
         let resolvedSrc =
-            BindingResolver.tryResolve pc.Sources spec.Src |> Option.defaultValue ""
+            BindingResolver.tryResolveScalarText pc.Sources spec.Src
+            |> Option.defaultValue ""
 
         let safeSrc, egressAttrs =
             Sanitize.sanitizeUrlForEgress pc.Egress Sanitize.EgressClass.Media resolvedSrc
@@ -1872,7 +1875,8 @@ module MediaPlan =
     /// disclosure beside the element.
     let media (pc: PlanContext<'Msg, 'E>) (spec: MediaSpec) (semanticAttrs: (string * string) list) : Plan<'E> =
         let resolvedSrc =
-            BindingResolver.tryResolve pc.Sources spec.Src |> Option.defaultValue ""
+            BindingResolver.tryResolveScalarText pc.Sources spec.Src
+            |> Option.defaultValue ""
 
         let safeSrc, egressAttrs =
             Sanitize.sanitizeUrlForEgress pc.Egress Sanitize.EgressClass.Media resolvedSrc
@@ -1979,7 +1983,7 @@ module MediaPlan =
         | None ->
             let resolvedSrc =
                 spec.Src
-                |> Option.bind (BindingResolver.tryResolve pc.Sources)
+                |> Option.bind (BindingResolver.tryResolveScalarText pc.Sources)
                 |> Option.defaultValue ""
 
             let safeSrc, egressAttrs = Sanitize.sanitizeEmbedSrcForEgress pc.Egress resolvedSrc
@@ -2061,7 +2065,7 @@ module InputPlan =
     // key holding a wire value (a seed, an `Action.SetState` write) reads as the
     // payload a raw client edit stores (`BindingResolver.resolveFieldValue`).
     let private fieldText sources (b: Binding<string>) =
-        BindingResolver.tryResolveFieldValue FieldValue.decodeText sources b
+        BindingResolver.tryResolveScalarText sources b
 
     let private fieldNumber sources (b: Binding<float>) =
         BindingResolver.tryResolveFieldValue FieldValue.decodeNumber sources b

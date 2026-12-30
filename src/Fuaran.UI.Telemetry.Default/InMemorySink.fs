@@ -35,6 +35,8 @@ type InMemorySink(?capacity: int) =
     let cacheStats = ResizeArray<CacheStatTelemetry>(capacity)
     // Phase 330: the fourth leg of the interaction-correlation spine.
     let validateOutcomes = ResizeArray<ValidateOutcomeTelemetry>(capacity)
+    // Phase 1763: recompute footprint + host-supplied elapsed time.
+    let recomputes = ResizeArray<RecomputeTelemetry>(capacity)
     let lockObj = obj ()
 
     let appendBounded (buf: ResizeArray<_>) (record: _) =
@@ -66,6 +68,10 @@ type InMemorySink(?capacity: int) =
         member _.RecordValidateOutcome telemetry =
             lock lockObj (fun () -> appendBounded validateOutcomes telemetry)
 
+    interface IRecomputeTelemetrySink with
+        member _.RecordRecompute telemetry =
+            lock lockObj (fun () -> appendBounded recomputes telemetry)
+
     /// Snapshot of every op-apply record currently in the buffer, in
     /// insertion order. Returns a fresh list so callers can hold it
     /// outside the lock.
@@ -96,6 +102,11 @@ type InMemorySink(?capacity: int) =
     member _.ValidateOutcomeRecords: ValidateOutcomeTelemetry list =
         lock lockObj (fun () -> List.ofSeq validateOutcomes)
 
+    /// Snapshot of every recompute record currently in the buffer, in
+    /// insertion order. Fresh list, lock-free for callers.
+    member _.RecomputeRecords: RecomputeTelemetry list =
+        lock lockObj (fun () -> List.ofSeq recomputes)
+
     /// Reset all buffers — for test-isolation between cases.
     member _.Clear() : unit =
         lock lockObj (fun () ->
@@ -104,7 +115,8 @@ type InMemorySink(?capacity: int) =
             renderFailures.Clear()
             providerCalls.Clear()
             cacheStats.Clear()
-            validateOutcomes.Clear())
+            validateOutcomes.Clear()
+            recomputes.Clear())
 
 [<RequireQualifiedAccess>]
 module InMemorySink =
