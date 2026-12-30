@@ -755,4 +755,148 @@ let bindingSlotConsistencyTests =
               match Tools.getNodeState (freshContext ()) [ IncludeKey.Props ] dashboard (NodeId "revenue-metric") with
               | Error e -> failtestf "getNodeState failed: %A" e
               | Ok state -> Expect.equal state.LiveTransforms None "a Props-only poll must not pay for a binding walk"
+          }
+
+          // ── Phase 2343 — generated binding-slot enumerator + unified absent-slot policy ──
+
+          test "Phase 2343 every Generated.slotsOfBinding slot is surfaced by getNodeState and getBindingValue" {
+              let ctx = freshContext ()
+
+              let withVisible (node: Node<Msg>) : Node<Msg> =
+                  { node with
+                      Visible = Some(Binding.Static(Some true)) }
+
+              let fixtures: Node<Msg> list =
+                  [ let dg = Fuaran.UI.Generated.mkDataGrid "g-rowtotal" [] (Binding.Static None)
+
+                    { dg with
+                        Kind =
+                            match dg.Kind with
+                            | NodeKind.DataGrid s ->
+                                NodeKind.DataGrid
+                                    { s with
+                                        RowTotal = Some(Binding.Static(Some 42)) }
+                            | k -> k }
+
+                    Fuaran.UI.Generated.mkImage
+                        "g-image"
+                        (TextSource.Literal "alt")
+                        (Binding.Static(Some "https://example.com/a.png"))
+
+                    Fuaran.UI.Generated.mkMedia
+                        "g-media"
+                        MediaKind.Audio
+                        (TextSource.Literal "clip")
+                        (Binding.Static(Some "https://example.com/a.mp3"))
+
+                    Fuaran.UI.Generated.mkModal "g-modal" [] (Binding.Static(Some true))
+                    Fuaran.UI.Generated.mkSwitch "g-switch" [] (Fuaran.text "g-sw-def" "def") "mode"
+                    Fuaran.UI.Generated.mkToast "g-toast" (TextSource.Literal "hi") (Binding.Static(Some true))
+                    let em = Fuaran.UI.Generated.mkEmbed "g-embed" (TextSource.Literal "frame")
+
+                    { em with
+                        Kind =
+                            match em.Kind with
+                            | NodeKind.Embed s ->
+                                NodeKind.Embed
+                                    { s with
+                                        Src = Some(Binding.Static(Some "https://example.com/embed")) }
+                            | k -> k }
+
+                    let sel = Fuaran.select "g-multi" Defaults.select<Msg>
+
+                    { sel with
+                        Kind =
+                            match sel.Kind with
+                            | NodeKind.Select s ->
+                                NodeKind.Select
+                                    { s with
+                                        Multiple = true
+                                        Value = None
+                                        Values = Some(Binding.Static(Some [ "a"; "b" ])) }
+                            | k -> k }
+
+                    withVisible (Fuaran.text "g-visible" "vis") ]
+
+              let toPascal (s: string) =
+                  if System.String.IsNullOrEmpty s then
+                      s
+                  else
+                      string (System.Char.ToUpperInvariant s.[0]) + s.Substring 1
+
+              for fixture in fixtures do
+                  let genSlots =
+                      Fuaran.UI.Generated.slotsOfBinding fixture |> List.map (fst >> toPascal)
+
+                  Expect.isNonEmpty genSlots (sprintf "%s carries at least one generated binding slot" fixture.Id)
+
+                  match Tools.getNodeState ctx [ IncludeKey.Bindings ] fixture (NodeId fixture.Id) with
+                  | Error e -> failtestf "getNodeState on %s failed: %A" fixture.Id e
+                  | Ok state ->
+                      let bindings = state.Bindings |> Option.defaultValue Map.empty
+
+                      for slot in genSlots do
+                          Expect.isTrue
+                              (Map.containsKey slot bindings)
+                              (sprintf "getNodeState on %s must include generated slot %s" fixture.Id slot)
+
+                  for slot in genSlots do
+                      match Tools.getBindingValue ctx fixture (NodeId fixture.Id) slot with
+                      | Ok _ -> ()
+                      | Error e -> failtestf "getBindingValue on %s.%s failed: %A" fixture.Id slot e
+          }
+
+          test
+              "Phase 2343 absent optional slots follow one policy across getNodeState, getBindingValue and getDerivationTrace" {
+              let ctx = freshContext ()
+
+              let singleSelectAbsent =
+                  let s = Fuaran.select "s-single" Defaults.select<Msg>
+
+                  { s with
+                      Kind =
+                          match s.Kind with
+                          | NodeKind.Select spec -> NodeKind.Select { spec with Value = None }
+                          | k -> k }
+
+              let metricNoTrend =
+                  let m = Fuaran.metric "m-notrend" Defaults.metric
+
+                  { m with
+                      Kind =
+                          match m.Kind with
+                          | NodeKind.Metric spec -> NodeKind.Metric { spec with Trend = None }
+                          | k -> k }
+
+              let cases: (Node<Msg> * string) list =
+                  [ metricNoTrend, "Trend"
+                    Fuaran.button "b-nodis" Defaults.button<Msg>, "Disabled"
+                    singleSelectAbsent, "Value"
+                    Fuaran.UI.Generated.mkDataGrid "d-norowtotal" [] (Binding.Static None), "RowTotal"
+                    Fuaran.UI.Generated.mkEmbed "e-nosrc" (TextSource.Literal "frame"), "Src"
+                    Fuaran.text "t-novis" "hi", "Visible" ]
+
+              for (node, slot) in cases do
+                  // 1. getNodeState omits absent optional slots (Bindings lists bound slots only).
+                  match Tools.getNodeState ctx [ IncludeKey.Bindings ] node (NodeId node.Id) with
+                  | Error e -> failtestf "getNodeState on %s failed: %A" node.Id e
+                  | Ok state ->
+                      let bindings = state.Bindings |> Option.defaultValue Map.empty
+
+                      Expect.isFalse
+                          (Map.containsKey slot bindings)
+                          (sprintf "getNodeState on %s must omit absent optional slot %s" node.Id slot)
+
+                  // 2. getBindingValue returns the one synthetic noOverride ($none) answer.
+                  match Tools.getBindingValue ctx node (NodeId node.Id) slot with
+                  | Ok(ResolvedBindingResult.Resolved rb) ->
+                      Expect.equal rb.Expression "$none" (sprintf "%s.%s absent expression" node.Id slot)
+                      Expect.isNone rb.ResolvedValue (sprintf "%s.%s absent resolved value" node.Id slot)
+                      Expect.equal rb.Source BindingSource.Static (sprintf "%s.%s absent source" node.Id slot)
+                  | other -> failtestf "getBindingValue on absent %s.%s expected $none, got %A" node.Id slot other
+
+                  // 3. getDerivationTrace returns Ok (Error DerivationRefusal.Absent), never SlotNotFound.
+                  match Tools.getDerivationTrace ctx node (NodeId node.Id) slot None with
+                  | Ok(Error Fuaran.UI.Derivation.DerivationRefusal.Absent) -> ()
+                  | other -> failtestf "getDerivationTrace on absent %s.%s expected Absent, got %A" node.Id slot other
           } ]

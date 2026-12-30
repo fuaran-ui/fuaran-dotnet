@@ -568,6 +568,8 @@
     <!-- Phase 3125 - a chart with many marks (the point index a canvas answers clicks from) and the
          AG Charts projection, over every kind and every reason it declines. -->
     <Compile Include="HighDensityChartTests.fs" />
+    <!-- Phase 2397 - non-string resolved values read as text across Combobox and renderer arms. -->
+    <Compile Include="NonStringTextBindingTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

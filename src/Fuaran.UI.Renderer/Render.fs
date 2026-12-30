@@ -4573,8 +4573,8 @@ and private segmentAttach
     let opts = BindingResolver.resolveOptions ctx.Sources options
 
     let activeIndex =
-        BindingResolver.tryResolveFieldValue FieldValue.decodeText ctx.Sources value
-        |> Option.bind (fun s -> if isNull s || s = "" then None else Some s)
+        BindingResolver.tryResolveScalarText ctx.Sources value
+        |> Option.bind (fun s -> if System.String.IsNullOrEmpty s then None else Some s)
         |> Option.bind (fun v -> opts |> List.tryFindIndex (fun o -> o.Value = v))
         |> Option.defaultValue -1
 
@@ -4752,7 +4752,7 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    inputType = Fuaran.UI.Renderer.FieldRules.textInputType field.Rule
                    required = field.Required
                    externalValue =
-                    BindingResolver.tryResolveFieldValue FieldValue.decodeText ctx.Sources initialFrom
+                    BindingResolver.tryResolveScalarText ctx.Sources initialFrom
                     |> Option.defaultValue ""
                    flushOn = flushOn
                    formatter = format
@@ -4826,8 +4826,8 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    options = BindingResolver.resolveOptions ctx.Sources options
                    textOf = BindingResolver.resolveTextSource ctx.Sources
                    committed =
-                    BindingResolver.tryResolveFieldValue FieldValue.decodeText ctx.Sources value
-                    |> Option.bind (fun s -> if isNull s || s = "" then None else Some s)
+                    BindingResolver.tryResolveScalarText ctx.Sources value
+                    |> Option.bind (fun s -> if System.String.IsNullOrEmpty s then None else Some s)
                    commit = fun chosen -> fieldChange ctx onChange value (chosen |> Option.map box) chosen |}
         // Phase 1130 — the star scale, in `RatingControl` (slider when it can
         // be written, img when it cannot).
@@ -4989,8 +4989,8 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
                    options = BindingResolver.resolveOptions ctx.Sources options
                    textOf = BindingResolver.resolveTextSource ctx.Sources
                    committed =
-                    BindingResolver.tryResolveFieldValue FieldValue.decodeText ctx.Sources (auto value)
-                    |> Option.bind (fun s -> if isNull s || s = "" then None else Some s)
+                    BindingResolver.tryResolveScalarText ctx.Sources (auto value)
+                    |> Option.bind (fun s -> if System.String.IsNullOrEmpty s then None else Some s)
                    commit = fun chosen -> fieldChange ctx onChange dest (chosen |> Option.map box) chosen |}
         | FormFieldKind.Rating(allowHalf, max, FieldView.OnNumber onChange, FieldView.Number value) ->
             RatingControl.rating

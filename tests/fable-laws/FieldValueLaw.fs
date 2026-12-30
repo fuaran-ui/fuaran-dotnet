@@ -62,6 +62,18 @@ let private checkedOf (ps: Prop list) : obj option =
 let private textField =
     FormFieldKind.textDeclarative (Binding.State("k", Some "seed"))
 
+let private comboboxField =
+    FormFieldKind.comboboxDeclarative
+        (Binding.Static(
+            Some
+                [ { Value = "42"
+                    Label = TextSource.Literal "Forty-two" }
+                  { Value = "other"
+                    Label = TextSource.Literal "Other" } ]
+        ))
+        (Binding.State("k", None))
+        true
+
 let private numberField =
     FormFieldKind.numberDeclarative (Binding.State("k", Some 1.0))
 
@@ -76,7 +88,14 @@ let private row (name: string) (ok: bool) (detail: string) : string * int =
 
 let private textCase (name: string) (kind: FormFieldKind<obj>) (stored: obj) (expected: string) =
     match valueOf (control kind stored) with
-    | Some(:? string as s) -> row name (s = expected) ("got " + s)
+    | Some(:? string as s) ->
+        try
+            // Exercise ToLowerInvariant (ComboboxControl's query filter path) so a
+            // Fable-erased non-string cannot slip past.
+            let _ = s.ToLowerInvariant()
+            row name (s = expected) ("got " + s)
+        with ex ->
+            row name false ("ToLowerInvariant threw: " + ex.Message)
     | Some _ -> row name false "got a non-string value"
     | None -> row name false "got no value"
 
@@ -98,7 +117,16 @@ let fieldValueLaw () : FieldValueLaw =
     let rows =
         [ textCase "text-jstr" textField (box (JStr "INC-4471")) "INC-4471"
           textCase "text-string" textField (box "INC-4471") "INC-4471"
+          textCase "text-raw-int" textField (box 42) "42"
+          textCase "text-jint" textField (box (JInt 42)) "42"
           textCase "text-composite" textField (box (JArr [ JStr "a" ])) ""
+          textCase "combobox-raw-int" comboboxField (box 42) "42"
+          textCase "combobox-raw-float" comboboxField (box 42.5) "42.5"
+          textCase "combobox-jint" comboboxField (box (JInt 42)) "42"
+          textCase "combobox-jfloat" comboboxField (box (JFloat 42.5)) "42.5"
+          textCase "combobox-jbool" comboboxField (box (JBool true)) "true"
+          textCase "combobox-raw-bool" comboboxField (box true) "true"
+          textCase "combobox-composite" comboboxField (box (JArr [ JStr "a" ])) ""
           textCase "number-jfloat" numberField (box (JFloat 42.5)) "42.5"
           textCase "number-jint" numberField (box (JInt 42)) "42"
           textCase "number-float" numberField (box 42.5) "42.5"

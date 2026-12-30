@@ -2328,3 +2328,148 @@ let keptMemberSurfaceTests =
                       (Fuaran.UI.HostPrelude.KeptMembers.isEmpty n.KeptMembers)
                       $"{name} writes no kept member"
           } ]
+
+// ─── Phase 2343 — Generated.slotsOfBinding over the wire-format corpus ──────
+
+module private SlotsOfBindingCorpus =
+    open System.Reflection
+    open Microsoft.FSharp.Reflection
+
+    let private bindingTypeDef = typedefof<Binding<_>>
+    let private optionTypeDef = typedefof<option<_>>
+
+    let private toCamel (s: string) : string =
+        if System.String.IsNullOrEmpty s then
+            s
+        else
+            string (System.Char.ToLowerInvariant s.[0]) + s.Substring 1
+
+    let private toPascal (s: string) : string =
+        if System.String.IsNullOrEmpty s then
+            s
+        else
+            string (System.Char.ToUpperInvariant s.[0]) + s.Substring 1
+
+    /// Independently reflects every present Binding-typed field on a node's spec record
+    /// and envelope (`Visible`), returning `(wireName, boxedBinding)` pairs.
+    let expectedBindings (node: Node<obj>) : (string * obj) list =
+        let readRecord (recordObj: obj) : (string * obj) list =
+            let t = recordObj.GetType()
+
+            [ for p in t.GetProperties(BindingFlags.Public ||| BindingFlags.Instance) do
+                  let pt = p.PropertyType
+
+                  if pt.IsGenericType && pt.GetGenericTypeDefinition() = bindingTypeDef then
+                      let v = p.GetValue(recordObj) |> nonNull
+                      yield toCamel p.Name, v
+                  elif pt.IsGenericType && pt.GetGenericTypeDefinition() = optionTypeDef then
+                      let inner = pt.GetGenericArguments().[0]
+
+                      if inner.IsGenericType && inner.GetGenericTypeDefinition() = bindingTypeDef then
+                          match p.GetValue(recordObj) with
+                          | null -> ()
+                          | someObj ->
+                              let valProp = pt.GetProperty("Value") |> nonNull
+                              let v = valProp.GetValue(someObj) |> nonNull
+                              yield toCamel p.Name, v ]
+
+        let _, unionFields = FSharpValue.GetUnionFields(node.Kind, typeof<NodeKind<obj>>)
+
+        let kindBindings =
+            unionFields
+            |> Array.toList
+            |> List.collect (function
+                | null -> []
+                | specObj -> readRecord specObj)
+
+        let envelopeBindings =
+            match node.Visible with
+            | Some v -> [ "visible", (v :> obj) ]
+            | None -> []
+
+        kindBindings @ envelopeBindings
+
+    let toPascalName = toPascal
+
+[<Tests>]
+let slotsOfBindingTests =
+    testList
+        "Phase 2343 — Generated.slotsOfBinding enumerates every binding slot in the corpus"
+        [ test "slotsOfBinding lists every binding slot carried by every node in the wire-format corpus" {
+              let nodes = KindCategoryFamily.corpusNodes ()
+              Expect.isGreaterThan nodes.Length 100 "the corpus's node fixtures are read — is the corpus clone present?"
+
+              let mutable totalSlots = 0
+              let mutable kindsWithBindings = Set.empty
+
+              for n in nodes do
+                  let expected = SlotsOfBindingCorpus.expectedBindings n
+                  let actual = Generated.slotsOfBinding n
+                  let tag = Kind.wireTag n.Kind
+
+                  if not (List.isEmpty expected) then
+                      totalSlots <- totalSlots + expected.Length
+                      kindsWithBindings <- Set.add tag kindsWithBindings
+
+                  Expect.equal
+                      (actual |> List.map fst |> Set.ofList)
+                      (expected |> List.map fst |> Set.ofList)
+                      (sprintf "%s (%s): Generated.slotsOfBinding names match reflected bindings" tag n.Id)
+
+                  let actualMap = Map.ofList actual
+
+                  for name, expVal in expected do
+                      let actVal = Map.find name actualMap
+
+                      Expect.isTrue
+                          (System.Object.ReferenceEquals(expVal, actVal))
+                          (sprintf
+                              "%s (%s).%s: Generated.slotsOfBinding returns the exact binding instance"
+                              tag
+                              n.Id
+                              name)
+
+              Expect.isGreaterThan totalSlots 100 "the corpus sample exercises >100 binding slot instances"
+
+              Expect.isGreaterThanOrEqual
+                  kindsWithBindings.Count
+                  15
+                  "the corpus sample spans at least 15 binding-carrying kinds"
+          }
+
+          test "AiTools.Tools.getNodeState and getBindingValue agree with Generated.slotsOfBinding across the corpus" {
+              let nodes = KindCategoryFamily.corpusNodes ()
+              Expect.isGreaterThan nodes.Length 100 "the corpus's node fixtures are read"
+
+              let ctx = Fuaran.UI.AiTools.Seams.emptyContext
+
+              for n in nodes do
+                  let slots =
+                      Generated.slotsOfBinding n
+                      |> List.map (fst >> SlotsOfBindingCorpus.toPascalName)
+
+                  match
+                      Fuaran.UI.AiTools.Tools.getNodeState
+                          ctx
+                          [ Fuaran.UI.AiTools.Types.IncludeKey.Bindings ]
+                          n
+                          (NodeId n.Id)
+                  with
+                  | Error e -> failtestf "getNodeState on %s (%s) failed: %A" (Kind.wireTag n.Kind) n.Id e
+                  | Ok state ->
+                      let bindings = state.Bindings |> Option.defaultValue Map.empty
+
+                      Expect.equal
+                          (bindings |> Map.toList |> List.map fst |> Set.ofList)
+                          (Set.ofList slots)
+                          (sprintf
+                              "%s (%s): getNodeState.Bindings keys equal Generated.slotsOfBinding"
+                              (Kind.wireTag n.Kind)
+                              n.Id)
+
+                  for slot in slots do
+                      match Fuaran.UI.AiTools.Tools.getBindingValue ctx n (NodeId n.Id) slot with
+                      | Ok _ -> ()
+                      | Error e ->
+                          failtestf "getBindingValue on %s (%s).%s failed: %A" (Kind.wireTag n.Kind) n.Id slot e
+          } ]

@@ -411,3 +411,274 @@ let reResolutionTests =
               step denied (ev "pick-day" "click") |> ignore
               Expect.isEmpty asked "a refused action is never a re-resolution"
           } ]
+
+// ─── Phase 2558: async re-resolution seam and newest-wins rule ──────────────
+
+let private pageSessionAsync
+    (resolve: SourceResolverAsync)
+    (gate: ResizeArray<string>)
+    (accepted: ResizeArray<SourceOutcome list>)
+    =
+    let model = { Sources = pageSources }
+
+    let reResolutionAsync: SourceReResolutionAsync<PageMsg> =
+        { Sources = fun () -> model.Sources
+          Resolve = resolve
+          Accept =
+            fun outcomes ->
+                accepted.Add outcomes
+                Some(Resolved outcomes) }
+
+    let services =
+        { DriverServices.createPermissive pageRender with
+            CanDispatch =
+                fun a ->
+                    gate.Add(Validation.describeAction a)
+                    true
+            ReResolutionAsync = Some reResolutionAsync }
+
+    init services pageUpdate pageView model
+
+[<Tests>]
+let reResolutionAsyncTests =
+    testList
+        "BindingSources + Driver (async re-resolution and newest-wins, Phase 2558)"
+        [ test "BindingSources.reResolveAsync resolves dependents, refuses errors/throws/schema defects" {
+              let asked = ResizeArray()
+              let lockObj = obj ()
+
+              let resolve: SourceResolverAsync =
+                  fun _ name ->
+                      async {
+                          lock lockObj (fun () -> asked.Add name)
+
+                          match name with
+                          | "a" -> return fresh 42.0 "a"
+                          | "b" -> return failwith "boom"
+                          | other -> return Error $"unexpected {other}"
+                      }
+
+              let check name (schema: Fuaran.Core.Schema) =
+                  if name = "a" && schema.IsEmpty then [ "empty" ] else []
+
+              let outcomes =
+                  BindingSources.reResolveAsync
+                      resolve
+                      check
+                      pageSources
+                      [ { Name = "day"
+                          Value = Some(Fuaran.Core.JStr "d2") } ]
+                  |> Async.RunSynchronously
+
+              Expect.equal (List.sort (List.ofSeq asked)) [ "a"; "b" ] "only day dependents asked"
+
+              match outcomes with
+              | [ Ok("a", v); Error r ] ->
+                  Expect.equal v (nn 42.0) "a resolved"
+                  Expect.equal r { Source = "b"; Reason = "boom" } "throwing resolver becomes named refusal"
+              | other -> failtestf "unexpected outcomes %A" other
+          }
+
+          test "BindingSources newest-wins rule discards stale answers and keeps disjoint/non-superseded ones" {
+              let s0 = BindingSources.emptyReResolutionState
+
+              // Asking 1 targets a and b; asking 2 targets b and c.
+              let seq1, s1 =
+                  BindingSources.beginAsking
+                      [ "a"; "b" ]
+                      [ { Name = "day"
+                          Value = Some(Fuaran.Core.JStr "d1") } ]
+                      s0
+
+              let seq2, s2 =
+                  BindingSources.beginAsking
+                      [ "b"; "c" ]
+                      [ { Name = "region"
+                          Value = Some(Fuaran.Core.JStr "eu") } ]
+                      s1
+
+              Expect.equal seq1.Sequence 1 "first asking gets sequence 1"
+              Expect.equal seq2.Sequence 2 "second asking gets sequence 2"
+
+              // Newer asking (seq 2) arrives first.
+              let afterNewer =
+                  BindingSources.applySequencedOutcomes
+                      s2
+                      seq2.Sequence
+                      pageSources
+                      [ Ok("b", nn 20.0); Ok("c", nn 30.0) ]
+
+              Expect.equal afterNewer.QueryResults["b"] (nn 20.0) "b updated by seq 2"
+              Expect.equal afterNewer.QueryResults["c"] (nn 30.0) "c updated by seq 2"
+
+              // Earlier asking (seq 1) arrives late: a is still newest (seq 1), b is stale (seq 1 < 2).
+              let afterStale =
+                  BindingSources.applySequencedOutcomes
+                      s2
+                      seq1.Sequence
+                      afterNewer
+                      [ Ok("a", nn 10.0)
+                        Error
+                            { Source = "b"
+                              Reason = "stale failure" } ]
+
+              Expect.equal afterStale.QueryResults["a"] (nn 10.0) "non-superseded source a is admitted"
+              Expect.equal afterStale.QueryResults["b"] (nn 20.0) "superseded source b discards stale refusal"
+              Expect.equal afterStale.QueryResults["c"] (nn 30.0) "c remains from seq 2"
+          }
+
+          test "Driver.stepAsync: two out-of-order answers leave the newer drawn and discard the stale one" {
+              let firstA =
+                  System.Threading.Tasks.TaskCompletionSource<Result<ResolvedSource, string>>(
+                      System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously
+                  )
+
+              let firstB =
+                  System.Threading.Tasks.TaskCompletionSource<Result<ResolvedSource, string>>(
+                      System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously
+                  )
+
+              let secondA =
+                  System.Threading.Tasks.TaskCompletionSource<Result<ResolvedSource, string>>(
+                      System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously
+                  )
+
+              let secondB =
+                  System.Threading.Tasks.TaskCompletionSource<Result<ResolvedSource, string>>(
+                      System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously
+                  )
+
+              use firstStarted = new System.Threading.CountdownEvent(2)
+              let mutable callCountA = 0
+              let mutable callCountB = 0
+              let gateObj = obj ()
+
+              let resolve: SourceResolverAsync =
+                  fun _ name ->
+                      let idx =
+                          lock gateObj (fun () ->
+                              if name = "a" then
+                                  callCountA <- callCountA + 1
+                                  callCountA
+                              else
+                                  callCountB <- callCountB + 1
+                                  callCountB)
+
+                      match name, idx with
+                      | "a", 1 ->
+                          firstStarted.Signal() |> ignore
+                          Async.AwaitTask firstA.Task
+                      | "b", 1 ->
+                          firstStarted.Signal() |> ignore
+                          Async.AwaitTask firstB.Task
+                      | "a", 2 -> Async.AwaitTask secondA.Task
+                      | "b", 2 -> Async.AwaitTask secondB.Task
+                      | _ -> async { return Error "unexpected call" }
+
+              let accepted = ResizeArray()
+              let tracker = ReResolutionTracker()
+              let s0 = pageSessionAsync resolve (ResizeArray()) accepted
+
+              // Start asking 1 and wait until its resolvers are in flight, then start asking 2.
+              let t1 = stepAsync tracker s0 (ev "pick-day" "click") |> Async.StartAsTask
+              Expect.isTrue (firstStarted.Wait 2000) "asking 1 resolvers entered"
+              let t2 = stepAsync tracker s0 (ev "pick-day" "click") |> Async.StartAsTask
+
+              // Newer asking (2) answers FIRST.
+              secondA.SetResult(fresh 20.0 "a")
+              secondB.SetResult(fresh 21.0 "b")
+              let sNewer, outNewer = t2.GetAwaiter().GetResult()
+
+              Expect.equal sNewer.Model.Sources.QueryResults["a"] (nn 20.0) "newer a drawn"
+              Expect.equal sNewer.Model.Sources.QueryResults["b"] (nn 21.0) "newer b drawn"
+
+              Expect.equal
+                  outNewer.Patches
+                  [ DomPatch.ReplaceFragment("a", "<m id=\"a\">a=20</m>")
+                    DomPatch.ReplaceFragment("b", "<m id=\"b\">b=21</m>") ]
+                  "newer patches emitted"
+
+              // Stale asking (1) answers SECOND — discarded, never drawn.
+              firstA.SetResult(fresh 10.0 "a")
+              firstB.SetResult(fresh 11.0 "b")
+              let sStale, outStale = t1.GetAwaiter().GetResult()
+
+              Expect.isEmpty outStale.Patches "stale answer emits no patches"
+              Expect.equal sStale.Model.Sources.QueryResults["a"] (nn 1.0) "stale step did not fold stale a"
+              Expect.equal accepted.Count 1 "Accept was called only for the newer asking"
+          }
+
+          test "Driver.stepAsync: CanDispatch census is byte-identical to sync step" {
+              let gateSync = ResizeArray()
+              let gateAsync = ResizeArray()
+              let gateNone = ResizeArray()
+
+              let sSync = pageSession (fun n -> fresh 10.0 n) (ResizeArray()) gateSync
+
+              let sAsync =
+                  pageSessionAsync (fun _ n -> async { return fresh 10.0 n }) gateAsync (ResizeArray())
+
+              let sNone =
+                  { sAsync with
+                      Services =
+                          { sAsync.Services with
+                              CanDispatch =
+                                  fun a ->
+                                      gateNone.Add(Validation.describeAction a)
+                                      true
+                              ReResolutionAsync = None } }
+
+              step sSync (ev "pick-day" "click") |> ignore
+
+              stepAsync (ReResolutionTracker()) sAsync (ev "pick-day" "click")
+              |> Async.RunSynchronously
+              |> ignore
+
+              stepAsync (ReResolutionTracker()) sNone (ev "pick-day" "click")
+              |> Async.RunSynchronously
+              |> ignore
+
+              Expect.equal (List.ofSeq gateAsync) (List.ofSeq gateSync) "async gate census matches sync"
+              Expect.equal (List.ofSeq gateAsync) (List.ofSeq gateNone) "async gate census matches no-reresolution"
+              Expect.equal gateAsync.Count 1 "one gate question"
+          }
+
+          test
+              "Driver.stepAsync: filter chip re-resolves asynchronously with zero gate questions and denied SetState asks nothing" {
+              let asked = ResizeArray()
+              let gate = ResizeArray()
+              let lockObj = obj ()
+
+              let resolve: SourceResolverAsync =
+                  fun _ name ->
+                      async {
+                          lock lockObj (fun () -> asked.Add name)
+                          return fresh 5.0 name
+                      }
+
+              let s0 = pageSessionAsync resolve gate (ResizeArray())
+
+              let chip =
+                  { ev "chips" "change" with
+                      Payload = Map.ofList [ "name", LiveValue.Str "day"; "value", LiveValue.Str "d9" ] }
+
+              let _, out = stepAsync (ReResolutionTracker()) s0 chip |> Async.RunSynchronously
+              Expect.equal (List.sort (List.ofSeq asked)) [ "a"; "b" ] "chip re-resolved day dependents"
+              Expect.isNone out.Rejected "chip admitted"
+              Expect.isEmpty gate "chip asks CanDispatch nothing"
+
+              asked.Clear()
+
+              let denied =
+                  { s0 with
+                      Services =
+                          { s0.Services with
+                              CanDispatch = fun _ -> false } }
+
+              let _, deniedOut =
+                  stepAsync (ReResolutionTracker()) denied (ev "pick-day" "click")
+                  |> Async.RunSynchronously
+
+              Expect.isSome deniedOut.Rejected "denied SetState rejected"
+              Expect.isEmpty asked "denied SetState asks resolver nothing"
+          } ]

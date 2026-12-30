@@ -263,6 +263,34 @@ let tests =
               bothStored "a combobox filter chip" (JStr "b") (box "b") (fun stored ->
                   comboboxShows (filterOf (FormFieldKind.comboboxDeclarative options (state ()) false)) stored)
 
+              bothStored "a combobox form field holding a number (Phase 2397)" (JInt 42) (box 42) (fun stored ->
+                  let node = formOf (FormFieldKind.comboboxDeclarative options (state ()) true)
+
+                  mounted stored node (fun c _ ->
+                      Expect.equal
+                          (valueOf (querySelector c "input"))
+                          "42"
+                          "the combobox displays the numeric state as text without throwing"))
+
+              bothStored "a combobox filter chip holding a float (Phase 2397)" (JFloat 42.5) (box 42.5) (fun stored ->
+                  let node = filterOf (FormFieldKind.comboboxDeclarative options (state ()) true)
+
+                  mounted stored node (fun c _ ->
+                      Expect.equal
+                          (valueOf (querySelector c "input"))
+                          "42.5"
+                          "the filter combobox displays the float state as text without throwing"))
+
+              [ testCase "a combobox form field holding a composite shows empty (Phase 2397)"
+                <| fun () ->
+                    let node = formOf (FormFieldKind.comboboxDeclarative options (state ()) true)
+
+                    mounted (box (JArr [ JStr "x" ])) node (fun c _ ->
+                        Expect.equal
+                            (valueOf (querySelector c "input"))
+                            ""
+                            "a composite in a combobox is refused rather than throwing") ]
+
               bothStored "a rating filter chip" (JFloat 3.0) (box 3.0) (fun stored ->
                   ratingShows (filterOf (FormFieldKind.ratingDeclarative (state ()) 5 false)) stored)
 

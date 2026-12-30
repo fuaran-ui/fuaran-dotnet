@@ -2037,15 +2037,32 @@ let cellToBool (c: Fuaran.Core.Cell) : Result<bool, string> =
     | Fuaran.Core.Cell.Timestamp s -> Error(sprintf "a date cell ('%s') is not a boolean" s)
     | Fuaran.Core.Cell.Null -> Error "a null cell is not a boolean — test presence with `isNull`"
 
+/// Coerce a resolved raw or wire scalar value through a scalar slot's coercion
+/// (`cellToText` / `cellToFloat` / `cellToBool`) so neither .NET unboxing nor
+/// Fable type erasure can drop a scalar or leak a non-scalar/wrong-typed runtime
+/// value (Phase 2397).
+let private coerceResolvedValue<'T>
+    (label: string)
+    (coerce: Fuaran.Core.Cell -> Result<'T, string>)
+    (raw: obj)
+    : Resolution<'T> =
+    match resolvedToCell (stateValue raw) with
+    | Some Fuaran.Core.Cell.Null -> NotResolved
+    | Some cell ->
+        match coerce cell with
+        | Ok v -> Resolved v
+        | Error m -> Errored(sprintf "%s: %s" label m)
+    | None -> Errored(sprintf "%s holds a composite value, which a scalar slot cannot show" label)
+
 /// Resolve a binding in a SCALAR slot, and name the field the value was read
 /// from: `Binding.Transform` evaluates through the shared frame machinery and
 /// interprets the result as one cell (see the section note above), and its
 /// result's one schema entry is the BOUND FIELD (Phase 2209, WIRE_FORMAT
 /// §3.6.27) — read from the same evaluation, so a slot that shows the field's
-/// unit evaluates the pipeline once. A `State` slot holding a `JVal` scalar reads
-/// through the same coercion; every other binding case resolves exactly as
-/// `resolve` does and has no bound field.
-let resolveScalarWithField<'T>
+/// unit evaluates the pipeline once. Every other binding case resolves its
+/// value through `coerceResolvedValue` (Phase 2397) so raw and wire scalars
+/// project identically on .NET and Fable and composites are refused.
+let rec resolveScalarWithField<'T>
     (coerce: Fuaran.Core.Cell -> Result<'T, string>)
     (sources: BindingSources)
     (binding: Binding<'T>)
@@ -2113,26 +2130,40 @@ let resolveScalarWithField<'T>
                     )
 
             resolution, field
-    // A State slot holding a wire value — a form field's seed and an
-    // `Action.SetState` write are both `JVal` — reads in a scalar slot through
-    // the slot's own coercion, as a Transform's cell does. The generic unbox
-    // cannot: on .NET it throws and the slot renders empty, and under Fable it
-    // is erased, so the union object itself reached a text slot (and React).
-    // A composite is refused here for the same reason.
-    | Binding.State(key, _) ->
-        match Map.tryFind key sources.State with
-        | Some(:? JVal as stored) ->
-            let resolution =
-                match jvalToCell stored with
-                | Some cell ->
-                    match coerce cell with
-                    | Ok v -> Resolved v
-                    | Error m -> Errored(sprintf "State '%s': %s" key m)
-                | None -> Errored(sprintf "State '%s' holds a composite value, which a scalar slot cannot show" key)
+    // Phase 2397 — a scalar slot resolves State, Filter, Local, and every other
+    // binding through `coerceResolvedValue` rather than generic `unbox<'T>`.
+    // Under Fable, `unbox<'T>` is erased, so a raw number or wire `JVal` stored
+    // in State/Filter previously leaked into text slots and controls as a JS
+    // number/union object and crashed string methods (`toLowerCase` / `trim` is
+    // not a function); on .NET it threw and silently dropped the value.
+    | Binding.State(key, defaultValue) ->
+        let resolution =
+            match Map.tryFind key sources.State with
+            | Some raw -> coerceResolvedValue (sprintf "State '%s'" key) coerce raw
+            | None ->
+                match defaultValue with
+                | Some d -> coerceResolvedValue (sprintf "State '%s' default" key) coerce (box d)
+                | None -> NotResolved
 
-            resolution, None
-        | _ -> resolve<'T> sources binding, None
-    | other -> resolve<'T> sources other, None
+        resolution, None
+    | Binding.Filter(name, defaultValue) ->
+        let resolution =
+            match Map.tryFind name sources.Filters with
+            | Some raw -> coerceResolvedValue (sprintf "Filter '%s'" name) coerce raw
+            | None ->
+                match defaultValue with
+                | Some d -> coerceResolvedValue (sprintf "Filter '%s' default" name) coerce (box d)
+                | None -> NotResolved
+
+        resolution, None
+    | Binding.Local(_, _, initialFrom, _, _, _, _) -> resolveScalarWithField coerce sources initialFrom
+    | other ->
+        let resolution =
+            match resolve<'T> sources other with
+            | Resolved v -> coerceResolvedValue "Binding" coerce (box v)
+            | unresolved -> unresolved
+
+        resolution, None
 
 /// Resolve a binding in a SCALAR slot: `Binding.Transform` evaluates through the
 /// shared frame machinery and interprets the result as one cell (see the section
