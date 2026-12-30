@@ -208,6 +208,23 @@ binding on `name`; a `Switch` reading the key through `stateKey` is written out 
 Fable-portable, and law 16 of `tests/fable-laws` folds every corpus vector on both pipelines. The normative
 text is `WIRE_FORMAT.md` §36.
 
+## Introspection (Phase 2554)
+
+`Fuaran.UI.AiTools.Tools` exposes `fuaran.getPageDocument` (`PageDocumentToolName`, `pageDocumentDescription`,
+`pageDocumentInputSchema`, typed `getPageDocument`, and JSON-argument `pageDocument`) over a mounted `PageDocument`:
+
+- **Request map** (`requests`): each sidecar entry by key with its `kind`, canonical `payload`, and `dependsOn` list.
+- **Parameter dependents** (`parameterDependents`): `PageDocument.parameterDependents doc` (parameter name to the request
+  keys whose `dependsOn` names it).
+- **Demanded document** (`demanded`): `DemandedPage.ofDocument doc` in its canonical JSON form.
+- **Verification state** (`verification`): `PageVerificationState` (`Unverified`, `Verified(keyId, treeHash, requestsHash)`,
+  or `Refused(code, detail)` via `verificationStateOf`).
+
+The tool is default-deny by shape (`additionalProperties: false`, optional `include` filter over `requests`,
+`parameterDependents`, `demanded`, `verification`) and never returns resolved query rows. In `BindingProbe`, a
+`Fuaran.UI.SourceRefusal` stored in `BindingSources.QueryResults` surfaces as `BindingErrorCode.SourceRefusal` carrying
+the source name and reason rather than `AccessorThrew`.
+
 ## Corpus
 
 `page-document/page-document-vectors.json` in the specification repository is emitted by

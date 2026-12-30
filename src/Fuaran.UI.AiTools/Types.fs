@@ -131,6 +131,11 @@ and [<RequireQualifiedAccess>] BindingErrorCode =
     /// The Static / State default value did not unbox to the expected type
     /// at the renderer boundary.
     | TypeMismatch
+    /// The host's source resolver refused this query, or its result failed the
+    /// typed check (`Fuaran.UI.SourceRefusal`). Distinct from `AccessorThrew`
+    /// because the refusal came from the source resolver, not from the binding's
+    /// accessor closure.
+    | SourceRefusal
 
 and BindingResolutionHint =
     {
@@ -405,3 +410,35 @@ module IntrospectErrorHint =
         { NodeKind = None
           AvailableFields = []
           Suggestion = None }
+
+// ─── Page-document introspection (Phase 2554) ──────────────────────────────
+
+/// One request entry from a mounted `PageDocument`'s sidecar (`Requests`),
+/// carrying its key, kind, canonical payload, and declared parameter
+/// dependencies — never resolved query rows.
+type PageRequestEntry =
+    { Key: string
+      Kind: string
+      Payload: Fuaran.Core.JVal
+      DependsOn: string list }
+
+/// Verification state of a mounted `PageDocument` (Phase 2554).
+[<RequireQualifiedAccess>]
+type PageVerificationState =
+    /// The mounted page has not been verified against a signed record.
+    | Unverified
+    /// The mounted page verified against a signed record.
+    | Verified of keyId: string * treeHash: string * requestsHash: string
+    /// Verification failed with a §32.5 refusal token (`NoKey`, `ForeignKey`,
+    /// `InvalidDocument`, `PageRulesBroken`, `Drift`, or `BadSignature`) and
+    /// its human-readable reason.
+    | Refused of code: string * detail: string
+
+/// Introspection snapshot of a mounted `PageDocument`: its request map,
+/// parameter dependents, demanded document, and verification state. Never
+/// carries resolved query rows.
+type PageDocumentIntrospection =
+    { Requests: PageRequestEntry list
+      ParameterDependents: Map<string, Set<string>>
+      Demanded: Fuaran.UI.DemandedPage
+      Verification: PageVerificationState }
