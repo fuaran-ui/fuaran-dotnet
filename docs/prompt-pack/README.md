@@ -33,6 +33,16 @@ The model's reply is a single JSON document – a `Node` or a `TreeOp`. Validate
 against `schema.json` before applying; the decoder also returns a precise
 `DecodeError` (code + JSONPath) on any wire-shape violation.
 
+> **Need a compact tool-argument schema over a language subset?** The full `schema.json`
+> covers all 45 node kinds plus `TreeOp` (`300,084` bytes). When a tool call needs only a
+> bounded subset of `Node` (for example, static data publishing with tables, charts,
+> metrics, callouts, and relational transforms, without controls, actions, overlays, or
+> `TreeOp`), use [`Fuaran.UI.Profiles`](../../src/Fuaran.UI.Profiles/README.md) to load a
+> `ProfileDocument`, enforce it at decode (`Profile.decodeNode`), and emit a closed Draft
+> 2020-12 tool JSON Schema and tool description (`Profile.generateToolSchema` /
+> `Profile.generateDescription` — the shipped draft `publishing` profile's schema is
+> `32,778` bytes).
+
 ## Use it from `fuaran-live`
 
 `fuaran-live` loads this pack via `manifest.json`, sends `system-prompt.md` + the

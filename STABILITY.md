@@ -27,6 +27,7 @@ This document declares which Fuaran *language-tier* surfaces are stable, what co
 | `Fuaran.UI.Program` | Apache-2.0 | pre-1.0 — arrived in 0.91.0 (fuaran#2012, renamed fuaran#2022), see that slot |
 | `Fuaran.UI.Program.Server` | Apache-2.0 | pre-1.0 — arrived in 0.91.0 (fuaran#2012, renamed fuaran#2022), see that slot |
 | `Fuaran.UI.MVU` | Apache-2.0 | pre-1.0 — arrives in 0.117.0 (fuaran#3175), see that slot |
+| `Fuaran.UI.Profiles` | Apache-2.0 | pre-1.0 — arrives in 0.127.0 (Phase 2771); mechanism is surface, `publishing` profile contents are draft, see that slot |
 
 The language tier is licensed **Apache-2.0**. See [`LICENSE`](LICENSE).
 
@@ -7822,6 +7823,30 @@ document that declares no ceiling is exactly the control it was.
 - **The slot opened after 0.126.0 was released (tagged `v0.126.0` at 7b61c60e).** 0.126.1 was never tagged, so
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
+
+### What rides this slot — Phase 2771 (new package `Fuaran.UI.Profiles`, with the draft `publishing` profile)
+
+**Class: additive.** Adds the Fable-portable `Fuaran.UI.Profiles` package (`docs/DECISIONS.md` D102) and its
+profile-agnostic vocabulary and schema-narrowing entry points in `Fuaran.UI.Ops.SchemaGen`. No existing type,
+member, wire byte, or corpus golden changes; a tree valid under any profile is an ordinary wire `Node` that every
+existing renderer and host already accepts.
+
+- **Public surface (the generic profile mechanism):**
+  - `Fuaran.UI.Profiles`: `ProfileDocument`, `ProfileCodecErrorCode`, `ProfileCodecError`, `ProfileLoadErrorCode`,
+    `ProfileLoadError`, opaque `LoadedProfile`, `ProfileDecodeErrorCode`, `ProfileDecodeError`, and `Profile`
+    (`encodeDocument`, `decodeDocument`, `check`, `load`, `document`, `name`, `toDecodePolicy`, `decodeNode`,
+    `decodeNodeObj`, `generateToolSchema`, `generateDescription`).
+  - `Fuaran.UI.Ops.SchemaGen`: `KindVocabulary`, `LanguageVocabulary`, `languageVocabulary`, `WireConstructKind`,
+    `WireConstruct`, `collectNodeConstructs`, `SchemaSubset`, and `subsetNodeSchema` (carries no profile names or
+    profile-specific policy).
+- **Draft package content (`profiles/publishing.*`):** `Fuaran.UI.Profiles` packs `profiles/publishing.profile.json`
+  (`2,021` bytes), `profiles/publishing.schema.json` (`32,778` bytes / `8,616` `o200k_base` tokens, within the
+  `40,000`-byte / `10,000`-token budget; `-89.1%` bytes vs the full `300,084`-byte `schema.json`), and
+  `profiles/publishing.description.md` (`2,596` bytes / `677` `o200k_base` tokens, within the `4,000`-byte /
+  `1,000`-token budget). **The `publishing` profile's contents are explicitly marked DRAFT:** which kinds, fields,
+  binding forms, data-source shapes, pipeline verbs, and expression forms belong in `publishing` carries no wire or
+  cross-version conformance claim until an authoring evaluation exercises it; the generic `Profile` mechanism and
+  `ProfileDocument` codec are the package's supported surface.
 
 ### What rides this slot — Phase 3305 (a duration and a relative time of any size are formatted)
 

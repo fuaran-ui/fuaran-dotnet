@@ -231,6 +231,10 @@
       "project": "src/Fuaran.UI.MVU.Tests/Fuaran.UI.MVU.Tests.fsproj",
       "lane": "pure",
       "note": "Phase 3175 — the laws of Fuaran.UI.MVU's view value (TreeView.map: identity, composition, the mapped message at every action, the sources untouched). Phase 3176 — placing a host's children (ChildrenTests.fs): the scope id, the placement's Mount and the ChildValue its bubble hands the host, the loader, and the adapter's seam and sources hook, each granting only to a live child drawn under the loader, and composing over what the host installed first. No corpus, no filesystem. The mount, the draw function and a placed child's drawing build React elements, so their tests are in the client render suite (tests/fable-render/TreeViewMountTests.fs, ChildTreeTests.fs)."
+    },
+    {
+      "project": "src/Fuaran.UI.Profiles.Tests/Fuaran.UI.Profiles.Tests.fsproj",
+      "note": "Phase 2771 — language-subset profiles (ProfileDocument codec, type-model load check, profile-enforced decode, Draft 2020-12 tool JSON Schema and description generation, drift and size-budget checks for the draft publishing profile, and a second disjoint profile)."
     }
   ]
 }
