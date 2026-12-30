@@ -6,9 +6,9 @@ module Fuaran.UI.StateKeyPolicy
 //  Phase 782 reserved a prefix of the flat State namespace to the host: every
 //  tree-originated write addressing a key under it is refused, on every path, in
 //  every shipped runtime, with no configuration involved. That policy was
-//  defined in `Fuaran.UI.Renderer.Core/StateKeys.fs` because the three ENFORCING
-//  paths (the client renderer's `runAction` and write-back, and the bounded
-//  server-driven interpreter) all sit at or above that tier.
+//  defined in `Fuaran.UI.Renderer.Core/StateKeys.fs` because the enforcing
+//  paths (the client renderer's `runAction`, `writeBackTo`, `switchAdvanceWriter`,
+//  and the bounded server-driven interpreter) all sit at or above that tier.
 //
 //  Phase 932 added a fourth reader at a LOWER tier: the pre-emit validator, which
 //  exempts host-reserved keys from FUARAN098 (a write the runtime refuses
@@ -27,9 +27,11 @@ module Fuaran.UI.StateKeyPolicy
 // ============================================================================
 
 /// Prefix marking a State key as HOST-OWNED. A tree-originated write —
-/// `Action.SetState`, a covered control's write-back default, or a
-/// `Call … into State` target — naming a key under this prefix is refused and
-/// recorded; only host code writing its store directly can populate it.
+/// `Action.SetState`, a covered control's write-back default, a
+/// `Call … into State` target, or a `Switch`'s timed advance
+/// (`Render.switchAdvanceWriter`, Phase 2702) — naming a key under this prefix
+/// is refused and recorded; only host code writing its store directly can
+/// populate it.
 [<Literal>]
 let HostReservedPrefix = "host."
 

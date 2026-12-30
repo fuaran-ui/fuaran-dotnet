@@ -821,10 +821,11 @@ let applyDispatchGate
 
 /// Perform a TREE-ORIGINATED write to the State channel, refusing any
 /// host-reserved key (Phase 782). Every State write that originates in a
-/// rendered tree — `Action.SetState`, a covered control's write-back, a
-/// declarative `Call … into State` target — routes through here, so a reserved
-/// key is unaddressable from a tree by construction rather than by whatever the
-/// host's `CanDispatch` policy happened to say.
+/// rendered tree — `Action.SetState`, a covered control's write-back
+/// (`writeBackTo`), a declarative `Call … into State` target, and a `Switch`'s
+/// timed advance / directed step (`switchAdvanceWriter`, Phase 2702) — routes
+/// through here, so a reserved key is unaddressable from a tree by construction
+/// rather than by whatever the host's `CanDispatch` policy happened to say.
 ///
 /// Phase 1550 widened WHAT is reserved and changed nothing about HOW: the test
 /// is `StateKeys.isReserved` — the `host.` prefix, plus whatever the host has
@@ -858,6 +859,29 @@ let treeStateWriteOutcome (runtime: Runtime.IFuaranRuntime) (key: string) (write
 
 let treeStateWrite (runtime: Runtime.IFuaranRuntime) (key: string) (write: unit -> unit) : unit =
     treeStateWriteOutcome runtime key write |> ignore
+
+/// Build the writer a `Switch` stage hands to its timer and directed-step
+/// gestures (Phase 1122, hardened Phase 2702).
+///
+/// Every write routes through `treeStateWriteOutcome` — for the root store and
+/// for a mounted guest's scoped store — so a Switch selecting on a
+/// host-reserved key writes nothing and records a refusal through `Warn`.
+///
+/// Public so .NET tests can pin both the root-store and guest-scope paths
+/// without a browser render (precedent: `treeStateWriteOutcome`).
+let switchAdvanceWriter
+    (runtime: Runtime.IFuaranRuntime)
+    (scope: string option)
+    (binding: Binding<'T>)
+    : (string -> Result<unit, string>) option =
+    match binding with
+    | Binding.State(key, _) ->
+        Some(fun (v: string) ->
+            treeStateWriteOutcome runtime key (fun () ->
+                match scope with
+                | Some scopeId -> (StateStore.forScope scopeId).Set(key, box v)
+                | None -> StateStore.set key (box v)))
+    | _ -> None
 
 /// Perform a TREE-DECLARED navigation (Phase 782): sanitise the route, then
 /// gate it, then hand the SANITISED route to the host router.
@@ -3970,14 +3994,12 @@ let rec private renderKind
             // document gave to another node. FUARAN128 reports the shape at
             // pre-emit so an author is told rather than left watching a
             // carousel that does not move.
-            let advanceTo =
+            let advanceTo = switchAdvanceWriter ctx.Runtime ctx.Policy.Scope spec.On
+
+            let advanceKeyReserved =
                 match spec.On with
-                | Binding.State(key, _) ->
-                    Some(fun (v: string) ->
-                        match ctx.Policy.Scope with
-                        | Some scopeId -> (StateStore.forScope scopeId).Set(key, box v)
-                        | None -> StateStore.set key (box v))
-                | _ -> None
+                | Binding.State(key, _) -> StateKeys.isReserved key
+                | _ -> false
 
             SwitchStage.stage
                 {| nodeId = parentNodeId
@@ -3993,6 +4015,7 @@ let rec private renderKind
                    matches = (spec.Cases |> List.choose _.Match)
                    current = currentValue
                    advanceTo = advanceTo
+                   advanceKeyReserved = advanceKeyReserved
                    children = [ selected ] |}
     | NodeKind.Custom customSpec ->
         // The generated `CustomSpec` record replaces the old 5 inline case
