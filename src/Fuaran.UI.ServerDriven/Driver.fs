@@ -128,6 +128,11 @@ type DriverServices<'Msg> =
         /// changes a request parameter. `None` (the `create` default) re-asks
         /// nothing, which is the behaviour before the phase.
         ReResolution: SourceReResolution<'Msg> option
+        /// Phase 2558 - async twin of `ReResolution`: re-resolve query-bound
+        /// sources asynchronously through `SourceResolverAsync` under the
+        /// language tier's newest-wins rule when stepped via `stepAsync` or
+        /// `resolveEventAsync`. `None` (the `create` default) re-asks nothing.
+        ReResolutionAsync: SourceReResolutionAsync<'Msg> option
     }
 
 /// Phase 2523 - the seam through which the driver re-reads the sources that
@@ -144,6 +149,23 @@ and SourceReResolution<'Msg> =
         /// Fold the outcomes into the host model (`BindingSources.applyOutcomes`
         /// over the record `Sources` returns). Run before the view, so the
         /// re-render reads the fresh values or the named refusals.
+        Accept: Fuaran.UI.SourceOutcome list -> 'Msg option
+    }
+
+/// Phase 2558 - the async twin of `SourceReResolution`: the host supplies an
+/// async resolver (`SourceResolverAsync`), and the driver orders concurrent
+/// askings under `Fuaran.UI.BindingSources`'s newest-wins rule so a stale
+/// answer is discarded and never folded into the host model.
+and SourceReResolutionAsync<'Msg> =
+    {
+        /// The host's current sources. Its `ParameterDependents` says which
+        /// sources a parameter touches.
+        Sources: unit -> Fuaran.UI.BindingSources
+        /// The host's async resolver for one source.
+        Resolve: Fuaran.UI.SourceResolverAsync
+        /// Fold the admitted outcomes into the host model
+        /// (`BindingSources.applyOutcomes`). Only outcomes that pass the
+        /// newest-wins rule reach `Accept`.
         Accept: Fuaran.UI.SourceOutcome list -> 'Msg option
     }
 
@@ -190,7 +212,8 @@ module DriverServices =
           ActionRecording = None
           EgressPolicy = Fuaran.UI.Renderer.Sanitize.denyNonLocalEgress
           ResolveText = Fuaran.UI.Renderer.BindingResolver.resolveTextSource Fuaran.UI.Renderer.BindingResolver.empty
-          ReResolution = None }
+          ReResolution = None
+          ReResolutionAsync = None }
 
     /// **The named opt-in back to the pre-0.14.0 allow-everything gate**
     /// (Phase 782), and — since Phase 1026 — to unrestricted egress with it.
@@ -564,6 +587,79 @@ let private typedCheck (tree: Node<'Msg>) : string -> Schema -> string list =
         |> List.filter (fun d -> readers.Contains d.Location.NodeId)
         |> List.map (fun d -> d.Message)
 
+/// Phase 2558 — per-session newest-wins tracker for async re-resolution in the
+/// server driver. Delegates directly to `Fuaran.UI.BindingSources.beginAsking`
+/// and `Fuaran.UI.BindingSources.admitOutcomes` so the server driver and the
+/// client runtime enforce the exact same newest-wins rule.
+[<Sealed>]
+type ReResolutionTracker() =
+#if !FABLE_COMPILER
+    let gate = obj ()
+#endif
+    let mutable state = Fuaran.UI.BindingSources.emptyReResolutionState
+
+    /// Record a new asking for `changes` over `targets` and return its
+    /// sequence-numbered `SequencedParameterChange`.
+    member _.Begin(targets: string list, changes: Fuaran.UI.ParameterChange list) : Fuaran.UI.SequencedParameterChange =
+#if !FABLE_COMPILER
+        lock gate (fun () ->
+            let sequenced, next = Fuaran.UI.BindingSources.beginAsking targets changes state
+            state <- next
+            sequenced)
+#else
+        let sequenced, next = Fuaran.UI.BindingSources.beginAsking targets changes state
+        state <- next
+        sequenced
+#endif
+
+    /// Keep only the outcomes whose `sequence` is still the newest recorded for
+    /// their source. Stale answers are discarded.
+    member _.Admit(sequence: int, outcomes: Fuaran.UI.SourceOutcome list) : Fuaran.UI.SourceOutcome list =
+#if !FABLE_COMPILER
+        lock gate (fun () -> Fuaran.UI.BindingSources.admitOutcomes state sequence outcomes)
+#else
+        Fuaran.UI.BindingSources.admitOutcomes state sequence outcomes
+#endif
+
+/// Phase 2558 — ask again asynchronously for exactly the sources `changes`
+/// touch, ordered by `tracker` under `BindingSources`'s newest-wins rule.
+/// `tracker.Begin` runs synchronously BEFORE the returned `Async` begins so
+/// concurrent askings always receive strictly ordered sequence numbers in
+/// arrival order. Outcomes superseded while in flight are discarded and never
+/// reach `Accept`. `CanDispatch` is not consulted here.
+let private reResolutionMessagesAsync
+    (tracker: ReResolutionTracker)
+    (services: DriverServices<'Msg>)
+    (tree: Node<'Msg>)
+    (changes: Fuaran.UI.ParameterChange list)
+    : Async<'Msg list> =
+    match services.ReResolutionAsync with
+    | Some rr when not (List.isEmpty changes) ->
+        let currentSources = rr.Sources()
+        let targets = Fuaran.UI.BindingSources.dependentsOf currentSources changes
+
+        if List.isEmpty targets then
+            async { return [] }
+        else
+            let sequenced = tracker.Begin(targets, changes)
+
+            async {
+                let! outcomes =
+                    Fuaran.UI.BindingSources.reResolveAsync
+                        rr.Resolve
+                        (typedCheck tree)
+                        currentSources
+                        sequenced.Changes
+
+                let admitted = tracker.Admit(sequenced.Sequence, outcomes)
+
+                if List.isEmpty admitted then
+                    return []
+                else
+                    return rr.Accept admitted |> Option.toList
+            }
+    | _ -> async { return [] }
+
 /// Phase 2523 - ask again for exactly the sources `changes` touch and return the
 /// message that folds their outcomes into the host model. Nothing happens for a
 /// host that wired no `ReResolution`, or a change no source depends on.
@@ -739,44 +835,21 @@ let private filterChangeOf (tree: Node<'Msg>) (ev: LiveEvent) : Fuaran.UI.Parame
         [ { Name = name; Value = value } ]
     | _ -> []
 
-/// Phase 3118 — the ONE body that turns an untrusted inbound event into messages,
-/// shared by `resolveEvent` and `step`. It validates (G1), puts a confirm
-/// answer's continuation to the gate on its own, interprets the admitted action
-/// and records the invocation or the rejection. `k` is the caller's work over the
-/// resolution, run BEFORE the invocation is recorded, so the record carries the
-/// outcome of that work too: a throwing host closure — in the interpretation or
-/// in `k` — is recorded as `Failed` and re-raised. `Ok None` is a legitimate event
-/// that resolved to nothing (no action, no request parameter written): `k` is not
-/// run and nothing is recorded.
-let private resolveWith
+/// Phase 2558 — the shared G1 + confirm-answer gating decision used by both
+/// `resolveWith` (sync) and `resolveWithAsync` (async) so `CanDispatch`
+/// behaviour and census are byte-identical across both paths.
+type private GatedEvent<'Msg> =
+    | NoAction of Fuaran.UI.ParameterChange list
+    | AdmittedAction of Action<'Msg>
+
+let private gateEvent
     (services: DriverServices<'Msg>)
     (tree: Node<'Msg>)
     (ev: LiveEvent)
-    (k: EventResolution<'Msg> -> 'R)
-    : Result<'R option, RejectReason> =
-    let reject reason =
-        recordRejection services ev reason
-        Error reason
-
+    : Result<GatedEvent<'Msg>, RejectReason> =
     match validate services.CanDispatch tree ev with
-    | Error reason -> reject reason
-    | Ok { Action = None } ->
-        // Legitimate but no server-resolvable action (e.g. a browser-held file
-        // select, or a buffered form-field change under policy (b)) — nothing to
-        // resolve and nothing to record: there is no action.
-        // Phase 2523 - a declarative filter chip is the exception: it writes a request
-        // parameter, so the sources depending on it are re-resolved. No action means
-        // no dispatch gate question, so `CanDispatch` is asked exactly as before.
-        match filterChangeOf tree ev with
-        | [] -> Ok None
-        | changes ->
-            Ok(
-                Some(
-                    k
-                        { Messages = reResolutionMessages services tree changes
-                          Effects = [] }
-                )
-            )
+    | Error reason -> Error reason
+    | Ok { Action = None } -> Ok(NoAction(filterChangeOf tree ev))
     | Ok { Action = Some action } ->
         // Phase 1537 — a confirm ANSWER is the originating event re-delivered
         // with two extra payload members, so it has already passed the whole G1
@@ -800,39 +873,124 @@ let private resolveWith
             | Some(LiveValue.Str token), Some(LiveValue.Bool accepted) -> Some(token, accepted)
             | _ -> None
 
-        let dispatched =
-            match confirmAnswer with
-            | None -> Ok action
-            | Some(token, accepted) ->
-                match ConfirmAnswer.resolve ev.NodeId token accepted action with
-                | ConfirmResolution.Unaddressed ->
-                    Error(
-                        RejectReason.PayloadOutOfBounds(
-                            ev.NodeId,
-                            "confirm answer addresses no Confirm in this node's action"
-                        )
+        match confirmAnswer with
+        | None -> Ok(AdmittedAction action)
+        | Some(token, accepted) ->
+            match ConfirmAnswer.resolve ev.NodeId token accepted action with
+            | ConfirmResolution.Unaddressed ->
+                Error(
+                    RejectReason.PayloadOutOfBounds(
+                        ev.NodeId,
+                        "confirm answer addresses no Confirm in this node's action"
                     )
-                | ConfirmResolution.Nothing -> Ok(Action.Chain [])
-                | ConfirmResolution.Branch branch ->
-                    if services.CanDispatch branch then
-                        Ok branch
-                    else
-                        Error(RejectReason.DispatchDenied(ev.NodeId, Validation.describeAction branch))
+                )
+            | ConfirmResolution.Nothing -> Ok(AdmittedAction(Action.Chain []))
+            | ConfirmResolution.Branch branch ->
+                if services.CanDispatch branch then
+                    Ok(AdmittedAction branch)
+                else
+                    Error(RejectReason.DispatchDenied(ev.NodeId, Validation.describeAction branch))
 
-        match dispatched with
-        | Error reason -> reject reason
-        | Ok action ->
-            // Emit AFTER the caller's work, so the record carries the outcome that
-            // actually happened rather than the one we expected. A throwing host
-            // closure is recorded as `Failed` and RE-RAISED — recording must not
-            // change what the transport sees.
+/// Phase 3118 — the ONE body that turns an untrusted inbound event into messages,
+/// shared by `resolveEvent` and `step`. It validates (G1), puts a confirm
+/// answer's continuation to the gate on its own, interprets the admitted action
+/// and records the invocation or the rejection. `k` is the caller's work over the
+/// resolution, run BEFORE the invocation is recorded, so the record carries the
+/// outcome of that work too: a throwing host closure — in the interpretation or
+/// in `k` — is recorded as `Failed` and re-raised. `Ok None` is a legitimate event
+/// that resolved to nothing (no action, no request parameter written): `k` is not
+/// run and nothing is recorded.
+let private resolveWith
+    (services: DriverServices<'Msg>)
+    (tree: Node<'Msg>)
+    (ev: LiveEvent)
+    (k: EventResolution<'Msg> -> 'R)
+    : Result<'R option, RejectReason> =
+    let reject reason =
+        recordRejection services ev reason
+        Error reason
+
+    match gateEvent services tree ev with
+    | Error reason -> reject reason
+    | Ok(NoAction []) -> Ok None
+    | Ok(NoAction changes) ->
+        // Phase 2523 - a declarative filter chip writes a request parameter, so
+        // the sources depending on it are re-resolved. No action means no
+        // dispatch gate question, so `CanDispatch` is asked exactly as before.
+        Ok(
+            Some(
+                k
+                    { Messages = reResolutionMessages services tree changes
+                      Effects = [] }
+            )
+        )
+    | Ok(AdmittedAction action) ->
+        // Emit AFTER the caller's work, so the record carries the outcome that
+        // actually happened rather than the one we expected. A throwing host
+        // closure is recorded as `Failed` and RE-RAISED — recording must not
+        // change what the transport sees.
+        try
+            let result = k (resolveActions services tree ev.NodeId [ action, None ])
+            recordInvocation services ev ActionOutcome.Dispatched action
+            Ok(Some result)
+        with ex ->
+            recordInvocation services ev (ActionOutcome.Failed ex.Message) action
+            reraise ()
+
+/// Phase 2558 — the async twin of `resolveWith`. Runs the exact same G1 and
+/// `CanDispatch` gate synchronously (`gateEvent`), stamps any async
+/// re-resolution sequence number synchronously via `tracker` before awaiting
+/// `ReResolutionAsync`, and applies the newest-wins rule before invoking `k`.
+let private resolveWithAsync
+    (tracker: ReResolutionTracker)
+    (services: DriverServices<'Msg>)
+    (tree: Node<'Msg>)
+    (ev: LiveEvent)
+    (k: EventResolution<'Msg> -> 'R)
+    : Async<Result<'R option, RejectReason>> =
+    let reject reason =
+        recordRejection services ev reason
+        async { return Error reason }
+
+    match gateEvent services tree ev with
+    | Error reason -> reject reason
+    | Ok(NoAction []) -> async { return Ok None }
+    | Ok(NoAction changes) ->
+        let syncMsgs = reResolutionMessages services tree changes
+        let asyncWork = reResolutionMessagesAsync tracker services tree changes
+
+        async {
+            let! asyncMsgs = asyncWork
+
+            return
+                Ok(
+                    Some(
+                        k
+                            { Messages = syncMsgs @ asyncMsgs
+                              Effects = [] }
+                    )
+                )
+        }
+    | Ok(AdmittedAction action) ->
+        let changes = parameterChangesOf action
+        let asyncWork = reResolutionMessagesAsync tracker services tree changes
+
+        async {
             try
-                let result = k (resolveActions services tree ev.NodeId [ action, None ])
+                let syncRes = resolveActions services tree ev.NodeId [ action, None ]
+                let! asyncMsgs = asyncWork
+
+                let result =
+                    k
+                        { Messages = syncRes.Messages @ asyncMsgs
+                          Effects = syncRes.Effects }
+
                 recordInvocation services ev ActionOutcome.Dispatched action
-                Ok(Some result)
+                return Ok(Some result)
             with ex ->
                 recordInvocation services ev (ActionOutcome.Failed ex.Message) action
-                reraise ()
+                return raise ex
+        }
 
 /// Phase 3118 — resolve one untrusted inbound event against the tree the server
 /// last sent, WITHOUT stepping a session: the rejection (with the `RejectReason`
@@ -877,3 +1035,51 @@ let step (session: LiveSession<'Model, 'Msg>) (ev: LiveEvent) : LiveSession<'Mod
           Effects = []
           Rejected = None }
     | Ok(Some stepped) -> stepped
+
+/// Phase 2558 — async twin of `resolveEvent`: runs the exact same G1 and
+/// `CanDispatch` gate, and when `services.ReResolutionAsync` is wired, awaits
+/// `BindingSources.reResolveAsync` ordered by `tracker` under the newest-wins
+/// rule. Stale answers are discarded and never reach `Accept`.
+let resolveEventAsync
+    (tracker: ReResolutionTracker)
+    (services: DriverServices<'Msg>)
+    (tree: Node<'Msg>)
+    (ev: LiveEvent)
+    : Async<Result<EventResolution<'Msg>, RejectReason>> =
+    let work = resolveWithAsync tracker services tree ev id
+
+    async {
+        let! resolved = work
+        return resolved |> Result.map (Option.defaultValue { Messages = []; Effects = [] })
+    }
+
+/// Phase 2558 — async twin of `step`: runs `resolveEventAsync`'s body, then
+/// folds the admitted messages through `update`, re-rendered, diffed and
+/// lowered. Concurrent calls sharing `tracker` obey `BindingSources`'s
+/// newest-wins rule: a stale answer is discarded and never drawn.
+let stepAsync
+    (tracker: ReResolutionTracker)
+    (session: LiveSession<'Model, 'Msg>)
+    (ev: LiveEvent)
+    : Async<LiveSession<'Model, 'Msg> * StepOutput> =
+    let work =
+        resolveWithAsync tracker session.Services session.Tree ev (fun r -> applyMessages session r.Messages r.Effects)
+
+    async {
+        let! resolved = work
+
+        match resolved with
+        | Error reason ->
+            return
+                session,
+                { Patches = []
+                  Effects = []
+                  Rejected = Some reason }
+        | Ok None ->
+            return
+                session,
+                { Patches = []
+                  Effects = []
+                  Rejected = None }
+        | Ok(Some stepped) -> return stepped
+    }

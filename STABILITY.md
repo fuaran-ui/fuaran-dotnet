@@ -7823,6 +7823,26 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2558 (an async form of the re-resolution seam and one newest-wins rule)
+
+**Class: ADDITIVE on `Fuaran.UI` and `Fuaran.UI.ServerDriven`; BREAKING (signature) on `Fuaran.UI.Renderer.LocalBindings.attachParameterReResolution` (rides the standing breaking draft `0.127.0`).** No wire byte or golden changes, and the dispatch gate's behaviour and census are unchanged.
+
+- **`Fuaran.UI` (`BindingSources.fs`) — additive:** adds `SequencedParameterChange`, `SourceResolverAsync`,
+  `ReResolutionState`, `BindingSources.emptyReResolutionState`, `BindingSources.outcomeSource`,
+  `BindingSources.beginAsking`, `BindingSources.admitOutcomes`, `BindingSources.applySequencedOutcomes`, and
+  `BindingSources.reResolveAsync`. The synchronous seam (`ParameterChange`, `SourceResolver`,
+  `BindingSources.reResolve`, `BindingSources.applyOutcomes`) remains unchanged. All additions are Fable-portable.
+- **`Fuaran.UI.ServerDriven` (`Driver.fs`) — additive:** adds `SourceReResolutionAsync<'Msg>`,
+  `DriverServices.ReResolutionAsync` (default `None` in `DriverServices.create`; a full `DriverServices` record literal
+  gains `ReResolutionAsync = None`, FS0764), `ReResolutionTracker`, `Driver.resolveEventAsync`, and `Driver.stepAsync`,
+  sharing the exact G1 and `CanDispatch` gate with the synchronous `step` and enforcing `BindingSources`'s newest-wins
+  rule across concurrent askings.
+- **`Fuaran.UI.Renderer` (`LocalBindings.fs`):** `LocalBindings.attachParameterReResolution` now takes
+  `Fuaran.UI.SourceResolverAsync` instead of `Fuaran.UI.SourceResolver` and enforces `BindingSources`'s newest-wins
+  rule (`beginAsking` / `admitOutcomes`) so out-of-order async answers leave the newer drawn in `QueryStore` and
+  discard stale answers (and late answers arriving after detach). Synchronous callers wrap their resolver as
+  `fun changes name -> async { return syncResolve changes name }`.
+
 ### What rides this slot — Phase 2397 (the combobox reads a non-string resolved value as text)
 
 **Class: ADDITIVE (behaviour fix).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or
