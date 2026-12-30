@@ -7824,6 +7824,14 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2877 (A modal is announced once)
+
+**Class: ADDITIVE (behaviour fix + additive `ElementPlan.LayoutPlan.modalWith`; rides the standing untagged `0.127.0` draft without raising its class).** No wire member, node kind, or existing signature breaks.
+
+- **`Fuaran.UI.Renderer.Accessibility.forwardsToSemanticElement`:** returns `true` for blocking `NodeKind.Modal` (`Modality <> ModalityKind.Popover`) so node-level `Accessibility` and `aria-*` `ExtraAttributes` forward onto `.fuaran-modal-dialog` instead of landing on the outer `.fuaran-node` wrapper and producing nested `role="dialog"` elements. `ModalityKind.Popover` is unchanged.
+- **`Fuaran.UI.Renderer.Core.ElementPlan.LayoutPlan.modalWith` (and `Fuaran.UI.Renderer.Render` / `Fuaran.UI.Renderer.Server.Render`):** emits `role="dialog"` (defaulting only when `semanticAttrs` supplies no `role`), `aria-modal="true"` (defaulting only when `semanticAttrs` supplies no `aria-modal`), forwarded `semanticAttrs`, and `aria-labelledby="<nodeId>-heading"` paired with `<h2 id="<nodeId>-heading" class="fuaran-modal-heading">` when `spec.Heading` is present and no explicit `aria-label`/`aria-labelledby` is forwarded. Existing `LayoutPlan.modal` delegates to `modalWith pc spec []`.
+- **`Fuaran.UI.Renderer.Web`:** embedded `@fuaran-ui/renderer` standalone bundle synced to carry the identical rule (shared with `@fuaran-ui/renderer-server`).
+
 ### What rides this slot — Phase 2860 (DataGrid checkbox cells have row-distinct accessible names)
 
 **Class: PATCH (behaviour fix; rides the standing untagged `0.127.0` draft without raising its class).** No wire member,

@@ -1637,9 +1637,16 @@ module LayoutPlan =
         (headingClass: string)
         (dismissClass: string)
         (bodyClass: string)
+        (headingId: string option)
         : Plan<'E> list =
         [ spec.Heading
-          |> Plan.ofOption (fun h -> Plan.classText "h2" headingClass (BindingResolver.resolveTextSource pc.Sources h))
+          |> Plan.ofOption (fun h ->
+              let headingProps =
+                  match headingId with
+                  | Some hid -> [ Prop.Attr("id", hid); Prop.Attr("class", headingClass) ]
+                  | None -> [ Prop.Attr("class", headingClass) ]
+
+              Plan.element "h2" headingProps (Content.Text(BindingResolver.resolveTextSource pc.Sources h)))
           if spec.Dismissable then
               Plan.element
                   "button"
@@ -1656,14 +1663,17 @@ module LayoutPlan =
             "div"
             [ Prop.Attr("class", Css.Class.PopoverSurface); Prop.Attr("role", "dialog") ]
             (Content.Children(
-                surfaceChildren pc spec Css.Class.PopoverHeading Css.Class.PopoverDismiss Css.Class.PopoverBody
+                surfaceChildren pc spec Css.Class.PopoverHeading Css.Class.PopoverDismiss Css.Class.PopoverBody None
             ))
 
-    /// A modal (overlay + dialog) or a popover (outer element + dialog surface).
-    /// A closed one renders `hidden`. The client's popover outer element is its
-    /// own positioning component, which writes the same attributes; it takes
-    /// `popoverDialog` as its child.
-    let modal (pc: PlanContext<'Msg, 'E>) (spec: ModalSpec<'Msg>) : Plan<'E> =
+    /// A modal (overlay + dialog) or a popover (outer element + dialog surface),
+    /// forwarding `semanticAttrs` onto `.fuaran-modal-dialog` for blocking modals
+    /// (Phase 2877). A closed one renders `hidden`.
+    let modalWith
+        (pc: PlanContext<'Msg, 'E>)
+        (spec: ModalSpec<'Msg>)
+        (semanticAttrs: (string * string) list)
+        : Plan<'E> =
         let isOpen = modalOpen pc.Sources spec
 
         if spec.Modality = ModalityKind.Popover then
@@ -1677,6 +1687,40 @@ module LayoutPlan =
                   | None -> () ]
                 (Content.Children [ popoverDialog pc spec ])
         else
+            let roleValue =
+                semanticAttrs
+                |> List.tryFind (fun (k, _) -> k = "role")
+                |> Option.map snd
+                |> Option.defaultValue "dialog"
+
+            let ariaModalValue =
+                semanticAttrs
+                |> List.tryFind (fun (k, _) -> k = "aria-modal")
+                |> Option.map snd
+                |> Option.defaultValue "true"
+
+            let remainingSemanticAttrs =
+                semanticAttrs |> List.filter (fun (k, _) -> k <> "role" && k <> "aria-modal")
+
+            let hasExplicitName =
+                remainingSemanticAttrs
+                |> List.exists (fun (k, _) -> k = "aria-label" || k = "aria-labelledby")
+
+            let headingId =
+                if spec.Heading.IsSome && not hasExplicitName then
+                    Some(pc.NodeId + "-heading")
+                else
+                    None
+
+            let dialogProps =
+                [ Prop.Attr("class", Css.Class.ModalDialog)
+                  Prop.Attr("role", roleValue)
+                  Prop.Attr("aria-modal", ariaModalValue)
+                  match headingId with
+                  | Some hid -> Prop.Attr("aria-labelledby", hid)
+                  | None -> ()
+                  yield! Plan.attrs remainingSemanticAttrs ]
+
             Plan.element
                 "div"
                 [ Prop.Attr("class", Css.Class.ModalOverlay)
@@ -1687,12 +1731,22 @@ module LayoutPlan =
                 (Content.Children
                     [ Plan.element
                           "div"
-                          [ Prop.Attr("class", Css.Class.ModalDialog)
-                            Prop.Attr("role", "dialog")
-                            Prop.Attr("aria-modal", "true") ]
+                          dialogProps
                           (Content.Children(
-                              surfaceChildren pc spec Css.Class.ModalHeading Css.Class.ModalDismiss Css.Class.ModalBody
+                              surfaceChildren
+                                  pc
+                                  spec
+                                  Css.Class.ModalHeading
+                                  Css.Class.ModalDismiss
+                                  Css.Class.ModalBody
+                                  headingId
                           )) ])
+
+    /// A modal (overlay + dialog) or a popover (outer element + dialog surface).
+    /// A closed one renders `hidden`. The client's popover outer element is its
+    /// own positioning component, which writes the same attributes; it takes
+    /// `popoverDialog` as its child.
+    let modal (pc: PlanContext<'Msg, 'E>) (spec: ModalSpec<'Msg>) : Plan<'E> = modalWith pc spec []
 
     /// A focusable scroll container (keyboard-scrollable, WCAG 2.1.1) whose
     /// max extents ride the CSP style site.

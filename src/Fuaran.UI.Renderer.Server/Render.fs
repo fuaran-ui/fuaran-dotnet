@@ -295,7 +295,8 @@ and private renderKind
     | NodeKind.Disclosure spec ->
         Markup.ofPlan (ElementPlan.LayoutPlan.disclosure (planContext walk ctx parentNodeId) spec)
     | NodeKind.Stepper spec -> Markup.ofPlan (ElementPlan.LayoutPlan.stepper (planContext walk ctx parentNodeId) spec)
-    | NodeKind.Modal spec -> Markup.ofPlan (ElementPlan.LayoutPlan.modal (planContext walk ctx parentNodeId) spec)
+    | NodeKind.Modal spec ->
+        Markup.ofPlan (ElementPlan.LayoutPlan.modalWith (planContext walk ctx parentNodeId) spec semanticAttrs)
     | NodeKind.ScrollArea spec ->
         Markup.ofPlan (ElementPlan.LayoutPlan.scrollArea (planContext walk ctx parentNodeId) spec)
     | NodeKind.Heading spec -> Markup.ofPlan (ElementPlan.DisplayPlan.heading ctx.Sources style spec)

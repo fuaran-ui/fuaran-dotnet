@@ -3462,7 +3462,7 @@ let rec private renderKind
                    onDismiss = dismiss
                    children = [ Emit.planWith attach (ElementPlan.LayoutPlan.popoverDialog pc spec) ] |}
         else
-            Emit.planWith attach (ElementPlan.LayoutPlan.modal pc spec)
+            Emit.planWith attach (ElementPlan.LayoutPlan.modalWith pc spec semanticAttrs)
     | NodeKind.ScrollArea spec ->
         let plan = ElementPlan.LayoutPlan.scrollArea (planContext ctx parentNodeId) spec
 

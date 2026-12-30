@@ -263,6 +263,26 @@ let tests =
                               Label = TextSource.Literal "Pick" }
                   ))
                   "a form-field kind does not forward — the <label> already names the control"
+
+              // Phase 2877 — blocking Modal forwards onto `.fuaran-modal-dialog`;
+              // Popover stays unchanged.
+              Expect.isTrue
+                  (forwards (
+                      Fuaran.modal
+                          "m-block"
+                          { Defaults.modal<Msg> with
+                              Modality = ModalityKind.Modal }
+                  ))
+                  "a blocking Modal forwards onto .fuaran-modal-dialog"
+
+              Expect.isFalse
+                  (forwards (
+                      Fuaran.modal
+                          "m-pop"
+                          { Defaults.modal<Msg> with
+                              Modality = ModalityKind.Popover }
+                  ))
+                  "a Popover stays unchanged and does not forward"
           }
 
           // ── Phase 1114 — the `dir="auto"` policy ──────────────────────────

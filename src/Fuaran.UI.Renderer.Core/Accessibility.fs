@@ -171,6 +171,10 @@ let forwardsToSemanticElement (kind: NodeKind<'Msg>) : bool =
     // node-level `Accessibility.Label` overrides the spec's `title` on
     // `Media`'s precedence, which is what a node-level slot is for.
     | NodeKind.Embed _ -> true
+    // Phase 2877 — a blocking `Modal`'s `.fuaran-modal-dialog` IS the single
+    // semantic dialog element; forwarding avoids a nested dialog on the outer
+    // `.fuaran-node` wrapper. Popovers stay unchanged.
+    | NodeKind.Modal spec -> spec.Modality <> ModalityKind.Popover
     | _ -> false
 
 // ─── The `dir="auto"` policy (Phase 1114) ───────────────────────────────────

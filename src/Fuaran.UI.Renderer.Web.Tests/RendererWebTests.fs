@@ -1438,10 +1438,10 @@ module private CheckboxAxBrowser =
 
         reply.Value
 
-    /// Mount a DataGrid with a Checkbox column in a real Chromium-family browser
-    /// and read every checkbox's accessible name from Chromium's accessibility
-    /// tree via CDP `Accessibility.getFullAXTree`.
-    let readCheckboxAxNames (treeJson: string) (expectedCount: int) : string list =
+    /// Mount a tree in a real Chromium-family browser and read every node of
+    /// `roleName` from Chromium's accessibility tree via CDP
+    /// `Accessibility.getFullAXTree`.
+    let readAxNamesByRole (roleName: string) (treeJson: string) (expectedCount: int) : string list =
         let browser = ModalBrowser.browserPath ()
         use tmp = Fuaran.UI.Testing.TempDir.create "checkbox-ax-browser"
         let dir = tmp.Path
@@ -1555,7 +1555,7 @@ module private CheckboxAxBrowser =
                       if
                           node.TryGetProperty("role", &role)
                           && role.TryGetProperty("value", &rv)
-                          && strOf rv = "checkbox"
+                          && strOf rv = roleName
                       then
                           let mutable nameProp = Unchecked.defaultof<Json.JsonElement>
                           let mutable nv = Unchecked.defaultof<Json.JsonElement>
@@ -1571,6 +1571,9 @@ module private CheckboxAxBrowser =
 
         names
 
+    let readCheckboxAxNames (treeJson: string) (expectedCount: int) : string list =
+        readAxNamesByRole "checkbox" treeJson expectedCount
+
 [<Tests>]
 let gridCheckboxAxBrowserTests =
     testList
@@ -1582,4 +1585,25 @@ let gridCheckboxAxBrowserTests =
               let axNames = CheckboxAxBrowser.readCheckboxAxNames tree 2
               Expect.equal axNames [ "Select, Alpha"; "Select, Beta" ] "AXTree exposes header + identifying cell"
               Expect.equal (Set.ofList axNames).Count 2 "accessible names differ between rows"
+          } ]
+
+[<Tests>]
+let modalDialogAxBrowserTests =
+    testList
+        "Fuaran.UI.Renderer.Web — an open Modal exposes exactly one named dialog in Chromium AXTree (Phase 2877)"
+        [ test "in a real browser: open modal with heading exposes one dialog named by its heading" {
+              let tree =
+                  """{"id":"modal-1","kind":{"$type":"Modal","children":[{"id":"markdown-1","kind":{"$type":"Markdown","text":"Updated hourly."}}],"heading":"Confirm","onDismiss":{"$type":"Chain","ops":[]},"open":{"$type":"Static","value":true}}}"""
+
+              let axNames = CheckboxAxBrowser.readAxNamesByRole "dialog" tree 1
+              Expect.equal axNames [ "Confirm" ] "AXTree exposes exactly one dialog named Confirm"
+          }
+
+          test
+              "in a real browser: confirm modal with node-level Accessibility exposes one dialog with its label (no nested dialog)" {
+              let tree =
+                  """{"accessibility":{"label":{"$type":"Static","value":"Confirm deletion"},"role":"Dialog"},"id":"confirm-del","kind":{"$type":"Modal","children":[{"id":"markdown-del","kind":{"$type":"Markdown","text":"This cannot be undone."}}],"heading":"Confirm","onDismiss":{"$type":"Chain","ops":[]},"open":{"$type":"Static","value":true}}}"""
+
+              let axNames = CheckboxAxBrowser.readAxNamesByRole "dialog" tree 1
+              Expect.equal axNames [ "Confirm deletion" ] "AXTree exposes exactly one dialog named Confirm deletion"
           } ]

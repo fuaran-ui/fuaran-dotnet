@@ -30,6 +30,7 @@ open System
 open System.IO
 open System.Text.Json
 open Expecto
+open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 open Fuaran.UI.Renderer.Server
@@ -216,4 +217,139 @@ let a11yCorpusParityTests =
               Expect.isTrue
                   (cases |> List.exists (fun c -> c.Fixture = "a11y-wrapper-transform-label"))
                   "the contract must carry the Phase 1665 vector — the Transform-bound accessible name is the one every host resolved through its row-shaped generic path"
+          }
+
+          // Phase 2877 — cross-host modal accessibility parity on corpus `modal-1.json`
+          // (opened) and on a confirm modal carrying node-level `Accessibility`:
+          // exactly one `role="dialog"` and one `aria-modal="true"`, both on
+          // `.fuaran-modal-dialog`, named via `aria-labelledby` or forwarded `aria-label`;
+          // wrapper and overlay are plain containers; Popover is unchanged.
+          test "Phase 2877 — corpus modal-1 (opened) exposes exactly one named dialog on client plan and server HTML" {
+              let baseNode = decodeFixture "modal-1"
+
+              let opened =
+                  match baseNode.Kind with
+                  | NodeKind.Modal spec ->
+                      { baseNode with
+                          Kind =
+                              NodeKind.Modal
+                                  { spec with
+                                      Open = Binding.Static(Some true) } }
+                  | other -> failwithf "modal-1 must decode to NodeKind.Modal, got %A" other
+
+              let countOccurrences (needle: string) (haystack: string) =
+                  let mutable count = 0
+                  let mutable idx = 0
+
+                  while idx >= 0 do
+                      let next = haystack.IndexOf(needle, idx, StringComparison.Ordinal)
+
+                      if next >= 0 then
+                          count <- count + 1
+                          idx <- next + needle.Length
+                      else
+                          idx <- -1
+
+                  count
+
+              // Client shared wrapper routing + server HTML agreement on corpus `modal-1`
+              let wp = ElementPlan.NodePlan.route BindingResolver.empty opened
+              Expect.isEmpty wp.WrapperAttrs "modal-1 wrapper carries no a11y attributes"
+              Expect.isEmpty wp.SemanticAttrs "modal-1 has no node-level Accessibility"
+
+              let html = Render.render BindingResolver.empty opened
+              let wrapper = wrapperTag html
+              Expect.isFalse (contains "role=" wrapper) "modal-1 wrapper must be a plain container (no role)"
+              Expect.isFalse (contains "aria-modal" wrapper) "modal-1 wrapper must not carry aria-modal"
+              Expect.equal (countOccurrences "role=\"dialog\"" html) 1 "exactly one role=dialog in rendered modal-1"
+
+              Expect.equal
+                  (countOccurrences "aria-modal=\"true\"" html)
+                  1
+                  "exactly one aria-modal=true in rendered modal-1"
+
+              Expect.isTrue
+                  (contains
+                      "<div class=\"fuaran-modal-dialog\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"modal-1-heading\">"
+                      html)
+                  $"dialog element must carry role, aria-modal, and aria-labelledby — got: {html}"
+
+              Expect.isTrue
+                  (contains "<h2 id=\"modal-1-heading\" class=\"fuaran-modal-heading\">Confirm</h2>" html)
+                  $"heading must carry the referenced id — got: {html}"
+
+              // Confirm modal with node-level Accessibility + extraAttributes
+              let confirmModal =
+                  { opened with
+                      Accessibility =
+                          Some
+                              { Defaults.Accessibility.empty with
+                                  Role = Some AriaRole.Dialog
+                                  Label = Some(Binding.Static(Some "Confirm action")) }
+                      ExtraAttributes =
+                          Some(Map.ofList [ "data-test-hook", "confirm"; "aria-describedby", "confirm-desc" ]) }
+
+              let cwp = ElementPlan.NodePlan.route BindingResolver.empty confirmModal
+
+              Expect.equal
+                  cwp.WrapperAttrs
+                  [ "data-test-hook", "confirm" ]
+                  "confirm modal wrapper keeps only data-* addressing attributes"
+
+              Expect.equal
+                  cwp.SemanticAttrs
+                  [ "aria-label", "Confirm action"
+                    "role", "dialog"
+                    "aria-describedby", "confirm-desc" ]
+                  "confirm modal forwards a11y + aria-* extras to semanticAttrs"
+
+              let cHtml = Render.render BindingResolver.empty confirmModal
+              let cWrapper = wrapperTag cHtml
+              Expect.isTrue (contains "data-test-hook=\"confirm\"" cWrapper) "wrapper keeps data-test-hook"
+              Expect.isFalse (contains "role=" cWrapper) "confirm modal wrapper must not carry role"
+              Expect.isFalse (contains "aria-label" cWrapper) "confirm modal wrapper must not carry aria-label"
+
+              Expect.isFalse
+                  (contains "aria-describedby" cWrapper)
+                  "confirm modal wrapper must not carry aria-describedby"
+
+              Expect.equal (countOccurrences "role=\"dialog\"" cHtml) 1 "confirm modal emits exactly one role=dialog"
+
+              Expect.equal
+                  (countOccurrences "aria-modal=\"true\"" cHtml)
+                  1
+                  "confirm modal emits exactly one aria-modal=true"
+
+              Expect.isTrue
+                  (contains
+                      "<div class=\"fuaran-modal-dialog\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Confirm action\" aria-describedby=\"confirm-desc\">"
+                      cHtml)
+                  $"confirm modal dialog element must receive forwarded a11y without duplicating role — got: {cHtml}"
+
+              // Popover invariance
+              let popover =
+                  Fuaran.modal
+                      "pop-1"
+                      { Defaults.modal<obj> with
+                          Heading = Some(TextSource.Literal "Details")
+                          Modality = ModalityKind.Popover
+                          Anchor = Some "trigger-1"
+                          Open = Binding.Static(Some true)
+                          Children = [ Fuaran.markdown "pop-body" "Body" ] }
+
+              Expect.isFalse
+                  (Accessibility.forwardsToSemanticElement popover.Kind)
+                  "Popover does not forward via forwardsToSemanticElement"
+
+              let pHtml = Render.render BindingResolver.empty popover
+
+              Expect.isTrue
+                  (contains "<div class=\"fuaran-popover-surface\" role=\"dialog\">" pHtml)
+                  "popover surface keeps role=dialog"
+
+              Expect.isFalse (contains "aria-modal" pHtml) "popover emits no aria-modal"
+
+              Expect.isTrue
+                  (contains "<h2 class=\"fuaran-popover-heading\">Details</h2>" pHtml)
+                  "popover heading stays unchanged"
           } ]
