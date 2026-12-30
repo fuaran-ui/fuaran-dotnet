@@ -39,6 +39,8 @@ type OpKind =
     /// Phase 2527. Appended for the same reason.
     | UpdateAccessibility
     | UpdateTooltip
+    /// Phase 2537. Appended for the same reason.
+    | AppendText
 
 [<RequireQualifiedAccess>]
 module OpKind =
@@ -54,6 +56,7 @@ module OpKind =
         | TreeOp.UpdateState _ -> OpKind.UpdateState
         | TreeOp.UpdateAccessibility _ -> OpKind.UpdateAccessibility
         | TreeOp.UpdateTooltip _ -> OpKind.UpdateTooltip
+        | TreeOp.AppendText _ -> OpKind.AppendText
         | TreeOp.InsertChild _ -> OpKind.InsertChild
         | TreeOp.RemoveNode _ -> OpKind.RemoveNode
         | TreeOp.MoveNode _ -> OpKind.MoveNode
@@ -80,4 +83,5 @@ module OpKind =
         | OpKind.PatchStyle -> "PatchStyle"
         | OpKind.UpdateAccessibility -> "UpdateAccessibility"
         | OpKind.UpdateTooltip -> "UpdateTooltip"
+        | OpKind.AppendText -> "AppendText"
         | OpKind.Batch -> "Batch"

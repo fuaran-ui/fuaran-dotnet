@@ -14,7 +14,7 @@
  * the specification's `server-driven/` corpus family, WIRE_FORMAT.md §33):
  *   server → client frame: { "seq": number, "patches": DomPatch[], "effects": ClientEffect[] }
  *   client → server event:  { "nodeId": string, "event": string, "payload": any, "lastSeq": number }
- *   DomPatch.kind ∈ SetAttr | RemoveAttr | SetText | ReplaceFragment |
+ *   DomPatch.kind ∈ SetAttr | RemoveAttr | SetText | AppendText | ReplaceFragment |
  *                   InsertFragment | RemoveNode | ReorderChildren | MoveNode
  *   ClientEffect.kind ∈ WriteToClipboard | Navigate | PushState | Focus | Download | ReadFileBody
  *                     | Print | Confirm
@@ -180,6 +180,16 @@
       case "SetAttr": { var e = byId(p.nodeId); if (e) bodyOf(e).setAttribute(p.name, p.value); break; }
       case "RemoveAttr": { var e = byId(p.nodeId); if (e) bodyOf(e).removeAttribute(p.name); break; }
       case "SetText": { var e = byId(p.nodeId); if (e) bodyOf(e).textContent = p.text; break; }
+      case "AppendText": {
+        var e = byId(p.nodeId);
+        if (e && p.delta) {
+          var b = bodyOf(e);
+          if (b.lastChild && b.lastChild.nodeType === 3) b.lastChild.appendData(p.delta);
+          else if (document.createTextNode) b.appendChild(document.createTextNode(p.delta));
+          else b.textContent = (b.textContent || "") + p.delta;
+        }
+        break;
+      }
       case "ReplaceFragment": {
         var e = byId(p.nodeId);
         var frag = parseFragment(p.html);

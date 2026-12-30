@@ -54,6 +54,7 @@ off `ElementPlan`, the same plan the server renderer emits, so the patch and the
 | Kind | Field | Lowers to |
 |---|---|---|
 | `Heading` | `Text` | `SetText` |
+| `Text` | `Text` | `SetText` (or `AppendText` for `TreeOp.AppendText`) |
 | `Heading` | `Variant` | `SetAttr class` |
 | `Badge` | `Label` | `SetText` |
 | `Badge` | `Variant` | `SetAttr class` |
@@ -82,6 +83,36 @@ attribute) is out of a granular patch's reach, and so is anything deeper than th
 
 The law: for generated trees and op scripts, applying the patches to the old tree's DOM yields the DOM the new
 tree renders to (`LoweringTests.fs`), and it goes red when the map or the addressing is perturbed.
+
+### Streamed text (`AppendText`, Phase 2537)
+
+A growing streamed response (such as an assistant answer arriving token by token) does not need whole-node replacements
+per delta. `TreeOp.AppendText(nodeId, delta)` appends `delta` to the literal text of a `Text` or `Markdown` node (and
+refuses any other `NodeKind` or non-literal `TextSource` with `KindMismatch`).
+
+- On a literal `Text` node (`ElementPlan.DisplayPlan.text`, rendered as a plain `<span>` with `Content.Text`),
+  `Lowering` emits `DomPatch.AppendText(nodeId, delta)` — zero HTML render and constant O(|delta|) wire bytes. The shim
+  appends `delta` directly onto `bodyOf(e)`'s trailing text node via `Text.appendData` (creating a text node when empty;
+  empty `delta` is a no-op), leaving the wrapper and any tooltip sibling intact and satisfying Phase 2526's DOM-patch
+  equivalence law.
+- On a `Markdown` node (`Content.InnerHtml`), appending raw text to the body element would overwrite parsed block and
+  inline HTML and violate DOM equivalence, so `Lowering` keeps the `ReplaceFragment` floor for `Markdown`.
+
+**32,000-character streamed-answer reading (`2,000 × 16`-character deltas).** Measured against the 32,000-character
+streamed-Markdown baseline (`5.57 ms` mean, `20.3 ms` worst per 16-character delta), via
+`LoweringTests.fs` ("Phase 2537 - streamed 32,000-character answer reading", .NET Release median of 3 runs) and the
+browser shim (`fuaran-live-patch.js` in headless Chromium):
+
+| Path (2,000 × 16-char deltas → 32,000 chars) | Mean / delta | p95 / delta | Tail-100 @ 32k | Worst / delta | Frame @ 32k | Total wire bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Streamed-Markdown whole-node baseline | 5.57 ms | — | — | 20.3 ms | — | — |
+| Server `.NET` whole-node `Markdown` (`EditNode` → `ReplaceFragment`) | 0.1244 ms | 0.2454 ms | 0.2513 ms | 3.90 ms | 32,329 B | 32,671,786 B |
+| Server `.NET` `AppendText` (`Text` → `DomPatch.AppendText`) | **0.0041 ms** | **0.0051 ms** | **0.0036 ms** | **1.25 ms** (0.28–2.03 ms) | **133 B** | **263,786 B** |
+| Browser shim `DomPatch.AppendText` (headless Chromium) | **0.0017 ms** | **< 0.10 ms** | **< 0.10 ms** | **0.60 ms** | — | — |
+
+At 32,000 characters, `AppendText` on `Text` holds SSE frame size constant at 133 bytes (243× smaller than whole-node
+`ReplaceFragment` at 32,329 bytes; 123.9× less total wire traffic across 2,000 deltas) and lowers combined per-delta
+server + browser cost to ~0.0058 ms mean (~960× below the 5.57 ms baseline).
 
 ### The frame is a contract: the `server-driven/` corpus family
 

@@ -168,6 +168,7 @@ let private requiredOpTokens: string list =
       "\"$type\":\"UpdateState\""
       "\"$type\":\"UpdateAccessibility\""
       "\"$type\":\"UpdateTooltip\""
+      "\"$type\":\"AppendText\""
       "\"$type\":\"InsertChild\""
       "\"$type\":\"RemoveNode\""
       "\"$type\":\"MoveNode\""

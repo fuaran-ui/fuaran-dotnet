@@ -259,7 +259,10 @@ const PERTURBATIONS = [
     ["node ids are not CSS-escaped",
         "return (global.CSS && global.CSS.escape) ? global.CSS.escape(s) : String(s).replace(/[\"\\\\]/g, \"\\\\$&\");", "return s;"],
     ["a submit harvests nothing",
-        "if (type === \"submit\") {\n      // Form flush", "if (type === \"submit\") { return {};\n      // Form flush"]
+        "if (type === \"submit\") {\n      // Form flush", "if (type === \"submit\") { return {};\n      // Form flush"],
+    ["AppendText does nothing",
+        "if (e && p.delta) {",
+        "if (false) {"]
 ];
 
 function main() {

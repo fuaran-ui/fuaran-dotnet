@@ -363,6 +363,7 @@ TreeOp =
 | UpdateState { state:StateBehaviour; target:str }
 | UpdateAccessibility { accessibility:Accessibility; target:str }
 | UpdateTooltip { target:str; tooltip?:TextSource }
+| AppendText { delta:str; target:str }
 | InsertChild { child:Node; parentId:str }
 | RemoveNode { target:str }
 | MoveNode { newParentId:str; target:str }

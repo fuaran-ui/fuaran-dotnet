@@ -139,6 +139,7 @@ let enforce (skeleton: Skeleton) (op: TreeOp<'Msg>) : StructuralGateDecision<'Ms
         | TreeOp.PatchStyle _ -> StructuralGateDecision.Withheld(allowlistReason "PatchStyle")
         | TreeOp.UpdateAccessibility _ -> StructuralGateDecision.Withheld(contentReason "UpdateAccessibility")
         | TreeOp.UpdateTooltip _ -> StructuralGateDecision.Withheld(contentReason "UpdateTooltip")
+        | TreeOp.AppendText _ -> StructuralGateDecision.Withheld(contentReason "AppendText")
 
     go op
 

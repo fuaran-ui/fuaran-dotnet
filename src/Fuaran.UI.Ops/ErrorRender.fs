@@ -81,6 +81,7 @@ let private opFields (op: TreeOp<'Msg>) : (string * JVal) list =
         | TreeOp.UpdateState(target, _) -> [ "id", nodeIdValue target ]
         | TreeOp.UpdateAccessibility(target, _) -> [ "id", nodeIdValue target ]
         | TreeOp.UpdateTooltip(target, _) -> [ "id", nodeIdValue target ]
+        | TreeOp.AppendText(target, _) -> [ "id", nodeIdValue target ]
         | TreeOp.InsertChild(parentId, child) -> [ "parent_id", nodeIdValue parentId; "child_id", JStr child.Id ]
         | TreeOp.RemoveNode target -> [ "id", nodeIdValue target ]
         | TreeOp.MoveNode(target, newParentId) -> [ "id", nodeIdValue target; "new_parent_id", nodeIdValue newParentId ]

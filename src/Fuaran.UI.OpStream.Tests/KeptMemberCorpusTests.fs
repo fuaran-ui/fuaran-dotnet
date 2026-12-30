@@ -300,6 +300,7 @@ let rec private mayDrop (tree: Node<obj>) (op: TreeOp<obj>) : string -> PathSegm
         fun id p -> (id = t && under [ PathSegment.Key "state" ] p) || arms.Contains id
     | TreeOp.UpdateAccessibility(target, _) -> onTarget target (under [ PathSegment.Key "accessibility" ])
     | TreeOp.UpdateTooltip(target, _) -> onTarget target (under [ PathSegment.Key "tooltip" ])
+    | TreeOp.AppendText _ -> fun _ _ -> false
     | TreeOp.RemoveNode target ->
         let gone =
             Introspect.findNode target tree

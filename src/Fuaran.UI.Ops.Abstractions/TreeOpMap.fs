@@ -184,9 +184,9 @@ module TreeOp =
     /// failure rather than escaping the map.
     ///
     /// The `'Msg`-free ops (`UpdateProp`, `ReplaceBinding`, `UpdateStyle`, `PatchStyle`,
-    /// `UpdateAccessibility`, `UpdateTooltip`, `RemoveNode`, `MoveNode`,
+    /// `UpdateAccessibility`, `UpdateTooltip`, `AppendText`, `RemoveNode`, `MoveNode`,
     /// `ReorderChildren`) are re-tagged and can never refuse — `PropValue`,
-    /// `Binding<obj>`, `SemanticStyle`, `Accessibility`, `TextSource` and `NodeId`
+    /// `Binding<obj>`, `SemanticStyle`, `Accessibility`, `TextSource`, `string` and `NodeId`
     /// carry no message.
     let rec mapMsg (f: obj -> 'Msg option) (op: TreeOp<obj>) : Result<TreeOp<'Msg>, MapRefusal> =
         match op with
@@ -207,6 +207,8 @@ module TreeOp =
         | TreeOp.UpdateAccessibility(id, accessibility) -> Ok(TreeOp.UpdateAccessibility(id, accessibility))
 
         | TreeOp.UpdateTooltip(id, tooltip) -> Ok(TreeOp.UpdateTooltip(id, tooltip))
+
+        | TreeOp.AppendText(id, delta) -> Ok(TreeOp.AppendText(id, delta))
 
         | TreeOp.InsertChild(parentId, child) ->
             through "InsertChild" (addressed parentId) "child" f (fun m ->

@@ -140,6 +140,8 @@ let tests =
               Expect.isTrue
                   (isWithheld (TreeOp.UpdateTooltip(NodeId "recital", Some(TextSource.Literal "x"))))
                   "UpdateTooltip"
+
+              Expect.isTrue (isWithheld (TreeOp.AppendText(NodeId "recital", " more"))) "AppendText"
           }
 
           // ── Batch withholds if ANY inner op is withheld ──

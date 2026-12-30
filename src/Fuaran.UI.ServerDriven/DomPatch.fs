@@ -101,6 +101,9 @@ type DomPatch =
     | RemoveAttr of nodeId: string * name: string
     /// Replace the text content of the addressed node's body element.
     | SetText of nodeId: string * text: string
+    /// Append `delta` to the text content of the addressed node's body element
+    /// (Phase 2537 — streamed text in O(|delta|) wire bytes and DOM work).
+    | AppendText of nodeId: string * delta: string
     /// Replace the addressed node's outer HTML with a pre-rendered fragment
     /// (a kind swap or a wholesale node re-render).
     | ReplaceFragment of nodeId: string * html: string
@@ -128,6 +131,7 @@ module DomPatch =
         | SetAttr _ -> "SetAttr"
         | RemoveAttr _ -> "RemoveAttr"
         | SetText _ -> "SetText"
+        | AppendText _ -> "AppendText"
         | ReplaceFragment _ -> "ReplaceFragment"
         | InsertFragment _ -> "InsertFragment"
         | RemoveNode _ -> "RemoveNode"
@@ -141,6 +145,7 @@ module DomPatch =
             $"""{{"kind":"SetAttr","nodeId":{q nodeId},"name":{q name},"value":{q value}}}"""
         | RemoveAttr(nodeId, name) -> $"""{{"kind":"RemoveAttr","nodeId":{q nodeId},"name":{q name}}}"""
         | SetText(nodeId, text) -> $"""{{"kind":"SetText","nodeId":{q nodeId},"text":{q text}}}"""
+        | AppendText(nodeId, delta) -> $"""{{"kind":"AppendText","nodeId":{q nodeId},"delta":{q delta}}}"""
         | ReplaceFragment(nodeId, html) -> $"""{{"kind":"ReplaceFragment","nodeId":{q nodeId},"html":{q html}}}"""
         | InsertFragment(parentId, position, html) ->
             let p = position.ToString(inv)

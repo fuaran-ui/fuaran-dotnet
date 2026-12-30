@@ -19,7 +19,8 @@ module Fuaran.UI.Ops.TreeOpFootprint
 //  slot argument is in the footprint exactly as one in an ordered child list.
 //
 //  A VERTICAL op (`EditNode`, `UpdateProp`, `ReplaceBinding`, `UpdateStyle`,
-//  `PatchStyle`, `UpdateState`, `UpdateAccessibility`, `UpdateTooltip`)
+//  `PatchStyle`, `UpdateState`, `UpdateAccessibility`, `UpdateTooltip`,
+//  `AppendText`)
 //  rewrites one node in place, and is Core's
 //  `UpdateNode` footprint: the node read and content-written, every id of a
 //  subtree the op puts in read and content-written, and an UNKNOWN-PARENT
@@ -42,7 +43,7 @@ module Fuaran.UI.Ops.TreeOpFootprint
 //  Phase 500): a removal content-writes the whole subtree it destroys and
 //  names its parent, so a vertical op whose node the structural walk LOCATES
 //  needs no unknown-parent write, and is declared at the SLOT it changes —
-//  `kind` (EditNode, UpdateProp, ReplaceBinding), `state` (UpdateState),
+//  `kind` (EditNode, UpdateProp, ReplaceBinding, AppendText), `state` (UpdateState),
 //  `style` (UpdateStyle), `style.<field>` beside a read of `style`
 //  (PatchStyle), and `accessibility` / `tooltip` (UpdateAccessibility /
 //  UpdateTooltip, Phase 2527) — plus every id it puts in or takes out. A kind edit and a
@@ -150,7 +151,9 @@ let rec ofOp (op: TreeOp<'Msg>) : Fuaran.Core.Footprint =
     | TreeOp.PatchStyle(id, _)
     // Replaces one trait of the node's envelope (Phase 2527); neither holds a node.
     | TreeOp.UpdateAccessibility(id, _)
-    | TreeOp.UpdateTooltip(id, _) -> vertical id []
+    | TreeOp.UpdateTooltip(id, _)
+    // Appends text to a `Text` or `Markdown` node (Phase 2537); holds no node.
+    | TreeOp.AppendText(id, _) -> vertical id []
     // Replaces the node's `State` block, putting its `onLoading` / `onEmpty`
     // alternatives into the tree.
     | TreeOp.UpdateState(id, _) -> vertical id (Fuaran.UI.Ops.TreeOp.inserted op)
@@ -353,7 +356,9 @@ let private resolvedAt (state: Node<'Msg>) (after: Node<'Msg> option) (op: TreeO
                 (key id)
                 (Set.union (idsOf old) (idsOf (Fuaran.UI.Ops.TreeOp.inserted op))))
     | TreeOp.UpdateProp(id, _, _)
-    | TreeOp.ReplaceBinding(id, _, _) -> vertical id (fun node -> guarded [ "kind" ] [] (key id) (heldChange id node))
+    | TreeOp.ReplaceBinding(id, _, _)
+    // Appending text mutates the node's kind spec and is non-commutative on one node (Phase 2537).
+    | TreeOp.AppendText(id, _) -> vertical id (fun node -> guarded [ "kind" ] [] (key id) (heldChange id node))
     // The state block is replaced whole: its old alternatives out, the new in.
     | TreeOp.UpdateState(id, _) ->
         vertical id (fun node ->

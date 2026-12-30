@@ -296,7 +296,8 @@ let rec footprintErasingVerticalTerm (op: TreeOp<obj>) : Fuaran.Core.Footprint =
     | TreeOp.PatchStyle _
     | TreeOp.UpdateState _
     | TreeOp.UpdateAccessibility _
-    | TreeOp.UpdateTooltip _ ->
+    | TreeOp.UpdateTooltip _
+    | TreeOp.AppendText _ ->
         { footprintOfTreeOp op with
             UnknownParentWrites = Set.empty }
     | TreeOp.Batch inner ->

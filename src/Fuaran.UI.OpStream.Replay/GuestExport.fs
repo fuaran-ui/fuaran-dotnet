@@ -447,6 +447,7 @@ module GuestImport =
         | TreeOp.UpdateState(id, state) -> TreeOp.UpdateState(f id, state)
         | TreeOp.UpdateAccessibility(id, accessibility) -> TreeOp.UpdateAccessibility(f id, accessibility)
         | TreeOp.UpdateTooltip(id, tooltip) -> TreeOp.UpdateTooltip(f id, tooltip)
+        | TreeOp.AppendText(id, delta) -> TreeOp.AppendText(f id, delta)
         | TreeOp.InsertChild(parentId, child) -> TreeOp.InsertChild(f parentId, mapTreeIds f child)
         | TreeOp.RemoveNode id -> TreeOp.RemoveNode(f id)
         | TreeOp.MoveNode(id, newParentId) -> TreeOp.MoveNode(f id, f newParentId)

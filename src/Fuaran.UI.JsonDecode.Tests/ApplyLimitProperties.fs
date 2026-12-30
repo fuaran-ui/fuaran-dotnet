@@ -106,6 +106,9 @@ let rec private aim (op: TreeOp<obj>) : Gen<TreeOp<obj>> =
         | TreeOp.UpdateTooltip(_, tooltip) ->
             let! t = pick nodeTargets
             return TreeOp.UpdateTooltip(t, tooltip)
+        | TreeOp.AppendText(_, delta) ->
+            let! t = pick nodeTargets
+            return TreeOp.AppendText(t, delta)
         | TreeOp.InsertChild(_, child) ->
             let! p = pick parents
             return TreeOp.InsertChild(p, child)

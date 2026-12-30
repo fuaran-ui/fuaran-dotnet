@@ -95,6 +95,7 @@ let private everyCase: (TreeOp<Msg> * string * NodeId list) list =
       TreeOp.UpdateState(NodeId "k", Defaults.stateBehaviour<Msg>), "UpdateState", [ NodeId "k" ]
       TreeOp.UpdateAccessibility(NodeId "k", Defaults.Accessibility.empty), "UpdateAccessibility", [ NodeId "k" ]
       TreeOp.UpdateTooltip(NodeId "k", None), "UpdateTooltip", [ NodeId "k" ]
+      TreeOp.AppendText(NodeId "k", " more"), "AppendText", [ NodeId "k" ]
       TreeOp.InsertChild(NodeId "p", leaf "c"), "InsertChild", [ NodeId "p" ]
       TreeOp.RemoveNode(NodeId "k"), "RemoveNode", [ NodeId "k" ]
       TreeOp.MoveNode(NodeId "k", NodeId "p"), "MoveNode", [ NodeId "k"; NodeId "p" ]
@@ -738,6 +739,27 @@ let tests =
 
                       Expect.isTrue (bothOrdersApply inPlaceBase change restyle) "both orders apply"
                       Expect.isTrue (commuteAt inPlaceBase change restyle) "to one tree"
+          }
+
+          test
+              "base-aware: AppendText is ordered against itself and independent of style/tooltip on one Text node (Phase 2537)" {
+              let textTree: Node<Msg> =
+                  Fuaran.box
+                      "root"
+                      { Defaults.box<Msg> with
+                          Children = [ Fuaran.text "t1" "Hello"; Fuaran.text "t2" "Other" ] }
+
+              let a1 = TreeOp.AppendText(NodeId "t1", " A")
+              let a2 = TreeOp.AppendText(NodeId "t1", " B")
+              let aOther = TreeOp.AppendText(NodeId "t2", "!")
+              let tip = TreeOp.UpdateTooltip(NodeId "t1", Some(TextSource.Literal "streamed"))
+
+              Expect.isFalse (independentAt textTree a1 a2) "two AppendText ops on one node are non-commutative"
+              Expect.isFalse (commuteAt textTree a1 a2) "concatenation order matters"
+              Expect.isTrue (independentAt textTree a1 tip) "AppendText and UpdateTooltip on one node are independent"
+              Expect.isTrue (commuteAt textTree a1 tip) "AppendText and UpdateTooltip commute to one tree"
+              Expect.isTrue (independentAt textTree a1 aOther) "AppendText on distinct nodes are independent"
+              Expect.isTrue (commuteAt textTree a1 aOther) "AppendText on distinct nodes commute"
           }
 
           test "base-aware: what reads or rewrites a child list stays ordered against a change of it (Phase 2691)" {

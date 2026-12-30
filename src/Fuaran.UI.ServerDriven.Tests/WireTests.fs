@@ -33,6 +33,15 @@ let domPatchTests =
                   "quotes + newline escaped"
           }
 
+          test "AppendText carries nodeId and delta with canonical string escaping (Phase 2537)" {
+              Expect.equal
+                  (DomPatch.encode (DomPatch.AppendText("reply", "a\"b\nc")))
+                  """{"kind":"AppendText","nodeId":"reply","delta":"a\"b\nc"}"""
+                  "AppendText shape"
+
+              Expect.equal (DomPatch.kind (DomPatch.AppendText("reply", "x"))) "AppendText" "kind discriminator"
+          }
+
           test "ReplaceFragment / InsertFragment carry HTML; position is invariant-culture" {
               Expect.equal
                   (DomPatch.encode (DomPatch.ReplaceFragment("n", "<div>hi</div>")))

@@ -119,6 +119,9 @@ let private decodePatch (where: string) (v: JVal) : DomPatch =
     | Some(_, JStr "SetText") ->
         let m = closed where [ "kind"; "nodeId"; "text" ] v
         DomPatch.SetText(s "nodeId" m, s "text" m)
+    | Some(_, JStr "AppendText") ->
+        let m = closed where [ "kind"; "nodeId"; "delta" ] v
+        DomPatch.AppendText(s "nodeId" m, s "delta" m)
     | Some(_, JStr "ReplaceFragment") ->
         let m = closed where [ "kind"; "nodeId"; "html" ] v
         DomPatch.ReplaceFragment(s "nodeId" m, s "html" m)

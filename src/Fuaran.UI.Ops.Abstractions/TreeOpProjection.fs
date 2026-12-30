@@ -51,6 +51,7 @@ module TreeOp =
         | TreeOp.UpdateState _ -> "UpdateState"
         | TreeOp.UpdateAccessibility _ -> "UpdateAccessibility"
         | TreeOp.UpdateTooltip _ -> "UpdateTooltip"
+        | TreeOp.AppendText _ -> "AppendText"
         | TreeOp.InsertChild _ -> "InsertChild"
         | TreeOp.RemoveNode _ -> "RemoveNode"
         | TreeOp.MoveNode _ -> "MoveNode"
@@ -75,6 +76,7 @@ module TreeOp =
         | TreeOp.UpdateState(id, _)
         | TreeOp.UpdateAccessibility(id, _)
         | TreeOp.UpdateTooltip(id, _)
+        | TreeOp.AppendText(id, _)
         | TreeOp.RemoveNode id -> [ id ]
         | TreeOp.InsertChild(parentId, _)
         | TreeOp.ReorderChildren(parentId, _) -> [ parentId ]
@@ -122,6 +124,7 @@ module TreeOp =
         | TreeOp.PatchStyle _
         | TreeOp.UpdateAccessibility _
         | TreeOp.UpdateTooltip _
+        | TreeOp.AppendText _
         | TreeOp.RemoveNode _
         | TreeOp.MoveNode _
         | TreeOp.ReorderChildren _ -> []

@@ -2563,6 +2563,51 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
 
         setNode target (fun n -> { n with Tooltip = tooltip } |> rekeep [ PathSegment.Key "tooltip" ] brought) root
 
+    | TreeOp.AppendText(target, delta) ->
+        // Phase 2537 — append a string delta to the literal text of a `Text`
+        // or `Markdown` node; every other kind and every non-literal text
+        // source is refused with `KindMismatch`.
+        root
+        |> rewriteNode target (fun targetNode ->
+            let refusal (detail: string) =
+                Error(
+                    kindMismatch
+                        (sprintf
+                            "AppendText on node '%s' (%s): %s"
+                            (match target with
+                             | NodeId s -> s)
+                            (kindName targetNode.Kind)
+                            detail)
+                        { ApplyHint.empty with
+                            NodeKind = Some(kindName targetNode.Kind)
+                            Suggestion =
+                                Some
+                                    "AppendText applies only to Text and Markdown nodes whose Text is a Literal; use UpdateProp or EditNode for other kinds or non-literal text." }
+                )
+
+            match targetNode.Kind with
+            | NodeKind.Text spec ->
+                match spec.Text with
+                | TextSource.Literal existing ->
+                    Ok
+                        { targetNode with
+                            Kind =
+                                NodeKind.Text
+                                    { spec with
+                                        Text = TextSource.Literal(existing + delta) } }
+                | _ -> refusal "target Text node does not carry a Literal text source"
+            | NodeKind.Markdown spec ->
+                match spec.Text with
+                | TextSource.Literal existing ->
+                    Ok
+                        { targetNode with
+                            Kind =
+                                NodeKind.Markdown
+                                    { spec with
+                                        Text = TextSource.Literal(existing + delta) } }
+                | _ -> refusal "target Markdown node does not carry a Literal text source"
+            | _ -> refusal "AppendText targets only Text and Markdown nodes")
+
     // The structural legs run through `Fuaran.Core.Ops` (Phase 379). See the
     // Core.Ops delegation block above for the witnesses + rejection mapping.
     | TreeOp.InsertChild(parentId, child) -> applyStructural (StructuralOp.InsertChild(parentId, child)) root
@@ -2698,6 +2743,7 @@ let rec private keepsShape (op: TreeOp<'Msg>) : bool =
     | TreeOp.PatchStyle _
     | TreeOp.UpdateAccessibility _
     | TreeOp.UpdateTooltip _
+    | TreeOp.AppendText _
     | TreeOp.ReorderChildren _ -> true
     | TreeOp.Batch inner -> inner |> List.forall keepsShape
     | _ -> false

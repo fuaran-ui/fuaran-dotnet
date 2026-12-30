@@ -130,6 +130,7 @@ let records: Map<string, (string * Shape) list> =
 let ops: Map<string, (string * Shape) list> =
     Map.ofList
         [
+            "AppendText", [ "$type", Shape.Leaf; "delta", Shape.Leaf; "target", Shape.Leaf ]
             "Batch", [ "$type", Shape.Leaf; "ops", Shape.List(Shape.Op) ]
             "EditNode", [ "$type", Shape.Leaf; "newKind", Shape.Kind; "target", Shape.Leaf ]
             "InsertChild", [ "$type", Shape.Leaf; "child", Shape.Node; "parentId", Shape.Leaf ]

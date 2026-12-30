@@ -327,6 +327,11 @@ type TreeOp<'Msg> =
     /// Set the addressed node's `Tooltip`, or clear it with `None` (Phase 2527).
     | UpdateTooltip of NodeId * tooltip: TextSource option
 
+    /// Append `delta` to the literal text of a `Text` or `Markdown` node
+    /// (Phase 2537). Applying to any other kind, or to a non-literal text
+    /// source, is refused with `KindMismatch`.
+    | AppendText of NodeId * delta: string
+
     /// Append a child to the addressed parent's `Children`. The op carries
     /// no ordinal — the 681–687 wave removed `position` from every
     /// structural op — so insertion is always an append; ordering is

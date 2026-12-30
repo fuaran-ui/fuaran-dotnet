@@ -1802,6 +1802,11 @@ let rec private genOpSized (size: int) : Gen<TreeOp<obj>> =
               return TreeOp.UpdateTooltip(NodeId target, hint |> Option.map TextSource.Literal)
           }
           gen {
+              let! target = genNonEmptyString
+              let! delta = Gen.oneof [ Gen.constant ""; genNonEmptyString ]
+              return TreeOp.AppendText(NodeId target, delta)
+          }
+          gen {
               let! parent = genNonEmptyString
               let! child = genNodeSized 2
               return TreeOp.InsertChild(NodeId parent, child)

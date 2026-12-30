@@ -347,6 +347,34 @@ const cases = [
             assert.equal(field.getAttribute("data-fuaran-field-error"), "Required.");
             assert.equal(input.hasAttribute("data-fuaran-field-error"), false);
         }
+    },
+    {
+        // Phase 2537: AppendText appends delta to the body element without replacing
+        // the wrapper or its tooltip sibling.
+        name: "a node's AppendText appends to its body, leaving the wrapper and hint intact",
+        subject: "liveShim",
+        mutate: (src) => src.replace('case "AppendText": {', 'case "AppendText": { break;'),
+        run: (source) => {
+            const document = new StubDocument();
+            const wrapper = new StubElement("div", { "data-fuaran-node-id": "reply-1" });
+            const body = new StubElement("span");
+            body.textContent = "Hello";
+            const hint = new StubElement("span", { class: "fuaran-tooltip" });
+            hint.textContent = "a hint";
+            wrapper.appendChild(body);
+            wrapper.appendChild(hint);
+            document.body.appendChild(wrapper);
+
+            loadInto(source, { document }).window.FuaranLive.applyPatches([
+                { kind: "AppendText", nodeId: "reply-1", delta: " world" },
+                { kind: "AppendText", nodeId: "reply-1", delta: "" },
+                { kind: "AppendText", nodeId: "reply-1", delta: "!" }
+            ]);
+
+            assert.equal(body.textContent, "Hello world!");
+            assert.equal(hint.textContent, "a hint");
+            assert.equal(wrapper.children.length, 2);
+        }
     }
 ];
 

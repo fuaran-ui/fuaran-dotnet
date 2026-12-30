@@ -224,6 +224,8 @@ let private pins: (string * string) list =
       """{"$type":"UpdateAccessibility","accessibility":{"describedBy":"d","hidden":{"$type":"State","defaultValue":true,"key":"h"},"label":{"$type":"Static","value":"L"}},"target":"m"}"""
       "updatetooltip-some", """{"$type":"UpdateTooltip","target":"m","tooltip":"Tip"}"""
       "updatetooltip-none", """{"$type":"UpdateTooltip","target":"m"}"""
+      "appendtext", """{"$type":"AppendText","delta":" world","target":"m"}"""
+      "appendtext-empty", """{"$type":"AppendText","delta":"","target":"m"}"""
       "insertchild",
       """{"$type":"InsertChild","child":{"id":"m","kind":{"$type":"Markdown","text":"Body"}},"parentId":"dash"}"""
       "removenode", """{"$type":"RemoveNode","target":"m\"q"}"""

@@ -1144,6 +1144,7 @@ After the initial emission, subsequent turns can edit the tree via `Fuaran.UI.Op
 | **`UpdateState`** | Replace `StateBehaviour` wholesale. | "Update the Skeleton onLoading slot to use a different shape." |
 | **`UpdateAccessibility`** | Replace the node's `accessibility` record wholesale – a member the payload leaves out is cleared, and `{}` removes the trait. | "Describe this chart by its caption node." |
 | **`UpdateTooltip`** | Set the node's `tooltip`; leave the `tooltip` member out to clear it. | "Add a hint to this metric saying when it refreshes." |
+| **`AppendText`** | Append a string delta to the literal text of a `Text` or `Markdown` node (refuses other kinds or non-literal text with `KindMismatch`). | "Stream the next token chunk onto the reply node." |
 | **`InsertChild`** | **Append** a new child to a parent. | "Add a Markdown summary to the dashboard." |
 | **`RemoveNode`** | Remove a node. | "Drop the deprecated progress bar." |
 | **`MoveNode`** | Move a subtree to a different parent, **appending** it there. | "Move the Metric from the header into the sidebar." |

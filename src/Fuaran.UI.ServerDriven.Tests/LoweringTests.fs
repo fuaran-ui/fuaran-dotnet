@@ -414,6 +414,20 @@ module private Dom =
                 match el with
                 | Element(tag, attrs, _) -> Element(tag, attrs, (if text = "" then [] else [ Text text ]))
                 | Text _ -> failtest "a text patch reached a text node")
+        | DomPatch.AppendText(id, delta) ->
+            onNode id (fun el ->
+                match el with
+                | Element(tag, attrs, children) ->
+                    let next =
+                        if delta = "" then
+                            children
+                        else
+                            match List.rev children with
+                            | Text existing :: rest -> List.rev (Text(existing + delta) :: rest)
+                            | _ -> children @ [ Text delta ]
+
+                    Element(tag, attrs, next)
+                | Text _ -> failtest "an append-text patch reached a text node")
         | DomPatch.ReplaceFragment(id, html) -> dom |> List.collect (rewrite id (fun _ -> parse html))
         | other -> failtestf "the law drew a patch the applier does not model: %A" other
 
@@ -455,7 +469,7 @@ let private leafOf (id: string) (r: Rng) : Node<obj> =
     let label = TextSource.Literal(pick texts r)
 
     let node: Node<obj> =
-        match below 7 r with
+        match below 8 r with
         | 0 ->
             Fuaran.heading
                 id
@@ -483,6 +497,7 @@ let private leafOf (id: string) (r: Rng) : Node<obj> =
                     Label = label
                     Rel = Some "nofollow"
                     Target = Some "_blank" }
+        | 6 -> Fuaran.textSpec id { Text = label }
         | _ -> Fuaran.markdown id "a *body*"
 
     if below 3 r = 0 then
@@ -526,6 +541,15 @@ let private opFor (node: Node<obj>) (r: Rng) : TreeOp<obj> =
         | 1 -> prop "Target" (optional [ "_blank"; "_self"; "named" ] r)
         | 2 -> prop "Download" (PropValue.Wire(JBool(below 2 r = 0)))
         | _ -> prop "Label" (text r)
+    | NodeKind.Text _ ->
+        match below 3 r with
+        | 0 -> TreeOp.AppendText(id, pick texts r)
+        | 1 -> TreeOp.EditNode(id, NodeKind.Text { Text = TextSource.Literal(pick texts r) })
+        | _ -> prop "Text" (text r)
+    | NodeKind.Markdown _ ->
+        match below 2 r with
+        | 0 -> TreeOp.AppendText(id, pick texts r)
+        | _ -> prop "Text" (text r)
     | _ -> prop "Text" (text r)
 
 /// One generated (tree, op script).
@@ -571,6 +595,7 @@ let private lawHolds (slotOf: NodeKind<obj> -> string -> Lowering.PropSlot optio
 /// Every mapped prop, on a node that bears it.
 let private mapped: (Node<obj> * string) list =
     let heading = Fuaran.heading "x" { Defaults.heading with Level = 3 }
+    let textNode = Fuaran.text "x" "hello"
     let badge = Fuaran.badge "x" Defaults.badge
     let button = Fuaran.button "x" Defaults.button<obj>
     let icon = Fuaran.iconSpec "x" { Defaults.icon with Icon = "star" }
@@ -584,6 +609,7 @@ let private mapped: (Node<obj> * string) list =
                 Download = true }
 
     [ heading, "Text"
+      textNode, "Text"
       badge, "Label"
       button, "Label"
       icon, "Icon"
@@ -688,7 +714,7 @@ let granularTests =
 
               Expect.equal
                   kinds
-                  (set [ "SetText"; "SetAttr"; "RemoveAttr"; "ReplaceFragment" ])
+                  (set [ "SetText"; "AppendText"; "SetAttr"; "RemoveAttr"; "ReplaceFragment" ])
                   "the generated scripts reach every arm"
           }
 
@@ -777,4 +803,181 @@ let traitTests =
               match lowered (page heading) (page edited) with
               | [ DomPatch.ReplaceFragment("h", _) ] -> ()
               | other -> failtestf "expected one fragment of the edited node, got %A" other
+          } ]
+
+// ─── Phase 2537: AppendText lowering and 32,000-character streamed reading ──
+
+[<Tests>]
+let appendTextTests =
+    testList
+        "Phase 2537 - AppendText lowering and streamed-text cost"
+        [ test "AppendText on literal Text lowers to DomPatch.AppendText and matches re-render" {
+              let start = dash [ Fuaran.text "reply" "Hello" ]
+
+              let ops =
+                  [ TreeOp.AppendText(NodeId "reply", " <world> & ")
+                    TreeOp.AppendText(NodeId "reply", "done") ]
+
+              let patches = Lowering.lowerScript serverRender start ops
+
+              Expect.equal
+                  patches
+                  [ DomPatch.AppendText("reply", " <world> & ")
+                    DomPatch.AppendText("reply", "done") ]
+                  "each delta lowers to one AppendText patch"
+
+              let after =
+                  ops
+                  |> List.fold
+                      (fun t op ->
+                          match Fuaran.UI.Ops.Apply.apply op t with
+                          | Ok t' -> t'
+                          | Error e -> failtestf "apply failed: %A" e)
+                      start
+
+              let patched = patches |> List.fold (Dom.apply true) (Dom.parse (serverRender start))
+              let rendered = Dom.parse (serverRender after)
+              Expect.equal patched rendered "patched DOM equals re-rendered fragment"
+          }
+
+          test "AppendText on Markdown lowers to ReplaceFragment so parsed markup stays exact" {
+              let start = dash [ Fuaran.markdown "reply" "Hello " ]
+              let op = TreeOp.AppendText(NodeId "reply", "**world**")
+              let patches = Lowering.lowerScript serverRender start [ op ]
+
+              match patches with
+              | [ DomPatch.ReplaceFragment("reply", html) ] ->
+                  Expect.stringContains html "<strong>world</strong>" "parsed Markdown HTML is preserved"
+              | other -> failtestf "expected ReplaceFragment for Markdown, got %A" other
+          }
+
+          test "Phase 2537 - streamed 32,000-character answer reading (2,000 x 16-char deltas)" {
+              let deltaCount = 2_000
+              let chunk = "streamed-token! " // 16 chars
+              Expect.equal chunk.Length 16 "16-char delta"
+
+              let textStart = dash [ Fuaran.text "reply" "" ]
+              let mdStart = dash [ Fuaran.markdown "reply" "" ]
+
+              // Warm up tiered JIT for both paths on throwaway trees before timing.
+              for _ in 1..200 do
+                  let t1 =
+                      match Fuaran.UI.Ops.Apply.apply (TreeOp.AppendText(NodeId "reply", chunk)) textStart with
+                      | Ok t -> t
+                      | Error e -> failtestf "warmup failed: %A" e
+
+                  let ps1 =
+                      Lowering.lowerOp serverRender t1 (TreeOp.AppendText(NodeId "reply", chunk))
+
+                  let _ = FrameWire.encodeSse { Seq = 1; Patches = ps1; Effects = [] }
+
+                  let mdOp =
+                      TreeOp.EditNode(
+                          NodeId "reply",
+                          NodeKind.Markdown
+                              { Defaults.markdown with
+                                  Text = TextSource.Literal chunk }
+                      )
+
+                  let t2 =
+                      match Fuaran.UI.Ops.Apply.apply mdOp mdStart with
+                      | Ok t -> t
+                      | Error e -> failtestf "warmup failed: %A" e
+
+                  let ps2 = Lowering.lowerOp serverRender t2 mdOp
+                  let _ = FrameWire.encodeSse { Seq = 1; Patches = ps2; Effects = [] }
+                  ()
+
+              let measureStream (start: Node<obj>) (makeOp: int -> string -> TreeOp<obj>) =
+                  let mutable tree = start
+                  let mutable totalBytes = 0L
+                  let mutable lastBytes = 0
+                  let timesMs = Array.zeroCreate<float> deltaCount
+                  let sw = System.Diagnostics.Stopwatch()
+                  let sb = System.Text.StringBuilder(deltaCount * chunk.Length)
+
+                  for i in 0 .. deltaCount - 1 do
+                      sb.Append(chunk) |> ignore
+                      let op = makeOp i (sb.ToString())
+                      sw.Restart()
+
+                      let nextTree =
+                          match Fuaran.UI.Ops.Apply.apply op tree with
+                          | Ok t -> t
+                          | Error e -> failtestf "delta %d failed: %A" i e
+
+                      let patches = Lowering.lowerOp serverRender nextTree op
+
+                      let sse =
+                          FrameWire.encodeSse
+                              { Seq = i + 1
+                                Patches = patches
+                                Effects = [] }
+
+                      sw.Stop()
+                      tree <- nextTree
+                      let bytes = System.Text.Encoding.UTF8.GetByteCount sse
+                      totalBytes <- totalBytes + int64 bytes
+                      lastBytes <- bytes
+                      timesMs[i] <- sw.Elapsed.TotalMilliseconds
+
+                  let meanMs = Array.average timesMs
+                  let worstMs = Array.max timesMs
+                  let sorted = Array.sort timesMs
+                  let p95Ms = sorted[int (float (deltaCount - 1) * 0.95)]
+                  let tail100MeanMs = timesMs[deltaCount - 100 ..] |> Array.average
+                  meanMs, p95Ms, worstMs, tail100MeanMs, lastBytes, totalBytes
+
+              let appendMean, appendP95, appendWorst, appendTail, appendLastBytes, appendTotalBytes =
+                  measureStream textStart (fun _ _ -> TreeOp.AppendText(NodeId "reply", chunk))
+
+              let replaceMean, replaceP95, replaceWorst, replaceTail, replaceLastBytes, replaceTotalBytes =
+                  measureStream mdStart (fun _ full ->
+                      TreeOp.EditNode(
+                          NodeId "reply",
+                          NodeKind.Markdown
+                              { Defaults.markdown with
+                                  Text = TextSource.Literal full }
+                      ))
+
+              printfn "Phase 2537 streamed-answer reading (32,000 chars = %d x 16-char deltas):" deltaCount
+
+              printfn
+                  "  AppendText (Text -> DomPatch.AppendText): mean=%.4f ms  p95=%.4f ms  tail100=%.4f ms  worst=%.4f ms  frame=%d B  total=%d B"
+                  appendMean
+                  appendP95
+                  appendTail
+                  appendWorst
+                  appendLastBytes
+                  appendTotalBytes
+
+              printfn
+                  "  Whole-node replace (Markdown -> ReplaceFragment): mean=%.4f ms  p95=%.4f ms  tail100=%.4f ms  worst=%.4f ms  frame@32k=%d B  total=%d B"
+                  replaceMean
+                  replaceP95
+                  replaceTail
+                  replaceWorst
+                  replaceLastBytes
+                  replaceTotalBytes
+
+              // Structural assertions: AppendText frame size is constant O(|delta|) and orders of magnitude smaller than whole-node replace.
+              Expect.isLessThan
+                  appendLastBytes
+                  200
+                  "AppendText SSE frame is O(|delta|), under 200 bytes even at 32,000 chars"
+
+              Expect.isGreaterThan
+                  replaceLastBytes
+                  32_000
+                  "whole-node replace frame carries the full 32,000-char rendered HTML"
+
+              Expect.isLessThan
+                  appendTotalBytes
+                  (replaceTotalBytes / 50L)
+                  "AppendText total wire traffic is >50x smaller"
+
+              Expect.isLessThan
+                  appendTail
+                  replaceTail
+                  "AppendText tail latency at 32,000 chars beats whole-node Markdown re-render"
           } ]

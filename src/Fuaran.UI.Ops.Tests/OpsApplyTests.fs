@@ -1002,6 +1002,76 @@ let tests =
                   | Ok _ -> failtest "an unknown target applied"
           }
 
+          test "AppendText appends to literal Text and Markdown nodes and preserves citations (Phase 2537)" {
+              let textNode: Node<Msg> = Fuaran.text "reply-text" "Hello"
+
+              let textAfter =
+                  applyOk (TreeOp.AppendText(NodeId "reply-text", " world")) textNode
+                  |> applyOk (TreeOp.AppendText(NodeId "reply-text", ""))
+                  |> applyOk (TreeOp.AppendText(NodeId "reply-text", "!"))
+
+              match textAfter.Kind with
+              | NodeKind.Text { Text = TextSource.Literal s } -> Expect.equal s "Hello world!" "Text appended"
+              | other -> failtestf "expected literal Text, got %A" other
+
+              let citedMd: Node<Msg> =
+                  Fuaran.markdownSpec
+                      "reply-md"
+                      { Text = TextSource.Literal "Answer"
+                        Citations =
+                          [ { Name = "src-1"
+                              Reference = "doc-1"
+                              Label = Some(TextSource.Literal "Source 1") } ] }
+
+              let mdAfter = applyOk (TreeOp.AppendText(NodeId "reply-md", " **bold**")) citedMd
+
+              match mdAfter.Kind with
+              | NodeKind.Markdown { Text = TextSource.Literal s
+                                    Citations = cites } ->
+                  Expect.equal s "Answer **bold**" "Markdown appended"
+                  Expect.equal cites.Length 1 "Citations preserved"
+              | other -> failtestf "expected literal Markdown, got %A" other
+          }
+
+          test "AppendText refuses non-text kinds, non-literal text sources, and missing targets (Phase 2537)" {
+              let nonTextNodes: (string * Node<Msg>) list =
+                  [ "Metric", revenueMetric
+                    "Heading",
+                    Fuaran.heading
+                        "h"
+                        { Defaults.heading with
+                            Text = TextSource.Literal "Title" }
+                    "Badge",
+                    Fuaran.badge
+                        "b"
+                        { Defaults.badge with
+                            Label = TextSource.Literal "New" }
+                    "Box", Fuaran.box "box" Defaults.box<Msg> ]
+
+              for label, node in nonTextNodes do
+                  match Apply.apply (TreeOp.AppendText(NodeId node.Id, "x")) node with
+                  | Error e ->
+                      Expect.equal e.Code ApplyErrorCode.KindMismatch $"{label} refused with KindMismatch"
+                      Expect.equal e.Hint.NodeKind (Some label) $"{label} hint names kind"
+                  | Ok _ -> failtestf "AppendText should refuse %s" label
+
+              let nonLiteralNodes: Node<Msg> list =
+                  [ Fuaran.textSpec "t-i18n" { Text = TextSource.I18n("k", Map.empty) }
+                    Fuaran.markdownSpec
+                        "m-bound"
+                        { Defaults.markdown with
+                            Text = TextSource.Bound(Binding.State("s", None)) } ]
+
+              for node in nonLiteralNodes do
+                  match Apply.apply (TreeOp.AppendText(NodeId node.Id, "x")) node with
+                  | Error e -> Expect.equal e.Code ApplyErrorCode.KindMismatch $"{node.Id} non-literal refused"
+                  | Ok _ -> failtestf "AppendText should refuse non-literal %s" node.Id
+
+              match Apply.apply (TreeOp.AppendText(NodeId "ghost", "x")) revenueMetric with
+              | Error e -> Expect.equal e.Code ApplyErrorCode.NodeNotFound "missing target is NodeNotFound"
+              | Ok _ -> failtest "missing target applied"
+          }
+
           test "ErrorRender.render writes the canonical escape, the same bytes on every compile target" {
               // Phase 2064 — one implementation over `JVal`. The .NET writer used
               // to escape `<` as `\u003C` and non-ASCII as `\uXXXX` while the

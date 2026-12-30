@@ -44,6 +44,7 @@ module Fuaran.UI.Ops.OpNotation
 //    UpdateState      `<id>: state → <slot>=<node> …`  (or `(cleared)`)
 //    UpdateAccessibility `<id>: accessibility → <k>=<v> …` (or `(cleared)`)
 //    UpdateTooltip    `<id>: tooltip → <text>`         (or `(cleared)`)
+//    AppendText       `<id>: text += <delta>`
 //    InsertChild      `<parentId>: + child <node>`
 //    RemoveNode       `<id>: - node`
 //    MoveNode         `<id>: move → parent <newParentId>`
@@ -315,6 +316,7 @@ let rec private opLines (depth: int) (op: TreeOp<'Msg>) : string list =
           + (match tooltip with
              | Some text -> wireText (Fuaran.UI.Generated.encodeTextSourceJson text)
              | None -> "(cleared)") ]
+    | TreeOp.AppendText(id, delta) -> [ pad + nodeIdText id + ": text += " + wireText (JStr delta) ]
     | TreeOp.InsertChild(parentId, child) -> [ pad + nodeIdText parentId + ": + child " + nodeSummary child ]
     | TreeOp.RemoveNode id -> [ pad + nodeIdText id + ": - node" ]
     | TreeOp.MoveNode(id, newParentId) -> [ pad + nodeIdText id + ": move → parent " + nodeIdText newParentId ]

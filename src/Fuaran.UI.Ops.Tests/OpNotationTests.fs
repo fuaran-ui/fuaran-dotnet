@@ -100,6 +100,7 @@ let private allCases =
       "UpdateState"
       "UpdateAccessibility"
       "UpdateTooltip"
+      "AppendText"
       "InsertChild"
       "RemoveNode"
       "MoveNode"

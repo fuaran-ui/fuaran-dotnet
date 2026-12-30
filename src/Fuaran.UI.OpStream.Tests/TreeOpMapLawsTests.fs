@@ -107,6 +107,7 @@ let private opKindName (op: TreeOp<obj>) : string =
     | TreeOp.UpdateState _ -> "UpdateState"
     | TreeOp.UpdateAccessibility _ -> "UpdateAccessibility"
     | TreeOp.UpdateTooltip _ -> "UpdateTooltip"
+    | TreeOp.AppendText _ -> "AppendText"
     | TreeOp.InsertChild _ -> "InsertChild"
     | TreeOp.RemoveNode _ -> "RemoveNode"
     | TreeOp.MoveNode _ -> "MoveNode"

@@ -365,7 +365,8 @@ module PageLayers =
         | TreeOp.PatchStyle(NodeId id, _)
         | TreeOp.UpdateState(NodeId id, _)
         | TreeOp.UpdateAccessibility(NodeId id, _)
-        | TreeOp.UpdateTooltip(NodeId id, _) -> [ id ]
+        | TreeOp.UpdateTooltip(NodeId id, _)
+        | TreeOp.AppendText(NodeId id, _) -> [ id ]
         | TreeOp.Batch ops -> ops |> List.collect rewritten
         | TreeOp.InsertChild _
         | TreeOp.RemoveNode _

@@ -1,5 +1,20 @@
 [
   {
+    "name": "op-appendtext",
+    "notation": "reply-1: text \u002B=  world",
+    "op": "{\u0022$type\u0022:\u0022AppendText\u0022,\u0022delta\u0022:\u0022 world\u0022,\u0022target\u0022:\u0022reply-1\u0022}"
+  },
+  {
+    "name": "op-appendtext (phase 2537 empty delta)",
+    "notation": "reply-1: text \u002B= ",
+    "op": "{\u0022$type\u0022:\u0022AppendText\u0022,\u0022delta\u0022:\u0022\u0022,\u0022target\u0022:\u0022reply-1\u0022}"
+  },
+  {
+    "name": "op-appendtext (phase 2537 multiline unicode)",
+    "notation": "reply-1: text \u002B= \n\u2014 caf\u00E9 \u2713",
+    "op": "{\u0022$type\u0022:\u0022AppendText\u0022,\u0022delta\u0022:\u0022\\u000a\u2014 caf\u00E9 \u2713\u0022,\u0022target\u0022:\u0022reply-1\u0022}"
+  },
+  {
     "name": "op-batch",
     "notation": "batch (2 ops):\n  metric-1: style \u2192 emphasis=Loud tone=Success weight=Spacious\n  metric-1: - node",
     "op": "{\u0022$type\u0022:\u0022Batch\u0022,\u0022ops\u0022:[{\u0022$type\u0022:\u0022UpdateStyle\u0022,\u0022style\u0022:{\u0022emphasis\u0022:\u0022Loud\u0022,\u0022tone\u0022:\u0022Success\u0022,\u0022weight\u0022:\u0022Spacious\u0022},\u0022target\u0022:\u0022metric-1\u0022},{\u0022$type\u0022:\u0022RemoveNode\u0022,\u0022target\u0022:\u0022metric-1\u0022}]}"

@@ -51,6 +51,7 @@ let tests =
                     TreeOp.UpdateState(NodeId "k", Defaults.stateBehaviour<Msg>), OpKind.UpdateState
                     TreeOp.UpdateAccessibility(NodeId "k", Defaults.Accessibility.empty), OpKind.UpdateAccessibility
                     TreeOp.UpdateTooltip(NodeId "k", None), OpKind.UpdateTooltip
+                    TreeOp.AppendText(NodeId "k", " more"), OpKind.AppendText
                     TreeOp.InsertChild(NodeId "p", leafChild), OpKind.InsertChild
                     TreeOp.RemoveNode(NodeId "k"), OpKind.RemoveNode
                     TreeOp.MoveNode(NodeId "k", NodeId "p"), OpKind.MoveNode
@@ -74,6 +75,7 @@ let tests =
                     OpKind.UpdateState, "UpdateState"
                     OpKind.UpdateAccessibility, "UpdateAccessibility"
                     OpKind.UpdateTooltip, "UpdateTooltip"
+                    OpKind.AppendText, "AppendText"
                     OpKind.InsertChild, "InsertChild"
                     OpKind.RemoveNode, "RemoveNode"
                     OpKind.MoveNode, "MoveNode"
@@ -102,6 +104,7 @@ let tests =
                     TreeOp.UpdateState(NodeId "k", Defaults.stateBehaviour<Msg>), Some "k"
                     TreeOp.UpdateAccessibility(NodeId "k", Defaults.Accessibility.empty), Some "k"
                     TreeOp.UpdateTooltip(NodeId "k", None), Some "k"
+                    TreeOp.AppendText(NodeId "k", " more"), Some "k"
                     TreeOp.InsertChild(NodeId "p", leafChild), Some "p"
                     TreeOp.RemoveNode(NodeId "k"), Some "k"
                     TreeOp.MoveNode(NodeId "k", NodeId "p"), Some "k"
@@ -128,6 +131,7 @@ let tests =
                     TreeOp.UpdateState(NodeId "k", Defaults.stateBehaviour<Msg>)
                     TreeOp.UpdateAccessibility(NodeId "k", Defaults.Accessibility.empty)
                     TreeOp.UpdateTooltip(NodeId "k", None)
+                    TreeOp.AppendText(NodeId "k", " more")
                     TreeOp.InsertChild(NodeId "p", leafChild)
                     TreeOp.RemoveNode(NodeId "k")
                     TreeOp.MoveNode(NodeId "k", NodeId "p")

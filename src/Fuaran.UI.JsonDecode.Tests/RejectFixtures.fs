@@ -1900,6 +1900,24 @@ let all: RejectFixture list =
         ExpectedPath = "$.tooltip"
         IsOp = true
         Description = "UpdateTooltip tooltip not a TextSource (Phase 2527)" }
+      { Id = "reject-op-appendtext-missing-target"
+        Json = """{"$type":"AppendText","delta":"hi"}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.target"
+        IsOp = true
+        Description = "AppendText without a target (Phase 2537)" }
+      { Id = "reject-op-appendtext-missing-delta"
+        Json = """{"$type":"AppendText","target":"reply-1"}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.delta"
+        IsOp = true
+        Description = "AppendText without a delta (Phase 2537)" }
+      { Id = "reject-op-appendtext-nonstring-delta"
+        Json = """{"$type":"AppendText","delta":42,"target":"reply-1"}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.delta"
+        IsOp = true
+        Description = "AppendText delta not a string (Phase 2537)" }
 
       // ─── Phase 2291 — `PatchStyle`, the field-level style edit ────────
       //

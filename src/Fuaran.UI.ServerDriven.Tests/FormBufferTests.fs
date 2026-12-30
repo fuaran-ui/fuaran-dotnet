@@ -164,6 +164,7 @@ let private replacesOnly (nodeId: string) (patches: DomPatch list) : bool =
         match p with
         | DomPatch.ReplaceFragment(id, _)
         | DomPatch.SetText(id, _)
+        | DomPatch.AppendText(id, _)
         | DomPatch.RemoveNode id -> id = nodeId
         | DomPatch.SetAttr(id, _, _)
         | DomPatch.RemoveAttr(id, _) -> id = nodeId

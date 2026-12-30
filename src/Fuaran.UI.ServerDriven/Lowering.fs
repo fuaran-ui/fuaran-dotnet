@@ -83,6 +83,7 @@ module PropSlot =
     let slotOf (kind: NodeKind<'Msg>) (field: string) : PropSlot option =
         match kind, field with
         | NodeKind.Heading spec, "Text" -> Some(PropSlot.Text spec.Text)
+        | NodeKind.Text spec, "Text" -> Some(PropSlot.Text spec.Text)
         | NodeKind.Badge spec, "Label" -> Some(PropSlot.Text spec.Label)
         // A declared affordance stamps annotations read off the button's own
         // fields, and an icon makes the label one child of two.
@@ -106,6 +107,7 @@ module PropSlot =
 
         match kind with
         | NodeKind.Heading spec -> Some(ElementPlan.DisplayPlan.heading sources style spec)
+        | NodeKind.Text spec -> Some(ElementPlan.DisplayPlan.text sources spec)
         | NodeKind.Badge spec -> Some(ElementPlan.DisplayPlan.badge sources style spec)
         | NodeKind.Icon spec -> Some(ElementPlan.DisplayPlan.icon style spec)
         | NodeKind.Button spec -> Some(ElementPlan.InputPlan.button sources style spec [])
@@ -151,6 +153,7 @@ module PropSlot =
     let textOnlyEdit (before: Node<'Msg>) (after: Node<'Msg>) : DomPatch list option =
         match before.Kind, after.Kind with
         | NodeKind.Heading a, NodeKind.Heading b when a.Level = b.Level -> patches after (PropSlot.Text b.Text)
+        | NodeKind.Text _, NodeKind.Text b -> patches after (PropSlot.Text b.Text)
         | NodeKind.Badge _, NodeKind.Badge b -> patches after (PropSlot.Text b.Label)
         | _ -> None
 
@@ -221,6 +224,14 @@ let rec lowerOpWith<'Msg>
     | TreeOp.UpdateAccessibility(id, _)
     | TreeOp.UpdateTooltip(id, _)
     | TreeOp.ReplaceBinding(id, _, _) -> reRender id
+    // Phase 2537 — streamed text on a plain literal `Text` node lowers to
+    // `DomPatch.AppendText` (O(|delta|) wire bytes and DOM work, zero render).
+    // `Markdown`'s body is parsed HTML (`Content.InnerHtml`), so appending raw
+    // text to its body would break DOM equivalence; it keeps the floor.
+    | TreeOp.AppendText(id, delta) ->
+        match findNode id newTree with
+        | Some { Kind = NodeKind.Text { Text = TextSource.Literal _ } } -> [ DomPatch.AppendText(raw id, delta) ]
+        | _ -> reRender id
     // Whole-tree swap: re-render the new root fragment (= replace all content),
     // addressed at the root the page HOLDS — a new root may carry another id
     // (Phase 2528; the `server-driven/` family's ReplaceRoot cases).

@@ -7824,6 +7824,21 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2537 (Streamed text as ops — `TreeOp.AppendText` and `DomPatch.AppendText`)
+
+**Class: ADDITIVE (new `TreeOp.AppendText of NodeId * delta: string`, `OpKind.AppendText`, and `DomPatch.AppendText of nodeId: string * delta: string`; rides the standing untagged `0.127.0` draft without raising its class).** Existing op streams, trees, and server-driven frames keep encoding and applying identically.
+
+- **`TreeOp.AppendText(target, delta)` across IDL, corpus, and all five conformant hosts (WIRE_FORMAT.md §3.4):**
+  - Canonical wire shape: `{"$type":"AppendText","delta":"...","target":"..."}`. Both `delta` and `target` are required strings; empty `delta` (`""`) is legal on the wire and a no-op on a valid target.
+  - Applies to `NodeKind.Text` and `NodeKind.Markdown` whose `Text` slot is `TextSource.Literal`, concatenating `delta` while preserving `Markdown.Citations` and the node envelope; refuses any other `NodeKind` or non-literal `TextSource` with `ApplyErrorCode.KindMismatch`, and an absent target with `ApplyErrorCode.NodeNotFound`.
+  - Footprint (`TreeOpFootprint`): pure `ofOp` uses `vertical id []`; base-aware `ofOpIn` writes the `kind` slot so two `AppendText` ops on one node stay ordered (non-commutative) while commuting with style, state, accessibility, and tooltip edits on the same node and with ops on distinct nodes.
+  - Full coverage across `TreeOpMap`, `TreeOpProjection`, `OpNotation`, `ErrorRender`, `SchemaGen`, `CanonicalJson`, `PageLayers`, `GuestExport`, `StructuralOpBroker` (withheld as content), `OpKind`, and `Fuaran.UI.Idl`.
+- **Server-driven lowering and `DomPatch.AppendText` (WIRE_FORMAT.md §33):**
+  - `DomPatch` gains `AppendText of nodeId: string * delta: string` (`{"kind":"AppendText","nodeId":...,"delta":...}`), and `fuaran-live-patch.js` appends `delta` onto `bodyOf(e)`'s trailing text node via `Text.appendData` (creating a text node when empty).
+  - `Lowering` lowers `TreeOp.AppendText` on a literal `NodeKind.Text` to `DomPatch.AppendText` (and maps `NodeKind.Text.Text` in `PropSlot` so `UpdateProp` and text-only `EditNode` lower to `SetText`), while `TreeOp.AppendText` on `NodeKind.Markdown` keeps the `ReplaceFragment` floor so parsed Markdown HTML satisfies Phase 2526's DOM-patch equivalence law.
+  - Certified by Phase 2526's 400-seed equivalence law (`LoweringTests.fs`) and Phase 2528's `server-driven/` corpus family + headless Chromium `browser-leg.mjs` (with go-red self-test perturbation).
+  - Streamed 32,000-character measurement (`2,000 × 16`-char deltas): server `.NET` Release `0.0041 ms` mean / `0.0051 ms` p95 / `0.0036 ms` tail-100 / `1.25 ms` worst (`133 B` constant frame, `263,786 B` total vs `32,329 B` / `32,671,786 B` whole-node replace); headless Chromium shim `0.0017 ms` mean / `0.60 ms` worst — quoted beside the `5.57 ms` mean / `20.3 ms` worst streamed-Markdown baseline.
+
 ### What rides this slot — Phase 3041 (Render `SubtreeMemo` stable environment, bounded caches, O(1) selector subscriptions, and equal-write suppression)
 
 **Class: ADDITIVE (behaviour refinement + additive `SubtreeMemo.RenderEnv`, `InnerHtmlPropCache`, `Notify` / `notify`, `isEqualScalar`, and `SubscribeSelector` / `subscribeSelector`; rides the standing untagged `0.127.0` draft without raising its class).** No wire member, node kind, or existing signature breaks.

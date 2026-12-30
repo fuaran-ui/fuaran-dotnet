@@ -1149,6 +1149,7 @@ let opWireFields: (string * (string * bool) list) list =
       "UpdateState", [ "target", true; "state", true ]
       "UpdateAccessibility", [ "target", true; "accessibility", true ]
       "UpdateTooltip", [ "target", true; "tooltip", false ]
+      "AppendText", [ "target", true; "delta", true ]
       "InsertChild", [ "parentId", true; "child", true ]
       "RemoveNode", [ "target", true ]
       "MoveNode", [ "target", true; "newParentId", true ]
@@ -12296,6 +12297,20 @@ and private decodeTreeOpAstCore (w: Walk) (path: string) (j: Json) : Result<Tree
 
             match targetR, tooltipR with
             | Ok target, Ok tooltip -> Ok(TreeOp.UpdateTooltip(target, tooltip))
+            | Error e, _
+            | _, Error e -> Error e
+        | Ok "AppendText" ->
+            let targetR =
+                requireField path fields "target" "target NodeId"
+                |> Result.bind (requireString (path + ".target"))
+                |> Result.map NodeId
+
+            let deltaR =
+                requireField path fields "delta" "string delta"
+                |> Result.bind (requireString (path + ".delta"))
+
+            match targetR, deltaR with
+            | Ok target, Ok delta -> Ok(TreeOp.AppendText(target, delta))
             | Error e, _
             | _, Error e -> Error e
         | Ok "InsertChild" ->

@@ -555,6 +555,8 @@ let rec private treeOpJsonKept<'Msg> (kept: (PathSegment list * JVal) list) (op:
               match tooltip with
               | Some text -> "tooltip", Fuaran.UI.Generated.encodeTextSourceJson text
               | None -> () ]
+    | TreeOp.AppendText(target, delta) ->
+        Canonical.typed "AppendText" [ "delta", JStr delta; "target", nodeIdJson target ]
     | TreeOp.InsertChild(parentId, child) ->
         Canonical.typed "InsertChild" [ "child", nodeJson child; "parentId", nodeIdJson parentId ]
     | TreeOp.RemoveNode target -> Canonical.typed "RemoveNode" [ "target", nodeIdJson target ]

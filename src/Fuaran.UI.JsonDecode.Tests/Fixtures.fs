@@ -8825,6 +8825,19 @@ let opUpdateTooltipI18n: TreeOp<obj> =
 let opUpdateTooltipClear: TreeOp<obj> =
     TreeOp.UpdateTooltip(NodeId "metric-1", None)
 
+/// Phase 2537 — streamed text delta appended to a `Text` or `Markdown` node.
+[<OpFixture "AppendText">]
+let opAppendText: TreeOp<obj> = TreeOp.AppendText(NodeId "reply-1", " world")
+
+/// Phase 2537 — an empty delta is legal on the wire and a no-op on a valid target.
+[<OpFixture "AppendText (Phase 2537 empty delta)">]
+let opAppendTextEmpty: TreeOp<obj> = TreeOp.AppendText(NodeId "reply-1", "")
+
+/// Phase 2537 — a delta carrying line breaks and Unicode text.
+[<OpFixture "AppendText (Phase 2537 multiline unicode)">]
+let opAppendTextUnicode: TreeOp<obj> =
+    TreeOp.AppendText(NodeId "reply-1", "\n— café ✓")
+
 /// Phase 2291 — every member at once, pinning the alphabetical member order
 /// and `direction`'s lower-case token on this arm.
 [<OpFixture "PatchStyle (Phase 2291 all six members)">]

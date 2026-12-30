@@ -93,7 +93,8 @@ let tests =
                         "UpdateStyle"
                         "PatchStyle"
                         "UpdateAccessibility"
-                        "UpdateTooltip" ])
+                        "UpdateTooltip"
+                        "AppendText" ])
                   "the WIRE_FORMAT.md §3.4 op cases")
 
           testCase "InsertChild carries no `position` — read from the corpus, not old prose" (fun _ ->

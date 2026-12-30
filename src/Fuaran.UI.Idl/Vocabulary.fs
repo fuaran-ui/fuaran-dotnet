@@ -4471,7 +4471,11 @@ let private treeOps: IdlKind list =
       { Tag = "UpdateTooltip"
         Category = "op"
         Annotations = Annotations.Empty
-        Fields = [ req "target" TStr; opt "tooltip" TS ] } ]
+        Fields = [ req "target" TStr; opt "tooltip" TS ] }
+      { Tag = "AppendText"
+        Category = "op"
+        Annotations = Annotations.Empty
+        Fields = [ req "delta" TStr; req "target" TStr ] } ]
 
 /// The vocabulary as DECLARED, before its documentation is laid over it (Phase 1869) — see [[uiIdl]].
 let private declared: Idl =
@@ -5284,6 +5288,10 @@ let private docs: (string * string) list =
       "op:UpdateTooltip", "Tree op (§3.4): sets or clears the addressed node's tooltip."
       "op-field:UpdateTooltip.target", "The id of the node whose tooltip is set."
       "op-field:UpdateTooltip.tooltip", "The new tooltip text. Omitted clears the tooltip."
+      "op:AppendText",
+      "Tree op (§3.4): appends a string delta to the literal text of a `Text` or `Markdown` node; applying it to any other kind or to a non-literal text source is refused with `KindMismatch`."
+      "op-field:AppendText.delta", "The string delta appended to the target node's literal text."
+      "op-field:AppendText.target", "The id of the `Text` or `Markdown` node whose text grows."
       // The node envelope
       "node:accessibility",
       "Optional ARIA metadata for this node (accessible name, role, hidden, live region, spoken text). Omitted means none."

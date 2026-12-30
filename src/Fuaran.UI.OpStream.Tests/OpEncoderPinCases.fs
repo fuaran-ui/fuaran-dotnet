@@ -249,6 +249,8 @@ let cases: (string * TreeOp<TestMsg>) list =
       )
       "updatetooltip-some", TreeOp.UpdateTooltip(NodeId "m", Some(TextSource.Literal "Tip"))
       "updatetooltip-none", TreeOp.UpdateTooltip(NodeId "m", None)
+      "appendtext", TreeOp.AppendText(NodeId "m", " world")
+      "appendtext-empty", TreeOp.AppendText(NodeId "m", "")
       "insertchild", TreeOp.InsertChild(NodeId "dash", md)
       "removenode", TreeOp.RemoveNode(NodeId "m\"q")
       "movenode", TreeOp.MoveNode(NodeId "m", NodeId "dash")

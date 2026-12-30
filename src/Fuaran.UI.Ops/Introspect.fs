@@ -650,7 +650,7 @@ let nodesWithField (field: string) (root: Node<'Msg>) : NodeId list =
 /// locates the target, iteratively, and rebuilds only the root-to-target path,
 /// sharing every other subtree. It is the workhorse for the ops that rewrite a
 /// single node in place (EditNode / UpdateProp / ReplaceBinding / UpdateStyle /
-/// PatchStyle / UpdateState / UpdateAccessibility / UpdateTooltip), and it
+/// PatchStyle / UpdateState / UpdateAccessibility / UpdateTooltip / AppendText), and it
 /// reaches every node `findNode` does — an addressable-but-uneditable node
 /// would be a trap of its own.
 let mapNode (target: NodeId) (replace: Node<'Msg> -> Node<'Msg>) (node: Node<'Msg>) : Node<'Msg> option =
