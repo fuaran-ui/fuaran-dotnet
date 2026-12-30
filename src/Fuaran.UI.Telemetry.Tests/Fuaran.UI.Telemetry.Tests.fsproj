@@ -21,6 +21,8 @@
     <!-- Phase 1637: the provider-call subject — the additive claim about the sink
          and the redaction rule on the subject's own constructor. -->
     <Compile Include="ProviderSubjectTests.fs" />
+    <!-- Phase 1763: recompute footprint + elapsed time telemetry and drift rules. -->
+    <Compile Include="RecomputeTelemetryTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

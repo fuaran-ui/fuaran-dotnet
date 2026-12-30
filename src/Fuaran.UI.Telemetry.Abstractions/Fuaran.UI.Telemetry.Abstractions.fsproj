@@ -28,6 +28,9 @@
          interaction-correlation spine. The build-time Validator is a different
          job and is untouched; this is the seam a runtime validator reports to. -->
     <Compile Include="ValidateOutcomeTelemetry.fs" />
+    <!-- Phase 1763: recompute footprint + host-supplied elapsed time + opt-in
+         companion sink interface (IFuaranTelemetrySink stays at six members). -->
+    <Compile Include="RecomputeTelemetry.fs" />
     <Compile Include="IFuaranTelemetrySink.fs" />
     <!-- Phase 270 (§4o): per-guest-scope sink resolution + the scope-attributed
          warn/trace channel. Compiled after the sink interface it resolves. -->

@@ -38,6 +38,7 @@
     <Compile Include="Detect.fs" />
     <Compile Include="ProviderDrift.fs" />
     <Compile Include="StyleDrift.fs" />
+    <Compile Include="RecomputeDrift.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

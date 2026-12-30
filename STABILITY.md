@@ -8052,6 +8052,35 @@ answer does: `Fuaran.Compute.*` 0.55.2 has the sources of 0.55.1, on the same `F
 
 - **`Fuaran.Compute.*` 0.55.2** is the version the packages depend on. A consumer that pins 0.55.1 raises it.
 
+### What rides this slot — Phase 1763 (recompute footprint and elapsed time as telemetry)
+
+**Class: additive.** No existing sink contract changes: `IFuaranTelemetrySink` stays at its six members (still pinned by
+`ProviderSubjectTests.fs`), and `NoOpSink` is unchanged.
+
+**What a consumer gains.**
+
+- **`RecomputeTelemetry`, `DeclinedSite`, `RecomputeClock`, and `IRecomputeTelemetrySink`** in
+  `Fuaran.UI.Telemetry.Abstractions` (Fable-portable): one record per state write or live-transform evaluation carrying
+  `WriteId`, `KeysWritten`, `SitesDirty`, `SitesReused`, `SitesDeclined` (each with its stable decline-reason token),
+  `RowsEvaluated`, `ElapsedMs`, and `Timestamp`. The clock is supplied by the host through `RecomputeClock`; the
+  language tier reads no clock itself.
+- **`InMemorySink` and `ConsoleSink`** in `Fuaran.UI.Telemetry.Default` implement `IRecomputeTelemetrySink` alongside
+  `IFuaranTelemetrySink` (`InMemorySink.RecomputeRecords`, `ConsoleSink` `[fuaran.telemetry] recompute ...` lines), and
+  `RecomputeClock.system` supplies the default Fable-portable monotonic + UTC host clock. `NoOpSink` is untouched.
+- **`LiveTransformStore`** in `Fuaran.UI.ServerDriven` gains an opt-in `LiveTransformTelemetry` constructor parameter,
+  `EvaluateWithContext`, and `LiveTransform.initSessionWithTelemetry` to emit `RecomputeTelemetry` from the
+  live-transform evaluate path. (Phase 1762 shipped as a measured no-go in `docs/SERVER-DRIVEN-STEP-COST.md`, so no
+  restricted `Driver` step exists to wire.)
+- **`RecomputeDrift`** in `Fuaran.UI.Telemetry.Drift` checks window-over-window regressions across three rules: reuse
+  share falling (`ReuseShareFalling`), full-recompute share rising both window-wide and per site
+  (`FullRecomputeShareRising`, naming the flipped site and its decline-reason tokens), and elapsed time per evaluated
+  row expression rising with a flat footprint (`TimePerExpressionRising`).
+
+**What a consumer pays.**
+
+- Nothing: existing `IFuaranTelemetrySink`, `NoOpSink`, `LiveTransformStore`, and `LiveTransformOptions` call sites
+  compile and behave identically.
+
 ---
 
 ## 0.126.0 (RELEASED — tagged v0.126.0 at 7b61c60e, 2026-12-24) — the slot after 0.125.0, opened by the redaction of withheld rows in a chart's provenance document, whose change is additive, and advanced to the breaking class by Phase 3233 (a standard deviation over very small values, on `Fuaran.Core` 0.49.2)
