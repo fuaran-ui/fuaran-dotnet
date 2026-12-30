@@ -25,6 +25,7 @@
     <Compile Include="InMemorySink.fs" />
     <Compile Include="ConsoleSink.fs" />
     <Compile Include="ConsoleDevToolsSink.fs" />
+    <Compile Include="RecomputeClock.fs" />
     <Compile Include="Apply.fs" />
   </ItemGroup>
   <ItemGroup>

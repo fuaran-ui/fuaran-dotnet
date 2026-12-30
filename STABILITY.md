@@ -7823,6 +7823,31 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2820 (shared-source diffing in `LiveTransformStore` and additive `PreparedLiveTransformStore` seam)
+
+**Class: ADDITIVE (minor).** No existing public type, interface, or signature moves or breaks; no wire byte or golden
+changes. Rides the standing untagged `0.127.0` draft without raising its class.
+
+- **`LiveTransformStore` diffs each shared `(identityColumn, before, after)` table pair once per source version** and
+  shares the resulting `TableDelta` across every site advancing between those two references, instead of running
+  `Delta.diff` once per site. Cached diffs are pruned immediately once no live site still references `before` or
+  `after` (including on LRU eviction and `Clear()`), so the store retains no table the sites no longer reference.
+- **New additive base class `Fuaran.UI.PreparedLiveTransformStore`** (inherited by
+  `Fuaran.UI.Renderer.BindingResolver.RefreshMarksStore`, with a default `TryEvaluatePrepared` returning `None` so any
+  existing `ILiveTransformStore` or `RefreshMarksStore` implementation remains source- and binary-compatible).
+  `BindingResolver` dispatches `Prepared` sources to `TryEvaluatePrepared` when implemented, and `LiveTransformStore`
+  implements it via `EvaluatePrepared`, preserving `PreparedSources` and `PreparedEdit` across priming and refresh
+  rather than dropping back to `DataFrame.toTable`.
+- **New observability properties on `LiveTransformStore`:** `DiffComputations` (cumulative `Delta.diff` calls since
+  construction or `Clear()`) and `CachedDiffs` (live shared-diff entries currently held).
+- **Internal hot-path cleanups:** dropped the redundant primitive-boxing `prior.Source = source` structural scan ahead
+  of `Delta.diff` (using unboxed `Delta.diffByOrdinal` only on the unkeyed `identityColumn = ""` branch for identical
+  static tables), and replaced `GridEditLog.chain`'s O(n) `log.Versions @ [ after ]` and in-fold `List.length` with an
+  O(1)-amortized two-list version queue and tracked record count.
+- **Measurements and verdict recorded in `docs/SERVER-DRIVEN-STEP-COST.md`** (`## Phase 2820`): on the 24-site,
+  10,000-row board, whole-table write resolution drops from `9.49–12.82 ms` to `1.49–2.54 ms` (`1` diff instead of
+  `24`), and `applyEdit` drops from `38.31 ms` to `1.15–1.33 ms` (`29–33×` faster via `PreparedLiveTransformStore`).
+
 ### What rides this slot — Phase 3305 (a duration and a relative time of any size are formatted)
 
 **Class: BREAKING (behaviour).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or golden
@@ -8033,6 +8058,35 @@ answer does: `Fuaran.Compute.*` 0.55.2 has the sources of 0.55.1, on the same `F
 **What a consumer pays.**
 
 - **`Fuaran.Compute.*` 0.55.2** is the version the packages depend on. A consumer that pins 0.55.1 raises it.
+
+### What rides this slot — Phase 1763 (recompute footprint and elapsed time as telemetry)
+
+**Class: additive.** No existing sink contract changes: `IFuaranTelemetrySink` stays at its six members (still pinned by
+`ProviderSubjectTests.fs`), and `NoOpSink` is unchanged.
+
+**What a consumer gains.**
+
+- **`RecomputeTelemetry`, `DeclinedSite`, `RecomputeClock`, and `IRecomputeTelemetrySink`** in
+  `Fuaran.UI.Telemetry.Abstractions` (Fable-portable): one record per state write or live-transform evaluation carrying
+  `WriteId`, `KeysWritten`, `SitesDirty`, `SitesReused`, `SitesDeclined` (each with its stable decline-reason token),
+  `RowsEvaluated`, `ElapsedMs`, and `Timestamp`. The clock is supplied by the host through `RecomputeClock`; the
+  language tier reads no clock itself.
+- **`InMemorySink` and `ConsoleSink`** in `Fuaran.UI.Telemetry.Default` implement `IRecomputeTelemetrySink` alongside
+  `IFuaranTelemetrySink` (`InMemorySink.RecomputeRecords`, `ConsoleSink` `[fuaran.telemetry] recompute ...` lines), and
+  `RecomputeClock.system` supplies the default Fable-portable monotonic + UTC host clock. `NoOpSink` is untouched.
+- **`LiveTransformStore`** in `Fuaran.UI.ServerDriven` gains an opt-in `LiveTransformTelemetry` constructor parameter,
+  `EvaluateWithContext`, and `LiveTransform.initSessionWithTelemetry` to emit `RecomputeTelemetry` from the
+  live-transform evaluate path. (Phase 1762 shipped as a measured no-go in `docs/SERVER-DRIVEN-STEP-COST.md`, so no
+  restricted `Driver` step exists to wire.)
+- **`RecomputeDrift`** in `Fuaran.UI.Telemetry.Drift` checks window-over-window regressions across three rules: reuse
+  share falling (`ReuseShareFalling`), full-recompute share rising both window-wide and per site
+  (`FullRecomputeShareRising`, naming the flipped site and its decline-reason tokens), and elapsed time per evaluated
+  row expression rising with a flat footprint (`TimePerExpressionRising`).
+
+**What a consumer pays.**
+
+- Nothing: existing `IFuaranTelemetrySink`, `NoOpSink`, `LiveTransformStore`, and `LiveTransformOptions` call sites
+  compile and behave identically.
 
 ---
 

@@ -972,3 +972,286 @@ let sessionHeldStoreTests =
                   ""
                   "and declaring nothing means no row identity, which restricts nothing and is still correct"
           } ]
+
+// ============================================================================
+//  Phase 2820 — shared-source diffing, boundedness, Prepared seam, and
+//  GridEditLog.chain.
+// ============================================================================
+
+let private sharedOrdersTable (rows: int) (editedRow: int option) (newValue: float) : Table =
+    let valueOf i = float ((i * 7919) % 10000) / 10.0
+
+    { Schema =
+        [ Field.create "id" IntType
+          Field.create "site" IntType
+          Field.create "value" FloatType ]
+      Columns =
+        [ Column.ofInts "id" (Vector.init rows id) AllValid
+          Column.ofInts "site" (Vector.init rows (fun i -> i % 24)) AllValid
+          Column.ofFloats
+              "value"
+              (Vector.init rows (fun i ->
+                  match editedRow with
+                  | Some r when r = i -> newValue
+                  | _ -> valueOf i))
+              AllValid ] }
+
+let private siteTopPipeline (site: int) : Transform list =
+    [ Filter(Binary(Eq, Col "site", Lit(Int site)))
+      Sort [ Slot.Lit "value", Desc ]
+      Limit(Slot.Lit 10, Slot.Lit 0) ]
+
+[<Tests>]
+let sharedSourceDiffTests =
+    testList
+        "Phase 2820 — shared-source diffing in LiveTransformStore"
+        [ test "N sites sharing one source compute Delta.diff once per source version, not N times" {
+              let siteCount = 24
+              let t0 = sharedOrdersTable 240 None 0.0
+              let t1 = sharedOrdersTable 240 (Some 5) 99999.0
+              let t2 = sharedOrdersTable 240 (Some 5) 100000.0
+              let store = LiveTransformStore(64, "id")
+
+              // Prime all 24 sites on t0.
+              for s in 0 .. siteCount - 1 do
+                  let e = store.Evaluate(sprintf "site-%02d" s, "id", siteTopPipeline s, t0) |> ok
+                  Expect.isTrue e.Primed "first sight primes"
+
+              Expect.equal store.DiffComputations 0 "priming runs no diff"
+              Expect.equal store.CachedDiffs 0 "no diff cached after priming"
+
+              // Advance site 0 to t1: one diff is computed and cached while sites 1..23 still hold t0.
+              let e0 = store.Evaluate("site-00", "id", siteTopPipeline 0, t1) |> ok
+              Expect.isTrue e0.Delta.IsDiffed "whole-table change takes the diffed path"
+              Expect.equal store.DiffComputations 1 "site 0 computes the diff once"
+              Expect.equal store.CachedDiffs 1 "shared diff stays cached while sibling sites still hold t0"
+
+              // Advance sites 1..23 to t1: all reuse the shared diff; zero extra Delta.diff calls.
+              for s in 1 .. siteCount - 1 do
+                  let pipe = siteTopPipeline s
+                  let e = store.Evaluate(sprintf "site-%02d" s, "id", pipe, t1) |> ok
+                  Expect.isTrue e.Delta.IsDiffed (sprintf "site %d takes the diffed path" s)
+                  let reference = LiveTransform.reference pipe t1 |> ok
+                  expectSameTable (sprintf "site %d matches reference" s) reference e.Result
+
+              // Non-vacuity: site 5 actually moved from t0 to t1.
+              let ref0 = LiveTransform.reference (siteTopPipeline 5) t0 |> ok
+              let ref1 = LiveTransform.reference (siteTopPipeline 5) t1 |> ok
+              Expect.notEqual ref0 ref1 "site 5 top-10 genuinely moved on t1"
+
+              Expect.equal store.DiffComputations 1 "24 sites advancing from t0 to t1 compute Delta.diff exactly once"
+
+              Expect.equal
+                  store.CachedDiffs
+                  0
+                  "once the last site leaves t0, the shared diff is evicted and no unreferenced table is held"
+
+              // Falsifier: advancing to a second version t2 increments DiffComputations to 2 (not stuck at 1).
+              for s in 0 .. siteCount - 1 do
+                  store.Evaluate(sprintf "site-%02d" s, "id", siteTopPipeline s, t2)
+                  |> ok
+                  |> ignore
+
+              Expect.equal store.DiffComputations 2 "a second source version computes one more diff"
+              Expect.equal store.CachedDiffs 0 "and evicts again once all sites reach t2"
+          }
+
+          test "a single-site store caches no diff, and LRU eviction releases any table no site holds" {
+              let t0 = sharedOrdersTable 48 None 0.0
+              let t1 = sharedOrdersTable 48 (Some 5) 99999.0
+              let t2 = sharedOrdersTable 48 (Some 6) 88888.0
+
+              // Single site: no sibling holds t0 after s0 leaves, so nothing is cached.
+              let solo = LiveTransformStore(8, "id")
+              solo.Evaluate("only", "id", siteTopPipeline 0, t0) |> ok |> ignore
+              solo.Evaluate("only", "id", siteTopPipeline 0, t1) |> ok |> ignore
+              Expect.equal solo.DiffComputations 1 "solo site computed one diff"
+              Expect.equal solo.CachedDiffs 0 "solo site leaves no cached diff behind"
+
+              // Capacity-2 store: s1 and s2 prime on t0; s1 advances to t1 (cached because s2 holds t0);
+              // s3 primes on t2, evicting s2 (LRU) -> t0 has no remaining site, so cached diff is pruned.
+              let bounded = LiveTransformStore(2, "id")
+              bounded.Evaluate("s2", "id", siteTopPipeline 2, t0) |> ok |> ignore
+              bounded.Evaluate("s1", "id", siteTopPipeline 1, t0) |> ok |> ignore
+              bounded.Evaluate("s1", "id", siteTopPipeline 1, t1) |> ok |> ignore
+              Expect.equal bounded.CachedDiffs 1 "diff (t0 -> t1) is cached while s2 still holds t0"
+
+              bounded.Evaluate("s3", "id", siteTopPipeline 3, t2) |> ok |> ignore
+              Expect.equal bounded.CachedDiffs 0 "evicting s2 drops the last site holding t0 and prunes the cached diff"
+
+              bounded.Clear()
+              Expect.equal bounded.DiffComputations 0 "Clear resets DiffComputations"
+              Expect.equal bounded.CachedDiffs 0 "Clear empties CachedDiffs"
+          }
+
+          test "PreparedLiveTransformStore preserves PreparedSources and PreparedEdit through BindingResolver" {
+              // 1. Spy subclass verifies BindingResolver routes to TryEvaluatePrepared with the
+              //    exact Prepared instance from State (no DataFrame.toTable downgrade).
+              let t0 = sharedOrdersTable 120 None 0.0
+              let p0 = DataFrame.prepare t0
+              let pipe = siteTopPipeline 5
+              let mutable preparedCalls = 0
+              let mutable tableCalls = 0
+              let mutable sawExactPrepared = false
+              let inner = LiveTransformStore(16, "id")
+
+              let spyStore =
+                  { new Fuaran.UI.PreparedLiveTransformStore() with
+                      override _.TryEvaluatePrepared(site, p, src) =
+                          preparedCalls <- preparedCalls + 1
+                          sawExactPrepared <- obj.ReferenceEquals(src, p0)
+                          Some(inner.EvaluatePrepared(site, "id", p, src) |> Result.map _.Result)
+                    interface Fuaran.UI.ILiveTransformStore with
+                        member _.Evaluate(site, p, src) =
+                            tableCalls <- tableCalls + 1
+                            inner.Evaluate(site, "id", p, src) |> Result.map _.Result }
+
+              let sourcesWith (store: Fuaran.UI.ILiveTransformStore option) (prep: Prepared) =
+                  { Fuaran.UI.BindingSources.empty with
+                      State = Map.ofList [ liveStateKey, Unchecked.nonNull (box prep) ]
+                      LiveTransforms = store }
+
+              let resolveRows (sources: Fuaran.UI.BindingSources) (p: Transform list) =
+                  match BindingResolver.resolve<Row seq> sources (liveBinding p None) with
+                  | BindingResolver.Resolved rows -> List.ofSeq rows
+                  | other -> failtestf "unexpected resolution: %A" other
+
+              let spySeam = (spyStore :> obj) :?> Fuaran.UI.ILiveTransformStore
+              let viaSpy = resolveRows (sourcesWith (Some spySeam) p0) pipe
+              let viaPlain = resolveRows (sourcesWith None p0) pipe
+              Expect.equal viaSpy viaPlain "PreparedLiveTransformStore matches reference evaluation"
+              Expect.equal preparedCalls 1 "BindingResolver dispatched to TryEvaluatePrepared"
+              Expect.equal tableCalls 0 "and did not drop to ILiveTransformStore.Evaluate"
+              Expect.isTrue sawExactPrepared "the exact Prepared instance from State arrived untouched"
+
+              // 2. Fallback compatibility: a plain ILiveTransformStore (not subclassing
+              //    PreparedLiveTransformStore) still works through BindingResolver.
+              let mutable fallbackCalls = 0
+
+              let plainStore =
+                  { new Fuaran.UI.ILiveTransformStore with
+                      member _.Evaluate(site, p, src) =
+                          fallbackCalls <- fallbackCalls + 1
+                          LiveTransform.reference p src }
+
+              let viaFallback = resolveRows (sourcesWith (Some plainStore) p0) pipe
+              Expect.equal viaFallback viaPlain "plain ILiveTransformStore still resolves identically"
+              Expect.equal fallbackCalls 1 "plain ILiveTransformStore took the Evaluate fallback"
+
+              // 3. Real LiveTransformStore through BindingResolver over a 4,096-row Derive-only
+              //    pipeline: priming and refreshing through TryEvaluatePrepared preserves Prepared
+              //    chunk sharing (<= 1,024 rows evaluated on a 1-cell edit, not 4,096).
+              let bigN = 4096
+              let big = sharedOrdersTable bigN None 0.0
+              let derivePipe = [ Derive("doubled", Binary(Mul, Col "value", Lit(Float 2.0))) ]
+              let log0 = GridEditLog.create (Actor.Human "phase-2820") 10 big
+              let store = LiveTransformStore(16, "id")
+              let seam = store :> Fuaran.UI.ILiveTransformStore
+
+              // Prime via BindingResolver against log0 (no recorded edit yet).
+              let r0 = resolveRows (sourcesWith (Some seam) (GridEditLog.current log0)) derivePipe
+              Expect.equal r0.Length bigN "primed all rows"
+
+              // Apply a single-cell edit via LiveTransform.applyEdit and resolve again.
+              let edit: GridEdit =
+                  { Key = liveStateKey
+                    RowKeyField = Some "id"
+                    Op = ColumnOp.SetCell("value", 2000, Float 12345.0) }
+
+              let log1, _ =
+                  match LiveTransform.applyEdit store edit log0 with
+                  | Ok x -> x
+                  | Error e -> failtestf "applyEdit refused: %A" e
+
+              let r1 = resolveRows (sourcesWith (Some seam) (GridEditLog.current log1)) derivePipe
+              let ref1 = resolveRows (sourcesWith None (GridEditLog.current log1)) derivePipe
+              Expect.equal r1 ref1 "edited Prepared through LiveTransformStore matches reference"
+              Expect.equal store.DiffComputations 0 "op-derived Prepared refresh runs zero diffs"
+              Expect.equal store.Hits 1 "advanced the primed site rather than re-priming"
+
+              // Verify chunked refresh directly through EvaluatePrepared too (one chunk of 1024, not 4096).
+              let direct = LiveTransformStore(16, "id")
+
+              direct.EvaluatePrepared("d", "id", derivePipe, GridEditLog.current log0)
+              |> ok
+              |> ignore
+
+              let logDirect, _ =
+                  LiveTransform.applyEdit direct edit log0 |> Result.mapError (sprintf "%A") |> ok
+
+              let evalDirect =
+                  direct.EvaluatePrepared("d", "id", derivePipe, GridEditLog.current logDirect)
+                  |> ok
+
+              Expect.isTrue evalDirect.Delta.IsOpDerived "direct EvaluatePrepared took OpDerived"
+
+              Expect.isLessThanOrEqual
+                  (Incremental.rowsEvaluated evalDirect.Footprint)
+                  1024
+                  "Prepared chunk sharing evaluated at most one 1024-row chunk of the 4096-row table"
+          }
+
+          test "distinct Table instances with equal cells reuse prior on both keyed and unkeyed stores" {
+              let a = sharedOrdersTable 60 None 0.0
+              let b = sharedOrdersTable 60 None 0.0
+              Expect.isFalse (obj.ReferenceEquals(a, b)) "distinct Table instances"
+
+              // Keyed store: goes through shared Delta.diff (unboxed) once across sites -> ReusedPrior.
+              let keyed = LiveTransformStore(16, "id")
+
+              for s in 0..3 do
+                  keyed.Evaluate(sprintf "s%d" s, "id", siteTopPipeline s, a) |> ok |> ignore
+
+              for s in 0..3 do
+                  let e = keyed.Evaluate(sprintf "s%d" s, "id", siteTopPipeline s, b) |> ok
+                  Expect.equal e.Footprint.Recompute ReusedPrior "identical cells yield ReusedPrior"
+
+              Expect.equal keyed.DiffComputations 1 "4 sites diffed the identical pair once"
+              Expect.equal keyed.CachedDiffs 0 "and evicted the cached diff once all 4 sites moved"
+
+              // Unkeyed store: checks via Delta.diffByOrdinal (unboxed) -> SameSource + ReusedPrior.
+              let unkeyed = LiveTransformStore(16, "")
+              unkeyed.Evaluate("u", "", siteTopPipeline 0, a) |> ok |> ignore
+              let eu = unkeyed.Evaluate("u", "", siteTopPipeline 0, b) |> ok
+              Expect.equal eu.Delta SameSource "unkeyed identical tables report SameSource"
+              Expect.equal eu.Footprint.Recompute ReusedPrior "and reuse prior without evaluating"
+          }
+
+          test "GridEditLog.chain folds oldest versions in exact FIFO order across capacities" {
+              let actor = Actor.Human "phase-2820-fifo"
+              let initial = sharedOrdersTable 12 None 0.0
+
+              for cap in [ 1; 3; 7 ] do
+                  let mutable log = GridEditLog.create actor cap initial
+
+                  for i in 0..29 do
+                      let op = ColumnOp.SetCell("value", i % 12, Float(float (1000 + i)))
+
+                      let next, _ =
+                          match GridEditLog.apply op log with
+                          | Ok x -> x
+                          | Error e -> failtestf "cap=%d i=%d apply refused: %A" cap i e
+
+                      log <- next
+                      Expect.isNone (GridEditLog.verify log) (sprintf "cap=%d i=%d chain verifies" cap i)
+
+                      Expect.isLessThanOrEqual
+                          (List.length (GridEditLog.records log))
+                          cap
+                          (sprintf "cap=%d i=%d records stay within bound" cap i)
+
+                      let replayed =
+                          match GridEditLog.replay log with
+                          | Ok t -> t
+                          | Error e -> failtestf "cap=%d i=%d replay failed: %A" cap i e
+
+                      expectSameTable
+                          (sprintf "cap=%d i=%d replay equals live table" cap i)
+                          (GridEditLog.table log)
+                          replayed
+
+                  Expect.equal
+                      (GridEditLog.anchor log).Seq
+                      (30 - cap)
+                      (sprintf "cap=%d anchor seq matches folded count" cap)
+          } ]
