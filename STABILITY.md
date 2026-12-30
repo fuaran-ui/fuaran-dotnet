@@ -7823,6 +7823,24 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2397 (the combobox reads a non-string resolved value as text)
+
+**Class: ADDITIVE (behaviour fix).** No public type or member of a `Fuaran.UI.*` package moves, and no wire byte or
+golden does. A text-reading control or attribute bound to a state or filter key holding a numeric or boolean scalar now
+displays that scalar as text instead of throwing under Fable (`toLowerCase` / `trim is not a function`) or dropping the
+value on .NET.
+
+- **`BindingResolver.resolveScalarWithField` (`resolveScalarText` / `tryResolveScalarText` and its numeric/bool twins)**
+  now coerces any resolved `State`, `Filter`, `Local`, or other binding value through `resolvedToCell` and the slot's
+  coercion rather than falling through to generic `unbox<'T>`. Raw scalars (`int`, `float`, `int64`, `bool`) and wire
+  `JVal` scalars project identically on .NET and Fable, and composite values (`JArr`, `JObj`, host objects) are refused
+  with `Errored` / `None`.
+- **Every renderer arm reading a `Binding<string>`** — `Combobox` (form field and filter chip), `SegmentedChoice`
+  keyboard walk, `Binding.Local` text input, `InputPlan.fieldText` (shared by `Text`, `TextArea`, `DateTime`, `Choice`,
+  `SegmentedChoice`, `Combobox` SSR floor, `Color`, and single `Select`), `TabsModel.ofSpec` (`ActiveTag`),
+  `MediaPlan` (`Link.Href`, `Image.Src`, `Media.Src`, `Embed.Src`, `acceptedMediaUrl`), `DrawingSvg` (`Fill`, `Stroke`),
+  and the server `AdaptiveCard` / `Email` URL readers — now resolves through `BindingResolver.tryResolveScalarText`.
+
 ### What rides this slot — Phase 2343 (the binding-slot enumerator is generated, and the AI tools read it)
 
 **Class: ADDITIVE.** `Fuaran.UI.Generated` gains `slotsOfBinding : Node<'Msg> -> (string * obj) list` (requested via
