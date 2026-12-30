@@ -703,24 +703,14 @@ let gridCheckboxAccessibleNameTests =
     let rowOf (pairs: (string * obj) list) : Row = Map.ofList pairs
 
     let checkboxCol (label: string) : ColumnErased<obj> =
-        { Label = label
-          Field = None
-          Value = None
-          Format = CellFormat.None
-          Kind = CellKindErased.Checkbox((fun _ -> false), None)
-          Width = ColumnWidth.Auto
-          Sortable = None
-          Editable = None }
+        { Defaults.columnErased<obj> with
+            Label = label
+            Kind = CellKindErased.Checkbox((fun _ -> false), None) }
 
     let textCol (field: string) (label: string) : ColumnErased<obj> =
-        { Label = label
-          Field = Some field
-          Value = None
-          Format = CellFormat.None
-          Kind = CellKindErased.Text
-          Width = ColumnWidth.Auto
-          Sortable = None
-          Editable = None }
+        { Defaults.columnErased<obj> with
+            Label = label
+            Field = Some field }
 
     let gridPlan (sources: BindingResolver.BindingSources) (spec: DataGridSpec<obj>) =
         ElementPlan.VisPlan.boundGrid (mkPc sources) RenderPolicy.defaults None spec
