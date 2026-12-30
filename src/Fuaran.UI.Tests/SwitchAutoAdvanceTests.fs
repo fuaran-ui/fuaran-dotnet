@@ -22,7 +22,43 @@ module Fuaran.UI.Tests.SwitchAutoAdvance
 // ============================================================================
 
 open Expecto
+open Fuaran.UI
+open Fuaran.UI.Generated
+open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Runtime
 open Fuaran.UI.Renderer.SwitchStage
+
+type private RecordingRuntime() =
+    let warnings = ResizeArray<string>()
+    member _.Warnings: string list = List.ofSeq warnings
+
+    interface IFuaranRuntime with
+        member _.Call(endpoint, onResult) =
+            Runtime.diagnostic.Call(endpoint, onResult)
+
+        member _.Notify(channel, payload) =
+            Runtime.diagnostic.Notify(channel, payload)
+
+        member _.Navigate(route) = Runtime.diagnostic.Navigate(route)
+        member _.SetState(key, value) = Runtime.diagnostic.SetState(key, value)
+
+        member _.InvokeAiTool(toolName, args) =
+            Runtime.diagnostic.InvokeAiTool(toolName, args)
+
+        member _.WriteToClipboard(text) =
+            Runtime.diagnostic.WriteToClipboard(text)
+
+        member _.ReadFileBody(file, encoding, onRead) =
+            Runtime.diagnostic.ReadFileBody(file, encoding, onRead)
+
+        member _.Warn(message) = warnings.Add message
+        member _.LayoutObserver = None
+        member _.TryRenderCustom(_, _, _) = None
+        member _.TryGetCustomRenderer(_, _) = None
+        member _.TryRenderCustomInScope(_, _, _, _) = None
+        member _.TryGetCustomRendererInScope(_, _, _) = None
+        member _.CanDispatch(_) = true
+        member _.TryLoadGuest(_) = None
 
 let private threePanels = [ "a"; "b"; "c" ]
 
@@ -195,3 +231,118 @@ let tests =
                     Expect.equal (swipeIntent -39.9) None "just under, left"
                     Expect.equal (swipeIntent 39.9) None "just under, right"
                 } ] ]
+
+[<Tests>]
+let reservedKeyWriterTests =
+    testSequenced
+    <| testList
+        "switch auto-advance reserved-key guard (Phase 2702)"
+        [ test
+              "Phase 2702 go-red 1: Switch selecting on host.* or declared-reserved key writes nothing and records a refusal in root store and guest scope" {
+              StateKeyPolicy.clearReservedForTests ()
+
+              try
+                  let hostKey = StateKeyPolicy.HostReservedPrefix + "role2702"
+                  let declaredKey = "sessionToken2702"
+                  let guestScope = "guest-scope-2702"
+                  StateStore.remove hostKey
+                  StateStore.remove declaredKey
+                  (StateStore.forScope guestScope).Remove hostKey
+                  (StateStore.forScope guestScope).Remove declaredKey
+                  StateKeyPolicy.declareReserved [ declaredKey ]
+
+                  for key, scopeOpt in
+                      [ hostKey, None
+                        hostKey, Some guestScope
+                        declaredKey, None
+                        declaredKey, Some guestScope ] do
+                      let runtime = RecordingRuntime()
+
+                      let writer = Render.switchAdvanceWriter runtime scopeOpt (Binding.State(key, None))
+
+                      match writer with
+                      | None -> failtestf "expected a writer for state key '%s'" key
+                      | Some write ->
+                          let outcome = write "admin"
+
+                          match outcome with
+                          | Ok() -> failtestf "expected refusal for reserved key '%s' (scope=%A)" key scopeOpt
+                          | Error reason ->
+                              Expect.stringContains reason key (sprintf "refusal reason names key '%s'" key)
+
+                          let stored =
+                              match scopeOpt with
+                              | None -> StateStore.get key
+                              | Some s -> (StateStore.forScope s).Get key
+
+                          Expect.isNone stored (sprintf "store remained unwritten for '%s' (scope=%A)" key scopeOpt)
+                          Expect.equal runtime.Warnings.Length 1 (sprintf "one refusal warning recorded for '%s'" key)
+              finally
+                  StateKeyPolicy.clearReservedForTests ()
+                  StateStore.remove (StateKeyPolicy.HostReservedPrefix + "role2702")
+                  StateStore.remove "sessionToken2702"
+                  (StateStore.forScope "guest-scope-2702").Remove(StateKeyPolicy.HostReservedPrefix + "role2702")
+                  (StateStore.forScope "guest-scope-2702").Remove "sessionToken2702"
+          }
+
+          test "ordinary key advances as before in root store and guest scope, and directed steps share the same guard" {
+              StateKeyPolicy.clearReservedForTests ()
+
+              try
+                  let ordinaryKey = "slide2702"
+                  let guestScope = "guest-scope-2702"
+                  StateStore.remove ordinaryKey
+                  (StateStore.forScope guestScope).Remove ordinaryKey
+
+                  let runtime = RecordingRuntime()
+
+                  match Render.switchAdvanceWriter runtime None (Binding.State(ordinaryKey, None)) with
+                  | None -> failtest "expected writer for ordinary key"
+                  | Some write ->
+                      let nextVal = nextMatch threePanels (Some "a") |> Option.get
+                      Expect.equal (write nextVal) (Ok()) "ordinary root write succeeds"
+                      Expect.equal (StateStore.get ordinaryKey |> Option.map string) (Some "b") "root store updated"
+                      Expect.isEmpty runtime.Warnings "no warning on ordinary write"
+
+                      let prevVal = stepMatch threePanels (Some "b") -1 |> Option.get
+                      Expect.equal (write prevVal) (Ok()) "directed step on ordinary key succeeds"
+
+                      Expect.equal
+                          (StateStore.get ordinaryKey |> Option.map string)
+                          (Some "a")
+                          "root store stepped back"
+
+                  match Render.switchAdvanceWriter runtime (Some guestScope) (Binding.State(ordinaryKey, None)) with
+                  | None -> failtest "expected scoped writer for ordinary key"
+                  | Some write ->
+                      Expect.equal (write "c") (Ok()) "ordinary guest write succeeds"
+
+                      Expect.equal
+                          ((StateStore.forScope guestScope).Get ordinaryKey |> Option.map string)
+                          (Some "c")
+                          "guest store updated"
+
+                      Expect.isEmpty runtime.Warnings "no warning on ordinary guest write"
+
+                  // Directed step on a reserved key is refused identically.
+                  let reservedKey = StateKeyPolicy.HostReservedPrefix + "panel2702"
+                  StateStore.remove reservedKey
+
+                  match Render.switchAdvanceWriter runtime None (Binding.State(reservedKey, None)) with
+                  | None -> failtest "expected guarded writer for reserved key"
+                  | Some write ->
+                      let stepVal = stepMatch threePanels (Some "a") 1 |> Option.get
+                      Expect.isError (write stepVal) "directed step on reserved key is refused"
+                      Expect.isNone (StateStore.get reservedKey) "reserved key stays unwritten"
+                      Expect.equal runtime.Warnings.Length 1 "refusal recorded once"
+
+                  // Non-state selector produces no writer.
+                  Expect.isNone
+                      (Render.switchAdvanceWriter runtime None (Binding.Filter("f", None): Binding<string>))
+                      "non-state selector gets no writer"
+              finally
+                  StateKeyPolicy.clearReservedForTests ()
+                  StateStore.remove "slide2702"
+                  StateStore.remove (StateKeyPolicy.HostReservedPrefix + "panel2702")
+                  (StateStore.forScope "guest-scope-2702").Remove "slide2702"
+          } ]

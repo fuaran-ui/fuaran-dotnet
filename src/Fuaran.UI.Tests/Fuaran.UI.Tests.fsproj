@@ -100,6 +100,7 @@
     <Compile Include="ToneClassEmissionTests.fs" />
     <Compile Include="MotionEmissionTests.fs" />
     <Compile Include="SwitchAutoAdvanceTests.fs" />
+    <Compile Include="StateStoreWriteGuardTests.fs" />
     <Compile Include="GridTransferTests.fs" />
     <Compile Include="CustomRendererTests.fs" />
     <!-- CustomContractTests pins Phase 164's typed Custom-payload contract:

@@ -233,13 +233,16 @@ type SwitchStageProps =
        autoAdvanceMs: int option
        matches: string list
        current: string option
-       advanceTo: (string -> unit) option
+       advanceTo: (string -> Result<unit, string>) option
+       advanceKeyReserved: bool
        children: RenderedElement list |}
 
 let private renderStage (props: SwitchStageProps) : RenderedElement =
     let stopped, setStopped = React.useState false
     let paused, setPaused = React.useState false
     let reduced, setReduced = React.useState false
+    let refused, setRefused = React.useState props.advanceKeyReserved
+    let refusalRecorded = React.useRef false
 
     // Read the preference after mount, never during render: the server has no
     // media query, so consulting it in the render body would make the first
@@ -249,7 +252,30 @@ let private renderStage (props: SwitchStageProps) : RenderedElement =
     // reader with one interval that is cleared before it can fire.
     React.useEffect ((fun () -> setReduced (prefersReducedMotion ())), [| box props.nodeId |])
 
-    let canWrite = Option.isSome props.advanceTo
+    // Phase 2702 -- a Switch targeting a host-reserved key stays INERT (no
+    // interval starts) and records the refusal ONCE on mount rather than on
+    // every tick.
+    React.useEffect (
+        (fun () ->
+            if
+                props.advanceKeyReserved
+                && not refusalRecorded.current
+                && (match props.autoAdvanceMs with
+                    | Some ms -> ms > 0
+                    | None -> false)
+            then
+                match nextMatch props.matches props.current, props.advanceTo with
+                | Some nextVal, Some write ->
+                    refusalRecorded.current <- true
+                    write nextVal |> ignore
+                | _ -> ()),
+        [| box props.nodeId
+           box props.advanceKeyReserved
+           box (Option.defaultValue 0 props.autoAdvanceMs) |]
+    )
+
+    let isRefused = props.advanceKeyReserved || refused
+    let canWrite = Option.isSome props.advanceTo && not isRefused
     let hasNext = canWrite && (nextMatch props.matches props.current |> Option.isSome)
     let mode = stageMode props.autoAdvanceMs hasNext reduced stopped paused
 
@@ -262,7 +288,15 @@ let private renderStage (props: SwitchStageProps) : RenderedElement =
             | StageMode.Running ms, Some write ->
                 let handle =
                     Browser.Dom.window.setInterval (
-                        (fun () -> nextMatch props.matches props.current |> Option.iter write),
+                        (fun () ->
+                            match nextMatch props.matches props.current with
+                            | Some nextVal ->
+                                match write nextVal with
+                                | Ok() -> ()
+                                | Error _ ->
+                                    refusalRecorded.current <- true
+                                    setRefused true
+                            | None -> ()),
                         ms
                     )
 
@@ -285,7 +319,15 @@ let private renderStage (props: SwitchStageProps) : RenderedElement =
         setStopped true
 
         match step, props.advanceTo with
-        | Some s, Some write -> stepMatch props.matches props.current s |> Option.iter write
+        | Some s, Some write ->
+            match stepMatch props.matches props.current s with
+            | Some nextVal ->
+                match write nextVal with
+                | Ok() -> ()
+                | Error _ ->
+                    refusalRecorded.current <- true
+                    setRefused true
+            | None -> ()
         | _ -> ()
 
     let touchStartX = React.useRef (None: float option)

@@ -6779,6 +6779,118 @@ let reservedStateKeyRuleTests =
                   Expect.isEmpty (noReaderDefects tree) "declared, it moves to FUARAN149 and is not reported twice"
               finally
                   StateKeyPolicy.clearReservedForTests ()
+          }
+
+          test "Phase 2702 go-red 2: BindingWalk.collect returns (switchId, key) pair for live autoAdvanceMs Switch" {
+              let key = StateKeyPolicy.HostReservedPrefix + "role"
+
+              let tree =
+                  Fuaran.switch
+                      "sw"
+                      { Defaults.switch<Msg> with
+                          On = Binding.State(key, None)
+                          Cases =
+                              [ { Match = Some "admin"
+                                  When = None
+                                  Child = markdown "a" "A" }
+                                { Match = Some "viewer"
+                                  When = None
+                                  Child = markdown "b" "B" } ]
+                          Default = markdown "d" "default"
+                          AutoAdvanceMs = Some 1000 }
+
+              let facts = BindingWalk.collect tree
+
+              Expect.contains
+                  facts.StateKeys.Writes
+                  ("sw", key)
+                  "live autoAdvanceMs Switch records its (writer, key) pair in StateKeys.Writes"
+          }
+
+          test "Phase 2702 go-red 3: PreEmitValidate reports FUARAN149 for live autoAdvanceMs Switch on reserved key" {
+              StateKeyPolicy.clearReservedForTests ()
+
+              try
+                  let mkCarousel (key: string) =
+                      Fuaran.switch
+                          "sw"
+                          { Defaults.switch<Msg> with
+                              On = Binding.State(key, None)
+                              Cases =
+                                  [ { Match = Some "admin"
+                                      When = None
+                                      Child = markdown "a" "A" }
+                                    { Match = Some "viewer"
+                                      When = None
+                                      Child = markdown "b" "B" } ]
+                              Default = markdown "d" "default"
+                              AutoAdvanceMs = Some 1000 }
+
+                  let hostKey = StateKeyPolicy.HostReservedPrefix + "role"
+                  let hostTree = mkCarousel hostKey
+
+                  Expect.equal
+                      (reservedDefects hostTree)
+                      [ hostKey, true ]
+                      "FUARAN149 reports live autoAdvanceMs Switch on host.* key"
+
+                  let declaredKey = "sessionToken"
+                  StateKeyPolicy.declareReserved [ declaredKey ]
+                  let declaredTree = mkCarousel declaredKey
+
+                  Expect.equal
+                      (reservedDefects declaredTree)
+                      [ declaredKey, true ]
+                      "FUARAN149 reports live autoAdvanceMs Switch on host-declared reserved key"
+              finally
+                  StateKeyPolicy.clearReservedForTests ()
+          }
+
+          test "Phase 2702: FUARAN149 also reports reserved keys on grid sort/page/window and control write-back slots" {
+              StateKeyPolicy.clearReservedForTests ()
+
+              try
+                  let gridTree: Node<Msg> =
+                      { Id = "g"
+                        Kind =
+                          NodeKind.DataGrid
+                              { Defaults.dataGrid with
+                                  SortStateKey = Some(StateKeyPolicy.HostReservedPrefix + "sort")
+                                  PageStateKey = Some(StateKeyPolicy.HostReservedPrefix + "page")
+                                  WindowStateKey = Some(StateKeyPolicy.HostReservedPrefix + "window") }
+                        Accessibility = None
+                        ExtraAttributes = None
+                        Fallback = None
+                        KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
+                        Motion = None
+                        State = None
+                        Style = None
+                        Tooltip = None
+                        Visible = None }
+
+                  Expect.equal
+                      (reservedDefects gridTree |> List.sort)
+                      [ StateKeyPolicy.HostReservedPrefix + "page", true
+                        StateKeyPolicy.HostReservedPrefix + "sort", true
+                        StateKeyPolicy.HostReservedPrefix + "window", true ]
+                      "grid sort/page/window reserved keys are reported by FUARAN149"
+
+                  let implicitFormTree =
+                      Fuaran.form
+                          "f"
+                          { Defaults.form<Msg> with
+                              Fields =
+                                  [ { Defaults.formField with
+                                        Id = StateKeyPolicy.HostReservedPrefix + "field"
+                                        Label = TextSource.Literal "Name"
+                                        Kind = FormFieldKind.Text(None, None) } ] }
+
+                  Expect.equal
+                      (reservedDefects implicitFormTree)
+                      [ StateKeyPolicy.HostReservedPrefix + "field", true ]
+                      "FormField implicit write-back key on host.* is reported by FUARAN149"
+              finally
+                  StateKeyPolicy.clearReservedForTests ()
           } ]
 
 // ─── FUARAN153 / FUARAN154 — the severity/tone coherence family (Phase 1734) ──

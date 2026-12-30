@@ -221,8 +221,10 @@ wire-key match would have covered whichever ones someone remembered.
 host and every tree it renders, persisting (on the browser path) into one flat `localStorage`
 namespace. A decoded tree could therefore address any key the host owned. `StateKeys.HostReservedPrefix`
 (`"host."`) splits it: every tree-originated write — `Action.SetState`, a covered control's write-back
-default, a `Call … into State` target, the bounded server-driven interpreter — refuses a key under
-that prefix and records the refusal. **This is not gate policy**: it holds when `CanDispatch` allows
+default, a `Call … into State` target, a `Switch`'s timed advance and directed steps (`Switch.AutoAdvanceMs`
+via `Render.switchAdvanceWriter`, Phase 2702), and the bounded server-driven interpreter — refuses a key under
+that prefix (or declared reserved by name via `StateKeyPolicy.declareReserved`, Phase 1550) and records the
+refusal. **This is not gate policy**: it holds when `CanDispatch` allows
 everything, because which of a host's own key names are sensitive is not something a shipped default
 can know.
 

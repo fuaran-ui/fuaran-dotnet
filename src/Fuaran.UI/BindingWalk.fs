@@ -1790,8 +1790,14 @@ let private walkTree<'Msg>
             opaqueWriter <- true
 
     /// Fold one `writeBackTargetOf` result into the write projection.
-    let noteWriteBack (target: string option, opaque: bool) =
-        target |> Option.iter (fun k -> stateWriteKeys.Add k |> ignore)
+    let addStateWrite (writer: string) (key: string) =
+        let fact = writer, key
+        stateWrites.Add fact
+        hold fact
+        stateWriteKeys.Add key |> ignore
+
+    let noteWriteBack (writer: string) (target: string option, opaque: bool) =
+        target |> Option.iter (addStateWrite writer)
         noteOpaqueIf opaque
 
     /// Phase 1785 — ONE write-back position, folded into BOTH channels.
@@ -1840,7 +1846,7 @@ let private walkTree<'Msg>
     /// two-ideas-of-one-thing this phase closes.
     let noteWriteBackOf (writer: string) (binding: Binding<'T>) =
         if analysis then
-            noteWriteBack (writeBackTargetOf binding)
+            noteWriteBack writer (writeBackTargetOf binding)
 
             filterWriteTargetOf binding
             |> Option.iter (fun name -> filterWrites.Add(writer, name))
@@ -1859,14 +1865,14 @@ let private walkTree<'Msg>
     let recordFormFieldWrites (writer: string) (onChip: bool) (implicitKey: string option) (kind: FormFieldKind<'Msg>) =
         if analysis then
             let facts = formFieldWriteFacts kind
-            noteWriteBack (facts.Target, facts.Opaque)
+            noteWriteBack writer (facts.Target, facts.Opaque)
 
             if not onChip then
                 formFieldFilterWrite kind
                 |> Option.iter (fun name -> filterWrites.Add(writer, name))
 
             if facts.SlotAbsent then
-                implicitKey |> Option.iter (fun k -> stateWriteKeys.Add k |> ignore)
+                implicitKey |> Option.iter (addStateWrite writer)
 
     /// Fold usages into the STATE projection only. Every read surface reaches
     /// this, including the ones deliberately kept out of `Uses`. `readerId` is
@@ -1994,11 +2000,7 @@ let private walkTree<'Msg>
     // `recordStateAction` below adds the nesting.
     let recordStateAt (readerId: string) (action: Action<'Msg>) =
         match action with
-        | Action.SetState(key, _, _) ->
-            let fact = readerId, key
-            stateWrites.Add fact
-            hold fact
-            stateWriteKeys.Add key |> ignore
+        | Action.SetState(key, _, _) -> addStateWrite readerId key
         // The two recursive arms write nothing themselves. A `SetState` inside
         // a continuation is a write this slot performs on the reader's yes
         // (Phase 1537), which is why the fold must reach it: FUARAN105/106/107
@@ -2381,7 +2383,7 @@ let private walkTree<'Msg>
                         noteStateRead inUses b.StateKey
 
                         if analysis then
-                            stateWriteKeys.Add b.StateKey |> ignore
+                            addStateWrite readerId b.StateKey
                     | _ -> ()
 
                 visitAxis m.X
@@ -2400,7 +2402,7 @@ let private walkTree<'Msg>
                     noteStateRead inUses k
 
                     if analysis then
-                        stateWriteKeys.Add k |> ignore
+                        addStateWrite readerId k
                 | _ -> ()
 
             for h in d.Handles do
@@ -2474,9 +2476,9 @@ let private walkTree<'Msg>
                 // the sort descriptor, the pager writes the page descriptor, and
                 // an edited cell commits to `editStateKey` — or, absent one, back
                 // to a directly-State-bound `source` (Phase 663).
-                g.SortStateKey |> Option.iter (fun k -> stateWriteKeys.Add k |> ignore)
-                g.PageStateKey |> Option.iter (fun k -> stateWriteKeys.Add k |> ignore)
-                g.WindowStateKey |> Option.iter (fun k -> stateWriteKeys.Add k |> ignore)
+                g.SortStateKey |> Option.iter (addStateWrite readerId)
+                g.PageStateKey |> Option.iter (addStateWrite readerId)
+                g.WindowStateKey |> Option.iter (addStateWrite readerId)
                 g.EditStateKey |> Option.iter (fun k -> stateWriteKeys.Add k |> ignore)
 
                 if g.Editable && g.EditStateKey.IsNone then
@@ -2544,7 +2546,7 @@ let private walkTree<'Msg>
                 noteStateRead inUses key
 
                 if analysis then
-                    stateWriteKeys.Add key |> ignore
+                    addStateWrite readerId key
         | NodeKind.Map m ->
             record inUses readerId (tagSourceSite "source" None m.Source (usesOfBindingIn referencedOnly m.Source))
             record inUses readerId (markerLabelUses referencedOnly m.Source)
@@ -2630,7 +2632,9 @@ let private walkTree<'Msg>
             // FUARAN128 is separately reporting, which is the one shape a
             // writer projection must not invent.
             match spec.AutoAdvanceMs, spec.On with
-            | Some _, Binding.State(key, _) when List.length spec.Cases >= 2 -> stateWriteKeys.Add key |> ignore
+            | Some _, Binding.State(key, _) when List.length spec.Cases >= 2 ->
+                if analysis then
+                    addStateWrite readerId key
             | _ -> ()
         | NodeKind.FragmentDecl spec ->
             if outsideFragmentScope = 0 then

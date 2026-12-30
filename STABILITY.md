@@ -8185,6 +8185,25 @@ answer does: `Fuaran.Compute.*` 0.55.2 has the sources of 0.55.1, on the same `F
 - Nothing: existing `IFuaranTelemetrySink`, `NoOpSink`, `LiveTransformStore`, and `LiveTransformOptions` call sites
   compile and behave identically.
 
+### What rides this slot — Phase 2702 (a Switch's timed advance cannot write a host-reserved state key)
+
+**Class: BREAKING (behaviour hardening; rides the standing `0.127.0` slot).** No wire byte or golden changes, and
+`0.127.0` is the first released version that carries this fix.
+
+- **`Fuaran.UI.Renderer` (`Render.fs`, `SwitchStage.fs`):** A `Switch` with `AutoAdvanceMs` selecting on a
+  host-reserved state key (under `host.` or declared via `StateKeyPolicy.declareReserved`) no longer writes to the root
+  or guest-scoped `StateStore`. Its writer (`Render.switchAdvanceWriter`) now routes through
+  `Render.treeStateWriteOutcome`, leaves the stage inert (no interval starts), records the refusal once through
+  `IFuaranRuntime.Warn`, and refuses directed steps (swipe, arrow key, press) through the same guard. A `Switch` on an
+  ordinary state key advances as before.
+- **`Fuaran.UI` (`BindingWalk.fs`):** `BindingWalk.collect` now records a live `Switch.AutoAdvanceMs` writer (and the
+  read-paired grid/control/drawing/chart state writers) as `(nodeId, key)` pairs in `StateKeys.Writes`, so
+  `PreEmitValidate.validate` reports `FUARAN149` at authoring time when they target a reserved key. No conformance
+  corpus verdict changes.
+- **Invariant lock (`StateStoreWriteGuardTests.fs`):** A source-reading test over `src/Fuaran.UI.Renderer/` fails if
+  any `StateStore.set`, `StateStore.remove`, or scoped `.Set`/`.Remove` call appears outside `treeStateWriteOutcome`
+  or the `BrowserRuntime.SetState` host seam.
+
 ---
 
 ## 0.126.0 (RELEASED — tagged v0.126.0 at 7b61c60e, 2026-12-24) — the slot after 0.125.0, opened by the redaction of withheld rows in a chart's provenance document, whose change is additive, and advanced to the breaking class by Phase 3233 (a standard deviation over very small values, on `Fuaran.Core` 0.49.2)
