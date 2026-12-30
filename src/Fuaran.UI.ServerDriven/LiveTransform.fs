@@ -5,6 +5,7 @@ open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI.FragmentMemo
 open Fuaran.UI.Renderer
+open Fuaran.UI.Telemetry.Abstractions
 
 // ============================================================================
 //  LiveTransform — the incremental evaluation of a LIVE Transform source
@@ -533,6 +534,13 @@ type private SharedDiffCache(capacity: int) =
         entries.Clear()
         diffComputations <- 0
 
+/// Host-supplied telemetry wiring for `LiveTransformStore` (Phase 1763).
+/// The store reads no clock itself: both the sink and the clock come from the
+/// host.
+type LiveTransformTelemetry =
+    { Sink: IRecomputeTelemetrySink
+      Clock: RecomputeClock }
+
 /// The per-connection store of primed live-Transform evaluations, one per SITE.
 ///
 /// A site is whatever the caller says it is, and the caller should make it
@@ -561,10 +569,11 @@ type private SharedDiffCache(capacity: int) =
 /// `RenderPolicy.RefreshMarking`. Only a refresh the seam restricted records
 /// any; a prime, a reuse, a decline, a reference-path refresh and a refused
 /// evaluation record none.
-type LiveTransformStore(capacity: int, identityColumn: string) =
+type LiveTransformStore(capacity: int, identityColumn: string, telemetry: LiveTransformTelemetry option) =
     inherit Fuaran.UI.Renderer.BindingResolver.RefreshMarksStore()
     let states = BoundedLru<LiveSiteState>(capacity)
     let mutable recent: EditStep list = []
+    let mutable writeSeq = 0
 
     // Phase 2751 — the marks of each site's last evaluation, beside the primed
     // states under the same bound rather than inside them: reading them must
@@ -577,17 +586,21 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
     // pruned immediately once no live site still references a diff's tables.
     let diffs = SharedDiffCache(capacity)
 
+    /// A store at an explicit bound and row-identity declaration, with no
+    /// recompute telemetry attached.
+    new(capacity: int, identityColumn: string) = LiveTransformStore(capacity, identityColumn, None)
+
     /// A store at an explicit bound with no declared row identity — correct on
     /// every site, restricting on none. Preserved at its original arity: the
     /// Phase-1179 call sites construct through it and their behaviour is
     /// unchanged, because the 4-argument `Evaluate` below takes the identity
     /// column per call and never consults this one.
-    new(capacity: int) = LiveTransformStore(capacity, "")
+    new(capacity: int) = LiveTransformStore(capacity, "", None)
 
     /// The default bound. Generous relative to the number of live grids one
     /// connection renders, and small enough that a session cycling through many
     /// of them cannot grow without limit.
-    new() = LiveTransformStore(LiveTransformDefaults.Capacity, LiveTransformDefaults.IdentityColumn)
+    new() = LiveTransformStore(LiveTransformDefaults.Capacity, LiveTransformDefaults.IdentityColumn, None)
 
     /// The row-identity declaration this store applies to the interface-driven
     /// calls that carry none of their own. Empty means "none declared".
@@ -633,8 +646,60 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
     member _.RecordedEdits = List.length recent
 
     member private _.evaluateCore
-        (site: string, identityColumn: string, pipeline: Transform list, source: Table, prepared: Prepared option)
-        : Result<LiveTransformEvaluation, string> =
+        (
+            writeId: string option,
+            keysWritten: string list,
+            site: string,
+            identityColumn: string,
+            pipeline: Transform list,
+            source: Table,
+            prepared: Prepared option
+        ) : Result<LiveTransformEvaluation, string> =
+
+        // `mutable` is load-bearing under Fable: a single-use `let` can be
+        // inlined at its use site after the evaluation, reporting ~0 ms.
+        let mutable startedMs =
+            match telemetry with
+            | Some t -> t.Clock.NowMs()
+            | None -> 0.0
+
+        let emit (eval: LiveTransformEvaluation) =
+            match telemetry with
+            | None -> ()
+            | Some t ->
+                let elapsedMs = max 0.0 (t.Clock.NowMs() - startedMs)
+                writeSeq <- writeSeq + 1
+
+                let id =
+                    match writeId with
+                    | Some w -> w
+                    | None -> sprintf "eval-%d" writeSeq
+
+                let dirty, reused, declined =
+                    match eval.Footprint.Recompute with
+                    | ReusedPrior -> [], [ site ], []
+                    | Primed _
+                    | RowsRecomputed _
+                    | GroupsRecomputed _ -> [ site ], [], []
+                    | FullRecompute(_, reason) ->
+                        [],
+                        [],
+                        [ { Site = site
+                            Reason = Incremental.reasonString reason } ]
+
+                let record: RecomputeTelemetry =
+                    { WriteId = id
+                      KeysWritten = keysWritten
+                      SitesDirty = dirty
+                      SitesReused = reused
+                      SitesDeclined = declined
+                      RowsEvaluated = Incremental.rowsEvaluated eval.Footprint
+                      ElapsedMs = elapsedMs
+                      Timestamp = t.Clock.UtcNow() }
+
+                RecomputeTelemetry.record t.Sink record
+
+            eval
 
         let idw = RowIdentity.byColumn identityColumn
 
@@ -737,14 +802,16 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
         | Some prior when sameSourceRef prior && Incremental.pipelineOf prior.Eval = pipeline ->
             let held = Incremental.result prior.Eval
 
-            Ok
-                { Result = held
-                  Footprint =
-                    { SourceRows = Table.rowCount source
-                      ResultRows = Table.rowCount held
-                      Recompute = ReusedPrior }
-                  Primed = false
-                  Delta = SameSource }
+            Ok(
+                emit
+                    { Result = held
+                      Footprint =
+                        { SourceRows = Table.rowCount source
+                          ResultRows = Table.rowCount held
+                          Recompute = ReusedPrior }
+                      Primed = false
+                      Delta = SameSource }
+            )
         // Phase 1891 / 2820 — a first sight over a recorded edit's version or a
         // caller-supplied `Prepared` primes over that prepared version
         // (`primeOnPrepared`), keeping `PreparedSources` and `PreparedEdit`.
@@ -753,15 +820,15 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
                 match stepTo () with
                 | Some s ->
                     Incremental.primeOnPrepared idw pipeline s.After
-                    |> Result.map (toEvaluation true NoPrior (Some s.After) None)
+                    |> Result.map (toEvaluation true NoPrior (Some s.After) None >> emit)
                 | None ->
                     match prepared with
                     | Some p ->
                         Incremental.primeOnPrepared idw pipeline p
-                        |> Result.map (toEvaluation true NoPrior (Some p) None)
+                        |> Result.map (toEvaluation true NoPrior (Some p) None >> emit)
                     | None ->
                         Incremental.primeOn idw pipeline source
-                        |> Result.map (toEvaluation true NoPrior None None)
+                        |> Result.map (toEvaluation true NoPrior None None >> emit)
 
             primed |> Result.mapError refused
         | Some prior ->
@@ -784,7 +851,10 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
                     |> List.reduce Delta.compose
 
                 Incremental.refreshOnPrepared idw pipeline prior.Eval delta last.After
-                |> Result.map (toEvaluation false (OpDerived(List.length steps, delta)) (Some last.After) None)
+                |> Result.map (
+                    toEvaluation false (OpDerived(List.length steps, delta)) (Some last.After) None
+                    >> emit
+                )
                 |> Result.mapError refused
             | None ->
                 // Phase 2820 — reference equality only; the old primitive-boxing
@@ -836,12 +906,26 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
                     match prepared with
                     | Some p ->
                         Incremental.refreshOnPrepared idw pipeline prior.Eval delta p
-                        |> Result.map (toEvaluation false account (Some p) diffToCache)
+                        |> Result.map (toEvaluation false account (Some p) diffToCache >> emit)
                     | None ->
                         Incremental.refreshOn idw pipeline prior.Eval delta source
-                        |> Result.map (toEvaluation false account None diffToCache)
+                        |> Result.map (toEvaluation false account None diffToCache >> emit)
 
                 refreshed |> Result.mapError refused
+
+    /// Evaluate `pipeline` over `source` for one site, attaching caller-supplied
+    /// write correlation (`writeId`, `keysWritten`) to any emitted
+    /// `RecomputeTelemetry` record (Phase 1763).
+    member this.EvaluateWithContext
+        (
+            writeId: string option,
+            keysWritten: string list,
+            site: string,
+            identityColumn: string,
+            pipeline: Transform list,
+            source: Table
+        ) : Result<LiveTransformEvaluation, string> =
+        this.evaluateCore (writeId, keysWritten, site, identityColumn, pipeline, source, None)
 
     /// Evaluate `pipeline` over `source` for one site, priming on the first sight
     /// of the site and advancing the primed state on every later one.
@@ -867,7 +951,7 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
     member this.Evaluate
         (site: string, identityColumn: string, pipeline: Transform list, source: Table)
         : Result<LiveTransformEvaluation, string> =
-        this.evaluateCore (site, identityColumn, pipeline, source, None)
+        this.EvaluateWithContext(None, [], site, identityColumn, pipeline, source)
 
     /// Evaluate `pipeline` over an already-prepared `source` for one site
     /// (Phase 2820), preserving `PreparedSources` and `PreparedEdit` across both
@@ -875,7 +959,7 @@ type LiveTransformStore(capacity: int, identityColumn: string) =
     member this.EvaluatePrepared
         (site: string, identityColumn: string, pipeline: Transform list, source: Prepared)
         : Result<LiveTransformEvaluation, string> =
-        this.evaluateCore (site, identityColumn, pipeline, DataFrame.toTable source, Some source)
+        this.evaluateCore (None, [], site, identityColumn, pipeline, DataFrame.toTable source, Some source)
 
     // Phase 1586 — the renderer's seam, served by the same method above under
     // the store's own identity declaration. ONE key rule, not two: the `site`
@@ -1097,6 +1181,32 @@ module LiveTransform =
         : Driver.LiveSession<'Model, 'Msg> * LiveTransformStore =
 
         let store = LiveTransformStore(options.Capacity, options.IdentityColumn)
+        let seam = store :> Fuaran.UI.ILiveTransformStore
+
+        let renderFragment (node: Fuaran.UI.Types.Node<'Msg>) : string =
+            render
+                { sources () with
+                    LiveTransforms = Some seam }
+                node
+
+        Driver.init (servicesFrom renderFragment) update view model, store
+
+    /// Like [[initSession]], with host-supplied recompute telemetry attached to
+    /// the session's `LiveTransformStore` (Phase 1763).
+    let initSessionWithTelemetry
+        (options: LiveTransformOptions)
+        (telemetry: LiveTransformTelemetry)
+        (sources: unit -> Fuaran.UI.BindingSources)
+        (render: Fuaran.UI.BindingSources -> Fuaran.UI.Types.Node<'Msg> -> string)
+        (servicesFrom: (Fuaran.UI.Types.Node<'Msg> -> string) -> Driver.DriverServices<'Msg>)
+        (update: 'Msg -> 'Model -> 'Model)
+        (view: 'Model -> Fuaran.UI.Types.Node<'Msg>)
+        (model: 'Model)
+        : Driver.LiveSession<'Model, 'Msg> * LiveTransformStore =
+
+        let store =
+            LiveTransformStore(options.Capacity, options.IdentityColumn, Some telemetry)
+
         let seam = store :> Fuaran.UI.ILiveTransformStore
 
         let renderFragment (node: Fuaran.UI.Types.Node<'Msg>) : string =
