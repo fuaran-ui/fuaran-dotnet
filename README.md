@@ -71,6 +71,7 @@ the parity gate; neither bumps without all hosts + the corpus moving together.
 | `Fuaran.UI.Drawing3D` | A 3D scene and a camera lowered to an ordinary `Drawing`; opt-in |
 | `Fuaran.UI.Charts3D` | Charts of data with three real axes, over the two above: a surface, a cloud of points, a slice; opt-in |
 | `Fuaran.UI.Ops` | Tree-op apply engine |
+| `Fuaran.UI.Profiles` | Language-subset profiles — `ProfileDocument`, profile-enforced decode, and compact Draft 2020-12 tool JSON Schema + description generation (ships the draft `publishing` profile) |
 | `Fuaran.UI.AiTools` | Runtime introspection |
 | `Fuaran.UI.Core.Function` | Hole value-space and effect-class projection onto the `Fuaran.Core` function model, shared by `AiTools` and `Validator` |
 | `Fuaran.UI.Validator` | Build-time F# AST walker |

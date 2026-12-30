@@ -10,6 +10,118 @@ consequence.
 
 ---
 
+## 2026-12-30 — D102: a subset of the language is a canonical profile document in `Fuaran.UI.Profiles`, and the draft `publishing` profile forbids inline data and fits a single tool schema
+
+**Decided (Phase 2771).** The full wire-format schema (`wire-format-fixtures/schema.json`) now stands at 300,084 bytes
+(60,366 `o200k_base` tokens) across 45 node kinds and `TreeOp`, too large to pass as an assistant tool's argument
+schema. Narrow subsets are carried as pure data documents in a separate Fable-portable package, `Fuaran.UI.Profiles`,
+over profile-agnostic vocabulary introspection and subset-schema emission in `Fuaran.UI.Ops.SchemaGen`.
+
+1. **The profile document shape (`LanguageProfile`, version `1`).** A profile is a canonical cross-host JSON document
+   (`"$type": "LanguageProfile"`, `"version": 1`) carrying `"name"`, `"summary"`, `"draft"` (`bool`), optional `"notes"`,
+   and six allow-list axes over the wire language:
+   - `"nodeFields"` — admitted optional node-envelope wire traits (from `accessibility`, `fallback`, `state`, `style`,
+     `tooltip`, `visible`; `"id"` and `"kind"` are structural on every `Node`).
+   - `"kinds"` — non-empty map from admitted wire `NodeKind` `$type` tags to the admitted wire fields of each kind.
+     Every unconditionally wire-required field of an admitted kind (and at least one arm of any disjunctive required
+     group, such as `Switch`'s `on | stateKey`) must be included or `Profile.load` refuses the profile.
+   - `"bindings"` — non-empty list of admitted `Binding` `$type` tags (also governing `TextSource.I18n`).
+   - `"dataSources"` — admitted `DataSource` forms (`"ref"`, `"embedded"`).
+   - `"pipelineVerbs"` — admitted `Transform` step `$type` tags.
+   - `"exprForms"` — admitted `ColExpr` `$type` tags.
+
+   `Profile.load` checks every named construct against `SchemaGen.languageVocabulary` and refuses unknown kinds, fields,
+   bindings, data sources, verbs or expression forms at load time by name. `Profile.decodeNode` decodes wire JSON under
+   a `LoadedProfile`, refusing any construct outside the profile (and any undeclared extra member) with the profile's
+   name, the offending construct and its `$`-rooted JSONPath. `Profile.generateToolSchema` emits a closed
+   (`additionalProperties: false`), `Node`-rooted Draft 2020-12 JSON Schema pruned to reachable `$defs` (collapsing
+   `Binding_*` instantiations when their narrowed bodies coincide, and hoisting `WireNumber`), and
+   `Profile.generateDescription` renders a concise Markdown tool description. `Fuaran.UI.Profiles` holds zero node kind,
+   field, binding, data-source, verb or expression names in its code, and `SchemaGen` holds zero profile knowledge.
+
+2. **The `publishing` profile (contents marked draft).** Shipped inside `Fuaran.UI.Profiles` under `profiles/` for
+   presenting a self-contained figure, statistical table or annotated summary over named dataset handles:
+   - **Node traits (4 of 6):** `accessibility`, `style`, `tooltip`, `visible`. Left out: `state` (interactive loading /
+     empty / error lifecycle and closure) and `fallback` (cross-version widget fallback, unneeded inside a closed 8-kind
+     grammar). Host-only non-wire fields (`extraAttributes`, `keptMembers`, `motion`) never cross the wire.
+   - **Node kinds (8 of 45) and their fields:**
+     - `Box`: `breakBefore`, `children`, `heading`, `keepTogether`, `layout`, `role`. Left out: `keyBindings`
+       (interactive keyboard `Action` dispatch) and `themeScope` (inline CSS custom-property overrides, owned by the
+       publication shell).
+     - `Heading`: `level`, `text` (all wire fields).
+     - `Markdown`: `citations`, `text` (all wire fields).
+     - `Callout`: `body`, `heading`, `icon`. Left out: `dismissable` (client dismissal toggle on a static note).
+     - `Metric`: `comparisons`, `format`, `icon`, `label`, `subtext`, `trend`, `trendFormat`, `trendPolarity`, `value`
+       (all wire fields).
+     - `Fact`: `help`, `icon`, `label`, `reference`, `value` (all wire fields).
+     - `Chart` (37 of 43 wire fields): `annotations`, `binEndField`, `centreLabel`, `curve`, `dataLabels`, `exportable`,
+       `facetField`, `factField`, `groupField`, `innerRadius`, `interval`, `kind`, `legendPosition`, `markers`,
+       `normalized`, `orientation`, `outlierField`, `pathField`, `scale`, `series`, `sizeField`, `sortBy`, `source`,
+       `stacked`, `subtitle`, `title`, `valueFormat`, `withheldField`, `xField`, `xScale`, `xTitle`, `y2Format`,
+       `y2Scale`, `y2Title`, `yFields`, `yScale`, `yTitle`. Left out (6): `brushStateKey`, `handles`, `onPointClick`,
+       `showNavigator`, `viewportStateKey` (interactive client state and closures), and `regions` (inline map polygon
+       outlines outside tabular/chart figure publishing).
+     - `DataGrid` (7 of 21 wire fields): `columns`, `defaultSort`, `exportable`, `keepRowsTogether`, `repeatHeader`,
+       `rowKeyField`, `source`. Left out (14): `staticRows` (forbids assistant-typed literal table cells so every table
+       derives from a resolved dataset handle), `editable`, `editStateKey`, `editOpKey`, `onRowClick`, `pageSize` and
+       `pageStateKey` (interactive pagination pair), `reorderable`, `rowKey` (closure), `rowTotal` and `windowStateKey`
+       (virtual scroll window pair), `sortStateKey`, `transferInKey` and `transferOutKey`.
+   - **37 node kinds left out, by reason:**
+     - Interactive inputs and actions (5 — `Button`, `FileUpload`, `Filters`, `Form`, `Select`): a published figure is a
+       static reading rather than a control form.
+     - Application navigation, overlays and chrome (9 — `Disclosure`, `Modal`, `ScrollArea`, `Skeleton`, `SplitPanel`,
+       `Stepper`, `Switch`, `Tabs`, `Toast`): view-switching and transient chrome belong to interactive applications.
+     - Host and composition escape hatches (5 — `Custom`, `ErrorBoundary`, `FragmentDecl`, `FragmentRef`, `Mount`): open
+       extension seams and template definitions outside a closed single-turn tool emission.
+     - External media, links and embeds (4 — `Embed`, `Image`, `Link`, `Media`): external URL egress and untrusted media
+       assets outside a self-contained dataset figure.
+     - Low-level or redundant display and visualisation kinds (14 — `Badge`, `CodeBlock`, `Divider`, `Drawing` which
+       `Chart` lowers to internally, `Icon`, `LabelValueRow` covered by `Fact` and `Metric`, `List` covered by
+       `Markdown`, `Map`, `Math`, `Progress`, `Sparkline`, `SummaryList`, `Text` covered by `Markdown` and `Heading`,
+       `Tree`).
+   - **Bindings (3 of 13) and data sources (1 of 2):** `Expr`, `Query`, `Transform`, with `dataSources` limited to
+     `"ref"`. Left out: `Static` and `"embedded"` (so the assistant never types raw numbers or inline table rows into a
+     bound slot; every number is read from a named handle or computed by a relational pipeline or parameterised
+     expression), `State`, `Filter`, `Selection`, `Local` (client interactive state), `Computed` and `Invoke` (host
+     closures and capability RPC), `Now` (wall-clock non-determinism), `I18n` (application string catalogues), and
+     `Format` (`Metric`, `Chart` and `DataGrid` carry their own typed format fields).
+   - **Pipeline verbs (14 of 21):** `derive`, `distinct`, `except`, `filter`, `groupBy`, `intersect`, `join`, `limit`,
+     `pivot`, `project`, `sort`, `union`, `unpivot`, `window`. Left out (7): `define` (user-defined pipeline functions),
+     `fit`, `predict`, `kmeans`, `bootstrap` (statistical modelling and resampling), and `lttb`, `envelopeBin`
+     (viewport series downsampling). Until Phase 2764 names the relational compute profile on the wire, `publishing`
+     lists these 14 relational verbs explicitly and marks them for replacement by that profile name.
+   - **Expression forms (14 of 18):** `apply`, `binary`, `case`, `cast`, `coalesce`, `col` (in pipeline steps only;
+     forbidden in `Binding.Expr` by the wire contract and `ScalarColExpr`), `convert`, `in`, `isNull`, `lit`, `not`,
+     `param`, `quotient`, `rounded`. Left out (4): `now` (wall-clock non-determinism), `arg` and `invoke` (`define`
+     function bodies and calls), and `interpolate` (piecewise curve interpolation).
+
+3. **Stated budget and measured size (UTF-8 bytes and exact `Microsoft.ML.Tokenizers` `o200k_base` tokens).**
+   The budget for `publishing` as a single tool definition is **at most 40,000 B (10,000 `o200k_base` tokens)** for the
+   JSON Schema and **at most 4,000 B (1,000 `o200k_base` tokens)** for the tool description (44,000 B / 11,000 tokens
+   combined). Measured at `0.127.0`:
+
+   | Artefact | UTF-8 bytes | `o200k_base` tokens | Budget | Share of full `schema.json` |
+   |---|---:|---:|---:|---:|
+   | Full `wire-format-fixtures/schema.json` (45 kinds + `TreeOp`) | 300,084 B | 60,366 | — | 100.0% |
+   | `publishing.profile.json` | 2,021 B | 457 | — | 0.7% B / 0.8% tok |
+   | `publishing.schema.json` | **32,778 B** | **8,616** | <= 40,000 B / <= 10,000 tok | **10.9% B / 14.3% tok** (−89.1% B / −85.7% tok) |
+   | `publishing.description.md` | **2,596 B** | **677** | <= 4,000 B / <= 1,000 tok | — |
+   | `publishing` tool total (schema + description) | **35,374 B** | **9,293** | <= 44,000 B / <= 11,000 tok | — |
+
+**Rejected.** (a) Putting profile definitions or profile-specific switches inside `Fuaran.UI.Ops`: `Fuaran.UI.Ops` owns
+the full wire codec and schema mirror, whereas different hosts register different subset documents without moving the
+core codec package. (b) Leaving `ColExpr` and `DataSource` as unconstrained `{ "type": "object" }` inside generated
+profile tool schemas, or omitting `additionalProperties: false`: excluded fields, inline embedded tables, and excluded
+expression forms would then pass JSON Schema validation and fail only after emission. (c) Making a cross-host wire
+conformance claim for `publishing` before the Phase 2772 emission evaluation reports: the mechanism is public surface,
+while `publishing`'s contents remain draft until evaluated.
+
+**Consequence.** Any deployment can author a `LanguageProfile` JSON document, validate it at load against the language's
+type model, enforce it at decode with profile-attributed refusals, and generate its Draft 2020-12 tool schema and
+description at run time through `Fuaran.UI.Profiles`. `publishing.profile.json`, `publishing.schema.json` and
+`publishing.description.md` ship as `profiles/` package content and are drift- and budget-checked in
+`Fuaran.UI.Profiles.Tests`.
+
 ## 2026-12-23 — D101: every leg of the Fable stage runs in one bounded pool, and what the legs share is written before it starts
 
 **Decided (Phase 3258).** `tests/fable-laws/fable-check.ps1` queues each leg as a job and runs the jobs several at a time,
