@@ -47,7 +47,8 @@ let main _ =
                   FableRender.FieldValueWidgetTests.tests
                   FableRender.RatingHitLayerTests.tests
                   FableRender.DrawingCanvasTests.tests
-                  FableRender.Charts3DTurnTests.tests ]
+                  FableRender.Charts3DTurnTests.tests
+                  FableRender.LocalBindingsSubmitTests.tests ]
         )
 
     publish verdict

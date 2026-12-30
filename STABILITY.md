@@ -7824,6 +7824,19 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2859 (a local buffer flushed on submit commits once)
+
+**Class: PATCH (behaviour fix; rides the standing untagged `0.127.0` draft without raising its class).** No node, prop,
+signature, or wire byte changes; a documented behaviour starts to hold.
+
+- **`Fuaran.UI.Renderer.LocalBindings` (`renderLocalText`, `renderLocalNumber`):** window-level `OnSubmit`
+  (`fuaran-form-commit`) and `OnCommitAction` (`fuaran-commit-local-<nodeId>`) listeners are now attached once for the
+  input's lifetime (`flushOn`, `nodeId`, `fieldId`) via a typed `Browser.Types.Event -> unit` handler backed by a
+  `commitRef` ref, instead of re-attaching on every buffer change through `System.Func` + `unbox` (which Fable wrapped
+  in distinct arrow functions at `addEventListener` and `removeEventListener`, leaking one stale listener per keystroke
+  and across unmount). Typing multiple values into an `OnSubmit` local input and submitting once now commits once with
+  the last value, and an unmounted input commits nothing.
+
 ### What rides this slot — Phase 2554 (`fuaran.getPageDocument` and `BindingErrorCode.SourceRefusal`)
 
 **Class: ADDITIVE.** No existing type signature or wire format breaks; existing exhaustive matches on `BindingErrorCode`

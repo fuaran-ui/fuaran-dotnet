@@ -1224,3 +1224,175 @@ let modalDismissBrowserTests =
               Expect.equal (f.GetProperty("value").GetString()) "ada@example.org" "the field holds what was typed"
               Expect.equal (f.GetProperty("afterBackdrop").GetInt32()) 0 "a non-dismissable modal ignores its backdrop"
           } ]
+
+// ─── Phase 2859 — a local buffer flushed on submit commits once ─────────────
+//
+// Browser-driven twin over the embedded bundle (`Fuaran.UI.Renderer.Web`):
+// one `OnSubmit` local input with `commitTo`, three typed values (`a`, `ab`,
+// `abc`), one submit, the commits counted; and an unmount followed by a
+// broadcast commits nothing. (The Fable client renderer's `LocalBindings.fs`
+// itself is proved in `tests/fable-render/LocalBindingsSubmitTests.fs`.)
+
+module private LocalSubmitBrowser =
+    open System.Diagnostics
+    open System.IO
+
+    let tree =
+        """{"id":"local-submit-form","kind":{"$type":"Form","fields":[{"id":"local-name","kind":{"$type":"Text","onChange":"<closure>","value":{"$type":"Local","commitTo":"saved","flushOn":{"$type":"OnSubmit"},"format":"<closure>","initialFrom":{"$type":"Static","value":""},"parse":"<closure>"}},"label":"Name"}],"onSubmit":{"$type":"Notify","channel":"submitted","payload":"ok"},"submitLabel":"Save"}}"""
+
+    let harness =
+        """
+(function () {
+  var done = function (r) { document.body.setAttribute('data-fuaran-results', btoa(JSON.stringify(r))); };
+  var type = function (input, text) {
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  var later = function (fn) { setTimeout(fn, 20); };
+  var waitFor = function (pred, fn, n) { n = n || 0; if (pred() || n > 200) fn(); else setTimeout(function () { waitFor(pred, fn, n + 1); }, 25); };
+  try {
+    var json = document.getElementById('fuaran-data').textContent;
+    var el = document.createElement('div');
+    document.body.appendChild(el);
+    var commits = [];
+    var notes = [];
+    var handle = FuaranRenderer.mount(el, json, {
+      runtime: { setState: function (k, v) { commits.push({ key: k, value: v }); } },
+      onNotify: function (channel) { notes.push(channel); },
+      onError: function (m) { done({ error: m }); }
+    });
+    waitFor(function () { return !!el.querySelector('input#local-name'); }, function () {
+      var input = el.querySelector('input#local-name');
+      var form = el.querySelector('form');
+      if (!input || !form) {
+        done({ error: 'form did not render: ' + el.innerHTML.slice(0, 300) });
+        handle.unmount();
+        return;
+      }
+      type(input, 'a');
+      later(function () {
+        type(input, 'ab');
+        later(function () {
+          type(input, 'abc');
+          later(function () {
+            form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+            later(function () {
+              var afterSubmit = commits.slice();
+              var afterNotes = notes.slice();
+              handle.unmount();
+              later(function () {
+                window.dispatchEvent(new CustomEvent('fuaran-form-commit'));
+                later(function () {
+                  done({
+                    commits: afterSubmit,
+                    notes: afterNotes,
+                    afterUnmountDelta: commits.length - afterSubmit.length
+                  });
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+  } catch (e) { done({ error: String(e && e.stack || e) }); }
+})();
+"""
+
+    let run () =
+        let browser = ModalBrowser.browserPath ()
+
+        use tmp = Fuaran.UI.Testing.TempDir.create "local-submit-browser"
+        let dir = tmp.Path
+
+        File.WriteAllBytes(Path.Combine(dir, "fuaran-renderer.js"), Assets.read Assets.rendererScript)
+        File.WriteAllBytes(Path.Combine(dir, "fuaran-reference.css"), Assets.read Assets.referenceStylesheet)
+
+        let page =
+            "<!doctype html><html><head><meta charset=\"utf-8\">"
+            + "<link rel=\"stylesheet\" href=\"fuaran-reference.css\">"
+            + "<script src=\"fuaran-renderer.js\"></script></head><body>"
+            + "<script type=\"application/json\" id=\"fuaran-data\">"
+            + tree.Replace("</", "<\\/")
+            + "</script><script>"
+            + harness
+            + "</script></body></html>"
+
+        let file = Path.Combine(dir, "page.html")
+        File.WriteAllText(file, page, UTF8Encoding(false))
+
+        let psi = ProcessStartInfo(browser)
+
+        for a in
+            [ "--headless=new"
+              "--disable-gpu"
+              "--no-sandbox"
+              "--no-first-run"
+              "--no-default-browser-check"
+              "--disable-extensions"
+              "--disable-background-networking"
+              "--disable-sync"
+              "--disable-component-update"
+              "--virtual-time-budget=10000"
+              "--user-data-dir=" + Path.Combine(dir, "profile")
+              "--dump-dom"
+              Uri(file).AbsoluteUri ] do
+            psi.ArgumentList.Add a
+
+        psi.RedirectStandardOutput <- true
+        psi.RedirectStandardError <- true
+        psi.UseShellExecute <- false
+        psi.CreateNoWindow <- true
+        psi.Environment.Remove "__COMPAT_LAYER" |> ignore
+
+        use p =
+            match Process.Start psi with
+            | null -> failwithf "the browser at '%s' did not start" browser
+            | started -> started
+
+        use _tree = ProcessTree.track p
+
+        let stderr = p.StandardError.ReadToEndAsync()
+        let stdout = p.StandardOutput.ReadToEnd()
+
+        if not (p.WaitForExit 120000) then
+            p.Kill true
+            failwith "the browser did not exit within 120s"
+
+        let m =
+            RegularExpressions.Regex.Match(stdout, "data-fuaran-results=\"([A-Za-z0-9+/=]*)\"")
+
+        if not m.Success then
+            let e = stderr.Result
+
+            failwithf
+                "the page reported no verdict (exit %d); the browser said:\n%s"
+                p.ExitCode
+                (e.Substring(max 0 (e.Length - 2000)))
+
+        Convert.FromBase64String m.Groups[1].Value |> Encoding.UTF8.GetString
+
+[<Tests>]
+let localSubmitBrowserTests =
+    testList
+        "Fuaran.UI.Renderer.Web — a local buffer flushed on submit commits once (Phase 2859)"
+        [ test
+              "in a real browser: three typed values and one submit commit once with the last value, and unmount commits nothing" {
+              let verdict = Json.JsonDocument.Parse(LocalSubmitBrowser.run ()).RootElement
+              let mutable error = Unchecked.defaultof<Json.JsonElement>
+
+              if verdict.TryGetProperty("error", &error) then
+                  failtestf "the page harness failed: %s" (error.GetString())
+
+              let commits = verdict.GetProperty("commits")
+              Expect.equal (commits.GetArrayLength()) 1 "one submit commits once"
+              Expect.equal (commits.[0].GetProperty("key").GetString()) "saved" "writes to commitTo key"
+              Expect.equal (commits.[0].GetProperty("value").GetString()) "abc" "commits the last typed value"
+
+              let notes = verdict.GetProperty("notes")
+              Expect.equal (notes.GetArrayLength()) 1 "form onSubmit fires once"
+              Expect.equal (notes.[0].GetString()) "submitted" "form onSubmit channel"
+
+              Expect.equal (verdict.GetProperty("afterUnmountDelta").GetInt32()) 0 "an unmounted input commits nothing"
+          } ]

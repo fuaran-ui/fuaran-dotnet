@@ -116,6 +116,55 @@ let private errorSlot (fieldId: string) (message: string) : RenderedElement =
 // resolution happens in Render.fs before invoking the component; the
 // component's job is only the local-buffer mechanic.
 
+// ─── Window-level flush listener (OnSubmit / OnCommitAction) ────────────────
+//
+// Registered ONCE for the lifetime of the input (`flushOn`, `nodeId`,
+// `fieldId`) and invoked through `commitRef.current`, so keystrokes do not
+// tear down and re-register the listener on every buffer change. Passing the
+// typed `Browser.Types.Event -> unit` function directly (not `System.Func`
+// through `unbox`, which Fable wraps in a fresh arrow function at each call
+// site) guarantees `removeEventListener` receives the exact same JS function
+// reference on re-bind and unmount (Phase 2859).
+let private useWindowFlushListener
+    (flushOn: LocalFlushTrigger)
+    (nodeId: string)
+    (fieldId: string)
+    (commitRef: IRefValue<unit -> unit>)
+    : unit =
+    React.useEffect (
+        (fun () ->
+            match flushOn with
+            | LocalFlushTrigger.OnCommitAction ->
+                let eventName = "fuaran-commit-local-" + nodeId
+                let handler: Browser.Types.Event -> unit = fun _ -> commitRef.current ()
+                Browser.Dom.window.addEventListener (eventName, handler)
+
+                let cleanup () =
+                    Browser.Dom.window.removeEventListener (eventName, handler)
+
+                cleanup
+            | LocalFlushTrigger.OnSubmit ->
+                // Scoped to the SUBMITTING form. The broadcast used to drain
+                // EVERY `OnSubmit` Local input on the page, so a search box in a
+                // header or another form's fields committed — dispatching an
+                // action and writing the model — on a gesture the reader made
+                // somewhere else entirely.
+                let handler: Browser.Types.Event -> unit =
+                    fun ev ->
+                        if eventTargetContains (box ev) fieldId then
+                            commitRef.current ()
+
+                Browser.Dom.window.addEventListener ("fuaran-form-commit", handler)
+
+                let cleanup () =
+                    Browser.Dom.window.removeEventListener ("fuaran-form-commit", handler)
+
+                cleanup
+            | LocalFlushTrigger.OnDebounce _
+            | LocalFlushTrigger.OnBlur -> ignore),
+        [| box flushOn; box nodeId; box fieldId |]
+    )
+
 // ─── String-side Local input ────────────────────────────────────────────────
 
 type LocalTextProps =
@@ -179,56 +228,31 @@ let private renderLocalText (props: LocalTextProps) : RenderedElement =
         [| box props.externalValue |]
     )
 
-    // OnCommitAction listener — addEventListener returns the disposal
-    // closure; React calls it on cleanup so the listener doesn't leak
-    // across re-renders.
+    let commitRef = React.useRef commitBuffer
+    commitRef.current <- commitBuffer
+
+    useWindowFlushListener props.flushOn props.nodeId props.fieldId commitRef
+
+    // OnDebounce timer — armed only after a reader edit (`dirty.current`),
+    // cleared on the next keystroke or unmount.
     React.useEffect (
         (fun () ->
             match props.flushOn with
-            | LocalFlushTrigger.OnCommitAction ->
-                let eventName = "fuaran-commit-local-" + props.nodeId
-
-                let handler = System.Func<Browser.Types.Event, unit>(fun _ -> commitBuffer ())
-
-                Browser.Dom.window.addEventListener (eventName, unbox handler)
-
-                let cleanup () =
-                    Browser.Dom.window.removeEventListener (eventName, unbox handler)
-
-                cleanup
-            | LocalFlushTrigger.OnSubmit ->
-                // Scoped to the SUBMITTING form. The broadcast used to drain
-                // EVERY `OnSubmit` Local input on the page, so a search box in a
-                // header or another form's fields committed — dispatching an
-                // action and writing the model — on a gesture the reader made
-                // somewhere else entirely.
-                let handler =
-                    System.Func<Browser.Types.Event, unit>(fun ev ->
-                        if eventTargetContains (box ev) props.fieldId then
-                            commitBuffer ())
-
-                Browser.Dom.window.addEventListener ("fuaran-form-commit", unbox handler)
-
-                let cleanup () =
-                    Browser.Dom.window.removeEventListener ("fuaran-form-commit", unbox handler)
-
-                cleanup
             | LocalFlushTrigger.OnDebounce ms ->
                 if not dirty.current then
                     // Mount, or an external re-seed. Neither is an edit, so
                     // there is nothing to debounce and nothing to commit.
                     ignore
                 else
-                    let timeoutId = Browser.Dom.window.setTimeout ((fun () -> commitBuffer ()), ms)
+                    let timeoutId = Browser.Dom.window.setTimeout ((fun () -> commitRef.current ()), ms)
 
                     let cleanup () =
                         Browser.Dom.window.clearTimeout timeoutId
 
                     cleanup
-            | LocalFlushTrigger.OnBlur ->
-                // Wired inline on the input's `prop.onBlur` — nothing to
-                // listen for at the window level.
-                ignore),
+            | LocalFlushTrigger.OnCommitAction
+            | LocalFlushTrigger.OnSubmit
+            | LocalFlushTrigger.OnBlur -> ignore),
         [| box buffer; box props.flushOn |]
     )
 
@@ -301,49 +325,28 @@ let private renderLocalNumber (props: LocalNumberProps) : RenderedElement =
         [| box props.externalValue |]
     )
 
+    let commitRef = React.useRef commitBuffer
+    commitRef.current <- commitBuffer
+
+    useWindowFlushListener props.flushOn props.nodeId props.fieldId commitRef
+
     React.useEffect (
         (fun () ->
             match props.flushOn with
-            | LocalFlushTrigger.OnCommitAction ->
-                let eventName = "fuaran-commit-local-" + props.nodeId
-
-                let handler = System.Func<Browser.Types.Event, unit>(fun _ -> commitBuffer ())
-
-                Browser.Dom.window.addEventListener (eventName, unbox handler)
-
-                let cleanup () =
-                    Browser.Dom.window.removeEventListener (eventName, unbox handler)
-
-                cleanup
-            | LocalFlushTrigger.OnSubmit ->
-                // Scoped to the SUBMITTING form. The broadcast used to drain
-                // EVERY `OnSubmit` Local input on the page, so a search box in a
-                // header or another form's fields committed — dispatching an
-                // action and writing the model — on a gesture the reader made
-                // somewhere else entirely.
-                let handler =
-                    System.Func<Browser.Types.Event, unit>(fun ev ->
-                        if eventTargetContains (box ev) props.fieldId then
-                            commitBuffer ())
-
-                Browser.Dom.window.addEventListener ("fuaran-form-commit", unbox handler)
-
-                let cleanup () =
-                    Browser.Dom.window.removeEventListener ("fuaran-form-commit", unbox handler)
-
-                cleanup
             | LocalFlushTrigger.OnDebounce ms ->
                 if not dirty.current then
                     // Mount, or an external re-seed. Neither is an edit, so
                     // there is nothing to debounce and nothing to commit.
                     ignore
                 else
-                    let timeoutId = Browser.Dom.window.setTimeout ((fun () -> commitBuffer ()), ms)
+                    let timeoutId = Browser.Dom.window.setTimeout ((fun () -> commitRef.current ()), ms)
 
                     let cleanup () =
                         Browser.Dom.window.clearTimeout timeoutId
 
                     cleanup
+            | LocalFlushTrigger.OnCommitAction
+            | LocalFlushTrigger.OnSubmit
             | LocalFlushTrigger.OnBlur -> ignore),
         [| box buffer; box props.flushOn |]
     )
