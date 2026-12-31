@@ -326,6 +326,39 @@ let private printedCases: Case list =
       "a long zero", "0." + zeros 40, "0 0 0" ]
     |> List.map (fun (name, text, expected) -> case ("printed decimal: " + name) expected (fun () -> exactReads text))
 
+/// A decimal read, written back through the writer and read again: how it printed each time, about the text
+/// that was written.
+let private writtenBack (text: string) : string =
+    let read text =
+        JsonHost.parse text |> Option.bind JsonValue.asDecimal
+
+    match read text with
+    | None -> none
+    | Some first ->
+        let written = JsonHost.serialize (jdecimal first)
+
+        string first
+        + " "
+        + written
+        + " "
+        + shown (fun (d: decimal) -> string d) (read written)
+
+/// A small negative number keeps its sign through a read and a write, and a negative zero is a zero.
+let private signCases: Case list =
+    [ "a small negative amount", "-0.05", "-0.05 -0.05 -0.05"
+      "a small negative amount that ends in a zero", "-0.050", "-0.050 -0.050 -0.050"
+      "a small negative amount with an exponent", "-0.5e-1", "-0.05 -0.05 -0.05"
+      "a negative amount as digits and an exponent", "-5e-2", "-0.05 -0.05 -0.05"
+      "the longest small negative token kept as written",
+      "-0." + zeros 24 + "1",
+      String.concat " " (List.replicate 3 ("-0." + zeros 24 + "1"))
+      "a long small negative amount", "-0.05" + zeros 40, "-0.05 -0.05 -0.05"
+      "a small positive amount", "0.050", "0.050 0.050 0.050"
+      "negative zero", "-0", "0 0 0"
+      "negative zero with a fraction", "-0.0", "0.0 0.0 0.0"
+      "negative zero with an exponent", "-0e5", "0 0 0" ]
+    |> List.map (fun (name, text, expected) -> case ("written back: " + name) expected (fun () -> writtenBack text))
+
 /// A number is read in time linear in its length. A reader that is quadratic in a run of zeros takes hours
 /// over this one, so a run that stops here has found that defect.
 let private longRun: Case =
@@ -435,6 +468,7 @@ let cases: Case list =
     @ wholeCases
     @ layoutCases
     @ printedCases
+    @ signCases
     @ [ longRun ]
     @ floatCases
     @ navigation
