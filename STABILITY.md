@@ -7836,6 +7836,29 @@ document that declares no ceiling is exactly the control it was.
   - Removed unused `ag-grid-community`, `ag-grid-react`, `ag-charts-community`, and `ag-charts-react` npm dependencies from `samples/mvu-children` and `samples/apply-demo`.
   - Added `tests/fable-render/AgDynamicImportTests.fs` verifying zero static AG imports in compiled JS, independent grid-only vs chart-only lazy loading, synchronous fallback on declined specs, preload deduplication/retry, and ready-callback delivery.
 
+### What rides this slot — Phase 2621 (`Apply.apply` and `Streaming.applyFold` thread Core's `IndexedTree`, plus Fable `WeakMap` `TreeMetrics`)
+
+**Class: PATCH (internal performance improvement; rides the standing untagged `0.127.0` draft without raising its
+class).** No public type, signature, error code, or wire byte changes.
+
+- **Indexed multi-op apply (`src/Fuaran.UI.Ops/Apply.fs`, `src/Fuaran.UI.Ops/Streaming.fs`):** `Apply.apply` (for
+  `TreeOp.Batch` scripts) and `Streaming.applyFold` now build `Fuaran.Core.IndexedTree` (pinned at `Fuaran.Core`
+  `0.49.2`) once on the first structural op and thread it across every step — locating targets, non-structural
+  ancestors, move-cycle checks, graft duplicate checks, and parent depths for §21 incremental limits through the live
+  index (`O(depth * log N)`) instead of walking the tree per op. Standalone single-op `Apply.apply` calls keep Phase
+  2060's single-pass floor unchanged, `Streaming`'s `keptWhole` (`FragmentDecl`-is-childless) witness is unchanged, and
+  trees carrying a repeated id fall back to Core's keyed-first walk identically to single-op `Apply.apply`.
+- **Fable `TreeMetrics` cache (`src/Fuaran.UI.Ops/Apply.fs`):** under `#if FABLE_COMPILER`, `TreeMetrics` now caches
+  per-tree depth and node count in a JS `WeakMap` (mirroring `PreparedSources.fs`) instead of re-measuring the tree on
+  every insert.
+- **Measured `apply-rate` progressive build delta (Release, .NET 10, `Fuaran.Core` `0.49.2`):**
+  - 1,000 nodes: `202,058.7 µs` / `596,298,596 B` → `24,277.7 µs` / `19,882,133 B` (30.0× lower allocation; `19.9 KB/node`).
+  - 2,000 nodes: `1,240,962.0 µs` / `2,470,663,872 B` → `62,206.0 µs` / `43,992,776 B` (56.2× lower allocation; `22.0 KB/node`).
+  - 10,000 nodes (captured, closing `2060.t2`): `106,629.6 µs` (`10.66 µs/node`) / `246,329,544 B` (`24.6 KB/node`, 1.24×
+    per-node allocation for a 10× tree — `O(N log N)`).
+  - Single field ops on the 24-deep, 241-node tree stay on Phase 2060's floor (`update_prop` 26,072 B, `update_style`
+    24,936 B, `edit_node` 25,120 B, `update_tooltip` 24,912 B).
+
 ### What rides this slot — Phase 2780 (the AI wire keeps a number's digits, and one parser reads it on both hosts)
 
 **Class: BREAKING (source-breaking for code that reads or builds a `Fuaran.UI.AiWire` `JsonValue`; rides the standing

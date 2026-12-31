@@ -2030,6 +2030,210 @@ type private StructuralOp<'Msg> =
 /// the op's `TreeOp.targets` (Phase 2044: projected, not matched here).
 let private structuralOpTargets (op: StructuralOp<'Msg>) : NodeId list = Fuaran.UI.Ops.TreeOp.targets op.TreeOp
 
+/// A Layout holds children; every Display / Input / Visualisation leaf does not.
+let private canHoldNode (n: Node<'Msg>) : bool = getChildren n.Kind |> Option.isSome
+
+/// The keyed structural scope Core's apply engine and `IndexedTree` both run under.
+let private structuralScope<'Msg> : OpScope<Node<'Msg>, NodeId> =
+    OpScope.keyed keyedWitness canHoldNode nodeWitness coreIdw
+
+/// The index state threaded through a multi-op script (`TreeOp.Batch` or
+/// `Streaming.applyFold`, Phase 2621).
+///
+///  - `Off`: standalone single-op `Apply.apply` — no index is built, so single
+///    field ops keep Phase 2060's single-pass allocation floor.
+///  - `Unbuilt`: inside a script, and no index has been built for the current
+///    tree yet (before the first structural op, or after an op that rewrote
+///    subtrees outside Core's `SkeletonOp`: `EditNode`, `UpdateState`,
+///    `ReplaceRoot`, or a descent into a keyed position). Built once on the
+///    next structural op.
+///  - `Fresh`: live `Fuaran.Core.IndexedTree` over `structuralScope`, carried
+///    through each op by Core's `IndexedTree.apply` (`Ops.Index.afterOp`).
+///  - `Repeated`: `IndexedTree.ofTree` refused the current tree with
+///    `RepeatedId`; ops run on the unindexed tree (keyed-first, matching
+///    single-op `Apply.apply`) without re-scanning for an index on every step.
+type private IndexState<'Msg> =
+    | Off
+    | Unbuilt
+    | Fresh of IndexedTree<Node<'Msg>, NodeId>
+    | Repeated
+
+let private invalidateIndex (state: IndexState<'Msg>) : IndexState<'Msg> =
+    match state with
+    | Off -> Off
+    | _ -> Unbuilt
+
+let private findNodeState (state: IndexState<'Msg>) (target: NodeId) (root: Node<'Msg>) : Node<'Msg> option =
+    match state with
+    | Fresh indexed -> Tree.Index.tryFind coreIdw target indexed.Index
+    | _ -> findNode target root
+
+/// `Introspect.nonStructuralAncestor` reading a live `Tree.NodeIndex` in
+/// O(depth * log N) instead of walking the whole tree (Phase 2621).
+let private nonStructuralAncestorIndexed
+    (target: NodeId)
+    (ix: Tree.NodeIndex<Node<'Msg>, NodeId>)
+    : (NodeId * string * Node<'Msg> * bool) option =
+    let (NodeId targetRaw) = target
+
+    let rec follow (node: Node<'Msg>) (below: NodeId list) =
+        match below with
+        | [] -> None
+        | nextId :: rest ->
+            let (NodeId next) = nextId
+
+            let keyed =
+                Fuaran.UI.NodeChildren.children Fuaran.UI.NodeChildren.Reach.nonStructural node
+
+            if List.isEmpty keyed then
+                match Tree.Index.tryFind coreIdw nextId ix with
+                | Some child -> follow child rest
+                | None -> None
+            else
+                match
+                    nonStructuralPositions node
+                    |> List.tryFind (fun (_, positioned) -> positioned.Id = next)
+                with
+                | Some(label, positioned) -> Some(NodeId node.Id, label, positioned, positioned.Id = targetRaw)
+                | None ->
+                    match Tree.Index.tryFind coreIdw nextId ix with
+                    | Some child -> follow child rest
+                    | None -> None
+
+    match Tree.Index.path coreIdw target ix, Tree.Index.tryFind coreIdw ix.Root ix with
+    | Some(_ :: below), Some root -> follow root below
+    | _ -> None
+
+let private isAncestorOfIndexed
+    (ancestorId: NodeId)
+    (descendantId: NodeId)
+    (ix: Tree.NodeIndex<Node<'Msg>, NodeId>)
+    : bool =
+    Tree.Index.path coreIdw descendantId ix
+    |> Option.exists (List.contains ancestorId)
+
+/// `graftCollision` reading a live `Tree.NodeIndex` in O(|graft| log N)
+/// instead of walking the whole tree (Phase 2621).
+let private graftCollisionIndexed (ix: Tree.NodeIndex<Node<'Msg>, NodeId>) (incoming: Node<'Msg>) : NodeId option =
+    let ids = Tree.idsKeyed nodeWitness keyedWitness incoming
+    let held = ids |> List.filter (fun i -> ix.ById.ContainsKey(coreIdw.ToString i))
+    Tree.firstRepeatedId coreIdw held ids
+
+/// Shared structural-op dispatch and rejection-to-`ApplyError` mapping over
+/// either Core's unindexed `Ops.apply` or its indexed `IndexedTree.apply`.
+let private dispatchStructural<'Msg, 'Out>
+    (findNodeIn: NodeId -> Node<'Msg> option)
+    (isAncestorIn: NodeId -> NodeId -> bool)
+    (run: SkeletonOp<Node<'Msg>, NodeId> -> (Rejection<NodeId> -> ApplyError) -> Result<'Out, ApplyError>)
+    (op: StructuralOp<'Msg>)
+    : Result<'Out, ApplyError> =
+    // `NotAContainer` against an existing parent → UI's kind-aware ChildlessKind.
+    let childlessOrParent (pid: NodeId) : ApplyError =
+        match findNodeIn pid with
+        | Some n -> childlessKind n.Kind pid
+        | None -> parentNotFound pid
+
+    let unmapped (rej: Fuaran.Core.Rejection<NodeId>) : ApplyError =
+        kindMismatch (sprintf "Structural op rejected: %A" rej) ApplyHint.empty
+
+    match op with
+    | StructuralOp.InsertChild(parentId, child) ->
+        run (Fuaran.Core.SkeletonOp.InsertChild(parentId, child)) (fun rej ->
+            match rej with
+            | Fuaran.Core.Rejection.DuplicateId id -> duplicateNodeId id
+            | Fuaran.Core.Rejection.NotAContainer _ -> childlessOrParent parentId
+            | Fuaran.Core.Rejection.UnknownNode _ -> parentNotFound parentId
+            | other -> unmapped other)
+
+    | StructuralOp.RemoveNode target ->
+        run (Fuaran.Core.SkeletonOp.RemoveNode target) (fun rej ->
+            match rej with
+            | Fuaran.Core.Rejection.CannotRemoveRoot ->
+                kindMismatch
+                    "Cannot RemoveNode the root."
+                    { ApplyHint.empty with
+                        Suggestion = Some "Compose a new tree instead of removing the root." }
+            | Fuaran.Core.Rejection.UnknownNode _ -> nodeNotFound target
+            | other -> unmapped other)
+
+    | StructuralOp.ReorderChildren(parentId, newOrder) ->
+        // Core's reorder validator has no container check — a leaf presents empty
+        // children, so a non-empty reorder would surface as ReorderMismatch rather
+        // than UI's ChildlessKind. Preserve the domain contract with a pre-check.
+        match findNodeIn parentId with
+        | Some parent when Option.isNone (getChildren parent.Kind) -> Error(childlessKind parent.Kind parentId)
+        | _ ->
+            run (Fuaran.Core.SkeletonOp.ReorderChildren(parentId, newOrder)) (fun rej ->
+                match rej with
+                | Fuaran.Core.Rejection.UnknownNode _ -> parentNotFound parentId
+                | Fuaran.Core.Rejection.ReorderMismatch(_, expected, _) -> orderingMismatch parentId expected
+                | other -> unmapped other)
+
+    | StructuralOp.MoveNode(target, newParentId) ->
+        // Preserve UI's self / cycle codes+messages, which Core collapses into
+        // WouldNestUnderSelf/CannotRemoveRoot and checks in a different order than
+        // its canHold gate. After these two pre-checks Core sees only existence /
+        // container / index failures on the remove-then-insert it performs.
+        if target = newParentId then
+            Error(
+                kindMismatch
+                    "Cannot move a node into itself."
+                    { ApplyHint.empty with
+                        Suggestion = Some "Pick a different newParentId." }
+            )
+        elif isAncestorIn target newParentId then
+            Error(
+                kindMismatch
+                    "Cannot move a node into its own descendant (would create a cycle)."
+                    { ApplyHint.empty with
+                        Suggestion = Some "Pick a newParentId outside the target's subtree." }
+            )
+        else
+            run (Fuaran.Core.SkeletonOp.MoveNode(target, newParentId)) (fun rej ->
+                match rej with
+                | Fuaran.Core.Rejection.NotAContainer _ -> childlessOrParent newParentId
+                | Fuaran.Core.Rejection.UnknownNode(id, _) ->
+                    if id = target then
+                        nodeNotFound target
+                    else
+                        parentNotFound newParentId
+                | other -> unmapped other)
+
+/// The structural four against the root it is HANDED — Core's engine, the UI
+/// error mapping, and nothing about non-structural positions. Called by
+/// `applyStructural` with the whole tree in the ordinary case, and with a keyed
+/// position's subtree on a descent; it cannot tell the difference, which is what
+/// makes the descent a reuse rather than a second engine.
+let private applyStructuralHere (op: StructuralOp<'Msg>) (root: Node<'Msg>) : Result<Node<'Msg>, ApplyError> =
+    let run (coreOp: Fuaran.Core.SkeletonOp<Node<'Msg>, NodeId>) (mapRej: Fuaran.Core.Rejection<NodeId> -> ApplyError) =
+        // The KEYED engine (fuaran-core Phase 286): it locates through every
+        // position `keyedWitness` declares and edits through `nodew.Children`,
+        // so its duplicate-id refusal sees a switch case, an error-boundary
+        // arm, a state alternative and a slot argument on BOTH sides of a
+        // graft — the check the tier used to run as its own pre-pass.
+        match Fuaran.Core.Ops.apply Policy.none structuralScope coreOp root with
+        | Ok updated -> Ok updated
+        | Error rej -> Error(mapRej rej)
+
+    dispatchStructural (fun id -> findNode id root) (fun a b -> isAncestorOf a b root) run op
+
+/// The indexed twin of `applyStructuralHere` (Phase 2621): runs Core's
+/// `IndexedTree.apply` over `indexed`, returning the updated `IndexedTree`.
+let private applyStructuralHereIndexed
+    (op: StructuralOp<'Msg>)
+    (indexed: IndexedTree<Node<'Msg>, NodeId>)
+    : Result<IndexedTree<Node<'Msg>, NodeId>, ApplyError> =
+    let run (coreOp: Fuaran.Core.SkeletonOp<Node<'Msg>, NodeId>) (mapRej: Fuaran.Core.Rejection<NodeId> -> ApplyError) =
+        match IndexedTree.apply Policy.none coreOp indexed with
+        | Ok updated -> Ok updated
+        | Error rej -> Error(mapRej rej)
+
+    dispatchStructural
+        (fun id -> Tree.Index.tryFind coreIdw id indexed.Index)
+        (fun a b -> isAncestorOfIndexed a b indexed.Index)
+        run
+        op
+
 let rec private applyStructural (op: StructuralOp<'Msg>) (root: Node<'Msg>) : Result<Node<'Msg>, ApplyError> =
     // ── Phase 1666 — descend through a non-structural position, or refuse ──
     //
@@ -2060,155 +2264,122 @@ let rec private applyStructural (op: StructuralOp<'Msg>) (root: Node<'Msg>) : Re
     | Some dup, _ -> Error(duplicateNodeId dup)
     // Nothing addressed sits inside a keyed position — today's path exactly.
     | None, [] -> applyStructuralHere op root
-    | None, inside ->
-        // Every addressed id must sit inside the SAME position, or there is no
-        // single subtree the op can be run against. A `MoveNode` from one
-        // position to another, or between a position and the structural spine,
-        // lands here — one write through an arity-preserving lens cannot express
-        // it, and inventing a two-write form would be a wire decision.
-        let distinctHolders =
-            inside |> List.map (fun (_, h, label, _, _) -> h, label) |> List.distinct
+    | None, inside -> applyStructuralInside op located inside root
 
-        if List.length distinctHolders > 1 || List.length inside <> List.length located then
-            let slots = distinctHolders |> List.map snd |> String.concat ", "
+and private applyStructuralInside
+    (op: StructuralOp<'Msg>)
+    (located: (NodeId * (NodeId * string * Node<'Msg> * bool) option) list)
+    (inside: (NodeId * NodeId * string * Node<'Msg> * bool) list)
+    (root: Node<'Msg>)
+    : Result<Node<'Msg>, ApplyError> =
+    // Every addressed id must sit inside the SAME position, or there is no
+    // single subtree the op can be run against. A `MoveNode` from one
+    // position to another, or between a position and the structural spine,
+    // lands here — one write through an arity-preserving lens cannot express
+    // it, and inventing a two-write form would be a wire decision.
+    let distinctHolders =
+        inside |> List.map (fun (_, h, label, _, _) -> h, label) |> List.distinct
 
+    if List.length distinctHolders > 1 || List.length inside <> List.length located then
+        let slots = distinctHolders |> List.map snd |> String.concat ", "
+
+        Error(
+            positionNotStructural
+                (distinctHolders |> List.head |> snd)
+                (sprintf
+                    "The op addresses nodes on opposite sides of a keyed position (%s) — a structural op cannot cross one, because the position holds a single node rather than an ordered list."
+                    slots)
+        )
+    else
+        let _, holder, label, sub, _ = List.head inside
+
+        // The ARITY guard. Removing or moving the position's own node would
+        // leave the position empty, and several of these positions cannot
+        // express absence at all.
+        let atPositionRoot =
+            inside
+            |> List.exists (fun (id, _, _, _, isAt) ->
+                isAt
+                && match op with
+                   | StructuralOp.RemoveNode t -> t = id
+                   | StructuralOp.MoveNode(t, _) -> t = id
+                   | _ -> false)
+
+        if atPositionRoot then
             Error(
                 positionNotStructural
-                    (distinctHolders |> List.head |> snd)
+                    label
                     (sprintf
-                        "The op addresses nodes on opposite sides of a keyed position (%s) — a structural op cannot cross one, because the position holds a single node rather than an ordered list."
-                        slots)
+                        "Node '%s' IS the '%s' position — removing or moving it would leave that position empty, which its holder cannot express."
+                        (match List.head (structuralOpTargets op) with
+                         | NodeId s -> s)
+                        label)
             )
         else
-            let _, holder, label, sub, _ = List.head inside
+            // Descend: the same op against the position's subtree, written
+            // back through the lens. One level per call, so a position
+            // nested inside a position resolves by the next recursion.
+            applyStructural op sub
+            |> Result.bind (fun rewritten ->
+                let write (h: Node<'Msg>) =
+                    replaceNonStructuralPosition h label rewritten |> Option.defaultValue h
 
-            // The ARITY guard. Removing or moving the position's own node would
-            // leave the position empty, and several of these positions cannot
-            // express absence at all.
-            let atPositionRoot =
-                inside
-                |> List.exists (fun (id, _, _, _, isAt) ->
-                    isAt
-                    && match op with
-                       | StructuralOp.RemoveNode t -> t = id
-                       | StructuralOp.MoveNode(t, _) -> t = id
-                       | _ -> false)
+                match mapNode holder write root with
+                | Some updated -> Ok updated
+                | None -> Error(nodeNotFound holder))
 
-            if atPositionRoot then
-                Error(
-                    positionNotStructural
-                        label
-                        (sprintf
-                            "Node '%s' IS the '%s' position — removing or moving it would leave that position empty, which its holder cannot express."
-                            (match List.head (structuralOpTargets op) with
-                             | NodeId s -> s)
-                            label)
-                )
-            else
-                // Descend: the same op against the position's subtree, written
-                // back through the lens. One level per call, so a position
-                // nested inside a position resolves by the next recursion.
-                applyStructural op sub
-                |> Result.bind (fun rewritten ->
-                    let write (h: Node<'Msg>) =
-                        replaceNonStructuralPosition h label rewritten |> Option.defaultValue h
+/// Apply a structural op using the threaded `IndexState`: builds the index
+/// once when entering from `Unbuilt`, runs `IndexedTree.apply` when `Fresh`,
+/// and falls back to `applyStructural` when `Off` or when the base tree holds
+/// a repeated id (`Repeated`).
+let private applyStructuralState
+    (state: IndexState<'Msg>)
+    (op: StructuralOp<'Msg>)
+    (root: Node<'Msg>)
+    : Result<Node<'Msg> * IndexState<'Msg>, ApplyError> =
+    let indexedOpt, resolvedState =
+        match state with
+        | Off -> None, Off
+        | Repeated -> None, Repeated
+        | Fresh ix -> Some ix, Fresh ix
+        | Unbuilt ->
+            match IndexedTree.ofTree structuralScope root with
+            | Ok ix -> Some ix, Fresh ix
+            | Error _ -> None, Repeated
 
-                    match mapNode holder write root with
-                    | Some updated -> Ok updated
-                    | None -> Error(nodeNotFound holder))
+    match indexedOpt with
+    | None ->
+        applyStructural op root
+        |> Result.map (fun updated ->
+            let nextState =
+                match resolvedState, op with
+                | Repeated, StructuralOp.RemoveNode _ -> Unbuilt
+                | _ -> resolvedState
 
-/// The structural five against the root it is HANDED — Core's engine, the UI
-/// error mapping, and nothing about non-structural positions. Called by
-/// `applyStructural` with the whole tree in the ordinary case, and with a keyed
-/// position's subtree on a descent; it cannot tell the difference, which is what
-/// makes the descent a reuse rather than a second engine.
-and private applyStructuralHere (op: StructuralOp<'Msg>) (root: Node<'Msg>) : Result<Node<'Msg>, ApplyError> =
-    let nodew = nodeWitness<'Msg>
+            updated, nextState)
+    | Some indexed ->
+        let located =
+            structuralOpTargets op
+            |> List.map (fun id -> id, nonStructuralAncestorIndexed id indexed.Index)
 
-    // A Layout holds children; every Display / Input / Visualisation leaf does not.
-    let canHold (n: Node<'Msg>) = getChildren n.Kind |> Option.isSome
+        let insidePositions =
+            located
+            |> List.choose (fun (id, loc) -> loc |> Option.map (fun (h, label, sub, isAt) -> id, h, label, sub, isAt))
 
-    // `NotAContainer` against an existing parent → UI's kind-aware ChildlessKind.
-    let childlessOrParent (pid: NodeId) : ApplyError =
-        match findNode pid root with
-        | Some n -> childlessKind n.Kind pid
-        | None -> parentNotFound pid
+        let incomingCollision =
+            match op with
+            | StructuralOp.InsertChild(_, child) when not (List.isEmpty insidePositions) ->
+                graftCollisionIndexed indexed.Index child
+            | _ -> None
 
-    let unmapped (rej: Fuaran.Core.Rejection<NodeId>) : ApplyError =
-        kindMismatch (sprintf "Structural op rejected: %A" rej) ApplyHint.empty
-
-    let run (coreOp: Fuaran.Core.SkeletonOp<Node<'Msg>, NodeId>) (mapRej: Fuaran.Core.Rejection<NodeId> -> ApplyError) =
-        // The KEYED engine (fuaran-core Phase 286): it locates through every
-        // position `keyedWitness` declares and edits through `nodew.Children`,
-        // so its duplicate-id refusal sees a switch case, an error-boundary
-        // arm, a state alternative and a slot argument on BOTH sides of a
-        // graft — the check the tier used to run as its own pre-pass.
-        match Fuaran.Core.Ops.apply Policy.none (OpScope.keyed keyedWitness canHold nodew coreIdw) coreOp root with
-        | Ok updated -> Ok updated
-        | Error rej -> Error(mapRej rej)
-
-    match op with
-    | StructuralOp.InsertChild(parentId, child) ->
-        run (Fuaran.Core.SkeletonOp.InsertChild(parentId, child)) (fun rej ->
-            match rej with
-            | Fuaran.Core.Rejection.DuplicateId id -> duplicateNodeId id
-            | Fuaran.Core.Rejection.NotAContainer _ -> childlessOrParent parentId
-            | Fuaran.Core.Rejection.UnknownNode _ -> parentNotFound parentId
-            | other -> unmapped other)
-
-    | StructuralOp.RemoveNode target ->
-        run (Fuaran.Core.SkeletonOp.RemoveNode target) (fun rej ->
-            match rej with
-            | Fuaran.Core.Rejection.CannotRemoveRoot ->
-                kindMismatch
-                    "Cannot RemoveNode the root."
-                    { ApplyHint.empty with
-                        Suggestion = Some "Compose a new tree instead of removing the root." }
-            | Fuaran.Core.Rejection.UnknownNode _ -> nodeNotFound target
-            | other -> unmapped other)
-
-    | StructuralOp.ReorderChildren(parentId, newOrder) ->
-        // Core's reorder validator has no container check — a leaf presents empty
-        // children, so a non-empty reorder would surface as ReorderMismatch rather
-        // than UI's ChildlessKind. Preserve the domain contract with a pre-check.
-        match findNode parentId root with
-        | Some parent when Option.isNone (getChildren parent.Kind) -> Error(childlessKind parent.Kind parentId)
-        | _ ->
-            run (Fuaran.Core.SkeletonOp.ReorderChildren(parentId, newOrder)) (fun rej ->
-                match rej with
-                | Fuaran.Core.Rejection.UnknownNode _ -> parentNotFound parentId
-                | Fuaran.Core.Rejection.ReorderMismatch(_, expected, _) -> orderingMismatch parentId expected
-                | other -> unmapped other)
-
-    | StructuralOp.MoveNode(target, newParentId) ->
-        // Preserve UI's self / cycle codes+messages, which Core collapses into
-        // WouldNestUnderSelf/CannotRemoveRoot and checks in a different order than
-        // its canHold gate. After these two pre-checks Core sees only existence /
-        // container / index failures on the remove-then-insert it performs.
-        if target = newParentId then
-            Error(
-                kindMismatch
-                    "Cannot move a node into itself."
-                    { ApplyHint.empty with
-                        Suggestion = Some "Pick a different newParentId." }
-            )
-        elif isAncestorOf target newParentId root then
-            Error(
-                kindMismatch
-                    "Cannot move a node into its own descendant (would create a cycle)."
-                    { ApplyHint.empty with
-                        Suggestion = Some "Pick a newParentId outside the target's subtree." }
-            )
-        else
-            run (Fuaran.Core.SkeletonOp.MoveNode(target, newParentId)) (fun rej ->
-                match rej with
-                | Fuaran.Core.Rejection.NotAContainer _ -> childlessOrParent newParentId
-                | Fuaran.Core.Rejection.UnknownNode(id, _) ->
-                    if id = target then
-                        nodeNotFound target
-                    else
-                        parentNotFound newParentId
-                | other -> unmapped other)
+        match incomingCollision, insidePositions with
+        | Some dup, _ -> Error(duplicateNodeId dup)
+        | None, [] ->
+            applyStructuralHereIndexed op indexed
+            |> Result.map (fun nextIndexed -> nextIndexed.Tree, Fresh nextIndexed)
+        | None, inside ->
+            applyStructuralInside op located inside root
+            |> Result.map (fun updated -> updated, Unbuilt)
 
 // ─── Single-op apply ───────────────────────────────────────────────────────
 
@@ -2257,6 +2428,41 @@ let private rewriteNode
 /// `rewriteNode` for an edit that cannot refuse.
 let private setNode (target: NodeId) (edit: Node<'Msg> -> Node<'Msg>) (root: Node<'Msg>) =
     rewriteNode target (edit >> Ok) root
+
+/// Shape-preserving `rewriteNode` that carries a live `IndexedTree` forward via
+/// `SkeletonOp.UpdateNode` when one is already held, and stays on Phase 2060's
+/// single-pass `rewriteNode` otherwise (never building an index for field ops).
+let private rewriteNodeState
+    (state: IndexState<'Msg>)
+    (target: NodeId)
+    (rewrite: Node<'Msg> -> Result<Node<'Msg>, ApplyError>)
+    (root: Node<'Msg>)
+    : Result<Node<'Msg> * IndexState<'Msg>, ApplyError> =
+    match state with
+    | Fresh indexed ->
+        match Tree.Index.tryFind coreIdw target indexed.Index with
+        | None -> Error(nodeNotFound target)
+        | Some targetNode ->
+            match rewrite targetNode with
+            | Error err -> Error err
+            | Ok rewritten ->
+                match IndexedTree.apply Policy.none (SkeletonOp.UpdateNode rewritten) indexed with
+                | Ok nextIndexed -> Ok(nextIndexed.Tree, Fresh nextIndexed)
+                | Error _ ->
+                    rewriteNode target (fun _ -> Ok rewritten) root
+                    |> Result.map (fun t -> t, Unbuilt)
+    | Off
+    | Unbuilt
+    | Repeated -> rewriteNode target rewrite root |> Result.map (fun t -> t, state)
+
+/// `rewriteNodeState` for a shape-preserving edit that cannot refuse.
+let private setNodeState
+    (state: IndexState<'Msg>)
+    (target: NodeId)
+    (edit: Node<'Msg> -> Node<'Msg>)
+    (root: Node<'Msg>)
+    : Result<Node<'Msg> * IndexState<'Msg>, ApplyError> =
+    rewriteNodeState state target (edit >> Ok) root
 
 // ─── Kept members under an op (WIRE_FORMAT §15.8, Phase 2880; D45 q4) ───────
 //
@@ -2372,14 +2578,21 @@ let private carriedOfBinding (b: Binding<obj>) (typed: Lazy<JVal option>) : Kept
     | Binding.Selection(_, _, Some dv, _) -> carried "Selection" dv
     | _ -> []
 
-/// One op, with the op's kept-member slot (`[]` for an op an author built). The block above
-/// says what each op does to a node's kept members.
-let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Result<Node<'Msg>, ApplyError> =
+/// One op, with the op's kept-member slot (`[]` for an op an author built) and
+/// the threaded `IndexState`. The block above says what each op does to a
+/// node's kept members.
+let rec private applyOneState
+    (kept: Kept)
+    (state: IndexState<'Msg>)
+    (op: TreeOp<'Msg>)
+    (root: Node<'Msg>)
+    : Result<Node<'Msg> * IndexState<'Msg>, ApplyError> =
     match op with
     | TreeOp.EditNode(target, newKind) ->
         let brought = keptUnder [ PathSegment.Key "newKind" ] kept
 
         setNode target (fun n -> { n with Kind = newKind } |> rekeep [ PathSegment.Key "kind" ] brought) root
+        |> Result.map (fun updated -> updated, invalidateIndex state)
 
     | TreeOp.UpdateProp(target, path, value) ->
         let v = PropValue.toObj value
@@ -2388,7 +2601,7 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
         | Error reason ->
             // Grammar violation. Resolve the target (when present) purely to
             // enrich the hint with the kind's addressable paths.
-            let resolvedKind = findNode target root |> Option.map _.Kind
+            let resolvedKind = findNodeState state target root |> Option.map _.Kind
             Error(pathInvalidWith path reason resolvedKind)
         | Ok rawSegs ->
             // Accept the camelCase wire spelling of every segment, top-level and
@@ -2403,7 +2616,7 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
                 |> stripKindPrefix
 
             root
-            |> rewriteNode target (fun targetNode ->
+            |> rewriteNodeState state target (fun targetNode ->
                 // The written member's entries go, and the value brings its own (§15.8).
                 let finish newKind =
                     let written = { targetNode with Kind = newKind }
@@ -2490,7 +2703,7 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
 
     | TreeOp.ReplaceBinding(target, slot, binding) ->
         root
-        |> rewriteNode target (fun targetNode ->
+        |> rewriteNodeState state target (fun targetNode ->
             replaceBindingAt target slot (SlotValue.Carried binding) targetNode.Kind
             |> Result.bind (fun newKind ->
                 let written = { targetNode with Kind = newKind }
@@ -2525,7 +2738,11 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
 
         let brought = keptUnder [ PathSegment.Key "style" ] kept
 
-        setNode target (fun n -> { n with Style = normalised } |> rekeep [ PathSegment.Key "style" ] brought) root
+        setNodeState
+            state
+            target
+            (fun n -> { n with Style = normalised } |> rekeep [ PathSegment.Key "style" ] brought)
+            root
 
     | TreeOp.PatchStyle(target, delta) ->
         // Phase 2291 — a patch over the node's CURRENT style (an absent style is
@@ -2542,20 +2759,25 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
                     else
                         Some patched }
 
-        setNode target patch root
+        setNodeState state target patch root
 
-    | TreeOp.UpdateState(target, state) ->
+    | TreeOp.UpdateState(target, stateBehaviour) ->
         // Same normalisation as UpdateStyle — an all-`None` StateBehaviour is
         // the canonical `None` envelope slot.
         let normalised =
-            if state.OnLoading.IsNone && state.OnEmpty.IsNone && state.OnError.IsNone then
+            if
+                stateBehaviour.OnLoading.IsNone
+                && stateBehaviour.OnEmpty.IsNone
+                && stateBehaviour.OnError.IsNone
+            then
                 None
             else
-                Some state
+                Some stateBehaviour
 
         let brought = keptUnder [ PathSegment.Key "state" ] kept
 
         setNode target (fun n -> { n with State = normalised } |> rekeep [ PathSegment.Key "state" ] brought) root
+        |> Result.map (fun updated -> updated, invalidateIndex state)
 
     | TreeOp.UpdateAccessibility(target, accessibility) ->
         // Phase 2527 — the same normalisation again: a record setting no field is
@@ -2574,7 +2796,8 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
 
         let brought = keptUnder [ PathSegment.Key "accessibility" ] kept
 
-        setNode
+        setNodeState
+            state
             target
             (fun n ->
                 { n with Accessibility = normalised }
@@ -2584,14 +2807,18 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
     | TreeOp.UpdateTooltip(target, tooltip) ->
         let brought = keptUnder [ PathSegment.Key "tooltip" ] kept
 
-        setNode target (fun n -> { n with Tooltip = tooltip } |> rekeep [ PathSegment.Key "tooltip" ] brought) root
+        setNodeState
+            state
+            target
+            (fun n -> { n with Tooltip = tooltip } |> rekeep [ PathSegment.Key "tooltip" ] brought)
+            root
 
     | TreeOp.AppendText(target, delta) ->
         // Phase 2537 — append a string delta to the literal text of a `Text`
         // or `Markdown` node; every other kind and every non-literal text
         // source is refused with `KindMismatch`.
         root
-        |> rewriteNode target (fun targetNode ->
+        |> rewriteNodeState state target (fun targetNode ->
             let refusal (detail: string) =
                 Error(
                     kindMismatch
@@ -2631,33 +2858,47 @@ let rec private applyOne (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Re
                 | _ -> refusal "target Markdown node does not carry a Literal text source"
             | _ -> refusal "AppendText targets only Text and Markdown nodes")
 
-    // The structural legs run through `Fuaran.Core.Ops` (Phase 379). See the
-    // Core.Ops delegation block above for the witnesses + rejection mapping.
-    | TreeOp.InsertChild(parentId, child) -> applyStructural (StructuralOp.InsertChild(parentId, child)) root
-    | TreeOp.RemoveNode target -> applyStructural (StructuralOp.RemoveNode target) root
-    | TreeOp.MoveNode(target, newParentId) -> applyStructural (StructuralOp.MoveNode(target, newParentId)) root
+    // The structural legs run through `Fuaran.Core.Ops` / `IndexedTree` (Phase 379 / Phase 2621).
+    // See the Core.Ops delegation block above for the witnesses + rejection mapping.
+    | TreeOp.InsertChild(parentId, child) -> applyStructuralState state (StructuralOp.InsertChild(parentId, child)) root
+    | TreeOp.RemoveNode target -> applyStructuralState state (StructuralOp.RemoveNode target) root
+    | TreeOp.MoveNode(target, newParentId) ->
+        applyStructuralState state (StructuralOp.MoveNode(target, newParentId)) root
     | TreeOp.ReorderChildren(parentId, newOrder) ->
-        applyStructural (StructuralOp.ReorderChildren(parentId, newOrder)) root
+        applyStructuralState state (StructuralOp.ReorderChildren(parentId, newOrder)) root
 
     | TreeOp.ReplaceRoot node ->
         // The whole-tree swap: the only op that legally changes the root node id.
-        Ok node
+        Ok(node, invalidateIndex state)
 
     | TreeOp.Batch inner ->
-        let rec loop idx state remaining =
+        // Build the index once per batch script (on its first structural op) and
+        // thread it across every inner step; nested batches share the live index.
+        let startState =
+            match state with
+            | Off -> Unbuilt
+            | other -> other
+
+        let rec loop idx curTree curState remaining =
             match remaining with
-            | [] -> Ok state
+            | [] -> Ok(curTree, curState)
             | next :: rest ->
-                match applyOne (keptUnder [ PathSegment.Key "ops"; PathSegment.Index idx ] kept) next state with
-                | Ok updated -> loop (idx + 1) updated rest
+                match
+                    applyOneState
+                        (keptUnder [ PathSegment.Key "ops"; PathSegment.Index idx ] kept)
+                        curState
+                        next
+                        curTree
+                with
+                | Ok(updated, nextState) -> loop (idx + 1) updated nextState rest
                 | Error err ->
                     Error
                         { err with
                             Code = ApplyErrorCode.BatchAborted idx
                             Message = sprintf "Batch aborted at inner op #%d: %s" idx err.Message }
 
-        match loop 0 root inner with
-        | Ok updated -> Ok updated
+        match loop 0 root startState inner with
+        | Ok(updated, nextState) -> Ok(updated, nextState)
         | Error err ->
             // All-or-nothing: do NOT return any partial state. Caller's
             // original `root` reference is unchanged; the Error path returns
@@ -2722,13 +2963,40 @@ let rec private measure (node: Node<'Msg>) : TreeMetrics =
 // and a bound that refused what the walk admits would be a new refusal.
 //
 // .NET keeps the record in a `ConditionalWeakTable`, keyed by the tree's
-// identity and dropped with it; a Fable build keeps none and measures every
-// time, which is what both builds did before.
+// identity and dropped with it; Fable keeps the same weak-identity cache in a
+// JS `WeakMap` (Phase 2621, mirroring `PreparedSources.fs`) so progressive
+// Fable tree builds stay linear rather than re-measuring the tree per insert.
 
 #if FABLE_COMPILER
-let private recall (_: Node<'Msg>) : TreeMetrics option = None
+[<Fable.Core.Emit("new WeakMap()")>]
+let private newWeakMap () : obj = Fable.Core.Util.jsNative
 
-let private remember (_: Node<'Msg>) (_: TreeMetrics) : unit = ()
+[<Fable.Core.Emit("$0.get($1)")>]
+let private weakGet (_map: obj) (_key: obj) : obj = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("$0.set($1, $2)")>]
+let private weakSet (_map: obj) (_key: obj) (_value: obj) : unit = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("$0 !== null && $0 !== undefined && (typeof $0 === 'object' || typeof $0 === 'function')")>]
+let private isWeakKey (_key: obj) : bool = Fable.Core.Util.jsNative
+
+let private known: obj = newWeakMap ()
+
+let private recall (tree: Node<'Msg>) : TreeMetrics option =
+    let key = box tree
+
+    if not (isWeakKey key) then
+        None
+    else
+        let held = weakGet known key
+
+        if isNull held then None else Some(unbox<TreeMetrics> held)
+
+let private remember (tree: Node<'Msg>) (metrics: TreeMetrics) : unit =
+    let key = box tree
+
+    if isWeakKey key then
+        weakSet known key (box metrics)
 #else
 let private known =
     System.Runtime.CompilerServices.ConditionalWeakTable<obj, TreeMetrics>()
@@ -2743,11 +3011,18 @@ let private remember (tree: Node<'Msg>) (metrics: TreeMetrics) : unit = known.Ad
 
 /// The metrics of `updated`, the tree `op` made of `root` — from `root`'s and
 /// the inserted subtree's where the op only adds, by a walk otherwise.
-let private metricsAfter (op: TreeOp<'Msg>) (root: Node<'Msg>) (updated: Node<'Msg>) : TreeMetrics =
+/// `parentDepthOf` resolves the insert parent's depth (from the live index in
+/// O(depth log N) when available, or via `Introspect.depthOf` otherwise).
+let private metricsAfterWith
+    (parentDepthOf: NodeId -> int option)
+    (op: TreeOp<'Msg>)
+    (root: Node<'Msg>)
+    (updated: Node<'Msg>)
+    : TreeMetrics =
     match op with
     | TreeOp.ReplaceRoot node -> measure node
     | TreeOp.InsertChild(parentId, child) ->
-        match recall root, Introspect.depthOf parentId root with
+        match recall root, parentDepthOf parentId with
         | Some before, Some parentDepth ->
             let added = measure child
 
@@ -2890,14 +3165,26 @@ let private checkInstalledIds (op: TreeOp<'Msg>) (tree: Node<'Msg>) : Result<Nod
 
 // ─── Public entry ──────────────────────────────────────────────────────────
 
-/// One op with its kept-member slot, then the §21 limits and the installed-id check.
-let private applyWith (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Result<Node<'Msg>, ApplyError> =
-    match applyOne kept op root with
+/// One op with its kept-member slot and threaded `IndexState`, then the §21
+/// limits and the installed-id check.
+let private applyWithState
+    (kept: Kept)
+    (state: IndexState<'Msg>)
+    (op: TreeOp<'Msg>)
+    (root: Node<'Msg>)
+    : Result<Node<'Msg> * IndexState<'Msg>, ApplyError> =
+    match applyOneState kept state op root with
     | Error err -> Error err
-    | Ok updated ->
+    | Ok(updated, nextState) ->
         let limited =
             if opCanGrow op then
-                let metrics = metricsAfter op root updated
+                let parentDepthOf (parentId: NodeId) =
+                    match state, nextState with
+                    | Fresh indexed, _ -> Tree.Index.depth coreIdw parentId indexed.Index
+                    | _, Fresh indexed -> Tree.Index.depth coreIdw parentId indexed.Index
+                    | _ -> Introspect.depthOf parentId root
+
+                let metrics = metricsAfterWith parentDepthOf op root updated
                 remember updated metrics
                 checkTreeLimits metrics updated
             else
@@ -2906,7 +3193,28 @@ let private applyWith (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Resul
 
                 Ok updated
 
-        limited |> Result.bind (checkInstalledIds op)
+        limited
+        |> Result.bind (checkInstalledIds op)
+        |> Result.map (fun tree -> tree, nextState)
+
+/// One op with its kept-member slot, then the §21 limits and the installed-id check.
+let private applyWith (kept: Kept) (op: TreeOp<'Msg>) (root: Node<'Msg>) : Result<Node<'Msg>, ApplyError> =
+    applyWithState kept Off op root |> Result.map fst
+
+/// Fold an ordered op list against `initial`, threading one `IndexedTree` across
+/// the fold (Phase 2621) so progressive builds pay the op rather than walking
+/// the whole tree per insert. Each step runs the full `apply` pipeline (the op,
+/// §21 limits, and §8.1 installed-id uniqueness) and stops at the first refusal.
+let internal applyFold (ops: TreeOp<'Msg> list) (initial: Node<'Msg>) : Result<Node<'Msg>, ApplyError> =
+    let rec go (state: IndexState<'Msg>) (current: Node<'Msg>) (remaining: TreeOp<'Msg> list) =
+        match remaining with
+        | [] -> Ok current
+        | op :: rest ->
+            match applyWithState [] state op current with
+            | Error err -> Error err
+            | Ok(nextTree, nextState) -> go nextState nextTree rest
+
+    go Unbuilt initial ops
 
 /// Apply a single tree-op against `root`, returning either the updated tree
 /// or a structured §4d AI-recovery error. Callers fold this themselves to
