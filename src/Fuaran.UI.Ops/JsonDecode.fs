@@ -8793,6 +8793,47 @@ let private decodeTonedPill (path: string) (fields: Map<string, Json>) : Result<
     | _, Error e, _
     | _, _, Error e -> Error e
 
+/// Phase 3363 (D107) — shared decoder for the four optional row-field predicate
+/// members on `CellKindErased.Button` and `ButtonGroupItem`. Refuses empty or
+/// whitespace-only field names (`whenField`, `disabledField`, `labelField`) and
+/// refuses `whenEquals` when `whenField` is absent (`whenEquals: ""` with a valid
+/// `whenField` is permitted).
+let private decodeRowButtonPredicates
+    (path: string)
+    (fields: Map<string, Json>)
+    : Result<string option * string option * string option * string option, DecodeError> =
+    let decodeOptNonBlank (name: string) =
+        match tryField fields name with
+        | None -> Ok None
+        | Some v ->
+            requireString (path + "." + name) v
+            |> Result.bind (fun s ->
+                if String.IsNullOrWhiteSpace s then
+                    wrongType (path + "." + name) "a non-empty field name string"
+                else
+                    Ok(Some s))
+
+    let wfR = decodeOptNonBlank "whenField"
+
+    let weR =
+        match tryField fields "whenEquals" with
+        | None -> Ok None
+        | Some v -> requireString (path + ".whenEquals") v |> Result.map Some
+
+    let dfR = decodeOptNonBlank "disabledField"
+    let lfR = decodeOptNonBlank "labelField"
+
+    match wfR, weR, dfR, lfR with
+    | Error e, _, _, _ -> Error e
+    | _, Error e, _, _ -> Error e
+    | _, _, Error e, _ -> Error e
+    | _, _, _, Error e -> Error e
+    | Ok wf, Ok we, Ok df, Ok lf ->
+        if we.IsSome && wf.IsNone then
+            wrongType (path + ".whenEquals") "whenField to be present alongside whenEquals"
+        else
+            Ok(wf, we, df, lf)
+
 let private decodeCellKindErased
     (columnField: string option)
     (path: string)
@@ -8821,11 +8862,17 @@ let private decodeCellKindErased
         | Ok "Button" ->
             requireField path fields "label" "button TextSource label"
             |> Result.bind (decodeTextSource (path + ".label"))
-            |> Result.map (fun label ->
-                CellKindErased.Button(
-                    label,
-                    tryField fields "onClick" |> Option.map (fun _ -> fun _ -> Action.Chain [])
-                ))
+            |> Result.bind (fun label ->
+                decodeRowButtonPredicates path fields
+                |> Result.map (fun (wf, we, df, lf) ->
+                    CellKindErased.Button(
+                        label,
+                        tryField fields "onClick" |> Option.map (fun _ -> fun _ -> Action.Chain []),
+                        wf,
+                        we,
+                        df,
+                        lf
+                    )))
         | Ok "ButtonGroup" ->
             requireField path fields "buttons" "button-group list"
             |> Result.bind (fun v -> requireArray (path + ".buttons") v)
@@ -8839,11 +8886,18 @@ let private decodeCellKindErased
                         | Ok bf ->
                             requireField p bf "label" "button TextSource label"
                             |> Result.bind (decodeTextSource (p + ".label"))
-                            |> Result.map (fun label ->
-                                { Label = label
-                                  OnClick =
-                                    tryField bf "onClick" |> Option.map (fun _ -> fun (_: Row) -> Action.Chain []) }
-                                : ButtonGroupItem<'Msg>))
+                            |> Result.bind (fun label ->
+                                decodeRowButtonPredicates p bf
+                                |> Result.map (fun (wf, we, df, lf) ->
+                                    { Label = label
+                                      OnClick =
+                                        tryField bf "onClick"
+                                        |> Option.map (fun _ -> fun (_: Row) -> Action.Chain [])
+                                      WhenField = wf
+                                      WhenEquals = we
+                                      DisabledField = df
+                                      LabelField = lf }
+                                    : ButtonGroupItem<'Msg>)))
                     xs)
             |> Result.map CellKindErased.ButtonGroup
         | Ok "Link" ->

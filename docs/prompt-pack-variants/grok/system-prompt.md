@@ -580,8 +580,8 @@ CellKindErased =
 | Date
 | Editable
 | Checkbox { get:closure }
-| Button { label:TextSource }
-| ButtonGroup { buttons:{ label:TextSource }[] }
+| Button { label:TextSource; disabledField?:str; labelField?:str; whenEquals?:str; whenField?:str }
+| ButtonGroup { buttons:{ label:TextSource; disabledField?:str; labelField?:str; whenEquals?:str; whenField?:str }[] }
 | Link { hrefFn:closure; labelFn:closure }
 | Pill { labelFn:closure; toneFn:closure }
 | TonedPill { field:str; map:{ [key]:ToneVariant }; default?:ToneVariant }

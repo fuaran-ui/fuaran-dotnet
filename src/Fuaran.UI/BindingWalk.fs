@@ -2501,7 +2501,7 @@ let private walkTree<'Msg>
                     match col.Kind with
                     | CellKindErased.Editable onEdit -> noteOpaqueIf onEdit.IsSome
                     | CellKindErased.Checkbox(_, onToggle) -> noteOpaqueIf onToggle.IsSome
-                    | CellKindErased.Button(_, onClick) -> noteOpaqueIf onClick.IsSome
+                    | CellKindErased.Button(_, onClick, _, _, _, _) -> noteOpaqueIf onClick.IsSome
                     | CellKindErased.ButtonGroup _
                     | CellKindErased.Custom _ -> opaqueWriter <- true
                     | CellKindErased.Text

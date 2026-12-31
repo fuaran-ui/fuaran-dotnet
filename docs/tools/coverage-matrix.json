@@ -216,6 +216,7 @@
     "grid-paged-sorted": [349],
     "grid-reorderable": [349],
     "grid-repeat-header-1": [349],
+    "grid-row-varying-actions": [349,1094,1102],
     "grid-sort-ascending": [349],
     "grid-sort-state-key": [349],
     "grid-toned-pill": [349,1102],

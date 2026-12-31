@@ -202,7 +202,7 @@ let tests =
                   { Defaults.columnErased with
                       Label = "Act"
                       Field = Some "amount"
-                      Kind = CellKindErased.Button(TextSource.Literal "Go", None) }
+                      Kind = CellKindErased.Button(TextSource.Literal "Go", None, None, None, None, None) }
 
               Expect.equal
                   (GridExport.gridRecords "" [ amount; action ] [ row [ "amount", o 1.5 ] ])

@@ -1249,6 +1249,16 @@ which is a different gate with a different remedy (merge two near-synonyms; do n
 
 ---
 
+## Phase 3363 charter walk — row-varying `DataGrid` action cells (`whenField`, `whenEquals`, `disabledField`, `labelField` on `CellKindErased.Button` and `ButtonGroupItem`, §2.1 field additions, `D107`, RULED 2026-12-31)
+
+- **Scope:** Additive optional wire-survivable row-field members (`whenField: string option`, `whenEquals: string option`, `disabledField: string option`, `labelField: string option`) on `CellKindErased.Button` and `ButtonGroupItem` (omitted on the wire when `None`), implementing Option A as ruled in [`docs/design/datagrid-row-varying-action-cells.md`](design/datagrid-row-varying-action-cells.md) (Phase 2861). Zero new `NodeKind` or `CellKindErased` discriminators; no wire-profile step (§15.4 optional-field exemption). Pre-existing `Button` and `ButtonGroup` documents encode and render byte-for-byte unchanged.
+- **§1.1 Demand:** Administrative and lifecycle entity grids where per-row actions vary by record state (e.g. *Archive* on active rows, *Restore* and *Delete* on archived rows, disabled actions while a record mutation is pending, and row-specific label overrides). Falling back to stacked `Box` rows forfeits `<table>` column alignment, `<th scope="col">` semantics, sorting, paging, and windowing while incurring a measured 3.0× render penalty on 200-row tables.
+- **§1.2 Irreducibility:** Cannot be expressed through `StaticRows.rowAction` (Phase 2549 / D105), which enumerates per-row literal actions on static tables rather than dynamically bound `State`/`Query`/`Transform` row sets, nor through closure-projected accessors (`visibleFn`/`disabledFn`/`labelFn`), which erase to `"<closure>"` on the wire and break SSR parity. Composes directly with `Binding.Transform` (`PipelineStep.Derive`) for multi-column or parameter-dependent predicates without embedding an expression interpreter inside cell renderers.
+- **§1.3 Cost:** Four optional `TStr` fields on `CellKindErased.Button` and `ButtonGroupItem`, decode/schema invariants plus pre-emit defect `FUARAN219`, shared `GridModel.evalRowButton` evaluation across all five conformant hosts (`.NET`, TypeScript, Python, Go, Rust), and corpus vectors (`nodes/grid-row-varying-actions.json`, `reject/reject-grid-button-*.json`, `render-fidelity.json`). Reuses the existing `.fuaran-grid-cell-button` and `.fuaran-grid-cell-button-group` stylesheet classes with zero CSS or vocabulary-fingerprint movement.
+- **§3 Confusion delta (named for evaluation):** Zero confusion with `CellKindErased.TonedPill` (Phase 750 — display-only status pills) or `StaticRows.rowAction` (Phase 2549 — trailing action on static literal rows). Both `Button` and `ButtonGroupItem` share the exact same four row-field predicate members and evaluation rule.
+
+---
+
 ## See also
 
 - [`STABILITY.md`](../STABILITY.md) – version-bump classification of a kind change (this charter governs

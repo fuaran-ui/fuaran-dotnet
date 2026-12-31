@@ -247,6 +247,20 @@ public sealed class Column
         new(FsColumn.date<object>(label, Fs.Func<FsRow, DateTimeOffset>(row => value(row))));
 
     /// <summary>
+    /// A single row-varying action button column (Phase 3363, D107). Action columns carry no data
+    /// <c>field</c> (<c>FUARAN163</c>).
+    /// </summary>
+    public static Column RowButton(string label, RowButton button) =>
+        new(FsColumn.rowButton<object>(label, button.ToFs()));
+
+    /// <summary>
+    /// A row-varying action button-group column (Phase 3363, D107). Action columns carry no data
+    /// <c>field</c> (<c>FUARAN163</c>).
+    /// </summary>
+    public static Column RowButtons(string label, IEnumerable<RowButton> buttons) =>
+        new(FsColumn.rowButtons<object>(label, Fs.List(buttons.Select(b => b.ToFs()))));
+
+    /// <summary>
     /// Render this column's value as a tone-bearing pill whose tone comes from a declared
     /// value&#8594;tone map (Phase 750). <paramref name="field"/> is the ROW PROPERTY name that
     /// supplies both the pill's text and the map key; <paramref name="defaultTone"/> tones a value
@@ -304,6 +318,62 @@ public sealed class Column
             Inner.Width,
             Inner.Sortable,
             Fs.Some(editable)));
+}
+
+/// <summary>
+/// One declarative row-varying action button in a <see cref="Column.RowButton"/> or
+/// <see cref="Column.RowButtons"/> cell (Phase 3363, D107).
+/// </summary>
+public sealed record RowButton
+{
+    /// <summary>The fallback button label.</summary>
+    public required Text Label { get; init; }
+
+    /// <summary>Optional click handler invoked with the projected row (omitted on wire as declarative button).</summary>
+    public Func<IReadOnlyDictionary<string, object>, FuaranAction>? OnClick { get; init; }
+
+    /// <summary>Optional row property name controlling visibility (boolean <c>true</c>, or scalar equality with <see cref="WhenEquals"/>).</summary>
+    public string? WhenField { get; init; }
+
+    /// <summary>Optional expected scalar string paired with <see cref="WhenField"/> (ordinal comparison).</summary>
+    public string? WhenEquals { get; init; }
+
+    /// <summary>Optional row property name disabling the button when boolean <c>true</c>.</summary>
+    public string? DisabledField { get; init; }
+
+    /// <summary>Optional row property name overriding <see cref="Label"/> when a non-empty string.</summary>
+    public string? LabelField { get; init; }
+
+    /// <summary>Create a row button with a literal label and optional click handler.</summary>
+    public static RowButton Create(string label, Func<IReadOnlyDictionary<string, object>, FuaranAction>? onClick = null) =>
+        new() { Label = label, OnClick = onClick };
+
+    /// <summary>Show this button only when <paramref name="field"/> is boolean <c>true</c>.</summary>
+    public RowButton WithWhenTrue(string field) => this with { WhenField = field, WhenEquals = null };
+
+    /// <summary>Show this button only when <paramref name="field"/> matches <paramref name="expected"/>.</summary>
+    public RowButton WithWhenEquals(string field, string expected) =>
+        this with { WhenField = field, WhenEquals = expected };
+
+    /// <summary>Disable this button when <paramref name="field"/> is boolean <c>true</c>.</summary>
+    public RowButton WithDisabledBy(string field) => this with { DisabledField = field };
+
+    /// <summary>Override this button's label when <paramref name="field"/> is a non-empty string.</summary>
+    public RowButton WithLabelBy(string field) => this with { LabelField = field };
+
+    internal FsGen.ButtonGroupItem<object> ToFs()
+    {
+        var onClick = OnClick is { } fn
+            ? Fs.Some(Fs.Func<FsRow, FsAction>(row => fn(row).Inner))
+            : Fs.None<Microsoft.FSharp.Core.FSharpFunc<FsRow, FsAction>>();
+        return new FsGen.ButtonGroupItem<object>(
+            Label.Inner,
+            onClick,
+            Fs.OptStr(WhenField),
+            WhenEquals is not null ? Fs.Some(WhenEquals) : Fs.None<string>(),
+            Fs.OptStr(DisabledField),
+            Fs.OptStr(LabelField));
+    }
 }
 
 /// <summary>Options for <see cref="Fuaran.Chart"/>.</summary>

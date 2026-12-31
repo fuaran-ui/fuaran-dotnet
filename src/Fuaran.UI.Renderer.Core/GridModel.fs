@@ -518,6 +518,58 @@ let tonedPillOf
     let tone = toneMap |> Map.tryFind label |> Option.defaultValue defaultTone
     label, tone
 
+/// Phase 3363 (D107) — evaluated state of one row-varying action button
+/// (`CellKindErased.Button` or `ButtonGroupItem`) for a single resolved row.
+type RowButtonState =
+    { Visible: bool
+      Disabled: bool
+      Label: string }
+
+/// Phase 3363 (D107) — single shared evaluation for row-varying `DataGrid` action
+/// cells (`whenField`, `whenEquals`, `disabledField`, `labelField`) using
+/// `RowProjection.value` and `RowProjection.string_` (parity-locked with TS
+/// `evalRowButton`, Python, Go, and Rust):
+///
+/// - Visibility: `whenField = None` -> visible;
+///   `whenField = Some f, whenEquals = None` -> visible iff `RowProjection.value row f = CellValue.Bool true` (strict bool);
+///   `whenField = Some f, whenEquals = Some expected` -> visible iff `RowProjection.value row f <> CellValue.Empty && RowProjection.string_ row f = expected` (ordinal).
+/// - Disabled: `disabledField = Some f && RowProjection.value row f = CellValue.Bool true`.
+/// - Label: if `labelField = Some f` and `RowProjection.value row f = CellValue.Text s` with `s <> ""`, emit `s`;
+///   otherwise resolve `fallbackLabel`.
+let evalRowButton
+    (row: Row)
+    (resolveLabel: TextSource -> string)
+    (fallbackLabel: TextSource)
+    (whenField: string option)
+    (whenEquals: string option)
+    (disabledField: string option)
+    (labelField: string option)
+    : RowButtonState =
+    let visible =
+        match whenField, whenEquals with
+        | None, _ -> true
+        | Some f, None -> Fuaran.UI.HostPrelude.RowProjection.value row f = CellValue.Bool true
+        | Some f, Some expected ->
+            Fuaran.UI.HostPrelude.RowProjection.value row f <> CellValue.Empty
+            && Fuaran.UI.HostPrelude.RowProjection.string_ row f = expected
+
+    let disabled =
+        match disabledField with
+        | Some f -> Fuaran.UI.HostPrelude.RowProjection.value row f = CellValue.Bool true
+        | None -> false
+
+    let label =
+        match labelField with
+        | Some f ->
+            match Fuaran.UI.HostPrelude.RowProjection.value row f with
+            | CellValue.Text s when s <> "" -> s
+            | _ -> resolveLabel fallbackLabel
+        | None -> resolveLabel fallbackLabel
+
+    { Visible = visible
+      Disabled = disabled
+      Label = label }
+
 /// Phase 2473 — a STATIC row as a record: each declared column's `field` to the
 /// text of the row's cell at the column's POSITION (`columns[j]` describes every
 /// row's cell `j`). A cell no field-bearing column describes is not in the record.

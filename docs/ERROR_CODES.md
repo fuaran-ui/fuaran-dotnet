@@ -1520,6 +1520,14 @@ chart '{nodeId}' {problem} (Phase 3129)
 chart '{nodeId}' {problem} (Phase 3130)
 ```
 
+#### `FUARAN219` — Error
+
+`RowButtonPredicate` (Phase 3363)
+
+```text
+grid '{nodeId}' column '{columnLabel}' {problem} (Phase 3363)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

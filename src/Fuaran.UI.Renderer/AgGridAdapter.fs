@@ -331,21 +331,35 @@ let private buildColumnDef<'Msg>
 
             [ "cellRenderer", box cellRenderer ]
 
-        | CellKindErased.Button(label, onClick) ->
-            let labelText = BindingResolver.resolveTextSource sources label
-
+        | CellKindErased.Button(label, onClick, whenField, whenEquals, disabledField, labelField) ->
             let cellRenderer (p: obj) : RenderedElement =
                 let row: Row = p?data
 
-                Html.button
-                    [ prop.className "fuaran-grid-cell-button"
-                      prop.text labelText
-                      prop.onClick (fun e ->
-                          e.stopPropagation ()
+                let state =
+                    GridModel.evalRowButton
+                        row
+                        (BindingResolver.resolveTextSource sources)
+                        label
+                        whenField
+                        whenEquals
+                        disabledField
+                        labelField
 
-                          match onClick with
-                          | Some onClick -> runAction (onClick row)
-                          | None -> ()) ]
+                if not state.Visible then
+                    Html.none
+                else
+                    Html.button
+                        [ prop.className "fuaran-grid-cell-button"
+                          if state.Disabled then
+                              prop.disabled true
+                          prop.text state.Label
+                          prop.onClick (fun e ->
+                              e.stopPropagation ()
+
+                              if not state.Disabled then
+                                  match onClick with
+                                  | Some onClick -> runAction (onClick row)
+                                  | None -> ()) ]
 
             [ "cellRenderer", box cellRenderer ]
 
@@ -356,16 +370,32 @@ let private buildColumnDef<'Msg>
                 Html.span
                     [ prop.className "fuaran-grid-cell-button-group"
                       prop.children
-                          [ for item in buttons ->
-                                Html.button
-                                    [ prop.className "fuaran-grid-cell-button"
-                                      prop.text (BindingResolver.resolveTextSource sources item.Label)
-                                      prop.onClick (fun e ->
-                                          e.stopPropagation ()
+                          [ for (buttonIndex, item) in List.indexed buttons do
+                                let state =
+                                    GridModel.evalRowButton
+                                        row
+                                        (BindingResolver.resolveTextSource sources)
+                                        item.Label
+                                        item.WhenField
+                                        item.WhenEquals
+                                        item.DisabledField
+                                        item.LabelField
 
-                                          match item.OnClick with
-                                          | Some onClick -> runAction (onClick row)
-                                          | None -> ()) ] ] ]
+                                if state.Visible then
+                                    yield
+                                        Html.button
+                                            [ prop.key (string buttonIndex)
+                                              prop.className "fuaran-grid-cell-button"
+                                              if state.Disabled then
+                                                  prop.disabled true
+                                              prop.text state.Label
+                                              prop.onClick (fun e ->
+                                                  e.stopPropagation ()
+
+                                                  if not state.Disabled then
+                                                      match item.OnClick with
+                                                      | Some onClick -> runAction (onClick row)
+                                                      | None -> ()) ] ] ]
 
             [ "cellRenderer", box cellRenderer ]
 

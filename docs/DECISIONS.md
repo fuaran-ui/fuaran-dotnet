@@ -10,6 +10,28 @@ consequence.
 
 ---
 
+## 2026-12-31 — D107: `DataGrid` action cells (`CellKindErased.Button` and `ButtonGroupItem`) vary per row via four optional declarative row-field members (`whenField`, `whenEquals`, `disabledField`, `labelField`)
+
+**Decided (Phase 3363, implementing the 2026-12-31 Option A ruling in `docs/design/datagrid-row-varying-action-cells.md`).** Both `CellKindErased.Button` and `ButtonGroupItem` gain four optional wire-survivable string fields — `whenField`, `whenEquals`, `disabledField`, and `labelField` — each omitted on the wire when `None`. Pre-existing `Button` and `ButtonGroup` documents encode and render 100% byte-identically.
+
+1. **Decode, JSON Schema, and pre-emit validation invariants (`FUARAN219`).**
+   - `whenField`, `disabledField`, and `labelField` MUST be non-empty and non-whitespace when present; empty or whitespace-only values are refused (`WRONG_TYPE` at decode, Draft 2020-12 `pattern: "\S"` in `schema.json`, and `FUARAN219` at pre-emit validation).
+   - `whenEquals` MUST NOT be present when `whenField` is absent (`WRONG_TYPE` at decode, Draft 2020-12 `if`/`then` in `schema.json`, and `FUARAN219` at pre-emit validation). `whenEquals = ""` paired with `whenField = Some f` IS valid and matches an empty string cell value (`CellValue.Text ""`), never a missing or null cell.
+2. **Shared per-row evaluation (`GridModel.evalRowButton`, parity-locked across all five hosts).** Evaluated against each row through the existing `RowProjection.value` / `RowProjection.string_` projection (no second coercion rule):
+   - **Visibility:** If `whenField = None`, visible. If `whenField = Some f` and `whenEquals = None`, visible iff `RowProjection.value row f = CellValue.Bool true` (strict boolean — missing, null, `false`, numbers, and `"true"` strings are not `true`). If `whenField = Some f` and `whenEquals = Some expected`, visible iff `RowProjection.value row f <> CellValue.Empty` and `RowProjection.string_ row f = expected` (ordinal).
+   - **Disabled:** Disabled iff `disabledField = Some f` and `RowProjection.value row f = CellValue.Bool true`.
+   - **Label:** If `labelField = Some f` and `RowProjection.value row f = CellValue.Text s` with `s <> ""`, emit `s` (HTML-escaped); otherwise resolve the fallback `label: TextSource`.
+3. **Byte-identical DOM, reconciliation, and accessibility across all five hosts.**
+   - A hidden `CellKindErased.Button` renders an empty `<td class="fuaran-grid-cell"></td>` so column count and alignment remain invariant.
+   - In `CellKindErased.ButtonGroup`, hidden items are omitted from `<span class="fuaran-grid-cell-button-group">…</span>`; visible items keep their declared 0-based `buttonIndex` as reconciliation key so toggling row state never cross-mounts focus or handlers between distinct actions. When zero items are visible for a row, `<span class="fuaran-grid-cell-button-group"></span>` renders empty.
+   - A disabled button emits native HTML boolean `disabled` (`<button class="fuaran-grid-cell-button" disabled>`) and client renderers suppress `onClick` dispatch when disabled.
+
+**Rejected.** Hybrid closure accessors (`visibleFn`, `disabledFn`, `labelFn`, Option B) were rejected because closures erase to `"<closure>"` on the wire and silently render every button enabled in SSR, op-stream replay, and non-.NET/TS hosts. Per-cell embedded `ColExpr` AST evaluation (Option C) was rejected because `Binding.Transform` (`PipelineStep.Derive`) already computes multi-column and parameter-dependent flags once per column batch into ordinary row fields without coupling every host's cell renderer to an expression evaluator.
+
+**Consequence.** Every conformant host (`.NET`, TypeScript, Python, Go, Rust) decodes, encodes, and server-renders row-varying `Button` and `ButtonGroup` cells byte-identically; `.NET` (`RowButton`, `Column.rowButton`, `Column.rowButtons`, C# `RowButton`/`Column.RowButton`/`Column.RowButtons`, VB `<RowButton>`), TypeScript (`RowButton`, `ButtonGroupItem`, `column.rowButton`/`column.rowButtons`), and Python (`ButtonGroupItem`/`ColumnKind` predicate fields) expose the additive authoring surface. No wire-profile step (§15.4 optional-field exemption) and zero CSS movement.
+
+---
+
 ## 2026-12-31 — D106: six statistical and comparison chart kinds (`Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`, `Slope`, `CorrespondenceMap`) join `ChartKind`, each reading only its declared optional members
 
 **Decided (Phase 2656).** `ChartKind` grows from 13 to 19 cases by admitting `Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`, `Slope`, and `CorrespondenceMap`. `ChartSpec` gains eight optional members — `series2`, `stages`, `funnelBase` (`FunnelBase = Reach | Conversion`), `steps` (`WaterfallStep = { key; kind }` over `WaterfallStepKind = Start | Delta | Subtotal | Total`), `moverThreshold`, `rowField`, `columnField`, and `inertia` — each omitted on the wire when absent (`None`), so every pre-2656 `Chart` document round-trips and lowers 100% byte-identically. Existing channels from Phases 2654, 2843, and 3127 (`sortBy`, `interval`, `orientation`, `pathField`, `centreLabel`, `yScale`) are reused where they naturally apply, and `FUARAN172` refuses every kind-specific member on any `ChartKind` that does not read it. The normative goldens live in `wire-format-fixtures/chart-lowering/promoted/`.

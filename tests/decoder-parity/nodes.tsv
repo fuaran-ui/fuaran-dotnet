@@ -204,6 +204,7 @@ grid-paged	ok 0e52bc687b3928b5 369	steps=28 units=369 nesting=5 parses=1	ok 0e52
 grid-paged-sorted	ok 47185489d0e8cab7 403	steps=29 units=403 nesting=5 parses=1	ok 47185489d0e8cab7 403	recovered=	refused=	ok 47185489d0e8cab7 403
 grid-reorderable	ok 2f01461168bb6730 395	steps=31 units=395 nesting=5 parses=1	ok 2f01461168bb6730 395	recovered=	refused=	ok 2f01461168bb6730 395
 grid-repeat-header-1	ok 950e9fc4da7ddb6a 208	steps=15 units=208 nesting=5 parses=1	ok 950e9fc4da7ddb6a 208	recovered=	refused=	ok 950e9fc4da7ddb6a 208
+grid-row-varying-actions	ok 98c5b2752774a01e 1683	steps=143 units=1683 nesting=7 parses=1	ok 98c5b2752774a01e 1683	recovered=	refused=	ok 98c5b2752774a01e 1683
 grid-sort-ascending	ok ef2904a547c17b65 404	steps=30 units=404 nesting=5 parses=1	ok ef2904a547c17b65 404	recovered=	refused=	ok ef2904a547c17b65 404
 grid-sort-state-key	ok 05daadef7abe698d 368	steps=27 units=368 nesting=5 parses=1	ok 05daadef7abe698d 368	recovered=	refused=	ok 05daadef7abe698d 368
 grid-toned-pill	ok ceb5c587037dd064 850	steps=72 units=850 nesting=7 parses=1	ok ceb5c587037dd064 850	recovered=	refused=	ok ceb5c587037dd064 850

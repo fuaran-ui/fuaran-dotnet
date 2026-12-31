@@ -81,12 +81,12 @@ let private column (label: string) (field: string option) (kind: CellKindErased<
         Kind = kind }
 
 let private button: CellKindErased<obj> =
-    CellKindErased.Button(TextSource.Literal "Open", None)
+    CellKindErased.Button(TextSource.Literal "Open", None, None, None, None, None)
 
 let private buttonGroup: CellKindErased<obj> =
     CellKindErased.ButtonGroup
-        [ { Label = TextSource.Literal "Approve"
-            OnClick = None } ]
+        [ { Defaults.buttonGroupItem with
+              Label = TextSource.Literal "Approve" } ]
 
 let private pill (field: string) : CellKindErased<obj> =
     CellKindErased.TonedPill(field, Map [ "eng", ToneVariant.Info ], ToneVariant.Default)
@@ -419,6 +419,72 @@ let private corpusTests =
                   Expect.isEmpty
                       (codes (repaired "grid-toned-pill-ungrounded" "\"field\":\"status\"" "\"field\":\"dept\""))
                       "naming a produced column clears the pill finding")
+          }
+
+          test "Phase 3363: RowButton smart constructors and FUARAN219 pre-emit validation" {
+              let validBtn =
+                  RowButton.create "Archive" (fun _ -> Action.Chain [])
+                  |> RowButton.whenEquals "status" "active"
+                  |> RowButton.disabledBy "isPending"
+                  |> RowButton.labelBy "archiveLabel"
+
+              let erasedSingle = Column.erase (Column.rowButton "Action" validBtn)
+
+              match erasedSingle.Kind with
+              | CellKindErased.Button(TextSource.Literal "Archive",
+                                      Some _,
+                                      Some "status",
+                                      Some "active",
+                                      Some "isPending",
+                                      Some "archiveLabel") -> ()
+              | other -> failtestf "unexpected erased Button: %A" other
+
+              let validGrid =
+                  grid (Binding.State("rows", None)) [ column "Name" (Some "name") CellKindErased.Text; erasedSingle ]
+
+              Expect.isEmpty (codes validGrid) "valid row-varying Button column emits zero findings"
+
+              // Empty string whenEquals WITH a valid whenField is explicitly permitted!
+              let emptyEqBtn =
+                  RowButton.declarative (TextSource.Literal "Init")
+                  |> RowButton.whenEquals "status" ""
+
+              let emptyEqGrid =
+                  grid
+                      (Binding.State("rows", None))
+                      [ column "Action" None (Column.erase (Column.rowButton "Action" emptyEqBtn)).Kind ]
+
+              Expect.isEmpty (codes emptyEqGrid) "whenEquals = \"\" with valid whenField is valid"
+
+              // FUARAN219: whenEquals without whenField on Button
+              let badWhenEq =
+                  grid
+                      (Binding.State("rows", None))
+                      [ column
+                            "Action"
+                            None
+                            (CellKindErased.Button(TextSource.Literal "Go", None, None, Some "active", None, None)) ]
+
+              Expect.equal (codes badWhenEq) [ "FUARAN219" ] "whenEquals without whenField raises FUARAN219"
+
+              // FUARAN219: whitespace field names on ButtonGroupItem
+              let badBlankFields =
+                  grid
+                      (Binding.State("rows", None))
+                      [ column
+                            "Actions"
+                            None
+                            (CellKindErased.ButtonGroup
+                                [ { Defaults.buttonGroupItem with
+                                      Label = TextSource.Literal "Go"
+                                      WhenField = Some "  "
+                                      DisabledField = Some ""
+                                      LabelField = Some "\t" } ]) ]
+
+              Expect.equal
+                  (codes badBlankFields)
+                  [ "FUARAN219"; "FUARAN219"; "FUARAN219" ]
+                  "blank whenField / disabledField / labelField each raise FUARAN219"
           } ]
 
 [<Tests>]

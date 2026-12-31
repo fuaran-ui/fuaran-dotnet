@@ -6476,31 +6476,62 @@ and private renderGridCell
                   match onToggle with
                   | Some f -> runAction ctx (f (row, b))
                   | None -> ()) ]
-    | CellKindErased.Button(label, onClick) ->
-        Html.button
-            [ prop.className "fuaran-grid-cell-button"
-              prop.text (BindingResolver.resolveTextSource ctx.Sources label)
-              prop.onClick (fun e ->
-                  e.stopPropagation () // don't trigger row-click handler
+    | CellKindErased.Button(label, onClick, whenField, whenEquals, disabledField, labelField) ->
+        let state =
+            GridModel.evalRowButton
+                row
+                (BindingResolver.resolveTextSource ctx.Sources)
+                label
+                whenField
+                whenEquals
+                disabledField
+                labelField
 
-                  match onClick with
-                  | Some f -> runAction ctx (f row)
-                  | None -> ()) ]
+        if not state.Visible then
+            Html.none
+        else
+            Html.button
+                [ prop.className "fuaran-grid-cell-button"
+                  if state.Disabled then
+                      prop.disabled true
+                  prop.text state.Label
+                  prop.onClick (fun e ->
+                      e.stopPropagation () // don't trigger row-click handler
+
+                      if not state.Disabled then
+                          match onClick with
+                          | Some f -> runAction ctx (f row)
+                          | None -> ()) ]
     | CellKindErased.ButtonGroup buttons ->
         Html.span
             [ prop.className "fuaran-grid-cell-button-group"
               prop.children
-                  [ for (buttonIndex, item) in List.indexed buttons ->
-                        Html.button
-                            [ prop.key (reconciliationKey None buttonIndex)
-                              prop.className "fuaran-grid-cell-button"
-                              prop.text (BindingResolver.resolveTextSource ctx.Sources item.Label)
-                              prop.onClick (fun e ->
-                                  e.stopPropagation ()
+                  [ for (buttonIndex, item) in List.indexed buttons do
+                        let state =
+                            GridModel.evalRowButton
+                                row
+                                (BindingResolver.resolveTextSource ctx.Sources)
+                                item.Label
+                                item.WhenField
+                                item.WhenEquals
+                                item.DisabledField
+                                item.LabelField
 
-                                  match item.OnClick with
-                                  | Some f -> runAction ctx (f row)
-                                  | None -> ()) ] ] ]
+                        if state.Visible then
+                            yield
+                                Html.button
+                                    [ prop.key (reconciliationKey None buttonIndex)
+                                      prop.className "fuaran-grid-cell-button"
+                                      if state.Disabled then
+                                          prop.disabled true
+                                      prop.text state.Label
+                                      prop.onClick (fun e ->
+                                          e.stopPropagation ()
+
+                                          if not state.Disabled then
+                                              match item.OnClick with
+                                              | Some f -> runAction ctx (f row)
+                                              | None -> ()) ] ] ]
     | CellKindErased.Link(href, label) ->
         // Phase 1026 — the ambient destination policy, same as the `Link` node.
         // Worth stating that this call site is not an afterthought: the href

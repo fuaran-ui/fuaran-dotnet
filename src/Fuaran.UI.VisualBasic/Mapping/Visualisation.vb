@@ -523,6 +523,26 @@ Friend Module VisualisationMapping
             col = col.WithTonedPill(field, map, dflt)
         End If
 
+        ' Phase 3363 (D107) — a column carrying <RowButton> children becomes a declarative
+        ' row-varying action column (single Button for 1 child, ButtonGroup for 2+ children).
+        Dim rowButtons = ChildElements(c, "RowButton").ToList()
+        If rowButtons.Count > 0 Then
+            Dim mapped = New List(Of Csharp.RowButton)()
+            For Each rb In rowButtons
+                mapped.Add(New Csharp.RowButton With {
+                    .Label = Attr(rb, "label"),
+                    .WhenField = If(HasAttr(rb, "when-field"), Attr(rb, "when-field"), Nothing),
+                    .WhenEquals = If(HasAttr(rb, "when-equals"), Attr(rb, "when-equals"), Nothing),
+                    .DisabledField = If(HasAttr(rb, "disabled-field"), Attr(rb, "disabled-field"), Nothing),
+                    .LabelField = If(HasAttr(rb, "label-field"), Attr(rb, "label-field"), Nothing)
+                })
+            Next
+
+            col = If(mapped.Count = 1,
+                     Csharp.Column.RowButton(label, mapped(0)),
+                     Csharp.Column.RowButtons(label, mapped))
+        End If
+
         ' Phases 861 / 863 — the two per-column NARROWING flags. Absent means
         ' inherit, which is why they read through OptBoolAttr rather than AttrBool:
         ' `False` opts the column out and unstated does not.

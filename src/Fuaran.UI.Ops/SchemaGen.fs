@@ -1340,11 +1340,57 @@ let private defs: (string * J) list =
             duCase "Date" [] []
             duCase "Editable" [] [ "onEdit", closure ]
             duCase "Checkbox" [ "get" ] [ "get", closure; "onToggle", closure ]
-            duCase "Button" [ "label" ] [ "label", ref "TextSource"; "onClick", closure ]
+            // Phase 3363 (D107) — declarative row-field predicates on `Button` and `ButtonGroupItem`:
+            // `whenField`, `disabledField`, and `labelField` must be non-blank strings; `whenEquals`
+            // requires `whenField` (while `whenEquals: ""` with a valid `whenField` IS permitted).
+            (let nonBlankStr = JObj [ "type", JStr "string"; "pattern", JStr "\\S" ]
+
+             let withWhenEqualsGuard (schemaObj: J) =
+                 match schemaObj with
+                 | JObj fields ->
+                     JObj(
+                         fields
+                         @ [ "if", JObj [ "required", JArr [ JStr "whenEquals" ] ]
+                             "then", JObj [ "required", JArr [ JStr "whenField" ] ] ]
+                     )
+                 | other -> other
+
+             withWhenEqualsGuard (
+                 duCase
+                     "Button"
+                     [ "label" ]
+                     [ "disabledField", nonBlankStr
+                       "label", ref "TextSource"
+                       "labelField", nonBlankStr
+                       "onClick", closure
+                       "whenEquals", str
+                       "whenField", nonBlankStr ]
+             ))
             duCase
                 "ButtonGroup"
                 [ "buttons" ]
-                [ "buttons", arrayOf (record [ "label" ] [ "label", ref "TextSource"; "onClick", closure ]) ]
+                [ "buttons",
+                  arrayOf (
+                      let nonBlankStr = JObj [ "type", JStr "string"; "pattern", JStr "\\S" ]
+
+                      match
+                          record
+                              [ "label" ]
+                              [ "disabledField", nonBlankStr
+                                "label", ref "TextSource"
+                                "labelField", nonBlankStr
+                                "onClick", closure
+                                "whenEquals", str
+                                "whenField", nonBlankStr ]
+                      with
+                      | JObj fields ->
+                          JObj(
+                              fields
+                              @ [ "if", JObj [ "required", JArr [ JStr "whenEquals" ] ]
+                                  "then", JObj [ "required", JArr [ JStr "whenField" ] ] ]
+                          )
+                      | other -> other
+                  ) ]
             duCase "Link" [ "hrefFn"; "labelFn" ] [ "hrefFn", closure; "labelFn", closure ]
             duCase "Pill" [ "labelFn"; "toneFn" ] [ "labelFn", closure; "toneFn", closure ]
             // Phase 750 — the declarative pill. `default` is omitted-when-`Default`, so

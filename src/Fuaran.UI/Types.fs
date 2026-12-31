@@ -2186,6 +2186,12 @@ and [<RequireQualifiedAccess>] CellKind<'Msg> =
     | Checkbox of get: (Row -> bool) * onToggle: (Row * bool -> Action<'Msg>)
     | Button of label: TextSource * onClick: (Row -> Action<'Msg>)
     | ButtonGroup of (TextSource * (Row -> Action<'Msg>)) list
+    /// Phase 3363 — a row-varying single action button carrying declarative row-field
+    /// predicates (`whenField`, `whenEquals`, `disabledField`, `labelField`).
+    | RowButton of button: ButtonGroupItem<'Msg>
+    /// Phase 3363 — a row-varying button group whose items carry declarative row-field
+    /// predicates (`whenField`, `whenEquals`, `disabledField`, `labelField`).
+    | RowButtonGroup of buttons: ButtonGroupItem<'Msg> list
     | Link of href: (Row -> string) * label: (Row -> TextSource)
     | Pill of label: (Row -> TextSource) * tone: (Row -> ToneVariant)
     /// Phase 750 — the declarative twin of `Pill`, and the only cell kind with no
@@ -2211,10 +2217,14 @@ and [<RequireQualifiedAccess>] CellKind<'Msg> =
 ///    (`Progress.labelFn` keeps its option).
 and CellKindErased<'Msg> = Generated.CellKindErased<'Msg>
 
-/// One `CellKindErased.ButtonGroup` button (generated) — the old
-/// `(TextSource * (obj -> Action<'Msg>))` tuple as a `{ Label; OnClick }`
-/// record with an optional handler.
+/// One `CellKindErased.ButtonGroup` button (generated) — carries `Label`, optional
+/// `OnClick` closure, and optional declarative row-field predicates (`WhenField`,
+/// `WhenEquals`, `DisabledField`, `LabelField`; Phase 3363).
 and ButtonGroupItem<'Msg> = Generated.ButtonGroupItem<'Msg>
+
+/// Phase 3363 — author-facing alias for a row-varying action button (`ButtonGroupItem<'Msg>`),
+/// usable with `RowButton.*`, `Column.rowButton`, and `Column.rowButtons`.
+and RowButton<'Msg> = ButtonGroupItem<'Msg>
 
 /// §4k Q3.3 — typed formatters; compound / derived strings stay in
 /// `Column.Value`. Keeps numeric sort intact when a column displays numbers.

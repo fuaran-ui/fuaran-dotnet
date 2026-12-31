@@ -4036,7 +4036,48 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.fields[0].rule.format"
         IsOp = false
         Description =
-          "Phase 3180 — FieldRule with undeclared TextFormat 'pin' is refused with UNKNOWN_DU_CASE at $.kind.fields[0].rule.format" } ]
+          "Phase 3180 — FieldRule with undeclared TextFormat 'pin' is refused with UNKNOWN_DU_CASE at $.kind.fields[0].rule.format" }
+      // Phase 3363 (D107) — row-varying DataGrid action button predicate refusals.
+      { Id = "reject-grid-button-when-equals-without-field"
+        Json =
+          """{"id":"r-3363-b0","kind":{"$type":"DataGrid","columns":[{"kind":{"$type":"Button","label":"Archive","whenEquals":"active"},"label":"Actions"}],"rowKeyField":"id","source":{"$type":"State","key":"rows"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.columns[0].kind.whenEquals"
+        IsOp = false
+        Description =
+          "Phase 3363 — CellKindErased.Button declaring whenEquals without whenField is refused with WRONG_TYPE at $.kind.columns[0].kind.whenEquals" }
+      { Id = "reject-grid-button-empty-when-field"
+        Json =
+          """{"id":"r-3363-b1","kind":{"$type":"DataGrid","columns":[{"kind":{"$type":"Button","label":"Archive","whenField":""},"label":"Actions"}],"rowKeyField":"id","source":{"$type":"State","key":"rows"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.columns[0].kind.whenField"
+        IsOp = false
+        Description =
+          "Phase 3363 — CellKindErased.Button declaring empty whenField is refused with WRONG_TYPE at $.kind.columns[0].kind.whenField" }
+      { Id = "reject-grid-button-group-when-equals-without-field"
+        Json =
+          """{"id":"r-3363-bg0","kind":{"$type":"DataGrid","columns":[{"kind":{"$type":"ButtonGroup","buttons":[{"label":"Archive","whenEquals":"active"}]},"label":"Actions"}],"rowKeyField":"id","source":{"$type":"State","key":"rows"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.columns[0].kind.buttons[0].whenEquals"
+        IsOp = false
+        Description =
+          "Phase 3363 — ButtonGroupItem declaring whenEquals without whenField is refused with WRONG_TYPE at $.kind.columns[0].kind.buttons[0].whenEquals" }
+      { Id = "reject-grid-button-group-blank-disabled-field"
+        Json =
+          """{"id":"r-3363-bg1","kind":{"$type":"DataGrid","columns":[{"kind":{"$type":"ButtonGroup","buttons":[{"disabledField":"   ","label":"Archive"}]},"label":"Actions"}],"rowKeyField":"id","source":{"$type":"State","key":"rows"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.columns[0].kind.buttons[0].disabledField"
+        IsOp = false
+        Description =
+          "Phase 3363 — ButtonGroupItem declaring whitespace-only disabledField is refused with WRONG_TYPE at $.kind.columns[0].kind.buttons[0].disabledField" }
+      { Id = "reject-grid-button-group-blank-label-field"
+        Json =
+          """{"id":"r-3363-bg2","kind":{"$type":"DataGrid","columns":[{"kind":{"$type":"ButtonGroup","buttons":[{"label":"Archive","labelField":""}]},"label":"Actions"}],"rowKeyField":"id","source":{"$type":"State","key":"rows"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.columns[0].kind.buttons[0].labelField"
+        IsOp = false
+        Description =
+          "Phase 3363 — ButtonGroupItem declaring empty labelField is refused with WRONG_TYPE at $.kind.columns[0].kind.buttons[0].labelField" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

@@ -761,6 +761,19 @@ let columnErased<'Msg> : ColumnErased<'Msg> =
       Kind = CellKindErased.Text
       Width = ColumnWidth.Auto }
 
+/// Phase 3363 — zero `ButtonGroupItem` / `RowButton` seed with all optional
+/// row-field predicates unset (`None`).
+let buttonGroupItem<'Msg> : ButtonGroupItem<'Msg> =
+    { Label = TextSource.Literal ""
+      OnClick = Option.None
+      WhenField = Option.None
+      WhenEquals = Option.None
+      DisabledField = Option.None
+      LabelField = Option.None }
+
+/// Phase 3363 — alias of `buttonGroupItem` for `RowButton` authoring.
+let rowButton<'Msg> : RowButton<'Msg> = buttonGroupItem<'Msg>
+
 // ─── Custom — bounded-escape defaults ────────────────────────────────────────
 //
 // `NodeKind.Custom` carries optional `contentHash` (`None` =

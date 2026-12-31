@@ -2043,6 +2043,11 @@ type PreEmitDefect =
     /// opening step, a non-reconciling `Subtotal`/`Total` step, or a row naming both
     /// `rowField` and `columnField`. The lowering refuses the same rows in the same words. Carries the node id and the problem.
     | ChartMarkShape of nodeId: string * problem: string
+    /// **FUARAN219 (Error, Phase 3363)**. A `DataGrid` action cell (`Button` or
+    /// `ButtonGroup` item) declares an empty/whitespace row-field predicate name
+    /// (`whenField`, `disabledField`, `labelField`) or declares `whenEquals` without
+    /// `whenField`.
+    | RowButtonPredicate of nodeId: string * columnLabel: string * problem: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3624,7 +3629,14 @@ module DefectCodes =
               "chart '{nodeId}' {problem} (Phase 3129)",
               "Phase 3129"
           )
-          row ("ChartMarkShape", "FUARAN218", Severity.Error, "chart '{nodeId}' {problem} (Phase 3130)", "Phase 3130") ]
+          row ("ChartMarkShape", "FUARAN218", Severity.Error, "chart '{nodeId}' {problem} (Phase 3130)", "Phase 3130")
+          row (
+              "RowButtonPredicate",
+              "FUARAN219",
+              Severity.Error,
+              "grid '{nodeId}' column '{columnLabel}' {problem} (Phase 3363)",
+              "Phase 3363"
+          ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
         table |> List.map (fun r -> r.Variant, r) |> Map.ofList
@@ -4392,6 +4404,8 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
     | PreEmitDefect.ChartHandleInvalid(nodeId, problem) ->
         "ChartHandleInvalid", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.ChartMarkShape(nodeId, problem) -> "ChartMarkShape", [ "nodeId", nodeId; "problem", problem ]
+    | PreEmitDefect.RowButtonPredicate(nodeId, columnLabel, problem) ->
+        "RowButtonPredicate", [ "nodeId", nodeId; "columnLabel", columnLabel; "problem", problem ]
     | PreEmitDefect.DrawingStrokeDashInvalid(nodeId, problem) ->
         "DrawingStrokeDashInvalid", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.SliderInvalidBounds(nodeId, fieldId, reason) ->
@@ -5407,10 +5421,73 @@ module private GridRules =
             // TonedPill entry that paints a severity value in a different
             // severity's tone. The map's keys are literals in the tree, so
             // this is decidable here for the same reason the badge is.
+            // FUARAN219 (Phase 3363) — row-varying action button predicate invariants:
+            // `whenField`, `disabledField`, and `labelField` must be non-blank when present,
+            // and `whenEquals` requires `whenField`.
+            let checkButtonPredicates
+                (prefix: string)
+                (whenField: string option)
+                (whenEquals: string option)
+                (disabledField: string option)
+                (labelField: string option)
+                =
+                match whenField with
+                | Some f when System.String.IsNullOrWhiteSpace f ->
+                    defects.Add(
+                        PreEmitDefect.RowButtonPredicate(
+                            nodeIdStr,
+                            col.Label,
+                            prefix + "whenField must be a non-empty, non-whitespace field name"
+                        )
+                    )
+                | _ -> ()
+
+                if whenEquals.IsSome && whenField.IsNone then
+                    defects.Add(
+                        PreEmitDefect.RowButtonPredicate(
+                            nodeIdStr,
+                            col.Label,
+                            prefix + "whenEquals requires whenField to be present"
+                        )
+                    )
+
+                match disabledField with
+                | Some f when System.String.IsNullOrWhiteSpace f ->
+                    defects.Add(
+                        PreEmitDefect.RowButtonPredicate(
+                            nodeIdStr,
+                            col.Label,
+                            prefix + "disabledField must be a non-empty, non-whitespace field name"
+                        )
+                    )
+                | _ -> ()
+
+                match labelField with
+                | Some f when System.String.IsNullOrWhiteSpace f ->
+                    defects.Add(
+                        PreEmitDefect.RowButtonPredicate(
+                            nodeIdStr,
+                            col.Label,
+                            prefix + "labelField must be a non-empty, non-whitespace field name"
+                        )
+                    )
+                | _ -> ()
+
             match col.Kind with
             | CellKindErased.TonedPill(_, map, _) ->
                 for value, tone in pillToneContradictions map do
                     defects.Add(PreEmitDefect.PillToneContradictsValue(nodeIdStr, value, tone))
+            | CellKindErased.Button(_, _, whenField, whenEquals, disabledField, labelField) ->
+                checkButtonPredicates "" whenField whenEquals disabledField labelField
+            | CellKindErased.ButtonGroup buttons ->
+                buttons
+                |> List.iteri (fun idx item ->
+                    checkButtonPredicates
+                        (sprintf "buttons[%d] " idx)
+                        item.WhenField
+                        item.WhenEquals
+                        item.DisabledField
+                        item.LabelField)
             | _ -> ()
 
         // A read-only static table stands FUARAN078 down (Phase 2469): its

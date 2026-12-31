@@ -7824,6 +7824,19 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 3363 (`DataGrid` row-varying action cells via `whenField`, `whenEquals`, `disabledField`, `labelField`, `D107`)
+
+**Class: ADDITIVE (four optional `TStr` fields — `whenField`, `whenEquals`, `disabledField`, `labelField` — on `CellKindErased.Button` and `ButtonGroupItem`, plus `RowButton` / `Column.rowButton` / `Column.rowButtons` builders, `GridModel.evalRowButton`, and pre-emit defect `FUARAN219`; rides the standing untagged `0.127.0` draft without raising its class and takes no wire-profile step under §15.4).** Existing `CellKind.Button` and `CellKind.ButtonGroup` documents encode and render 100% byte-identically.
+
+- **IDL, charter admission, and wire contract (`WIRE_FORMAT.md`, `docs/DECISIONS.md` `D107`, `docs/VOCABULARY.md`):**
+  - Appends `whenField`, `whenEquals`, `disabledField`, and `labelField` (all optional `string option`, omitted when `None`) to `CellKindErased.Button` and `ButtonGroupItem`, implementing Option A ruled in `docs/design/datagrid-row-varying-action-cells.md` (Phase 2861).
+  - Decode, Draft 2020-12 `schema.json`, and pre-emit validator (`FUARAN219`) refuse empty/whitespace-only `whenField`, `disabledField`, or `labelField` and refuse `whenEquals` when `whenField` is absent (`whenEquals: ""` paired with a non-blank `whenField` is permitted and matches an empty string cell value).
+  - Corpus pins `nodes/grid-row-varying-actions.json`, five `reject/reject-grid-button-*` decode refusals, and `render-fidelity.json`.
+- **Shared evaluation & five-host rendering (`.NET`, TypeScript, Python, Go, Rust):**
+  - `GridModel.evalRowButton` (parity-locked with `@fuaran-ui/renderer` `evalRowButton`, Python, Go, and Rust) evaluates visibility, native HTML `disabled` state, and non-empty string `labelField` overrides through `RowProjection`.
+  - Hidden `Button` cells emit empty `<td class="fuaran-grid-cell"></td>`; hidden `ButtonGroup` items are omitted while visible items retain their declared 0-based `buttonIndex` reconciliation key (0 visible -> `<span class="fuaran-grid-cell-button-group"></span>`); disabled buttons carry native boolean `disabled` and suppress client `onClick` dispatch.
+  - Typed authoring surfaces updated across F# (`Types.fs`, `Defaults.fs`, `Fuaran.fs`), C# (`RowButton`, `Column.RowButton`, `Column.RowButtons`), Visual Basic (`<RowButton>` on `<Column>`), TypeScript (`@fuaran-ui/schema`, `@fuaran-ui/ui`), and Python (`fuaran_ui.schema.types`).
+
 ### What rides this slot — a form pattern that times out refuses the value
 
 **Class: BREAKING (behaviour hardening; rides the standing `0.127.0` slot).** No public type or member moves, and no wire

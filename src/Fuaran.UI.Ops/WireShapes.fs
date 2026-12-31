@@ -83,7 +83,7 @@ let records: Map<string, (string * Shape) list> =
             "Accessibility", [ "describedBy", Shape.Leaf; "hidden", Shape.Union "Binding"; "label", Shape.Union "Binding"; "labelledBy", Shape.Leaf; "liveRegion", Shape.Leaf; "role", Shape.Leaf; "speak", Shape.Union "TextSource" ]
             "Affordance", [ "aliases", Shape.List(Shape.Record "AffordanceAlias"); "clearable", Shape.Leaf; "description", Shape.Leaf; "neverControllable", Shape.Leaf; "patterns", Shape.List(Shape.Leaf); "readPatterns", Shape.List(Shape.Leaf) ]
             "AffordanceAlias", [ "alias", Shape.Leaf; "value", Shape.Leaf ]
-            "ButtonGroupItem", [ "label", Shape.Union "TextSource"; "onClick", Shape.Leaf ]
+            "ButtonGroupItem", [ "disabledField", Shape.Leaf; "label", Shape.Union "TextSource"; "labelField", Shape.Leaf; "onClick", Shape.Leaf; "whenEquals", Shape.Leaf; "whenField", Shape.Leaf ]
             "ChartHandle", [ "label", Shape.Union "TextSource"; "moves", Shape.Union "ChartHandleMove"; "stateKey", Shape.Leaf; "step", Shape.Leaf ]
             "ChartInterval", [ "high", Shape.Leaf; "low", Shape.Leaf ]
             "ChartRegion", [ "key", Shape.Leaf; "label", Shape.Union "TextSource"; "labelAt", Shape.Record "DrawPoint"; "outline", Shape.List(Shape.List(Shape.Leaf)) ]
@@ -256,7 +256,7 @@ let unions: Map<string, Map<string, (string * Shape) list>> =
             "CellKindErased",
             Map.ofList
                 [
-                    "Button", [ "$type", Shape.Leaf; "label", Shape.Union "TextSource"; "onClick", Shape.Leaf ]
+                    "Button", [ "$type", Shape.Leaf; "disabledField", Shape.Leaf; "label", Shape.Union "TextSource"; "labelField", Shape.Leaf; "onClick", Shape.Leaf; "whenEquals", Shape.Leaf; "whenField", Shape.Leaf ]
                     "ButtonGroup", [ "$type", Shape.Leaf; "buttons", Shape.List(Shape.Record "ButtonGroupItem") ]
                     "Checkbox", [ "$type", Shape.Leaf; "get", Shape.Leaf; "onToggle", Shape.Leaf ]
                     "Custom", [ "$type", Shape.Leaf; "fn", Shape.Leaf ]

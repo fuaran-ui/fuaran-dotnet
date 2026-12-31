@@ -954,6 +954,14 @@ let generatedLayerTests =
                     "reject-fieldrule-empty.json"
                     "reject-fieldrule-length-unordered.json"
                     "reject-formfield-near-miss-validation.json"
+                    // Phase 3363 (D107) — non-blank field names and `whenEquals` requiring `whenField`
+                    // on `CellKindErased.Button` / `ButtonGroupItem` are policy invariants; the
+                    // structural IDL decoder validates wire types only.
+                    "reject-grid-button-empty-when-field.json"
+                    "reject-grid-button-group-blank-disabled-field.json"
+                    "reject-grid-button-group-blank-label-field.json"
+                    "reject-grid-button-group-when-equals-without-field.json"
+                    "reject-grid-button-when-equals-without-field.json"
                     "reject-image-srcset-nonpositive-width.json"
                     // §20.2 rows 1 and 5 (a repeated member, a raw control
                     // character) left this list at the Core 0.38.1 pin (Phase

@@ -10649,14 +10649,16 @@ let private columnKindGrid (id: string) (columns: ColumnErased<obj> list) : Node
         None
 
 let private columnKindButton: CellKindErased<obj> =
-    CellKindErased.Button(TextSource.Literal "Open", Some(fun _ -> Action.Chain []))
+    CellKindErased.Button(TextSource.Literal "Open", Some(fun _ -> Action.Chain []), None, None, None, None)
 
 let private columnKindButtonGroup: CellKindErased<obj> =
     CellKindErased.ButtonGroup
-        [ { Label = TextSource.Literal "Approve"
-            OnClick = Some(fun _ -> Action.Chain []) }
-          { Label = TextSource.Literal "Reject"
-            OnClick = Some(fun _ -> Action.Chain []) } ]
+        [ { Defaults.buttonGroupItem with
+              Label = TextSource.Literal "Approve"
+              OnClick = Some(fun _ -> Action.Chain []) }
+          { Defaults.buttonGroupItem with
+              Label = TextSource.Literal "Reject"
+              OnClick = Some(fun _ -> Action.Chain []) } ]
 
 let private columnKindPill (field: string) : CellKindErased<obj> =
     CellKindErased.TonedPill(field, Map [ "eng", ToneVariant.Info; "sales", ToneVariant.Success ], ToneVariant.Default)
@@ -10674,6 +10676,100 @@ let gridActionColumnClean: Node<obj> =
           columnKindColumn "Team" (Some "dept") (columnKindPill "dept")
           columnKindColumn "Open" None columnKindButton
           columnKindColumn "Review" None columnKindButtonGroup ]
+
+/// Phase 3363 (D107) — bound DataGrid with declarative row-varying action cells
+/// (`whenField`, `whenEquals`, `disabledField`, `labelField`) on both `ButtonGroup`
+/// and `Button` columns, exercising mixed active/archived/pending rows, disabled
+/// pending state, dynamic label overrides with fallback, hidden `Button` cell, and
+/// a zero-visible-buttons `ButtonGroup` row.
+[<NodeFixture "Visualisation/DataGrid (Phase 3363 - row-varying Button and ButtonGroup action cells via whenField, whenEquals, disabledField, labelField)">]
+let gridRowVaryingActions: Node<obj> =
+    let table: Fuaran.Core.Table =
+        { Schema =
+            [ Fuaran.Core.Field.create "name" Fuaran.Core.ColumnType.StringType
+              Fuaran.Core.Field.create "status" Fuaran.Core.ColumnType.StringType
+              Fuaran.Core.Field.create "isPending" Fuaran.Core.ColumnType.BoolType
+              Fuaran.Core.Field.create "canPromote" Fuaran.Core.ColumnType.BoolType
+              Fuaran.Core.Field.create "archiveLabel" Fuaran.Core.ColumnType.StringType
+              Fuaran.Core.Field.create "promoteLabel" Fuaran.Core.ColumnType.StringType ]
+          Columns =
+            [ Fuaran.Core.Column.ofStrs
+                  "name"
+                  (Fuaran.Core.Vector.ofList [ "Alpha"; "Beta"; "Gamma"; "Delta" ])
+                  Fuaran.Core.AllValid
+              Fuaran.Core.Column.ofStrs
+                  "status"
+                  (Fuaran.Core.Vector.ofList [ "active"; "active"; "archived"; "pending" ])
+                  Fuaran.Core.AllValid
+              Fuaran.Core.Column.ofBools
+                  "isPending"
+                  (Fuaran.Core.Vector.ofList [ false; true; false; false ])
+                  Fuaran.Core.AllValid
+              Fuaran.Core.Column.ofBools
+                  "canPromote"
+                  (Fuaran.Core.Vector.ofList [ true; false; false; false ])
+                  Fuaran.Core.AllValid
+              Fuaran.Core.Column.ofStrs
+                  "archiveLabel"
+                  (Fuaran.Core.Vector.ofList [ ""; "Archiving..."; ""; "" ])
+                  Fuaran.Core.AllValid
+              Fuaran.Core.Column.ofStrs
+                  "promoteLabel"
+                  (Fuaran.Core.Vector.ofList [ "Promote now"; ""; ""; "" ])
+                  Fuaran.Core.AllValid ] }
+
+    node
+        "grid-row-varying-actions"
+        (NodeKind.DataGrid(
+            { Defaults.dataGrid with
+                Source = Binding.Transform(TransformSource.Data(Fuaran.Core.Embedded table), [], None)
+                RowKeyField = Some "name"
+                Columns =
+                    [ columnKindColumn "Name" (Some "name") CellKindErased.Text
+                      columnKindColumn
+                          "Status"
+                          (Some "status")
+                          (CellKindErased.TonedPill(
+                              "status",
+                              Map [ "active", ToneVariant.Success; "archived", ToneVariant.Info ],
+                              ToneVariant.Default
+                          ))
+                      columnKindColumn
+                          "Actions"
+                          None
+                          (CellKindErased.ButtonGroup
+                              [ { Defaults.buttonGroupItem with
+                                    Label = TextSource.Literal "Archive"
+                                    OnClick = Some(fun _ -> Action.Chain [])
+                                    WhenField = Some "status"
+                                    WhenEquals = Some "active"
+                                    DisabledField = Some "isPending"
+                                    LabelField = Some "archiveLabel" }
+                                { Defaults.buttonGroupItem with
+                                    Label = TextSource.Literal "Restore"
+                                    OnClick = Some(fun _ -> Action.Chain [])
+                                    WhenField = Some "status"
+                                    WhenEquals = Some "archived"
+                                    DisabledField = Some "isPending" }
+                                { Defaults.buttonGroupItem with
+                                    Label = TextSource.Literal "Delete"
+                                    OnClick = Some(fun _ -> Action.Chain [])
+                                    WhenField = Some "status"
+                                    WhenEquals = Some "archived"
+                                    DisabledField = Some "isPending" } ])
+                      columnKindColumn
+                          "Promote"
+                          None
+                          (CellKindErased.Button(
+                              TextSource.Literal "Promote",
+                              Some(fun _ -> Action.Chain []),
+                              Some "canPromote",
+                              None,
+                              Some "isPending",
+                              Some "promoteLabel"
+                          )) ] }
+        ))
+        None
 
 /// Phase 1909 — FUARAN163: the shape emitters were steered into — a Button
 /// column carrying an invented `field: "action"`, which the pipeline does not

@@ -1429,9 +1429,21 @@ module Column =
             | CellKind.Date -> CellKindErased.Date
             | CellKind.Editable f -> CellKindErased.Editable(Some f)
             | CellKind.Checkbox(get, onToggle) -> CellKindErased.Checkbox(get, Some onToggle)
-            | CellKind.Button(label, onClick) -> CellKindErased.Button(label, Some onClick)
+            | CellKind.Button(label, onClick) -> CellKindErased.Button(label, Some onClick, None, None, None, None)
             | CellKind.ButtonGroup btns ->
-                CellKindErased.ButtonGroup(btns |> List.map (fun (l, f) -> { Label = l; OnClick = Some f }))
+                CellKindErased.ButtonGroup(
+                    btns
+                    |> List.map (fun (l, f) ->
+                        { Label = l
+                          OnClick = Some f
+                          WhenField = None
+                          WhenEquals = None
+                          DisabledField = None
+                          LabelField = None })
+                )
+            | CellKind.RowButton b ->
+                CellKindErased.Button(b.Label, b.OnClick, b.WhenField, b.WhenEquals, b.DisabledField, b.LabelField)
+            | CellKind.RowButtonGroup btns -> CellKindErased.ButtonGroup btns
             | CellKind.Link(href, label) -> CellKindErased.Link(href, label)
             | CellKind.Pill(label, tone) -> CellKindErased.Pill(label, tone)
             | CellKind.TonedPill(field, toneMap, defaultTone) -> CellKindErased.TonedPill(field, toneMap, defaultTone)
@@ -1517,6 +1529,61 @@ module Column =
     let withFormat (format: CellFormat) (col: Column<'Msg>) : Column<'Msg> = { col with Format = format }
 
     let withWidth (width: ColumnWidth) (col: Column<'Msg>) : Column<'Msg> = { col with Width = width }
+
+    /// Phase 3363 — a single row-varying action button column. Action columns carry
+    /// no data `field` (`FUARAN163`).
+    let rowButton (label: string) (button: RowButton<'Msg>) : Column<'Msg> =
+        { Defaults.column<'Msg> with
+            Label = label
+            Kind = CellKind.RowButton button }
+
+    /// Phase 3363 — a row-varying action button-group column. Action columns carry
+    /// no data `field` (`FUARAN163`).
+    let rowButtons (label: string) (buttons: RowButton<'Msg> list) : Column<'Msg> =
+        { Defaults.column<'Msg> with
+            Label = label
+            Kind = CellKind.RowButtonGroup buttons }
+
+/// Phase 3363 — smart constructors for declarative row-varying `DataGrid` action buttons
+/// (`ButtonGroupItem<'Msg>` / `RowButton<'Msg>`).
+[<RequireQualifiedAccess>]
+module RowButton =
+    /// Create a row button with a literal label and click handler.
+    let create (label: string) (onClick: Row -> Action<'Msg>) : RowButton<'Msg> =
+        { Defaults.buttonGroupItem<'Msg> with
+            Label = TextSource.Literal label
+            OnClick = Some onClick }
+
+    /// Create a row button with a `TextSource` label and optional click handler.
+    let createText (label: TextSource) (onClick: (Row -> Action<'Msg>) option) : RowButton<'Msg> =
+        { Defaults.buttonGroupItem<'Msg> with
+            Label = label
+            OnClick = onClick }
+
+    /// Create a declarative wire-pure row button with no click closure.
+    let declarative (label: TextSource) : RowButton<'Msg> =
+        { Defaults.buttonGroupItem<'Msg> with
+            Label = label }
+
+    /// Show this button only on rows where `row[field]` is boolean `true`.
+    let whenTrue (field: string) (button: RowButton<'Msg>) : RowButton<'Msg> =
+        { button with
+            WhenField = Some field
+            WhenEquals = None }
+
+    /// Show this button only on rows where `row[field]` is non-empty and its scalar string equals `expected`.
+    let whenEquals (field: string) (expected: string) (button: RowButton<'Msg>) : RowButton<'Msg> =
+        { button with
+            WhenField = Some field
+            WhenEquals = Some expected }
+
+    /// Disable this button (native HTML `disabled` + click suppression) when `row[field]` is boolean `true`.
+    let disabledBy (field: string) (button: RowButton<'Msg>) : RowButton<'Msg> =
+        { button with
+            DisabledField = Some field }
+
+    /// Override this button's label when `row[field]` is a non-empty string.
+    let labelBy (field: string) (button: RowButton<'Msg>) : RowButton<'Msg> = { button with LabelField = Some field }
 
 // ─── Static-table columns (Phase 2473) ──────────────────────────────────────
 

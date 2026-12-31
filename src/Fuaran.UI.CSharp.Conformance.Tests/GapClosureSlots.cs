@@ -228,6 +228,34 @@ internal static class GapClosureSlots
         var grid = new DistanceGrid([0, 1], [0, 1], [0, 1], [-1, 1, 1, 1, 1, 1, 1, 1]);
         var slice = Chart3D.Create(hill, Data3D.NewSlice(grid, SliceAcross.Z, 0));
         h.Check("3131: a slice of distances", slice.Summary.Contains("1 place is inside"), slice.Summary);
+
+        // ── Phase 3363 — row-varying DataGrid action cells (D107) ───────────
+        var rowVarying = Fuaran.DataGrid(new DataGridOptions<Row>
+        {
+            Id = "teams",
+            ToRow = r => r.Cells,
+            RowKeyField = "id",
+            Columns =
+            [
+                Column.Text("Name", _ => ""),
+                Column.RowButtons("Actions",
+                [
+                    RowButton.Create("Archive")
+                        .WithWhenEquals("status", "active")
+                        .WithDisabledBy("isPending")
+                        .WithLabelBy("archiveLabel"),
+                    RowButton.Create("Restore").WithWhenEquals("status", "archived"),
+                ]),
+                Column.RowButton("Promote", RowButton.Create("Promote").WithWhenTrue("canPromote")),
+            ],
+        }).Encode();
+        h.Check("3363: C# RowButton / RowButtons reach the wire",
+            rowVarying.Contains("\"whenField\":\"status\"")
+            && rowVarying.Contains("\"whenEquals\":\"active\"")
+            && rowVarying.Contains("\"disabledField\":\"isPending\"")
+            && rowVarying.Contains("\"labelField\":\"archiveLabel\"")
+            && rowVarying.Contains("\"whenField\":\"canPromote\""),
+            rowVarying);
     }
 
     /// <summary>A minimal row type for the grid checks — the veneer's REQUIRED

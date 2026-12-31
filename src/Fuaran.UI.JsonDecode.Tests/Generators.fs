@@ -1003,10 +1003,19 @@ let private genGridColumns: Gen<ColumnErased<obj> list> =
               // optional now); Some keeps the `"<closure>"` sentinel bytes.
               CellKindErased.Editable(Some(fun _ -> Action.Chain []))
               CellKindErased.Checkbox((fun _ -> false), Some(fun _ -> Action.Chain []))
-              CellKindErased.Button(buttonLabel, Some(fun _ -> Action.Chain []))
+              CellKindErased.Button(buttonLabel, Some(fun _ -> Action.Chain []), None, None, None, None)
+              CellKindErased.Button(
+                  buttonLabel,
+                  Some(fun _ -> Action.Chain []),
+                  Some "status",
+                  Some "active",
+                  Some "isPending",
+                  Some "actionLabel"
+              )
               CellKindErased.ButtonGroup
-                  [ { Label = buttonLabel
-                      OnClick = Some(fun _ -> Action.Chain []) } ]
+                  [ { Defaults.buttonGroupItem with
+                        Label = buttonLabel
+                        OnClick = Some(fun _ -> Action.Chain []) } ]
               CellKindErased.Link((fun _ -> "/href"), (fun _ -> TextSource.Literal "link"))
               CellKindErased.Pill((fun _ -> TextSource.Literal "pill"), (fun _ -> ToneVariant.Brand))
               CellKindErased.Progress((fun _ -> 0.5), Some(fun _ -> TextSource.Literal "p"))

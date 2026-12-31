@@ -3878,12 +3878,15 @@ module VisPlan =
         let formatted () =
             Plan.element "span" [] (Content.Text(Formatting.formatCellValueIn pc.Sources.Locale col.Format value))
 
-        let cellButton (key: string option) (label: TextSource) =
+        let cellButton (key: string option) (disabled: bool) (labelText: string) =
             Plan.Element
                 { Tag = "button"
                   Key = key
-                  Props = [ Prop.Attr("class", "fuaran-grid-cell-button") ]
-                  Content = Content.Text(text label) }
+                  Props =
+                    [ Prop.Attr("class", "fuaran-grid-cell-button")
+                      if disabled then
+                          Prop.Flag "disabled" ]
+                  Content = Content.Text labelText }
 
         match col.Kind with
         | CellKindErased.Text
@@ -3897,13 +3900,31 @@ module VisPlan =
                   Prop.Attr("aria-label", checkboxAccessibleName col colIndex rowLabel)
                   Prop.Checked(getValue row, "checked") ]
                 Content.Empty
-        | CellKindErased.Button(label, _) -> cellButton None label
+        | CellKindErased.Button(label, _, whenField, whenEquals, disabledField, labelField) ->
+            let state =
+                GridModel.evalRowButton row text label whenField whenEquals disabledField labelField
+
+            if state.Visible then
+                cellButton None state.Disabled state.Label
+            else
+                Plan.Nothing
         | CellKindErased.ButtonGroup buttons ->
             Plan.classChildren
                 "span"
                 "fuaran-grid-cell-button-group"
-                [ for buttonIndex, item in List.indexed buttons ->
-                      cellButton (Some(reconciliationKey None buttonIndex)) item.Label ]
+                [ for buttonIndex, item in List.indexed buttons do
+                      let state =
+                          GridModel.evalRowButton
+                              row
+                              text
+                              item.Label
+                              item.WhenField
+                              item.WhenEquals
+                              item.DisabledField
+                              item.LabelField
+
+                      if state.Visible then
+                          yield cellButton (Some(reconciliationKey None buttonIndex)) state.Disabled state.Label ]
         | CellKindErased.Link(href, label) ->
             let safeHref, egressAttrs =
                 Sanitize.sanitizeUrlForEgress pc.Egress Sanitize.EgressClass.Hyperlink (href row)

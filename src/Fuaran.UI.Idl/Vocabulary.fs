@@ -1892,7 +1892,11 @@ let private cellKindErased =
           { Tag = "Button"
             Fields =
               [ req "label" (TUnion("TextSource", []))
-                opt "onClick" (handlerOf "Map<string, obj>" "unknown") ]
+                opt "onClick" (handlerOf "Map<string, obj>" "unknown")
+                opt "whenField" TStr
+                opt "whenEquals" TStr
+                opt "disabledField" TStr
+                opt "labelField" TStr ]
             Annotations = Annotations.Empty
             Hosted = None }
           { Tag = "ButtonGroup"
@@ -2454,12 +2458,17 @@ let private columnErasedRecord =
       Inline = false
       Params = [] }
 
-/// One button of a `CellKindErased.ButtonGroup` (`onClick` is a closure over the row).
+/// One button of a `CellKindErased.ButtonGroup` (`onClick` is a closure over the row;
+/// Phase 3363 adds declarative row-field predicates `whenField`, `whenEquals`, `disabledField`, `labelField`).
 let private buttonGroupItemRecord =
     { Name = "ButtonGroupItem"
       Fields =
         [ req "label" (TUnion("TextSource", []))
-          opt "onClick" (handlerOf "Map<string, obj>" "unknown") ]
+          opt "onClick" (handlerOf "Map<string, obj>" "unknown")
+          opt "whenField" TStr
+          opt "whenEquals" TStr
+          opt "disabledField" TStr
+          opt "labelField" TStr ]
       Annotations = Annotations.Empty
       Inline = false
       Params = [] }
@@ -5803,6 +5812,14 @@ let private docs: (string * string) list =
       "case-field:CellKindErased.Button.label", "The button's text."
       "case-field:CellKindErased.Button.onClick",
       "Called with the row when the button is clicked. Omitted means no handler."
+      "case-field:CellKindErased.Button.whenField",
+      "Optional row property name controlling visibility: visible when the field is boolean `true` (if `whenEquals` is absent) or when its scalar string matches `whenEquals`."
+      "case-field:CellKindErased.Button.whenEquals",
+      "Optional expected scalar string paired with `whenField` (ordinal comparison; requires `whenField` to be present)."
+      "case-field:CellKindErased.Button.disabledField",
+      "Optional row property name: when boolean `true`, the rendered button carries native `disabled` and suppresses click dispatch."
+      "case-field:CellKindErased.Button.labelField",
+      "Optional row property name: when it resolves to a non-empty string, overrides `label` for that row."
       "case:CellKindErased.ButtonGroup", "Several buttons side by side in the cell."
       "case-field:CellKindErased.ButtonGroup.buttons", "The buttons, in display order, each a `ButtonGroupItem`."
       "case:CellKindErased.Link", "A hyperlink whose target and text are computed from the row."
@@ -6688,10 +6705,18 @@ let private docs: (string * string) list =
       "record-field:AffordanceAlias.alias", "The spoken token an instruction may use."
       "record-field:AffordanceAlias.value", "The canonical option `value` the alias resolves to."
       "record:ButtonGroupItem",
-      "One button in a `ButtonGroup` grid cell, with a label and a click handler over the row."
+      "One button in a `ButtonGroup` grid cell, with a label, optional row-field predicates, and a click handler over the row."
       "record-field:ButtonGroupItem.label", "The button's text."
       "record-field:ButtonGroupItem.onClick",
       "The handler called with the cell's row when the button is clicked; in-process only, it crosses the wire as the closure sentinel."
+      "record-field:ButtonGroupItem.whenField",
+      "Optional row property name controlling visibility: visible when the field is boolean `true` (if `whenEquals` is absent) or when its scalar string matches `whenEquals`."
+      "record-field:ButtonGroupItem.whenEquals",
+      "Optional expected scalar string paired with `whenField` (ordinal comparison; requires `whenField` to be present)."
+      "record-field:ButtonGroupItem.disabledField",
+      "Optional row property name: when boolean `true`, the rendered button carries native `disabled` and suppresses click dispatch."
+      "record-field:ButtonGroupItem.labelField",
+      "Optional row property name: when it resolves to a non-empty string, overrides `label` for that row."
       "record:ChartInterval", "A chart interval: the columns holding each datum's low and high ends."
       "record-field:ChartInterval.low", "The column holding each datum's low end, in the value axis's units."
       "record-field:ChartInterval.high", "The column holding each datum's high end, in the value axis's units."

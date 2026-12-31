@@ -353,4 +353,176 @@ let tests =
               let html = render (decode (gridJson "" spendSource))
               Expect.isFalse (contains "fuaran-refresh-host" html) "no refresh host"
               Expect.isFalse (contains "fuaran-derivation-host" html) "no derivation host"
+          }
+
+          test
+              "Phase 3363: row-varying Button and ButtonGroup action cells render per-row visibility, disabled, and label override" {
+              let corpus =
+                  System.Environment.GetEnvironmentVariable "FUARAN_WIRE_FIXTURES"
+                  |> fun v ->
+                      if System.String.IsNullOrWhiteSpace v then
+                          System.IO.Path.GetFullPath(
+                              System.IO.Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", "wire-format-fixtures")
+                          )
+                      else
+                          v
+
+              let json =
+                  System.IO.File.ReadAllText(System.IO.Path.Combine(corpus, "nodes", "grid-row-varying-actions.json"))
+
+              let table = elementFrom "<table" "</table>" (render (decode json))
+
+              // Row 0: active, not pending, canPromote=true, archiveLabel="", promoteLabel="Promote now"
+              Expect.isTrue
+                  (contains
+                      "<span class=\"fuaran-grid-cell-button-group\"><button class=\"fuaran-grid-cell-button\">Archive</button></span>"
+                      table)
+                  ("row 0 Archive button: " + table)
+
+              Expect.isTrue
+                  (contains
+                      "<td class=\"fuaran-grid-cell\"><button class=\"fuaran-grid-cell-button\">Promote now</button></td>"
+                      table)
+                  ("row 0 Promote label override: " + table)
+
+              // Row 1: active, isPending=true, canPromote=false, archiveLabel="Archiving..."
+              Expect.isTrue
+                  (contains
+                      "<span class=\"fuaran-grid-cell-button-group\"><button class=\"fuaran-grid-cell-button\" disabled=\"true\">Archiving...</button></span>"
+                      table)
+                  ("row 1 disabled Archiving... button: " + table)
+
+              // Row 2: archived -> Restore + Delete
+              Expect.isTrue
+                  (contains
+                      "<span class=\"fuaran-grid-cell-button-group\"><button class=\"fuaran-grid-cell-button\">Restore</button><button class=\"fuaran-grid-cell-button\">Delete</button></span>"
+                      table)
+                  ("row 2 Restore + Delete buttons: " + table)
+
+              // Row 3: pending -> 0 visible group items, and hidden single Button -> empty <td>
+              Expect.isTrue
+                  (contains "<span class=\"fuaran-grid-cell-button-group\"></span>" table)
+                  ("row 3 empty button group: " + table)
+
+              Expect.equal
+                  (count "<td class=\"fuaran-grid-cell\"></td>" table)
+                  3
+                  ("rows 1, 2, 3 each hide the Promote Button cell as empty <td></td>: " + table)
+          }
+
+          test
+              "Phase 3363: GridModel.evalRowButton covers visibility, strict bool, empty string, disabled, and label override" {
+              let resolve (ts: TextSource) =
+                  match ts with
+                  | TextSource.Literal s -> s
+                  | _ -> ""
+
+              let row (pairs: (string * obj) list) : Row = Map.ofList pairs
+              let o (v: 'a) : obj = v :> obj
+
+              let s1 =
+                  GridModel.evalRowButton (row []) resolve (TextSource.Literal "Go") None None None None
+
+              Expect.equal
+                  s1
+                  { Visible = true
+                    Disabled = false
+                    Label = "Go" }
+                  "unconditional button"
+
+              let boolCases: (string * Row * bool) list =
+                  [ "bool true", row [ "ok", o true ], true
+                    "bool false", row [ "ok", o false ], false
+                    "string 'true' is NOT bool true", row [ "ok", o "true" ], false
+                    "int 1 is NOT bool true", row [ "ok", o 1 ], false
+                    "missing field", row [], false ]
+
+              for name, r, expected in boolCases do
+                  let st =
+                      GridModel.evalRowButton r resolve (TextSource.Literal "Go") (Some "ok") None None None
+
+                  Expect.equal st.Visible expected name
+
+              let eqCases: (string * Row * string * bool) list =
+                  [ "string match", row [ "status", o "active" ], "active", true
+                    "string mismatch", row [ "status", o "archived" ], "active", false
+                    "int scalar match", row [ "tier", o 2 ], "2", true
+                    "bool scalar match", row [ "flag", o true ], "true", true
+                    "empty string matches empty string", row [ "status", o "" ], "", true
+                    "missing field NEVER matches empty string", row [], "", false ]
+
+              for name, r, expectedVal, expectedVis in eqCases do
+                  let field =
+                      if r.ContainsKey "tier" then "tier"
+                      elif r.ContainsKey "flag" then "flag"
+                      else "status"
+
+                  let st =
+                      GridModel.evalRowButton
+                          r
+                          resolve
+                          (TextSource.Literal "Go")
+                          (Some field)
+                          (Some expectedVal)
+                          None
+                          None
+
+                  Expect.equal st.Visible expectedVis name
+
+              let disTrue =
+                  GridModel.evalRowButton
+                      (row [ "busy", o true ])
+                      resolve
+                      (TextSource.Literal "Go")
+                      None
+                      None
+                      (Some "busy")
+                      None
+
+              let disStr =
+                  GridModel.evalRowButton
+                      (row [ "busy", o "true" ])
+                      resolve
+                      (TextSource.Literal "Go")
+                      None
+                      None
+                      (Some "busy")
+                      None
+
+              Expect.isTrue disTrue.Disabled "bool true disables"
+              Expect.isFalse disStr.Disabled "string 'true' does not disable"
+
+              let lblOverride =
+                  GridModel.evalRowButton
+                      (row [ "lbl", o "Saving..." ])
+                      resolve
+                      (TextSource.Literal "Save")
+                      None
+                      None
+                      None
+                      (Some "lbl")
+
+              let lblEmpty =
+                  GridModel.evalRowButton
+                      (row [ "lbl", o "" ])
+                      resolve
+                      (TextSource.Literal "Save")
+                      None
+                      None
+                      None
+                      (Some "lbl")
+
+              let lblNonStr =
+                  GridModel.evalRowButton
+                      (row [ "lbl", o 42 ])
+                      resolve
+                      (TextSource.Literal "Save")
+                      None
+                      None
+                      None
+                      (Some "lbl")
+
+              Expect.equal lblOverride.Label "Saving..." "non-empty string overrides label"
+              Expect.equal lblEmpty.Label "Save" "empty string falls back to label"
+              Expect.equal lblNonStr.Label "Save" "non-string falls back to label"
           } ]

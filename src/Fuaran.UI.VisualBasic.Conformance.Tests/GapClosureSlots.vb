@@ -170,6 +170,25 @@ Module GapClosureSlots
                 slope.Contains("""kind"":""Slope""") AndAlso
                 slope.Contains("""moverThreshold"":4.5"), slope)
 
+        ' ── Phase 3363 — row-varying DataGrid action cells (D107) ───────────────
+        Dim teamsGrid = FuaranXml.Encode(
+            <DataGrid id="teams">
+                <Column type="text" label="Name" field="name"/>
+                <Column label="Actions">
+                    <RowButton label="Archive" when-field="status" when-equals="active" disabled-field="isPending" label-field="archiveLabel"/>
+                    <RowButton label="Restore" when-field="status" when-equals="archived"/>
+                </Column>
+                <Column label="Promote">
+                    <RowButton label="Promote" when-field="canPromote"/>
+                </Column>
+            </DataGrid>)
+        h.Check("3363: VB <RowButton> children reach the wire",
+                teamsGrid.Contains("""whenField"":""status""") AndAlso
+                teamsGrid.Contains("""whenEquals"":""active""") AndAlso
+                teamsGrid.Contains("""disabledField"":""isPending""") AndAlso
+                teamsGrid.Contains("""labelField"":""archiveLabel""") AndAlso
+                teamsGrid.Contains("""whenField"":""canPromote"""), teamsGrid)
+
     End Sub
 
 End Module
