@@ -167,40 +167,31 @@ module private Walk =
     /// The same walk one level down.
     let deeper (walk: Walk) : Walk = { walk with Depth = walk.Depth + 1 }
 
-let rec private renderNode (walk: Walk) (ctx: ServerRenderContext) (node: Node<obj>) : Markup =
+let rec private renderNodePlan (walk: Walk) (ctx: ServerRenderContext) (node: Node<obj>) : ElementPlan.Plan<Markup> =
     if walk.Depth > Fuaran.UI.WireLimits.MaxDepth then
         // Phase 781 — a visible, machine-readable truncation marker in place of a
         // subtree nested past `WireLimits.MaxDepth`: the renderer is total by
         // signature, and the alternative is a `StackOverflowException` (this walk
         // costs ~15 KB of stack per level in Release). Every wire path refused such
         // a tree already, so a host reaching it built the tree in-process.
-        Markup.ofPlan (ElementPlan.NodePlan.depthExceeded node.Id)
+        ElementPlan.NodePlan.depthExceeded node.Id
     elif
         not (Set.isEmpty walk.Expanding)
         && not (FragmentExpansion.tryEnterExpandedNode walk.Budget)
     then
-        Markup.ofPlan (ElementPlan.StructuralPlan.fragmentBudgetExceeded (Set.minElement walk.Expanding))
+        ElementPlan.StructuralPlan.fragmentBudgetExceeded (Set.minElement walk.Expanding)
     // Fuaran-UI Phase 1535 — CONDITIONAL PRESENCE. A resolved `false` on
     // `node.Visible` emits NOTHING: no element, no placeholder, no comment
-    // marker and no `aria-hidden`. The rule is `BindingResolver.isNodeVisible`,
-    // the same call the client renderer makes against the same seeded sources,
-    // which is what makes hydration agree — the client's first render takes the
-    // identical decision, so the two trees have the same shape and React has
-    // nothing to reconcile.
-    //
-    // Absence, `NotResolved` and `Errored` all render (the rule's own doc
-    // comment carries the reasoning). The server has no `Warn` channel on this
-    // path, so the `Errored` warning is the client's alone; the RENDERING is
-    // identical either way, which is the property hydration depends on.
+    // marker and no `aria-hidden`.
     elif not (BindingResolver.isNodeVisible ctx.Sources node) then
-        Markup.empty
+        ElementPlan.Plan.Nothing
     else
-        renderNodeCore walk ctx node
+        renderNodeCorePlan walk ctx node
 
-/// The node render proper. Reached only through `renderNode`, which is what
+/// The node render proper. Reached only through `renderNodePlan`, which is what
 /// enforces `MaxDepth` — split out so the guard is two lines rather than a
 /// wrapper around fifty indented ones.
-and private renderNodeCore (walk: Walk) (ctx: ServerRenderContext) (node: Node<obj>) : Markup =
+and private renderNodeCorePlan (walk: Walk) (ctx: ServerRenderContext) (node: Node<obj>) : ElementPlan.Plan<Markup> =
     let id = node.Id
 
     // Phase 2108 — the wrapper is the shared `NodePlan`: tooltip, motion class,
@@ -211,101 +202,59 @@ and private renderNodeCore (walk: Walk) (ctx: ServerRenderContext) (node: Node<o
     let routing =
         ElementPlan.NodePlan.route ctx.Sources (Fuaran.UI.Node.stripIsland node)
 
-    // Per-node render guard (Phase 2041) — the client renderer's, same
-    // semantics. A node body that throws (a host `ServerCustomRenderer`, a
-    // `CellFormat.Custom` closure, a malformed spec) degrades to the fallback
-    // element inside this node's wrapper, so its siblings and the rest of the
-    // request still render; the wrapper keeps `data-fuaran-node-id`. Under an
-    // `ErrorBoundary`'s child the guard suspends and the throw reaches the
-    // boundary, which renders its `Fallback` — the subtree the author asked for
-    // in place of a placeholder where the bad leaf was.
-    let kindBody =
+    let kindBodyPlan =
         try
             let style = node.Style |> Option.defaultValue Fuaran.UI.Defaults.style
-            renderKind walk ctx id node.State style node.Kind routing.SemanticAttrs
+            renderKindPlan walk ctx id node.State style node.Kind routing.SemanticAttrs
         with ex when not walk.InErrorBoundary ->
             let kindName = RenderParity.nodeKindName node.Kind
 
-            Markup.ofPlan (
-                ElementPlan.NodePlan.renderFailure
-                    id
-                    kindName
-                    ex.Message
-                    (RenderParity.renderFailureCorrelationId id kindName)
-            )
+            ElementPlan.NodePlan.renderFailure
+                id
+                kindName
+                ex.Message
+                (RenderParity.renderFailureCorrelationId id kindName)
 
-    let element =
-        Markup.ofPlan (ElementPlan.NodePlan.wrapper id routing (ElementPlan.Plan.Host kindBody))
+    let elementPlan = ElementPlan.NodePlan.wrapper id routing kindBodyPlan
 
-    // Hydration island boundary (Phase 163). When the node is marked
-    // `Node.asIsland`, wrap its rendered element in a `data-fuaran-island`
-    // boundary `<div>` — the hydration container whose children are exactly
-    // this node's static HTML, so the client `hydrateRoot` is mismatch-free.
-    // Zero islands → no wrapper (this match is `None` for every ordinary node).
+    // Hydration island boundary (Phase 163).
     match Fuaran.UI.Node.islandId node with
-    | Some island -> Markup.element "div" [ "class", "fuaran-island"; "data-fuaran-island", island ] [ element ]
-    | None -> element
+    | Some island ->
+        ElementPlan.Plan.element
+            "div"
+            [ ElementPlan.Prop.Attr("class", "fuaran-island")
+              ElementPlan.Prop.Attr("data-fuaran-island", island) ]
+            (ElementPlan.Content.Children [ elementPlan ])
+    | None -> elementPlan
 
-/// The per-kind dispatch. Phase 2108 / 2278 — a planned kind is ONE behaviour
-/// emitted twice: its arm is a call to the shared `ElementPlan` planner (the
-/// display, layout and media kinds) plus, on the client, the resolver closure
-/// that binds the plan's named attachment points. The six STRUCTURAL arms —
-/// `ErrorBoundary`, `Switch`, `Custom`, `FragmentDecl`, `FragmentRef`, `Mount` —
-/// stay here by nature (Phase 2278 ruling): they are walk control, deciding
-/// which node renders and how (error suspension, case selection, fragment
-/// expansion with cycle tracking, host renderer registries, guest loaders),
-/// and the walk is each renderer's own; the leaf markup they emit is
-/// `ElementPlan.StructuralPlan`.
-///
-/// Phase 2290 — the input and visualisation kinds are planned too
-/// (`ElementPlan.InputPlan` / `VisPlan`). Their WIDGET controls are named
-/// by-nature arms on the CLIENT: the Combobox, Tokens and writable Rating
-/// controls (field and filter chip), a `Binding.Local` Text / Number /
-/// RangedNumber field, the FileUpload drop zone and stream shell, the bound
-/// DataGrid, and a Chart a host VisAdapter draws. Each is a stateful React
-/// component the client renders in place of the plan's no-script FLOOR, which
-/// is what this tier serves.
-and private renderKind
+and private renderKindPlan
     (walk: Walk)
     (ctx: ServerRenderContext)
     (parentNodeId: string)
     (state: StateBehaviour<obj> option)
     (style: SemanticStyle)
     (kind: NodeKind<obj>)
-    // Phase 951 — the node's a11y projection, for the kinds that carry it on
-    // their own semantic element. `[]` for every other kind, which is every
-    // arm below except `Link` / `Button` / `Image`.
     (semanticAttrs: (string * string) list)
-    : Markup =
+    : ElementPlan.Plan<Markup> =
     match kind with
     // Phase 2278 — the layout kinds are `ElementPlan.LayoutPlan` values,
     // emitted inert (the server binds no attachment point).
-    | NodeKind.Box spec -> Markup.ofPlan (ElementPlan.LayoutPlan.box (planContext walk ctx parentNodeId) spec)
-    | NodeKind.SplitPanel spec ->
-        Markup.ofPlan (ElementPlan.LayoutPlan.splitPanel (planContext walk ctx parentNodeId) spec)
+    | NodeKind.Box spec -> ElementPlan.LayoutPlan.box (planContext walk ctx parentNodeId) spec
+    | NodeKind.SplitPanel spec -> ElementPlan.LayoutPlan.splitPanel (planContext walk ctx parentNodeId) spec
     | NodeKind.Tabs spec ->
-        Markup.ofPlan (
-            ElementPlan.LayoutPlan.tabs
-                (planContext walk ctx parentNodeId)
-                spec
-                (ElementPlan.TabsModel.ofSpec ctx.Sources spec)
-        )
-    | NodeKind.SummaryList spec ->
-        Markup.ofPlan (ElementPlan.LayoutPlan.summaryList (planContext walk ctx parentNodeId) spec)
-    | NodeKind.Disclosure spec ->
-        Markup.ofPlan (ElementPlan.LayoutPlan.disclosure (planContext walk ctx parentNodeId) spec)
-    | NodeKind.Stepper spec -> Markup.ofPlan (ElementPlan.LayoutPlan.stepper (planContext walk ctx parentNodeId) spec)
-    | NodeKind.Modal spec ->
-        Markup.ofPlan (ElementPlan.LayoutPlan.modalWith (planContext walk ctx parentNodeId) spec semanticAttrs)
-    | NodeKind.ScrollArea spec ->
-        Markup.ofPlan (ElementPlan.LayoutPlan.scrollArea (planContext walk ctx parentNodeId) spec)
-    | NodeKind.Heading spec -> Markup.ofPlan (ElementPlan.DisplayPlan.heading ctx.Sources style spec)
-    | NodeKind.Markdown spec -> Markup.ofPlan (ElementPlan.DisplayPlan.markdown ctx.Policy.Egress ctx.Sources spec)
-    | NodeKind.Text spec -> Markup.ofPlan (ElementPlan.DisplayPlan.text ctx.Sources spec)
+        ElementPlan.LayoutPlan.tabs
+            (planContext walk ctx parentNodeId)
+            spec
+            (ElementPlan.TabsModel.ofSpec ctx.Sources spec)
+    | NodeKind.SummaryList spec -> ElementPlan.LayoutPlan.summaryList (planContext walk ctx parentNodeId) spec
+    | NodeKind.Disclosure spec -> ElementPlan.LayoutPlan.disclosure (planContext walk ctx parentNodeId) spec
+    | NodeKind.Stepper spec -> ElementPlan.LayoutPlan.stepper (planContext walk ctx parentNodeId) spec
+    | NodeKind.Modal spec -> ElementPlan.LayoutPlan.modalWith (planContext walk ctx parentNodeId) spec semanticAttrs
+    | NodeKind.ScrollArea spec -> ElementPlan.LayoutPlan.scrollArea (planContext walk ctx parentNodeId) spec
+    | NodeKind.Heading spec -> ElementPlan.DisplayPlan.heading ctx.Sources style spec
+    | NodeKind.Markdown spec -> ElementPlan.DisplayPlan.markdown ctx.Policy.Egress ctx.Sources spec
+    | NodeKind.Text spec -> ElementPlan.DisplayPlan.text ctx.Sources spec
     | NodeKind.Metric spec ->
-        // Phase 632 — a scalar slot: a `Binding.Transform` resolves to its 1×1
-        // result cell. Phase 2209 — its bound field rides the same evaluation
-        // (WIRE_FORMAT §3.6.27).
         let resolution, field =
             BindingResolver.resolveScalarWithField BindingResolver.cellToFloat ctx.Sources spec.Value
 
@@ -315,25 +264,19 @@ and private renderKind
                 (state |> Option.defaultValue Fuaran.UI.Defaults.stateBehaviour)
                 resolution
         with
-        | Some slot -> renderNode (Walk.deeper walk) ctx slot
+        | Some slot -> renderNodePlan (Walk.deeper walk) ctx slot
         | None ->
-            // Phase 2749 — the derivation affordance, planned as the client's
-            // is, so a policy-on document hydrates (`Off`: the metric's plan).
-            Markup.ofPlan (
-                ElementPlan.DerivationPlan.around
-                    (ElementPlan.DerivationPlan.forBinding ctx.Policy ctx.Sources spec.Value)
-                    (ElementPlan.RefreshPlan.aroundMetric
-                        // Phase 2751 — the refresh marks, inside the derivation
-                        // host (`Off`: the metric's plan, untouched).
-                        (ElementPlan.RefreshPlan.forBinding ctx.Policy ctx.Sources spec.Value)
-                        (ElementPlan.DisplayPlan.metric ctx.Sources resolution field style spec))
-            )
-    | NodeKind.Badge spec -> Markup.ofPlan (ElementPlan.DisplayPlan.badge ctx.Sources style spec)
+            ElementPlan.DerivationPlan.around
+                (ElementPlan.DerivationPlan.forBinding ctx.Policy ctx.Sources spec.Value)
+                (ElementPlan.RefreshPlan.aroundMetric
+                    (ElementPlan.RefreshPlan.forBinding ctx.Policy ctx.Sources spec.Value)
+                    (ElementPlan.DisplayPlan.metric ctx.Sources resolution field style spec))
+    | NodeKind.Badge spec -> ElementPlan.DisplayPlan.badge ctx.Sources style spec
     | NodeKind.Skeleton spec ->
         let emitted, truncated = FragmentExpansion.consumeSkeletonRows walk.Budget spec.Rows
-        Markup.ofPlan (ElementPlan.DisplayPlan.skeletonWith emitted truncated)
-    | NodeKind.Icon spec -> Markup.ofPlan (ElementPlan.DisplayPlan.icon style spec)
-    | NodeKind.Callout spec -> Markup.ofPlan (ElementPlan.DisplayPlan.callout ctx.Sources style spec)
+        ElementPlan.DisplayPlan.skeletonWith emitted truncated
+    | NodeKind.Icon spec -> ElementPlan.DisplayPlan.icon style spec
+    | NodeKind.Callout spec -> ElementPlan.DisplayPlan.callout ctx.Sources style spec
     | NodeKind.Progress spec ->
         let resolution = BindingResolver.resolve ctx.Sources spec.Fraction
 
@@ -343,25 +286,21 @@ and private renderKind
                 (state |> Option.defaultValue Fuaran.UI.Defaults.stateBehaviour)
                 resolution
         with
-        | Some slot -> renderNode (Walk.deeper walk) ctx slot
+        | Some slot -> renderNodePlan (Walk.deeper walk) ctx slot
         | None ->
-            Markup.ofPlan (
-                ElementPlan.DisplayPlan.progress
-                    ctx.Sources
-                    (ElementPlan.styleSite ctx.Policy.Csp (Some ctx.Styles) parentNodeId)
-                    resolution
-                    style
-                    spec
-            )
+            ElementPlan.DisplayPlan.progress
+                ctx.Sources
+                (ElementPlan.styleSite ctx.Policy.Csp (Some ctx.Styles) parentNodeId)
+                resolution
+                style
+                spec
     | NodeKind.Sparkline spec ->
         BindingResolver.tryResolve ctx.Sources spec.Source
         |> Option.bind (Fuaran.UI.Charts.tryLowerSparkline spec)
         |> ElementPlan.DisplayPlan.sparkline ctx.Sources
-        |> Markup.ofPlan
-    | NodeKind.Divider spec -> Markup.ofPlan (ElementPlan.DisplayPlan.divider ctx.Sources spec)
-    | NodeKind.Drawing spec -> Markup.ofPlan (ElementPlan.DisplayPlan.drawing ctx.Sources spec)
+    | NodeKind.Divider spec -> ElementPlan.DisplayPlan.divider ctx.Sources spec
+    | NodeKind.Drawing spec -> ElementPlan.DisplayPlan.drawing ctx.Sources spec
     | NodeKind.LabelValueRow spec ->
-        // Phase 632 — a scalar slot, as `Metric`'s.
         let resolution = BindingResolver.resolveScalarFloat ctx.Sources spec.Value
 
         match
@@ -370,62 +309,38 @@ and private renderKind
                 (state |> Option.defaultValue Fuaran.UI.Defaults.stateBehaviour)
                 resolution
         with
-        | Some slot -> renderNode (Walk.deeper walk) ctx slot
-        | None -> Markup.ofPlan (ElementPlan.DisplayPlan.labelValueRow ctx.Sources resolution style spec)
-    | NodeKind.Fact spec -> Markup.ofPlan (ElementPlan.DisplayPlan.fact ctx.Sources style spec)
-    // Phase 2278 — the media kinds are `ElementPlan.MediaPlan` values.
-    | NodeKind.Link spec ->
-        Markup.ofPlan (ElementPlan.MediaPlan.link (planContext walk ctx parentNodeId) spec semanticAttrs)
-    | NodeKind.Image spec ->
-        Markup.ofPlan (ElementPlan.MediaPlan.image (planContext walk ctx parentNodeId) spec semanticAttrs)
-    | NodeKind.Media spec ->
-        Markup.ofPlan (ElementPlan.MediaPlan.media (planContext walk ctx parentNodeId) spec semanticAttrs)
-    | NodeKind.Embed spec ->
-        Markup.ofPlan (ElementPlan.MediaPlan.embed (planContext walk ctx parentNodeId) spec semanticAttrs)
-    | NodeKind.Tree spec ->
-        Markup.ofPlan (ElementPlan.VisPlan.tree ctx.Sources spec (ElementPlan.VisPlan.treeState ctx.Sources spec))
-    | NodeKind.List spec -> Markup.ofPlan (ElementPlan.DisplayPlan.list ctx.Sources spec)
-    | NodeKind.Toast spec -> Markup.ofPlan (ElementPlan.DisplayPlan.toast ctx.Sources style spec)
-    | NodeKind.CodeBlock spec -> Markup.ofPlan (ElementPlan.DisplayPlan.codeBlock spec)
-    | NodeKind.Math spec -> Markup.ofPlan (ElementPlan.DisplayPlan.math spec)
+        | Some slot -> renderNodePlan (Walk.deeper walk) ctx slot
+        | None -> ElementPlan.DisplayPlan.labelValueRow ctx.Sources resolution style spec
+    | NodeKind.Fact spec -> ElementPlan.DisplayPlan.fact ctx.Sources style spec
+    | NodeKind.Link spec -> ElementPlan.MediaPlan.link (planContext walk ctx parentNodeId) spec semanticAttrs
+    | NodeKind.Image spec -> ElementPlan.MediaPlan.image (planContext walk ctx parentNodeId) spec semanticAttrs
+    | NodeKind.Media spec -> ElementPlan.MediaPlan.media (planContext walk ctx parentNodeId) spec semanticAttrs
+    | NodeKind.Embed spec -> ElementPlan.MediaPlan.embed (planContext walk ctx parentNodeId) spec semanticAttrs
+    | NodeKind.Tree spec -> ElementPlan.VisPlan.tree ctx.Sources spec (ElementPlan.VisPlan.treeState ctx.Sources spec)
+    | NodeKind.List spec -> ElementPlan.DisplayPlan.list ctx.Sources spec
+    | NodeKind.Toast spec -> ElementPlan.DisplayPlan.toast ctx.Sources style spec
+    | NodeKind.CodeBlock spec -> ElementPlan.DisplayPlan.codeBlock spec
+    | NodeKind.Math spec -> ElementPlan.DisplayPlan.math spec
     // -- Input --
-    | NodeKind.Button spec -> Markup.ofPlan (ElementPlan.InputPlan.button ctx.Sources style spec semanticAttrs)
-    | NodeKind.Toggle spec -> Markup.ofPlan (ElementPlan.InputPlan.toggle ctx.Sources spec)
-    | NodeKind.Select spec -> Markup.ofPlan (ElementPlan.InputPlan.select ctx.Sources spec)
+    | NodeKind.Button spec -> ElementPlan.InputPlan.button ctx.Sources style spec semanticAttrs
+    | NodeKind.Toggle spec -> ElementPlan.InputPlan.toggle ctx.Sources spec
+    | NodeKind.Select spec -> ElementPlan.InputPlan.select ctx.Sources spec
     | NodeKind.Form spec ->
-        Markup.ofPlan (
-            ElementPlan.InputPlan.form
-                (planContext walk ctx parentNodeId)
-                spec
-                [ for field in spec.Fields ->
-                      ElementPlan.InputPlan.formField
-                          ctx.Sources
-                          field
-                          (ElementPlan.InputPlan.fieldControl ctx.Sources field) ]
-        )
+        ElementPlan.InputPlan.form
+            (planContext walk ctx parentNodeId)
+            spec
+            [ for field in spec.Fields ->
+                  ElementPlan.InputPlan.formField
+                      ctx.Sources
+                      field
+                      (ElementPlan.InputPlan.fieldControl ctx.Sources field) ]
     | NodeKind.Filters specs ->
-        Markup.ofPlan (
-            ElementPlan.InputPlan.filters
-                [ for spec in specs.Items ->
-                      ElementPlan.InputPlan.filter
-                          ctx.Sources
-                          spec
-                          (ElementPlan.InputPlan.filterControl ctx.Sources spec) ]
-        )
-    | NodeKind.FileUpload spec -> Markup.ofPlan (ElementPlan.InputPlan.fileUpload ctx.Sources spec)
+        ElementPlan.InputPlan.filters
+            [ for spec in specs.Items ->
+                  ElementPlan.InputPlan.filter ctx.Sources spec (ElementPlan.InputPlan.filterControl ctx.Sources spec) ]
+    | NodeKind.FileUpload spec -> ElementPlan.InputPlan.fileUpload ctx.Sources spec
     // -- Vis --
     | NodeKind.DataGrid spec ->
-        // Phase 393 — a static grid is the semantic table. Phase 2775 — a bound
-        // grid whose source resolves is the table the client's first render
-        // draws (`VisPlan.boundGrid`), inside the refresh host (Phase 2751) and
-        // the derivation host (Phase 2749) exactly as the client's arm wraps it;
-        // an unresolved source keeps the placeholder, which names why.
-        //
-        // Phase 2768 — a declared `exportable`, under a policy that honours it,
-        // is the no-script link (`GridExport.withInlineLink`) where the client
-        // draws its button: the file inline, up to `GridExport.inlineByteLimit`,
-        // and no control above it. The plan is drawn without its own export
-        // control, which on this tier could only ever be inert.
         let offered = GridExport.offered ctx.Policy spec.Exportable
         let plain = { spec with Exportable = false }
 
@@ -433,25 +348,18 @@ and private renderKind
         | Some sr ->
             let table = ElementPlan.VisPlan.staticGrid ctx.Sources parentNodeId plain sr
 
-            Markup.ofPlan (
-                if offered then
-                    GridExport.withInlineLink
-                        parentNodeId
-                        (GridExport.Scope.WholeGrid(List.length sr.Rows))
-                        (GridExport.staticRecords ctx.Sources sr)
-                        table
-                else
+            if offered then
+                GridExport.withInlineLink
+                    parentNodeId
+                    (GridExport.Scope.WholeGrid(List.length sr.Rows))
+                    (GridExport.staticRecords ctx.Sources sr)
                     table
-            )
+            else
+                table
         | None ->
             let grid =
                 ElementPlan.VisPlan.boundGrid (planContext walk ctx parentNodeId) ctx.Policy state plain
 
-            // The file is the client's: the resolved rows in the effective sort,
-            // under the header row the field metadata fills, through
-            // `GridExport.gridRecords`; a host-paged source holds one page and
-            // the control says so. The source is read for the file only when the
-            // control is offered, so an undeclared grid consults the store once.
             let withLink =
                 match
                     if offered then
@@ -484,27 +392,17 @@ and private renderKind
                         grid
                 | _ -> grid
 
-            Markup.ofPlan (
-                ElementPlan.DerivationPlan.around
-                    (ElementPlan.DerivationPlan.forBinding ctx.Policy ctx.Sources spec.Source)
-                    (ElementPlan.RefreshPlan.aroundGrid
-                        (ElementPlan.RefreshPlan.forBinding ctx.Policy ctx.Sources spec.Source)
-                        withLink)
-            )
+            ElementPlan.DerivationPlan.around
+                (ElementPlan.DerivationPlan.forBinding ctx.Policy ctx.Sources spec.Source)
+                (ElementPlan.RefreshPlan.aroundGrid
+                    (ElementPlan.RefreshPlan.forBinding ctx.Policy ctx.Sources spec.Source)
+                    withLink)
     | NodeKind.Chart spec ->
-        // Phase 526 / 643 — the lowered kinds draw the shared Drawing SVG through
-        // `Charts`, under the provenance scope this context declares (Phase 2068);
-        // the client's arm makes the same call through its lowering memo. Phase
-        // 2776 — with the data table the policy offers, which needs no script.
-        // Phase 2777 (D87) — both layouts, wide first, unless the host named one.
         let layouts =
             match ctx.ChartLayout with
             | Some layout -> [ layout ]
             | None -> [ Fuaran.UI.Charts.ChartLayout.Wide; Fuaran.UI.Charts.ChartLayout.Compact ]
 
-        // Phase 3059 — the rows resolve ONCE and the chart is READ once
-        // (`Charts.stage`): both layouts, the data table and the export link are
-        // built from that one reading.
         let resolved = BindingResolver.resolveRowsWithFields ctx.Sources spec.Source
         let staged = ref None
 
@@ -513,8 +411,6 @@ and private renderKind
             staged.Value <- Some reading
             reading
 
-        // Phases 3128, 3129 — the picture, the table and the file are all of the view state
-        // holds: its window, and the values under its handles' keys.
         let inState = Fuaran.UI.Charts.viewInState ctx.Sources spec
 
         let drawing =
@@ -536,11 +432,6 @@ and private renderKind
                           (renderText ctx) ]
                 (Fuaran.UI.Charts.tableOfStagedView inState)
 
-        // Phase 2768 — a declared `exportable`, under a policy that honours it,
-        // is the client's control as a no-script link (`GridExport`): the file
-        // inline, up to the limit; a chart with no data table offers none. The
-        // file is read off the chart's one reading; a chart the plan did not
-        // draw is read here, from the same resolution.
         let records =
             if GridExport.offered ctx.Policy spec.Exportable then
                 let reading =
@@ -558,53 +449,29 @@ and private renderKind
             else
                 None
 
-        Markup.ofPlan (
-            match records with
-            | Some(count, file) ->
-                let recipe = GridExport.chartRecipeJson ctx.Policy ctx.Sources spec
-                GridExport.withInlineLinks parentNodeId (GridExport.Scope.WholeGrid count) file recipe drawing
-            | None -> drawing
-        )
-    | NodeKind.Map spec -> Markup.ofPlan (ElementPlan.VisPlan.map (planContext walk ctx parentNodeId) state spec)
+        match records with
+        | Some(count, file) ->
+            let recipe = GridExport.chartRecipeJson ctx.Policy ctx.Sources spec
+            GridExport.withInlineLinks parentNodeId (GridExport.Scope.WholeGrid count) file recipe drawing
+        | None -> drawing
+    | NodeKind.Map spec -> ElementPlan.VisPlan.map (planContext walk ctx parentNodeId) state spec
     | NodeKind.ErrorBoundary spec ->
-        // Phase 2041 — the client's boundary, same semantics. The child renders
-        // with the per-node guard suspended, so a throw anywhere in it (a host
-        // closure, typically) lands here and the typed `Fallback` renders in its
-        // place. The fallback renders with the guard back on, so a flaky
-        // fallback degrades node by node rather than escalating; if it throws
-        // outside any guard as well, the boundary reports both failures in the
-        // per-node fallback element, exactly as the client does.
         let child = Walk.deeper walk
 
         try
-            renderNode { child with InErrorBoundary = true } ctx spec.Child
+            renderNodePlan { child with InErrorBoundary = true } ctx spec.Child
         with ex ->
             try
-                renderNode { child with InErrorBoundary = false } ctx spec.Fallback
+                renderNodePlan { child with InErrorBoundary = false } ctx spec.Fallback
             with ex2 ->
-                // The placeholder carries the PRIMARY failure's correlation id, as
-                // the client's does, so a log filter joins the two reports (Phase
-                // 2108: this tier used to hash the `.Fallback` name instead).
                 let kindName = RenderParity.nodeKindName kind
 
-                Markup.ofPlan (
-                    ElementPlan.NodePlan.renderFailure
-                        parentNodeId
-                        (kindName + ".Fallback")
-                        (RenderParity.boundaryDoubleFailureMessage ex.Message ex2.Message)
-                        (RenderParity.renderFailureCorrelationId parentNodeId kindName)
-                )
+                ElementPlan.NodePlan.renderFailure
+                    parentNodeId
+                    (kindName + ".Fallback")
+                    (RenderParity.boundaryDoubleFailureMessage ex.Message ex2.Message)
+                    (RenderParity.renderFailureCorrelationId parentNodeId kindName)
     | NodeKind.Switch spec ->
-        // State-bound conditional child (Phase 392). SSR resolves the initial
-        // state value from `ctx.Sources.State` (host pre-populated) and renders
-        // the matching case — else the Default. The client's first render reads
-        // the same initial state (the StateStore seeded identically), so server
-        // and client emit the same tree shape → hydration is mismatch-free
-        // (docs/SSR.md); after hydration a client `SetState` re-selects a case.
-        // Phase 768 — the selector is any Binding. The State form keeps the
-        // host-seeded map read (hydration-parity path, unchanged); other
-        // bindings resolve through the standard resolver, so an SSR switch on a
-        // pre-seeded Selection/Filter renders the same branch the client will.
         let currentValue: obj option =
             match spec.On with
             | Binding.State(key, dv) ->
@@ -618,17 +485,8 @@ and private renderKind
                     | None -> id
 
                 BindingResolver.tryResolve ctx.Sources (Binding.Selection(nodeId, projector, dv |> Option.map box, fld))
-            // Fuaran-UI Phase 1535 — the SCALAR resolver, matching the client
-            // renderer line for line: `tryResolve`'s `Transform` arm is row-only
-            // and cannot serve a string slot, so a computed selector fell
-            // through to `Default` on both hosts. Every other binding case
-            // resolves exactly as before.
             | on -> BindingResolver.tryResolveScalarText ctx.Sources on |> Option.map box
 
-        // Fuaran-UI Phase 1535 — first-match-wins over both kinds of case,
-        // through the one shared definition in `Renderer.Core`, so this renderer
-        // and the client renderer cannot drift on the order or on what a
-        // predicate that fails to resolve means.
         let matched =
             let selector =
                 currentValue |> Option.map (fun v -> if isNull v then "" else string v)
@@ -636,55 +494,40 @@ and private renderKind
             BindingResolver.selectSwitchCase ctx.Sources selector spec.Cases
 
         match matched with
-        | Some child -> renderNode (Walk.deeper walk) ctx child
-        | None -> renderNode (Walk.deeper walk) ctx spec.Default
-    | NodeKind.FragmentDecl _ ->
-        // Zero-paint: the decl is a template, not visible output.
-        Markup.empty
+        | Some child -> renderNodePlan (Walk.deeper walk) ctx child
+        | None -> renderNodePlan (Walk.deeper walk) ctx spec.Default
+    | NodeKind.FragmentDecl _ -> ElementPlan.Plan.Nothing
     | NodeKind.FragmentRef spec ->
-        // Phase 2041 — the client's expansion, through the SAME shared walk: the
-        // body's interior ids are namespaced under the ref's own id
-        // (`ref1.btn` / `ref2.btn`), so two refs to one fragment emit unique DOM
-        // ids and the ids the client hydrates against. A ref that re-enters a
-        // fragment already being expanded on this path renders the client's
-        // cycle placeholder rather than recursing to the depth limit.
         let raw = spec.Name
 
         if Set.contains raw walk.Expanding then
-            Markup.ofPlan (ElementPlan.StructuralPlan.fragmentCycle raw)
+            ElementPlan.StructuralPlan.fragmentCycle raw
         elif not (FragmentExpansion.hasExpandedNodeBudget walk.Budget) then
-            Markup.ofPlan (ElementPlan.StructuralPlan.fragmentBudgetExceeded raw)
+            ElementPlan.StructuralPlan.fragmentBudgetExceeded raw
         else
             match Map.tryFind raw ctx.Fragments with
             | Some body ->
                 let namespaced =
                     FragmentExpansion.expandNamespaced (FragmentExpansion.refPrefix parentNodeId) body
 
-                renderNode
+                renderNodePlan
                     { Walk.deeper walk with
                         Expanding = Set.add raw walk.Expanding }
                     ctx
                     namespaced
-            | None -> Markup.ofPlan (ElementPlan.StructuralPlan.fragmentUnresolved raw)
+            | None -> ElementPlan.StructuralPlan.fragmentUnresolved raw
     | NodeKind.Custom spec ->
-        renderCustom
-            ctx
-            spec.ModuleId
-            spec.ComponentId
-            spec.Props
-            spec.ContentHash
-            (spec.ExposedNodeIds |> Option.defaultValue [])
-    | NodeKind.Mount spec ->
-        // Isolation/embedding boundary (Phase 265, §4o). SSR renders the same
-        // declared empty state + `data-fuaran-mount-scope` boundary attribute
-        // as the client renderer, so server and client emit byte-identical
-        // structure across the boundary (no hydration mismatch); the guest
-        // loader attaches client-side (Phase 266).
-        Markup.ofPlan (
-            ElementPlan.StructuralPlan.mountBoundary
-                spec.ScopeId
-                (ElementPlan.StructuralPlan.mountPlaceholder spec.ScopeId)
+        ElementPlan.Plan.Host(
+            renderCustom
+                ctx
+                spec.ModuleId
+                spec.ComponentId
+                spec.Props
+                spec.ContentHash
+                (spec.ExposedNodeIds |> Option.defaultValue [])
         )
+    | NodeKind.Mount spec ->
+        ElementPlan.StructuralPlan.mountBoundary spec.ScopeId (ElementPlan.StructuralPlan.mountPlaceholder spec.ScopeId)
 
 // ─── Custom escape hatch (Phase 141 — server registry seam) ─────────────────
 
@@ -700,7 +543,7 @@ and private planContext
       Collector = Some ctx.Styles
       Egress = ctx.Policy.Egress
       NodeId = nodeId
-      Child = fun child -> ElementPlan.Plan.Host(renderNode (Walk.deeper walk) ctx child) }
+      Child = fun child -> renderNodePlan (Walk.deeper walk) ctx child }
 
 and private renderCustom
     (ctx: ServerRenderContext)
@@ -921,17 +764,27 @@ let mkContextInScope
 let mkContext (sources: BindingResolver.BindingSources) (node: Node<obj>) : ServerRenderContext =
     mkContextWith Registry.empty sources node
 
+let internal renderInto (sb: System.Text.StringBuilder) (ctx: ServerRenderContext) (node: Node<obj>) : unit =
+    let plan = renderNodePlan (Walk.create ()) ctx node
+    Markup.WritePlan(sb, plan)
+
+let private renderContextToString (ctx: ServerRenderContext) (node: Node<obj>) : string =
+    let plan = renderNodePlan (Walk.create ()) ctx node
+    let sb = System.Text.StringBuilder(4096)
+    Markup.WritePlan(sb, plan)
+    sb.ToString()
+
 /// Render a `Node<obj>` tree to server `Markup` for host composition (e.g.
 /// embedding inside a host's own document layout). The host calls
 /// `Markup.toHtml` when ready; a host composing with another HTML library
 /// places that string in its own document as raw markup.
 let renderToElement (sources: BindingResolver.BindingSources) (node: Node<obj>) : Markup =
-    renderNode (Walk.create ()) (mkContext sources node) node
+    Markup.ofPlan (renderNodePlan (Walk.create ()) (mkContext sources node) node)
 
 /// Render a `Node<obj>` tree to an HTML string on plain .NET. The body-fragment
 /// HTML only — the host owns `<html>` / `<head>` / meta / the reference CSS.
 let render (sources: BindingResolver.BindingSources) (node: Node<obj>) : string =
-    Markup.toHtml (renderToElement sources node)
+    renderContextToString (mkContext sources node) node
 
 /// Phase 1812 — the BEHIND reader's render (WIRE_FORMAT §15.3): a `Rendered`
 /// view (the node, or the `fallback` lifted from an `Unknown`) renders as any
@@ -972,7 +825,7 @@ let renderWith
     (sources: BindingResolver.BindingSources)
     (node: Node<obj>)
     : string =
-    Markup.toHtml (renderNode (Walk.create ()) (mkContextWith customs sources node) node)
+    renderContextToString (mkContextWith customs sources node) node
 
 /// `renderWith` under an EXPLICIT destination policy (Phase 1026) — the named
 /// opt-out for a host composing this tier without going through the Giraffe
@@ -983,7 +836,7 @@ let renderWithEgress
     (sources: BindingResolver.BindingSources)
     (node: Node<obj>)
     : string =
-    Markup.toHtml (renderNode (Walk.create ()) (mkContextWithEgress egressPolicy customs sources node) node)
+    renderContextToString (mkContextWithEgress egressPolicy customs sources node) node
 
 /// Render under a named render SCOPE with a host-supplied registry (Phase 783).
 /// Only renderers registered for `scope` are reachable from the tree.
@@ -993,7 +846,7 @@ let renderWithInScope
     (sources: BindingResolver.BindingSources)
     (node: Node<obj>)
     : string =
-    Markup.toHtml (renderNode (Walk.create ()) (mkContextInScope scope customs sources node) node)
+    renderContextToString (mkContextInScope scope customs sources node) node
 
 /// `renderWith` under a chart-provenance scope this render DECLARES (Phase
 /// 2068): every lowered chart in the tree is stamped under `provenance`,
@@ -1007,13 +860,10 @@ let renderWithChartProvenance
     : string =
     let ctx = mkContextWith customs sources node
 
-    Markup.toHtml (
-        renderNode
-            (Walk.create ())
-            { ctx with
-                ChartProvenance = Some provenance }
-            node
-    )
+    renderContextToString
+        { ctx with
+            ChartProvenance = Some provenance }
+        node
 
 /// Phase 2777 (D87) — `renderWithPolicy` with every lowered chart drawn in the
 /// ONE `layout` the host names, for a host that knows how wide the page is
@@ -1028,14 +878,11 @@ let renderWithPolicyAt
     : string =
     let ctx = mkContextWith customs sources node
 
-    Markup.toHtml (
-        renderNode
-            (Walk.create ())
-            { ctx with
-                Policy = policy
-                ChartLayout = Some layout }
-            node
-    )
+    renderContextToString
+        { ctx with
+            Policy = policy
+            ChartLayout = Some layout }
+        node
 
 /// Phase 2777 (D87) — `renderWith` with every lowered chart drawn in the ONE
 /// `layout` the host names (`renderWithPolicyAt` under the default policy).
@@ -1056,7 +903,7 @@ let renderWithCards
     (sources: BindingResolver.BindingSources)
     (node: Node<obj>)
     : string =
-    Markup.toHtml (renderNode (Walk.create ()) (mkContextWithCards cards customs sources node) node)
+    renderContextToString (mkContextWithCards cards customs sources node) node
 
 /// `renderWith` under an explicit render POLICY (Phase 2749): the whole
 /// `RenderPolicy` record, for a posture that has no named entry of its own —
@@ -1070,7 +917,7 @@ let renderWithPolicy
     (node: Node<obj>)
     : string =
     let ctx = mkContextWith customs sources node
-    Markup.toHtml (renderNode (Walk.create ()) { ctx with Policy = policy } node)
+    renderContextToString { ctx with Policy = policy } node
 
 /// A `<style>` element carrying the Phase 12.K `Theme` → CSS-variable `:root`
 /// projection — parity with the client `themeStyleElement`. The host mounts
@@ -1148,6 +995,17 @@ let collectedStyleHtml (ctx: ServerRenderContext) : string =
 /// in the head, because this tier owns the fragment and not the shell — a host
 /// that wants it in `<head>` renders through `mkContextWithCsp` and places
 /// `collectedStyleHtml` itself.
+let private appendCollectedStyleHtml (sb: System.Text.StringBuilder) (ctx: ServerRenderContext) : unit =
+    if not ctx.Styles.IsEmpty then
+        let css = Csp.stylesheetText ctx.Styles.Rules
+
+        let attrs =
+            match Csp.nonce ctx.Policy.Csp with
+            | Some n -> [ "nonce", n ]
+            | None -> []
+
+        (Markup.rawElement "style" attrs css).WriteTo(sb)
+
 let renderWithCsp
     (csp: Csp.CspMode)
     (customs: Registry.ServerCustomRendererRegistry)
@@ -1155,8 +1013,11 @@ let renderWithCsp
     (node: Node<obj>)
     : string =
     let ctx = mkContextWithCsp csp customs sources node
-    let body = Markup.toHtml (renderNode (Walk.create ()) ctx node)
-    collectedStyleHtml ctx + body
+    let plan = renderNodePlan (Walk.create ()) ctx node
+    let sb = System.Text.StringBuilder(4096)
+    appendCollectedStyleHtml sb ctx
+    Markup.WritePlan(sb, plan)
+    sb.ToString()
 
 /// `renderWithCsp` with no host Custom-renderer registry — the strict-mode twin
 /// of `render`.

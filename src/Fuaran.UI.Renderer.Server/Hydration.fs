@@ -1,7 +1,8 @@
 module Fuaran.UI.Renderer.Server.Hydration
 
 // ============================================================================
-//  Fuaran — isomorphic hydration: server-side embedded-tree emission (Phase 143).
+//  Fuaran — isomorphic hydration: server-side embedded-tree emission (Phase 143;
+//  Phase 3064).
 //
 //  The "hydration-ready" emission mode: alongside the server-rendered HTML, embed
 //  the canonical wire-format tree (and optionally seed state) as a
@@ -12,26 +13,53 @@ module Fuaran.UI.Renderer.Server.Hydration
 //  for first paint + SEO, hydrate for interactivity, one canonical tree across
 //  both pipelines.
 //
-//  Parity (Phase 142) makes this mismatch-free: because the server and client
-//  renderers emit the same class + ARIA markup for the same tree, React's
-//  hydration reconciler finds the DOM it expects and attaches without a
-//  re-render or a mismatch warning.
-//
 //  Script-injection safety: the embedded JSON has `<` / `>` / `&` replaced with
-//  their `\uXXXX` escapes so a `</script>` substring inside string data cannot
-//  break out of the `<script>` element. JSON parsers read the escapes back to
-//  the original characters, so the decoded tree is byte-identical to what the
-//  server encoded.
+//  their `\uXXXX` escapes in a single `SearchValues<char>` + `ReadOnlySpan<char>`
+//  slice pass so a `</script>` substring inside string data cannot break out of
+//  the `<script>` element. JSON parsers read the escapes back to the original
+//  characters, so the decoded tree is byte-identical to what the server encoded.
 // ============================================================================
 
+open System
+open System.Buffers
+open System.Text
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 open Fuaran.UI.OpStream.Abstractions
+
+let private scriptEscapeChars: SearchValues<char> = SearchValues.Create("<>&")
 
 /// The id of the embedded-tree `<script>` element for a render root, derived
 /// from the root node's stable id. The client `hydrate` mount looks the tree up
 /// by this id.
 let scriptId (rootId: string) : string = sprintf "fuaran-hydrate-%s" rootId
+
+let internal appendEscapedForScript (sb: StringBuilder) (json: string) : unit =
+    if isNull json || json.Length = 0 then
+        ()
+    else
+        let mutable span = json.AsSpan()
+        let mutable idx = span.IndexOfAny(scriptEscapeChars)
+
+        if idx < 0 then
+            sb.Append(json) |> ignore
+        else
+            while idx >= 0 do
+                if idx > 0 then
+                    sb.Append(span.Slice(0, idx)) |> ignore
+
+                let esc =
+                    match span[idx] with
+                    | '<' -> "\\u003c"
+                    | '>' -> "\\u003e"
+                    | _ -> "\\u0026"
+
+                sb.Append(esc) |> ignore
+                span <- span.Slice(idx + 1)
+                idx <- span.IndexOfAny(scriptEscapeChars)
+
+            if not span.IsEmpty then
+                sb.Append(span) |> ignore
 
 /// Escape a JSON string for safe embedding inside a `<script>` element. JSON
 /// parsers decode `<` etc. back to the original characters, so the wire
@@ -39,7 +67,31 @@ let scriptId (rootId: string) : string = sprintf "fuaran-hydrate-%s" rootId
 /// server path (the document shell's JSON-LD among them) shares this one
 /// definition rather than a copy.
 let escapeForScript (json: string) : string =
-    json.Replace("<", "\\u003c").Replace(">", "\\u003e").Replace("&", "\\u0026")
+    if isNull json then
+        null
+    elif json.Length = 0 then
+        ""
+    else
+        let span = json.AsSpan()
+
+        if span.IndexOfAny(scriptEscapeChars) < 0 then
+            json
+        else
+            let sb = StringBuilder(json.Length + 16)
+            appendEscapedForScript sb json
+            sb.ToString()
+
+let private appendEmbeddedTreeScript (sb: StringBuilder) (node: Node<obj>) : unit =
+    let rootId = node.Id
+    let rawJson = CanonicalJson.encodeNode node
+    sb.EnsureCapacity(sb.Length + rawJson.Length + 128) |> ignore
+    sb.Append("<script type=\"application/json\" id=\"") |> ignore
+    MarkupWriter.appendEscaped sb (scriptId rootId)
+    sb.Append("\" data-fuaran-hydrate-root=\"") |> ignore
+    MarkupWriter.appendEscaped sb rootId
+    sb.Append("\">") |> ignore
+    appendEscapedForScript sb rawJson
+    sb.Append("</script>") |> ignore
 
 /// The embedded-tree `<script type="application/json">` element carrying the
 /// canonical wire-format JSON, keyed to the render root's stable id.
@@ -60,90 +112,62 @@ let embeddedTreeElement (node: Node<obj>) : Markup =
 /// React `hydrateRoot`. The host places this where it wants the hydratable
 /// surface; the document shell + reference CSS stay host-owned.
 let renderHydratable (sources: BindingResolver.BindingSources) (node: Node<obj>) : string =
-    Render.render sources node + Markup.toHtml (embeddedTreeElement node)
+    let sb = StringBuilder(4096)
+    Render.renderInto sb (Render.mkContext sources node) node
+    appendEmbeddedTreeScript sb node
+    sb.ToString()
 
 // ─── Islands (partial hydration, Phase 163) ─────────────────────────────────
-//
-// A page marks individual subtrees as islands (`Node.asIsland`). The server
-// emits the page statically — the renderer lifts each island marker onto a
-// `<div data-fuaran-island="…">` boundary wrapper (the hydration container) —
-// and, per island, embeds a scoped `<script>` carrying only that subtree's wire
-// tree. The client (`Renderer.Hydration.hydrateIslands`) mounts `hydrateRoot`
-// per island only; everything outside an island stays inert static HTML, and a
-// page with zero islands emits zero hydrate script.
-//
-// Mismatch-freedom: the boundary wrapper's children are exactly the island
-// node's normal static render (marker stripped), which is byte-identical to
-// what the client re-renders into the wrapper — so React hydrates without a
-// reconciliation warning (Phase 142 parity, scoped per island).
 
 /// The id of an island's embedded hydrate `<script>` (distinct from the
 /// whole-tree `scriptId`, so islands and a whole-tree payload can coexist).
 let islandScriptId (islandId: string) : string =
     sprintf "fuaran-hydrate-island-%s" islandId
 
-/// The children island collection descends through — the tier's one
-/// enumeration at the kind-held reach, the relation the renderer's
-/// `collectFragments` walks. (A private copy of it here listed eight kinds and
-/// fell through to `[]`, so an island under a `Modal`, a `ScrollArea` or a
-/// `Switch` got its boundary wrapper and never its payload script.)
 let private childrenOf (node: Node<obj>) : Node<obj> list =
     Fuaran.UI.NodeChildren.children Fuaran.UI.NodeChildren.Reach.kindHeld node
 
-/// DFS collect every island `(islandId, node)` in document order.
-let rec private collectIslands (node: Node<obj>) : (string * Node<obj>) list =
-    let here =
-        match Fuaran.UI.Node.islandId node with
-        | Some id -> [ id, node ]
-        | None -> []
+let rec private collectIslandsInto (acc: ResizeArray<string * Node<obj>>) (node: Node<obj>) : unit =
+    match Fuaran.UI.Node.islandId node with
+    | Some id -> acc.Add(id, node)
+    | None -> ()
 
-    here @ (childrenOf node |> List.collect collectIslands)
+    for child in childrenOf node do
+        collectIslandsInto acc child
 
-/// The per-island embedded `<script type="application/json">` payload carrying
-/// the island subtree's wire tree (marker stripped — `ExtraAttributes` is
-/// wire-omitted anyway, so the payload is the inert inner content).
-let private islandScriptElement (islandId: string) (node: Node<obj>) : Markup =
-    let json =
-        CanonicalJson.encodeNode (Fuaran.UI.Node.stripIsland node) |> escapeForScript
+let private appendIslandScripts (sb: StringBuilder) (node: Node<obj>) : unit =
+    let islands = ResizeArray<string * Node<obj>>()
+    collectIslandsInto islands node
 
-    Markup.rawElement
-        "script"
-        [ "type", "application/json"
-          "id", islandScriptId islandId
-          "data-fuaran-island-payload", islandId ]
-        json
+    for i = 0 to islands.Count - 1 do
+        let islandId, islandNode = islands[i]
+        let rawJson = CanonicalJson.encodeNode (Fuaran.UI.Node.stripIsland islandNode)
+        sb.EnsureCapacity(sb.Length + rawJson.Length + 128) |> ignore
+        sb.Append("<script type=\"application/json\" id=\"") |> ignore
+        MarkupWriter.appendEscaped sb (islandScriptId islandId)
+        sb.Append("\" data-fuaran-island-payload=\"") |> ignore
+        MarkupWriter.appendEscaped sb islandId
+        sb.Append("\">") |> ignore
+        appendEscapedForScript sb rawJson
+        sb.Append("</script>") |> ignore
 
 /// Render the page statically with per-island boundary markers (the renderer
 /// wraps each `Node.asIsland` subtree in `<div data-fuaran-island>`) plus one
 /// embedded hydrate `<script>` per island. A tree with zero islands returns
 /// exactly `Render.render sources node` (no wrappers, no scripts).
 let renderWithIslands (sources: BindingResolver.BindingSources) (node: Node<obj>) : string =
-    let staticHtml = Render.render sources node
-
-    let scripts =
-        collectIslands node
-        |> List.map (fun (id, islandNode) -> Markup.toHtml (islandScriptElement id islandNode))
-        |> String.concat ""
-
-    staticHtml + scripts
+    let sb = StringBuilder(4096)
+    Render.renderInto sb (Render.mkContext sources node) node
+    appendIslandScripts sb node
+    sb.ToString()
 
 /// `renderWithIslands` under an EXPLICIT destination policy (Phase 1026).
-///
-/// A separate entry rather than leaving the islands path on the ambient
-/// default: a host that declares an egress policy and gets it honoured on the
-/// static, hydratable and fragment paths but silently NOT here would have a
-/// policy whose meaning depends on the render mode — worse than one it cannot
-/// set at all, because it reads as working.
 let renderWithIslandsAndEgress
     (egressPolicy: Sanitize.EgressPolicy)
     (sources: BindingResolver.BindingSources)
     (node: Node<obj>)
     : string =
-    let staticHtml = Render.renderWithEgress egressPolicy Registry.empty sources node
-
-    let scripts =
-        collectIslands node
-        |> List.map (fun (id, islandNode) -> Markup.toHtml (islandScriptElement id islandNode))
-        |> String.concat ""
-
-    staticHtml + scripts
+    let sb = StringBuilder(4096)
+    Render.renderInto sb (Render.mkContextWithEgress egressPolicy Registry.empty sources node) node
+    appendIslandScripts sb node
+    sb.ToString()

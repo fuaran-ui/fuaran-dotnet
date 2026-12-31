@@ -143,4 +143,59 @@ let tests =
                         ElementPlan.Plan.TextNode "t&" ]
 
               Expect.equal (html (Markup.ofPlan p)) "<p class=\"x\"><b>h</b>t&amp;</p>" "host, nothing, text"
+          }
+
+          test "SearchValues span-slice escaping handles leading, trailing, adjacent and surrogate-pair runs" {
+              let clean = "clean — café 🚀"
+              Expect.isTrue (obj.ReferenceEquals(Markup.escape clean, clean)) "clean input returns same reference"
+              Expect.equal (Markup.escape "") "" "empty"
+              Expect.equal (Markup.escape "<") "&lt;" "single special"
+              Expect.equal (Markup.escape "<>&\"'") "&lt;&gt;&amp;&quot;&apos;" "five adjacent specials"
+
+              Expect.equal
+                  (Markup.escape "&lead🚀mid\"'<>tail&")
+                  "&amp;lead🚀mid&quot;&apos;&lt;&gt;tail&amp;"
+                  "leading, trailing and surrogate pair between specials"
+          }
+
+          test "Hydration.escapeForScript escapes <, > and & in one pass and preserves clean JSON reference" {
+              let clean = """{"id":"root","text":"plain — 🚀"}"""
+
+              Expect.isTrue
+                  (obj.ReferenceEquals(Hydration.escapeForScript clean, clean))
+                  "clean JSON returns same reference"
+
+              Expect.equal (Hydration.escapeForScript "") "" "empty"
+
+              Expect.equal
+                  (Hydration.escapeForScript """{"xss":"</script>&<>"}""")
+                  """{"xss":"\u003c/script\u003e\u0026\u003c\u003e"}"""
+                  "script-breakout characters escaped to \\uXXXX"
+          }
+
+          test "direct plan writer emits empty, single and multi-declaration styles and FrozenSet void/boolean tags" {
+              let emptyStyle =
+                  planElement "div" [ ElementPlan.Prop.Style [] ] ElementPlan.Content.Empty
+
+              let multiFlagsAndVoids =
+                  planElement
+                      "div"
+                      []
+                      (ElementPlan.Content.Children
+                          [ planElement
+                                "video"
+                                [ ElementPlan.Prop.Flag "controls"
+                                  ElementPlan.Prop.Flag "loop"
+                                  ElementPlan.Prop.Flag "autoplay"
+                                  ElementPlan.Prop.Flag "muted"
+                                  ElementPlan.Prop.Flag "data-custom" ]
+                                ElementPlan.Content.Empty
+                            planElement "hr" [ ElementPlan.Prop.Attr("class", "rule") ] ElementPlan.Content.Empty ])
+
+              Expect.equal (html (Markup.ofPlan emptyStyle)) "<div style=\"\"></div>" "empty style list"
+
+              Expect.equal
+                  (html (Markup.ofPlan multiFlagsAndVoids))
+                  "<div><video controls=\"true\" loop=\"true\" autoplay=\"true\" muted=\"true\" data-custom=\"\"></video><hr class=\"rule\"></div>"
+                  "FrozenSet library booleans and void tags"
           } ]
