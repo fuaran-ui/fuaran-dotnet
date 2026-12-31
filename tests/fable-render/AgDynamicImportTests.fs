@@ -73,8 +73,13 @@ let private isNullish (x: obj) : bool = jsNative
 [<Emit("$0.getAttribute($1)")>]
 let private getAttr (el: obj) (name: string) : string = jsNative
 
-[<Emit("new Promise(r => setTimeout(() => setTimeout(r, 0), 0))")>]
-let private tick () : JS.Promise<unit> = jsNative
+[<Emit("""(async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise(r => setTimeout(r, 0));
+  await new Promise(r => setTimeout(r, 0));
+})()""")>]
+let private tickTimers () : JS.Promise<unit> = jsNative
 
 [<Emit("""(() => {
   let resolveFn, rejectFn;
@@ -92,21 +97,20 @@ let private reactComponentBase: obj = jsNative
 [<Import("createElement", "react")>]
 let private reactCreateElement: obj = jsNative
 
-[<Import("useEffect", "react")>]
-let private reactUseEffect: obj = jsNative
-
 /// A mock `AgGridReact` component that renders `.mock-ag-grid` and fires
-/// `props.onGridReady({ api })` once on mount.
-[<Emit("""(function MockAgGridReact(props) {
-  $1(() => {
-    if (typeof props.onGridReady === 'function') {
-      props.onGridReady({ api: $2 });
+/// `props.onGridReady({ api })` once on mount during commit (`componentDidMount`).
+[<Emit("""(class MockAgGridReact extends $0 {
+  componentDidMount() {
+    if (typeof this.props.onGridReady === 'function') {
+      this.props.onGridReady({ api: $2 });
     }
-  }, []);
-  const rowCount = Array.isArray(props.rowData) ? props.rowData.length : 0;
-  return $0('div', { className: 'mock-ag-grid', 'data-rows': String(rowCount) });
+  }
+  render() {
+    const rowCount = Array.isArray(this.props.rowData) ? this.props.rowData.length : 0;
+    return $1('div', { className: 'mock-ag-grid', 'data-rows': String(rowCount) });
+  }
 })""")>]
-let private makeMockAgGridComponent (createElement: obj) (useEffect: obj) (fakeApi: obj) : obj = jsNative
+let private makeMockAgGridComponent (componentBase: obj) (createElement: obj) (fakeApi: obj) : obj = jsNative
 
 /// A mock `AgCharts` class component whose instance exposes `.chart` so React's
 /// callback `ref` receives the component handle (matching `ag-charts-react`).
@@ -151,6 +155,11 @@ let private pRejected (p: JS.Promise<'a>) : JS.Promise<bool> = jsNative
 
 [<Emit("Promise.resolve()")>]
 let private pUnit () : JS.Promise<unit> = jsNative
+
+let private tick () : JS.Promise<unit> =
+    pThen (tickTimers ()) (fun () ->
+        flushSync (fun () -> ())
+        pUnit ())
 
 [<Emit("""(async () => {
   try {
@@ -270,7 +279,7 @@ let private makeMockGridModule (fakeApi: obj) (registerCount: int ref) : AgGridA
                   Expect.same mods[0] allCommunity "registerModules should register AllCommunityModule"
                   registerCount.Value <- registerCount.Value + 1) ]
 
-    let comp = makeMockAgGridComponent reactCreateElement reactUseEffect fakeApi
+    let comp = makeMockAgGridComponent reactComponentBase reactCreateElement fakeApi
 
     { AllCommunityModule = allCommunity
       ModuleRegistry = registry
