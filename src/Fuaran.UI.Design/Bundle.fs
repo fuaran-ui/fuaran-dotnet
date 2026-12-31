@@ -352,6 +352,12 @@ let supplementSpecimens: Specimen list =
               { Defaults.toast with
                   Message = literal "Settings saved"
                   Open = Binding.Static(Some true) })
+      sample "Toggle" "A standalone boolean toggle outside a form, rendered as a switch or checkbox." (fun () ->
+          Fuaran.toggle
+              "toggle"
+              { Defaults.toggle with
+                  Label = literal "Enable alerts"
+                  Value = Binding.Static(Some true) })
       sample "Tree" "A hierarchy of labelled items with optional selection." (fun () ->
           Fuaran.tree
               "tree"

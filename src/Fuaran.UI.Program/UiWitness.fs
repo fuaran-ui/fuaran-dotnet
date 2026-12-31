@@ -805,6 +805,12 @@ let resolveOwnFields (sources: BindingSources) (node: Node<obj>) : Node<obj> =
                     Label = resolveText sources s.Label
                     Tooltip = resolveTextOpt sources s.Tooltip
                     Disabled = substBOpt sources s.Disabled }
+        | NodeKind.Toggle s ->
+            NodeKind.Toggle
+                { s with
+                    Label = resolveText sources s.Label
+                    Value = substWritable sources s.Value
+                    Disabled = substBOpt sources s.Disabled }
         | NodeKind.Select s ->
             NodeKind.Select
                 { s with
@@ -946,6 +952,7 @@ let handlers (node: Node<obj>) : (string * Action<obj>) list =
     | NodeKind.Button spec -> [ "click", spec.OnClick ]
     | NodeKind.Form spec -> [ "submit", spec.OnSubmit ]
     | NodeKind.Modal spec -> spec.OnDismiss |> Option.map (fun a -> "dismiss", a) |> Option.toList
+    | NodeKind.Callout spec -> spec.OnDismiss |> Option.map (fun a -> "dismiss", a) |> Option.toList
     | NodeKind.Box spec ->
         spec.KeyBindings
         |> List.map (fun kb -> "keydown:" + boxKeyName kb.Key, kb.Action)

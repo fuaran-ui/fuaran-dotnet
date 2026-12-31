@@ -106,6 +106,14 @@ internal static class EnumMap
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared Orientation case"),
         };
 
+    internal static FsGen.ToggleAppearance ToFs(this ToggleAppearance v) =>
+        v switch
+        {
+            ToggleAppearance.Switch => FsGen.ToggleAppearance.Switch,
+            ToggleAppearance.Checkbox => FsGen.ToggleAppearance.Checkbox,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ToggleAppearance case"),
+        };
+
     internal static FsGen.BoxKey ToFs(this BoxKey v) =>
         v switch
         {

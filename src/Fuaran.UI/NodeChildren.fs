@@ -251,6 +251,7 @@ let private held (kind: NodeKind<'Msg>) : Held<'Msg> =
     | NodeKind.Form _
     | NodeKind.Filters _
     | NodeKind.Button _
+    | NodeKind.Toggle _
     | NodeKind.FileUpload _
     | NodeKind.Select _
     | NodeKind.DataGrid _
@@ -323,6 +324,7 @@ let private reads (kind: NodeKind<'Msg>) : struct (Node<'Msg> list voption * Pos
     | NodeKind.Form _
     | NodeKind.Filters _
     | NodeKind.Button _
+    | NodeKind.Toggle _
     | NodeKind.FileUpload _
     | NodeKind.Select _
     | NodeKind.DataGrid _

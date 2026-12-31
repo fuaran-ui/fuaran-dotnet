@@ -376,6 +376,7 @@ let notChildAuthorable: (string * string) list =
 
       // Gaps — no VB spelling at all, attribute or element.
       "Button.onClick", "GAP — the VB tier spells no Action vocabulary, in either shape"
+      "Callout.onDismiss", "GAP — the VB tier spells no Action vocabulary, in either shape"
       "Form.onSubmit", "GAP — the VB tier spells no Action vocabulary, in either shape"
       "Modal.onDismiss", "GAP — the VB tier spells no Action vocabulary, in either shape"
       "CodeBlock.highlightLines", "GAP — no VB spelling"
@@ -403,6 +404,7 @@ let notChildAuthorable: (string * string) list =
       // the VB tier spells no agent-facing vocabulary yet.
       "Button.affordance", "GAP — no VB spelling"
       "Select.affordance", "GAP — no VB spelling"
+      "Toggle.affordance", "GAP — no VB spelling"
       // Phase 2571 — option groups are authored in F# / C# / on the wire; the VB
       // <Select> spells its options as literal children and has no group element.
       "Select.groups", "GAP — no VB spelling"
@@ -458,6 +460,7 @@ let csharpEnums: CSharpEnumMirror list =
       mirror "SurfaceRole" "SurfaceRole"
       mirror "TextDirection" "TextDirection"
       mirror "Orientation" "Orientation"
+      mirror "ToggleAppearance" "ToggleAppearance"
       mirror "BoxKey" "BoxKey"
       mirror "ImageVariant" "ImageVariant"
       mirror "ImageFit" "ImageFit"

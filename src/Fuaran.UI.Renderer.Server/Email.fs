@@ -188,6 +188,7 @@ let scope: (string * Disposition) list =
       Disposition.Structural "children render in full - an email has no clipping, and hidden content is lost content"
 
       "Select", Disposition.OpenLive "interactive (fidelity manifest: Behavioural)"
+      "Toggle", Disposition.OpenLive "interactive (fidelity manifest: Behavioural)"
 
       "Skeleton", Disposition.Omitted "a loading placeholder describes a state a delivered email is never in"
 
@@ -1207,6 +1208,7 @@ and private renderKind
 
     // ── Interactive + client-drawn: labelled open-live links, never controls ──
     | NodeKind.Button _ -> live "Action"
+    | NodeKind.Toggle _ -> live "Toggle"
     | NodeKind.Form _ -> live "Form"
     | NodeKind.Select _ -> live "Selection"
     | NodeKind.FileUpload _ -> live "File upload"

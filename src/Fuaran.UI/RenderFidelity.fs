@@ -1203,6 +1203,18 @@ let all: FidelityRow list =
           [ { pinsRole "the toast surface" "status" with
                 Live = Some LiveRegionKind.Polite } ]
 
+      row
+          "Toggle"
+          false
+          "the label, the bound boolean value, the disabled flag and the Switch | Checkbox appearance"
+          "a `<label class=\"fuaran-toggle fuaran-toggle-{switch,checkbox}\">` wrapping an `<input class=\"fuaran-toggle-input\" type=\"checkbox\">` (carrying `role=\"switch\"` and resolved `aria-checked` at `Switch`, and native checkbox role with no `role=\"switch\"` at `Checkbox`) plus a `<span class=\"fuaran-toggle-label\">`, inert server-side"
+          (RichTier.Behavioural(
+              "change dispatch and State/Filter write-back are wired on hydration",
+              "the control is inert server-side (Phase 143); the declarative floor is boolean write-back to a State/Filter value binding"
+          ))
+          [ "toggle-switch-1"; "toggle-checkbox-1" ]
+          "Phase 2538 (D104); WIRE_FORMAT.md 3.2; docs/SSR.md (Input - rendered inert)"
+
       // Phase 1120 — `Tree` carries a RICH tier where `Disclosure` and `Tabs`
       // carry Behavioural ones, and the difference is the whole admission. Those
       // two are inert server-side and gain their toggling on hydration; a tree is
@@ -1598,6 +1610,7 @@ let speechRulings: (string * SpeechRuling) list =
           "'Tabbed section[: <name>], <n> tabs' - reading only the active panel would be a lie about how much the section contains"
       "Text", SpeechRuling.Spoken "the text as written, one utterance"
       "Toast", SpeechRuling.Spoken "an OPEN toast reads its message; a closed one is reported as omitted, never read"
+      "Toggle", SpeechRuling.AnnouncedOnly "'Switch: <label>' or 'Checkbox: <label>'"
       "Tree", SpeechRuling.AnnouncedOnly "'Hierarchy[: <name>]' - a listener can expand nothing" ]
 
 /// The speech ruling of a wire kind, or `None` for a kind with no ruling (which
@@ -1838,6 +1851,9 @@ let cardRulings: (string * CardRuling) list =
           [ "Container" ],
           "an OPEN toast is a Container styled by tone holding the message; a closed one is omitted and reported"
       )
+      "Toggle",
+      CardRuling.OpenLive
+          "a standalone toggle outside a Form has no submit to carry it, and an input that reaches nothing is a half-working control"
       "Tree",
       CardRuling.OpenLive "a card can toggle nothing, so a faithful hierarchy would have to show every closed branch" ]
 

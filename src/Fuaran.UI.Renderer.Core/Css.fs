@@ -844,6 +844,21 @@ module Class =
     let ToastMessage = "fuaran-toast-message"
 
     [<Literal>]
+    let Toggle = "fuaran-toggle"
+
+    [<Literal>]
+    let ToggleCheckbox = "fuaran-toggle-checkbox"
+
+    [<Literal>]
+    let ToggleInput = "fuaran-toggle-input"
+
+    [<Literal>]
+    let ToggleLabel = "fuaran-toggle-label"
+
+    [<Literal>]
+    let ToggleSwitch = "fuaran-toggle-switch"
+
+    [<Literal>]
     let Tooltip = "fuaran-tooltip"
 
     [<Literal>]

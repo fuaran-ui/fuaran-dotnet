@@ -49,12 +49,13 @@ public static partial class Fuaran
         new(FsFactory.callout<object>(
             options.Id,
             // Generated CalloutSpec ctor is Generated.fs declaration order (Body,
-            // Dismissable, Heading, Icon).
-            new FsGen.CalloutSpec(
+            // Dismissable, Heading, Icon, OnDismiss).
+            new FsGen.CalloutSpec<object>(
                 options.Body.Inner,
                 options.Dismissable,
                 options.Heading is { } h ? Fs.Some(h.Inner) : Fs.None<FsGen.TextSource>(),
-                Icon(options.Icon))));
+                Icon(options.Icon),
+                options.OnDismiss is { } act ? Fs.Some(act.Inner) : Fs.None<FsGen.Action<object>>())));
 
     /// <summary>A progress indicator.</summary>
     public static FuaranNode Progress(ProgressOptions options) =>
@@ -418,6 +419,9 @@ public sealed record CalloutOptions
 
     /// <summary>Whether a dismiss affordance is shown.</summary>
     public bool Dismissable { get; init; }
+
+    /// <summary>Optional action dispatched through the runtime gate when the dismiss button is activated.</summary>
+    public FuaranAction? OnDismiss { get; init; }
 }
 
 /// <summary>Options for <see cref="Fuaran.Progress"/>.</summary>

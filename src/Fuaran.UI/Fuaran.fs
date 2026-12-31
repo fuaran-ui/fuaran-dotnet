@@ -2314,7 +2314,7 @@ module Fuaran =
     let textSpec (id: string) (spec: TextSpec) : Node<'Msg> =
         buildNode id (NodeKind.Text(spec)) Defaults.Accessibility.none
 
-    let callout (id: string) (spec: CalloutSpec) : Node<'Msg> =
+    let callout (id: string) (spec: CalloutSpec<'Msg>) : Node<'Msg> =
         buildNode id (NodeKind.Callout(spec)) Defaults.Accessibility.callout
 
     let progress (id: string) (spec: ProgressSpec) : Node<'Msg> =
@@ -2349,6 +2349,23 @@ module Fuaran =
 
     let button (id: string) (spec: ButtonSpec<'Msg>) : Node<'Msg> =
         buildNode id (NodeKind.Button(spec)) Defaults.Accessibility.button
+
+    /// Phase 2538 (D104) — standalone boolean toggle outside a `Form` or
+    /// `Filters`. Defaults to `ToggleAppearance.Switch` (`role="switch"`).
+    let toggle (id: string) (spec: ToggleSpec<'Msg>) : Node<'Msg> =
+        buildNode id (NodeKind.Toggle(spec)) Defaults.Accessibility.none
+
+    /// Phase 2538 (D104) — standalone checkbox outside a `Form` or `Filters`
+    /// (`NodeKind.Toggle` with `Appearance = ToggleAppearance.Checkbox`, native
+    /// checkbox role).
+    let checkbox (id: string) (spec: ToggleSpec<'Msg>) : Node<'Msg> =
+        buildNode
+            id
+            (NodeKind.Toggle(
+                { spec with
+                    Appearance = ToggleAppearance.Checkbox }
+            ))
+            Defaults.Accessibility.none
 
     /// Ergonomic `Primary` button constructor (Phase 3160, D79): sets
     /// `Tone = ToneVariant.Brand` and `Appearance = Appearance.Solid` on

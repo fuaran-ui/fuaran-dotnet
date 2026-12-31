@@ -1205,7 +1205,7 @@ let tests =
               | Ok _ -> failtest "a Guid was written as a binding"
           }
 
-          test "at each of the 27 binding-typed members, UpdateProp and ReplaceBinding write the same tree" {
+          test "at each of the 29 binding-typed members, UpdateProp and ReplaceBinding write the same tree" {
               let bindingMembers =
                   [ for KeyValue(kind, ms) in UpdatePropReach.members do
                         for KeyValue(m, reach) in ms do
@@ -1215,7 +1215,7 @@ let tests =
 
               let vectors = bindingMemberVectors ()
 
-              Expect.equal bindingMembers.Count 27 "the table marks 27 binding-typed members"
+              Expect.equal bindingMembers.Count 29 "the table marks 29 binding-typed members"
 
               Expect.equal
                   (vectors |> List.map (fun (m, _, _, _, _) -> m) |> Set.ofList)

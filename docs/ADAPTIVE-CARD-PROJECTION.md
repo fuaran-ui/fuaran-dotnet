@@ -135,6 +135,7 @@ ruling.
 | `Tabs` | `open-live` | ActionSet, RichTextBlock | projecting only the active panel would misstate how much the section holds |
 | `Text` | `mapped` | RichTextBlock | one literal TextRun; a TextRun is never parsed, so the words need no escape |
 | `Toast` | `flatten-to-text` | Container | an open toast is a toned Container holding the message; a closed one is omitted and reported |
+| `Toggle` | `open-live` | ActionSet, RichTextBlock | outside a Form there is no submit to carry it |
 | `Tree` | `open-live` | ActionSet, RichTextBlock | a card can toggle nothing |
 
 The shard's third ruling, **refuse**, is held for whole trees rather than kinds: no kind needs it

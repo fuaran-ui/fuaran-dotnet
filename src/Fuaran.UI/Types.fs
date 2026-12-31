@@ -1467,13 +1467,21 @@ and MetricComparison = Generated.MetricComparison
 
 /// §4k Q3.4 — tier/mode/status banner; sized for content blocks.
 /// Toasts are separate (§4n overlay surfaces, session 3+).
-and CalloutSpec = Generated.CalloutSpec
+and CalloutSpec<'Msg> = Generated.CalloutSpec<'Msg>
 
 /// §4k Q3.4 — long-running async indicator. Use `Indeterminate = true`
 /// with a `Caveat` when no honest 0..1 bound exists, per the §4k indeterminate-progress guidance.
 and ProgressSpec = Generated.ProgressSpec
 
 // ─── Input — interactive, carries Msg via Action<'Msg> ──────────────
+
+/// Phase 2538 (D104) — visual presentation and semantic ARIA role of a
+/// standalone `NodeKind.Toggle` input control (generated).
+and ToggleAppearance = Generated.ToggleAppearance
+
+/// Phase 2538 (D104) — standalone boolean input control outside `Form` /
+/// `Filters` (generated).
+and ToggleSpec<'Msg> = Generated.ToggleSpec<'Msg>
 
 /// §4c — the button spec record (generated).
 ///

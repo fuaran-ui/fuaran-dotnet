@@ -560,6 +560,13 @@ let project (ctx: Render.ServerRenderContext) (root: Node<obj>) : SpeechScript *
 
         // ── Announced-only: what the node is, never its content ─────────────
         | NodeKind.Button spec -> announced (announcement "Button" (labelOr n (text spec.Label)) None)
+        | NodeKind.Toggle spec ->
+            let roleName =
+                match spec.Appearance with
+                | ToggleAppearance.Switch -> "Switch"
+                | ToggleAppearance.Checkbox -> "Checkbox"
+
+            announced (announcement roleName (labelOr n (text spec.Label)) None)
         | NodeKind.Form spec ->
             announced (announcement "Form" (accessibleLabel n) (Some(count spec.Fields.Length "field" "fields")))
         | NodeKind.Filters spec ->

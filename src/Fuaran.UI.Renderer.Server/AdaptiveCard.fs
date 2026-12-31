@@ -1346,6 +1346,7 @@ let projectWith
             | NodeKind.Chart spec ->
                 openLive n DegradationRule.OpenLive (spec.Title |> Option.map text |> Option.defaultValue "Chart")
             | NodeKind.Select spec -> openLive n DegradationRule.OpenLive (text spec.Label)
+            | NodeKind.Toggle spec -> openLive n DegradationRule.OpenLive (text spec.Label)
             | NodeKind.FileUpload spec -> openLive n DegradationRule.OpenLive (text spec.Label)
             | NodeKind.Filters _ -> openLive n DegradationRule.OpenLive "Filters"
             | NodeKind.Tabs _ -> openLive n DegradationRule.OpenLive "Tabbed section"

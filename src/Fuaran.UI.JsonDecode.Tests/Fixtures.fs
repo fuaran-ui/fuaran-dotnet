@@ -1766,6 +1766,89 @@ let callout: Node<obj> =
                 { defaultStyle with
                     Tone = ToneVariant.Warning } }
 
+/// Phase 2538 (D104) — a dismissable Callout carrying an OnDismiss Action.
+[<NodeFixture "Display/Callout (dismissable with onDismiss action)">]
+let calloutOnDismiss: Node<obj> =
+    { node
+          "callout-on-dismiss-1"
+          (NodeKind.Callout(
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Notice")
+                  Body = TextSource.Literal "Export ready."
+                  Dismissable = true
+                  OnDismiss = Some(Action.Call("alerts.dismiss", Option.None, Option.None)) }
+          ))
+          None with
+        Style =
+            Some
+                { defaultStyle with
+                    Tone = ToneVariant.Info } }
+
+/// Phase 2538 (D104) — standalone Input Toggle in Switch appearance (default, omitted on wire).
+[<NodeFixture "Input/Toggle (Switch appearance)">]
+let toggleSwitch: Node<obj> =
+    node
+        "toggle-switch-1"
+        (NodeKind.Toggle(
+            { Defaults.toggle with
+                Label = TextSource.Literal "Enable alerts"
+                Value = Binding.State("alerts.enabled", Some true) }
+        ))
+        None
+
+/// Phase 2538 (D104) — standalone Input Toggle in Checkbox appearance (emitted on wire).
+[<NodeFixture "Input/Toggle (Checkbox appearance)">]
+let toggleCheckbox: Node<obj> =
+    node
+        "toggle-checkbox-1"
+        (NodeKind.Toggle(
+            { Defaults.toggle with
+                Label = TextSource.Literal "Include archived rows"
+                Value = Binding.State("archive.include", Some false)
+                Appearance = ToggleAppearance.Checkbox }
+        ))
+        None
+
+/// Phase 2538 (D104) — positional tag sharing (§11.4 / D40): a Form carrying
+/// FormFieldKind.Toggle beside a standalone NodeKind.Toggle in one tree.
+[<NodeFixture "Input/Toggle beside the Toggle form field">]
+let toggleNodeBesideToggleField: Node<obj> =
+    let field: FormField<obj> =
+        { Defaults.formField with
+            Id = "notify"
+            Label = TextSource.Literal "Email alerts"
+            Kind = FormFieldKind.Toggle(Some(FieldValue.ofBool (Binding.State("notify", Some false))), Option.None) }
+
+    let formNode: Node<obj> =
+        node
+            "prefs-form"
+            (NodeKind.Form(
+                { Defaults.form with
+                    Fields = [ field ]
+                    OnSubmit = Action.Chain []
+                    SubmitLabel = TextSource.Literal "Save" }
+            ))
+            None
+
+    let standalone: Node<obj> =
+        node
+            "compact-mode"
+            (NodeKind.Toggle(
+                { Defaults.toggle with
+                    Label = TextSource.Literal "Compact mode"
+                    Value = Binding.State("ui.compact", Some false)
+                    Appearance = ToggleAppearance.Checkbox }
+            ))
+            None
+
+    node
+        "toggle-beside-toggle-field"
+        (NodeKind.Box(
+            { Defaults.box with
+                Children = [ formNode; standalone ] }
+        ))
+        None
+
 [<NodeFixture "Display/Progress">]
 let progress: Node<obj> =
     { node

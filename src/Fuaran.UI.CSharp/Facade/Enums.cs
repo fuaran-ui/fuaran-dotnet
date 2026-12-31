@@ -148,6 +148,15 @@ public enum Orientation
     Horizontal,
 }
 
+/// <summary>Visual presentation and semantic ARIA role of a standalone <c>Toggle</c> — maps to the F# <c>ToggleAppearance</c>.</summary>
+public enum ToggleAppearance
+{
+    /// <summary>Renders as a switch (<c>role="switch"</c>); the default, omitted on the wire.</summary>
+    Switch,
+    /// <summary>Renders as a native checkbox (<c>&lt;input type="checkbox"&gt;</c>).</summary>
+    Checkbox,
+}
+
 /// <summary>Image presentation — maps to the F# <c>ImageVariant</c>.</summary>
 public enum ImageVariant
 {

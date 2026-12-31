@@ -200,7 +200,7 @@ let vocabularyFingerprintMarker = "fuaran-vocabulary-fingerprint:"
 // `-navigator…`).
 //
 // Moved at Phase 3130 for the edge of the mark being read (`fuaran-chart-mark`).
-let vocabularyFingerprint = "fv1:b695b99cefe81265"
+let vocabularyFingerprint = "fv1:51c6067ac0211969"
 
 /// A float as JavaScript's `String(x)` spells it (ECMA-262 Number::toString), on both pipelines:
 /// the shortest round-trip digits, positional from 1e-6 up to (not including) 1e21 and exponential
@@ -621,6 +621,7 @@ let kindClass (kind: NodeKind<'Msg>) : string =
     | NodeKind.Form(_) -> "fuaran-kind-form"
     | NodeKind.Filters(_) -> "fuaran-kind-filters"
     | NodeKind.Button(_) -> "fuaran-kind-button"
+    | NodeKind.Toggle(_) -> "fuaran-kind-toggle"
     | NodeKind.FileUpload(_) -> "fuaran-kind-file-upload"
     | NodeKind.Select(_) -> "fuaran-kind-select"
     | NodeKind.DataGrid(_) -> "fuaran-kind-grid"

@@ -1210,6 +1210,20 @@ which is a different gate with a different remedy (merge two near-synonyms; do n
 
 ---
 
+## Phase 2538 charter walk — `Callout.onDismiss` (§2.1 field) and `NodeKind.Toggle` (§1–§3 Input kind, `D104`, RULED 2026-12-31)
+
+- **Premise refutation:** The initial phase description assumed a standalone toggle already existed as `NodeKind.Switch` (`SwitchSpec`) and proposed adding `Appearance: Switch | Checkbox` to `SwitchSpec`. Inspection of `src/Fuaran.UI.Idl/Vocabulary.fs` showed that `NodeKind.Switch` is the `Meta`-category conditional view-branching container (`cases`, `default`, `on`, `stateKey`, `autoAdvanceMs`), not an input control, and `inputKinds` had no standalone boolean toggle outside `Form` / `Filters`. `NodeKind.Switch` is untouched.
+- **Part A — `Callout.onDismiss` (§2.1 spec-record field addition):** Appends `onDismiss: Action<'Msg> option` to `CalloutSpec<'Msg>` (omitted when `None`). Irreducible because `Callout` already renders a dismiss button when `Dismissable = true` with no way for the tree to observe dismissal without an island. Zero new discriminator; existing `Callout` documents stay byte-identical.
+- **Part B — `NodeKind.Toggle` (`Category = "Input"`, `ToggleAppearance = Switch | Checkbox`):**
+  - **§1.1 Demand:** Real tree-authored surfaces need standalone boolean toggles and checkboxes outside any `Form` (e.g. option checklists, live view-mode switches) without wrapping a single boolean in a `Form` with a submit button or dropping to an island.
+  - **§1.2 Irreducibility:** Neither `Button` (stateless click action, no checked state or `role="switch"` / `checkbox` semantics) nor `Form` (requires submit semantics and form wrapper) nor `Select` (dropdown combobox) expresses a standalone boolean control with native switch/checkbox semantics and `State`/`Filter` write-back.
+  - **§1.3 Cost:** One `Input` kind (`Toggle`) and one identity enum (`ToggleAppearance = Switch | Checkbox`, omitting `Switch` on the wire) across the IDL, wire corpus, and all five conformant hosts, reusing §11.4 / `D40` positional tag sharing (`Toggle` at node position vs `FormFieldKind.Toggle` inside `Form.fields[]` / `Filters.items[]`).
+  - **§3 Confusion deltas (named for evaluation):**
+    1. `NodeKind.Toggle` (standalone boolean input control) vs `NodeKind.Switch` (`Meta` conditional branch container): distinct categories, distinct required fields (`label` + `value` vs `cases` + `default`), and `Toggle` never takes child subtrees.
+    2. `NodeKind.Toggle` (standalone outside `Form` / `Filters`) vs `FormFieldKind.Toggle` / `FormFieldKind.Checkbox` (form/filter fields inside `Form.fields[]` / `Filters.items[]`): resolved strictly by wire position (§11.4 / `D40`).
+
+---
+
 ## See also
 
 - [`STABILITY.md`](../STABILITY.md) – version-bump classification of a kind change (this charter governs

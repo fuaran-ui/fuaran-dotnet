@@ -2164,6 +2164,8 @@ let private leniencyFamilies: LeniencyFamily list =
             // `reorderable: false` and Modal `modality: "Modal"`.
             "lenient-2296-datagrid-reorderable-false"
             "lenient-2296-modal-modality-explicit"
+            // Phase 2538 (D104) — Toggle `appearance: "Switch"` omits on wire.
+            "lenient-2538-toggle-explicit-switch"
             // Phase 2413 — `Select.multiple` joins the same rule (`"multiple":false`).
             "lenient-2413-select-multiple-false" ]
         Evidence =

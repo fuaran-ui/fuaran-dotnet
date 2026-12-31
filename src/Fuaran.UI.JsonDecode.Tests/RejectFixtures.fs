@@ -99,6 +99,34 @@ let all: RejectFixture list =
         IsOp = false
         Description =
           "a Text at a node position shaped like the Text form field: read as the node kind, which requires text (WIRE_FORMAT 11.4)" }
+      // Phase 2538 (D104) — a Toggle at a NODE position shaped like the Toggle form
+      // field (carries `value` but no `label`): read as NodeKind.Toggle per §11.4.
+      { Id = "reject-missing-toggle-label"
+        Json = """{"id":"x","kind":{"$type":"Toggle","value":{"$type":"State","defaultValue":false,"key":"flag"}}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.label"
+        IsOp = false
+        Description = "Toggle node missing required label (also covers a FormFieldKind.Toggle placed at node position)" }
+      { Id = "reject-missing-toggle-value"
+        Json = """{"id":"x","kind":{"$type":"Toggle","label":{"$type":"Literal","text":"Flag"}}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.value"
+        IsOp = false
+        Description = "Toggle node missing required value binding" }
+      { Id = "reject-toggle-unknown-appearance"
+        Json =
+          """{"id":"x","kind":{"$type":"Toggle","appearance":"Radio","label":{"$type":"Literal","text":"Flag"},"value":{"$type":"Static","value":false}}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.appearance"
+        IsOp = false
+        Description = "Toggle appearance must be Switch or Checkbox" }
+      { Id = "reject-callout-invalid-on-dismiss"
+        Json =
+          """{"id":"x","kind":{"$type":"Callout","body":{"$type":"Literal","text":"Hi"},"dismissable":true,"onDismiss":"nope"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.onDismiss"
+        IsOp = false
+        Description = "Callout.onDismiss must be an Action object" }
       { Id = "reject-missing-metric-value"
         Json =
           """{"id":"x","kind":{"$type":"Metric","label":{"$type":"Literal","text":"L"},"format":{"$type":"None"}},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""

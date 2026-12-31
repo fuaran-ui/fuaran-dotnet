@@ -165,6 +165,13 @@ let lint<'Msg> (root: Node<'Msg>) : LintFinding list =
                 "$state (open)"
         // -- Input --
         | NodeKind.Button b -> findings.AddRange(callFindings nodeId b.OnClick)
+        | NodeKind.Toggle t ->
+            handler
+                nodeId
+                "ToggleSpec.onChange"
+                t.OnChange.IsSome
+                (BindingWalk.isWriteBackTarget t.Value)
+                "$state (value)"
         | NodeKind.Form f ->
             findings.AddRange(callFindings nodeId f.OnSubmit)
 
@@ -262,6 +269,7 @@ let lint<'Msg> (root: Node<'Msg>) : LintFinding list =
         | NodeKind.Switch _
         | NodeKind.FragmentDecl _ -> ()
         // -- Display --
+        | NodeKind.Callout c -> c.OnDismiss |> Option.iter (fun a -> findings.AddRange(callFindings nodeId a))
         // Leaves, with no closure-bearing slot this check can call dead.
         | NodeKind.Heading _
         | NodeKind.Markdown _
@@ -269,7 +277,6 @@ let lint<'Msg> (root: Node<'Msg>) : LintFinding list =
         | NodeKind.Metric _
         | NodeKind.Badge _
         | NodeKind.Sparkline _
-        | NodeKind.Callout _
         | NodeKind.Progress _
         | NodeKind.Skeleton _
         | NodeKind.Icon _

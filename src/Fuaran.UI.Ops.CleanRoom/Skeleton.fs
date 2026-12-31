@@ -194,6 +194,7 @@ let private ownContentLength (kind: NodeKind<'Msg>) : int =
     | NodeKind.SummaryList s -> textSourceOptLength s.Heading
     | NodeKind.Disclosure s -> textSourceLength s.Heading
     | NodeKind.Modal s -> textSourceOptLength s.Heading
+    | NodeKind.Toggle s -> textSourceLength s.Label
     | _ -> 0
 
 // ─── Role classification ────────────────────────────────────────────────────

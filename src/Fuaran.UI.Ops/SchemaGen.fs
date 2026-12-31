@@ -588,6 +588,7 @@ let private defs: (string * J) list =
     [
       // ── Bare-string enums (§3.5) ──────────────────────────────────────────
       "Orientation", enumDef [ "Vertical"; "Horizontal" ]
+      "ToggleAppearance", enumDef [ "Switch"; "Checkbox" ]
       // Phase 812 — anti-scraper render strategy for a mailto Link.
       "LinkProtection", enumDef [ "email" ]
       "ImageVariant", enumDef [ "Default"; "Avatar"; "Rounded" ]
@@ -1596,7 +1597,8 @@ let private defs: (string * J) list =
               [ "body", ref "TextSource"
                 "dismissable", boolean
                 "heading", ref "TextSource"
-                "icon", str ])
+                "icon", str
+                "onDismiss", ref "Action" ])
 
       "ProgressSpec",
       forbidding
@@ -1936,6 +1938,16 @@ let private defs: (string * J) list =
                 "disabled", binding "bool"
                 "affordance", ref "Affordance" ])
 
+      "ToggleSpec",
+      record
+          [ "label"; "value" ]
+          [ "label", ref "TextSource"
+            "value", binding "bool"
+            "onChange", closure
+            "disabled", binding "bool"
+            "appearance", ref "ToggleAppearance"
+            "affordance", ref "Affordance" ]
+
       "SelectSpec",
       record
           // `onChange` is optional since Phase 426 (the control write-back
@@ -2002,6 +2014,7 @@ let private defs: (string * J) list =
           [ duCaseHoisted "Form" "FormSpec"
             duCase "Filters" [ "items" ] [ "items", arrayOf (ref "FilterSpec") ]
             duCaseHoisted "Button" "ButtonSpec"
+            duCaseHoisted "Toggle" "ToggleSpec"
             duCaseHoisted "FileUpload" "FileUploadSpec"
             duCaseHoisted "Select" "SelectSpec" ]
 

@@ -2246,6 +2246,7 @@ let private walkTree<'Msg>
         | NodeKind.Callout c ->
             recordText inUses readerId c.Body
             recordTextOpt inUses readerId c.Heading
+            c.OnDismiss |> Option.iter (recordCalls inUses readerId)
         | NodeKind.Progress p ->
             recordTextOpt inUses readerId p.Caveat
             recordBinding inUses readerId p.Fraction
@@ -2417,6 +2418,12 @@ let private walkTree<'Msg>
             // OnClick is a wire-survivable Action slot (Phase 428).
             recordCalls inUses readerId b.OnClick
             recordTextOpt inUses readerId b.Tooltip
+        | NodeKind.Toggle t ->
+            recordBindingOpt inUses readerId t.Disabled
+            recordText inUses readerId t.Label
+            noteOpaqueIf t.OnChange.IsSome
+            noteWriteBackOf readerId t.Value
+            recordBinding inUses readerId t.Value
         | NodeKind.FileUpload fu ->
             recordBindingOpt inUses readerId fu.Disabled
             recordText inUses readerId fu.Label

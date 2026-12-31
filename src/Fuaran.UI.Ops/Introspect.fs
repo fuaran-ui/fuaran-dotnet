@@ -208,6 +208,7 @@ let internal handFields (kind: NodeKind<'Msg>) : string list =
     // so `UpdateProp` refuses it with `PathNotSupportedYet` (D56) and it is
     // not advertised; the node-level tooltip trait is the wire's tooltip.
     | NodeKind.Button _ -> [ "Label"; "Icon" ]
+    | NodeKind.Toggle _ -> [ "Label"; "Appearance" ]
     | NodeKind.FileUpload _ ->
         [ "Label"
           "Accept"
@@ -303,6 +304,7 @@ let availableBindingSlots (kind: NodeKind<'Msg>) : string list =
     // synthetic-None when the option is absent, and ReplaceBinding installs
     // `Some`.
     | NodeKind.Button(_) -> [ "Disabled" ]
+    | NodeKind.Toggle(_) -> [ "Value"; "Disabled" ]
     // Select's bound source / value plus the Phase 130 optional bound
     // disabled-state (always listed; synthetic-None when absent, mirroring
     // Button.Disabled / Metric.Trend).
@@ -364,6 +366,7 @@ let availableNestedPaths (kind: NodeKind<'Msg>) : string list =
 let interactiveStateSlots (kind: NodeKind<'Msg>) : string list =
     match kind with
     | NodeKind.Button(_) -> [ "Disabled" ]
+    | NodeKind.Toggle(_) -> [ "Value"; "Disabled" ]
     | NodeKind.Select(_) -> [ "Disabled" ]
     | NodeKind.Form(_) -> [ "Disabled" ]
     | NodeKind.FileUpload(_) -> [ "Disabled" ]

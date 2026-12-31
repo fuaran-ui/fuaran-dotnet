@@ -285,6 +285,7 @@ let isBidiIsolated (kind: NodeKind<'Msg>) : bool =
     // Interactive kinds — authored labels, and the browser already isolates a
     // form control's own value.
     | NodeKind.Button _
+    | NodeKind.Toggle _
     | NodeKind.Select _
     | NodeKind.FileUpload _
     | NodeKind.Form _

@@ -10,6 +10,24 @@ consequence.
 
 ---
 
+## 2026-12-31 — D104: `Callout.onDismiss` dispatches through the gate, and standalone boolean toggles live on `Input` `NodeKind.Toggle` (`ToggleAppearance = Switch | Checkbox`), not `Meta` `NodeKind.Switch`
+
+**Decided (Phase 2538).** Two authoring gaps from real tree-authored surfaces are closed additively across the IDL, wire corpus, and all five conformant hosts:
+
+1. **`CalloutSpec.OnDismiss: Action<'Msg> option` (§2.1 field addition).** `Callout` previously carried `Dismissable: bool` with no action slot, leaving its rendered dismiss button permanently inert on both tiers. Appending optional `onDismiss: Action<'Msg> option` (omitted when `None`) lets a dismissable callout dispatch its action through the runtime's dispatch gate (`CanDispatch`) when the reader activates the dismiss control, mirroring `Modal.onDismiss`. When `OnDismiss = None`, the rendered `<button class="fuaran-callout-dismiss" aria-label="Dismiss">×</button>` stays byte-identical and inert; when `Dismissable = false`, no dismiss button is rendered.
+2. **Standalone boolean input control: `NodeKind.Toggle` (`Category = "Input"`, `ToggleSpec<'Msg>`), NOT `NodeKind.Switch`.** The initial phase framing assumed the standalone toggle lived on `SwitchSpec` (`NodeKind.Switch`). Inspection of `Vocabulary.fs` refuted that premise: `NodeKind.Switch` (`SwitchSpec<'Msg>`, `Category = "Meta"`) is the declarative conditional view-branching container (`cases`, `default`, `on`, `stateKey`, `autoAdvanceMs`), not an input control, and `inputKinds` had no standalone boolean toggle outside `Form` / `Filters`. `NodeKind.Switch` is left completely untouched.
+   - `NodeKind.Toggle` carries required `label: TextSource`, required `value: Binding<bool>`, optional `onChange: (bool -> Action<'Msg>) option`, optional `disabled: Binding<bool> option`, omit-at-default `appearance: ToggleAppearance` (`Switch` default, omitted on the wire; `Checkbox` emitted on the wire), and optional `affordance: Affordance option`.
+   - **Positional tag sharing (§11.4 / D40):** Like `Text` (`NodeKind.Text` vs `FormFieldKind.Text`), the tag `"Toggle"` is resolved by position: at node position it decodes as `NodeKind.Toggle` (requiring `label` and `value`); inside `Form.fields[]` or `Filters.items[]` it decodes as `FormFieldKind.Toggle`.
+   - **Accessibility & rendering:** `ElementPlan.InputPlan.toggle` renders `<label class="fuaran-toggle fuaran-toggle-{switch|checkbox}"><input class="fuaran-toggle-input" type="checkbox" ... /><span class="fuaran-toggle-label">...</span></label>`. At `ToggleAppearance.Switch`, `<input>` carries `role="switch"` and resolved `aria-checked="true"|"false"`. At `ToggleAppearance.Checkbox`, `<input>` omits `role="switch"` so assistive technology exposes its native `checkbox` role outside any `Form`. On activation, if `disabled` resolves `true` nothing happens; otherwise if `onChange` is present it dispatches `onChange next` through the gate, and if absent it writes `next` back to `State` / `Filter` when `value` targets one.
+   - **§16 lenient accept:** An explicit `"appearance": "Switch"` on decode is accepted leniently and normalises away on re-encode.
+   - **Confusion deltas recorded in `docs/VOCABULARY.md`:** (a) `NodeKind.Toggle` (standalone boolean input) vs `NodeKind.Switch` (conditional view-branching container); (b) `NodeKind.Toggle` (standalone outside a `Form` / `Filters`) vs `FormFieldKind.Toggle` / `FormFieldKind.Checkbox` (fields inside `Form.fields[]` / `Filters.items[]`).
+
+**Rejected.** Overloading `NodeKind.Switch` (`SwitchSpec`) with boolean toggle fields would conflate a `Meta` conditional branch container with an `Input` boolean control. Minting separate `SwitchInput` and `Checkbox` node kinds would split one boolean-state control across two discriminators when the only semantic distinction is `ToggleAppearance = Switch | Checkbox`.
+
+**Consequence.** Every conformant host implements `Callout.onDismiss` and `NodeKind.Toggle` (with `ToggleAppearance`), F# exposes `Fuaran.toggle` and `Fuaran.checkbox`, C# exposes `Fuaran.Toggle` / `Fuaran.Checkbox` / `CalloutOptions.OnDismiss`, and the `fuaran-reference.css` vocabulary fingerprint advances with the five `fuaran-toggle*` classes and `fuaran-kind-toggle`.
+
+---
+
 ## 2026-12-31 — D103: a published figure's recipe is a canonical `FuaranRecipeV1` document over columnar tables, and a host-resolved source defaults to disclosing its result rows only
 
 **Decided (Phase 2778).** Phase 2768 lets a reader download the rows a `Chart` or `DataGrid` shows as RFC 4180 CSV, and

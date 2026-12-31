@@ -85,6 +85,10 @@ Friend Module CoreMapping
             New Csharp.ButtonOptions With {
                 .Id = Attr(el, "id"),
                 .Label = AsText(Attr(el, "label"))})
+        d("Toggle") = Function(el) Csharp.Fuaran.Toggle(
+            New Csharp.ToggleOptions With {
+                .Id = Attr(el, "id"),
+                .Label = AsText(Attr(el, "label"))})
     End Sub
 
     ''' <summary>Markdown source is either a `text` attribute or the element's inner text.</summary>

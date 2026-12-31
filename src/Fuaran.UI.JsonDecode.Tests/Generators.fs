@@ -519,7 +519,7 @@ let private genMetricSpec: Gen<MetricSpec> =
                 Subtext = subtext }
     }
 
-let private genCalloutSpec: Gen<CalloutSpec> =
+let private genCalloutSpec: Gen<CalloutSpec<obj>> =
     gen {
         let! heading = genOption genTextSource
         let! body = genTextSource

@@ -672,7 +672,7 @@ let private updateIcon (field: string) (v: obj) (spec: IconSpec) : UpdateResult<
             |> Result.map (fun x -> { spec with Label = x }))
     | _ -> UnknownField
 
-let private updateCallout (field: string) (v: obj) (spec: CalloutSpec) : UpdateResult<'Msg> =
+let private updateCallout (field: string) (v: obj) (spec: CalloutSpec<'Msg>) : UpdateResult<'Msg> =
     let wrap f =
         match f v with
         | Ok newSpec -> Updated(NodeKind.Callout(newSpec))
@@ -1395,6 +1395,23 @@ let private updateMapTop (field: string) (v: obj) (spec: MapSpec<'Msg>) : Update
             |> Result.map (fun x -> { spec with Zoom = x }))
     | _ -> UnknownField
 
+let private updateToggle (field: string) (v: obj) (spec: ToggleSpec<'Msg>) : UpdateResult<'Msg> =
+    let wrap f =
+        match f v with
+        | Ok newSpec -> Updated(NodeKind.Toggle(newSpec))
+        | Error msg -> TypeMismatch msg
+
+    match field with
+    | "Label" ->
+        wrap (fun v ->
+            coerceField JsonDecode.Coerce.tryTextSource v
+            |> Result.map (fun x -> { spec with Label = x }))
+    | "Appearance" ->
+        wrap (fun v ->
+            coerceField JsonDecode.Coerce.tryToggleAppearance v
+            |> Result.map (fun x -> { spec with Appearance = x }))
+    | _ -> UnknownField
+
 let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) : UpdateResult<'Msg> =
     match kind with
     // -- Layout --
@@ -1433,6 +1450,7 @@ let private dispatchUpdateField (field: string) (v: obj) (kind: NodeKind<'Msg>) 
     // -- Input --
     | NodeKind.Button spec -> updateButton field v spec
     | NodeKind.Select spec -> updateSelect field v spec
+    | NodeKind.Toggle spec -> updateToggle field v spec
     | NodeKind.FileUpload spec -> updateFileUpload field v spec
     | NodeKind.Form spec -> updateForm field v spec
     // -- Visualisation --
@@ -1819,6 +1837,11 @@ let private dispatchReplaceBinding
     | NodeKind.Button(spec) ->
         into [ "Disabled" ] (function
             | "Disabled" -> take SlotType.ofBool (fun v -> NodeKind.Button { spec with Disabled = Some v })
+            | _ -> None)
+    | NodeKind.Toggle(spec) ->
+        into [ "Value"; "Disabled" ] (function
+            | "Value" -> take SlotType.ofBool (fun v -> NodeKind.Toggle { spec with Value = v })
+            | "Disabled" -> take SlotType.ofBool (fun v -> NodeKind.Toggle { spec with Disabled = Some v })
             | _ -> None)
     | NodeKind.Select(spec) ->
         into [ "Source"; "Value"; "Values"; "Disabled" ] (function

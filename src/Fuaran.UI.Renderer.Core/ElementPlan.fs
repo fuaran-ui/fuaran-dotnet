@@ -629,9 +629,11 @@ module DisplayPlan =
                   spec.Help
                   |> Plan.ofOption (fun h -> Plan.classText "div" Css.Class.FactHelp (text h)) ])
 
-    /// The dismiss affordance is inert on BOTH tiers — no handler is attached
-    /// on the client either (Phase 2108 parity fix (a): the server omitted it).
-    let callout (sources: BindingResolver.BindingSources) (style: SemanticStyle) (spec: CalloutSpec) : Plan<'E> =
+    /// Phase 2538 (D104): when `Dismissable = true` and `OnDismiss = Some _`,
+    /// the dismiss button carries `Attach.CalloutDismiss` so the client renderer
+    /// dispatches `OnDismiss` through the runtime's gate; when `OnDismiss = None`,
+    /// the markup stays byte-identical to the inert pre-2538 dismiss button.
+    let callout (sources: BindingResolver.BindingSources) (style: SemanticStyle) (spec: CalloutSpec<'Msg>) : Plan<'E> =
         let text = BindingResolver.resolveTextSource sources
 
         Plan.classChildren
@@ -645,7 +647,9 @@ module DisplayPlan =
                   Plan.element
                       "button"
                       [ Prop.Attr("class", "fuaran-callout-dismiss")
-                        Prop.Attr("aria-label", "Dismiss") ]
+                        Prop.Attr("aria-label", "Dismiss")
+                        if spec.OnDismiss.IsSome then
+                            Prop.Behaviour("callout-dismiss", "") ]
                       (Content.Text "×")
               else
                   Plan.Nothing ]
@@ -1182,6 +1186,15 @@ module Attach =
     /// A button was activated; key = "" (Phase 2290).
     [<Literal>]
     let ButtonClick = "button-click"
+
+    /// The dismiss button of a dismissable callout carrying `OnDismiss` was
+    /// activated; key = "" (Phase 2538).
+    [<Literal>]
+    let CalloutDismiss = "callout-dismiss"
+
+    /// A standalone `Toggle` input changed; key = "" (Phase 2538).
+    [<Literal>]
+    let ToggleChange = "toggle-change"
 
     /// A `Select`'s choice changed; key = "" (Phase 2290).
     [<Literal>]
@@ -2271,6 +2284,40 @@ module InputPlan =
             @ [ for o in options do
                     if not (Set.contains o.Value named) then
                         option o ]
+
+    /// Phase 2538 (D104) — a standalone boolean `Toggle` outside `Form` /
+    /// `Filters`. `Switch` (default) emits `role="switch"` and a resolved
+    /// `aria-checked`; `Checkbox` emits a native `<input type="checkbox">` with
+    /// no `role="switch"` so assistive technology announces it as a checkbox.
+    /// The change behaviour is `Attach.ToggleChange`.
+    let toggle (sources: BindingResolver.BindingSources) (spec: ToggleSpec<'Msg>) : Plan<'E> =
+        let current =
+            BindingResolver.tryResolve sources spec.Value |> Option.defaultValue false
+
+        let isSwitch = spec.Appearance = ToggleAppearance.Switch
+
+        let appearanceClass =
+            if isSwitch then
+                Css.Class.ToggleSwitch
+            else
+                Css.Class.ToggleCheckbox
+
+        let inputProps =
+            [ Prop.Attr("class", Css.Class.ToggleInput)
+              Prop.Attr("type", "checkbox")
+              if isSwitch then
+                  Prop.Attr("role", "switch")
+                  Prop.Attr("aria-checked", (if current then "true" else "false"))
+              Prop.Checked(current, "checked")
+              if resolvesTrue sources spec.Disabled then
+                  Prop.Flag "disabled"
+              Prop.Behaviour(Attach.ToggleChange, "") ]
+
+        Plan.classChildren
+            "label"
+            (Css.Class.Toggle + " " + appearanceClass)
+            [ Plan.element "input" inputProps Content.Empty
+              Plan.classText "span" Css.Class.ToggleLabel (BindingResolver.resolveTextSource sources spec.Label) ]
 
     /// A `Select`. Single: the placeholder (when declared) and the options,
     /// the chosen one `Selected`; multi (Phase 291): `multiple`, the options

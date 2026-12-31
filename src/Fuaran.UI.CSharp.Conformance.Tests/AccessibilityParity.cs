@@ -70,7 +70,7 @@ internal static class A11yOracle
     internal static string Card() => Enc(FsFactory.card<object>("c", FsDefaults.card<object>()));
     internal static string Dashboard() => Enc(FsFactory.dashboard<object>("d", FsDefaults.dashboard<object>()));
     internal static string Button() => Enc(FsFactory.button<object>("b", FsDefaults.button<object>()));
-    internal static string Callout() => Enc(FsFactory.callout<object>("x", FsDefaults.callout));
+    internal static string Callout() => Enc(FsFactory.callout<object>("x", FsDefaults.callout<object>()));
     internal static string Progress() => Enc(FsFactory.progress<object>("p", FsDefaults.progress));
     internal static string Toast() => Enc(FsFactory.toast<object>("t", FsDefaults.toast));
 }

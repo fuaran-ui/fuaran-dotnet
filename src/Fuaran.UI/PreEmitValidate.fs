@@ -4821,6 +4821,14 @@ let private declaresAccessibleName (a11y: Accessibility option) : bool =
 let private interactiveNaming (kind: NodeKind<'Msg>) : (Accessibility option * TextSource * string) option =
     match kind with
     | NodeKind.Button spec -> Some(Defaults.Accessibility.button, spec.Label, "label")
+    | NodeKind.Toggle spec ->
+        Some(
+            Some
+                { Defaults.Accessibility.empty with
+                    Role = Some(AriaRole.Custom "switch") },
+            spec.Label,
+            "label"
+        )
     | NodeKind.Select spec -> Some(Defaults.Accessibility.select, spec.Label, "label")
     | NodeKind.Form spec -> Some(Defaults.Accessibility.form, spec.SubmitLabel, "submitLabel")
     | NodeKind.FileUpload spec -> Some(Defaults.Accessibility.fileUpload, spec.Label, "label")
@@ -8923,6 +8931,7 @@ let private validateLocated
         | NodeKind.Filters spec -> FormRules.filters ctx n spec
         | NodeKind.FileUpload spec -> FormRules.fileUpload ctx n spec
         | NodeKind.Button _ -> ()
+        | NodeKind.Toggle _ -> ()
         | NodeKind.Chart spec -> ChartRules.check ctx n spec
         // The other visualisations are leaves with no pre-emit invariants yet.
         | NodeKind.Map _ -> ()

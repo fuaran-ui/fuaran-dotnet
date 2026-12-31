@@ -520,6 +520,10 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
            | Some i -> valueEntry "Icon" i
            | None -> entry "Icon" None (Some "IconSource option"))
           opaqueFn "OnClick" "Action<'Msg>" ]
+    | NodeKind.Toggle(spec) ->
+        [ textEntry "Label" spec.Label
+          valueEntry "Appearance" (string spec.Appearance)
+          opaqueFn "OnChange" "bool -> Action<'Msg>" ]
     | NodeKind.FileUpload(spec) ->
         [ textEntry "Label" spec.Label
           entry "Accept" (Some(boxNN (String.concat ", " spec.Accept))) (Some "string list (comma-joined for the wire)")

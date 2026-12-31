@@ -7824,6 +7824,20 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2538 (Dismissable `Callout.OnDismiss` and standalone `Input` `NodeKind.Toggle` with `ToggleAppearance = Switch | Checkbox`, `D104`)
+
+**Class: ADDITIVE (optional `CalloutSpec.OnDismiss: Action<'Msg> option`, new `Input` `NodeKind.Toggle of ToggleSpec<'Msg>`, and identity enum `ToggleAppearance = Switch | Checkbox`; rides the standing untagged `0.127.0` draft without raising its class).** Existing trees, `Callout` fixtures without `onDismiss`, and `NodeKind.Switch` conditional branch containers keep encoding and rendering byte-identically.
+
+- **`CalloutSpec.OnDismiss` (`WIRE_FORMAT.md` §3.2, `D104`):**
+  - Appends optional `onDismiss: Action<'Msg> option` to `CalloutSpec<'Msg>` (omitted when `None`). When `Dismissable = true` and `OnDismiss = Some action`, activating the rendered dismiss button dispatches `action` through the runtime's dispatch gate (`CanDispatch`). When `OnDismiss = None`, the rendered button stays byte-identical and inert.
+- **Standalone `NodeKind.Toggle` (`Category = "Input"`, `ToggleSpec<'Msg>`, `ToggleAppearance = Switch | Checkbox`):**
+  - Admitted under `D104` (refuting the initial `SwitchSpec` premise: `NodeKind.Switch` is the `Meta` conditional view-branching container and stays untouched).
+  - Required `label: TextSource` and `value: Binding<bool>`, optional `onChange: (bool -> Action<'Msg>) option`, optional `disabled: Binding<bool> option`, omit-at-default `appearance: ToggleAppearance` (`Switch` default omitted on the wire; explicit `"appearance": "Switch"` accepted leniently per §16 and normalised away on re-encode), and optional `affordance: Affordance option`.
+  - Positional tag sharing (§11.4 / `D40`): `"Toggle"` at node position decodes as `NodeKind.Toggle`; inside `Form.fields[]` / `Filters.items[]` it decodes as `FormFieldKind.Toggle`.
+  - Renders `<label class="fuaran-toggle fuaran-toggle-{switch|checkbox}"><input class="fuaran-toggle-input" type="checkbox" ... /><span class="fuaran-toggle-label">...</span></label>` across all five hosts (`role="switch"` + resolved `aria-checked` at `Switch`; native checkbox role with no `role="switch"` at `Checkbox`). Client activation dispatches `onChange` through `CanDispatch` or writes back to `State` / `Filter` when `onChange` is absent.
+  - F# authoring: `Defaults.toggle`, `Fuaran.toggle`, `Fuaran.checkbox`; C# authoring: `ToggleAppearance`, `Fuaran.Toggle`, `Fuaran.Checkbox`, `CalloutOptions.OnDismiss`; VB vocabulary and C# `EnumMap.Generated.cs` regenerated.
+  - Reference stylesheet vocabulary fingerprint updated to `fv1:51c6067ac0211969` across all five host CSS copies.
+
 ### What rides this slot — Phase 2537 (Streamed text as ops — `TreeOp.AppendText` and `DomPatch.AppendText`)
 
 **Class: ADDITIVE (new `TreeOp.AppendText of NodeId * delta: string`, `OpKind.AppendText`, and `DomPatch.AppendText of nodeId: string * delta: string`; rides the standing untagged `0.127.0` draft without raising its class).** Existing op streams, trees, and server-driven frames keep encoding and applying identically.

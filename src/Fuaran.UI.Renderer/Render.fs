@@ -3631,7 +3631,13 @@ let rec private renderKind
             Emit.plan (ElementPlan.DisplayPlan.skeletonWith emitted truncated)
         | None -> Emit.plan (ElementPlan.DisplayPlan.skeleton spec)
     | NodeKind.Icon spec -> Emit.plan (ElementPlan.DisplayPlan.icon style spec)
-    | NodeKind.Callout spec -> Emit.plan (ElementPlan.DisplayPlan.callout ctx.Sources style spec)
+    | NodeKind.Callout spec ->
+        Emit.planWith
+            (fun point _ ->
+                match point, spec.OnDismiss with
+                | ElementPlan.Attach.CalloutDismiss, Some action -> [ prop.onClick (fun _ -> runAction ctx action) ]
+                | _ -> [])
+            (ElementPlan.DisplayPlan.callout ctx.Sources style spec)
     | NodeKind.Progress spec ->
         let resolution = BindingResolver.resolve ctx.Sources spec.Fraction
 
@@ -3892,6 +3898,7 @@ let rec private renderKind
     | NodeKind.Math spec -> Emit.plan (ElementPlan.DisplayPlan.math spec)
     // -- Input --
     | NodeKind.Button spec -> renderButton ctx style spec semanticAttrs
+    | NodeKind.Toggle spec -> renderToggle ctx spec
     | NodeKind.Select spec -> renderSelect ctx spec
     | NodeKind.Form spec -> renderForm ctx parentNodeId spec
     | NodeKind.Filters spec -> renderFilters ctx spec.Items
@@ -4597,6 +4604,26 @@ and private renderButton
             | ElementPlan.Attach.ButtonClick -> [ prop.onClick (fun _ -> runAction ctx spec.OnClick) ]
             | _ -> [])
         decorated
+
+and private renderToggle (ctx: RenderContext<'Msg>) (spec: ToggleSpec<'Msg>) : RenderedElement =
+    let isDisabled =
+        spec.Disabled
+        |> Option.bind (BindingResolver.tryResolve ctx.Sources)
+        |> Option.defaultValue false
+
+    let onChange: IReactProperty list =
+        [ prop.onChange (fun (next: bool) ->
+              if not isDisabled then
+                  match spec.OnChange with
+                  | Some onChange -> runAction ctx (onChange next)
+                  | None -> writeBackTo ctx spec.Value (Some(box next))) ]
+
+    Emit.planWith
+        (fun point _ ->
+            match point with
+            | ElementPlan.Attach.ToggleChange -> onChange
+            | _ -> [])
+        (ElementPlan.InputPlan.toggle ctx.Sources spec)
 
 and private renderSelect (ctx: RenderContext<'Msg>) (spec: SelectSpec<'Msg>) : RenderedElement =
     // Phase 2290 — the markup is `ElementPlan.InputPlan.select`, shared with

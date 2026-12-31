@@ -23,6 +23,7 @@ lenient-2300-declared-default-enums	ok 70ec37ffcfb5f2d8 763	steps=60 units=828 n
 lenient-2413-select-multiple-false	ok b85b5c00723aff7b 231	steps=19 units=248 nesting=5 parses=1	ok b85b5c00723aff7b 231	recovered=	refused=	ok b85b5c00723aff7b 231
 lenient-2451-panel-1-0	ok 4a5fd0b2e80b0066 840	steps=62 units=844 nesting=9 parses=1	ok 4a5fd0b2e80b0066 840	recovered=	refused=	ok 4a5fd0b2e80b0066 840
 lenient-2451-panel-schedule-1-0	ok c1e06277e5f736a9 352	steps=26 units=348 nesting=6 parses=1	ok c1e06277e5f736a9 352	recovered=	refused=	ok c1e06277e5f736a9 352
+lenient-2538-toggle-explicit-switch	ok 8db5b9d9985038ef 104	steps=11 units=153 nesting=3 parses=1	ok 8db5b9d9985038ef 104	recovered=	refused=	ok 8db5b9d9985038ef 104
 lenient-3159-box-role-card	ok 442e2224f9aa60b1 256	steps=15 units=201 nesting=5 parses=1	ok 442e2224f9aa60b1 256	recovered=	refused=	ok 442e2224f9aa60b1 256
 lenient-3159-box-role-card-preserves-style	ok 3033b3a8b05dc500 185	steps=12 units=182 nesting=3 parses=1	ok 3033b3a8b05dc500 185	recovered=	refused=	ok 3033b3a8b05dc500 185
 lenient-3159-box-role-dashboard	ok 0228086daeda74e5 167	steps=14 units=192 nesting=5 parses=1	ok 0228086daeda74e5 167	recovered=	refused=	ok 0228086daeda74e5 167

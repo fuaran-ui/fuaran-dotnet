@@ -1004,7 +1004,8 @@ let displayNodeKinds =
       "Divider" ]
 
 /// The flat Input primitives.
-let inputNodeKinds = [ "Form"; "Filters"; "Button"; "FileUpload"; "Select" ]
+let inputNodeKinds =
+    [ "Form"; "Filters"; "Button"; "Toggle"; "FileUpload"; "Select" ]
 
 /// The flat Visualisation primitives.
 let visNodeKinds = [ "DataGrid"; "Chart"; "Map" ]
@@ -8645,6 +8646,56 @@ let private decodeFileUploadSpec (path: string) (j: Json) : Result<FileUploadSpe
         | _, _, _, _, _, _, _, _, Error e, _
         | _, _, _, _, _, _, _, _, _, Error e -> Error e
 
+let private decodeToggleAppearance (path: string) (j: Json) : Result<ToggleAppearance, DecodeError> =
+    match j with
+    | JString "Switch" -> Ok ToggleAppearance.Switch
+    | JString "Checkbox" -> Ok ToggleAppearance.Checkbox
+    | JString s -> unknownEnumCase path s "Switch | Checkbox"
+    | _ -> wrongType path "ToggleAppearance ('Switch' | 'Checkbox')"
+
+let private decodeToggleSpec (path: string) (j: Json) : Result<ToggleSpec<obj>, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let labelR =
+            requireField path fields "label" "toggle TextSource label"
+            |> Result.bind (decodeTextSource (path + ".label"))
+
+        let valueR =
+            requireField path fields "value" "Binding<bool>"
+            |> Result.bind (decodeBindingBool (path + ".value"))
+
+        let disabledR =
+            match tryField fields "disabled" with
+            | None -> Ok Option.None
+            | Some v -> decodeBindingBool (path + ".disabled") v |> Result.map Some
+
+        let appearanceR =
+            match tryField fields "appearance" with
+            | None -> Ok ToggleAppearance.Switch
+            | Some v -> decodeToggleAppearance (path + ".appearance") v
+
+        // Phase 2538 — a standalone Toggle sets a boolean slot (WIRE_FORMAT §31.2).
+        let affordanceR = decodeOptionalAffordance AffordanceSlotRule.Required path fields
+
+        match labelR, valueR, disabledR, appearanceR, affordanceR with
+        | Ok label, Ok value, Ok disabled, Ok appearance, Ok affordance ->
+            Ok
+                { Label = label
+                  Value = value
+                  OnChange =
+                    (match tryField fields "onChange" with
+                     | Some _ -> Some(fun _ -> Action.Chain [])
+                     | None -> Option.None)
+                  Disabled = disabled
+                  Appearance = appearance
+                  Affordance = affordance }
+        | Error e, _, _, _, _
+        | _, Error e, _, _, _
+        | _, _, Error e, _, _
+        | _, _, _, Error e, _
+        | _, _, _, _, Error e -> Error e
+
 let private decodeInputKind (path: string) (j: Json) : Result<NodeKind<obj>, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
@@ -8659,6 +8710,7 @@ let private decodeInputKind (path: string) (j: Json) : Result<NodeKind<obj>, Dec
                 traverseIndexed (fun i item -> decodeFilterSpec (sprintf "%s.items[%d]" path i) item) xs)
             |> Result.map (fun items -> NodeKind.Filters { Items = items })
         | Ok "Button" -> decodeButtonSpec path j |> Result.map NodeKind.Button
+        | Ok "Toggle" -> decodeToggleSpec path j |> Result.map NodeKind.Toggle
         | Ok "FileUpload" -> decodeFileUploadSpec path j |> Result.map NodeKind.FileUpload
         | Ok "Select" -> decodeSelectSpec path j |> Result.map NodeKind.Select
         | Ok s -> unknownDuCase path s (String.concat " | " inputNodeKinds)
@@ -12595,6 +12647,7 @@ module Coerce =
     let tryIconSourceOption (v: obj) : Result<IconSource option, DecodeError> = viaJsonOpt decodeIconSource v
 
     let tryOrientation (v: obj) : Result<Orientation, DecodeError> = viaJson decodeOrientation v
+    let tryToggleAppearance (v: obj) : Result<ToggleAppearance, DecodeError> = viaJson decodeToggleAppearance v
     let tryTone (v: obj) : Result<ToneVariant, DecodeError> = viaJson decodeTone v
 
     /// `Icon.Size : IconSize` (Phase 821) — the UpdateProp twin of

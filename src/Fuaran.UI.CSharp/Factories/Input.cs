@@ -92,6 +92,28 @@ public static partial class Fuaran
                 options.SubmitLabel.Inner,
                 Fs.None<global::Fuaran.UI.Generated.Binding<bool>>())));
 
+    /// <summary>A standalone boolean toggle outside a form (default appearance: <see cref="ToggleAppearance.Switch"/>).</summary>
+    public static FuaranNode Toggle(ToggleOptions options) =>
+        new(FsFactory.toggle<object>(
+            options.Id,
+            // Generated ToggleSpec ctor is Generated.fs declaration order (Label,
+            // Value, OnChange, Disabled, Appearance, Affordance).
+            new FsGen.ToggleSpec<object>(
+                options.Label.Inner,
+                options.Value?.Inner
+                    ?? global::Fuaran.UI.Generated.Binding<bool>.NewStatic(
+                        Microsoft.FSharp.Core.FSharpOption<bool>.Some(false)),
+                Fs.None<Microsoft.FSharp.Core.FSharpFunc<bool, FsAction>>(),
+                options.Disabled is { } d
+                    ? Fs.Some(d.Inner)
+                    : Fs.None<global::Fuaran.UI.Generated.Binding<bool>>(),
+                EnumMap.ToFs(options.Appearance),
+                Fs.None<FsGen.Affordance>())));
+
+    /// <summary>A standalone checkbox outside a form (<see cref="ToggleAppearance.Checkbox"/>).</summary>
+    public static FuaranNode Checkbox(ToggleOptions options) =>
+        Toggle(options with { Appearance = ToggleAppearance.Checkbox });
+
     /// <summary>A single-select dropdown.</summary>
     public static FuaranNode Select(SelectOptions options) =>
         new(FsFactory.select<object>(
@@ -564,4 +586,23 @@ public sealed record FileUploadOptions
     /// construction, so a ceiling there is inert rather than wrong. It must be
     /// positive.</summary>
     public int? MaxFiles { get; init; }
+}
+
+/// <summary>Options for <see cref="Fuaran.Toggle"/> and <see cref="Fuaran.Checkbox"/>.</summary>
+public sealed record ToggleOptions
+{
+    /// <summary>The node id.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>The toggle label.</summary>
+    public required Text Label { get; init; }
+
+    /// <summary>The boolean value binding; defaults to static <c>false</c>.</summary>
+    public Binding<bool>? Value { get; init; }
+
+    /// <summary>Optional disabled binding.</summary>
+    public Binding<bool>? Disabled { get; init; }
+
+    /// <summary>Visual presentation and semantic ARIA role; defaults to <see cref="ToggleAppearance.Switch"/>.</summary>
+    public ToggleAppearance Appearance { get; init; } = ToggleAppearance.Switch;
 }

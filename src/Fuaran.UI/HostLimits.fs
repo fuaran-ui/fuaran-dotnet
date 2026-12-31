@@ -268,6 +268,7 @@ module HostLimits =
         | NodeKind.Badge _
         | NodeKind.Sparkline _
         | NodeKind.Callout _
+        | NodeKind.Toggle _
         | NodeKind.Progress _
         | NodeKind.Skeleton _
         | NodeKind.Icon _

@@ -129,6 +129,7 @@ let all: Classification list =
       sv "NodeKind.Form" // OnSubmit is an Action (wire-survivable)
       sv "NodeKind.Filters"
       sv "NodeKind.Button" // OnClick is an Action (wire-survivable)
+      pt "NodeKind.Toggle" writeBack // OnChange closure erases; value writes back to State/Filter
       pt "NodeKind.FileUpload" None // OnSelect closure carries a non-scalar payload — host wiring
       pt "NodeKind.Select" writeBack // OnChange / OnChangeMulti closures erase
 

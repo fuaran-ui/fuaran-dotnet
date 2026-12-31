@@ -390,6 +390,7 @@ and private renderKind
     | NodeKind.Math spec -> Markup.ofPlan (ElementPlan.DisplayPlan.math spec)
     // -- Input --
     | NodeKind.Button spec -> Markup.ofPlan (ElementPlan.InputPlan.button ctx.Sources style spec semanticAttrs)
+    | NodeKind.Toggle spec -> Markup.ofPlan (ElementPlan.InputPlan.toggle ctx.Sources spec)
     | NodeKind.Select spec -> Markup.ofPlan (ElementPlan.InputPlan.select ctx.Sources spec)
     | NodeKind.Form spec ->
         Markup.ofPlan (

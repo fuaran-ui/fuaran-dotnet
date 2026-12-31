@@ -299,7 +299,7 @@ DisplayKind =
 | Metric { label:TextSource; value:Binding_float; comparisons?:MetricComparison[]; format?:CellFormat; icon?:str; subtext?:TextSource; trend?:Binding_float; trendFormat?:CellFormat; trendPolarity?:TrendPolarity }
 | Badge { label:TextSource }
 | Sparkline { source:Binding_list_float }
-| Callout { body:TextSource; dismissable?:bool; heading?:TextSource; icon?:str }
+| Callout { body:TextSource; dismissable?:bool; heading?:TextSource; icon?:str; onDismiss?:Action }
 | Progress { fraction:Binding_float; caveat?:TextSource; indeterminate?:bool; label?:TextSource }
 | Skeleton { rows:int }
 | Icon { icon:str; label?:str; size?:"Small"|"Medium"|"Large" }
@@ -320,6 +320,7 @@ InputKind =
 | Form { fields:FormField[]; onSubmit:Action; submitLabel:TextSource; disabled?:Binding_bool }
 | Filters { items:FilterSpec[] }
 | Button { label:TextSource; onClick:Action; affordance?:Affordance; disabled?:Binding_bool; icon?:str }
+| Toggle { label:TextSource; value:Binding_bool; affordance?:Affordance; appearance?:"Switch"|"Checkbox"; disabled?:Binding_bool }
 | FileUpload { accept:str[]; label:TextSource; acceptPaste?:bool; capture?:"Camera"|"Microphone"; destination?:str; disabled?:Binding_bool; dropTarget?:bool; maxBytes?:int; maxFiles?:int; multiple?:bool }
 | Select { label:TextSource; source:Binding_list_SelectOption; affordance?:Affordance; disabled?:Binding_bool; groups?:SelectOptionGroup[]; multiple?:bool; placeholder?:TextSource; value?:Binding_str_choice; values?:Binding_list_str }
 VisKind =

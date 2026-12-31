@@ -417,11 +417,12 @@ let drawing: DrawingSpec =
 
 let skeleton: SkeletonSpec = { Rows = 3 }
 
-let callout: CalloutSpec =
+let callout<'Msg> : CalloutSpec<'Msg> =
     { Heading = Option.None
       Body = emptyLiteral
       Icon = Option.None
-      Dismissable = false }
+      Dismissable = false
+      OnDismiss = Option.None }
 
 let progress: ProgressSpec =
     { Fraction = Binding.Static(Some 0.0)
@@ -437,6 +438,17 @@ let button<'Msg> : ButtonSpec<'Msg> =
       Icon = Option.None
       Tooltip = Option.None
       Disabled = Option.None
+      Affordance = Option.None }
+
+/// Phase 2538 (D104) — standalone boolean toggle outside `Form` / `Filters`.
+/// `OnChange = None` arms the renderer's `State` / `Filter` write-back default;
+/// `Appearance = ToggleAppearance.Switch` omits on the wire.
+let toggle<'Msg> : ToggleSpec<'Msg> =
+    { Label = emptyLiteral
+      Value = Binding.Static(Some false)
+      OnChange = Option.None
+      Disabled = Option.None
+      Appearance = ToggleAppearance.Switch
       Affordance = Option.None }
 
 let select<'Msg> : SelectSpec<'Msg> =

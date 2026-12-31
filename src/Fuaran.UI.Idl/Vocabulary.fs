@@ -72,6 +72,13 @@ let private linkProtection = Declare.enumWith "LinkProtection" [ "Email", "email
 
 let private orientation = Declare.enumOf "Orientation" [ "Vertical"; "Horizontal" ]
 
+/// `Toggle.appearance` — the visual presentation and semantic ARIA role of a
+/// standalone `NodeKind.Toggle` input control (D104, Phase 2538): `Switch`
+/// renders a switch (`role="switch"` with resolved `aria-checked`) and omits on
+/// the wire; `Checkbox` renders a native checkbox (`<input type="checkbox">`).
+let private toggleAppearance =
+    Declare.enumOf "ToggleAppearance" [ "Switch"; "Checkbox" ]
+
 /// `Box.role` — the container's HTML landmark role (D78: Group is the plain
 /// `<div>` default and is omitted on the wire; the six landmark roles select
 /// `<section>`, `<main>`, `<nav>`, `<aside>`, `<header>`, and `<footer>`, all
@@ -2933,7 +2940,10 @@ let displayKinds: IdlKind list =
           [ req "body" TS
             omit "dismissable" TBool (VBool false)
             opt "heading" TS
-            opt "icon" icon ] }
+            opt "icon" icon
+            // Phase 2538 (D104) — appended at the end of Callout's fields; absent
+            // means the dismiss button is inert (preserving pre-2538 behaviour).
+            opt "onDismiss" (TUnion("Action", [])) ] }
       { Tag = "Progress"
         Category = "Display"
         Annotations = Annotations.Empty
@@ -3203,6 +3213,20 @@ let inputKinds: IdlKind list =
             hostOnly "tooltip" "TextSource option" "None"
             opt "disabled" (bindingOf TBool)
             // Phase 2517 — appended, absent-at-`None`. WIRE_FORMAT §31.
+            opt "affordance" (TRecord("Affordance", [])) ] }
+      // Phase 2538 (D104) — standalone boolean input control outside Form/Filters.
+      // Positional tag sharing (§11.4 / D40): `Toggle` at node position is this
+      // Input kind; `Toggle` inside `Form.fields[]` / `Filters.items[]` is
+      // `FormFieldKind.Toggle`. `appearance` omits at `Switch`.
+      { Tag = "Toggle"
+        Category = "Input"
+        Annotations = Annotations.Empty
+        Fields =
+          [ req "label" (TUnion("TextSource", []))
+            req "value" (bindingOf TBool)
+            opt "onChange" (handlerOf "bool" "boolean")
+            opt "disabled" (bindingOf TBool)
+            omit "appearance" (TEnum "ToggleAppearance") (VEnum "Switch")
             opt "affordance" (TRecord("Affordance", [])) ] }
       { Tag = "Select"
         Category = "Input"
@@ -4511,6 +4535,7 @@ let private declared: Idl =
       Enums =
         [ linkProtection
           orientation
+          toggleAppearance
           boxRole
           boxKey
           mathDisplay
@@ -4787,6 +4812,8 @@ let private docs: (string * string) list =
       "Whether the callout offers a close affordance. Omitted means `false` (the opposite default to `Toast.dismissable`)."
       "kind-field:Callout.heading", "An optional title shown above the body. Omitted means no heading."
       "kind-field:Callout.icon", "An optional icon name shown beside the message. Omitted means no icon."
+      "kind-field:Callout.onDismiss",
+      "An optional `Action` dispatched through the runtime's gate when the reader activates the dismiss button of a `dismissable` callout. Omitted means the dismiss button is inert."
       "kind:Chart", "Visualisation kind (§4b): a chart of bound rows, plotting `yFields` against `xField`."
       "kind-field:Chart.kind",
       "The chart type: line, bar, area, pie, scatter, heatmap, donut, histogram, box plot, range bar, treemap, Sankey or choropleth map."
@@ -5218,6 +5245,19 @@ let private docs: (string * string) list =
       "Whether the toast offers a close affordance. Omitted means `true` (the opposite default to `Callout.dismissable`)."
       "kind-field:Toast.message", "The notification text."
       "kind-field:Toast.open", "Whether the toast is shown; resolving `true` shows it."
+      "kind:Toggle",
+      "Input kind (§4b): a standalone boolean toggle outside a `Form` or `Filters`, rendered as a switch (`appearance: Switch`, the default) or a checkbox (`appearance: Checkbox`)."
+      "kind-field:Toggle.label", "The visible and accessible label of the toggle."
+      "kind-field:Toggle.value",
+      "The boolean binding holding the toggle's current state; when `onChange` is absent and `value` targets `State` or `Filter`, toggling writes the new boolean back."
+      "kind-field:Toggle.onChange",
+      "An optional in-process handler called with the new boolean value when toggled; travels on the wire as a `\"<closure>\"` sentinel. Omitted falls back to writing `value` back when bound to `State` or `Filter`."
+      "kind-field:Toggle.disabled",
+      "A binding that disables the toggle while it resolves to `true`. Omitted means always enabled."
+      "kind-field:Toggle.appearance",
+      "Visual presentation and semantic role: `Switch` (`role=\"switch\"`, omitted on the wire) or `Checkbox` (native checkbox role)."
+      "kind-field:Toggle.affordance",
+      "The operability `Affordance` declaring how an agent-initiated instruction may address this control (§31). Omitted means none beyond what the node already says."
       "kind:Tree",
       "Display kind (§4b): a hierarchy of `TreeItem` rows the reader walks with one focus, opening and closing rows, following the WAI-ARIA tree pattern."
       "kind-field:Tree.expandedStateKey",
@@ -6430,6 +6470,11 @@ let private docs: (string * string) list =
       "enum:Orientation", "A layout axis: vertical or horizontal."
       "enum-case:Orientation.Vertical", "Laid out top to bottom."
       "enum-case:Orientation.Horizontal", "Laid out side by side."
+      "enum:ToggleAppearance", "Visual presentation and semantic ARIA role of a standalone `Toggle` input control."
+      "enum-case:ToggleAppearance.Switch",
+      "Renders as a switch (`role=\"switch\"` with resolved `aria-checked`); the default, omitted on the wire."
+      "enum-case:ToggleAppearance.Checkbox",
+      "Renders as a native checkbox (`<input type=\"checkbox\">` with native checkbox role)."
       "enum:RelativeTimeUnit", "The unit a relative time is expressed in, such as \"3 days ago\"."
       "enum-case:RelativeTimeUnit.Second", "Seconds."
       "enum-case:RelativeTimeUnit.Minute", "Minutes."

@@ -2472,4 +2472,118 @@ let slotsOfBindingTests =
                       | Ok _ -> ()
                       | Error e ->
                           failtestf "getBindingValue on %s (%s).%s failed: %A" (Kind.wireTag n.Kind) n.Id slot e
+          }
+
+          test "Phase 2538 (D104): Callout.OnDismiss renders inert without action and attaches behaviour with action" {
+              let inertNode: Node<obj> =
+                  Fuaran.callout
+                      "c-inert"
+                      { Defaults.callout<obj> with
+                          Body = TextSource.Literal "Info"
+                          Dismissable = true
+                          OnDismiss = None }
+
+              let wiredNode: Node<obj> =
+                  Fuaran.callout
+                      "c-wired"
+                      { Defaults.callout<obj> with
+                          Body = TextSource.Literal "Info"
+                          Dismissable = true
+                          OnDismiss = Some(Action.Call("alerts.dismiss", None, None)) }
+
+              let nonDismissable: Node<obj> =
+                  Fuaran.callout
+                      "c-nodismiss"
+                      { Defaults.callout<obj> with
+                          Body = TextSource.Literal "Info"
+                          Dismissable = false
+                          OnDismiss = Some(Action.Call("alerts.dismiss", None, None)) }
+
+              let inertPlan =
+                  Fuaran.UI.Renderer.ElementPlan.DisplayPlan.callout
+                      Fuaran.UI.Renderer.BindingResolver.empty
+                      Defaults.style
+                      (match inertNode.Kind with
+                       | NodeKind.Callout s -> s
+                       | _ -> failwith "expected Callout")
+
+              let wiredPlan =
+                  Fuaran.UI.Renderer.ElementPlan.DisplayPlan.callout
+                      Fuaran.UI.Renderer.BindingResolver.empty
+                      Defaults.style
+                      (match wiredNode.Kind with
+                       | NodeKind.Callout s -> s
+                       | _ -> failwith "expected Callout")
+
+              let inertHtml = Fuaran.UI.Renderer.Server.Render.renderStatic inertNode
+              let wiredHtml = Fuaran.UI.Renderer.Server.Render.renderStatic wiredNode
+              let noDismissHtml = Fuaran.UI.Renderer.Server.Render.renderStatic nonDismissable
+
+              Expect.isTrue
+                  (inertHtml.Contains("""<button class="fuaran-callout-dismiss" aria-label="Dismiss">×</button>"""))
+                  "inert dismissable callout renders exact pre-2538 dismiss button"
+
+              Expect.isTrue
+                  (wiredHtml.Contains("""<button class="fuaran-callout-dismiss" aria-label="Dismiss">×</button>"""))
+                  "wired dismissable callout renders matching SSR dismiss button"
+
+              Expect.isFalse
+                  (noDismissHtml.Contains("fuaran-callout-dismiss"))
+                  "non-dismissable callout omits dismiss button even if OnDismiss is set"
+
+              let rec hasBehaviour (point: string) (plan: Fuaran.UI.Renderer.ElementPlan.Plan<unit>) =
+                  match plan with
+                  | Fuaran.UI.Renderer.ElementPlan.Plan.Element el ->
+                      let here =
+                          el.Props
+                          |> List.exists (function
+                              | Fuaran.UI.Renderer.ElementPlan.Prop.Behaviour(p, _) -> p = point
+                              | _ -> false)
+
+                      here
+                      || (match el.Content with
+                          | Fuaran.UI.Renderer.ElementPlan.Content.Children cs -> cs |> List.exists (hasBehaviour point)
+                          | _ -> false)
+                  | _ -> false
+
+              Expect.isFalse (hasBehaviour "callout-dismiss" inertPlan) "inert callout attaches no behaviour"
+              Expect.isTrue (hasBehaviour "callout-dismiss" wiredPlan) "wired callout attaches callout-dismiss"
+          }
+
+          test "Phase 2538 (D104) a11y harness: standalone Toggle Switch vs Checkbox role outside Form" {
+              let switchNode: Node<obj> =
+                  Fuaran.toggle
+                      "tog-sw"
+                      { Defaults.toggle<obj> with
+                          Label = TextSource.Literal "Enable alerts"
+                          Value = Binding.Static(Some true) }
+
+              let checkboxNode: Node<obj> =
+                  Fuaran.checkbox
+                      "tog-cb"
+                      { Defaults.toggle<obj> with
+                          Label = TextSource.Literal "Include archived rows"
+                          Value = Binding.Static(Some false) }
+
+              let switchHtml = Fuaran.UI.Renderer.Server.Render.renderStatic switchNode
+              let checkboxHtml = Fuaran.UI.Renderer.Server.Render.renderStatic checkboxNode
+
+              Expect.isTrue (switchHtml.Contains("fuaran-kind-toggle")) "switch wrapper has fuaran-kind-toggle"
+              Expect.isTrue (switchHtml.Contains("fuaran-toggle fuaran-toggle-switch")) "switch label class"
+              Expect.isTrue (switchHtml.Contains("role=\"switch\"")) "switch appearance emits role=switch"
+
+              Expect.isTrue
+                  (switchHtml.Contains("aria-checked=\"true\""))
+                  "switch appearance emits resolved aria-checked"
+
+              Expect.isTrue (checkboxHtml.Contains("fuaran-kind-toggle")) "checkbox wrapper has fuaran-kind-toggle"
+              Expect.isTrue (checkboxHtml.Contains("fuaran-toggle fuaran-toggle-checkbox")) "checkbox label class"
+              Expect.isTrue (checkboxHtml.Contains("type=\"checkbox\"")) "checkbox renders native input type=checkbox"
+
+              Expect.isFalse
+                  (checkboxHtml.Contains("role=\"switch\""))
+                  "checkbox appearance omits role=switch for native checkbox role"
+
+              Expect.isFalse (checkboxHtml.Contains("<form")) "standalone checkbox renders outside any Form"
+              Expect.isTrue (checkboxHtml.Contains("Include archived rows")) "checkbox label provides accessible name"
           } ]

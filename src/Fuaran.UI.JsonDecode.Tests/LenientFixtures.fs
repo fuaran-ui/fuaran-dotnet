@@ -1162,4 +1162,12 @@ let all: LenientFixture list =
         VerboseJson =
           """{"id":"len-3160-wins","kind":{"$type":"Box","children":[{"id":"w-btn","kind":{"$type":"Button","label":"Run","onClick":{"$type":"Chain","ops":[]}},"style":{"appearance":"Outline","tone":"Warning"}},{"id":"w-hdg","kind":{"$type":"Heading","level":2,"text":"Sub"},"style":{"role":"Caption"}},{"id":"w-met","kind":{"$type":"Metric","label":"KPI","value":{"$type":"Static","value":42}},"style":{"emphasis":"Loud","tone":"Critical","weight":"Spacious"}}],"layout":{"$type":"Auto"}}}"""
         Description =
-          "§16 / D79 (Phase 3160) — explicit non-default Node.Style axes win over legacy per-spec fields while default axes still absorb legacy values" } ]
+          "§16 / D79 (Phase 3160) — explicit non-default Node.Style axes win over legacy per-spec fields while default axes still absorb legacy values" }
+
+      { Id = "lenient-2538-toggle-explicit-switch"
+        LenientJson =
+          """{"id":"len-2538-tog","kind":{"$type":"Toggle","appearance":"Switch","label":{"$type":"Literal","text":"Alerts"},"value":{"$type":"Static","value":true}}}"""
+        VerboseJson =
+          """{"id":"len-2538-tog","kind":{"$type":"Toggle","label":{"$type":"Literal","text":"Alerts"},"value":{"$type":"Static","value":true}}}"""
+        Description =
+          "§16 / D104 (Phase 2538) — explicit default Toggle.appearance \"Switch\" is accepted leniently and normalises away on re-encode" } ]
