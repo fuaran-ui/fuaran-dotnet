@@ -8,6 +8,7 @@ the real generation endpoint or the local mock.
 dotnet tool install -g Fuaran.UI.Cli
 fuaran generate "a metric strip showing revenue" --mock   # offline, no secret
 fuaran validate tree.json                                  # canonical-schema check
+fuaran verify figure.recipe.json                           # re-evaluate a recipe & check result + stamp
 fuaran scaffold --target fsharp                            # F#/Fable integration boilerplate
 fuaran design-system export --theme default --out ./ds     # the language as a design-system bundle
 fuaran colour-designer compile --preset mineral-and-copper --emit-brand-css --out ./cd  # compile preset/recipe/brief
@@ -22,6 +23,13 @@ fuaran colour-designer preview --preset mineral-and-copper --out ./p # render @d
   the real endpoint (env config) or the local mock (`--mock`, no secret).
 - **`validate <file>`** — wire JSON → pass/fail + canonical decode diagnostics,
   via `Fuaran.UI.Ops`.
+- **`verify <recipe.json> [--spec-hash <sha256:...>] [--tree <tree.json> [--node <id>]]`**
+  (also `recipe verify ...`) — decodes a canonical `FuaranRecipeV1` export,
+  re-evaluates its pipeline over its disclosed source rows with the reference
+  evaluator (`Fuaran.UI.Recipe`), and checks that the resulting rows and
+  provenance stamp match (exit `0`). Reports typed failures naming `source`,
+  `pipeline`, `result`, `stamp`, `undisclosed-source`, or `invalid-format`
+  (exit `1`; usage or missing-file errors exit `2`).
 - **`scaffold --target fsharp`** — the F#/Fable integration boilerplate
   (turn-loop over the endpoint, rendered through `Fuaran.UI.Renderer`;
   server-proxied).

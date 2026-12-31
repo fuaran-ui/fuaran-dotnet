@@ -172,3 +172,167 @@ let scaffoldFormTests =
               Expect.equal code 0 "exit"
               Expect.stringContains out "\"id\":\"f1\"" "form id flag"
           } ]
+
+/// Phase 2778 (D103) — `fuaran verify <recipe.json>` (and `fuaran recipe verify <recipe.json>`).
+[<Tests>]
+let recipeVerifyCliTests =
+    let salesTable: Fuaran.Core.Table =
+        match
+            Fuaran.Core.ColumnCodec.decode
+                """{"columns":{"region":{"validity":[true,true],"values":["North","South"]},"revenue":{"validity":[true,true],"values":[100.0,150.0]}},"schema":[{"name":"region","type":"string"},{"name":"revenue","type":"float"}]}"""
+        with
+        | Ok(Fuaran.Core.DataSource.Embedded t) -> t
+        | other -> failwithf "unexpected decode: %A" other
+
+    let chartSpec =
+        { Fuaran.UI.Defaults.chart<obj> with
+            Kind = Fuaran.UI.Types.ChartKind.Bar
+            XField = "region"
+            YFields = [ "total" ]
+            Exportable = true
+            Source =
+                Fuaran.UI.Types.Binding.Transform(
+                    Fuaran.UI.Types.TransformSource.Data(Fuaran.Core.DataSource.Embedded salesTable),
+                    [ Fuaran.Compute.Transform.GroupBy(
+                          [ "region" ],
+                          [ { Name = "total"
+                              Fn = Fuaran.Core.Sum
+                              Of = "revenue"
+                              Weight = None } ]
+                      )
+                      Fuaran.Compute.Transform.Sort [ Fuaran.Compute.Slot.Lit "region", Fuaran.Compute.Asc ] ],
+                    None
+                ) }
+
+    let figureNode = Fuaran.UI.Fuaran.chart "cli-sales" chartSpec
+
+    let validRecipe =
+        match
+            Fuaran.UI.Recipe.forChart
+                Fuaran.UI.Recipe.SourceDisclosure.ResultOnly
+                (Fuaran.UI.Recipe.RecipeSources.ofTable salesTable)
+                chartSpec
+        with
+        | Ok r -> r
+        | Error e -> failwithf "%s" (Fuaran.UI.Recipe.RecipeBuildRefusal.describe e)
+
+    testList
+        "verify (Phase 2778)"
+        [ test "verify and recipe verify pass a valid recipe and preserve recipe cookbook stub" {
+              let path =
+                  writeTemp $"fuaran-recipe-{System.Guid.NewGuid():N}.json" (Fuaran.UI.Recipe.encode validRecipe)
+
+              let code1, out1 = Commands.dispatch [ "verify"; path ]
+              let code2, out2 = Commands.dispatch [ "recipe"; "verify"; path ]
+              let code3, out3 = Commands.dispatch [ "recipe"; "metric strip" ]
+              File.Delete path
+
+              Expect.equal code1 0 "fuaran verify exits 0"
+              Expect.stringContains out1 "verified (FuaranRecipeV1)" "prints verified summary"
+              Expect.equal (code2, out2) (code1, out1) "fuaran recipe verify matches fuaran verify"
+              Expect.equal code3 0 "fuaran recipe <query> still delegates to cookbook stub"
+              Expect.stringContains out3 "@fuaran-ui/cli recipe" "cookbook stub preserved"
+          }
+
+          test "verify --tree checks specHash against single-figure and multi-figure trees" {
+              let recipePath =
+                  writeTemp $"fuaran-recipe-{System.Guid.NewGuid():N}.json" (Fuaran.UI.Recipe.encode validRecipe)
+
+              let singleTreePath =
+                  writeTemp $"fuaran-tree-{System.Guid.NewGuid():N}.json" (Fuaran.UI.Generated.encodeNode figureNode)
+
+              let otherChart =
+                  Fuaran.UI.Fuaran.chart
+                      "other-chart"
+                      { chartSpec with
+                          Title = Some(Fuaran.UI.Types.TextSource.Literal "Other") }
+
+              let multiTree =
+                  Fuaran.UI.Fuaran.box
+                      "root"
+                      { Fuaran.UI.Defaults.box<obj> with
+                          Children = [ figureNode; otherChart ] }
+
+              let multiTreePath =
+                  writeTemp
+                      $"fuaran-multitree-{System.Guid.NewGuid():N}.json"
+                      (Fuaran.UI.Generated.encodeNode multiTree)
+
+              let cOk, _ = Commands.dispatch [ "verify"; recipePath; "--tree"; singleTreePath ]
+
+              let cAmbig, outAmbig =
+                  Commands.dispatch [ "verify"; recipePath; "--tree"; multiTreePath ]
+
+              let cNamedOk, _ =
+                  Commands.dispatch [ "verify"; recipePath; "--tree"; multiTreePath; "--node"; "cli-sales" ]
+
+              let cWrongNode, outWrongNode =
+                  Commands.dispatch [ "verify"; recipePath; "--tree"; multiTreePath; "--node"; "other-chart" ]
+
+              File.Delete recipePath
+              File.Delete singleTreePath
+              File.Delete multiTreePath
+
+              Expect.equal cOk 0 "single figure tree matches"
+              Expect.equal cAmbig 2 "multi-figure tree without --node is a usage error"
+              Expect.stringContains outAmbig "--node" "asks for --node"
+              Expect.equal cNamedOk 0 "multi-figure tree with matching --node passes"
+              Expect.equal cWrongNode 1 "mismatched figure specHash exits 1"
+              Expect.stringContains outWrongNode "[stamp]" "names stamp mismatch"
+          }
+
+          test
+              "verify reports typed failures for source, pipeline, result, stamp, undisclosed-source, and invalid-format" {
+              let tamperedSource =
+                  match
+                      Fuaran.Core.ColumnCodec.decode
+                          """{"columns":{"region":{"validity":[true,true],"values":["North","South"]},"revenue":{"validity":[true,true],"values":[999.0,150.0]}},"schema":[{"name":"region","type":"string"},{"name":"revenue","type":"float"}]}"""
+                  with
+                  | Ok(Fuaran.Core.DataSource.Embedded t) -> { validRecipe with Source = Some t }
+                  | other -> failwithf "%A" other
+
+              let tamperedPipeline = { validRecipe with Pipeline = [] }
+
+              let tamperedResult =
+                  match
+                      Fuaran.Core.ColumnCodec.decode
+                          """{"columns":{"region":{"validity":[true],"values":["North"]},"total":{"validity":[true],"values":[1.0]}},"schema":[{"name":"region","type":"string"},{"name":"total","type":"float"}]}"""
+                  with
+                  | Ok(Fuaran.Core.DataSource.Embedded t) -> { validRecipe with Result = t }
+                  | other -> failwithf "%A" other
+
+              let tamperedStamp =
+                  { validRecipe with
+                      Stamp =
+                          { validRecipe.Stamp with
+                              EvaluatorVersion = "pipeline-eval@99" } }
+
+              let undisclosed =
+                  { validRecipe with
+                      Source = None
+                      Stamp =
+                          { validRecipe.Stamp with
+                              SourceFingerprint = None } }
+
+              let cases =
+                  [ Fuaran.UI.Recipe.encode tamperedSource, "[source]"
+                    Fuaran.UI.Recipe.encode tamperedPipeline, "[pipeline]"
+                    Fuaran.UI.Recipe.encode tamperedResult, "[result]"
+                    Fuaran.UI.Recipe.encode tamperedStamp, "[stamp]"
+                    Fuaran.UI.Recipe.encode undisclosed, "[undisclosed-source]"
+                    "{bad json", "[invalid-format]" ]
+
+              for payload, expectedTag in cases do
+                  let path = writeTemp $"fuaran-bad-{System.Guid.NewGuid():N}.json" payload
+                  let code, out = Commands.verify [ path ]
+                  File.Delete path
+                  Expect.equal code 1 $"exit 1 for {expectedTag}"
+                  Expect.stringContains out expectedTag $"output carries {expectedTag}"
+          }
+
+          test "verify usage and missing-file errors exit 2" {
+              Expect.equal (fst (Commands.verify [])) 2 "missing file arg"
+              Expect.equal (fst (Commands.verify [ "no-such-recipe.json" ])) 2 "missing file on disk"
+              Expect.equal (fst (Commands.verify [ "r.json"; "--bogus" ])) 2 "unknown flag"
+              Expect.equal (fst (Commands.verify [ "--help" ])) 0 "--help exits 0"
+          } ]

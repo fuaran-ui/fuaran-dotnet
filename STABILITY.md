@@ -7839,6 +7839,22 @@ document that declares no ceiling is exactly the control it was.
   - Certified by Phase 2526's 400-seed equivalence law (`LoweringTests.fs`) and Phase 2528's `server-driven/` corpus family + headless Chromium `browser-leg.mjs` (with go-red self-test perturbation).
   - Streamed 32,000-character measurement (`2,000 × 16`-char deltas): server `.NET` Release `0.0041 ms` mean / `0.0051 ms` p95 / `0.0036 ms` tail-100 / `1.25 ms` worst (`133 B` constant frame, `263,786 B` total vs `32,329 B` / `32,671,786 B` whole-node replace); headless Chromium shim `0.0017 ms` mean / `0.60 ms` worst — quoted beside the `5.57 ms` mean / `20.3 ms` worst streamed-Markdown baseline.
 
+### What rides this slot — Phase 2778 (the recipe export: a published figure can be recomputed by its reader)
+
+**Class: wire-neutral; additive `Fuaran.UI.Recipe` module and `fuaran verify` CLI verb, plus one new field (`RecipeSources`) on `RenderPolicy` (riding the standing untagged `0.127.0` breaking-class draft without advancing the version).** Decision `D103` (`docs/DECISIONS.md`).
+
+- **`Fuaran.UI.Recipe` (new, Fable-portable):**
+  - Builds a canonical `FuaranRecipeV1` document (`Recipe.build`, `Recipe.forChart`, `Recipe.forGrid`, `Recipe.encode`, `Recipe.decode`) carrying `source` (and secondary `sources` when `DataSource.Ref` steps are disclosed), canonical wire `pipeline`, active `parameters` (`env`, `lists`, `unbound`), `result` (with D99 withheld-row redaction on charts declaring `withheldField`), and `stamp` (`specHash`, `sourceFingerprint`, `pipelineHash`, `evaluatorVersion = "pipeline-eval@1"`, `loweringVersion = "chart-lowering@1" | "grid-lowering@1" | "binding@1"`), with zero JSON `null` values.
+  - Verifies a recipe offline (`Recipe.verify`, `Recipe.verifyAgainst`, `Recipe.verifyText`, `Recipe.verifyTextAgainst`) by re-evaluating the effective pipeline over the disclosed source rows through `Fuaran.Compute.DataFrame.evalPipelineWithInEnv`, returning typed `RecipeFailure` cases naming `source`, `pipeline`, `result`, `stamp`, `undisclosed-source`, or `invalid-format`.
+- **Host-resolved source disclosure (`Recipe.SourceDisclosure` and `RenderPolicy.RecipeSources`):**
+  - Inline and embedded sources disclose their source rows when export is allowed (`exportable = true` and `RenderPolicy.ReaderExport = Allow`).
+  - Host-resolved sources (`DataSource.Ref`, `Binding.Query`, host-populated `State` / `Filter` / `Selection` slots, and secondary `DataSource.Ref` steps) default to `SourceDisclosure.ResultOnly` (`RenderPolicy.defaults.RecipeSources`), omitting raw source rows and `sourceFingerprint` unless the host explicitly permits the source (`SourceDisclosure.AllowSources` or `SourceDisclosure.AllowAll`).
+  - Full record literals of `RenderPolicy` add `RecipeSources`; callers starting from `{ RenderPolicy.defaults with ... }` are unaffected.
+- **Client and server renderer controls (`Fuaran.UI.Renderer`, `Fuaran.UI.Renderer.Server`, `GridExport`):**
+  - When `GridExport.offered policy spec.Exportable` holds on a `Chart` or bound `DataGrid` computed through `Binding.Transform`, the client renderer draws an `"Export recipe"` button (`.fuaran-grid-export`, `<stem>.recipe.json`, gated by `ActionDescriptor.Export`) beside `"Export CSV"`, and the server renderer emits an inline `data:application/json;charset=utf-8,` download link up to `GridExport.inlineByteLimit` (262,144 UTF-8 bytes), omitting the link above that bound (`SANITIZATION.md`). `RenderPolicy.ReaderExport = Refuse` suppresses both controls and all inline data.
+- **CLI (`Fuaran.UI.Cli`):**
+  - `fuaran verify <recipe.json> [--spec-hash <sha256:...>] [--tree <tree.json> [--node <id>]]` (also reachable as `fuaran recipe verify ...`) verifies a recipe file and exits `0` on match, `1` with `[<kind>]` on mismatch or format/disclosure refusal, and `2` on usage or missing-file errors.
+
 ### What rides this slot — Phase 3041 (Render `SubtreeMemo` stable environment, bounded caches, O(1) selector subscriptions, and equal-write suppression)
 
 **Class: ADDITIVE (behaviour refinement + additive `SubtreeMemo.RenderEnv`, `InnerHtmlPropCache`, `Notify` / `notify`, `isEqualScalar`, and `SubscribeSelector` / `subscribeSelector`; rides the standing untagged `0.127.0` draft without raising its class).** No wire member, node kind, or existing signature breaks.
