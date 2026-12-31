@@ -215,9 +215,9 @@ let private packableProjects =
       "Fuaran.UI.Site"
       "Fuaran.UI.Site.Giraffe"
       // Phase 1698 — the portable AI-connector wire substrate: an ordered
-      // JsonValue model with a byte-stable canonical writer, a host-bridged
+      // JsonValue model with a byte-stable canonical writer and one portable
       // parser, the provider contract records, and the IHttpTransport egress
-      // seam. FSharp.Core + Fable.Core only, and referenced by no other
+      // seam. FSharp.Core + Fuaran.Core.Wire only, and referenced by no other
       // project here: it is a self-contained substrate a host adopts on its
       // own account, published so the wire layer has ONE public home rather
       // than a copy per consumer.

@@ -298,6 +298,12 @@ let main _ =
     for line in gridTextOrder.Lines do
         printfn "%s" line
 
+    // ---- law 27 (Phase 2780): the AI wire reads and writes one text identically on both pipelines ----
+    let aiWire = AiWireLaw.aiWireLaw ()
+
+    for line in aiWire.Lines do
+        printfn "%s" line
+
     let violations =
         Laws.mergeViolations mergeVerdict
         + laneFailures
@@ -328,6 +334,7 @@ let main _ =
         + charts3D.Violations
         + fieldValue.Violations
         + gridTextOrder.Violations
+        + aiWire.Violations
 
     // ---- law 10: a signed page verifies through the published provider ----
     // Phase 2570. Asynchronous, as WebCrypto is: the TOTAL line is printed once

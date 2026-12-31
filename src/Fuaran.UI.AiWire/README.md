@@ -10,14 +10,14 @@ provider mapping cannot be written without:
 
 | | |
 |---|---|
-| `JsonValue` | A JSON value model whose objects preserve **insertion order**, with total `option`-returning accessors that never throw. |
-| `JsonHost` | `serialize` — one canonical byte-stable writer, the same F# on every host. `parse` — bridged to the host engine (`System.Text.Json` on .NET, `JSON.parse` under Fable). |
+| `JsonValue` | A JSON value model whose numbers keep **the digits they were written with** and whose objects preserve **insertion order**, with total `option`-returning accessors that never throw. |
+| `JsonHost` | `serialize`, `parse` and `escape` — one writer and one parser, the same F# on every host. `JsonText.tryParse` is the parse that says why a text was refused. |
 | `Contract` | The provider value types: messages (text and multimodal), tool calls and results, tool definitions, token usage, the response record, capability flags, and a closed `AIProviderError` vocabulary. |
 | `IHttpTransport` | A one-method egress seam over host-agnostic `HttpRequest` / `HttpResponse` records. |
 
-`FSharp.Core` and `Fuaran.Core.Wire` are the only dependencies (plus `Fable.Core`, reached solely from
-the `#if FABLE_COMPILER` arm of the parser). `Fuaran.Core.Wire` is FSharp.Core-only and Fable-clean; the
-writer uses its finite float layout alone, so a number serializes to the same bytes on both hosts. No `System.Net.Http`, no host APIs — so the same source compiles to a .NET server
+`FSharp.Core` and `Fuaran.Core.Wire` are the only dependencies. `Fuaran.Core.Wire` is FSharp.Core-only and
+Fable-clean; the `jnum` builder uses its finite float layout alone, so a float becomes the same digits on both
+hosts. No `System.Net.Http`, no host APIs — so the same source compiles to a .NET server
 host and to a Fable browser host, which is the whole point: one provider mapping, two hosts.
 
 ## Using it
@@ -41,9 +41,9 @@ async {
         // Total navigation: every step returns an option, nothing throws.
         let text =
             JsonHost.parse response.Body
-            |> Option.bind (JsonValue.tryField "content")
+            |> Option.bind (JsonValue.tryMember "content")
             |> Option.bind (JsonValue.tryItem 0)
-            |> Option.bind (JsonValue.tryField "text")
+            |> Option.bind (JsonValue.tryMember "text")
             |> Option.bind JsonValue.asString
 
         return Ok text
@@ -55,13 +55,36 @@ async {
 The host supplies `transport`. On .NET that is a wrapper over a shared `HttpClient`; in a browser it
 is a wrapper over `fetch`. The mapping above does not change between them.
 
-## Two properties worth knowing
+## Reading a number
 
-**Object member order is load-bearing.** `JObject` carries an ordered `(string * JsonValue) list`, not
+`JsonValue.Number` carries the token's text, so nothing is lost before you say which width you want.
+
+| Reader | Answers |
+|---|---|
+| `asInt`, `asInt64` | the integer, exactly, past 2^53 included; `7.0` and `1e3` read as integers, `7.5` does not |
+| `asDecimal` | the decimal, to its 28 significant digits |
+| `asFloat` | the nearest double, which for a token past a double's range is an infinity |
+| `asNumberText` | the token itself |
+
+Each answers `None` for a value it cannot hold. Build a large id with `jint64` and a money amount with
+`jdecimal`: `jnum` takes a float and can only write what a float holds.
+
+## Four properties worth knowing
+
+**The parser treats its input as untrusted.** It reads RFC 8259 and nothing looser, and every malformed text is
+a refusal value, never an exception: `None` from `JsonHost.parse`, a `JsonRefusal` naming what was expected and
+where from `JsonText.tryParse`. Containers nest at most 64 deep and hold at most 1,000,000 entries;
+`JsonText.tryParseWith` takes tighter bounds. A lone surrogate written as an escape is refused.
+
+**One text reads the same everywhere.** The parser does not use the browser's `JSON.parse`, which rounds a large
+integer, moves a key such as `"10"` ahead of the others and drops all but the last of a duplicated key. Here
+members keep the order they arrived in and a duplicate stays visible through `asObject`; `tryMember` answers the
+first.
+
+**Object member order is load-bearing.** `JsonValue.Object` carries an ordered array of members, not
 a `Map`, and `JsonHost.serialize` emits members in that order. A request body therefore serializes to
 the same bytes on .NET and under Fable — which is what makes a cross-host byte-parity claim provable
-rather than a matter of two JSON engines happening to agree. The writer is a single portable
-implementation for exactly this reason; only the *parser* is host-bridged.
+rather than a matter of two JSON engines happening to agree.
 
 **Nothing here retries, and that is a decision.** `AIProviderError.isRetryable` classifies a failure;
 it does not act on one. Whether a rate limit should be retried is the host's call and cannot be made

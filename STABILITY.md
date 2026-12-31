@@ -7824,6 +7824,45 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2780 (the AI wire keeps a number's digits, and one parser reads it on both hosts)
+
+**Class: BREAKING (source-breaking for code that reads or builds a `Fuaran.UI.AiWire` `JsonValue`; rides the standing
+`0.127.0` slot).** No other package changes, and no wire byte moves for a request built from numbers a double holds
+exactly.
+
+`JsonHost.parse` read every number as a `float`, so an integer past 2^53 and a long decimal arrived altered. Under Fable
+it went through `JSON.parse`, which also reordered keys such as `"10"`, kept only the last of a duplicated key and
+admitted a lone surrogate escape. The value model now carries a number as the text it was written with, and the parser
+and the writer are the same code on both hosts.
+
+**What a consumer changes.** Each site is a compile error:
+
+| Before | After |
+|---|---|
+| `JNull`, `JBool b`, `JString s` | `JsonValue.Null`, `JsonValue.Bool b`, `JsonValue.String s` |
+| `JNumber f` in a match | `JsonValue.Number text`; read it with `JsonValue.asFloat`, `asInt`, `asInt64`, `asDecimal` or `asNumberText` |
+| `JNumber f` as a constructor | `jnum f`; `jint64 id` for an id past 2^53, `jdecimal amount` for a money amount |
+| `JArray items`, `JObject members` (lists) | `JsonValue.Array items`, `JsonValue.Object members` (arrays); `jarr` and `jobj` still take lists |
+| `JsonValue.tryField name v` | `JsonValue.tryMember name v` |
+| `JsonValue.asArray v \|> Option.defaultValue []` | `JsonValue.asArray v \|> Option.defaultValue [\|\|]`; it returns `JsonValue[] option` |
+| `JsonValue.asObject v` as a list | the same call returns `(string * JsonValue)[] option` |
+
+`asFloat`, `asInt`, `asString`, `asBool`, `tryItem`, `jnull`, `jbool`, `jint`, `jnum`, `jstr`, `jarr`, `jobj`,
+`JsonHost.parse` and `JsonHost.serialize` keep their names and signatures.
+
+**What changes without a compile error:**
+
+- A parsed number serializes as it was written: `1.0` stays `1.0` where it became `1`, and `1e400` stays `1e400`.
+- `asInt` reads by value from the digits, so its answers for ordinary counts are unchanged.
+- A container past 1,000,000 entries is refused on both hosts. Under Fable, so is nesting past 64 levels, which .NET
+  already refused, and a lone surrogate escape. A lone surrogate written raw in a .NET string now passes through as
+  written; it was refused, and text decoded from UTF-8 cannot carry one.
+- The package no longer references `Fable.Core` directly.
+
+**Added:** `JsonText.tryParse` and `tryParseWith` (the parse that says why, as a `JsonRefusal`, under the bounds given),
+`JsonHost.escape`, `jint64`, `jdecimal`, `asInt64`, `asDecimal`, `asNumberText`, `isNumberToken`, `isIntegralToken`,
+`tryInt64`, `tryUInt64`, `tryDecimal`, `tryFloat`, `size` and `describe` on the `JsonValue` module.
+
 ### What rides this slot — Phase 3363 (`DataGrid` row-varying action cells via `whenField`, `whenEquals`, `disabledField`, `labelField`, `D107`)
 
 **Class: ADDITIVE (four optional `TStr` fields — `whenField`, `whenEquals`, `disabledField`, `labelField` — on `CellKindErased.Button` and `ButtonGroupItem`, plus `RowButton` / `Column.rowButton` / `Column.rowButtons` builders, `GridModel.evalRowButton`, and pre-emit defect `FUARAN219`; rides the standing untagged `0.127.0` draft without raising its class and takes no wire-profile step under §15.4).** Existing `CellKind.Button` and `CellKind.ButtonGroup` documents encode and render 100% byte-identically.

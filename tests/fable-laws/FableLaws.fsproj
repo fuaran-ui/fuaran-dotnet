@@ -99,6 +99,10 @@
     <Compile Include="Charts3DLaw.fs" />
     <!-- Law 26 (Phase 3279): a grid sorts text in one order on both pipelines, which is the evaluator's. -->
     <Compile Include="GridTextOrderLaw.fs" />
+    <!-- Law 27 (Phase 2780): the AI wire reads and writes one text identically on both pipelines, over
+         the cases the .NET suite runs, linked from it. -->
+    <Compile Include="..\..\src\Fuaran.UI.AiTools.Tests\AiWireCases.fs" Link="AiWireCases.fs" />
+    <Compile Include="AiWireLaw.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

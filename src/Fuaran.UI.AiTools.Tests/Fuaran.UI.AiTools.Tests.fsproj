@@ -26,11 +26,17 @@
     <Compile Include="FormFromSchemaTests.fs" />
     <!-- Phase 1889 - binding checks reach the closed loop through getRuntimeErrors, located. -->
     <Compile Include="BindingChecksToolTests.fs" />
+    <!-- Phase 2780 - the AI wire's parser and writer. The cases are linked by tests/fable-laws,
+         which runs them under Node. -->
+    <Compile Include="AiWireCases.fs" />
+    <Compile Include="AiWireTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Ops\Fuaran.UI.Ops.fsproj" />
+    <!-- Phase 2780 - the subject of AiWireTests.fs. No other package here references it. -->
+    <ProjectReference Include="..\Fuaran.UI.AiWire\Fuaran.UI.AiWire.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.AiTools\Fuaran.UI.AiTools.fsproj" />
     <!-- Phase 358 — the composed-tree render-parity check encodes to canonical
          JSON (the same wire encoding both pipelines emit). -->

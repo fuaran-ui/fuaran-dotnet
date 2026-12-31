@@ -1,0 +1,322 @@
+module Fuaran.UI.AiTools.Tests.AiWireCases
+
+// ============================================================================
+//  Phase 2780 — the AI wire's parser and writer, on both pipelines.
+//
+//  `JsonHost.parse` reads an UNTRUSTED provider response in a server and in a
+//  browser. Each case states the text it must produce, so either host strays
+//  alone: the .NET suite (`AiWireTests.fs`) runs one test per case, and the
+//  Fable law harness (`tests/fable-laws/AiWireLaw.fs`, which links this file)
+//  runs the SAME cases under Node.
+//
+//  A throw is recorded as its own outcome, never as a refusal: a malformed
+//  input owes a refusal VALUE.
+//
+//  NOTHING HERE MAY USE A CONSTRUCT FABLE CANNOT LOWER: no Expecto, no
+//  reflection, no `StringComparer`. Surrogates and control characters are built
+//  from their code, because a literal lone surrogate does not survive the
+//  F# compiler.
+// ============================================================================
+
+open Fuaran.UI.AiWire
+
+/// One case: its name, the outcome as text, and the text it must be.
+type Case =
+    { Name: string
+      Run: unit -> string
+      Expected: string }
+
+/// The outcome of a refused input. No JSON text spells it.
+let private refused = "<refused>"
+
+let private case name expected run =
+    { Name = name
+      Run = run
+      Expected = expected }
+
+let private c (code: int) = string (char code)
+
+/// Parse then serialize: the text a value carries through the model.
+let private roundTrip (text: string) : string =
+    match JsonHost.parse text with
+    | Some value -> JsonHost.serialize value
+    | None -> refused
+
+// ─── Numbers keep the digits they were written with ─────────────────────────
+//
+//  Each text sits at or past a boundary a double cannot hold.
+
+let private numberRoundTrips: Case list =
+    [ "2^53 + 1", "9007199254740993"
+      "-(2^53 + 1)", "-9007199254740993"
+      "int64 max", "9223372036854775807"
+      "int64 min", "-9223372036854775808"
+      "uint64 max", "18446744073709551615"
+      "0.1 to thirty places", "0.100000000000000000000000000000"
+      "pi to thirty places", "3.141592653589793238462643383279"
+      "thirty-digit integer", "123456789012345678901234567890"
+      "exponent past a double", "1e400"
+      "exponent below a double", "1e-400"
+      "integral in value, not in form", "1.0"
+      "negative zero", "-0"
+      "upper-case exponent", "1E+20"
+      "money in a tool call",
+      "{\"amount\":12345678901234567.89,\"id\":9007199254740993,\"rate\":0.100000000000000000000000000000}" ]
+    |> List.map (fun (name, text) -> case ("round trip: " + name) text (fun () -> roundTrip text))
+
+// ─── What a reader must see of a well-formed document ───────────────────────
+
+let private structureRoundTrips: Case list =
+    [ "array-index keys keep wire order", "{\"b\":1,\"10\":2,\"2\":3}", "{\"b\":1,\"10\":2,\"2\":3}"
+      "a duplicate key stays visible", "{\"Ok\":1,\"Ok\":2}", "{\"Ok\":1,\"Ok\":2}"
+      "literals, empty containers and the four whitespace characters",
+      " \t\r\n{ \"t\" : true , \"f\":false,\"n\":null,\"a\":[ ],\"o\":{ } } \n",
+      "{\"t\":true,\"f\":false,\"n\":null,\"a\":[],\"o\":{}}"
+      "every escape", "\"a\\\"b\\\\c\\/d\\b\\f\\n\\r\\t\"", "\"a\\\"b\\\\c/d\\b\\f\\n\\r\\t\""
+      "a \\u escape in either case", "\"\\u00e9\\u00C9\"", "\"" + c 0xE9 + c 0xC9 + "\""
+      "an escaped surrogate pair", "\"\\uD83D\\uDE00\"", "\"" + c 0xD83D + c 0xDE00 + "\""
+      "sixty-four nested containers",
+      String.replicate 64 "[" + String.replicate 64 "]",
+      String.replicate 64 "[" + String.replicate 64 "]" ]
+    |> List.map (fun (name, text, expected) -> case ("read: " + name) expected (fun () -> roundTrip text))
+
+// ─── Malformed input is a refusal, never a throw ────────────────────────────
+
+let private malformed: Case list =
+    [ "an empty text", ""
+      "whitespace alone", "  "
+      "a byte-order mark", c 0xFEFF + "[1]"
+      "trailing content", "{\"a\":1}x"
+      "two documents", "1 2"
+      "an unterminated string", "\"abc"
+      "an object with no close", "{\"a\":1"
+      "an object cut after its colon", "{\"a\":"
+      "an array cut after its comma", "[1,2,"
+      "a truncated literal", "tru"
+      "a misspelt literal", "nulL"
+      "a trailing comma in an array", "[1,]"
+      "a trailing comma in an object", "{\"a\":1,}"
+      "a missing comma", "[1 2]"
+      "a missing colon", "{\"a\" 1}"
+      "an unquoted member name", "{a:1}"
+      "a single-quoted string", "'a'"
+      "a comment", "[1 /* c */]"
+      "a mismatched close", "[1}"
+      "a vertical tab as whitespace", c 0x0B + "1"
+      "a leading plus", "+1"
+      "a leading zero", "01"
+      "a bare minus", "-"
+      "a bare fraction point", "1."
+      "a leading fraction point", ".5"
+      "an exponent with no digits", "1e"
+      "a signed exponent with no digits", "1e+"
+      "two fraction points", "1.2.3"
+      "a hexadecimal number", "0x10"
+      "NaN", "NaN"
+      "Infinity", "-Infinity"
+      "a raw tab inside a string", "\"a\tb\""
+      "a raw NUL inside a string", "\"a" + c 0 + "b\""
+      "an unknown escape", "\"\\x\""
+      "a NUL escape letter", "\"\\" + c 0 + "\""
+      "an escape at the end of the text", "\"\\"
+      "a \\u escape cut short", "\"\\u12"
+      "a \\u escape closed early", "\"\\u12\""
+      "a \\u escape with a non-digit", "\"\\u12G4\""
+      "a lone high-surrogate escape", "\"\\uD800x\""
+      "a high-surrogate escape at the end", "\"\\uD800"
+      "a high surrogate followed by another", "\"\\uD800\\uD800\""
+      "a high surrogate followed by a plain escape", "\"\\uD800\\u0041\""
+      "a lone low-surrogate escape", "\"\\uDC00\""
+      "a lone surrogate in a member name", "{\"\\uD800\":1}"
+      "sixty-five nested arrays", String.replicate 65 "[" + String.replicate 65 "]"
+      "sixty-five nested objects", String.replicate 65 "{\"a\":" + "1" + String.replicate 65 "}"
+      "a hundred thousand open arrays", String.replicate 100000 "["
+      "a hundred thousand open objects", String.replicate 100000 "{\"a\":" ]
+    |> List.map (fun (name, text) -> case ("refuse: " + name) refused (fun () -> roundTrip text))
+
+/// A document using every construct. Each proper prefix is a distinct truncation, and none is JSON.
+let private everyConstruct =
+    "{\"a\":[1,-2.5e+3,true,false,null],\"b\\n\\u0041\\uD83D\\uDE00\":{\"c\":\"x\"}}"
+
+let private truncations: Case =
+    case "refuse: every proper prefix of a document" "" (fun () ->
+        [ for length in 0 .. everyConstruct.Length - 1 do
+              if roundTrip (everyConstruct.Substring(0, length)) <> refused then
+                  string length ]
+        |> String.concat ",")
+
+// ─── Why a text was refused ─────────────────────────────────────────────────
+
+let private explain (result: Result<JsonValue, JsonRefusal>) : string =
+    match result with
+    | Ok _ -> "<read>"
+    | Error refusal -> String.concat "/" refusal.Path + "|" + refusal.Expected + "|" + refusal.Found
+
+let private refusals: Case list =
+    [ "a syntax refusal carries its offset and no path",
+      "|a JSON document|`}` at offset 10, where a JSON value was expected",
+      (fun () -> JsonText.tryParse "{\"a\":[1,2,}")
+      "a control character is named, never echoed",
+      "|a JSON document|control character U+0009 at offset 2, where an escaped control character was expected",
+      (fun () -> JsonText.tryParse "\"a\tb\"")
+      "a truncated text names its end",
+      "|a JSON document|the end of the text at offset 4, where a closing quote was expected",
+      (fun () -> JsonText.tryParse "\"abc")
+      "a container past the width bound is refused at its path",
+      "rows/[1]|an array of at most 3 element(s)|an array with more",
+      (fun () -> JsonText.tryParseWith 64 3 "{\"rows\":[[1],[1,2,3,4]]}")
+      "an object past the width bound is refused at its path",
+      "[0]|an object of at most 1 member(s)|an object with more",
+      (fun () -> JsonText.tryParseWith 64 1 "[{\"a\":1,\"b\":2}]")
+      "nesting past the depth bound is refused at its path",
+      "a/b|nesting at most 2 container(s) deep|an object nested deeper",
+      (fun () -> JsonText.tryParseWith 2 100 "{\"a\":{\"b\":{\"c\":1}}}") ]
+    |> List.map (fun (name, expected, run) -> case ("refusal: " + name) expected (fun () -> explain (run ())))
+
+// ─── The numeric readers ────────────────────────────────────────────────────
+
+let private none = "none"
+
+let private shown (render: 'T -> string) (value: 'T option) : string =
+    value |> Option.map render |> Option.defaultValue none
+
+/// Every reader's answer over one text, as `int int64 decimal`.
+let private exactReads (text: string) : string =
+    match JsonHost.parse text with
+    | None -> refused
+    | Some value ->
+        [ shown (fun (n: int) -> string n) (JsonValue.asInt value)
+          shown (fun (n: int64) -> string n) (JsonValue.asInt64 value)
+          shown (fun (d: decimal) -> string d) (JsonValue.asDecimal value) ]
+        |> String.concat " "
+
+let private readerCases: Case list =
+    [ "a count", "42", "42 42 42"
+      "past Int32", "2147483648", "none 2147483648 2147483648"
+      "2^53 + 1", "9007199254740993", "none 9007199254740993 9007199254740993"
+      "int64 max", "9223372036854775807", "none 9223372036854775807 9223372036854775807"
+      "past int64", "9223372036854775808", "none none 9223372036854775808"
+      "a money amount", "12345678901234567.89", "none none 12345678901234567.89"
+      "a count written with a fraction", "7.0", "7 7 7.0"
+      "a count written with an exponent", "1e3", "1000 1000 1000"
+      "a fraction", "1.5", "none none 1.5"
+      "past decimal", "79228162514264337593543950336", "none none none"
+      "past every host type", "1e400", "none none none"
+      "an exponent no reader can expand", "1e999999999", "none none none" ]
+    |> List.map (fun (name, text, expected) -> case ("exact readers: " + name) expected (fun () -> exactReads text))
+
+/// `asFloat` rounds to the nearest double, which past a double's range is an infinity.
+let private floatCases: Case list =
+    [ "a fraction", "0.1", "0.1"
+      "2^53 + 1 rounds", "9007199254740993", "9007199254740992"
+      "a tiny value", "1e-7", "1E-07"
+      "past a double", "1e400", "Infinity"
+      "past a negative double", "-1e400", "-Infinity" ]
+    |> List.map (fun (name, text, expected) ->
+        case ("asFloat: " + name) expected (fun () ->
+            match JsonHost.parse text |> Option.bind JsonValue.asFloat with
+            | None -> none
+            | Some f when f = infinity -> "Infinity"
+            | Some f when f = -infinity -> "-Infinity"
+            | Some f -> JsonHost.serialize (jnum f)))
+
+// ─── Navigation is total ────────────────────────────────────────────────────
+
+/// Forty members, past the width at which .NET reads a name through its index, with one name twice.
+let private wide: JsonValue =
+    jobj [ for i in 0..39 -> (if i = 38 then "k5" else "k" + string i), jint i ]
+
+let private navigation: Case list =
+    let int = Option.bind JsonValue.asInt >> shown (fun (n: int) -> string n)
+    let array = jarr [ jstr "a"; jstr "b" ]
+
+    [ "a member of a narrow object", "36", (fun () -> jobj [ "age", jint 36 ] |> JsonValue.tryMember "age" |> int)
+      "the last member of a wide object", "39", (fun () -> wide |> JsonValue.tryMember "k39" |> int)
+      "a duplicated name reads its first member", "5", (fun () -> wide |> JsonValue.tryMember "k5" |> int)
+      "a name a wide object lacks", none, (fun () -> wide |> JsonValue.tryMember "k38" |> int)
+      "a member of a value that is no object", none, (fun () -> array |> JsonValue.tryMember "k" |> int)
+      "an item in range", "b", (fun () -> array |> JsonValue.tryItem 1 |> Option.bind JsonValue.asString |> shown id)
+      "an item past the end",
+      none,
+      (fun () -> array |> JsonValue.tryItem 2 |> Option.bind JsonValue.asString |> shown id)
+      "a negative index", none, (fun () -> array |> JsonValue.tryItem -1 |> Option.bind JsonValue.asString |> shown id)
+      "a reader of the wrong kind",
+      "none none none none none",
+      (fun () ->
+          [ JsonValue.asString (jint 1) |> shown id
+            JsonValue.asInt (jstr "1") |> shown (fun (n: int) -> string n)
+            JsonValue.asBool jnull |> shown (fun b -> if b then "true" else "false")
+            JsonValue.asArray (jobj []) |> shown (fun items -> string items.Length)
+            JsonValue.asObject (jarr []) |> shown (fun members -> string members.Length) ]
+          |> String.concat " ") ]
+    |> List.map (fun (name, expected, run) -> case ("navigate: " + name) expected run)
+
+// ─── The writer ─────────────────────────────────────────────────────────────
+
+/// Numbers a double holds exactly keep the bytes the float-backed writer gave them.
+let private built: Case list =
+    [ "int32 max", jint 2147483647, "2147483647"
+      "int32 min", jint -2147483648, "-2147483648"
+      "zero", jint 0, "0"
+      "integral float", jnum 42.0, "42"
+      "negative integral float", jnum -7.0, "-7"
+      "largest integral below 1e15", jnum 999999999999999.0, "999999999999999"
+      "half", jnum 0.5, "0.5"
+      "negative fraction", jnum -2.25, "-2.25"
+      "shortest round-trip of 0.1", jnum 0.1, "0.1"
+      "NaN", jnum nan, "null"
+      "a negative infinity", jnum -infinity, "null"
+      "an id past 2^53", jint64 9007199254740993L, "9007199254740993"
+      "int64 min", jint64 System.Int64.MinValue, "-9223372036854775808"
+      "a decimal keeps its scale", jdecimal 0.10m, "0.10"
+      "a money amount", jdecimal 12345678901234567.89m, "12345678901234567.89"
+      "empty containers", jarr [ jarr []; jobj [] ], "[[],{}]"
+      "members keep build order", jobj [ "z", jint 1; "a", jbool true; "m", jnull ], "{\"z\":1,\"a\":true,\"m\":null}" ]
+    |> List.map (fun (name, value, expected) -> case ("write: " + name) expected (fun () -> JsonHost.serialize value))
+
+let private strings: Case list =
+    [ "empty", "", ""
+      "clean", "hello, world", "hello, world"
+      "escape first", "\"abc", "\\\"abc"
+      "escape last", "abc\\", "abc\\\\"
+      "escape only", "\n", "\\n"
+      "runs between escapes", "ab\"cd\\ef\ngh", "ab\\\"cd\\\\ef\\ngh"
+      "adjacent escapes", "\"\"\\\\", "\\\"\\\"\\\\\\\\"
+      "short forms", c 8 + c 12 + c 10 + c 13 + c 9, "\\b\\f\\n\\r\\t"
+      "other controls", c 0 + "x" + c 1 + c 31, "\\u0000x\\u0001\\u001f"
+      "non-ASCII passes through", "caf" + c 0xE9 + " " + c 0x2615, "caf" + c 0xE9 + " " + c 0x2615
+      "a surrogate pair passes through", "a" + c 0xD83D + c 0xDE00 + "b", "a" + c 0xD83D + c 0xDE00 + "b"
+      "a raw lone high surrogate passes through", "a" + c 0xD800 + "b", "a" + c 0xD800 + "b"
+      "a raw lone low surrogate at the end", "a" + c 0xDC00, "a" + c 0xDC00
+      "delete is not a control", "a" + c 0x7F, "a" + c 0x7F ]
+    |> List.collect (fun (name, text, escaped) ->
+        let literal = "\"" + escaped + "\""
+
+        [ case ("string: " + name) literal (fun () -> JsonHost.serialize (jstr text))
+          case ("escape: " + name) escaped (fun () -> JsonHost.escape text)
+          case ("string round trip: " + name) literal (fun () -> roundTrip literal) ])
+
+let cases: Case list =
+    numberRoundTrips
+    @ structureRoundTrips
+    @ malformed
+    @ [ truncations ]
+    @ refusals
+    @ readerCases
+    @ floatCases
+    @ navigation
+    @ built
+    @ strings
+
+/// The case's outcome, a throw recorded as one.
+let outcome (case: Case) : string =
+    try
+        case.Run()
+    with ex ->
+        "<threw: " + ex.Message + ">"
+
+/// The name of every case whose outcome is not the one it states.
+let refutations () : string list =
+    cases
+    |> List.filter (fun case -> outcome case <> case.Expected)
+    |> List.map _.Name

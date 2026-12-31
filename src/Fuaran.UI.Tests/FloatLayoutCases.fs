@@ -18,7 +18,7 @@ module Fuaran.UI.Tests.FloatLayoutCases
 
 open Fuaran.UI.AiWire
 
-/// (name, value, the bytes `JsonHost.serialize (JNumber value)` writes on every host).
+/// (name, value, the bytes `JsonHost.serialize (jnum value)` writes on every host).
 let jsonNumberCases: (string * float * string) list =
     [ "small fraction", 1e-7, "1E-07"
       "below the JS fixed band", 1e-5, "1E-05"
@@ -45,7 +45,7 @@ let svgNumberCases: (string * float * string) list =
 /// Every case whose output differs from its pinned bytes, as `surface: name: got <bytes>`.
 let refutations () : string list =
     [ for name, v, expected in jsonNumberCases do
-          let got = JsonHost.serialize (JNumber v)
+          let got = JsonHost.serialize (jnum v)
 
           if got <> expected then
               yield "JsonHost: " + name + ": got " + got
