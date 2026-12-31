@@ -65,7 +65,7 @@ consequence.
 
 **Rejected.** Promoting any of the six as a top-level `NodeKind` was rejected under `VOCABULARY.md` §2 (`ChartKind` is the scoped variant home for chart projections). Overloading `yFields` positionally for paired series, waterfall step kinds, or biplot role columns was rejected because named optional members (`series2`, `stages`, `funnelBase`, `steps`, `moverThreshold`, `rowField`, `columnField`, `inertia`) self-document their semantics and allow `FUARAN172` to refuse dead declarations on every other `ChartKind`.
 
-**Consequence.** Every conformant codec host (`.NET`, TypeScript, Python, Go, Rust) admits all six `ChartKind` tokens and eight optional `ChartSpec` members (`enum-tokens.json`, `idl.json`, `schema.json`) and enforces `FUARAN218` shape and row invariants; `.NET`, TypeScript, and Python lower all six byte-identically over `chart-lowering/promoted/`; `AgChartPlan` declines all six with typed `FallbackReason` cases so the first-party lowering always draws them (D89).
+**Consequence.** Every conformant codec host (`.NET`, TypeScript, Python, Go, Rust) admits all six `ChartKind` tokens and eight optional `ChartSpec` members (`enum-tokens.json`, `idl.json`, `schema.json`) and enforces `FUARAN218` shape and row invariants; `.NET` and TypeScript lower all six byte-identically over `chart-lowering/promoted/`, while Python, Go, and Rust render their declared `WIRE_FORMAT` §11.0 floor; `AgChartPlan` declines all six with typed `FallbackReason` cases so the first-party lowering always draws them (D89).
 
 ---
 
