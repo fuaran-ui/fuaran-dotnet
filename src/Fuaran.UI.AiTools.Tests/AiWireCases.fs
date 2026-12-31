@@ -268,19 +268,19 @@ let private wholeCases: Case list =
                 + " "
                 + shown (fun (n: int64) -> string n) (JsonValue.asInt64 value)))
 
-/// Every exact reader over one number, with the zeros a decimal's layout ends in dropped: the hosts keep
-/// different numbers of them.
+/// A decimal with the zeros its layout ends in dropped: the hosts keep different numbers of them.
+let private plain (d: decimal) : string =
+    let written = string d
+
+    if d = 0m then
+        "0"
+    elif written.Contains "." then
+        written.TrimEnd('0').TrimEnd('.')
+    else
+        written
+
+/// Every exact reader over one number, by value.
 let private exactNumbers (text: string) : string =
-    let plain (d: decimal) =
-        let written = string d
-
-        if d = 0m then
-            "0"
-        elif written.Contains "." then
-            written.TrimEnd('0').TrimEnd('.')
-        else
-            written
-
     match JsonHost.parse text with
     | None -> refused
     | Some value ->
@@ -358,6 +358,33 @@ let private signCases: Case list =
       "negative zero with a fraction", "-0.0", "0.0 0.0 0.0"
       "negative zero with an exponent", "-0e5", "0 0 0" ]
     |> List.map (fun (name, text, expected) -> case ("written back: " + name) expected (fun () -> writtenBack text))
+
+/// A decimal as read, then rounded to 0, 2 and 6 places, truncated, floored and ceiled.
+let private roundings (text: string) : string =
+    match JsonHost.parse text |> Option.bind JsonValue.asDecimal with
+    | None -> none
+    | Some d ->
+        [ d
+          System.Math.Round(d, 0)
+          System.Math.Round(d, 2)
+          System.Math.Round(d, 6)
+          truncate d
+          floor d
+          ceil d ]
+        |> List.map plain
+        |> String.concat " "
+
+/// A small decimal that was read rounds as the same number from arithmetic does.
+let private roundingCases: Case list =
+    [ "a small amount", "0.055", "0.055 0 0.06 0.055 0 0 1"
+      "a small amount that ends in a zero", "0.0550", "0.055 0 0.06 0.055 0 0 1"
+      "a small negative amount", "-0.055", "-0.055 0 -0.06 -0.055 0 -1 0"
+      "a small negative amount that ends in a zero", "-0.0550", "-0.055 0 -0.06 -0.055 0 -1 0"
+      "an amount below half a unit", "0.06", "0.06 0 0.06 0.06 0 0 1"
+      "an amount below every place", "0.0000004", "0.0000004 0 0 0 0 0 1"
+      "a small amount with an exponent", "0.572e-5", "0.00000572 0 0 0.000006 0 0 1"
+      "an amount above one", "1.055", "1.055 1 1.06 1.055 1 1 2" ]
+    |> List.map (fun (name, text, expected) -> case ("rounded: " + name) expected (fun () -> roundings text))
 
 /// A number is read in time linear in its length. A reader that is quadratic in a run of zeros takes hours
 /// over this one, so a run that stops here has found that defect.
@@ -469,6 +496,7 @@ let cases: Case list =
     @ layoutCases
     @ printedCases
     @ signCases
+    @ roundingCases
     @ [ longRun ]
     @ floatCases
     @ navigation
