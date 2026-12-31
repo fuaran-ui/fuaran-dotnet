@@ -25,6 +25,8 @@ let usage =
 Usage:
   fuaran generate <prompt> [--tree <file>] [--mock [url]]   Prompt -> a canonical tree
   fuaran validate <file>                                    Wire JSON -> pass/fail + diagnostics
+  fuaran verify <recipe.json> [--spec-hash <sha256:...>] [--tree <tree.json> [--node <id>]]
+                                                            Recipe JSON -> re-evaluate pipeline + verify result & stamp
   fuaran scaffold --target ts|fsharp                        Integration boilerplate
   fuaran scaffold form --schema <file> [--form-id <id>] [--submit-label <text>]
                                                             JSON Schema -> a canonical Form tree
@@ -820,13 +822,111 @@ let colourDesignerPreview (args: string list) : int * string =
                     | :? ArgumentException as e -> 2, $"{cmd}: {e.Message}\n"
                     | :? InvalidOperationException as e -> 2, $"{cmd}: {e.Message}\n"
 
+/// Phase 2778 (D103) — `fuaran verify <recipe.json>` (also reachable as
+/// `fuaran recipe verify <recipe.json>`): decode a `FuaranRecipeV1` document,
+/// re-evaluate its pipeline over its disclosed source rows with the reference
+/// evaluator, and report typed failures naming `source`, `pipeline`, `result`,
+/// or `stamp` (plus `undisclosed-source` and `invalid-format`).
+let verify (args: string list) : int * string =
+    let cmd = "verify"
+    let knownFlagsWithValue = [ "--spec-hash"; "--tree"; "--node" ]
+
+    if hasFlag "--help" args || hasFlag "-h" args then
+        0, "Usage:\n  fuaran verify <recipe.json> [--spec-hash <sha256:...>] [--tree <tree.json> [--node <id>]]\n"
+    else
+        let rec unknownFlag (items: string list) =
+            match items with
+            | [] -> None
+            | a :: v :: rest when List.contains a knownFlagsWithValue ->
+                if (v: string).StartsWith "--" then
+                    Some $"flag '{a}' requires a value."
+                else
+                    unknownFlag rest
+            | a :: [] when List.contains a knownFlagsWithValue -> Some $"flag '{a}' requires a value."
+            | a :: _ when a.StartsWith "-" -> Some $"unknown option '{a}'."
+            | _ :: rest -> unknownFlag rest
+
+        match unknownFlag args with
+        | Some msg -> 2, $"{cmd}: {msg}\n"
+        | None ->
+            match positionals knownFlagsWithValue args with
+            | [] -> 2, $"{cmd}: a recipe file is required.\n"
+            | _ :: _ :: _ -> 2, $"{cmd}: expected one recipe file path.\n"
+            | [ recipePath ] ->
+                let specHashOpt = flagValue "--spec-hash" args
+                let treeOpt = flagValue "--tree" args
+                let nodeOpt = flagValue "--node" args
+
+                if specHashOpt.IsSome && treeOpt.IsSome then
+                    2, $"{cmd}: specify at most one of --spec-hash or --tree.\n"
+                elif nodeOpt.IsSome && treeOpt.IsNone then
+                    2, $"{cmd}: --node requires --tree <tree.json>.\n"
+                else
+                    let expectedSpecHashResult =
+                        match specHashOpt, treeOpt with
+                        | Some h, None -> Ok(Some h)
+                        | None, None -> Ok None
+                        | _, Some treePath ->
+                            readBoundedJsonFile cmd "--tree" treePath
+                            |> Result.bind (fun treeJson ->
+                                match JsonDecode.decodeNodeObj treeJson with
+                                | Error e ->
+                                    Error(2, $"{cmd}: invalid --tree JSON ({e.Code} at {e.Path}: {e.Message})\n")
+                                | Ok root ->
+                                    let rec allNodes (n: Node<obj>) =
+                                        n :: (NodeChildren.slots n |> List.collect (fun s -> allNodes s.Node))
+
+                                    let nodes = allNodes root
+
+                                    let isFigure (n: Node<obj>) =
+                                        match n.Kind with
+                                        | NodeKind.Chart _
+                                        | NodeKind.DataGrid _ -> true
+                                        | _ -> false
+
+                                    match nodeOpt with
+                                    | Some targetId ->
+                                        match nodes |> List.tryFind (fun n -> n.Id = targetId) with
+                                        | None ->
+                                            Error(2, $"{cmd}: node '{targetId}' was not found in '{treePath}'.\n")
+                                        | Some found when not (isFigure found) ->
+                                            Error(2, $"{cmd}: node '{targetId}' is not a Chart or DataGrid figure.\n")
+                                        | Some found -> Ok(Some(Recipe.nodeKindSpecHash found.Kind))
+                                    | None ->
+                                        match nodes |> List.filter isFigure with
+                                        | [ single ] -> Ok(Some(Recipe.nodeKindSpecHash single.Kind))
+                                        | [] -> Error(2, $"{cmd}: '{treePath}' holds no Chart or DataGrid figure.\n")
+                                        | many ->
+                                            let ids = many |> List.map _.Id |> String.concat ", "
+
+                                            Error(
+                                                2,
+                                                $"{cmd}: '{treePath}' holds multiple figures ({ids}); pass --node <id>.\n"
+                                            ))
+
+                    match expectedSpecHashResult, readBoundedJsonFile cmd "recipe" recipePath with
+                    | Error err, _
+                    | _, Error err -> err
+                    | Ok expectedSpecHash, Ok recipeJson ->
+                        match Recipe.verifyTextAgainst expectedSpecHash recipeJson with
+                        | Ok verified ->
+                            let rows = Fuaran.Core.Table.rowCount verified.Result
+
+                            0,
+                            $"verified ({Recipe.documentType}): {verified.Pipeline.Length} step(s), {rows} result row(s), specHash={verified.Stamp.SpecHash}\n"
+                        | Error failure ->
+                            1,
+                            $"verify failed [{Recipe.RecipeFailure.kind failure}]: {Recipe.RecipeFailure.describe failure}\n"
+
 /// Dispatch an argv list to (exitCode, output).
 let dispatch (argv: string list) : int * string =
     match argv with
     | "generate" :: rest -> generate rest
     | "validate" :: rest -> validate rest
+    | "verify" :: rest -> verify rest
     | "scaffold" :: "form" :: rest -> scaffoldForm rest
     | "scaffold" :: rest -> scaffold rest
+    | "recipe" :: "verify" :: rest -> verify rest
     | "recipe" :: rest -> recipe rest
     | "refusal-report" :: rest -> refusalReport rest
     | "design-system" :: "export" :: rest -> designSystemExport rest

@@ -322,6 +322,7 @@ module SubtreeMemo =
             && a.RefreshMarking = b.RefreshMarking
             && a.ChartTable = b.ChartTable
             && a.ReaderExport = b.ReaderExport
+            && a.RecipeSources = b.RecipeSources
             && a.MarkSurface = b.MarkSurface)
 
     /// Extract the stable render environment from `ctx`, independent of the
@@ -5300,6 +5301,8 @@ and private renderGrid
     (state: StateBehaviour<'Msg>)
     (spec: GridSpec<'Msg>)
     : RenderedElement =
+    let authoredSpec = spec
+
     // Adapter first — when the consumer wires an AG-Grid-shaped
     // IVisualisationAdapter, defer to it and let it handle row-data
     // resolution / state-slot dispatch / event mapping. Falling through
@@ -5361,15 +5364,19 @@ and private renderGrid
             let project () =
                 GridExport.gridRecords ctx.Sources.Locale spec.Columns sorted
 
-            Html.div
-                [ prop.className "fuaran-grid-exportable"
-                  prop.children
-                      [ rendered
-                        gridExportControl
-                            ctx
-                            parentNodeId
-                            (GridExport.scope (AgGridPlan.hostPages spec) (List.length sorted))
-                            project ] ]
+            let recipe =
+                if GridExport.gridOffersRecipe authoredSpec then
+                    Some(fun () -> GridExport.gridRecipeJson ctx.Policy ctx.Sources authoredSpec)
+                else
+                    None
+
+            withExportControls
+                ctx
+                parentNodeId
+                (GridExport.scope (AgGridPlan.hostPages spec) (List.length sorted))
+                project
+                recipe
+                rendered
     | None ->
 
         // Phase 2209 — the rows and the schema they were read from come from ONE
@@ -6271,15 +6278,19 @@ and private renderGrid
                         let project () =
                             GridExport.gridRecords ctx.Sources.Locale spec.Columns rows
 
-                        Html.div
-                            [ prop.className "fuaran-grid-exportable"
-                              prop.children
-                                  [ paged
-                                    gridExportControl
-                                        ctx
-                                        parentNodeId
-                                        (GridExport.scope hostPaged (List.length rows))
-                                        project ] ]
+                        let recipe =
+                            if GridExport.gridOffersRecipe authoredSpec then
+                                Some(fun () -> GridExport.gridRecipeJson ctx.Policy ctx.Sources authoredSpec)
+                            else
+                                None
+
+                        withExportControls
+                            ctx
+                            parentNodeId
+                            (GridExport.scope hostPaged (List.length rows))
+                            project
+                            recipe
+                            paged
 
                 // Phase 1123 — a grid that declares NEITHER end of the transfer
                 // pair emits byte-identical DOM to before this phase, which is
@@ -6554,11 +6565,13 @@ and private renderChart
                     GridExport.chartRecords spec (Some table) (reading.DrawnRowsOf view)
                     |> Option.defaultValue (table.Columns, [])
 
-                Html.div
-                    [ prop.className "fuaran-grid-exportable"
-                      prop.children
-                          [ drawing
-                            gridExportControl ctx parentNodeId (GridExport.Scope.WholeGrid table.RowCount) project ] ]
+                let recipe =
+                    if GridExport.chartOffersRecipe spec then
+                        Some(fun () -> GridExport.chartRecipeJson ctx.Policy ctx.Sources spec)
+                    else
+                        None
+
+                withExportControls ctx parentNodeId (GridExport.Scope.WholeGrid table.RowCount) project recipe drawing
             | None -> drawing
         | None -> drawing
 
@@ -6891,14 +6904,31 @@ and private gridExportAttach
     (nodeId: string)
     (project: unit -> string list * string list list)
     : Emit.Attach =
-    fun point _ ->
-        match point with
-        | ElementPlan.Attach.GridExport ->
+    fun point key ->
+        match point, key with
+        | ElementPlan.Attach.GridExport, "" ->
             [ prop.onClick (fun _ ->
                   applyDispatchGateOutcome ctx.Runtime (Runtime.ActionDescriptor.Export nodeId) (fun () ->
                       let headers, rows = project ()
                       let csv = GridExport.document headers rows
                       deliverDownload (GridExport.dataUrl csv) (GridExport.filename nodeId))
+                  |> ignore) ]
+        | _ -> []
+
+and private recipeExportAttach
+    (ctx: RenderContext<'Msg>)
+    (nodeId: string)
+    (projectRecipe: unit -> string option)
+    : Emit.Attach =
+    fun point key ->
+        match point, key with
+        | ElementPlan.Attach.GridExport, "recipe" ->
+            [ prop.onClick (fun _ ->
+                  applyDispatchGateOutcome ctx.Runtime (Runtime.ActionDescriptor.Export nodeId) (fun () ->
+                      match projectRecipe () with
+                      | Some json ->
+                          deliverDownload (GridExport.recipeDataUrl json) (GridExport.recipeFilename nodeId)
+                      | None -> ())
                   |> ignore) ]
         | _ -> []
 
@@ -6926,6 +6956,29 @@ and private gridExportControl
     (project: unit -> string list * string list list)
     : RenderedElement =
     Emit.planWith (gridExportAttach ctx nodeId project) (ElementPlan.VisPlan.exportButton (GridExport.scopeLabel scope))
+
+and private recipeExportControl
+    (ctx: RenderContext<'Msg>)
+    (nodeId: string)
+    (projectRecipe: unit -> string option)
+    : RenderedElement =
+    Emit.planWith (recipeExportAttach ctx nodeId projectRecipe) GridExport.recipeButtonPlan
+
+and private withExportControls
+    (ctx: RenderContext<'Msg>)
+    (nodeId: string)
+    (scope: GridExport.Scope)
+    (projectCsv: unit -> string list * string list list)
+    (projectRecipe: (unit -> string option) option)
+    (inner: RenderedElement)
+    : RenderedElement =
+    let controls =
+        [ yield gridExportControl ctx nodeId scope projectCsv
+          match projectRecipe with
+          | Some recipeThunk -> yield recipeExportControl ctx nodeId recipeThunk
+          | None -> () ]
+
+    Html.div [ prop.className "fuaran-grid-exportable"; prop.children (inner :: controls) ]
 
 and private renderMap
     (ctx: RenderContext<'Msg>)

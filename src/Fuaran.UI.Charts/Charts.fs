@@ -12929,7 +12929,7 @@ let lowerSparkline (spec: SparklineSpec) (series: float list) : DrawingSpec =
 /// same change-set as any `chart-lowering/*` golden regeneration** — see the
 /// section note above.
 [<Literal>]
-let loweringVersion = "chart-lowering@1"
+let loweringVersion = Fuaran.UI.Recipe.chartLoweringVersion
 
 /// The `dataFingerprint` of a stamp whose data leg is not available — an honest
 /// answer, never an omitted field. See the section note above.
@@ -12977,9 +12977,7 @@ type ChartProvenance =
 /// The canonical wire JSON of a `ChartSpec` — the exact bytes the wire carries
 /// for this node's kind, and the input `specHash` is taken over.
 let specWireJson<'Msg> (spec: ChartSpec<'Msg>) : string =
-    Fuaran.Core.Canonical.write
-        Fuaran.Core.Rendering.CrossHost
-        (Fuaran.UI.Generated.encodeNodeKindJson (NodeKind.Chart spec))
+    Fuaran.UI.Recipe.nodeKindWireJson (NodeKind.Chart spec)
 
 /// The canonical wire JSON of a typed row feed (`Fuaran.UI.RowCodec.encodeRows`, the same
 /// bytes `Generated.fs` writes for `source`). Raises `Fuaran.UI.RowCodec.RowCellRefused` on a cell the
@@ -12989,7 +12987,7 @@ let dataWireJson (rows: Row seq) : string =
 
 /// The stamp's spec leg — `sha256:<hex>` over `specWireJson`.
 let specHashOf<'Msg> (spec: ChartSpec<'Msg>) : string =
-    "sha256:" + Fuaran.Core.Hash.sha256Hex (specWireJson spec)
+    Fuaran.UI.Recipe.nodeKindSpecHash (NodeKind.Chart spec)
 
 /// The Ordinal-sorted union of column names across a row feed — the schema half
 /// of the data fingerprint. A UNION rather than the first row's keys, because a

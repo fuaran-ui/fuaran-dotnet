@@ -74,6 +74,11 @@
          effective-pipeline rule the resolver runs is defined here once. Reads
          Types.fs and the compute packages alone; Fable-clean. -->
     <Compile Include="Derivation.fs" />
+    <!-- Phase 2778 (D103): the portable recipe export (`FuaranRecipeV1`) and its
+         offline verifier over the reference evaluator. Reads Types.fs,
+         Generated.fs, ChartMarks.fs, BindingSources.fs and Derivation.fs;
+         Fable-clean. -->
+    <Compile Include="Recipe.fs" />
     <!-- Phase 268: Node.mapMsg — exhaustive ('a -> 'b) -> Node<'a> -> Node<'b>
          relabel of a tree's message type (the erasure `embed` lowers through).
          Depends only on Types.fs. -->

@@ -459,6 +459,7 @@ and private renderKind
                         None
                 with
                 | Some(BindingResolver.Resolved rows, fields) ->
+                    let authoredSpec = spec
                     let spec = BindingResolver.FieldDisplay.withColumnHeaders fields spec
 
                     let sorted =
@@ -472,10 +473,13 @@ and private renderKind
                         | Some key -> GridModel.sourceHostPagesOn spec.Source key
                         | None -> false
 
-                    GridExport.withInlineLink
+                    let recipe = GridExport.gridRecipeJson ctx.Policy ctx.Sources authoredSpec
+
+                    GridExport.withInlineLinks
                         parentNodeId
                         (GridExport.scope hostPages (List.length sorted))
                         (GridExport.gridRecords ctx.Sources.Locale spec.Columns sorted)
+                        recipe
                         grid
                 | _ -> grid
 
@@ -556,7 +560,8 @@ and private renderKind
         Markup.ofPlan (
             match records with
             | Some(count, file) ->
-                GridExport.withInlineLink parentNodeId (GridExport.Scope.WholeGrid count) file drawing
+                let recipe = GridExport.chartRecipeJson ctx.Policy ctx.Sources spec
+                GridExport.withInlineLinks parentNodeId (GridExport.Scope.WholeGrid count) file recipe drawing
             | None -> drawing
         )
     | NodeKind.Map spec -> Markup.ofPlan (ElementPlan.VisPlan.map (planContext walk ctx parentNodeId) state spec)

@@ -59,18 +59,20 @@ type ChartTablePolicy =
     | Off
 
 /// Whether a grid or chart that declares `exportable` gives the reader its data
-/// (Phase 2768). The declaration is the author's statement that the rows are the
-/// reader's to take; this is the HOST's say over it, for a page whose reader may
-/// see data and not take it. ON by default: a host that refuses reaches `Refuse`
-/// by name, and a document that declares nothing renders the same either way.
+/// and, when computed by a pipeline, its recipe (Phases 2768, 2778). The
+/// declaration is the author's statement that the rows are the reader's to take;
+/// this is the HOST's say over it, for a page whose reader may see data and not
+/// take it. ON by default: a host that refuses reaches `Refuse` by name, and a
+/// document that declares nothing renders the same either way.
 [<RequireQualifiedAccess>]
 type ReaderExportPolicy =
     /// A declared `exportable` is honoured: the client renderers draw the export
-    /// control and the server renderer writes its no-script download link. The
+    /// controls (CSV, plus the recipe when computed) and the server renderer
+    /// writes their no-script download links within the inline byte limit. The
     /// default.
     | Allow
-    /// No renderer draws the control and the server renderer writes no inline
-    /// data, whatever the document declares.
+    /// No renderer draws the export controls and the server renderer writes no
+    /// inline data or recipe, whatever the document declares.
     | Refuse
 
 /// What a lowered chart with many marks is drawn on by the CLIENT renderer
@@ -126,8 +128,14 @@ type RenderPolicy =
         /// (Phase 2776); `Off` emits nothing.
         ChartTable: ChartTablePolicy
         /// Whether a declared `exportable` grid or chart gives the reader its
-        /// data (Phase 2768); `Refuse` draws no control and writes no data.
+        /// data and recipe (Phases 2768, 2778); `Refuse` draws no control and
+        /// writes no inline data.
         ReaderExport: ReaderExportPolicy
+        /// Which host-resolved sources may disclose their raw input rows in an
+        /// exported recipe (Phase 2778, D103); `ResultOnly` (the default) emits
+        /// result rows, pipeline, parameters and stamp only for host-resolved
+        /// sources while inline and embedded sources disclose their input rows.
+        RecipeSources: Fuaran.UI.Recipe.SourceDisclosure
         /// What the client renderer draws a many-marked chart on (Phase 3125);
         /// `SvgOnly` never uses a canvas. No server render reads it.
         MarkSurface: MarkSurfacePolicy
@@ -140,7 +148,8 @@ module RenderPolicy =
     /// The posture every builder starts from: default-deny egress
     /// (`Sanitize.denyNonLocalEgress`), the process hash floor, `Permissive`
     /// CSP, the root scope, no derivation affordance, no refresh marking, a
-    /// chart's data table offered, a declared export honoured, and a chart of more
+    /// chart's data table offered, a declared export honoured (with host-resolved
+    /// recipe sources defaulting to result rows only), and a chart of more
     /// than `CanvasMarkThreshold` marks painted on a canvas in the browser. Every
     /// wider or stricter posture is reached by name with `with`, so a grep finds
     /// each host that chose one.
@@ -153,4 +162,5 @@ module RenderPolicy =
           RefreshMarking = RefreshMarkingPolicy.Off
           ChartTable = ChartTablePolicy.Offer
           ReaderExport = ReaderExportPolicy.Allow
+          RecipeSources = Fuaran.UI.Recipe.SourceDisclosure.ResultOnly
           MarkSurface = MarkSurfacePolicy.CanvasAbove MarkSurfacePolicy.CanvasMarkThreshold }

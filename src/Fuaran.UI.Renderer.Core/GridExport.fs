@@ -257,7 +257,7 @@ let scopeLabel (s: Scope) : string =
 ///
 /// Length is capped so a long identity cannot produce a name a filesystem
 /// refuses; the cap is on the STEM, so the suffix always survives.
-let filename (identity: string) : string =
+let private filenameStem (identity: string) : string =
     let unsafe =
         set [ '<'; '>'; ':'; '"'; '/'; '\\'; '|'; '?'; '*'; ','; ' '; '\t'; '\n'; '\r' ]
 
@@ -270,14 +270,13 @@ let filename (identity: string) : string =
     let folded =
         mapped.Split('-') |> Array.filter (fun part -> part <> "") |> String.concat "-"
 
-    let stem =
-        let trimmed = folded.Trim('.')
+    let trimmed = folded.Trim('.')
 
-        if trimmed = "" then "export"
-        elif trimmed.Length > 80 then trimmed.Substring(0, 80)
-        else trimmed
+    if trimmed = "" then "export"
+    elif trimmed.Length > 80 then trimmed.Substring(0, 80)
+    else trimmed
 
-    stem + ".csv"
+let filename (identity: string) : string = filenameStem identity + ".csv"
 
 /// The `data:` URL the delivery hands to the browser.
 ///
@@ -512,3 +511,128 @@ let withInlineLink
     match inlineHref (document headers rows) with
     | Some href -> besideControl inner (linkPlan (scopeLabel scope) nodeId href)
     | None -> inner
+
+// -- The recipe export beside the data (Phase 2778, D103) -------------------
+//
+// When a chart or bound data grid is computed through a `Binding.Transform`
+// pipeline and `offered` holds, the reader is offered the recipe alongside the
+// CSV: on the client as a button that serialises on click, and on the server as
+// an inline `data:application/json;charset=utf-8,` download link up to
+// `inlineByteLimit`. Host-resolved sources obey `RenderPolicy.RecipeSources`
+// (`SourceDisclosure.ResultOnly` by default).
+
+/// Visible label of the recipe export control.
+[<Literal>]
+let recipeButtonText = "Export recipe"
+
+/// Accessible name and tooltip of the recipe export control.
+[<Literal>]
+let recipeAccessibleLabel = "Export recipe as JSON"
+
+/// Suggested filename for a node's exported recipe (`<stem>.recipe.json`).
+let recipeFilename (identity: string) : string = filenameStem identity + ".recipe.json"
+
+/// The `data:` URL carrying a canonical JSON recipe document.
+let recipeDataUrl (json: string) : string =
+    "data:application/json;charset=utf-8," + System.Uri.EscapeDataString json
+
+/// The server link's `href` for a recipe JSON document, or `None` above `inlineByteLimit`.
+let recipeInlineHref (json: string) : string option =
+    if utf8Length json > inlineByteLimit then
+        None
+    else
+        Some(recipeDataUrl json)
+
+/// Whether a `ChartSpec` carries a pipeline whose recipe can be offered when export is allowed.
+/// Excludes D99 clause-4 charts (`withheldField` over an inline/embedded pipeline source).
+let chartOffersRecipe<'Msg> (spec: ChartSpec<'Msg>) : bool = Recipe.canOfferForChart spec
+
+/// Whether a `DataGridSpec` carries a pipeline whose recipe can be offered when export is allowed.
+let gridOffersRecipe<'Msg> (spec: DataGridSpec<'Msg>) : bool = Recipe.canOfferForGrid spec
+
+let private recipeSourcesFor<'T>
+    (sources: BindingResolver.BindingSources)
+    (binding: Binding<'T>)
+    : Recipe.RecipeSources option =
+    match binding with
+    | Binding.Transform(transformSource, _, _) ->
+        match BindingResolver.derivationSources sources binding with
+        | Ok ds ->
+            let origin = Recipe.originOfTransformSource sources transformSource
+            Some(Recipe.RecipeSources.ofDerivation origin ds)
+        | Error _ -> None
+    | _ -> None
+
+/// Build and canonically encode the recipe for an exportable `ChartSpec`, or `None`
+/// when the binding carries no pipeline, fails resolution/evaluation, or is excluded by D99.
+let chartRecipeJson<'Msg>
+    (policy: RenderPolicy)
+    (sources: BindingResolver.BindingSources)
+    (spec: ChartSpec<'Msg>)
+    : string option =
+    if not (offered policy spec.Exportable) || not (chartOffersRecipe spec) then
+        None
+    else
+        recipeSourcesFor sources spec.Source
+        |> Option.bind (fun rs ->
+            match Recipe.forChart policy.RecipeSources rs spec with
+            | Ok recipe -> Some(Recipe.encode recipe)
+            | Error _ -> None)
+
+/// Build and canonically encode the recipe for an exportable bound `DataGridSpec`,
+/// or `None` when the grid is static, carries no pipeline, or fails resolution/evaluation.
+let gridRecipeJson<'Msg>
+    (policy: RenderPolicy)
+    (sources: BindingResolver.BindingSources)
+    (spec: DataGridSpec<'Msg>)
+    : string option =
+    if not (offered policy spec.Exportable) || not (gridOffersRecipe spec) then
+        None
+    else
+        recipeSourcesFor sources spec.Source
+        |> Option.bind (fun rs ->
+            match Recipe.forGrid policy.RecipeSources rs spec with
+            | Ok recipe -> Some(Recipe.encode recipe)
+            | Error _ -> None)
+
+/// Client plan for the recipe export button (`Attach.GridExport` with key `"recipe"`).
+let recipeButtonPlan<'E> : ElementPlan.Plan<'E> =
+    ElementPlan.Plan.element
+        "button"
+        [ ElementPlan.Prop.Attr("class", "fuaran-grid-export")
+          ElementPlan.Prop.Attr("type", "button")
+          ElementPlan.Prop.Attr("aria-label", recipeAccessibleLabel)
+          ElementPlan.Prop.Attr("title", recipeAccessibleLabel)
+          ElementPlan.Prop.Behaviour(ElementPlan.Attach.GridExport, "recipe") ]
+        (ElementPlan.Content.Text recipeButtonText)
+
+/// Server no-script plan for the recipe export download anchor.
+let recipeLinkPlan (nodeId: string) (href: string) : ElementPlan.Plan<'E> =
+    ElementPlan.Plan.element
+        "a"
+        [ ElementPlan.Prop.Attr("class", "fuaran-grid-export")
+          ElementPlan.Prop.Attr("href", href)
+          ElementPlan.Prop.Attr("download", recipeFilename nodeId)
+          ElementPlan.Prop.Attr("aria-label", recipeAccessibleLabel)
+          ElementPlan.Prop.Attr("title", recipeAccessibleLabel) ]
+        (ElementPlan.Content.Text recipeButtonText)
+
+/// Server offer placing the CSV link and/or the recipe link beside `inner`,
+/// omitting each link independently when its file exceeds `inlineByteLimit`.
+let withInlineLinks
+    (nodeId: string)
+    (scope: Scope)
+    (headers: string list, rows: string list list)
+    (recipeJson: string option)
+    (inner: ElementPlan.Plan<'E>)
+    : ElementPlan.Plan<'E> =
+    let csvControl =
+        inlineHref (document headers rows)
+        |> Option.map (linkPlan (scopeLabel scope) nodeId)
+
+    let recipeControl =
+        recipeJson |> Option.bind recipeInlineHref |> Option.map (recipeLinkPlan nodeId)
+
+    match [ csvControl; recipeControl ] |> List.choose id with
+    | [] -> inner
+    | controls -> ElementPlan.Plan.classChildren "div" "fuaran-grid-exportable" (inner :: controls)

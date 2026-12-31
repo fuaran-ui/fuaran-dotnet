@@ -10,6 +10,99 @@ consequence.
 
 ---
 
+## 2026-12-31 — D103: a published figure's recipe is a canonical `FuaranRecipeV1` document over columnar tables, and a host-resolved source defaults to disclosing its result rows only
+
+**Decided (Phase 2778).** Phase 2768 lets a reader download the rows a `Chart` or `DataGrid` shows as RFC 4180 CSV, and
+Phase 2749 (`WIRE_FORMAT` §35) traces a pipeline binding step by step in process. For a computed figure (`Binding.Transform`
+or `Binding.Expr`), the CSV carries the answer and not the working. A **recipe** packages the working as one canonical
+cross-host JSON file (`Fuaran.UI.Recipe`) that leaves the page under `RenderPolicy.ReaderExport` and can be checked offline
+by re-evaluating the pipeline with the reference evaluator (`fuaran verify`).
+
+1. **The canonical JSON form (`"$type": "FuaranRecipeV1"`, zero `null` values).** A recipe is serialized through
+   `Fuaran.Core.Canonical.write Rendering.CrossHost` (Ordinal member ordering, canonical IEEE-754 number formatting, compact
+   UTF-8 text, and structural absence per D1 — optional members are omitted rather than set to `null`):
+   - `"$type"` — `"FuaranRecipeV1"`.
+   - `"source"` *(present when source-row disclosure is permitted; omitted otherwise)* — the resolved primary input table in
+     canonical columnar wire form (`ColumnCodec.encodeJson (Embedded inputTable)`), preserving exact column types (`int`,
+     `float`, `decimal`, `string`, `bool`), validity bitmaps, empty-table schemas, and field unit/label metadata without
+     JSON `null`s. For `Binding.Expr`, `"source"` is `Derivation.exprFrame`.
+   - `"sources"` *(present only when source-row disclosure is permitted and the pipeline names one or more secondary
+     `DataSource.Ref` tables in `join`, `union`, `intersect`, `except`, or `predict` steps; omitted when empty or withheld)*
+     — an object mapping each referenced source name to `ColumnCodec.encodeJson (Embedded refTable)`.
+   - `"pipeline"` — JSON array of the written pipeline steps in canonical wire form (`DataFrameCodec.encodeTransform` per
+     step; for `Binding.Expr`, `Derivation.exprPipeline`).
+   - `"parameters"` — an object recording the parameter environment in force:
+     - `"env"` *(omitted when empty)* — bound scalar parameters, each value encoded as its canonical literal expression
+       `DataFrameCodec.encodeExpr (Lit cell)` (matching `WIRE_FORMAT` §35 `derivation-trace-laws`, with zero `null`s even for
+       `Cell.Null`).
+     - `"lists"` *(omitted when empty)* — bound list parameters, each an array of canonical literal expressions.
+     - `"unbound"` *(omitted when empty)* — Ordinal-sorted array of unbound parameter names whose `filter` steps
+       `Derivation.effectivePipeline` prunes.
+     When no parameters are active, `"parameters"` is `{}`.
+   - `"result"` — the resulting table in canonical columnar wire form (`ColumnCodec.encodeJson (Embedded resultTable)`). For
+     a `Chart` declaring `withheldField`, withheld rows keep only `withheldField :: ChartMarks.positionsOf spec` valid and
+     clear every other column's cell in that row to invalid with its type's zero/empty placeholder, obeying D99.
+   - `"stamp"` — the provenance stamp object:
+     - `"specHash"` — `"sha256:<64 lowercase hex>"` over the canonical CrossHost wire JSON of the figure's `NodeKind`
+       (`NodeKind.Chart` after D99 `withheldSpecRemoved`, matching `Charts.specHashOf`, or `NodeKind.DataGrid`) or, for a
+       standalone binding outside a figure, the canonical wire `Binding`.
+     - `"sourceFingerprint"` *(present if and only if `"source"` is present; omitted when source rows are withheld)* —
+       `"sha256:<64 lowercase hex>"` over `"fuaran-recipe-source:v1\n"` concatenated with the canonical CrossHost JSON of
+       `"source"` (or `{"primary": <source>, "refs": <sources>}` when `"sources"` is non-empty).
+     - `"pipelineHash"` — `"sha256:<64 lowercase hex>"` over `"fuaran-recipe-pipeline:v1\n"` concatenated with the
+       canonical CrossHost JSON of `{"parameters": <parameters>, "pipeline": <pipeline>}`.
+     - `"evaluatorVersion"` — `"pipeline-eval@1"`, the cross-host semantic version of the pipeline evaluation contract.
+     - `"loweringVersion"` — `"chart-lowering@1"` for a `Chart` (`Charts.loweringVersion`), `"grid-lowering@1"` for a
+       `DataGrid`, or `"binding@1"` for a standalone binding.
+
+2. **The disclosure rule for host-resolved sources (`Recipe.SourceDisclosure` and `RenderPolicy.RecipeSources`).**
+   - **Inline and embedded sources** (`TransformSource.Data(Embedded _)`, `Binding.Expr`'s unit frame,
+     `TransformSource.Live(Binding.Static _, _)`, and `TransformSource.Live` reading an inline `State`, `Filter`, or
+     `Selection` default snapshot when the host store holds no override for that key) are already carried by the document
+     and disclose their source rows whenever export is offered (`exportable = true` and `RenderPolicy.ReaderExport = Allow`).
+   - **Host-resolved sources** (`TransformSource.Data(Ref name)`, `TransformSource.Live(Binding.Query(name, _, _), _)`,
+     `TransformSource.Live` reading a host-populated `State`, `Filter`, or `Selection` slot, any un-named host closure or
+     capability binding, and any secondary `DataSource.Ref name` inside a pipeline step) may hold rows or columns beyond
+     what the aggregated figure discloses. By default (`SourceDisclosure.ResultOnly`, the default on `RenderPolicy.defaults`),
+     a figure reading any host-resolved source emits a **result-only recipe**: `"pipeline"`, `"parameters"`, `"result"`, and
+     `"stamp"` (without `"source"`, `"sources"`, or `"sourceFingerprint"`). Source rows are included only when every
+     host-resolved source the pipeline reads is explicitly permitted by the host (`SourceDisclosure.AllowSources names` or
+     `SourceDisclosure.AllowAll`).
+   - **Interaction with D99 (`ChartSpec.withheldField`).** A chart declaring `withheldField` over an inline or embedded
+     pipeline table offers no recipe at all (matching D99 clause 4, since `specHash` over an embedded source would vary with
+     withheld cells). Over a host-resolved source, if any output row is withheld, raw source rows are never disclosed even
+     when the host lists the source in `RecipeSources`, because re-evaluating raw source rows would reconstruct the withheld
+     aggregate.
+
+3. **Verification and typed failure attribution (`Recipe.verify` and `fuaran verify`).** Verification decodes the canonical
+   recipe, checks `"stamp"` (versions, digest syntax, `"source"` / `"sourceFingerprint"` coherence, and any caller-supplied
+   expected `"specHash"`), checks `"pipelineHash"` against `("pipeline", "parameters")`, refuses a result-only recipe lacking
+   `"source"` (or lacking a required `"sources"` entry) as `UndisclosedSource`, checks `"sourceFingerprint"` against
+   `("source", "sources")`, re-evaluates `Derivation.effectivePipeline` through `DataFrame.evalPipelineWithInEnv`, and
+   compares the canonical columnar encoding of the recomputed table byte-for-byte against `"result"`. Alterations therefore
+   fail deterministically by name: `stamp`, `pipeline`, `source`, or `result` (alongside `invalidFormat` and
+   `undisclosedSource`).
+
+4. **Renderer controls and no-script budget.** When `GridExport.offered policy spec.Exportable` holds on a `Chart` or bound
+   `DataGrid` whose `Source` carries a `Binding.Transform` pipeline, the client renderer draws an `"Export recipe"` button
+   (`.fuaran-grid-export`, delivering `<stem>.recipe.json` gated by `ActionDescriptor.Export`) beside `"Export CSV"`, and
+   the server renderer emits an inline `data:application/json;charset=utf-8,` anchor (`download="<stem>.recipe.json"`) when
+   the recipe's UTF-8 byte length is at most `GridExport.inlineByteLimit` (262,144 B), omitting the recipe link above that
+   bound. `RenderPolicy.ReaderExport = Refuse` suppresses both controls and all inline data.
+
+**Rejected.** (a) Encoding `"source"` and `"result"` as row-object arrays (`RowCodec.encodeRows`) instead of canonical
+columnar `Table` payloads (`ColumnCodec`): row objects erase `int`-versus-`float` and `decimal`-versus-`string` distinctions,
+drop field units and labels, and lose the schema of zero-row or all-null tables, breaking exact re-evaluation across the
+transform law corpus. (b) Stamping the .NET assembly or NuGet version as `"evaluatorVersion"`: a host-specific package
+version prevents the TypeScript host (Phase 2806) from emitting byte-identical recipes for the same figure. (c) Disclosing
+host-resolved source rows by default whenever `exportable = true`: an author marking an aggregated chart exportable consents
+to readers taking the plotted totals, not the underlying record-level query table unless the host declares that source
+disclosable.
+
+**Consequence.** Every conformant host has one closed, `null`-free canonical recipe format over codecs it already certifies
+(`ColumnCodec` and `DataFrameCodec`), pinned by golden files in `Fuaran.UI.Tests` for Phase 2806 (`fuaran-ts`) to match
+byte-for-byte, and verifiable offline via `Fuaran.UI.Recipe.verify` and `fuaran verify`.
+
 ## 2026-12-30 — D102: a subset of the language is a canonical profile document in `Fuaran.UI.Profiles`, and the draft `publishing` profile forbids inline data and fits a single tool schema
 
 **Decided (Phase 2771).** The full wire-format schema (`wire-format-fixtures/schema.json`) now stands at 300,084 bytes

@@ -26,6 +26,9 @@
     <Content Include="fixtures\ag-chart-plan.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="fixtures\recipe-goldens\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="..\Fuaran.UI.Renderer\content\fuaran-mechanics.css">
       <Link>fuaran-mechanics.css</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -558,6 +561,10 @@
     <!-- Phase 2749 - the derivation trace over the law corpus and the resolver, the
          fuaran.getDerivationTrace tool, and the renderer affordance under its policy. -->
     <Compile Include="DerivationTests.fs" />
+    <!-- Phase 2778 (D103) - the recipe export: canonical `FuaranRecipeV1` goldens,
+         re-evaluation over the transform law corpus, typed alteration failures,
+         host-resolved source disclosure rule, D99 withheld-row redaction, and SSR links. -->
+    <Compile Include="RecipeTests.fs" />
     <!-- Phase 2967 finding F8 - getNodeState's props block agrees with the UpdateProp hint,
          over the corpus (here, not in the pure AiTools suite, because it reads files). -->
     <Compile Include="PropsHintAgreementTests.fs" />
