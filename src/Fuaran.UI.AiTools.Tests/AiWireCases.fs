@@ -312,6 +312,26 @@ let private layoutCases: Case list =
       "a zero with a fraction and an exponent past Int64", "0.0e99999999999999999999", "0 0 0" ]
     |> List.map (fun (name, text, expected) -> case ("exact numbers: " + name) expected (fun () -> exactNumbers text))
 
+/// A decimal's layout as it prints. A token of up to 28 characters keeps the zeros it was written with, and a
+/// longer one prints its digits alone, on both hosts.
+let private printedCases: Case list =
+    [ "a short amount", "7.50", "none none 7.50"
+      "a short fraction", "0.050", "none none 0.050"
+      "a short count with an exponent", "1200e-2", "12 12 12.00"
+      "a short zero", "0.000", "0 0 0.000"
+      "the longest token kept as written", "7." + zeros 26, "7 7 7." + zeros 26
+      "the shortest token reduced to its digits", "7." + zeros 27, "7 7 7"
+      "a long count", "7." + zeros 40, "7 7 7"
+      "a long negative amount", "-12.5" + zeros 40, "none none -12.5"
+      "a long zero", "0." + zeros 40, "0 0 0" ]
+    |> List.map (fun (name, text, expected) -> case ("printed decimal: " + name) expected (fun () -> exactReads text))
+
+/// A number is read in time linear in its length. A reader that is quadratic in a run of zeros takes hours
+/// over this one, so a run that stops here has found that defect.
+let private longRun: Case =
+    case "exact readers: a digit after four million zeros" "none none none" (fun () ->
+        exactReads ("0." + String.replicate 4000 (zeros 1000) + "1"))
+
 /// `asFloat` rounds to the nearest double, which past a double's range is an infinity.
 let private floatCases: Case list =
     [ "a fraction", "0.1", "0.1"
@@ -414,6 +434,8 @@ let cases: Case list =
     @ scaleCases
     @ wholeCases
     @ layoutCases
+    @ printedCases
+    @ [ longRun ]
     @ floatCases
     @ navigation
     @ built
