@@ -188,7 +188,6 @@ let scope: (string * Disposition) list =
       Disposition.Structural "children render in full - an email has no clipping, and hidden content is lost content"
 
       "Select", Disposition.OpenLive "interactive (fidelity manifest: Behavioural)"
-      "Toggle", Disposition.OpenLive "interactive (fidelity manifest: Behavioural)"
 
       "Skeleton", Disposition.Omitted "a loading placeholder describes a state a delivered email is never in"
 
@@ -214,6 +213,8 @@ let scope: (string * Disposition) list =
       "Toast",
       Disposition.Rendered
           "an OPEN toast renders as a static notice; a CLOSED one is OMITTED rather than `[hidden]`, because `[hidden]` is not honoured everywhere and a leaked notification is a disclosure bug"
+
+      "Toggle", Disposition.OpenLive "interactive (fidelity manifest: Behavioural)"
 
       "Tree",
       Disposition.OpenLive

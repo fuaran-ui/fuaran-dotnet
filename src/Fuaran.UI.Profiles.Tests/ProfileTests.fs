@@ -407,6 +407,8 @@ let publishingAdmittedAndExcludedTests =
                     "Text", """{"id":"n1","kind":{"$type":"Text","text":"Plain"}}"""
                     "Toast",
                     """{"id":"n1","kind":{"$type":"Toast","message":"Saved","open":{"$type":"Query","name":"open"}}}"""
+                    "Toggle",
+                    """{"id":"n1","kind":{"$type":"Toggle","label":"Notify","value":{"$type":"Query","name":"flag"}}}"""
                     "Tree", """{"id":"n1","kind":{"$type":"Tree","items":[{"id":"i1","label":"Root"}]}}""" ]
 
               let vocabKinds =
@@ -478,7 +480,7 @@ let publishingAdmittedAndExcludedTests =
                   "Box.themeScope"
                   """{"id":"b1","kind":{"$type":"Box","children":[],"layout":{"$type":"Auto"},"themeScope":{"--fuaran-surface":"red"}}}"""
 
-              // Callout excluded field (1)
+              // Callout excluded fields (2)
               expectRefusedAndSchemaRejected
                   prof
                   schema
@@ -486,6 +488,14 @@ let publishingAdmittedAndExcludedTests =
                   "dismissable"
                   "Callout.dismissable"
                   """{"id":"c1","kind":{"$type":"Callout","body":"Note","dismissable":true}}"""
+
+              expectRefusedAndSchemaRejected
+                  prof
+                  schema
+                  ProfileDecodeErrorCode.KindFieldNotAdmitted
+                  "onDismiss"
+                  "Callout.onDismiss"
+                  """{"id":"c1","kind":{"$type":"Callout","body":"Note","onDismiss":{"$type":"Print"}}}"""
 
               // Chart excluded fields (6)
               let chartExcluded =
