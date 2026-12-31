@@ -268,6 +268,50 @@ let private wholeCases: Case list =
                 + " "
                 + shown (fun (n: int64) -> string n) (JsonValue.asInt64 value)))
 
+/// Every exact reader over one number, with the zeros a decimal's layout ends in dropped: the hosts keep
+/// different numbers of them.
+let private exactNumbers (text: string) : string =
+    let plain (d: decimal) =
+        let written = string d
+
+        if d = 0m then
+            "0"
+        elif written.Contains "." then
+            written.TrimEnd('0').TrimEnd('.')
+        else
+            written
+
+    match JsonHost.parse text with
+    | None -> refused
+    | Some value ->
+        [ shown (fun (n: int) -> string n) (JsonValue.asInt value)
+          shown (fun (n: int64) -> string n) (JsonValue.asInt64 value)
+          shown plain (JsonValue.asDecimal value) ]
+        |> String.concat " "
+
+/// One number however it is laid out, and the last number each side of a limit.
+let private layoutCases: Case list =
+    [ "a count to forty places", "7." + zeros 40, "7 7 7"
+      "a negative count with a negative upper-case exponent", "-1200E-2", "-12 -12 -12"
+      "a count with a signed, padded exponent", "12e+0001", "120 120 120"
+      "a count whose point the exponent moves", "0." + zeros 30 + "5e31", "5 5 5"
+      "a fraction with an exponent", "25e-2", "none none 0.25"
+      "int64 max with a fraction", "9223372036854775807.0", "none 9223372036854775807 9223372036854775807"
+      "int64 min with a fraction", "-9223372036854775808.0", "none -9223372036854775808 -9223372036854775808"
+      "one past int64 max with a fraction", "9223372036854775808.0", "none none 9223372036854775808"
+      "one past int64 min with a fraction", "-9223372036854775809.0", "none none -9223372036854775809"
+      "ten to the 18", "1e18", "none 1000000000000000000 1000000000000000000"
+      "ten to the 19", "1e19", "none none 10000000000000000000"
+      "decimal max", "79228162514264337593543950335", "none none 79228162514264337593543950335"
+      "one past decimal min", "-79228162514264337593543950336", "none none none"
+      "ten to the 29", "1e29", "none none none"
+      "a digit after 29 zeros", "0." + zeros 29 + "1", "none none none"
+      "zero", "0", "0 0 0"
+      "negative zero", "-0", "0 0 0"
+      "a zero with an exponent no reader can expand", "0e999999999", "0 0 0"
+      "a zero with a fraction and an exponent past Int64", "0.0e99999999999999999999", "0 0 0" ]
+    |> List.map (fun (name, text, expected) -> case ("exact numbers: " + name) expected (fun () -> exactNumbers text))
+
 /// `asFloat` rounds to the nearest double, which past a double's range is an infinity.
 let private floatCases: Case list =
     [ "a fraction", "0.1", "0.1"
@@ -369,6 +413,7 @@ let cases: Case list =
     @ readerCases
     @ scaleCases
     @ wholeCases
+    @ layoutCases
     @ floatCases
     @ navigation
     @ built
