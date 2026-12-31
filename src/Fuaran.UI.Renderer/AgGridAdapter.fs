@@ -107,21 +107,149 @@ open Fable.Core.JsInterop
 open Fuaran.UI.Renderer.ReactBinding
 open Fuaran.UI.Types
 
-// ─── npm imports ─────────────────────────────────────────────────────
+// ─── Lazy dynamic npm imports (Phase 3358) ───────────────────────────
+//
+// `ag-grid-community` and `ag-grid-react` are loaded on demand via dynamic
+// `import()` rather than top-level static imports so wiring `AgAdapter` does
+// not pull AG Grid into a host's initial boot chunk, and chart-only views
+// never fetch `ag-grid-*`.
 
-let private allCommunityModule: obj =
-    import "AllCommunityModule" "ag-grid-community"
+type internal LoadedAgGrid =
+    { AllCommunityModule: obj
+      ModuleRegistry: obj
+      AgGridReact: obj }
 
-let private moduleRegistry: obj = import "ModuleRegistry" "ag-grid-community"
+#if FABLE_COMPILER
+[<Emit("Promise.all([import('ag-grid-community'), import('ag-grid-react')])")>]
+let private importAgGridPackages () : JS.Promise<obj[]> = jsNative
 
-let private agGridReact: obj = import "AgGridReact" "ag-grid-react"
+[<Emit("Promise.resolve($0)")>]
+let private resolvedPromise (value: 'T) : JS.Promise<'T> = jsNative
 
+[<Emit("$0.then($1)")>]
+let private promiseThen (p: JS.Promise<'a>) (onFulfilled: 'a -> 'b) : JS.Promise<'b> = jsNative
+
+[<Emit("$0.then($1, function (e) { $2(e); throw e; })")>]
+let private promiseMapOrRecover (p: JS.Promise<'a>) (onFulfilled: 'a -> 'b) (onRejected: obj -> unit) : JS.Promise<'b> =
+    jsNative
+
+[<Emit("$0.then($1, $2)")>]
+let private promiseObserve (p: JS.Promise<'a>) (onFulfilled: 'a -> unit) (onRejected: obj -> unit) : unit = jsNative
+
+let private defaultModuleLoader () : JS.Promise<LoadedAgGrid> =
+    promiseThen (importAgGridPackages ()) (fun mods ->
+        let community = mods[0]
+        let react = mods[1]
+
+        { AllCommunityModule = community?AllCommunityModule
+          ModuleRegistry = community?ModuleRegistry
+          AgGridReact = react?AgGridReact })
+
+let mutable private moduleLoader: unit -> JS.Promise<LoadedAgGrid> =
+    defaultModuleLoader
+
+let mutable private loadedGrid: LoadedAgGrid option = None
+let mutable private pendingLoad: JS.Promise<LoadedAgGrid> option = None
 let mutable private modulesRegistered = false
 
-let private ensureModulesRegistered () =
+let private ensureModulesRegistered (loaded: LoadedAgGrid) =
     if not modulesRegistered then
-        moduleRegistry?registerModules ([| allCommunityModule |])
+        loaded.ModuleRegistry?registerModules([| loaded.AllCommunityModule |])
         modulesRegistered <- true
+
+let private loadGridModules () : JS.Promise<LoadedAgGrid> =
+    match loadedGrid with
+    | Some loaded ->
+        ensureModulesRegistered loaded
+        resolvedPromise loaded
+    | None ->
+        match pendingLoad with
+        | Some p -> p
+        | None ->
+            let p =
+                promiseMapOrRecover
+                    (moduleLoader ())
+                    (fun loaded ->
+                        ensureModulesRegistered loaded
+                        loadedGrid <- Some loaded
+                        loaded)
+                    (fun err ->
+                        pendingLoad <- None
+                        Diagnostics.warn (sprintf "AG Grid adapter: failed to load ag-grid modules: %O" err) err)
+
+            pendingLoad <- Some p
+            p
+
+let internal setModuleLoaderForTest (loader: unit -> JS.Promise<LoadedAgGrid>) : unit =
+    moduleLoader <- loader
+    loadedGrid <- None
+    pendingLoad <- None
+    modulesRegistered <- false
+
+let internal resetModuleLoaderForTest () : unit =
+    moduleLoader <- defaultModuleLoader
+    loadedGrid <- None
+    pendingLoad <- None
+    modulesRegistered <- false
+#endif
+
+/// Warm up the `ag-grid-community` and `ag-grid-react` chunks before the first
+/// `DataGrid` mounts (Phase 3358). Safe to call multiple times: the dynamic
+/// import is memoised and `AllCommunityModule` is registered once on resolution.
+let preload () : JS.Promise<unit> =
+#if FABLE_COMPILER
+    promiseThen (loadGridModules ()) ignore
+#else
+    jsNative
+#endif
+
+type private LazyAgGridProps = { GridProps: obj }
+
+let private renderLazyAgGrid (props: LazyAgGridProps) : RenderedElement =
+#if FABLE_COMPILER
+    let loaded, setLoaded = React.useState<LoadedAgGrid option> (fun () -> loadedGrid)
+
+    React.useEffect (
+        (fun () ->
+            match loaded with
+            | Some _ -> fun () -> ()
+            | None ->
+                let mutable disposed = false
+
+                promiseObserve
+                    (loadGridModules ())
+                    (fun resolved ->
+                        if not disposed then
+                            setLoaded (Some resolved))
+                    (fun _ -> ())
+
+                fun () -> disposed <- true),
+        [| box loaded.IsSome |]
+    )
+
+    match loaded with
+    | Some resolved ->
+        let gridElement =
+            ReactInterop.createElementWithProps (resolved.AgGridReact, props.GridProps)
+
+        // Wrap in a div carrying the ag-theme-alpine class so AG Grid's
+        // stylesheet (loaded via the consumer's CSS imports) applies.
+        // The fuaran-grid class keeps the renderer's own visual hooks
+        // applicable (border / spacing rules in the host stylesheet).
+        Html.div
+            [ prop.className "fuaran-grid ag-theme-alpine"
+              prop.style [ style.width (length.percent 100); style.minHeight 200 ]
+              prop.children [ gridElement ] ]
+    | None ->
+        Html.div
+            [ prop.className "fuaran-grid fuaran-grid-loading ag-theme-alpine"
+              prop.role "status"
+              prop.custom ("aria-busy", "true")
+              prop.style [ style.width (length.percent 100); style.minHeight 200 ] ]
+#else
+    ignore props
+    jsNative
+#endif
 
 // Deterministic correlation id (Phase 138) — seeded from the binding error
 // message so the same failing grid renders byte-identical output (cache-
@@ -536,8 +664,6 @@ let renderGridWithReady<'Msg>
     (spec: GridSpec<'Msg>)
     (context: VisAdapter.VisualisationContext<'Msg>)
     : RenderedElement option =
-    ensureModulesRegistered ()
-
     // State-slot dispatch — adapter mirrors the simple-HTML fallback's
     // shape for OnLoading / OnError; OnEmpty fires once rows resolve.
     // Returning Some commits the slot's Node to the rendered output, so
@@ -804,18 +930,7 @@ let renderGridWithReady<'Msg>
                     @ readyProps
                 )
 
-            let gridElement = ReactInterop.createElementWithProps (agGridReact, gridProps)
-
-            // Wrap in a div carrying the ag-theme-alpine class so AG Grid's
-            // stylesheet (loaded via the consumer's CSS imports) applies.
-            // The fuaran-grid class keeps the renderer's own visual hooks
-            // applicable (border / spacing rules in the host stylesheet).
-            Some(
-                Html.div
-                    [ prop.className "fuaran-grid ag-theme-alpine"
-                      prop.style [ style.width (length.percent 100); style.minHeight 200 ]
-                      prop.children [ gridElement ] ]
-            )
+            Some(ReactInterop.createComponent (box renderLazyAgGrid) (box { GridProps = gridProps }))
 
 /// `renderGridWithReady` with no ready hook — the shape every caller had before
 /// Phase 1594, kept so the addition is additive rather than a signature change.

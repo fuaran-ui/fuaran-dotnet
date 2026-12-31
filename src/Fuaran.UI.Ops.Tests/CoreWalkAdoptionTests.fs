@@ -164,6 +164,30 @@ let private reaches: (string * NodeChildren.Reach) list =
       "keyed", NodeChildren.Reach.keyed
       "nonStructural", NodeChildren.Reach.nonStructural ]
 
+/// A balanced 10-ary tree of exactly `n` nodes (mirroring `ApplyRate.balanced`),
+/// for pinning progressive-build scaling in `CoreWalkAdoptionTests`.
+let private balanced (n: int) : Node<unit> =
+    let fanout = 10
+
+    let rec build (i: int) : Node<unit> =
+        let first = fanout * i + 1
+
+        if first >= n then
+            markdown (sprintf "b%d" i) "leaf"
+        else
+            [ first .. min (n - 1) (first + fanout - 1) ]
+            |> List.map build
+            |> box (sprintf "b%d" i)
+
+    build 0
+
+/// Mean bytes allocated on this thread for one call of `run`, after a single warm-up.
+let private allocatedOnce (run: unit -> unit) : int64 =
+    run ()
+    let before = GC.GetAllocatedBytesForCurrentThread()
+    run ()
+    GC.GetAllocatedBytesForCurrentThread() - before
+
 let private applyAll (ops: TreeOp<unit> list) (root: Node<unit>) =
     ops |> List.fold (fun acc op -> acc |> Result.bind (Apply.apply op)) (Ok root)
 
@@ -385,4 +409,231 @@ let coreWalkAdoptionTests =
                                 (NodeChildren.slots written |> List.length)
                                 (NodeChildren.slots node |> List.length)
                                 (sprintf "%s at %s: arity preserved" node.Id name)
+                } ]
+
+          testList
+              "indexed apply over multi-op scripts and progressive folds (Phase 2621)"
+              [ test "Streaming.applyFold per-insert allocation is sub-linear in tree size" {
+                    let nSmall = 500
+                    let nLarge = 5000
+                    let smallTree = balanced nSmall
+                    let largeTree = balanced nLarge
+                    let smallOps = Streaming.lowerTree smallTree
+                    let largeOps = Streaming.lowerTree largeTree
+                    let smallSkel = Streaming.skeletonRoot smallTree
+                    let largeSkel = Streaming.skeletonRoot largeTree
+
+                    match Streaming.applyFold smallOps smallSkel, Streaming.applyFold largeOps largeSkel with
+                    | Ok builtSmall, Ok builtLarge ->
+                        Expect.equal
+                            (List.length (Introspect.allNodeIds builtSmall))
+                            nSmall
+                            "small progressive build reproduces every node"
+
+                        Expect.equal
+                            (List.length (Introspect.allNodeIds builtLarge))
+                            nLarge
+                            "large progressive build reproduces every node"
+                    | Error e, _ -> failtestf "small progressive build refused: %s" e.Message
+                    | _, Error e -> failtestf "large progressive build refused: %s" e.Message
+
+                    let allocSmall =
+                        allocatedOnce (fun () -> Streaming.applyFold smallOps smallSkel |> ignore)
+
+                    let allocLarge =
+                        allocatedOnce (fun () -> Streaming.applyFold largeOps largeSkel |> ignore)
+
+                    let perInsertSmall = float allocSmall / float (nSmall - 1)
+                    let perInsertLarge = float allocLarge / float (nLarge - 1)
+                    let ratio = perInsertLarge / perInsertSmall
+
+                    // A 10x larger tree grows per-insert allocation by ~10x under an O(N)
+                    // per-insert walk, and by ~1.3x under Core's O(log N) IndexedTree.
+                    Expect.isLessThan
+                        ratio
+                        3.0
+                        (sprintf
+                            "per-insert bytes grew %.2fx from %d to %d nodes (%.0f B -> %.0f B)"
+                            ratio
+                            nSmall
+                            nLarge
+                            perInsertSmall
+                            perInsertLarge)
+                }
+
+                test "TreeOp.Batch per-insert allocation is sub-linear in tree size" {
+                    let nSmall = 500
+                    let nLarge = 5000
+                    let smallTree = balanced nSmall
+                    let largeTree = balanced nLarge
+                    let smallBatch = TreeOp.Batch(Streaming.lowerTree smallTree)
+                    let largeBatch = TreeOp.Batch(Streaming.lowerTree largeTree)
+                    let smallSkel = Streaming.skeletonRoot smallTree
+                    let largeSkel = Streaming.skeletonRoot largeTree
+
+                    match Apply.apply smallBatch smallSkel, Apply.apply largeBatch largeSkel with
+                    | Ok builtSmall, Ok builtLarge ->
+                        Expect.equal
+                            (List.length (Introspect.allNodeIds builtSmall))
+                            nSmall
+                            "small batch build reproduces every node"
+
+                        Expect.equal
+                            (List.length (Introspect.allNodeIds builtLarge))
+                            nLarge
+                            "large batch build reproduces every node"
+                    | Error e, _ -> failtestf "small batch build refused: %s" e.Message
+                    | _, Error e -> failtestf "large batch build refused: %s" e.Message
+
+                    let allocSmall =
+                        allocatedOnce (fun () -> Apply.apply smallBatch smallSkel |> ignore)
+
+                    let allocLarge =
+                        allocatedOnce (fun () -> Apply.apply largeBatch largeSkel |> ignore)
+
+                    let perInsertSmall = float allocSmall / float (nSmall - 1)
+                    let perInsertLarge = float allocLarge / float (nLarge - 1)
+                    let ratio = perInsertLarge / perInsertSmall
+
+                    Expect.isLessThan
+                        ratio
+                        3.0
+                        (sprintf
+                            "batch per-insert bytes grew %.2fx from %d to %d nodes (%.0f B -> %.0f B)"
+                            ratio
+                            nSmall
+                            nLarge
+                            perInsertSmall
+                            perInsertLarge)
+                }
+
+                test "a tree repeating an id is still located keyed-first in Streaming.applyFold and TreeOp.Batch" {
+                    let tipOp =
+                        TreeOp.UpdateTooltip(NodeId "dup", Some(TextSource.Literal "indexed-hint"))
+
+                    match Streaming.applyFold [ tipOp ] repeated with
+                    | Error e -> failtestf "Streaming.applyFold UpdateTooltip refused: %s" e.Message
+                    | Ok updated ->
+                        Expect.isSome (keyedCopy updated).Tooltip "applyFold edits the keyed copy"
+                        Expect.isNone (structuralCopy updated).Tooltip "applyFold leaves the structural copy untouched"
+
+                    match Apply.apply (TreeOp.Batch [ tipOp ]) repeated with
+                    | Error e -> failtestf "TreeOp.Batch UpdateTooltip refused: %s" e.Message
+                    | Ok updated ->
+                        Expect.isSome (keyedCopy updated).Tooltip "Batch edits the keyed copy"
+                        Expect.isNone (structuralCopy updated).Tooltip "Batch leaves the structural copy untouched"
+
+                    // A structural op on `repeated` matches single-op Apply.apply identically.
+                    let removeOp = TreeOp.RemoveNode(NodeId "dup")
+
+                    match Apply.apply removeOp repeated, Streaming.applyFold [ removeOp ] repeated with
+                    | Error singleErr, Error foldErr ->
+                        Expect.equal foldErr.Code singleErr.Code "applyFold matches single-op Apply.apply on repeated"
+
+                        Expect.equal
+                            foldErr.Message
+                            singleErr.Message
+                            "applyFold matches single-op Apply.apply message on repeated"
+                    | other -> failtestf "expected identical refusal on repeated id, got %A" other
+
+                    // When the keyed copy is at `state.onLoading` and the structural copy sits
+                    // deeper in the structural spine, Core's keyed-first path finds the keyed
+                    // position first in single-op Apply.apply, Streaming.applyFold and Batch.
+                    let nestedRepeated =
+                        { box "root" [ box "struct-branch" [ markdown "dup" "structural" ] ] with
+                            State =
+                                Some
+                                    { Defaults.stateBehaviour<unit> with
+                                        OnLoading = Some(markdown "dup" "keyed") } }
+
+                    match Apply.apply removeOp nestedRepeated, Streaming.applyFold [ removeOp ] nestedRepeated with
+                    | Error singleErr, Error foldErr ->
+                        Expect.equal
+                            foldErr.Code
+                            (ApplyErrorCode.PositionNotStructural "state.onLoading")
+                            "applyFold locates the keyed copy first on structural ops too"
+
+                        Expect.equal foldErr.Code singleErr.Code "applyFold matches single-op Apply.apply"
+                    | other -> failtestf "expected PositionNotStructural on nestedRepeated, got %A" other
+
+                    match Apply.apply (TreeOp.Batch [ removeOp ]) nestedRepeated with
+                    | Error batchErr ->
+                        Expect.equal batchErr.Code (ApplyErrorCode.BatchAborted 0) "Batch aborts on op #0"
+
+                        Expect.stringContains
+                            batchErr.Message
+                            "state.onLoading"
+                            "Batch refusal names the keyed position first"
+                    | Ok _ -> failtest "Batch removed a keyed-position repeated id"
+                }
+
+                test
+                    "mixed structural, field, keyed-descent and FragmentDecl ops agree across single-op, Batch and applyFold" {
+                    let seed =
+                        box
+                            "root"
+                            [ Fuaran.errorBoundary
+                                  "eb"
+                                  { Child = box "eb-box" []
+                                    Fallback = markdown "eb-fb" "fb" } ]
+
+                    let decl =
+                        Fuaran.fragmentDecl
+                            "decl"
+                            { Defaults.fragmentDecl<unit> with
+                                Name = "frag"
+                                Body = markdown "decl-body" "body" }
+
+                    let ops =
+                        [ TreeOp.InsertChild(NodeId "root", box "c1" [])
+                          TreeOp.InsertChild(NodeId "c1", markdown "m1" "hello")
+                          TreeOp.UpdateTooltip(NodeId "m1", Some(TextSource.Literal "tip"))
+                          TreeOp.InsertChild(NodeId "eb-box", markdown "eb-leaf" "in-eb")
+                          TreeOp.InsertChild(NodeId "root", decl)
+                          TreeOp.InsertChild(NodeId "c1", markdown "m2" "world")
+                          TreeOp.ReorderChildren(NodeId "c1", [ NodeId "m2"; NodeId "m1" ])
+                          TreeOp.MoveNode(NodeId "m1", NodeId "root")
+                          TreeOp.RemoveNode(NodeId "m2") ]
+
+                    match applyAll ops seed, Streaming.applyFold ops seed, Apply.apply (TreeOp.Batch ops) seed with
+                    | Ok expected, Ok folded, Ok batched ->
+                        Expect.equal
+                            (Introspect.allNodeIds folded)
+                            (Introspect.allNodeIds expected)
+                            "applyFold produces identical node order and ids"
+
+                        Expect.equal
+                            (Introspect.allNodeIds batched)
+                            (Introspect.allNodeIds expected)
+                            "Batch produces identical node order and ids"
+
+                        let tooltipLiteral (tree: Node<unit>) =
+                            Introspect.findNode (NodeId "m1") tree
+                            |> Option.bind _.Tooltip
+                            |> Option.bind (function
+                                | TextSource.Literal s -> Some s
+                                | _ -> None)
+
+                        Expect.equal
+                            (tooltipLiteral folded)
+                            (Some "tip")
+                            "applyFold preserves field edits carried across structural ops"
+
+                        Expect.equal
+                            (tooltipLiteral batched)
+                            (Some "tip")
+                            "Batch preserves field edits carried across structural ops"
+
+                        // FragmentDecl stays childless under Streaming.lowerTree / skeletonRoot.
+                        let lowered = Streaming.lowerTree expected
+                        let rebuilt = Streaming.applyFold lowered (Streaming.skeletonRoot expected)
+
+                        match rebuilt with
+                        | Ok r ->
+                            Expect.equal
+                                (Introspect.allNodeIds r)
+                                (Introspect.allNodeIds expected)
+                                "Streaming.lowerTree + applyFold preserves FragmentDecl intact"
+                        | Error e -> failtestf "Streaming round-trip with FragmentDecl refused: %s" e.Message
+                    | r -> failtestf "mixed script failed: %A" r
                 } ] ]

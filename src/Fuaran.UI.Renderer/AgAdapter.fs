@@ -9,14 +9,17 @@ module Fuaran.UI.Renderer.AgAdapter
 //  and [`AgChartAdapter`](AgChartAdapter.fs) per `IVisualisationAdapter`'s
 //  contract.
 //
-//  Standalone-posture note: the adapter pulls in `ag-grid-react`,
-//  `ag-grid-community`, `ag-charts-react`, and `ag-charts-community` at the
-//  npm layer. Consumers wanting the simple-HTML fallback (no third-party
-//  grid / chart deps) should keep `VisAdapter.noOp<'Msg>` instead of this
-//  adapter — the renderer's fallback path runs when the adapter's methods
-//  return `None`, which `noOp` always does.
+//  Standalone-posture note: the adapter dynamically imports `ag-grid-react` +
+//  `ag-grid-community` on the first accepted `DataGrid` mount and
+//  `ag-charts-react` + `ag-charts-community` independently on the first
+//  accepted `Chart` mount (Phase 3358), so wiring `AgAdapter` keeps third-party
+//  AG bundles out of a host's initial boot chunk. Consumers wanting only the
+//  first-party fallbacks (no third-party grid / chart deps) should keep
+//  `VisAdapter.noOp<'Msg>` instead of this adapter — the renderer's fallback
+//  path runs when the adapter's methods return `None`, which `noOp` always does.
 // ============================================================================
 
+open Fable.Core
 open Fuaran.UI.Renderer.ReactBinding
 open Fuaran.UI.Types
 
@@ -127,3 +130,12 @@ let adapter<'Msg> : VisAdapter.IVisualisationAdapter<'Msg> =
 /// Phase 1594 entry point. Allocate once per composition, not per render.
 let adapterWith<'Msg> (options: AgAdapterOptions) : VisAdapter.IVisualisationAdapter<'Msg> =
     AgVisualisationAdapter<'Msg>(options) :> VisAdapter.IVisualisationAdapter<'Msg>
+
+/// Prefetch the AG Grid chunks (`ag-grid-community` + `ag-grid-react`) and
+/// register `AllCommunityModule` before the first `DataGrid` mounts (Phase 3358).
+let preloadGrid () : JS.Promise<unit> = AgGridAdapter.preload ()
+
+/// Prefetch the AG Charts chunks (`ag-charts-community` + `ag-charts-react`)
+/// and invoke `AgChartsCommunityModule.setup()` before the first `Chart` mounts
+/// (Phase 3358).
+let preloadChart () : JS.Promise<unit> = AgChartAdapter.preload ()

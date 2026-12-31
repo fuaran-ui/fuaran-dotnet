@@ -144,13 +144,27 @@ over a 2,001-node tree for four single-edit shapes (none, one field, one contain
 one cross-parent move), with the op count of each diff as a sanity line, so a change to
 the diff can quote before-and-after figures from one command.
 
-`apply-rate` (Phase 2060) is not a baseline metric: it prints what `Apply.apply` costs on a
+`apply-rate` (Phase 2060; indexed in Phase 2621) is not a baseline metric: it prints what `Apply.apply` costs on a
 tree built progressively (`Streaming.lowerTree` folded through `Streaming.applyFold`, one
 `InsertChild` per node, over a balanced tree of each size given, 1,000 and 10,000 by default) and
 on single field ops addressed at the last preorder leaf of a `MaxDepth`-deep chain. Read the
 progressive `per_node_us` across sizes: flat is a linear build, rising with n is a whole-tree walk
 per insert. On a contended machine read `alloc_b`, which does not move with the load, before
 `mean_us`, which does.
+
+Recorded progressive build readings (Release, .NET 10, `Fuaran.Core` 0.49.2, `apply-rate 5 1000,2000,10000`,
+same-host before/after Phase 2621):
+
+| Size | Before (`mean_us` / `alloc_b`) | After (`mean_us` / `alloc_b`) | After `per_node_us` | After `alloc_b / node` |
+|---|---:|---:|---:|---:|
+| 1,000 nodes | 202,058.7 µs / 596,298,596 B | 24,277.7 µs / 19,882,133 B | 24.28 µs | 19,882 B |
+| 2,000 nodes | 1,240,962.0 µs / 2,470,663,872 B | 62,206.0 µs / 43,992,776 B | 31.10 µs | 21,996 B |
+| 10,000 nodes | _(quadratic; uncaptured at 2060)_ | 106,629.6 µs / 246,329,544 B | 10.66 µs | 24,633 B |
+
+Per-node allocation moves from 19,882 B at 1,000 nodes to 24,633 B at 10,000 nodes (1.24× for a 10× tree,
+tracking `O(N log N)` map depth and balanced-tree depth 3→4, versus 4.14× total allocation for 2× nodes before).
+Single-op field edits on the 24-deep, 241-node tree stay on Phase 2060's single-pass floor (`update_prop`
+26,072 B, `update_style` 24,936 B, `edit_node` 25,120 B, `update_tooltip` 24,912 B).
 
 `core-diff` (Phase 2304) is not a baseline metric either: it prints the cost of
 `TreeOpDiff.diff` over one sweep of the corpus pairs (`diff/goldens.json` both ways, and
