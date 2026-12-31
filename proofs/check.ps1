@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 # fuaran-dotnet — the proof leg (Phase 1754, the proof kit's first adopter).
 #
 # THE KIT IS A PINNED RELEASE ASSET. `proofs-kit.json` beside this file names it (kit, asset, url,
@@ -23,11 +23,15 @@
 #   -CacheDir <dir>  put the checked-module cache somewhere you name
 #   -KitAsset <file> the kit asset as a local file instead of the pin's url (verified all the same)
 #
-# And two of this caller's own (fuaran#2012, Phase 2383), because this repository runs TWO legs:
+# And three of this caller's own (fuaran#2012, Phase 2383, Phase 3040), because this repository runs TWO legs:
 #   -Leg all|vocabulary|program   which leg to run; `all` (the default) runs both, in that order.
-#                    `program` alone is minutes; `vocabulary` alone is the hour-and-a-half
-#                    VocabularyProofs check (see modules.json) — a session that touched only the
-#                    program models re-checks them without paying for the other.
+#                    `program` alone is minutes; `vocabulary` verifies `Vocabulary` and the five
+#                    stratified `VocabularyProofs*` modules in under five minutes (see modules.json).
+#   -Parallel        opt-in DAG-parallel cold check for the `vocabulary` leg across isolated per-branch
+#                    caches (2 concurrent F* workers over the independent `BindingLookups -> Bindings`
+#                    and `NodeLookups` chains). Omitted (the default, and what CI runs), `check.ps1`
+#                    delegates sequentially to the unmodified `kit/check-proof-leg.ps1`, whose cache-
+#                    provenance guard (`Assert-CacheProvenance`) requires a single writer per cache.
 #   -ProgramAsset <file>  the program repository's proof asset as a local file instead of the url
 #                    `proofs-program.json` pins (or FUARAN_PROOFS_PROGRAM_ASSET): the OFFLINE path,
 #                    verified against the pin's sha256 all the same. Build it from a checkout of the
@@ -39,6 +43,7 @@ param(
     [switch] $Extract,
     [switch] $SkipOracleHost,
     [switch] $Strict,
+    [switch] $Parallel,
     [string] $CacheDir,
     [int]    $Runs = 1,
     [string] $KitAsset,
@@ -52,20 +57,24 @@ $ErrorActionPreference = 'Stop'
 # copied). Order matters where one model `open`s another: a model must follow what it opens. The
 # kit's shared `Twin` (which `WireDecode` opens) is checked first, from `$kitShared`: it is no
 # model's subject and carries no claim.
-#   WireDecode       — the kit's decode-combinator model over Phase 135's `jval` value model, opened
-#                      from the asset. Generic in its numeric carriers. `Vocabulary` opens it, so it
-#                      comes first.
-#   Vocabulary       — GENERATED from src/Fuaran.UI.Idl/idl.json by Fuaran.Core.Idl.Codegen's F*
-#                      target: this vocabulary's types, its discriminated encoder and its
-#                      tag-dispatch decoder. Opens WireDecode.
-#   VocabularyProofs — GENERATED from the same walk: the round trip over `Vocabulary`
-#                      (`dec_node (enc_node x) == Ok x`) and decoder totality. Opens both.
+#   WireDecode                     — the kit's decode-combinator model over Phase 135's `jval` value
+#                                    model, opened from the asset. Generic in its numeric carriers.
+#   Vocabulary                     — GENERATED from src/Fuaran.UI.Idl/idl.json by Fuaran.Core.Idl.Codegen's
+#                                    F* target: types, discriminated encoder, tag-dispatch decoder.
+#   VocabularyProofsEnums          — GENERATED (.fsti/.fst): closed string enum round-trips (`rt_e_*`).
+#   VocabularyProofsBindingLookups — GENERATED (.fsti/.fst): non-`node` presence lookups (`lk_*`/`rv_*`;
+#                                    `sk_*` suffix reveals hidden behind `.fsti`).
+#   VocabularyProofsNodeLookups    — GENERATED (.fsti/.fst): `node`/`vkind`/`r_state_behaviour` presence
+#                                    lookups (`lk_*`/`rv_*`; `sk_*` hidden behind `.fsti`).
+#   VocabularyProofsBindings       — GENERATED (.fsti/.fst): stratified non-`node` round-trip SCCs (`rt_*`).
+#   VocabularyProofs               — GENERATED (.fsti/.fst): `node` mutual round-trip SCC (`rt_node`)
+#                                    and decoder totality (`dec_node_total`).
 #
 # Adding a model is adding its name here AND a budget entry to modules.json: nothing else is
 # per-module. The line below is also READ AS TEXT by the `Proofs.Ladder` family
 # (`../src/Fuaran.UI.Idl.Tests/FStarVocabularyTests.fs`), which matches
 # `^\$modules\s*=\s*@\(...\)` against this file — so it stays ONE literal line.
-$modules = @('WireDecode', 'Vocabulary', 'VocabularyProofs')
+$modules = @('WireDecode', 'Vocabulary', 'VocabularyProofsEnums', 'VocabularyProofsBindingLookups', 'VocabularyProofsNodeLookups', 'VocabularyProofsBindings', 'VocabularyProofs')
 $kitShared = @('Twin')
 
 # ---- DECLARATION 1b: the program models (fuaran#2012, Phase 2383) — a SECOND leg -----------------
@@ -102,7 +111,7 @@ $programModules = @('BoundedFold', 'Budget')
 # model — "the artefact is the model, byte for byte" — the generated pair gets from the GENERATION
 # diff in the host step instead, one level further up, against the `idl.json` it is generated from;
 # and `WireDecode` and `Twin` get it from the asset, whose sha256 the pin verifies before the leg runs.
-$proofOnly = @('Twin', 'WireDecode', 'Vocabulary', 'VocabularyProofs')
+$proofOnly = @('Twin', 'WireDecode', 'Vocabulary', 'VocabularyProofsEnums', 'VocabularyProofsBindingLookups', 'VocabularyProofsNodeLookups', 'VocabularyProofsBindings', 'VocabularyProofs')
 
 # ---- DECLARATION 2: the host families ------------------------------------------------------------
 # Separate invocations rather than one prefix filter, so each failure reads as what it is rather
@@ -265,13 +274,156 @@ $programArgs = @{
     HostFilters     = $programHostFilters
 } + $common
 
+function Invoke-VocabularyParallelLeg {
+    $pinPath = Join-Path $kit 'fstar-pin.json'
+    $kitModelsDir = Join-Path $kit 'models'
+
+    # Ensure the pinned F* binary is resolved (or fetched/verified) before forking workers.
+    $fstarExe = $null
+    if ($env:FSTAR_HOME -and (Test-Path (Join-Path $env:FSTAR_HOME 'bin/fstar.exe'))) {
+        $fstarExe = Join-Path $env:FSTAR_HOME 'bin/fstar.exe'
+    }
+    elseif (Test-Path (Join-Path $PSScriptRoot '.fstar/fstar/bin/fstar.exe')) {
+        $fstarExe = Join-Path $PSScriptRoot '.fstar/fstar/bin/fstar.exe'
+    }
+    else {
+        & (Join-Path $kit 'kit/check-proof-leg.ps1') -Modules @('Twin') -ProofOnly @('Twin') -ProofsDir $PSScriptRoot -PinFile $pinPath -ModelDirs @($kitModelsDir) -FetchOnly
+        if ($LASTEXITCODE -ne 0) { Exit-Leg $LASTEXITCODE }
+        & (Join-Path $kit 'kit/check-proof-leg.ps1') -Modules @('Twin') -ProofOnly @('Twin') -ProofsDir $PSScriptRoot -PinFile $pinPath -ModelDirs @($kitModelsDir) -SkipOracleHost -Runs 1
+        if ($LASTEXITCODE -ne 0) { Exit-Leg $LASTEXITCODE }
+        $fstarExe = Join-Path $PSScriptRoot '.fstar/fstar/bin/fstar.exe'
+    }
+
+    $repoRoot = Split-Path $PSScriptRoot -Parent
+    $parRoot = Join-Path $PSScriptRoot "obj/par-$PID"
+
+    function Invoke-ModulePair([string] $exe, [string] $cacheDir, [string] $kitDir, [string] $proofsRoot, [string] $modName) {
+        $commonFlags = @('--z3rlimit', '40', '--quake', '3', '--report_assumes', 'error', '--cache_checked_modules', '--cache_dir', $cacheDir, '--include', $kitDir, '--include', $proofsRoot)
+        $fstiFile = Join-Path $proofsRoot "$modName.fsti"
+        if (Test-Path $fstiFile) {
+            $outI = & $exe @commonFlags $fstiFile 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                $outI | ForEach-Object { Write-Host $_ }
+                throw "$modName.fsti failed verification (exit $LASTEXITCODE)"
+            }
+        }
+        $fstFile = Join-Path $proofsRoot "$modName.fst"
+        if (-not (Test-Path $fstFile)) { $fstFile = Join-Path $kitDir "$modName.fst" }
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $outM = & $exe @commonFlags $fstFile 2>&1
+        $code = $LASTEXITCODE
+        $sw.Stop()
+        if ($code -ne 0) {
+            $outM | ForEach-Object { Write-Host $_ }
+            throw "$modName.fst failed verification (exit $code)"
+        }
+        [pscustomobject]@{ Module = $modName; Seconds = [int]$sw.Elapsed.TotalSeconds }
+    }
+
+    try {
+        for ($run = 1; $run -le $Runs; $run++) {
+            $runDir = Join-Path $parRoot "run-$run"
+            $baseCache = Join-Path $runDir 'base'
+            $branchACache = Join-Path $runDir 'branch-bindings'
+            $branchBCache = Join-Path $runDir 'branch-nodelookups'
+            $joinCache = Join-Path $runDir 'join'
+            foreach ($d in @($baseCache, $branchACache, $branchBCache, $joinCache)) {
+                New-Item -ItemType Directory -Force $d | Out-Null
+            }
+
+            Write-Host "==== proofs (parallel DAG, 2 workers): run $run of $Runs — stage 1/3 shared foundation" -ForegroundColor Cyan
+            foreach ($m in @('Twin', 'WireDecode', 'Vocabulary', 'VocabularyProofsEnums')) {
+                $res = Invoke-ModulePair $fstarExe $baseCache $kitModelsDir $PSScriptRoot $m
+                Write-Host "==== proofs: $($res.Module).fst verified — run $run of $Runs, $($res.Seconds)s" -ForegroundColor Green
+            }
+
+            foreach ($f in Get-ChildItem $baseCache -File -Force) {
+                Copy-Item $f.FullName (Join-Path $branchACache $f.Name) -Force
+                Copy-Item $f.FullName (Join-Path $branchBCache $f.Name) -Force
+                Copy-Item $f.FullName (Join-Path $joinCache $f.Name) -Force
+            }
+
+            Write-Host "==== proofs (parallel DAG, 2 workers): run $run of $Runs — stage 2/3 independent lookup/binding chains" -ForegroundColor Cyan
+            $branches = @(
+                @{ Name = 'bindings'; Cache = $branchACache; Chain = @('VocabularyProofsBindingLookups', 'VocabularyProofsBindings') }
+                @{ Name = 'nodelookups'; Cache = $branchBCache; Chain = @('VocabularyProofsNodeLookups') }
+            )
+            $branchResults = $branches | ForEach-Object -ThrottleLimit 2 -Parallel {
+                $b = $_
+                $exe = $using:fstarExe
+                $kitDir = $using:kitModelsDir
+                $proofsRoot = $using:PSScriptRoot
+                $commonFlags = @('--z3rlimit', '40', '--quake', '3', '--report_assumes', 'error', '--cache_checked_modules', '--cache_dir', $b.Cache, '--include', $kitDir, '--include', $proofsRoot)
+                $timings = [System.Collections.Generic.List[object]]::new()
+                foreach ($modName in $b.Chain) {
+                    $fstiFile = Join-Path $proofsRoot "$modName.fsti"
+                    if (Test-Path $fstiFile) {
+                        $outI = & $exe @commonFlags $fstiFile 2>&1
+                        if ($LASTEXITCODE -ne 0) {
+                            return [pscustomobject]@{ Ok = $false; Module = "$modName.fsti"; Output = ($outI -join "`n") }
+                        }
+                    }
+                    $fstFile = Join-Path $proofsRoot "$modName.fst"
+                    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                    $outM = & $exe @commonFlags $fstFile 2>&1
+                    $code = $LASTEXITCODE
+                    $sw.Stop()
+                    if ($code -ne 0) {
+                        return [pscustomobject]@{ Ok = $false; Module = "$modName.fst"; Output = ($outM -join "`n") }
+                    }
+                    $timings.Add([pscustomobject]@{ Module = $modName; Seconds = [int]$sw.Elapsed.TotalSeconds })
+                }
+                [pscustomobject]@{ Ok = $true; Cache = $b.Cache; Timings = $timings.ToArray() }
+            }
+
+            foreach ($br in $branchResults) {
+                if (-not $br.Ok) {
+                    Write-Host $br.Output
+                    Write-Host "==== proofs: $($br.Module) did NOT verify" -ForegroundColor Red
+                    Exit-Leg 1
+                }
+                foreach ($t in $br.Timings) {
+                    Write-Host "==== proofs: $($t.Module).fst verified — run $run of $Runs, $($t.Seconds)s" -ForegroundColor Green
+                }
+                foreach ($cf in Get-ChildItem $br.Cache -File -Force -Filter '*.fsti.checked*') {
+                    Copy-Item $cf.FullName (Join-Path $joinCache $cf.Name) -Force
+                }
+            }
+
+            Write-Host "==== proofs (parallel DAG, 2 workers): run $run of $Runs — stage 3/3 node round-trip join" -ForegroundColor Cyan
+            $joinRes = Invoke-ModulePair $fstarExe $joinCache $kitModelsDir $PSScriptRoot 'VocabularyProofs'
+            Write-Host "==== proofs: $($joinRes.Module).fst verified — run $run of $Runs, $($joinRes.Seconds)s" -ForegroundColor Green
+        }
+
+        if (-not $SkipOracleHost) {
+            & dotnet build (Join-Path $repoRoot $hostProjectFile) -c Release
+            if ($LASTEXITCODE -ne 0) { Exit-Leg $LASTEXITCODE }
+            foreach ($hf in $hostFilters) {
+                & dotnet run --project (Join-Path $repoRoot $hostProject) -c Release --no-build -- --filter-test-list $hf.Filter
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "==== proofs: $($hf.Failure)" -ForegroundColor Red
+                    Exit-Leg 1
+                }
+            }
+        }
+    }
+    finally {
+        if (Test-Path $parRoot) { Remove-Item $parRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 # `&` and not `.`: a dot-sourced script's `exit` does NOT propagate to its caller, so a dot-source
 # here would print the kit's red line and then return 0 — a green leg over a failed proof. The kit's
 # template records that both forms were measured before this one was chosen; do not "simplify" it.
 # The first red leg stops the run and its exit code is this script's.
 if ($Leg -in @('all', 'vocabulary')) {
-    & (Join-Path $kit 'kit/check-proof-leg.ps1') @vocabularyArgs
-    if ($LASTEXITCODE -ne 0) { Exit-Leg $LASTEXITCODE }
+    if ($Parallel) {
+        Invoke-VocabularyParallelLeg
+    }
+    else {
+        & (Join-Path $kit 'kit/check-proof-leg.ps1') @vocabularyArgs
+        if ($LASTEXITCODE -ne 0) { Exit-Leg $LASTEXITCODE }
+    }
 }
 if ($Leg -in @('all', 'program')) {
     # The program leg's two differential families compare over the program specification's

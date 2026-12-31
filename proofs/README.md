@@ -2,18 +2,23 @@
 # `proofs/` — the proof tier
 
 This directory holds an **F\* proof leg** over this repository's own wire vocabulary: a pinned
-prover, three models, a claims ladder, and a script that checks each model from a cold cache and
-holds the generated ones to a fresh generation from `src/Fuaran.UI.Idl/idl.json`.
+prover, `WireDecode` + `Vocabulary` + five stratified `VocabularyProofs*` `.fsti`/`.fst` proof
+modules, a claims ladder, and a script that checks each module from a cold cache and holds the
+generated ones to a fresh generation from `src/Fuaran.UI.Idl/idl.json`.
 
-**It is an expensive leg — one cold run is about an hour and a half and peaks at 90 GB of committed
-memory.** "What it costs, measured" below has the numbers before you start one.
+**Since Phase 3040, a cold run of the whole vocabulary leg finishes in under five minutes** (~258 s
+sequential through the pinned kit engine, ~162 s under `-Parallel`, and ~21.5 s to re-check
+`VocabularyProofs.fst` incrementally — down from 5,040 s and 90.6 GB committed RAM on the earlier
+monolithic `VocabularyProofs.fst`). "What it costs, measured" below has the numbers.
 
 Run it:
 
 ```powershell
-pwsh ./proofs/check.ps1            # one cold-cache verification of every model — what CI runs
-pwsh ./proofs/check.ps1 -Runs 3    # the kit's full reproducibility claim; most of an afternoon
-pwsh ./proofs/check.ps1 -SkipOracleHost   # leave the host families to the ordinary gate
+pwsh ./proofs/check.ps1                           # cold-cache verification of both legs — what CI runs
+pwsh ./proofs/check.ps1 -Leg vocabulary -Runs 1   # cold-cache sequential verification of the vocabulary leg
+pwsh ./proofs/check.ps1 -Leg vocabulary -Parallel # cold-cache DAG-parallel check (2 workers, isolated caches)
+pwsh ./proofs/check.ps1 -Runs 3                   # the kit's three-run reproducibility claim
+pwsh ./proofs/check.ps1 -SkipOracleHost           # leave the host families to the ordinary gate
 ```
 
 Every run first resolves the pinned proof kit (`proofs-kit.json`: a release asset of the kit's
@@ -127,49 +132,95 @@ and bump the budget in `modules.json` as a recorded act. A kind-by-kind widening
 today (the selector is a function of the IDL), and the cheapest wins are the eight kinds that add a
 single declared type each.
 
+## Stratification — five `.fsti`/`.fst` proof modules under `--fuel 1` (Phase 3040)
+
+Monolithic `VocabularyProofs.fst` previously checked 619 declarations in one file — 23 closed string
+enum round-trips, 482 presence-lookup definitions (`237` `sk_*` suffix reveals, `189` `lk_*` lookups
+at `--fuel 8..14 --ifuel 4`, `56` `rv_*` reader-value lemmas), a single 113-way `let rec ... and ...`
+round-trip block, and `dec_node_total` — keeping every helper body in Z3's context (`5,040 s` cold,
+`90.6 GB` peak committed RAM).
+
+`Fuaran.UI.FStarVocabularyTests` (`--emit-fstar`) deterministically partitions
+`FStarTarget.proofsModuleFrom`'s emitted declarations into five `.fsti`/`.fst` module pairs in
+dependency order, each verified under `#set-options "--fuel 1 --ifuel 1 --ext context_pruning"`
+(with minimal local `#push-options "--fuel <k> --ifuel 1"` overrides only where fixed-key spans
+require `k > 1` `find_field` unfoldings, and `--ifuel 2` only on the two-layer `list (string & V)`
+map-entry subterm recursion):
+
+1. **`VocabularyProofsEnums`** (`.fsti`/`.fst`) — Section 1 `rt_e_*` closed string enum round-trips
+   (23 lemmas). Opens `WireDecode` and `Vocabulary`; `.fsti` exports `val rt_e_*`.
+2. **`VocabularyProofsBindingLookups`** (`.fsti`/`.fst`) — Section 2 `sk_*` / `lk_*` / `rv_*` for
+   non-`node` types (`r_accessibility`, `u_format`, `u_binding__*`, `r_semantic_style`). `.fsti`
+   exports **only** `val lk_*` and `val rv_*` Lemma signatures, hiding all 111 `sk_*` suffix-reveal
+   helpers and all proof bodies.
+3. **`VocabularyProofsNodeLookups`** (`.fsti`/`.fst`) — Section 2 `sk_*` / `lk_*` / `rv_*` for
+   `node`, `vkind`, and `r_state_behaviour` (independent of `VocabularyProofsBindingLookups`).
+   `.fsti` exports **only** `val lk_*` and `val rv_*` Lemma signatures, hiding all 126 `sk_*`
+   suffix-reveal helpers and all proof bodies.
+4. **`VocabularyProofsBindings`** (`.fsti`/`.fst`) — Section 3 `rt_*` round-trip lemmas for all
+   non-`node` types (`r_accessibility`, `u_format`, `u_local_flush_trigger`, `u_locale_source`,
+   `u_binding__*`, `r_transform_param`, `r_invoke_arg`, `u_text_source`, `r_semantic_style`) and
+   their list/map walkers, decomposed into 73 topological Tarjan SCCs. Opens `VocabularyProofsEnums`
+   and `VocabularyProofsBindingLookups`; `.fsti` exports `val rt_*` specifications only.
+5. **`VocabularyProofs`** (`.fsti`/`.fst`) — Section 3 `node` / `vkind` / `r_state_behaviour` /
+   `rt_items_l_node` round-trip SCCs (15 standalone non-recursive kind lemmas + the 9-function
+   `node` mutual cycle) plus Section 4 `dec_node_total`. Opens `VocabularyProofsEnums`,
+   `VocabularyProofsNodeLookups`, and `VocabularyProofsBindings`; `.fsti` exports `val rt_node`,
+   `val rt_vkind`, `val rt_r_state_behaviour`, `val rt_items_l_node`, and `val dec_node_total`.
+
+`Proofs.Vocabulary` asserts byte-identity of all eleven generated files against `--emit-fstar`,
+verifies 100% theorem-specification preservation against `FStarTarget.proofsModuleFrom` (619/619
+declarations), checks zero `admit`/`assume` tokens, and confirms that no `.fsti` leaks an `sk_*`
+helper or a concrete `let` body.
+
 ## Running it
 
 - **`-Runs N` is N cold-cache verifications of every model**, with every SMT query proved three
   times over varying seeds (`--quake 3`) and every `assume` / `admit` reported as an error. **CI
-  runs ONE, not the kit's three**, and the reduction is measured rather than convenient — see "What
-  it costs" below. A developer wanting the kit's full reproducibility claim runs `-Runs 3` by hand
-  and should expect it to take most of an afternoon.
-- **The cache is per invocation** (`proofs/obj/cache-<pid>`), created and removed by the leg, so a
-  second run in the same worktree cannot quietly falsify "cold cache".
+  runs ONE** (declared on the ladder's `proof-leg` row); a developer wanting the kit's three-run
+  reproducibility claim runs `-Runs 3` by hand (~13 minutes sequential, ~8 minutes with `-Parallel`).
+- **Default sequential kit execution vs `-Parallel`.** By default (`check.ps1 -Leg vocabulary`),
+  `check.ps1` delegates all modules in topological order to the unmodified `kit/check-proof-leg.ps1`,
+  which enforces single-writer cache provenance (`Assert-CacheProvenance`), two-way `modules.json`
+  budget reporting, and the cached-read gate in a per-invocation cache (`proofs/obj/cache-<pid>`).
+  Passing `-Parallel` checks the shared prefix (`Twin` -> `WireDecode` -> `Vocabulary` ->
+  `VocabularyProofsEnums`) once, forks two isolated branch caches to verify the independent chains
+  `VocabularyProofsBindingLookups -> VocabularyProofsBindings` and `VocabularyProofsNodeLookups`
+  concurrently with two F\* workers, and joins their `.fsti.checked` artefacts for `VocabularyProofs`.
 - **Each module is measured against a budget and a CACHED-READ THRESHOLD** declared in
   `modules.json`. An overshoot is a warning: prover time varies by machine and by load, so a budget
   is a smoke detector. A module whose recorded fastest cold check is long but which verifies under
-  the threshold **fails the leg on the spot** as a probable cached read, because a module that
-  verified faster than it can possibly verify has not told you it is fast — it has told you the
-  measuring apparatus is broken, and everything measured after it shares that apparatus.
-- **`VocabularyProofs` is the leg's whole cost**, by two orders of magnitude. Read its number first.
+  the threshold **fails the leg on the spot** as a probable cached read.
 
 ### What it costs, measured
 
-One `check.ps1 -Runs 1` leg on the pinned prover, cold, on a 16-core / 31.5 GB dev machine,
-2026-09-15 — green, every query 3/3 under `--quake`:
+Cold-cache verification on the pinned prover (`F* v2026.09.06`, `Z3 4.13.3`, `--z3rlimit 40 --quake 3
+--report_assumes error`), every query 3/3 under `--quake`, zero `admit`/`assume`:
 
-| module | measured | budget |
-|---|---|---|
-| `WireDecode` | 17 s | 40 s |
-| `Vocabulary` | 94 s | 190 s |
-| `VocabularyProofs` | **5,040 s** (1 h 24 m) | 10,100 s |
+| module | pre-split (`fuaran#1754`) | post-split sequential (`check.ps1`) | post-split `-Parallel` | budget (`modules.json`) |
+|---|---|---|---|---|
+| `Twin` (kit shared) | 0 s | 0 s | 0 s | 20 s |
+| `WireDecode` (kit model) | 17 s | 20 s | 16 s | 40 s |
+| `Vocabulary` (20 of 46 kinds) | 94 s | 67 s | 55 s | 190 s |
+| `VocabularyProofsEnums` | _(in monolith)_ | **1 s** | **1 s** | 20 s |
+| `VocabularyProofsBindingLookups` | _(in monolith)_ | **51 s** | **39 s** | 110 s |
+| `VocabularyProofsNodeLookups` | _(in monolith)_ | **59 s** | **44 s** | 120 s |
+| `VocabularyProofsBindings` | _(in monolith)_ | **30 s** | **20 s** | 60 s |
+| `VocabularyProofs` | **5,040 s** (90.6 GB committed) | **24 s** | **20 s** | 50 s |
+| **Proof modules subtotal (5 pairs)** | **5,040 s** (1 h 24 m) | **165 s** (2 m 45 s, **30.5×**) | **124 s** (wall **~80 s**) | — |
+| **Full vocabulary leg + host suite** | ~5,151 s | **257.6 s** (4 m 18 s) | **162.3 s** (2 m 42 s) | — |
 
-**The binding resource is MEMORY, not time.** At its peak that run held **90.6 GB committed**
-(7.2 GB resident) on a 31.5 GB machine, so most of the 5,040 s is paging. A machine with a smaller
-page file will not merely be slower; it will fail — and it will fail loudly, which is the correct
-failure. That figure, not the wall clock, is why CI runs `-Runs 1`: three cold runs of this one
-module is over four hours before anything else starts, against a six-hour ceiling on a slower
-runner, and the memory is the thing most likely to end the job first. The reduced posture is
-declared on the ladder's `proof-leg` row, so it is a statement rather than something to be inferred
-from a workflow file.
+**Incremental single-module verification:** with upstream `.checked` / `.fsti.checked` artefacts
+cached and `VocabularyProofs.fst.checked` absent, re-verifying `VocabularyProofs.fst` from source
+(`--quake 3 --report_assumes error`) completes in **21.5 s** (**234×** faster than the 5,040 s
+monolith); warm `.checked` read-back of an unchanged `VocabularyProofs.fst` takes **0.29 s**.
 
-**Where the cost is: the ENVELOPE, not the kinds.** Emitted at a **one-kind** selection the proof
-script still carries **318** of its 682 lemma heads, because the node envelope's five conditional
-members are 32 presence patterns over a closure of records and unions that *every* kind pays for.
-Each further envelope-closed kind adds roughly twenty:
+**Historical baseline note (`fuaran#1754`, 2026-09-15).** Before Phase 3040, the monolithic
+`VocabularyProofs.fst` peaked at **90.6 GB committed** (7.2 GB resident) on a 31.5 GB machine, so
+most of its 5,040 s was paging, and emitted at a **one-kind** selection it still carried **318** of
+its 682 lemma heads because of the node envelope's conditional members:
 
-| kinds selected | lemma heads | proof script |
+| kinds selected (Phase 1754 measurement) | lemma heads | proof script |
 |---|---|---|
 | 1 | 318 | 237 KB |
 | 3 | 338 | 250 KB |
@@ -177,14 +228,9 @@ Each further envelope-closed kind adds roughly twenty:
 | 20 (`proofKinds`, adopted) | 682 | 573 KB |
 | 42 (exhaustive expressible) | 71,722 | 114 MB |
 
-So the number to watch is not the kind count. **A new optional member on `nodeFields` DOUBLES the
-envelope's pattern family**, and is the change most likely to push this module past what the
-machine can hold; a new kind of the sort `proofKinds` selects is nearly free.
-
-_(One observation from that session is worth recording and worth not over-reading: a second prover,
-started against a one-kind copy of this script WHILE the 90 GB run was in flight, died at eleven
-minutes with `Fatal error: allocation failure during minor GC`. That is a CONTENTION observation.
-The one-kind script has never been checked on its own, so nothing here claims it cannot be.)_
+Replacing Phase 168's 2^*k* presence-pattern split with `fuaran-core#182`'s linear presence lookups
+(`2k + r'` lemmas) and Phase 3040's five-module `.fsti`/`.fst` SCC stratification under `--fuel 1`
+eliminates both the paging cliff and the monolithic re-verification cost.
 
 ## The program models — a second leg (fuaran#2012)
 
@@ -234,10 +280,14 @@ holds to the asset).
 
 | File | What it is |
 |---|---|
-| `check.ps1` | The caller: this repository's three declarations — the models, the extraction exemption, the host families — and the kit resolution below them. The engine is `kit/check-proof-leg.ps1` in the asset. |
+| `check.ps1` | The caller: this repository's three declarations — the models, the extraction exemption, the host families — plus `-Parallel` DAG execution and kit resolution. The engine is `kit/check-proof-leg.ps1` in the asset. |
 | `proofs-kit.json` | The kit pin: the release asset of the kit's repository this leg runs, and its sha256. The asset carries the engine, the templates, the prover pin and the models opened here (`Twin`, `WireDecode`). |
 | `Vocabulary.fst` | **GENERATED** from `src/Fuaran.UI.Idl/idl.json`: the vocabulary's types, its discriminated encoder, its tag-dispatch decoder. |
-| `VocabularyProofs.fst` | **GENERATED** from the same walk: the round trip and totality over `Vocabulary`. |
+| `VocabularyProofsEnums.fsti` / `.fst` | **GENERATED**: Section 1 closed string enum round-trip interface and proofs (`rt_e_*`). |
+| `VocabularyProofsBindingLookups.fsti` / `.fst` | **GENERATED**: non-`node` Section 2 presence lookup interface (`lk_*`, `rv_*`; `sk_*` hidden) and proofs. |
+| `VocabularyProofsNodeLookups.fsti` / `.fst` | **GENERATED**: `node` / `vkind` / `r_state_behaviour` Section 2 presence lookup interface (`lk_*`, `rv_*`; `sk_*` hidden) and proofs. |
+| `VocabularyProofsBindings.fsti` / `.fst` | **GENERATED**: stratified non-`node` Section 3 round-trip interface and proofs (`rt_*`). |
+| `VocabularyProofs.fsti` / `.fst` | **GENERATED**: top-level `node` mutual round-trip SCC (`rt_node`) and decoder totality (`dec_node_total`). |
 | `modules.json` | What the leg costs, per module: the budget (a smoke detector), with its seeding rule, and the one cached-read threshold (a gate). |
 | `proofs-program.json` | The program pin (Phase 2383): the program repository's release asset this leg's second half runs, and its sha256. The asset carries the models opened here (`BoundedFold`, `Budget`), the runtime floor and the extractions. |
 | `program/` | The program models' leg (fuaran#2012): the committed runtime floor and extractions the oracle project compiles (`program/oracle/`), each held to the program asset's bytes, and `program/modules.json`. No model is here: they are opened from the asset. |
@@ -266,8 +316,8 @@ marker the registry skips), not a local workaround here.
 dotnet run --project src/Fuaran.UI.Idl.Tests -- --emit-fstar
 ```
 
-The one sanctioned write path for `Vocabulary.fst` and `VocabularyProofs.fst`. Both are committed,
-and the `Proofs.Vocabulary` family holds each to a fresh generation from the committed `idl.json` —
-a vocabulary that moves without a regeneration is **vocabulary drift**, and that family is where it
-is named. Do not hand-edit either file; a hand edit that happens to verify is a theorem about a
-document this repository does not send.
+The one sanctioned write path for `Vocabulary.fst` and the five `VocabularyProofs*` `.fsti`/`.fst`
+pairs. All eleven files are committed, and the `Proofs.Vocabulary` family holds each to a fresh
+generation from the committed `idl.json` — a vocabulary that moves without a regeneration is
+**vocabulary drift**, and that family is where it is named. Do not hand-edit any generated file; a
+hand edit that happens to verify is a theorem about a document this repository does not send.

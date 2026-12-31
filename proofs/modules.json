@@ -43,13 +43,49 @@
       "note": "The GENERATED model of THIS repository's wire vocabulary, emitted by `Fuaran.Core.Idl.Codegen`'s F* target from `src/Fuaran.UI.Idl/idl.json`. Carries `#set-options \"--ext context_pruning\"` INSIDE the generated file, because it opens the whole decode model and declares dozens of types; if this budget is ever bumped, check the option is still in force before reading the growth as ordinary. Twenty of forty-three kinds are modelled — the selection is `FStarTarget.proofKinds` and the emitted header names each of the other twenty-three with its reason (see README.md 'Coverage' for the measurement that chose it). CHECKED but not EXTRACTED (`$proofOnly` in check.ps1). WHAT A BUMP MEANS HERE: its size is a function of the vocabulary it is generated from, so growth means the VOCABULARY grew — a kind whose types the envelope already carries adds one constructor to three definitions — and the generation diff is what makes any such change deliberate. SEEDED from a cold quaked run on this dev machine under the leg's own flags, idle tree: 94s. Budget 190s by the seeding rule; floor 47s by floorSeeding. ONE observation — see WireDecode's note on re-seeding a floor downwards."
     },
     {
+      "module": "VocabularyProofsEnums",
+      "budgetSeconds": 20,
+      "measuredSeconds": 1,
+      "fastestSeconds": 0,
+      "fastestPhase": "fuaran#3040",
+      "phase": "fuaran#3040",
+      "note": "Module 1 of 5 in the Phase 3040 `.fsti`/`.fst` proof stratification (`--fuel 1 --ifuel 1 --ext context_pruning`): Section 1 closed string enum round-trips (`rt_e_*`). Cold quaked run (`check.ps1 -Leg vocabulary -Runs 1`): 1s. Minimum 20s budget applies; `fastestSeconds: 0` leaves it to the cache provenance check per `cachedRead`."
+    },
+    {
+      "module": "VocabularyProofsBindingLookups",
+      "budgetSeconds": 110,
+      "measuredSeconds": 51,
+      "fastestSeconds": 39,
+      "fastestPhase": "fuaran#3040",
+      "phase": "fuaran#3040",
+      "note": "Module 2 of 5 in the Phase 3040 `.fsti`/`.fst` proof stratification: Section 2 presence lookups (`lk_*`) and omit-at-default reader lemmas (`rv_*`) for non-`node` types (`r_accessibility`, `u_format`, `u_binding__*`, `r_semantic_style`). Its `.fsti` exports only `val lk_*` and `val rv_*` Lemma signatures, hiding all `sk_*` suffix-reveal helpers and proof bodies from downstream modules. Verified under `--fuel 1 --ifuel 1 --ext context_pruning` with minimal local `--fuel 2..4 --ifuel 1` overrides where fixed-field spans require multiple `find_field` unfoldings. Cold quaked run (`check.ps1 -Leg vocabulary -Runs 1`): 51s (39s with pre-checked `.fsti.checked` under `-Parallel`); budget 110s by the 2x seeding rule."
+    },
+    {
+      "module": "VocabularyProofsNodeLookups",
+      "budgetSeconds": 120,
+      "measuredSeconds": 59,
+      "fastestSeconds": 44,
+      "fastestPhase": "fuaran#3040",
+      "phase": "fuaran#3040",
+      "note": "Module 3 of 5 in the Phase 3040 `.fsti`/`.fst` proof stratification: Section 2 presence lookups (`lk_*`) and omit-at-default reader lemmas (`rv_*`) for `node`, `vkind`, and `r_state_behaviour` (independent of `VocabularyProofsBindingLookups`). Its `.fsti` exports only `val lk_*` and `val rv_*` Lemma signatures, hiding all `sk_*` suffix-reveal helpers and proof bodies from `VocabularyProofs`. Cold quaked run (`check.ps1 -Leg vocabulary -Runs 1`): 59s (44s under `-Parallel`); budget 120s by the 2x seeding rule."
+    },
+    {
+      "module": "VocabularyProofsBindings",
+      "budgetSeconds": 60,
+      "measuredSeconds": 30,
+      "fastestSeconds": 20,
+      "fastestPhase": "fuaran#3040",
+      "phase": "fuaran#3040",
+      "note": "Module 4 of 5 in the Phase 3040 `.fsti`/`.fst` proof stratification: Section 3 round-trip proofs (`rt_*`) for all non-`node` types (`r_accessibility`, `u_format`, `u_local_flush_trigger`, `u_locale_source`, `u_binding__*`, `r_transform_param`, `r_invoke_arg`, `u_text_source`, `r_semantic_style`) and their list/map walkers, topologically decomposed into minimal Tarjan SCCs under `--fuel 1 --ifuel 1 --ext context_pruning` (with local overrides only for multi-key non-split constructors and `--ifuel 2` on the two-layer `list (string & u_binding__json)` map recursion). Cold quaked run (`check.ps1 -Leg vocabulary -Runs 1`): 30s (20s under `-Parallel`); budget 60s by the 2x seeding rule."
+    },
+    {
       "module": "VocabularyProofs",
-      "budgetSeconds": 10100,
-      "measuredSeconds": 5040,
-      "fastestSeconds": 5040,
-      "fastestPhase": "fuaran#1754",
-      "phase": "fuaran#1754",
-      "note": "THE LEG'S WHOLE COST, by two orders of magnitude; read this number before reading any other. The generated ROUND TRIP over `Vocabulary` (`dec_node (enc_node x) == Ok x` for every value of every modelled type), plus `dec_node_total`. Emitted by the same target from the same walk as the model, ONE LEMMA PER CONSTRUCTOR and one per PRESENCE PATTERN (fuaran-core#168): a constructor with two or more conditional members is split into `...__p<bits>` lemmas whose `requires` pins every conditional member present or absent, so no query carries more than one constructor's object shapes. 682 lemma heads, 548 of them presence patterns. MEASURED on the pinned prover, cold, with the leg's own flags, one `check.ps1 -Runs 1 -SkipOracleHost` leg on this dev machine: 5040s (1h24m), every query 3/3 under --quake, green. Budget 10100s by the seeding rule. WHERE THE COST IS, which is the fact a future reader needs before reading a bump as ordinary: it is the NODE ENVELOPE, not the kinds. Emitted at a ONE-kind selection this script still carries 318 of those 682 lemma heads, because the envelope's five conditional members are 32 presence patterns over a closure of records and unions that every kind pays for; each further envelope-closed kind adds roughly twenty. So a bump here means the ENVELOPE grew - a new optional `nodeFields` member DOUBLES the pattern family - and a new kind of the sort `FStarTarget.proofKinds` selects is nearly free. See README.md 'Coverage'. THE BINDING RESOURCE IS MEMORY, NOT TIME: at its peak the prover held 90.6 GB committed (7.2 GB resident) on a 31.5 GB machine, so most of that 5040s is paging. A machine with less page file will not merely be slower; it will fail. A second prover started against a 1-kind copy of this script WHILE that was running died with `Fatal error: allocation failure during minor GC` at 11 minutes - recorded as a CONTENTION observation and NOT as a property of the 1-kind script, which has not been checked alone. FLOOR DELIBERATELY 0, and that is an argument rather than an omission. floorSeeding would put it at 2520s from this single sample, but the sample was taken on a machine that also ran two full repository gates and a second prover, so the true fastest cold run is unknown and certainly lower. A 2520s floor would FAIL the leg on a quiet or faster machine - the one direction Phase 164's asymmetry says to fear - and a floor exists to catch a run at or near ZERO seconds, which 0 still does for a cache that was not cold. Re-seed it upwards, as a recorded act, from a fastest run measured on an idle machine."
+      "budgetSeconds": 50,
+      "measuredSeconds": 24,
+      "fastestSeconds": 20,
+      "fastestPhase": "fuaran#3040",
+      "phase": "fuaran#3040",
+      "note": "Module 5 of 5 in the Phase 3040 `.fsti`/`.fst` proof stratification (replacing the monolithic 5040s / 90.6 GB committed-RAM `VocabularyProofs.fst` recorded in fuaran#1754): the `node` / `vkind` / `r_state_behaviour` / `rt_items_l_node` round-trip family (`dec_node (enc_node x) == Ok x`) and `dec_node_total`. Opens only the abstract `.fsti` interfaces of `VocabularyProofsEnums`, `VocabularyProofsNodeLookups`, and `VocabularyProofsBindings`. Cold quaked run (`check.ps1 -Leg vocabulary -Runs 1`): 24s (20s under `-Parallel`; 21.5s standalone incremental re-check); budget 50s by the 2x seeding rule — cutting the five-module proof cost from 5040s cold down to 165s sequential (124s parallel)."
     }
   ]
 }

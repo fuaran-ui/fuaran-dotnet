@@ -11,9 +11,53 @@
   "$hostFamily": "`Proofs.Ladder` in `src/Fuaran.UI.Idl.Tests/FStarVocabularyTests.fs`, run by `proofs/check.ps1`'s host step and by this repository's ordinary gate. It checks row-to-TREE agreement and deliberately not row-to-PROSE agreement: the second is a human act, and the first is the half a check can settle. A go-red fixture sits beside the theorem clause, so a green ladder is known to be one that could have failed.",
   "claims": [
     {
+      "id": "vocabulary-enum-round-trip",
+      "level": "proved",
+      "claim": "Every closed string enum (`TEnum`) reached by the modelled UI wire vocabulary round-trips exactly (`dec_e_<E> (enc_e_<E> x) == Ok x`), checked in its own `.fsti`/`.fst` module under `--fuel 1 --ifuel 1 --ext context_pruning` as the leaf layer of the five-module vocabulary proof stratification.",
+      "phase": "fuaran#3040",
+      "evidence": {
+        "theorem": "rt_e_time_grain",
+        "model": "proofs/VocabularyProofsEnums.fst",
+        "prover": "kit:fstar-pin.json"
+      }
+    },
+    {
+      "id": "vocabulary-binding-presence-lookups",
+      "level": "proved",
+      "claim": "Every presence-split object-key lookup (`lk_*`) and omit-at-default reader lemma (`rv_*`) for the non-`node` vocabulary types (`r_accessibility`, `u_format`, `u_binding__*`, `r_semantic_style`) holds over the generated encoder, exporting only abstract `val lk_*` and `val rv_*` specifications in `VocabularyProofsBindingLookups.fsti` so suffix-reveal helpers (`sk_*`) and proof bodies never enter downstream SMT contexts.",
+      "phase": "fuaran#3040",
+      "evidence": {
+        "theorem": "rv_r_semantic_style__Mk__weight",
+        "model": "proofs/VocabularyProofsBindingLookups.fst",
+        "prover": "kit:fstar-pin.json"
+      }
+    },
+    {
+      "id": "vocabulary-node-presence-lookups",
+      "level": "proved",
+      "claim": "Every presence-split object-key lookup (`lk_*`) and omit-at-default reader lemma (`rv_*`) for `node`, `vkind`, and `r_state_behaviour` holds over the generated encoder, exporting only abstract `val lk_*` and `val rv_*` specifications in `VocabularyProofsNodeLookups.fsti` so suffix-reveal helpers (`sk_*`) and proof bodies stay opaque to `VocabularyProofs`.",
+      "phase": "fuaran#3040",
+      "evidence": {
+        "theorem": "lk_node__Node__kind",
+        "model": "proofs/VocabularyProofsNodeLookups.fst",
+        "prover": "kit:fstar-pin.json"
+      }
+    },
+    {
+      "id": "vocabulary-bindings-round-trip",
+      "level": "proved",
+      "claim": "Every value of every non-`node` declared type in the modelled UI wire vocabulary (`r_accessibility`, `u_format`, `u_local_flush_trigger`, `u_locale_source`, `u_binding__*`, `r_transform_param`, `r_invoke_arg`, `u_text_source`, `r_semantic_style`) and its list/map walkers round-trips (`dec_<T> (enc_<T> x) == Ok x`), stratified into minimal topological SCCs and exported behind `VocabularyProofsBindings.fsti`.",
+      "phase": "fuaran#3040",
+      "evidence": {
+        "theorem": "rt_r_accessibility",
+        "model": "proofs/VocabularyProofsBindings.fst",
+        "prover": "kit:fstar-pin.json"
+      }
+    },
+    {
       "id": "vocabulary-round-trip",
       "level": "proved",
-      "claim": "The ROUND TRIP over this repository's own wire vocabulary, GENERATED and COMMITTED: `rt_node` proves `dec_node (enc_node x) == Ok x` for every value of every MODELLED type — at every depth, through every list, map, optional member and omit-at-default — by one mutual induction over the family, emitted as one lemma per constructor and one per presence pattern (fuaran-core#168) so that no query carries more than one constructor's object shapes. Emitted by `FStarTarget.proofsModuleFrom` from the same walk that emits `Vocabulary.fst`, so the two files cannot be about different vocabularies, and held to a fresh generation by the `Proofs.Vocabulary` family. THE BOUNDARY, which is the load-bearing half: 'modelled' is twenty of this vocabulary's forty-three kinds, and the other twenty-three are NOT covered by this row — see `vocabulary-coverage` below and the emitted header, which names each one with its reason. It is also a theorem about the GENERATED codec and about no host's hand-written decoder.",
+      "claim": "The ROUND TRIP over this repository's own wire vocabulary, GENERATED and COMMITTED across five stratified `.fsti`/`.fst` pairs (fuaran#3040, stratifying fuaran#1754): `rt_node` proves `dec_node (enc_node x) == Ok x` for every value of every MODELLED type — at every depth, through every list, map, optional member and omit-at-default — emitted from `FStarTarget.proofsModuleFrom` in the same walk that emits `Vocabulary.fst`, so the files cannot be about different vocabularies, and held to a fresh generation (with 100% theorem-specification preservation) by the `Proofs.Vocabulary` family. THE BOUNDARY, which is the load-bearing half: 'modelled' is twenty of this vocabulary's forty-six kinds, and the other twenty-six are NOT covered by this row — see `vocabulary-coverage` below and the emitted header, which names each one with its reason. It is also a theorem about the GENERATED codec and about no host's hand-written decoder.",
       "phase": "fuaran#1754",
       "evidence": {
         "theorem": "rt_node",
@@ -90,7 +134,7 @@
     {
       "id": "proof-leg",
       "level": "policy",
-      "claim": "Which prover is pinned, how many cold-cache runs a check is, and that a model edited without a regeneration fails the leg. THE COLD-RUN COUNT IS ONE IN CI, not the kit's three, and that is a declared reduction rather than an omission: `VocabularyProofs` verifies in 5040s cold and peaks at 90.6 GB committed (proofs/modules.json), so three cold runs of it alone exceed four hours before anything else starts, and the memory figure is what a hosted runner is most likely to fail on. A developer runs `-Runs 3` by hand; CI runs one, and this row is where that posture is stated so it cannot be read off a workflow file by accident — the reproducibility posture the proved rows above are only as good as. Policy, not algebra: no theorem addresses it. The posture also says what the leg COSTS: each module's cold-run budget is declared in `proofs/modules.json`, measured on every run and printed beside the measurement, with an overshoot named as a warning and `check.ps1 -Strict` for a session that wants one red, and each module's time FLOOR declared beside it, which IS a gate. The numbers live there rather than in a row here, because a wall-clock budget is a claim at none of this ladder's four levels and is per module where a row is per claim. The pin itself is ONE number in the kit's repository, and this repository's copy of it is declared in `copies.json` so the sweep names it when it is behind.",
+      "claim": "Which prover is pinned, how many cold-cache runs a check is, and that a model edited without a regeneration fails the leg. THE COLD-RUN COUNT IS ONE IN CI, not the kit's three: before Phase 3040 stratified `VocabularyProofs` into five `.fsti`/`.fst` modules under `--fuel 1 --ifuel 1`, monolithic `VocabularyProofs.fst` verified in 5040s cold and peaked at 90.6 GB committed, and since Phase 3040 the whole vocabulary leg verifies cold in under five minutes (proofs/modules.json); this row states the CI cold-run posture explicitly so it cannot be read off a workflow file by accident. A developer can run `-Runs 3` (or `-Parallel`) by hand. Policy, not algebra: no theorem addresses it. The posture also says what the leg COSTS: each module's cold-run budget is declared in `proofs/modules.json`, measured on every run and printed beside the measurement, with an overshoot named as a warning and `check.ps1 -Strict` for a session that wants one red, and the cached-read threshold declared beside it, which IS a gate. The numbers live there rather than in a row here, because a wall-clock budget is a claim at none of this ladder's four levels and is per module where a row is per claim.",
       "phase": "fuaran#1754",
       "evidence": {
         "document": "proofs/README.md",
