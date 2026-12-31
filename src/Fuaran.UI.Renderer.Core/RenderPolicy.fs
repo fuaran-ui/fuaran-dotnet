@@ -99,6 +99,55 @@ module MarkSurfacePolicy =
     [<Literal>]
     let CanvasMarkThreshold = 5000
 
+/// Whether a `NodeKind.Markdown` node stabilises an incomplete trailing block
+/// while its text is still streaming (WIRE_FORMAT §14.2, Phase 3349). Render-
+/// time only, never carried on the wire: with `Off` (the default) every render
+/// is byte-identical to `Markdown.toHtmlCited`.
+[<RequireQualifiedAccess>]
+type MarkdownStreamingPolicy =
+    /// No streaming-tail stabilisation. The default.
+    | Off
+    /// Stabilise the active trailing block of the named in-flight `Markdown`
+    /// node ids (typically activated as `TreeOp.AppendText` deltas arrive) until
+    /// the host closes each stream.
+    | ActiveNodes of nodeIds: Set<string>
+    /// Stabilise the active trailing block of every `Markdown` node in this
+    /// render pass.
+    | Always
+
+/// Pure transitions over `MarkdownStreamingPolicy`.
+[<RequireQualifiedAccess>]
+module MarkdownStreamingPolicy =
+
+    /// Whether `nodeId` is currently open for streaming-tail stabilisation.
+    let isStreaming (nodeId: string) (policy: MarkdownStreamingPolicy) : bool =
+        match policy with
+        | MarkdownStreamingPolicy.Off -> false
+        | MarkdownStreamingPolicy.Always -> true
+        | MarkdownStreamingPolicy.ActiveNodes ids -> Set.contains nodeId ids
+
+    /// Mark `nodeId` as having an open text stream (for example upon receiving
+    /// an in-flight `TreeOp.AppendText` delta targeting `nodeId`).
+    let markStreaming (nodeId: string) (policy: MarkdownStreamingPolicy) : MarkdownStreamingPolicy =
+        match policy with
+        | MarkdownStreamingPolicy.Off -> MarkdownStreamingPolicy.ActiveNodes(Set.singleton nodeId)
+        | MarkdownStreamingPolicy.ActiveNodes ids -> MarkdownStreamingPolicy.ActiveNodes(Set.add nodeId ids)
+        | MarkdownStreamingPolicy.Always -> MarkdownStreamingPolicy.Always
+
+    /// Close the text stream for `nodeId` so subsequent renders settle to exact
+    /// `Markdown.toHtmlCited` output.
+    let closeStream (nodeId: string) (policy: MarkdownStreamingPolicy) : MarkdownStreamingPolicy =
+        match policy with
+        | MarkdownStreamingPolicy.Off -> MarkdownStreamingPolicy.Off
+        | MarkdownStreamingPolicy.ActiveNodes ids ->
+            let remaining = Set.remove nodeId ids
+
+            if Set.isEmpty remaining then
+                MarkdownStreamingPolicy.Off
+            else
+                MarkdownStreamingPolicy.ActiveNodes remaining
+        | MarkdownStreamingPolicy.Always -> MarkdownStreamingPolicy.Always
+
 /// What a render may do, as opposed to what it shows. Held by both renderers'
 /// contexts as `Policy`; `RenderPolicy.defaults` is the posture every builder
 /// starts from.
@@ -139,6 +188,10 @@ type RenderPolicy =
         /// What the client renderer draws a many-marked chart on (Phase 3125);
         /// `SvgOnly` never uses a canvas. No server render reads it.
         MarkSurface: MarkSurfacePolicy
+        /// Whether in-flight `Markdown` nodes stabilise incomplete trailing
+        /// blocks before HTML emission (WIRE_FORMAT §14.2, Phase 3349); `Off`
+        /// (the default) renders byte-identically to `Markdown.toHtmlCited`.
+        MarkdownStreaming: MarkdownStreamingPolicy
     }
 
 /// Builders over `RenderPolicy`.
@@ -149,10 +202,10 @@ module RenderPolicy =
     /// (`Sanitize.denyNonLocalEgress`), the process hash floor, `Permissive`
     /// CSP, the root scope, no derivation affordance, no refresh marking, a
     /// chart's data table offered, a declared export honoured (with host-resolved
-    /// recipe sources defaulting to result rows only), and a chart of more
-    /// than `CanvasMarkThreshold` marks painted on a canvas in the browser. Every
-    /// wider or stricter posture is reached by name with `with`, so a grep finds
-    /// each host that chose one.
+    /// recipe sources defaulting to result rows only), a chart of more than
+    /// `CanvasMarkThreshold` marks painted on a canvas in the browser, and
+    /// streaming Markdown tail stabilisation off. Every wider or stricter posture
+    /// is reached by name with `with`, so a grep finds each host that chose one.
     let defaults: RenderPolicy =
         { Egress = Sanitize.denyNonLocalEgress
           CustomHashFloor = None
@@ -163,4 +216,5 @@ module RenderPolicy =
           ChartTable = ChartTablePolicy.Offer
           ReaderExport = ReaderExportPolicy.Allow
           RecipeSources = Fuaran.UI.Recipe.SourceDisclosure.ResultOnly
-          MarkSurface = MarkSurfacePolicy.CanvasAbove MarkSurfacePolicy.CanvasMarkThreshold }
+          MarkSurface = MarkSurfacePolicy.CanvasAbove MarkSurfacePolicy.CanvasMarkThreshold
+          MarkdownStreaming = MarkdownStreamingPolicy.Off }

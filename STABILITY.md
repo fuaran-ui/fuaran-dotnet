@@ -8509,6 +8509,15 @@ answer does: `Fuaran.Compute.*` 0.55.2 has the sources of 0.55.1, on the same `F
   3. Consumers calling `Recipe.build` / `forChart` / `forGrid` / `verify*` either pass an evaluator to `Recipe.*With` or add `Fuaran.UI.Query` and call `RecipeEval.*`.
   4. Hosts referencing `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Renderer`, `Fuaran.UI.Renderer.Server`, or `Fuaran.UI.Cli` receive `Fuaran.UI.Query` transitively until Phase 3359 decouples the renderer layer behind an injectable seam.
 
+### What rides this slot — Phase 3349 (render-time incomplete-Markdown streaming tail stabilisation)
+
+**Class: additive (rides the standing untagged `0.127.0` draft without advancing `<Version>`).** No wire byte, op-stream hash, or non-streaming HTML output changes.
+
+- **`Fuaran.UI.Renderer.Core` (`Markdown.fs`):** adds `Markdown.stabiliseStreamingTail (markdown: string) (streamOpen: bool) : string`, a pure, regex-free, linear single-pass normaliser (WIRE_FORMAT §14.2) that leaves preceding closed blocks untouched, holds back ambiguous trailing block openers on the final incomplete line, closes open fenced code blocks, backtick code spans, `*`/`_`/`~` emphasis runs, and rewrites incomplete `[text](url` / `![alt](url` destinations without bypassing `Sanitize` or `EgressPolicy`. `Markdown.stabiliseStreamingTail s false = s` verbatim; `Markdown.toHtml`, `Markdown.toHtmlWithEgress`, and `Markdown.toHtmlCited` signatures and outputs are untouched.
+- **`Fuaran.UI.Renderer.Core` (`RenderPolicy.fs`, `ElementPlan.fs`):** adds `MarkdownStreamingPolicy` (`Off` | `ActiveNodes of Set<string>` | `Always`) with `isStreaming`, `markStreaming`, and `closeStream`, adds `MarkdownStreaming` (default `Off`) to `RenderPolicy`, and adds `ElementPlan.DisplayPlan.markdownWithStreaming` while keeping `DisplayPlan.markdown` untouched.
+- **`Fuaran.UI.Renderer` (`Render.fs`) and `Fuaran.UI.Renderer.Server` (`Render.fs`):** thread `ctx.Policy.MarkdownStreaming` into `DisplayPlan.markdownWithStreaming`; `Fuaran.UI.Renderer.Render` also adds `trackStreamingOp` and `trackStreamingOps` to activate streaming stabilisation for nodes targeted by in-flight `TreeOp.AppendText` deltas until stream close.
+- **Cross-host conformance:** certified against `wire-format-fixtures/markdown-streaming/manifest.json` (`host-capability-manifest.json` declares `"markdown-streaming": "covered"`).
+
 ---
 
 ## 0.126.0 (RELEASED — tagged v0.126.0 at 7b61c60e, 2026-12-24) — the slot after 0.125.0, opened by the redaction of withheld rows in a chart's provenance document, whose change is additive, and advanced to the breaking class by Phase 3233 (a standard deviation over very small values, on `Fuaran.Core` 0.49.2)

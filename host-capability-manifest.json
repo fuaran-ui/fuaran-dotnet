@@ -87,6 +87,7 @@
     "limits": "covered",
     "lenient-accept": "covered",
     "lowers-to": "covered",
+    "markdown-streaming": "covered",
     "merge-conformance": "covered",
     "node-round-trip": "covered",
     "op-round-trip": "covered",

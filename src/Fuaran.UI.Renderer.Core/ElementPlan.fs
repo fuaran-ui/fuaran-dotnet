@@ -465,13 +465,18 @@ module DisplayPlan =
             (Css.heading (Css.headingVariant style.Role))
             (BindingResolver.resolveTextSource sources spec.Text)
 
-    /// Phase 292 / 1032 — one deterministic GFM renderer, its link and image
-    /// destinations under the render's egress policy.
-    let markdown
+    /// Phase 292 / 1032 / 3349 — one deterministic GFM renderer, its link and
+    /// image destinations under the render's egress policy, optionally
+    /// stabilising an incomplete streaming tail when `streamOpen` is true.
+    let markdownWithStreaming
         (egress: Sanitize.EgressPolicy)
+        (streamOpen: bool)
         (sources: BindingResolver.BindingSources)
         (spec: MarkdownSpec)
         : Plan<'E> =
+        let rawText = BindingResolver.resolveTextSource sources spec.Text
+        let effectiveText = Markdown.stabiliseStreamingTail rawText streamOpen
+
         Plan.element
             "div"
             [ Prop.Attr("class", Css.Class.Markdown) ]
@@ -483,8 +488,17 @@ module DisplayPlan =
                          { Markdown.Citation.Name = c.Name
                            Markdown.Citation.Reference = c.Reference
                            Markdown.Citation.Label = c.Label |> Option.map (BindingResolver.resolveTextSource sources) }))
-                    (BindingResolver.resolveTextSource sources spec.Text)
+                    effectiveText
             ))
+
+    /// Phase 292 / 1032 — one deterministic GFM renderer, its link and image
+    /// destinations under the render's egress policy (`streamOpen = false`).
+    let markdown
+        (egress: Sanitize.EgressPolicy)
+        (sources: BindingResolver.BindingSources)
+        (spec: MarkdownSpec)
+        : Plan<'E> =
+        markdownWithStreaming egress false sources spec
 
     /// Phase 2536 — running text with no parse: the resolved words, escaped into one
     /// inline `<span>` (the `CodeBlock` precedent). The node wrapper carries the kind

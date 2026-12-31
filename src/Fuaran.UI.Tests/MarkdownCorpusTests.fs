@@ -121,3 +121,81 @@ let tests =
                               html
                               "toHtml must equal toHtmlWithEgress permissiveEgress, byte-for-byte"
                       } ]
+
+let private tryFindStreamingCorpus () : string option =
+    Fuaran.Tests.CorpusRoot.tryFind ()
+    |> Option.map (fun r -> Path.Combine(r, "markdown-streaming", "manifest.json"))
+    |> Option.filter File.Exists
+
+[<Tests>]
+let streamingCorpusTests =
+    match tryFindStreamingCorpus () with
+    | None ->
+        testList
+            "Markdown streaming-tail corpus (WIRE_FORMAT §14.2, Phase 3349)"
+            [ test "streaming corpus absent — skipped (standalone checkout)" {
+                  Expect.isTrue
+                      true
+                      "wire-format-fixtures/markdown-streaming/manifest.json not found; inline MarkdownTests still apply"
+              } ]
+    | Some path ->
+        let doc = JsonDocument.Parse(File.ReadAllText path)
+
+        let policyByName (name: string) : Sanitize.EgressPolicy =
+            match name with
+            | "permissive" -> Sanitize.permissiveEgress
+            | "denyNonLocal" -> Sanitize.denyNonLocalEgress
+            | "declaredExample" ->
+                Sanitize.denyNonLocalEgress
+                |> Sanitize.allowOrigin (Sanitize.ExactHost "cdn.example") [ Sanitize.EgressClass.Media ]
+                |> Sanitize.allowOrigin (Sanitize.HostSuffix "docs.example") [ Sanitize.EgressClass.Hyperlink ]
+            | other -> failwithf "markdown-streaming corpus names an unknown policy: '%s'" other
+
+        let fixtures =
+            [ for el in doc.RootElement.GetProperty("fixtures").EnumerateArray() ->
+                  el.GetProperty("id").GetString(),
+                  el.GetProperty("streamOpen").GetBoolean(),
+                  el.GetProperty("policy").GetString(),
+                  el.GetProperty("source").GetString(),
+                  el.GetProperty("stabilised").GetString(),
+                  el.GetProperty("html").GetString() ]
+
+        testList
+            "Markdown streaming-tail corpus (WIRE_FORMAT §14.2, Phase 3349)"
+            [ test "streaming corpus is non-empty and covers open, settled, and policied vectors" {
+                  Expect.isGreaterThan (List.length fixtures) 0 "manifest.json must contain fixtures"
+
+                  let openCount = fixtures |> List.filter (fun (_, s, _, _, _, _) -> s) |> List.length
+
+                  let settledCount =
+                      fixtures |> List.filter (fun (_, s, _, _, _, _) -> not s) |> List.length
+
+                  let policiedCount =
+                      fixtures
+                      |> List.filter (fun (_, _, p, _, _, _) -> p <> "permissive")
+                      |> List.length
+
+                  Expect.isGreaterThan openCount 0 "must include streamOpen = true fixtures"
+                  Expect.isGreaterThan settledCount 0 "must include streamOpen = false identity fixtures"
+                  Expect.isGreaterThan policiedCount 0 "must include non-permissive egress policy fixtures"
+              }
+
+              for (id, streamOpen, policy, source, expectedStabilised, expectedHtml) in fixtures do
+                  test (sprintf "%s — F# stabiliseStreamingTail + HTML are byte-identical to corpus" id) {
+                      let actualStabilised = Markdown.stabiliseStreamingTail source streamOpen
+
+                      Expect.equal
+                          actualStabilised
+                          expectedStabilised
+                          "stabiliseStreamingTail output must match corpus byte-for-byte"
+
+                      let actualHtml = Markdown.toHtmlWithEgress (policyByName policy) actualStabilised
+
+                      Expect.equal
+                          actualHtml
+                          expectedHtml
+                          "rendered HTML over stabilised tail must match corpus byte-for-byte"
+
+                      if not streamOpen then
+                          Expect.equal actualStabilised source "settled identity law: streamOpen = false is verbatim"
+                  } ]

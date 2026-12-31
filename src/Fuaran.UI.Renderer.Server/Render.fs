@@ -252,7 +252,11 @@ and private renderKindPlan
     | NodeKind.Modal spec -> ElementPlan.LayoutPlan.modalWith (planContext walk ctx parentNodeId) spec semanticAttrs
     | NodeKind.ScrollArea spec -> ElementPlan.LayoutPlan.scrollArea (planContext walk ctx parentNodeId) spec
     | NodeKind.Heading spec -> ElementPlan.DisplayPlan.heading ctx.Sources style spec
-    | NodeKind.Markdown spec -> ElementPlan.DisplayPlan.markdown ctx.Policy.Egress ctx.Sources spec
+    | NodeKind.Markdown spec ->
+        let streamOpen =
+            MarkdownStreamingPolicy.isStreaming parentNodeId ctx.Policy.MarkdownStreaming
+
+        ElementPlan.DisplayPlan.markdownWithStreaming ctx.Policy.Egress streamOpen ctx.Sources spec
     | NodeKind.Text spec -> ElementPlan.DisplayPlan.text ctx.Sources spec
     | NodeKind.Metric spec ->
         let resolution, field =

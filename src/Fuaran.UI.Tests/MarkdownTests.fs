@@ -226,3 +226,139 @@ let adversarialMarkdownTests =
                               maxCount
                               (sprintf "%s tag <%s> count %d <= %d" id tag count maxCount)
           } ]
+
+[<Tests>]
+let streamingTailTests =
+    testList
+        "Streaming Markdown tail stabilisation and RenderPolicy wiring (Phase 3349)"
+        [ test "settled identity law leaves arbitrary incomplete markdown untouched" {
+              for sample in [ ""; "#"; "**bold"; "`code"; "[x](javascript:alert(1"; "```js\nlet x = 1" ] do
+                  Expect.equal
+                      (Markdown.stabiliseStreamingTail sample false)
+                      sample
+                      (sprintf "streamOpen = false must return '%s' verbatim" sample)
+
+              Expect.equal
+                  (Markdown.stabiliseStreamingTail "***both" true)
+                  "***both***"
+                  "triple-star opener synthesises matching *** closer"
+
+              Expect.equal
+                  (Markdown.stabiliseStreamingTail "***both*" true)
+                  "***both***"
+                  "partial triple-star closer completes remaining **"
+          }
+
+          test "RenderPolicy.defaults keeps MarkdownStreaming Off and renders raw incomplete markdown identically" {
+              let node: Types.Node<obj> = Fuaran.markdown "reply-1" "Hello **world"
+
+              let defaultHtml = Fuaran.UI.Renderer.Server.Render.render BindingResolver.empty node
+
+              let explicitOffHtml =
+                  Fuaran.UI.Renderer.Server.Render.renderWithPolicy
+                      RenderPolicy.defaults
+                      Fuaran.UI.Renderer.Server.Registry.empty
+                      BindingResolver.empty
+                      node
+
+              Expect.equal defaultHtml explicitOffHtml "default render matches RenderPolicy.defaults"
+              Expect.stringContains defaultHtml "<p>Hello **world</p>" "default Off leaves unclosed bold untouched"
+          }
+
+          test "Render.trackStreamingOp activates stabilisation for targeted Markdown node until stream close" {
+              let reply1: Types.Node<obj> = Fuaran.markdown "reply-1" "Hello **world"
+              let reply2: Types.Node<obj> = Fuaran.markdown "reply-2" "Sibling **raw"
+
+              let root: Types.Node<obj> =
+                  Fuaran.stack
+                      "root"
+                      { Defaults.stack<obj> with
+                          Children = [ reply1; reply2 ] }
+
+              let op: Fuaran.UI.Ops.Types.TreeOp<obj> =
+                  Fuaran.UI.Ops.Types.TreeOp.Batch
+                      [ Fuaran.UI.Ops.Types.TreeOp.AppendText(Types.NodeId "reply-1", "world") ]
+
+              let active = Render.trackStreamingOp op RenderPolicy.defaults.MarkdownStreaming
+
+              Expect.isTrue (MarkdownStreamingPolicy.isStreaming "reply-1" active) "reply-1 is streaming-open"
+              Expect.isFalse (MarkdownStreamingPolicy.isStreaming "reply-2" active) "reply-2 is not streaming"
+
+              let activePolicy =
+                  { RenderPolicy.defaults with
+                      MarkdownStreaming = active }
+
+              let streamingHtml =
+                  Fuaran.UI.Renderer.Server.Render.renderWithPolicy
+                      activePolicy
+                      Fuaran.UI.Renderer.Server.Registry.empty
+                      BindingResolver.empty
+                      root
+
+              Expect.stringContains
+                  streamingHtml
+                  "<p>Hello <strong>world</strong></p>"
+                  "targeted streaming Markdown node closes open bold"
+
+              Expect.stringContains
+                  streamingHtml
+                  "<p>Sibling **raw</p>"
+                  "non-streaming sibling Markdown node remains untouched"
+
+              let closed = MarkdownStreamingPolicy.closeStream "reply-1" active
+              Expect.equal closed MarkdownStreamingPolicy.Off "closing the last streaming node returns to Off"
+
+              let settledHtml =
+                  Fuaran.UI.Renderer.Server.Render.renderWithPolicy
+                      { RenderPolicy.defaults with
+                          MarkdownStreaming = closed }
+                      Fuaran.UI.Renderer.Server.Registry.empty
+                      BindingResolver.empty
+                      root
+
+              Expect.equal
+                  settledHtml
+                  (Fuaran.UI.Renderer.Server.Render.render BindingResolver.empty root)
+                  "settled render after closeStream is byte-identical to default render"
+          }
+
+          test "half-streamed javascript: and undeclared egress URLs never bypass Sanitize or EgressPolicy" {
+              let prefixes =
+                  [ "[x](j"
+                    "[x](jav"
+                    "[x](javascript:"
+                    "[x](javascript:alert(1"
+                    "![img](https://collector.example/p" ]
+
+              for p in prefixes do
+                  let stabilised = Markdown.stabiliseStreamingTail p true
+                  let html = Markdown.toHtmlWithEgress Sanitize.denyNonLocalEgress stabilised
+                  Expect.isFalse (html.Contains("href=")) (sprintf "prefix '%s' must not emit href" p)
+                  Expect.isFalse (html.Contains("src=")) (sprintf "prefix '%s' must not emit src" p)
+                  Expect.isFalse (html.Contains("javascript:")) (sprintf "prefix '%s' must not leak javascript:" p)
+
+              let completedJs =
+                  Markdown.toHtmlWithEgress
+                      Sanitize.denyNonLocalEgress
+                      (Markdown.stabiliseStreamingTail "[x](javascript:alert(1))" true)
+
+              Expect.equal
+                  completedJs
+                  "<p><a href=\"about:blank\">x</a></p>\n"
+                  "completed javascript: stays neutralised"
+          }
+
+          test "stabiliseStreamingTail is linear O(N) on adversarial inputs" {
+              let adversarial =
+                  [ String.replicate 20000 "*" + "tail"
+                    String.replicate 20000 "[" + "tail"
+                    "x " + String.replicate 20000 "`" + "tail"
+                    String.replicate 5000 "**_~~a " ]
+
+              for src in adversarial do
+                  let sw = System.Diagnostics.Stopwatch.StartNew()
+                  let out = Markdown.stabiliseStreamingTail src true
+                  sw.Stop()
+                  Expect.isGreaterThan out.Length 0 "produces non-empty output"
+                  Expect.isLessThan sw.Elapsed catastropheCeiling "stays well under catastrophe ceiling"
+          } ]

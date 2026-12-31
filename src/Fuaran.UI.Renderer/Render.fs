@@ -323,7 +323,8 @@ module SubtreeMemo =
             && a.ChartTable = b.ChartTable
             && a.ReaderExport = b.ReaderExport
             && a.RecipeSources = b.RecipeSources
-            && a.MarkSurface = b.MarkSurface)
+            && a.MarkSurface = b.MarkSurface
+            && a.MarkdownStreaming = b.MarkdownStreaming)
 
     /// Extract the stable render environment from `ctx`, independent of the
     /// `RenderContext` record wrapper identity and per-traversal state.
@@ -3600,7 +3601,11 @@ let rec private renderKind
         else
             Emit.plan plan
     | NodeKind.Heading spec -> Emit.plan (ElementPlan.DisplayPlan.heading ctx.Sources style spec)
-    | NodeKind.Markdown spec -> Emit.plan (ElementPlan.DisplayPlan.markdown ctx.Policy.Egress ctx.Sources spec)
+    | NodeKind.Markdown spec ->
+        let streamOpen =
+            MarkdownStreamingPolicy.isStreaming parentNodeId ctx.Policy.MarkdownStreaming
+
+        Emit.plan (ElementPlan.DisplayPlan.markdownWithStreaming ctx.Policy.Egress streamOpen ctx.Sources spec)
     | NodeKind.Text spec -> Emit.plan (ElementPlan.DisplayPlan.text ctx.Sources spec)
     | NodeKind.Metric spec ->
         // Phase 632 — a scalar slot: a `Binding.Transform` resolves to its 1×1
@@ -7809,3 +7814,27 @@ let renderWithSourcesAndCsp
         { ctx with
             Policy = { ctx.Policy with Csp = csp } }
         node
+
+// ─── Streaming Markdown tracking (WIRE_FORMAT §14.2, Phase 3349) ───────────
+
+/// Activate streaming-tail stabilisation for every node targeted by an
+/// in-flight `TreeOp.AppendText` (including inside a `TreeOp.Batch`). Other ops
+/// leave the policy untouched. Call `MarkdownStreamingPolicy.closeStream` when
+/// a node's stream finishes so the final render settles byte-identically to
+/// `Markdown.toHtmlCited`.
+let rec trackStreamingOp
+    (op: Fuaran.UI.Ops.Types.TreeOp<'Msg>)
+    (policy: MarkdownStreamingPolicy)
+    : MarkdownStreamingPolicy =
+    match op with
+    | Fuaran.UI.Ops.Types.TreeOp.AppendText(NodeId target, _) -> MarkdownStreamingPolicy.markStreaming target policy
+    | Fuaran.UI.Ops.Types.TreeOp.Batch ops -> ops |> List.fold (fun p child -> trackStreamingOp child p) policy
+    | _ -> policy
+
+/// Fold a sequence of in-flight ops into `policy`, marking every `AppendText`
+/// target as streaming-open.
+let trackStreamingOps
+    (ops: seq<Fuaran.UI.Ops.Types.TreeOp<'Msg>>)
+    (policy: MarkdownStreamingPolicy)
+    : MarkdownStreamingPolicy =
+    ops |> Seq.fold (fun p op -> trackStreamingOp op p) policy

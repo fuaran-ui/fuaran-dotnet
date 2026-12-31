@@ -2220,6 +2220,659 @@ and private renderItems
 
     sb.ToString()
 
+// ─── Streaming-tail stabilisation (WIRE_FORMAT §14.2, Phase 3349) ────────────
+
+type private StreamEmphEntry =
+    { Char: char
+      mutable Count: int
+      OrigCount: int
+      CanClose: bool
+      mutable Pos: int }
+
+type private StreamBracketEntry =
+    { IsImage: bool
+      OpenPos: int
+      LabelStart: int }
+
+let private streamLineIndent (s: string) (lineStart: int) (contentEnd: int) : int * int =
+    let mutable indent = 0
+    let mutable k = lineStart
+
+    while k < contentEnd && (s[k] = ' ' || s[k] = '\t') do
+        indent <- indent + (if s[k] = '\t' then 4 else 1)
+        k <- k + 1
+
+    indent, k
+
+let private streamTrimEndWs (s: string) (start: int) (endIdx: int) : int =
+    let mutable k = endIdx
+
+    while k > start && (s[k - 1] = ' ' || s[k - 1] = '\t') do
+        k <- k - 1
+
+    k
+
+let private streamTryFenceOpener (s: string) (firstNonWs: int) (trimmedEnd: int) : (char * int) option =
+    if firstNonWs >= trimmedEnd then
+        None
+    else
+        let c = s[firstNonWs]
+
+        if c <> '`' && c <> '~' then
+            None
+        else
+            let mutable j = firstNonWs
+
+            while j < trimmedEnd && s[j] = c do
+                j <- j + 1
+
+            let runLen = j - firstNonWs
+
+            if runLen < 3 then
+                None
+            elif c = '`' then
+                let mutable hasTick = false
+                let mutable k = j
+
+                while k < trimmedEnd && not hasTick do
+                    if s[k] = '`' then
+                        hasTick <- true
+
+                    k <- k + 1
+
+                if hasTick then None else Some(c, runLen)
+            else
+                Some(c, runLen)
+
+let private streamIsFenceCloser
+    (s: string)
+    (firstNonWs: int)
+    (trimmedEnd: int)
+    (fenceChar: char)
+    (fenceLen: int)
+    : bool =
+    let count = trimmedEnd - firstNonWs
+
+    if count < fenceLen then
+        false
+    else
+        let mutable ok = true
+        let mutable k = firstNonWs
+
+        while k < trimmedEnd && ok do
+            if s[k] <> fenceChar then
+                ok <- false
+
+            k <- k + 1
+
+        ok
+
+let private streamIsPartialFenceCloser
+    (s: string)
+    (firstNonWs: int)
+    (trimmedEnd: int)
+    (fenceChar: char)
+    (fenceLen: int)
+    : bool =
+    let count = trimmedEnd - firstNonWs
+
+    if count < 1 || count >= fenceLen then
+        false
+    else
+        let mutable ok = true
+        let mutable k = firstNonWs
+
+        while k < trimmedEnd && ok do
+            if s[k] <> fenceChar then
+                ok <- false
+
+            k <- k + 1
+
+        ok
+
+let private streamIsCompleteAtxHeading (s: string) (firstNonWs: int) (trimmedEnd: int) : bool =
+    let mutable j = firstNonWs
+
+    while j < trimmedEnd && s[j] = '#' do
+        j <- j + 1
+
+    let lvl = j - firstNonWs
+    lvl >= 1 && lvl <= 6 && (j = trimmedEnd || s[j] = ' ' || s[j] = '\t')
+
+let private streamIsCompleteThematicBreak (s: string) (firstNonWs: int) (trimmedEnd: int) : bool =
+    if firstNonWs >= trimmedEnd then
+        false
+    else
+        let c = s[firstNonWs]
+
+        if c <> '-' && c <> '*' && c <> '_' then
+            false
+        else
+            let mutable count = 0
+            let mutable ok = true
+            let mutable k = firstNonWs
+
+            while k < trimmedEnd && ok do
+                let ch = s[k]
+
+                if ch = c then
+                    count <- count + 1
+                elif ch <> ' ' && ch <> '\t' then
+                    ok <- false
+
+                k <- k + 1
+
+            ok && count >= 3
+
+let private streamIsAmbiguousTrailingBlockOpener (s: string) (firstNonWs: int) (trimmedEnd: int) : bool =
+    let tLen = trimmedEnd - firstNonWs
+
+    if tLen <= 0 then
+        false
+    else
+        let first = s[firstNonWs]
+
+        // 1. Lone ATX heading opener: 1..6 '#' only.
+        if first = '#' then
+            if tLen > 6 then
+                false
+            else
+                let mutable allHash = true
+                let mutable k = firstNonWs
+
+                while k < trimmedEnd && allHash do
+                    if s[k] <> '#' then
+                        allHash <- false
+
+                    k <- k + 1
+
+                allHash
+        // 2. Lone unordered list / thematic / bold / blockquote marker.
+        elif tLen = 1 && (first = '-' || first = '*' || first = '+' || first = '>') then
+            true
+        elif
+            tLen = 2
+            && ((first = '-' && s[firstNonWs + 1] = '-')
+                || (first = '*' && s[firstNonWs + 1] = '*'))
+        then
+            true
+        // 3. Lone ordered list opener: 1..9 ASCII digits followed by '.' or ')'.
+        elif isDigit first then
+            let last = s[trimmedEnd - 1]
+
+            if tLen >= 2 && tLen <= 10 && (last = '.' || last = ')') then
+                let mutable allDigits = true
+                let mutable k = firstNonWs
+
+                while k < trimmedEnd - 1 && allDigits do
+                    if not (isDigit s[k]) then
+                        allDigits <- false
+
+                    k <- k + 1
+
+                allDigits
+            else
+                false
+        // 4. Partial fence opener: 1..2 backticks/tildes, or 3+ fence opener before newline.
+        elif first = '`' || first = '~' then
+            if tLen = 1 || (tLen = 2 && s[firstNonWs + 1] = first) then
+                true
+            else
+                (streamTryFenceOpener s firstNonWs trimmedEnd).IsSome
+        else
+            false
+
+let private stabiliseInlineTail (tail: string) : string =
+    let n = tail.Length
+    let mutable openCodeTicks = 0
+    let mutable codeSpanStart = 0
+    let mutable codeSpanContentStart = 0
+    let emphStack = ResizeArray<StreamEmphEntry>()
+    let bracketStack = ResizeArray<StreamBracketEntry>()
+    let mutable unclosedLink: (bool * int * int * int) option = None
+    let mutable trailingBareOpenerStart = -1
+    let mutable trailingLoneBackslash = false
+    let mutable i = 0
+
+    while i < n do
+        let c = tail[i]
+
+        if openCodeTicks > 0 then
+            if c = '`' then
+                let mutable j = i
+
+                while j < n && tail[j] = '`' do
+                    j <- j + 1
+
+                let runLen = j - i
+                i <- j
+
+                if runLen = openCodeTicks then
+                    openCodeTicks <- 0
+            else
+                i <- i + 1
+        elif c = '\\' then
+            if i + 1 < n && isAsciiPunct tail[i + 1] then
+                i <- i + 2
+            elif i + 1 = n then
+                trailingLoneBackslash <- true
+                i <- i + 1
+            else
+                i <- i + 1
+        elif c = '`' then
+            let mutable j = i
+
+            while j < n && tail[j] = '`' do
+                j <- j + 1
+
+            openCodeTicks <- j - i
+            codeSpanStart <- i
+            codeSpanContentStart <- j
+            i <- j
+        elif c = '!' && i + 1 < n && tail[i + 1] = '[' then
+            bracketStack.Add
+                { IsImage = true
+                  OpenPos = i
+                  LabelStart = i + 2 }
+
+            i <- i + 2
+        elif c = '[' then
+            bracketStack.Add
+                { IsImage = false
+                  OpenPos = i
+                  LabelStart = i + 1 }
+
+            i <- i + 1
+        elif c = ']' then
+            if bracketStack.Count > 0 then
+                let b = bracketStack[bracketStack.Count - 1]
+                bracketStack.RemoveAt(bracketStack.Count - 1)
+
+                if i + 1 < n && tail[i + 1] = '(' then
+                    let mutable j = i + 2
+                    let mutable parenDepth = 1
+
+                    while j < n && parenDepth > 0 do
+                        let dc = tail[j]
+
+                        if dc = '\\' && j + 1 < n && isAsciiPunct tail[j + 1] then
+                            j <- j + 2
+                        elif dc = '(' then
+                            parenDepth <- parenDepth + 1
+                            j <- j + 1
+                        elif dc = ')' then
+                            parenDepth <- parenDepth - 1
+                            j <- j + 1
+                        else
+                            j <- j + 1
+
+                    if parenDepth = 0 then
+                        while emphStack.Count > 0 && emphStack[emphStack.Count - 1].Pos >= b.OpenPos do
+                            emphStack.RemoveAt(emphStack.Count - 1)
+
+                        i <- j
+                    else
+                        unclosedLink <- Some(b.IsImage, b.OpenPos, b.LabelStart, i)
+                        i <- n
+                else
+                    i <- i + 1
+            else
+                i <- i + 1
+        elif c = '*' || c = '_' || c = '~' then
+            let runStart = i
+            let mutable j = i
+
+            while j < n && tail[j] = c do
+                j <- j + 1
+
+            let runEnd = j
+            let origRunLen = runEnd - runStart
+            let before = if runStart > 0 then tail[runStart - 1] else ' '
+            let after = if runEnd < n then tail[runEnd] else ' '
+            let beforeWs = isUnicodeWhitespace before
+            let afterWs = isUnicodeWhitespace after
+            let beforePunct = isAsciiPunct before
+            let afterPunct = isAsciiPunct after
+            let leftFlank = not afterWs && (not afterPunct || beforeWs || beforePunct)
+            let rightFlank = not beforeWs && (not beforePunct || afterWs || afterPunct)
+
+            let canOpen, canClose =
+                if c = '_' then
+                    (leftFlank && (not rightFlank || beforePunct)), (rightFlank && (not leftFlank || afterPunct))
+                else
+                    leftFlank, rightFlank
+
+            if c = '~' then
+                if origRunLen = 2 then
+                    let mutable matched = false
+
+                    if canClose then
+                        let mutable k = emphStack.Count - 1
+
+                        while k >= 0 && not matched do
+                            if emphStack[k].Char = '~' then
+                                while emphStack.Count > k do
+                                    emphStack.RemoveAt(emphStack.Count - 1)
+
+                                matched <- true
+                            else
+                                k <- k - 1
+
+                    if not matched then
+                        if canOpen then
+                            emphStack.Add
+                                { Char = '~'
+                                  Count = 2
+                                  OrigCount = 2
+                                  CanClose = canClose
+                                  Pos = runStart }
+                        elif runEnd = n && (beforeWs || beforePunct) then
+                            trailingBareOpenerStart <- runStart
+                elif origRunLen = 1 && runEnd = n then
+                    if rightFlank then
+                        let mutable k = emphStack.Count - 1
+                        let mutable found = false
+
+                        while k >= 0 && not found do
+                            if emphStack[k].Char = '~' then
+                                while emphStack.Count > k + 1 do
+                                    emphStack.RemoveAt(emphStack.Count - 1)
+
+                                emphStack[k].Count <- 1
+                                found <- true
+                            else
+                                k <- k - 1
+                    elif beforeWs || beforePunct then
+                        trailingBareOpenerStart <- runStart
+            else
+                let mutable rem = origRunLen
+
+                if canClose then
+                    let mutable searching = true
+
+                    while rem > 0 && searching do
+                        let mutable k = emphStack.Count - 1
+                        let mutable found = -1
+
+                        while k >= 0 && found < 0 do
+                            let opener = emphStack[k]
+
+                            if opener.Char = c then
+                                let sumOk =
+                                    if opener.CanClose || canOpen then
+                                        not ((opener.OrigCount + origRunLen) % 3 = 0)
+                                        || (opener.OrigCount % 3 = 0 && origRunLen % 3 = 0)
+                                    else
+                                        true
+
+                                if sumOk then found <- k else k <- k - 1
+                            else
+                                k <- k - 1
+
+                        if found >= 0 then
+                            while emphStack.Count > found + 1 do
+                                emphStack.RemoveAt(emphStack.Count - 1)
+
+                            let opener = emphStack[found]
+                            let useCount = min rem opener.Count
+                            opener.Count <- opener.Count - useCount
+                            rem <- rem - useCount
+
+                            if opener.Count = 0 then
+                                emphStack.RemoveAt(found)
+                        else
+                            searching <- false
+
+                if rem > 0 then
+                    if canOpen then
+                        emphStack.Add
+                            { Char = c
+                              Count = rem
+                              OrigCount = origRunLen
+                              CanClose = canClose
+                              Pos = runStart }
+                    elif runEnd = n && not canClose && (beforeWs || beforePunct) && rem <= 3 then
+                        trailingBareOpenerStart <- runStart
+
+            i <- runEnd
+        else
+            i <- i + 1
+
+    let mutable baseTail =
+        match unclosedLink with
+        | Some(true, openPos, _, _) ->
+            while emphStack.Count > 0 && emphStack[emphStack.Count - 1].Pos >= openPos do
+                emphStack.RemoveAt(emphStack.Count - 1)
+
+            tail.Substring(0, openPos)
+        | Some(false, openPos, labelStart, closeBracketPos) ->
+            for idx = 0 to emphStack.Count - 1 do
+                if emphStack[idx].Pos > openPos then
+                    emphStack[idx].Pos <- emphStack[idx].Pos - 1
+
+            tail.Substring(0, openPos)
+            + tail.Substring(labelStart, closeBracketPos - labelStart)
+        | None -> tail
+
+    let mutable closedCodeSpan = false
+
+    if openCodeTicks > 0 then
+        if codeSpanContentStart = baseTail.Length then
+            baseTail <- baseTail.Substring(0, codeSpanStart)
+        else
+            let pad =
+                if baseTail.Length > 0 && baseTail[baseTail.Length - 1] = '`' then
+                    " "
+                else
+                    ""
+
+            baseTail <- baseTail + pad + repeatChar '`' openCodeTicks
+            closedCodeSpan <- true
+    elif trailingBareOpenerStart >= 0 then
+        baseTail <- baseTail.Substring(0, trailingBareOpenerStart)
+
+    if emphStack.Count = 0 then
+        baseTail
+    elif closedCodeSpan then
+        let sb = StringBuilder(baseTail.Length + 16)
+        sb.Append(baseTail) |> ignore
+
+        for k = emphStack.Count - 1 downto 0 do
+            let e = emphStack[k]
+            sb.Append(repeatChar e.Char e.Count) |> ignore
+
+        sb.ToString()
+    else
+        let mutable wsStart = baseTail.Length
+
+        while wsStart > 0 && isUnicodeWhitespace baseTail[wsStart - 1] do
+            wsStart <- wsStart - 1
+
+        let mutable cutEnd = wsStart
+        let mutable keepWs = true
+
+        if trailingLoneBackslash && cutEnd = baseTail.Length && cutEnd > 0 then
+            cutEnd <- cutEnd - 1
+            keepWs <- false
+
+        while emphStack.Count > 0
+              && emphStack[emphStack.Count - 1].Pos + emphStack[emphStack.Count - 1].OrigCount
+                 >= cutEnd do
+            let popped = emphStack[emphStack.Count - 1]
+            emphStack.RemoveAt(emphStack.Count - 1)
+            cutEnd <- popped.Pos
+            keepWs <- false
+
+            while cutEnd > 0 && isUnicodeWhitespace baseTail[cutEnd - 1] do
+                cutEnd <- cutEnd - 1
+
+        if emphStack.Count = 0 then
+            if keepWs then
+                baseTail.Substring(0, cutEnd) + baseTail.Substring(wsStart)
+            else
+                baseTail.Substring(0, cutEnd)
+        else
+            let sb = StringBuilder(baseTail.Length + 16)
+            sb.Append(baseTail, 0, cutEnd) |> ignore
+
+            for k = emphStack.Count - 1 downto 0 do
+                let e = emphStack[k]
+                sb.Append(repeatChar e.Char e.Count) |> ignore
+
+            if keepWs && wsStart < baseTail.Length then
+                sb.Append(baseTail, wsStart, baseTail.Length - wsStart) |> ignore
+
+            sb.ToString()
+
+/// Pure, regex-free, linear single-pass streaming-tail normaliser
+/// (WIRE_FORMAT §14.2, Phase 3349).
+///
+/// When `streamOpen = false`, returns `markdown` verbatim (settled identity
+/// law). When `streamOpen = true`, leaves all preceding closed blocks untouched,
+/// holds back ambiguous trailing block openers on the final incomplete line, and
+/// synthesises temporary closing delimiters on the active trailing block so
+/// mid-stream renders avoid raw delimiter flicker and layout jumps while keeping
+/// the wire `TextSource`, op-stream hashes, and settled HTML invariant.
+let stabiliseStreamingTail (markdown: string) (streamOpen: bool) : string =
+    if not streamOpen then
+        markdown
+    elif isNull markdown || markdown.Length = 0 then
+        ""
+    else
+        let len = markdown.Length
+        let mutable pos = 0
+        let mutable activeBlockStart = 0
+        let mutable inFence = false
+        let mutable fenceChar = ' '
+        let mutable fenceLen = 0
+        let mutable lastLineStart = 0
+        let mutable lastLineHasNewline = true
+        let mutable lastLineIndent = 0
+        let mutable lastLineFirstNonWs = 0
+        let mutable lastLineTrimmedEnd = 0
+        let mutable lastLineClosedFence = false
+
+        while pos < len do
+            let lineStart = pos
+            let mutable lineEnd = pos
+
+            while lineEnd < len && markdown[lineEnd] <> '\n' do
+                lineEnd <- lineEnd + 1
+
+            let hasNewline = lineEnd < len
+
+            let contentEnd =
+                if lineEnd > lineStart && markdown[lineEnd - 1] = '\r' then
+                    lineEnd - 1
+                else
+                    lineEnd
+
+            let indent, firstNonWs = streamLineIndent markdown lineStart contentEnd
+            let trimmedEnd = streamTrimEndWs markdown firstNonWs contentEnd
+
+            lastLineStart <- lineStart
+            lastLineHasNewline <- hasNewline
+            lastLineIndent <- indent
+            lastLineFirstNonWs <- firstNonWs
+            lastLineTrimmedEnd <- trimmedEnd
+            lastLineClosedFence <- false
+
+            if inFence then
+                if
+                    indent < 4
+                    && streamIsFenceCloser markdown firstNonWs trimmedEnd fenceChar fenceLen
+                then
+                    inFence <- false
+                    lastLineClosedFence <- true
+                    activeBlockStart <- if hasNewline then lineEnd + 1 else len
+            elif firstNonWs = trimmedEnd then
+                if hasNewline then
+                    activeBlockStart <- lineEnd + 1
+            elif indent < 4 then
+                match streamTryFenceOpener markdown firstNonWs trimmedEnd with
+                | Some(fc, fl) ->
+                    if hasNewline then
+                        inFence <- true
+                        fenceChar <- fc
+                        fenceLen <- fl
+                        activeBlockStart <- lineStart
+                | None ->
+                    if
+                        hasNewline
+                        && (streamIsCompleteAtxHeading markdown firstNonWs trimmedEnd
+                            || streamIsCompleteThematicBreak markdown firstNonWs trimmedEnd)
+                    then
+                        activeBlockStart <- lineEnd + 1
+
+            pos <- if hasNewline then lineEnd + 1 else len
+
+        if inFence then
+            let closingFence = repeatChar fenceChar fenceLen
+
+            if
+                not lastLineHasNewline
+                && lastLineIndent < 4
+                && streamIsPartialFenceCloser markdown lastLineFirstNonWs lastLineTrimmedEnd fenceChar fenceLen
+            then
+                markdown.Substring(0, lastLineStart) + closingFence
+            elif markdown[len - 1] = '\n' then
+                markdown + closingFence
+            else
+                markdown + "\n" + closingFence
+        else
+            let holdBackLastLine =
+                not lastLineHasNewline
+                && not lastLineClosedFence
+                && lastLineIndent < 4
+                && streamIsAmbiguousTrailingBlockOpener markdown lastLineFirstNonWs lastLineTrimmedEnd
+
+            if holdBackLastLine && lastLineStart = 0 then
+                ""
+            else
+                let effectiveEnd =
+                    if holdBackLastLine then
+                        let breakPos = lastLineStart - 1
+
+                        if breakPos > 0 && markdown[breakPos - 1] = '\r' then
+                            breakPos - 1
+                        else
+                            breakPos
+                    else
+                        len
+
+                let effective =
+                    if effectiveEnd = len then
+                        markdown
+                    else
+                        markdown.Substring(0, effectiveEnd)
+
+                if activeBlockStart >= effective.Length then
+                    effective
+                else
+                    let tail = effective.Substring(activeBlockStart)
+                    let mutable firstNl = 0
+
+                    while firstNl < tail.Length && tail[firstNl] <> '\n' do
+                        firstNl <- firstNl + 1
+
+                    let firstContentEnd =
+                        if firstNl > 0 && tail[firstNl - 1] = '\r' then
+                            firstNl - 1
+                        else
+                            firstNl
+
+                    let tailIndent, _ = streamLineIndent tail 0 firstContentEnd
+
+                    if tailIndent >= 4 then
+                        effective
+                    else
+                        let stabilised = stabiliseInlineTail tail
+
+                        if activeBlockStart = 0 then
+                            stabilised
+                        else
+                            effective.Substring(0, activeBlockStart) + stabilised
+
 // ─── Public entry point ─────────────────────────────────────────────────────
 
 /// Render a GFM markdown `source` string to deterministic HTML, consulting
