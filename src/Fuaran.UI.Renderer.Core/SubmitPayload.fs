@@ -77,101 +77,110 @@ let rec attachToAction (fields: (string * JVal) list) (action: Action<'Msg>) : A
 ///   • An unresolvable binding contributes nothing (no fabricated defaults
 ///     beyond the control's own placeholder default).
 let private harvestField (sources: BindingResolver.BindingSources) (field: FormField<'Msg>) : (string * JVal) option =
-    // Through the field's own payload codec, so a State key holding a wire value
-    // (a seed, an `Action.SetState` write) harvests as its payload, never wrapped.
-    let resolveWith (decode: JVal -> 'T option) (placeholder: 'T option) (b: Binding<'T> option) : 'T option =
-        b
-        |> Option.defaultValue (Binding.State(field.Id, placeholder))
-        |> BindingResolver.tryResolveFieldValue decode sources
+    // Phase 3364 (D108) — HTML5 disabled-control semantics: a disabled field is omitted from submit payloads.
+    let isDisabled =
+        field.Disabled
+        |> Option.bind (BindingResolver.tryResolve sources)
+        |> Option.defaultValue false
 
-    let slot (placeholder: 'T) (b: Binding<'T> option) : Binding<'T> =
-        b |> Option.defaultValue (Binding.State(field.Id, Some placeholder))
+    if isDisabled then
+        None
+    else
+        // Through the field's own payload codec, so a State key holding a wire value
+        // (a seed, an `Action.SetState` write) harvests as its payload, never wrapped.
+        let resolveWith (decode: JVal -> 'T option) (placeholder: 'T option) (b: Binding<'T> option) : 'T option =
+            b
+            |> Option.defaultValue (Binding.State(field.Id, placeholder))
+            |> BindingResolver.tryResolveFieldValue decode sources
 
-    match field.Kind with
-    | FormFieldKind.Text(FieldView.Text v, _) ->
-        resolveWith FieldValue.decodeText (Some Fuaran.UI.Defaults.ControlValueDefaults.text) v
-        |> Option.map (fun s -> field.Id, JStr s)
-    | FormFieldKind.TextArea(FieldView.Text v, _, _) ->
-        resolveWith FieldValue.decodeText (Some Fuaran.UI.Defaults.ControlValueDefaults.text) v
-        |> Option.map (fun s -> field.Id, JStr s)
-    | FormFieldKind.DateTime(FieldView.Text v, _, _, _, _, _) ->
-        resolveWith FieldValue.decodeText (Some Fuaran.UI.Defaults.ControlValueDefaults.dateTime) v
-        |> Option.map (fun s -> field.Id, JStr s)
-    | FormFieldKind.Number(FieldView.Number v, _) ->
-        resolveWith FieldValue.decodeNumber (Some Fuaran.UI.Defaults.ControlValueDefaults.number) v
-        |> Option.map (fun n -> field.Id, JFloat n)
-    | FormFieldKind.RangedNumber(FieldView.Number v, _, _, _, _) ->
-        resolveWith FieldValue.decodeNumber (Some Fuaran.UI.Defaults.ControlValueDefaults.number) v
-        |> Option.map (fun n -> field.Id, JFloat n)
-    | FormFieldKind.Slider(_, _, _, _, _, FieldView.Number v) ->
-        resolveWith FieldValue.decodeNumber (Some Fuaran.UI.Defaults.ControlValueDefaults.number) v
-        |> Option.map (fun n -> field.Id, JFloat n)
-    | FormFieldKind.Checkbox(FieldView.Bool v, _) ->
-        resolveWith FieldValue.decodeBool (Some Fuaran.UI.Defaults.ControlValueDefaults.checkbox) v
-        |> Option.map (fun b -> field.Id, JBool b)
-    | FormFieldKind.Toggle(FieldView.Bool v, _) ->
-        resolveWith FieldValue.decodeBool (Some Fuaran.UI.Defaults.ControlValueDefaults.checkbox) v
-        |> Option.map (fun b -> field.Id, JBool b)
-    | FormFieldKind.Choice(_, FieldView.Text v, _)
-    | FormFieldKind.SegmentedChoice(_, FieldView.Text v, _, _)
-    // Phase 1113 — the combobox harvests as a choice: same value slot, same
-    // no-selection contract. Free text is still just the string in that slot.
-    | FormFieldKind.Combobox(_, _, _, FieldView.Text v) ->
-        // The choice value is `Binding<string>`; a null resolution (the
-        // default-less auto-bind State resolving `Unchecked.defaultof<string>`)
-        // is no-selection — contribute nothing, like an unselected `<select>`.
-        resolveWith FieldValue.decodeText Fuaran.UI.Defaults.ControlValueDefaults.choice v
-        |> Option.bind (fun s -> if isNull (box s) then None else Some(field.Id, JStr s))
-    | FormFieldKind.Range(FieldView.Range v, _, _, _, _) ->
-        let held =
-            BindingResolver.rangeHeld sources (slot Fuaran.UI.Defaults.ControlValueDefaults.range v)
+        let slot (placeholder: 'T) (b: Binding<'T> option) : Binding<'T> =
+            b |> Option.defaultValue (Binding.State(field.Id, Some placeholder))
 
-        if System.Double.IsNaN held.Min then
-            None
-        else
-            Some(field.Id, JFloat held.Min)
-    | FormFieldKind.DateTimeRange(FieldView.DateRange v, _, _, _, _, _) ->
-        let held =
-            BindingResolver.dateRangeHeld sources (slot Fuaran.UI.Defaults.ControlValueDefaults.dateTimeRange v)
+        match field.Kind with
+        | FormFieldKind.Text(FieldView.Text v, _) ->
+            resolveWith FieldValue.decodeText (Some Fuaran.UI.Defaults.ControlValueDefaults.text) v
+            |> Option.map (fun s -> field.Id, JStr s)
+        | FormFieldKind.TextArea(FieldView.Text v, _, _) ->
+            resolveWith FieldValue.decodeText (Some Fuaran.UI.Defaults.ControlValueDefaults.text) v
+            |> Option.map (fun s -> field.Id, JStr s)
+        | FormFieldKind.DateTime(FieldView.Text v, _, _, _, _, _) ->
+            resolveWith FieldValue.decodeText (Some Fuaran.UI.Defaults.ControlValueDefaults.dateTime) v
+            |> Option.map (fun s -> field.Id, JStr s)
+        | FormFieldKind.Number(FieldView.Number v, _) ->
+            resolveWith FieldValue.decodeNumber (Some Fuaran.UI.Defaults.ControlValueDefaults.number) v
+            |> Option.map (fun n -> field.Id, JFloat n)
+        | FormFieldKind.RangedNumber(FieldView.Number v, _, _, _, _) ->
+            resolveWith FieldValue.decodeNumber (Some Fuaran.UI.Defaults.ControlValueDefaults.number) v
+            |> Option.map (fun n -> field.Id, JFloat n)
+        | FormFieldKind.Slider(_, _, _, _, _, FieldView.Number v) ->
+            resolveWith FieldValue.decodeNumber (Some Fuaran.UI.Defaults.ControlValueDefaults.number) v
+            |> Option.map (fun n -> field.Id, JFloat n)
+        | FormFieldKind.Checkbox(FieldView.Bool v, _) ->
+            resolveWith FieldValue.decodeBool (Some Fuaran.UI.Defaults.ControlValueDefaults.checkbox) v
+            |> Option.map (fun b -> field.Id, JBool b)
+        | FormFieldKind.Toggle(FieldView.Bool v, _) ->
+            resolveWith FieldValue.decodeBool (Some Fuaran.UI.Defaults.ControlValueDefaults.checkbox) v
+            |> Option.map (fun b -> field.Id, JBool b)
+        | FormFieldKind.Choice(_, FieldView.Text v, _)
+        | FormFieldKind.SegmentedChoice(_, FieldView.Text v, _, _)
+        // Phase 1113 — the combobox harvests as a choice: same value slot, same
+        // no-selection contract. Free text is still just the string in that slot.
+        | FormFieldKind.Combobox(_, _, _, FieldView.Text v) ->
+            // The choice value is `Binding<string>`; a null resolution (the
+            // default-less auto-bind State resolving `Unchecked.defaultof<string>`)
+            // is no-selection — contribute nothing, like an unselected `<select>`.
+            resolveWith FieldValue.decodeText Fuaran.UI.Defaults.ControlValueDefaults.choice v
+            |> Option.bind (fun s -> if isNull (box s) then None else Some(field.Id, JStr s))
+        | FormFieldKind.Range(FieldView.Range v, _, _, _, _) ->
+            let held =
+                BindingResolver.rangeHeld sources (slot Fuaran.UI.Defaults.ControlValueDefaults.range v)
 
-        if held.From = "" then
-            None
-        else
-            Some(field.Id, JStr held.From)
-    // Phase 1130 — a rating harvests as the number it is (`JFloat`, so a
-    // half-step submits as 3.5 and not as a rounded 3 or a string "3.5"); a
-    // colour as the `#rrggbb` string the native input holds. Neither needs the
-    // no-selection dance a `Choice` needs: both placeholders are real values a
-    // reader can see on the screen, so contributing them is truthful.
-    | FormFieldKind.Rating(_, _, _, FieldView.Number v) ->
-        resolveWith FieldValue.decodeNumber (Some Fuaran.UI.Defaults.ControlValueDefaults.rating) v
-        |> Option.map (fun n -> field.Id, JFloat n)
-    | FormFieldKind.Color(_, FieldView.Text v) ->
-        resolveWith FieldValue.decodeText (Some Fuaran.UI.Defaults.ControlValueDefaults.color) v
-        |> Option.map (fun s -> field.Id, JStr s)
-    // Phase 1121 — a token field harvests as the ARRAY it is, in reader order:
-    // `JArr` of `JStr`, never a comma-joined string. The comma spelling is the
-    // SSR floor's degraded projection and belongs to that medium alone; a
-    // client that posted it would make every consumer re-parse a separator, and
-    // would lose any token containing one. An EMPTY list contributes an empty
-    // array rather than dropping out — "no tokens" is a real answer to a
-    // question the form asked, and `Required` is the slot that decides whether
-    // it is an acceptable one.
-    | FormFieldKind.Tokens(_, _, _, FieldView.Tokens v) ->
-        resolveWith FieldValue.decodeTokens (Some Fuaran.UI.Defaults.ControlValueDefaults.tokens) v
-        |> Option.map (fun (ts: string list) -> field.Id, JArr(ts |> List.map JStr))
-    // Phase 2755 — a curve harvests as the knot list it is: an array of
-    // `[x, y]` pairs, the wire's own spelling and the shape a pipeline's knot
-    // parameter reads. The unshaped curve submits its seeded straight line,
-    // which is what the reader sees drawn.
-    | FormFieldKind.Curve(_, _, value, xs, ys) ->
-        let seeded = Fuaran.UI.Defaults.ControlValueDefaults.curve xs ys
+            if System.Double.IsNaN held.Min then
+                None
+            else
+                Some(field.Id, JFloat held.Min)
+        | FormFieldKind.DateTimeRange(FieldView.DateRange v, _, _, _, _, _) ->
+            let held =
+                BindingResolver.dateRangeHeld sources (slot Fuaran.UI.Defaults.ControlValueDefaults.dateTimeRange v)
 
-        value
-        |> Option.defaultValue (Binding.State(field.Id, Some(FieldValue.encodeKnots seeded)))
-        |> BindingResolver.tryResolveKnots sources
-        |> Option.defaultValue seeded
-        |> fun knots -> Some(field.Id, FieldValue.encodeKnots knots)
+            if held.From = "" then
+                None
+            else
+                Some(field.Id, JStr held.From)
+        // Phase 1130 — a rating harvests as the number it is (`JFloat`, so a
+        // half-step submits as 3.5 and not as a rounded 3 or a string "3.5"); a
+        // colour as the `#rrggbb` string the native input holds. Neither needs the
+        // no-selection dance a `Choice` needs: both placeholders are real values a
+        // reader can see on the screen, so contributing them is truthful.
+        | FormFieldKind.Rating(_, _, _, FieldView.Number v) ->
+            resolveWith FieldValue.decodeNumber (Some Fuaran.UI.Defaults.ControlValueDefaults.rating) v
+            |> Option.map (fun n -> field.Id, JFloat n)
+        | FormFieldKind.Color(_, FieldView.Text v) ->
+            resolveWith FieldValue.decodeText (Some Fuaran.UI.Defaults.ControlValueDefaults.color) v
+            |> Option.map (fun s -> field.Id, JStr s)
+        // Phase 1121 — a token field harvests as the ARRAY it is, in reader order:
+        // `JArr` of `JStr`, never a comma-joined string. The comma spelling is the
+        // SSR floor's degraded projection and belongs to that medium alone; a
+        // client that posted it would make every consumer re-parse a separator, and
+        // would lose any token containing one. An EMPTY list contributes an empty
+        // array rather than dropping out — "no tokens" is a real answer to a
+        // question the form asked, and `Required` is the slot that decides whether
+        // it is an acceptable one.
+        | FormFieldKind.Tokens(_, _, _, FieldView.Tokens v) ->
+            resolveWith FieldValue.decodeTokens (Some Fuaran.UI.Defaults.ControlValueDefaults.tokens) v
+            |> Option.map (fun (ts: string list) -> field.Id, JArr(ts |> List.map JStr))
+        // Phase 2755 — a curve harvests as the knot list it is: an array of
+        // `[x, y]` pairs, the wire's own spelling and the shape a pipeline's knot
+        // parameter reads. The unshaped curve submits its seeded straight line,
+        // which is what the reader sees drawn.
+        | FormFieldKind.Curve(_, _, value, xs, ys) ->
+            let seeded = Fuaran.UI.Defaults.ControlValueDefaults.curve xs ys
+
+            value
+            |> Option.defaultValue (Binding.State(field.Id, Some(FieldValue.encodeKnots seeded)))
+            |> BindingResolver.tryResolveKnots sources
+            |> Option.defaultValue seeded
+            |> fun knots -> Some(field.Id, FieldValue.encodeKnots knots)
 
 /// The client-side submit harvest: every declared field's current value (see
 /// `harvestField` for exactly what "current" means per field shape), keyed by

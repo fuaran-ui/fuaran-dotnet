@@ -8168,8 +8168,14 @@ let private decodeFormField (path: string) (j: Json) : Result<FormField<'Msg>, D
         // declared set pattern must name its slot (WIRE_FORMAT §31.2).
         let affordanceR = decodeOptionalAffordance AffordanceSlotRule.Required path fields
 
-        match idR, kindR, labelR, requiredR, helpR, ruleR, affordanceR with
-        | Ok id, Ok kind, Ok label, Ok required, Ok help, Ok rule, Ok affordance ->
+        // Phase 3364 (D108) — optional reactive disabled binding on individual form fields.
+        let disabledR =
+            match tryField fields "disabled" with
+            | None -> Ok None
+            | Some v -> decodeBindingBool (path + ".disabled") v |> Result.map Some
+
+        match idR, kindR, labelR, requiredR, helpR, ruleR, affordanceR, disabledR with
+        | Ok id, Ok kind, Ok label, Ok required, Ok help, Ok rule, Ok affordance, Ok disabled ->
             Ok
                 { Id = id
                   Label = label
@@ -8177,14 +8183,16 @@ let private decodeFormField (path: string) (j: Json) : Result<FormField<'Msg>, D
                   Required = required
                   Help = help
                   Rule = rule
-                  Affordance = affordance }
-        | Error e, _, _, _, _, _, _
-        | _, Error e, _, _, _, _, _
-        | _, _, Error e, _, _, _, _
-        | _, _, _, Error e, _, _, _
-        | _, _, _, _, Error e, _, _
-        | _, _, _, _, _, Error e, _
-        | _, _, _, _, _, _, Error e -> Error e
+                  Affordance = affordance
+                  Disabled = disabled }
+        | Error e, _, _, _, _, _, _, _
+        | _, Error e, _, _, _, _, _, _
+        | _, _, Error e, _, _, _, _, _
+        | _, _, _, Error e, _, _, _, _
+        | _, _, _, _, Error e, _, _, _
+        | _, _, _, _, _, Error e, _, _
+        | _, _, _, _, _, _, Error e, _
+        | _, _, _, _, _, _, _, Error e -> Error e
 
 let private decodeFormSpec (path: string) (j: Json) : Result<FormSpec<obj>, DecodeError> =
     match requireObject path j with
@@ -8246,15 +8254,23 @@ let private decodeFilterSpec (path: string) (j: Json) : Result<FilterSpec<'Msg>,
             | Error e, _
             | _, Error e -> Error e
 
-        match nameR, labelR, kindR with
-        | Ok name, Ok label, Ok field ->
+        // Phase 3364 (D108) — optional reactive disabled binding on individual filter chips.
+        let disabledR =
+            match tryField fields "disabled" with
+            | None -> Ok None
+            | Some v -> decodeBindingBool (path + ".disabled") v |> Result.map Some
+
+        match nameR, labelR, kindR, disabledR with
+        | Ok name, Ok label, Ok field, Ok disabled ->
             Ok
                 { Name = name
                   Label = label
-                  Kind = field }
-        | Error e, _, _
-        | _, Error e, _
-        | _, _, Error e -> Error e
+                  Kind = field
+                  Disabled = disabled }
+        | Error e, _, _, _
+        | _, Error e, _, _
+        | _, _, Error e, _
+        | _, _, _, Error e -> Error e
 
 let private decodeButtonSpec (path: string) (j: Json) : Result<ButtonSpec<obj>, DecodeError> =
     match requireObject path j with

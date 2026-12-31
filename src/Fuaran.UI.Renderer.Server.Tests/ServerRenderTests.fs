@@ -916,4 +916,52 @@ let limitsAndAmplificationTests =
               | BindingResolver.Errored msg ->
                   Expect.isTrue (contains "Binding nesting depth" msg) "errored message names Binding nesting depth"
               | other -> failtestf "expected Errored on 25-level Binding.Local, got %A" other
+          }
+
+          test "Phase 3364 (D108): FilterSpec.Disabled and FormField.Disabled emit disabled, aria-disabled, and classes" {
+              let lockedToggle =
+                  { Defaults.filter<obj> with
+                      Name = "locked"
+                      Label = TextSource.Literal "Locked"
+                      Kind = FormFieldKind.Toggle(Some(Binding.Static(Some(Fuaran.Core.JBool false))), None) }
+                  |> Filter.withDisabled (Binding.Static(Some true))
+
+              let lockedRating =
+                  { Defaults.filter<obj> with
+                      Name = "stars"
+                      Label = TextSource.Literal "Stars"
+                      Kind = FormFieldKind.Rating(false, 5, None, Some(Binding.Static(Some(Fuaran.Core.JFloat 3.0)))) }
+                  |> Filter.withDisabled (Binding.Static(Some true))
+
+              let flHtml =
+                  Render.renderStatic (Fuaran.filters "fl-3364" [ lockedToggle; lockedRating ])
+
+              Expect.isTrue (contains "fuaran-filter-disabled" flHtml) "disabled chip carries fuaran-filter-disabled"
+              Expect.isTrue (contains "disabled" flHtml) "disabled chip control carries native disabled"
+
+              Expect.isTrue
+                  (contains "aria-disabled=\"true\"" flHtml)
+                  "composite rating chip carries aria-disabled=true"
+
+              let lockedField =
+                  { Defaults.formField<obj> with
+                      Id = "email"
+                      Label = TextSource.Literal "Email"
+                      Required = true
+                      Kind = FormFieldKind.Text(Some(FieldValue.ofText (Binding.Static(Some "a@b.c"))), None) }
+                  |> Field.withDisabled (Binding.Static(Some true))
+
+              let fmHtml =
+                  Render.renderStatic (
+                      Fuaran.form
+                          "fm-3364"
+                          { Defaults.form<obj> with
+                              Fields = [ lockedField ] }
+                  )
+
+              Expect.isTrue
+                  (contains "fuaran-field-disabled" fmHtml)
+                  "disabled form field carries fuaran-field-disabled"
+
+              Expect.isTrue (contains "disabled" fmHtml) "disabled form field input carries native disabled"
           } ]

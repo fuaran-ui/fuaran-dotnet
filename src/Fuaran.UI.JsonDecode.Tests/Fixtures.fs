@@ -2842,11 +2842,131 @@ let formSlider: Node<obj> =
 [<NodeFixture "Input/Filters (Phase 3180 Slider chip)">]
 let filtersSlider: Node<obj> =
     let sliderChip: FilterSpec<obj> =
-        { Name = "cutoff"
-          Label = TextSource.Literal "Cutoff"
-          Kind = FormFieldKind.Slider(200.0, 20.0, Option.None, Some 10.0, Some "Hz", Option.None) }
+        { Defaults.filter with
+            Name = "cutoff"
+            Label = TextSource.Literal "Cutoff"
+            Kind = FormFieldKind.Slider(200.0, 20.0, Option.None, Some 10.0, Some "Hz", Option.None) }
 
     node "filters-slider" (NodeKind.Filters { Items = [ sliderChip ] }) None
+
+/// Phase 3364 (D108) — `Filters` bar with enabled and disabled filter chips (static & state-bound).
+[<NodeFixture "Input/Filters (Phase 3364 disabled chips)">]
+let filtersDisabledChip: Node<obj> =
+    let enabledSearch: FilterSpec<obj> =
+        { Defaults.filter with
+            Name = "search"
+            Label = TextSource.Literal "Search"
+            Kind = FormFieldKind.Text(Option.None, Option.None) }
+
+    let disabledChoice: FilterSpec<obj> =
+        { Defaults.filter with
+            Name = "comparison"
+            Label = TextSource.Literal "Comparison"
+            Kind =
+                FormFieldKind.Choice(
+                    Binding.Static(
+                        Some
+                            [ { Label = TextSource.Literal "Prior year"
+                                Value = "py" }
+                              { Label = TextSource.Literal "Budget"
+                                Value = "budget" } ]
+                    ),
+                    Option.None,
+                    Option.None
+                )
+            Disabled = Some(Binding.Static(Some true)) }
+
+    let stateDisabledSegmented: FilterSpec<obj> =
+        { Defaults.filter with
+            Name = "region"
+            Label = TextSource.Literal "Region"
+            Kind =
+                FormFieldKind.SegmentedChoice(
+                    Binding.Static(
+                        Some
+                            [ { Label = TextSource.Literal "North"
+                                Value = "north" }
+                              { Label = TextSource.Literal "South"
+                                Value = "south" } ]
+                    ),
+                    Option.None,
+                    Option.None,
+                    Orientation.Horizontal
+                )
+            Disabled = Some(Binding.State("regionLocked", Some true)) }
+
+    let disabledRange: FilterSpec<obj> =
+        { Defaults.filter with
+            Name = "amount"
+            Label = TextSource.Literal "Amount"
+            Kind = FormFieldKind.Range(Option.None, Option.None, Option.None, Option.None, Option.None)
+            Disabled = Some(Binding.Static(Some true)) }
+
+    node
+        "filters-disabled-chip"
+        (NodeKind.Filters { Items = [ enabledSearch; disabledChoice; stateDisabledSegmented; disabledRange ] })
+        None
+
+/// Phase 3364 (D108) — `Form` with enabled and per-field disabled controls (static & state-bound).
+[<NodeFixture "Input/Form (Phase 3364 disabled fields)">]
+let formDisabledField: Node<obj> =
+    let enabledName: FormField<obj> =
+        { Defaults.formField with
+            Id = "name"
+            Label = TextSource.Literal "Name"
+            Kind = FormFieldKind.Text(Some(FieldValue.ofText (Binding.Static(Some "Ada"))), Option.None)
+            Required = true }
+
+    let disabledEmail: FormField<obj> =
+        { Defaults.formField with
+            Id = "email"
+            Label = TextSource.Literal "Email"
+            Kind = FormFieldKind.Text(Some(FieldValue.ofText (Binding.Static(Some "ada@example.org"))), Option.None)
+            Disabled = Some(Binding.Static(Some true)) }
+
+    let stateDisabledRole: FormField<obj> =
+        { Defaults.formField with
+            Id = "role"
+            Label = TextSource.Literal "Role"
+            Kind =
+                FormFieldKind.Choice(
+                    Binding.Static(
+                        Some
+                            [ { Label = TextSource.Literal "Analyst"
+                                Value = "analyst" }
+                              { Label = TextSource.Literal "Admin"
+                                Value = "admin" } ]
+                    ),
+                    Some(FieldValue.ofText (Binding.Static(Some "analyst"))),
+                    Option.None
+                )
+            Disabled = Some(Binding.State("roleLocked", Some true)) }
+
+    let disabledCombobox: FormField<obj> =
+        { Defaults.formField with
+            Id = "country"
+            Label = TextSource.Literal "Country"
+            Kind =
+                FormFieldKind.Combobox(
+                    false,
+                    Option.None,
+                    Binding.Static(
+                        Some
+                            [ { Label = TextSource.Literal "UK"
+                                Value = "uk" } ]
+                    ),
+                    Some(FieldValue.ofText (Binding.Static(Some "uk")))
+                )
+            Disabled = Some(Binding.Static(Some true)) }
+
+    node
+        "form-disabled-field"
+        (NodeKind.Form
+            { Defaults.form with
+                Fields = [ enabledName; disabledEmail; stateDisabledRole; disabledCombobox ]
+                OnSubmit = placeholderChain
+                SubmitLabel = TextSource.Literal "Save" })
+        None
 
 [<NodeFixture "Input/Filters (text + choice)">]
 let filtersBoth: Node<obj> =

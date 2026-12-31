@@ -136,9 +136,10 @@ let private buildFixtureTree () : Node<obj> =
                                   ) }
                       Fuaran.filters
                           "ctrl-filters"
-                          [ { Name = "chip"
-                              Label = TextSource.Literal "Chip filter"
-                              Kind = FilterField.text "chip" } ]
+                          [ { Defaults.filter with
+                                Name = "chip"
+                                Label = TextSource.Literal "Chip filter"
+                                Kind = FilterField.text "chip" } ]
                       Fuaran.form
                           "ctrl-form"
                           { Defaults.form with

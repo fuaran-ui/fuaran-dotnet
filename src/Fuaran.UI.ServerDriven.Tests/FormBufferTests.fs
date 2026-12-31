@@ -637,4 +637,35 @@ let decodedLocalTests =
                   match performed with
                   | [ Action.SetState("profile.name", Some(JStr "Ada"), None) ] -> ()
                   | other -> failtestf "expected the declared write to reach the host, got %A" other
+              }
+
+              test
+                  $"{name}: Phase 3364 (D108) disabled form field is omitted from commitActions, submitFields, and declared validation" {
+                  let disabledRequiredName =
+                      { nameField with
+                          Required = true
+                          Disabled = Some(Binding.Static(Some true)) }
+
+                  let specWithDisabled =
+                      { formSpec with
+                          Fields = [ disabledRequiredName; ageField ] }
+
+                  let payload = Map.ofList [ "name", LiveValue.Str ""; "age", LiveValue.Num 30.0 ]
+
+                  let errs =
+                      FormValidation.enforceDeclared
+                          { FormNodeId = "f"
+                            Form = specWithDisabled
+                            Values = payload }
+
+                  Expect.isEmpty errs "disabled required field is skipped by declared validation"
+
+                  let acts = commitActions specWithDisabled payload
+
+                  match acts with
+                  | [ Action.Dispatch(SetAge 30.0) ] -> ()
+                  | other -> failtestf "expected disabled field commit to be omitted, got %A" other
+
+                  let submitted = submitFields specWithDisabled payload
+                  Expect.equal submitted [ "age", JFloat 30.0 ] "disabled field omitted from submitFields"
               } ]

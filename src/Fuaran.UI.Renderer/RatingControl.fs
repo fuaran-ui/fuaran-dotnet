@@ -39,6 +39,7 @@ type RatingProps =
        max: int
        allowHalf: bool
        interactive: bool
+       disabled: bool
        label: string
        value: float
        commit: float -> unit |}
@@ -78,29 +79,34 @@ let private renderRating (props: RatingProps) : RenderedElement =
               prop.custom ("role", "img")
               prop.custom ("aria-label", reading)
               prop.custom ("data-fuaran-field", props.fieldId)
+              if props.disabled then
+                  prop.custom ("aria-disabled", "true")
               prop.children (starRow props) ]
     else
         Html.span
             [ prop.className (props.className + " fuaran-rating")
               prop.custom ("role", "slider")
-              prop.tabIndex 0
+              prop.tabIndex (if props.disabled then -1 else 0)
               prop.custom ("aria-valuemin", 0)
               prop.custom ("aria-valuemax", props.max)
               prop.custom ("aria-valuenow", shown)
               prop.custom ("aria-valuetext", valueText props.max shown)
               if props.label <> "" then
                   prop.custom ("aria-label", props.label)
+              if props.disabled then
+                  prop.custom ("aria-disabled", "true")
               prop.custom ("data-fuaran-field", props.fieldId)
               prop.onKeyDown (fun ev ->
-                  match keyIntent props.allowHalf props.max shown ev.key with
-                  | Some next ->
-                      // Only OUR keys are swallowed — `keyIntent` returning
-                      // `None` leaves Tab and the host's chords alone.
-                      ev.preventDefault ()
+                  if not props.disabled then
+                      match keyIntent props.allowHalf props.max shown ev.key with
+                      | Some next ->
+                          // Only OUR keys are swallowed — `keyIntent` returning
+                          // `None` leaves Tab and the host's chords alone.
+                          ev.preventDefault ()
 
-                      if next <> shown then
-                          props.commit next
-                  | None -> ())
+                          if next <> shown then
+                              props.commit next
+                      | None -> ())
               prop.children (
                   starRow props
                   @ [
@@ -122,7 +128,9 @@ let private renderRating (props: RatingProps) : RenderedElement =
                                       Html.span
                                           [ prop.key i
                                             prop.className "fuaran-rating-hit"
-                                            prop.onClick (fun _ -> props.commit target) ] ] ] ]
+                                            prop.onClick (fun _ ->
+                                                if not props.disabled then
+                                                    props.commit target) ] ] ] ]
               ) ]
 
 /// Mount the control. Invoked through `React.createElement` for

@@ -677,4 +677,32 @@ let tests =
                         // Adequacy: a corpus in which no key was read, or every verdict declined, certified
                         // nothing about exactness.
                         Expect.isGreaterThan exact 0 "no corpus fixture yielded an exact cone to compare"
-                        printfn "BindingGraph corpus: %d exact, %d conservative (fixture, key) pairs" exact conservative ] ]
+                        printfn "BindingGraph corpus: %d exact, %d conservative (fixture, key) pairs" exact conservative
+
+                        // Phase 3364 (D108): FilterSpec.Disabled and FormField.Disabled are walked by BindingWalk.
+                        let filterNode =
+                            Fuaran.filters
+                                "fl-disabled-walk"
+                                [ Defaults.filter<obj>
+                                  |> Filter.withDisabled (Binding.State("chip.locked", Some false)) ]
+
+                        let formNode =
+                            Fuaran.form
+                                "fm-disabled-walk"
+                                { Defaults.form<obj> with
+                                    Fields =
+                                        [ Defaults.formField<obj>
+                                          |> Field.withDisabled (Binding.State("field.locked", Some false)) ] }
+
+                        let filterFacts = BindingWalk.collect filterNode
+                        let formFacts = BindingWalk.collect formNode
+
+                        Expect.equal
+                            (walkCone filterFacts "chip.locked")
+                            (Set.singleton "fl-disabled-walk")
+                            "FilterSpec.Disabled state key is discovered by BindingWalk"
+
+                        Expect.equal
+                            (walkCone formFacts "field.locked")
+                            (Set.singleton "fm-disabled-walk")
+                            "FormField.Disabled state key is discovered by BindingWalk" ] ]

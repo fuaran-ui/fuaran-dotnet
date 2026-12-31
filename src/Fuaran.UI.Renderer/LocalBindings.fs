@@ -173,6 +173,7 @@ type LocalTextProps =
        className: string
        inputType: string
        required: bool
+       disabled: bool
        externalValue: string
        flushOn: LocalFlushTrigger
        formatter: string -> string
@@ -201,12 +202,15 @@ let private renderLocalText (props: LocalTextProps) : RenderedElement =
     /// the error state on every one of them rather than on whichever arms were
     /// remembered.
     let commitBuffer () =
-        match props.parser buffer with
-        | Ok parsed ->
-            setParseError None
-            dirty.current <- false
-            props.commit parsed
-        | Error msg -> setParseError (Some msg)
+        if props.disabled then
+            ()
+        else
+            match props.parser buffer with
+            | Ok parsed ->
+                setParseError None
+                dirty.current <- false
+                props.commit parsed
+            | Error msg -> setParseError (Some msg)
 
     // Re-sync invariant — runs when externalValue changes; re-seeds the
     // buffer only when the buffer's `Parse` result does not already equal
@@ -262,14 +266,17 @@ let private renderLocalText (props: LocalTextProps) : RenderedElement =
               prop.type' props.inputType
               prop.id props.fieldId
               prop.required props.required
+              if props.disabled then
+                  prop.disabled true
               prop.value buffer
               if props.inputType = "password" then
                   prop.custom ("autocomplete", "off")
                   prop.custom ("spellcheck", "false")
               prop.onChange (fun (v: string) ->
-                  dirty.current <- true
-                  setBuffer v
-                  setParseError None)
+                  if not props.disabled then
+                      dirty.current <- true
+                      setBuffer v
+                      setParseError None)
               prop.onBlur (fun _ ->
                   match props.flushOn with
                   | LocalFlushTrigger.OnBlur -> commitBuffer ()
@@ -288,6 +295,7 @@ type LocalNumberProps =
        fieldId: string
        className: string
        required: bool
+       disabled: bool
        externalValue: float
        flushOn: LocalFlushTrigger
        formatter: float -> string
@@ -304,12 +312,15 @@ let private renderLocalNumber (props: LocalNumberProps) : RenderedElement =
     let dirty = React.useRef false
 
     let commitBuffer () =
-        match props.parser buffer with
-        | Ok parsed ->
-            setParseError None
-            dirty.current <- false
-            props.commit parsed
-        | Error msg -> setParseError (Some msg)
+        if props.disabled then
+            ()
+        else
+            match props.parser buffer with
+            | Ok parsed ->
+                setParseError None
+                dirty.current <- false
+                props.commit parsed
+            | Error msg -> setParseError (Some msg)
 
     React.useEffect (
         (fun () ->
@@ -379,11 +390,14 @@ let private renderLocalNumber (props: LocalNumberProps) : RenderedElement =
               prop.inputMode "numeric"
               prop.id props.fieldId
               prop.required props.required
+              if props.disabled then
+                  prop.disabled true
               prop.value buffer
               prop.onChange (fun (v: string) ->
-                  dirty.current <- true
-                  setBuffer v
-                  setParseError None)
+                  if not props.disabled then
+                      dirty.current <- true
+                      setBuffer v
+                      setParseError None)
               prop.onBlur (fun _ ->
                   match props.flushOn with
                   | LocalFlushTrigger.OnBlur -> commitBuffer ()

@@ -1259,6 +1259,16 @@ which is a different gate with a different remedy (merge two near-synonyms; do n
 
 ---
 
+## Phase 3364 charter walk — optional `disabled: Binding<bool>` on `FilterSpec` and `FormField` (§2.1 field additions, `D108`, RULED 2026-12-31)
+
+- **Scope:** Additive optional reactive boolean binding (`disabled: Binding<bool> option`, omitted on the wire when `None`) appended to `FilterSpec` and `FormField`, implementing Option 3A as ruled in [`docs/design/link-button-text-emphasis-disabled-chip.md`](design/link-button-text-emphasis-disabled-chip.md) (Phase 2876). Zero new `NodeKind` or `FormFieldKind` discriminators; no wire-profile step (§15.4 optional-field exemption). Pre-existing `Filters` and `Form` documents encode and render byte-for-byte unchanged.
+- **§1.1 Demand:** Interactive filter strips and multi-field forms where individual chips or fields become temporarily inapplicable under the current view mode or loading state (e.g. a comparison-period chip locked while a toggle disables comparison, or an individual form input locked by another field's state) while remaining visible in place so layout does not jump and assistive technologies announce the control as unavailable.
+- **§1.2 Irreducibility:** Existing standalone controls (`ButtonSpec`, `SelectSpec`, `ToggleSpec`, `FileUploadSpec`, `FormSpec`, `TabHeader`) already carry `disabled: Binding<bool> option`; hiding a chip via `Switch` causes toolbar layout jump and drops assistive-technology awareness of the unavailable filter, while breaking out of `Filters` loses `Binding.Filter` auto-binding and `.fuaran-filters` chip chrome. Adding `disabled` to both `FilterSpec` and `FormField` keeps the shared `FormFieldKind` control surface uniform across filter strips and forms.
+- **§1.3 Cost:** One optional `Binding<bool>` field on `FilterSpec` and one on `FormField`, `BindingWalk` traversal across both slots, shared `ElementPlan` projection with native HTML `disabled` (plus `aria-disabled="true"` on composite wrappers) and two stylesheet classes (`.fuaran-filter-disabled`, `.fuaran-field-disabled`) synced across all five CSS copies, client/server-driven write-gate enforcement, and §11 corpus vectors (`nodes/filters-disabled-chip.json`, `nodes/form-disabled-field.json`, `reject/reject-*-disabled-wrong-type.json`, `render-fidelity.json`) across all five conformant hosts.
+- **§3 Confusion delta (named for evaluation):** Zero confusion with `FormSpec.disabled` (whole-form fieldset disable): `FormField.disabled` narrows availability per field (`effectiveDisabled = form.disabled || field.disabled`), so a field can never re-enable itself inside a disabled form.
+
+---
+
 ## See also
 
 - [`STABILITY.md`](../STABILITY.md) – version-bump classification of a kind change (this charter governs

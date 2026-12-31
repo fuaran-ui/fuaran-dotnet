@@ -825,11 +825,14 @@ let private genFilters: Gen<FilterSpec<obj> list> =
         let! sOpts = genBindingSelectOptions
         let! sVal = genChoiceValue
         let! orientation = genOrientation
+        let! disabled = genOption genBindingBool
 
         let mk name kind : FilterSpec<obj> =
+            // FULL-LITERAL(FilterSpec): property generator intentionally populates every FilterSpec field
             { Name = name
               Label = label
-              Kind = kind }
+              Kind = kind
+              Disabled = disabled }
 
         return
             // 0.2.0 filters-unification: chips carry FormFieldKind controls.

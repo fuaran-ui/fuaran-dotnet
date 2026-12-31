@@ -423,7 +423,7 @@ internal sealed class FieldBuilder
     // declaration order. Phase 864's Rule slot is not authorable from this POC (the
     // charter rules §11 step 6 does not bind for a spec-record field), so it passes None.
     public FsGen.FormField<object> Build() =>
-        new(_id, _kind, _label, _required, _help, Fs.None<FsGen.FieldRule>(), Fs.None<FsGen.Affordance>());
+        new(_id, _kind, _label, _required, _help, Fs.None<FsGen.FieldRule>(), Fs.None<FsGen.Affordance>(), Fs.None<FsGen.Binding<bool>>());
 
     private static FSharpFunc<TArg, FsAction> NoOp<TArg>() => Fs.Func<TArg, FsAction>(_ => Defaults.PlaceholderChain);
 

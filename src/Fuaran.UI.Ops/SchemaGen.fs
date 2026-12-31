@@ -1955,7 +1955,9 @@ let private defs: (string * J) list =
                 "help", ref "TextSource"
                 "rule", ref "FieldRule"
                 // Phase 2517 — the field's operable surface (WIRE_FORMAT §31.1).
-                "affordance", ref "Affordance" ])
+                "affordance", ref "Affordance"
+                // Phase 3364 (D108) — optional reactive disabled binding.
+                "disabled", binding "bool" ])
 
       // Phase 2517 — the affordance a field-bearing node declares. Every member is
       // omit-at-default, so nothing is required. The slot rule on `patterns` /
@@ -1981,7 +1983,12 @@ let private defs: (string * J) list =
             "disabled", binding "bool" ]
 
       "FilterSpec",
-      record [ "kind"; "label"; "name" ] [ "kind", ref "FormFieldKind"; "label", ref "TextSource"; "name", str ]
+      record
+          [ "kind"; "label"; "name" ]
+          [ "kind", ref "FormFieldKind"
+            "label", ref "TextSource"
+            "name", str
+            "disabled", binding "bool" ]
 
       "ButtonSpec",
       forbidding

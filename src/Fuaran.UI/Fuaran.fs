@@ -1337,6 +1337,21 @@ module FormFieldKind =
 /// writes `$filters.<name>` on change with zero host code. Pair a closure-free ctor with a
 /// `Binding.Filter` self-read on the `value` to close the loop.
 ///
+/// Pipeable modifiers for `FormField<'Msg>` records (Phase 3364, D108).
+module Field =
+
+    /// Mark an individual form field as conditionally or unconditionally disabled.
+    /// Narrowing-only inside a disabled `Form`: effective disabled is `form.Disabled || field.Disabled`.
+    let withDisabled (disabled: Binding<bool>) (field: FormField<'Msg>) : FormField<'Msg> =
+        { field with Disabled = Some disabled }
+
+/// Pipeable modifiers for `FilterSpec<'Msg>` chips (Phase 3364, D108).
+module Filter =
+
+    /// Mark an individual filter chip as conditionally or unconditionally disabled.
+    let withDisabled (disabled: Binding<bool>) (filter: FilterSpec<'Msg>) : FilterSpec<'Msg> =
+        { filter with Disabled = Some disabled }
+
 /// 0.2.0 filters-unification: filter chips carry ordinary `FormFieldKind`
 /// controls. These helpers build the closure-free (declarative) shapes an AI
 /// author emits — the renderer writes `$filters.<name>` itself. The old

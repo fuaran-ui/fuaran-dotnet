@@ -771,8 +771,8 @@ DrawingManipulation { panX?:DrawingAxisBinding; panY?:DrawingAxisBinding; reset?
 DrawingScale { kind:DrawingScaleKind; placeFrom:num; placeTo:num; valueFrom:num; valueTo:num }
 EffectClass { determinism:"Deterministic"|"Clock"|"Random"|"Network"; hostEffect:"Pure"|"ReadsHost"|"WritesHost" }
 FieldRule { compare?:CompareRule; format?:"email"|"url"|"tel"|"password"; maxLength?:int; message?:TextSource; minLength?:int; pattern?:str }
-FilterSpec { kind:FormFieldKind; label:TextSource; name:str }
-FormField { id:str; kind:FormFieldKind; label:TextSource; affordance?:Affordance; help?:TextSource; required?:bool; rule?:FieldRule }
+FilterSpec { kind:FormFieldKind; label:TextSource; name:str; disabled?:Binding_bool }
+FormField { id:str; kind:FormFieldKind; label:TextSource; affordance?:Affordance; disabled?:Binding_bool; help?:TextSource; required?:bool; rule?:FieldRule }
 GuestChannel { direction:"OutOnly"|"TwoWay"; messageShape?:str }
 KeyBinding { action:Action; key:"ArrowUp"|"ArrowDown"|"ArrowLeft"|"ArrowRight"|"Enter"|"Escape"|"Home"|"End" }
 MapMarker { label:TextSource; latitude:num; longitude:num }

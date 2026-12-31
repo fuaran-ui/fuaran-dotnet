@@ -211,13 +211,14 @@ let tests =
                     "submit"
                     Fuaran.filters
                         "flt"
-                        [ { Name = "name"
-                            Label = TextSource.Literal "Name"
-                            Kind =
-                              FormFieldKind.Text(
-                                  Some(FieldValue.ofText (Binding.Static(Some ""))),
-                                  Some(FieldChange.ofText (fun v -> Action.Dispatch(NameFiltered v)))
-                              ) } ],
+                        [ { Defaults.filter with
+                              Name = "name"
+                              Label = TextSource.Literal "Name"
+                              Kind =
+                                  FormFieldKind.Text(
+                                      Some(FieldValue.ofText (Binding.Static(Some ""))),
+                                      Some(FieldChange.ofText (fun v -> Action.Dispatch(NameFiltered v)))
+                                  ) } ],
                     "submit"
                     Fuaran.button
                         "btn"

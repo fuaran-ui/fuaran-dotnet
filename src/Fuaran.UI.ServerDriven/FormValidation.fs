@@ -408,13 +408,24 @@ let private checkField (values: Map<string, LiveValue>) (field: FormField<'Msg>)
         | Some _ -> kindError
         | None -> checkRule values field
 
+let private resolvesTrueEmpty (b: Binding<bool> option) : bool =
+    b
+    |> Option.bind (Fuaran.UI.Renderer.BindingResolver.tryResolve Fuaran.UI.Renderer.BindingResolver.empty)
+    |> Option.defaultValue false
+
 /// Re-check the build-time-declared constraints (`Required`, `RangedNumber`
 /// Min/Max, and a `FormField.Rule`'s `minLength` / `maxLength` / `format` /
 /// `pattern` / `compare`) over the submitted values, SERVER-SIDE. The trust
 /// floor: a client bypassing HTML5 validation is still rejected. Composes with
-/// G1 (152).
+/// G1 (152). Disabled fields (or fields inside a disabled form) are skipped,
+/// matching HTML5 disabled-control submission semantics (Phase 3364, D108).
 let enforceDeclared (submission: FormSubmission<'Msg>) : FieldError list =
-    submission.Form.Fields |> List.choose (checkField submission.Values)
+    if resolvesTrueEmpty submission.Form.Disabled then
+        []
+    else
+        submission.Form.Fields
+        |> List.filter (fun f -> not (resolvesTrueEmpty f.Disabled))
+        |> List.choose (checkField submission.Values)
 
 /// Combine declared enforcement (first) with a host business-rule validator.
 /// The result is the validator the driver integration runs.

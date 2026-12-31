@@ -212,7 +212,23 @@ public sealed class FormField
             required,
             help is { } h ? Fs.Some(h.Inner) : Fs.None<FsGen.TextSource>(),
             rule is { } r ? Fs.Some(r.Inner) : Fs.None<FsGen.FieldRule>(),
-            Fs.None<FsGen.Affordance>()));
+            Fs.None<FsGen.Affordance>(),
+            Fs.None<FsGen.Binding<bool>>()));
+
+    /// <summary>Return a copy of this field with a reactive <c>disabled</c> binding (Phase 3364, D108).</summary>
+    public FormField WithDisabled(Binding<bool> disabled)
+    {
+        System.ArgumentNullException.ThrowIfNull(disabled);
+        return new(new FsGen.FormField<object>(
+            Inner.Id,
+            Inner.Kind,
+            Inner.Label,
+            Inner.Required,
+            Inner.Help,
+            Inner.Rule,
+            Inner.Affordance,
+            Fs.Some(disabled.Inner)));
+    }
 
     /// <summary>A text field. <paramref name="rule"/> declares a constraint the host
     /// must enforce at submit (Phase 864).</summary>
@@ -369,6 +385,17 @@ public sealed class Filter
     // Generated FilterSpec declares (Kind, Label, Name) — ctor is declaration order —
     // and the old `Field` slot is renamed `Kind`.
 
+    /// <summary>Return a copy of this filter chip with a reactive <c>disabled</c> binding (Phase 3364, D108).</summary>
+    public Filter WithDisabled(Binding<bool> disabled)
+    {
+        System.ArgumentNullException.ThrowIfNull(disabled);
+        return new(new FsGen.FilterSpec<object>(
+            Inner.Kind,
+            Inner.Label,
+            Inner.Name,
+            Fs.Some(disabled.Inner)));
+    }
+
     /// <summary>A free-text filter chip bound to its own filter key.</summary>
     public static Filter Text(string name, Text label) =>
         new(new FsGen.FilterSpec<object>(
@@ -376,7 +403,8 @@ public sealed class Filter
                 Fuaran.OwnFilter(name),
                 null),
             label.Inner,
-            name));
+            name,
+            Fs.None<FsGen.Binding<bool>>()));
 
     /// <summary>A typeahead filter chip bound to its own filter key (Phase 1113) — the
     /// searchable form of <c>Choice</c>.</summary>
@@ -388,7 +416,8 @@ public sealed class Filter
                 Fuaran.OptionSource(options),
                 Fuaran.OwnFilter(name)),
             label.Inner,
-            name));
+            name,
+            Fs.None<FsGen.Binding<bool>>()));
 
     /// <summary>A rating filter chip bound to its own filter key (Phase 1130).</summary>
     public static Filter Rating(string name, Text label, int max = 5, bool allowHalf = false) =>
@@ -399,7 +428,8 @@ public sealed class Filter
                 null,
                 Fuaran.OwnFilter(name)),
             label.Inner,
-            name));
+            name,
+            Fs.None<FsGen.Binding<bool>>()));
 
     /// <summary>A token filter chip bound to its own filter key (Phase 1121) — one
     /// filter key carries the whole multi-token selection, which is what makes
@@ -414,7 +444,8 @@ public sealed class Filter
                     : Fs.Some(Fuaran.OptionSource(suggestions)),
                 Fuaran.OwnFilter(name)),
             label.Inner,
-            name));
+            name,
+            Fs.None<FsGen.Binding<bool>>()));
 
     /// <summary>A colour filter chip bound to its own filter key (Phase 1130).</summary>
     public static Filter Color(string name, Text label) =>
@@ -423,7 +454,8 @@ public sealed class Filter
                 null,
                 Fuaran.OwnFilter(name)),
             label.Inner,
-            name));
+            name,
+            Fs.None<FsGen.Binding<bool>>()));
 
     /// <summary>A choice filter chip bound to its own filter key.</summary>
     public static Filter Choice(string name, Text label, IEnumerable<(string Value, string Label)> options) =>
@@ -434,7 +466,8 @@ public sealed class Filter
                 Fuaran.OwnFilter(name),
                 null),
             label.Inner,
-            name));
+            name,
+            Fs.None<FsGen.Binding<bool>>()));
 
     /// <summary>A single-thumb continuous or stepped slider filter chip bound to its own filter key (Phase 3180, D81).</summary>
     public static Filter Slider(string name, Text label, double min, double max, double? step = null, string? unit = null) =>
@@ -447,7 +480,8 @@ public sealed class Filter
                 Fs.OptStr(unit),
                 Fuaran.OwnFilter(name)),
             label.Inner,
-            name));
+            name,
+            Fs.None<FsGen.Binding<bool>>()));
 }
 
 /// <summary>Options for <see cref="Fuaran.Form"/>.</summary>

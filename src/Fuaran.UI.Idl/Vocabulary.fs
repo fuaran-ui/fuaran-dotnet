@@ -2299,7 +2299,11 @@ let private formFieldRecord =
           opt "rule" (TRecord("FieldRule", []))
           // Phase 2517 — appended, absent-at-`None`: every form written before it
           // encodes to the bytes it always did. WIRE_FORMAT §31.
-          opt "affordance" (TRecord("Affordance", [])) ]
+          opt "affordance" (TRecord("Affordance", []))
+          // Phase 3364 (D108) — appended, absent-at-`None`: optional reactive
+          // disabled binding matching ButtonSpec / SelectSpec / ToggleSpec /
+          // FileUploadSpec / FormSpec / TabHeader.
+          opt "disabled" (TUnion("Binding", [ TBool ])) ]
       Annotations = Annotations.Empty
       Inline = false
       Params = [] }
@@ -2309,7 +2313,10 @@ let private filterSpecRecord =
       Fields =
         [ req "kind" (TUnion("FormFieldKind", []))
           req "label" (TUnion("TextSource", []))
-          req "name" TStr ]
+          req "name" TStr
+          // Phase 3364 (D108) — appended, absent-at-`None`: optional reactive
+          // disabled binding for an individual filter chip.
+          opt "disabled" (TUnion("Binding", [ TBool ])) ]
       Annotations = Annotations.Empty
       Inline = false
       Params = [] }
@@ -6884,6 +6891,8 @@ let private docs: (string * string) list =
       "The control the chip renders, from the `FormFieldKind` vocabulary; with no `value` it binds the filter named `name`."
       "record-field:FilterSpec.label", "The chip's label."
       "record-field:FilterSpec.name", "The filter's name, which is also the store key its value is written to."
+      "record-field:FilterSpec.disabled",
+      "When resolving to `true`, renders the filter chip unavailable with native `disabled` (and `aria-disabled=\"true\"` on composite wrappers) and blocks client/server-driven filter mutations. Omitted means enabled."
       "record:FormField",
       "One field of a `Form`: its id, control, label, required flag, help text, constraint and agent affordance."
       "record-field:FormField.id",
@@ -6897,6 +6906,8 @@ let private docs: (string * string) list =
       "The field's constraint on accepted values. Omitted means no constraint beyond `required` and the control's own bounds."
       "record-field:FormField.affordance",
       "How an agent instruction may address this field beyond its label (§31). Omitted means the field is addressed by its label alone."
+      "record-field:FormField.disabled",
+      "When resolving to `true` (or when the enclosing `FormSpec.disabled` resolves to `true`), renders the field unavailable with native `disabled` (and `aria-disabled=\"true\"` on composite wrappers), blocks mutations, skips client/server validation, and omits the field from submit payloads. Omitted means enabled unless the enclosing form is disabled."
       "record:GuestChannel",
       "The declared message channel of a `Mount`: which way messages may cross, and optionally the guest's message shape. The direction is a request; the renderer clamps every mount to `OutOnly` unless the host grants two-way."
       "record-field:GuestChannel.direction", "Which way messages may cross: guest-to-host only, or both ways."

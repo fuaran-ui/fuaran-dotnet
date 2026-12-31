@@ -137,12 +137,22 @@ let fieldFlushAction (field: FormField<'Msg>) (value: LiveValue) : Action<'Msg> 
     // (Checkbox / Choice / Segmented) carry no `Local` value binding.
     | _ -> None
 
+let private resolvesTrueEmpty (b: Binding<bool> option) : bool =
+    b
+    |> Option.bind (Fuaran.UI.Renderer.BindingResolver.tryResolve Fuaran.UI.Renderer.BindingResolver.empty)
+    |> Option.defaultValue false
+
 /// The flush actions for every `Binding.Local` field of a form whose buffered
 /// value rode in on the flush payload (`Map<fieldId, LiveValue>`). In field
-/// declaration order, so `update` folds them deterministically.
+/// declaration order, so `update` folds them deterministically. Disabled fields
+/// (or fields inside a disabled form) are suppressed (Phase 3364, D108).
 let commitActions (form: FormSpec<'Msg>) (values: Map<string, LiveValue>) : Action<'Msg> list =
-    form.Fields
-    |> List.choose (fun field -> Map.tryFind field.Id values |> Option.bind (fieldFlushAction field))
+    if resolvesTrueEmpty form.Disabled then
+        []
+    else
+        form.Fields
+        |> List.filter (fun f -> not (resolvesTrueEmpty f.Disabled))
+        |> List.choose (fun field -> Map.tryFind field.Id values |> Option.bind (fieldFlushAction field))
 
 // ─── the submit payload (Phase 820) ──────────────────────────────────────────
 
@@ -167,11 +177,28 @@ let private liveValueToJVal (v: LiveValue) : JVal option =
 /// key that names no field contributes nothing — and drops `Null`s (no null on
 /// the wire).
 let submitFields (form: FormSpec<'Msg>) (values: Map<string, LiveValue>) : (string * JVal) list =
-    form.Fields
-    |> List.choose (fun field ->
-        Map.tryFind field.Id values
-        |> Option.bind liveValueToJVal
-        |> Option.map (fun v -> field.Id, v))
+    if resolvesTrueEmpty form.Disabled then
+        []
+    else
+        form.Fields
+        |> List.filter (fun f -> not (resolvesTrueEmpty f.Disabled))
+        |> List.choose (fun field ->
+            Map.tryFind field.Id values
+            |> Option.bind liveValueToJVal
+            |> Option.map (fun v -> field.Id, v))
+
+let rec private tryFindFormAndField (fieldId: string) (node: Node<'Msg>) : (FormSpec<'Msg> * FormField<'Msg>) option =
+    let inChildren () =
+        getChildren node.Kind
+        |> Option.defaultValue []
+        |> List.tryPick (tryFindFormAndField fieldId)
+
+    match node.Kind with
+    | NodeKind.Form(form) ->
+        match form.Fields |> List.tryFind (fun f -> f.Id = fieldId) with
+        | Some field -> Some(form, field)
+        | None -> inChildren ()
+    | _ -> inChildren ()
 
 /// Find a form field by id anywhere in the tree (an `Action.CommitLocal fieldId`
 /// names a form field, not a `Node`, so `findNode` can't resolve it). Walks the
@@ -320,8 +347,8 @@ let step
             // in the payload. Everything else is a normal Driver.step.
             match validate session.Services.CanDispatch session.Tree ev with
             | Ok { Action = Some(Action.CommitLocal fieldId) } ->
-                match tryFindFormField fieldId session.Tree with
-                | Some field ->
+                match tryFindFormAndField fieldId session.Tree with
+                | Some(form, field) when not (resolvesTrueEmpty form.Disabled || resolvesTrueEmpty field.Disabled) ->
                     match Map.tryFind fieldId ev.Payload |> Option.bind (fieldFlushAction field) with
                     | Some action when session.Services.CanDispatch action ->
                         let result = applyResolvedActions session ev.NodeId [ action ]
@@ -337,6 +364,7 @@ let step
 
                         noChange ()
                     | _ -> noChange ()
+                | Some _
                 | None -> noChange ()
             | _ -> Driver.step session ev
     | None -> Driver.step session ev

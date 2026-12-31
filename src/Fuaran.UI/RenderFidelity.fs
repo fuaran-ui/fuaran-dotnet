@@ -800,12 +800,12 @@ let all: FidelityRow list =
           "Filters"
           false
           "the filter item declarations and their bound stores"
-          "the filter controls with their classes and resolved values, carrying no event handlers"
+          "the filter controls with their classes, resolved values and optional `disabled` state (Phase 3364 / D108), carrying no event handlers"
           (RichTier.Behavioural(
               "filter write-back is wired on hydration",
               "the control is inert server-side (Phase 143); the declarative floor is write-back to the filter's own store"
           ))
-          []
+          [ "filters-disabled-chip" ]
           "docs/SSR.md (Input - rendered inert)"
       |> announces
           [ { pinsRole "the filter chip's checkbox input" "switch" with
@@ -823,12 +823,12 @@ let all: FidelityRow list =
           "Form"
           false
           "the field declarations, their bound values and the submit action"
-          "the form and its fields with their classes, resolved values and `disabled` state, carrying no event handlers"
+          "the form and its fields with their classes, resolved values and whole-form or per-field `disabled` state (Phase 3364 / D108), carrying no event handlers"
           (RichTier.Behavioural(
               "field write-back and submit are wired on hydration",
               "the controls are inert server-side (Phase 143)"
           ))
-          []
+          [ "form-disabled-field" ]
           "docs/SSR.md (Input - rendered inert)"
       // Phase 1605 - all three entries are BothPipelines now. Phase 1591
       // declared them `ClientOnly` and named the reason as a real SSR

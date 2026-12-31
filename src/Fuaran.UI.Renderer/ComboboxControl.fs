@@ -67,6 +67,7 @@ type ComboboxProps =
        className: string
        listClassName: string
        required: bool
+       disabled: bool
        allowFreeText: bool
        placeholder: string
        options: SelectOption list
@@ -221,6 +222,8 @@ let private renderCombobox (props: ComboboxProps) : RenderedElement =
               prop.type' "text"
               prop.id props.fieldId
               prop.required props.required
+              if props.disabled then
+                  prop.disabled true
               prop.placeholder props.placeholder
               prop.role "combobox"
               prop.ariaExpanded isOpen
@@ -232,11 +235,16 @@ let private renderCombobox (props: ComboboxProps) : RenderedElement =
               | None -> ()
               prop.value query
               prop.onChange (fun (v: string) ->
-                  setQuery v
-                  setOpen true
-                  setActiveIndex -1)
-              prop.onKeyDown onKeyDown
-              prop.onBlur (fun _ -> settle ()) ]
+                  if not props.disabled then
+                      setQuery v
+                      setOpen true
+                      setActiveIndex -1)
+              prop.onKeyDown (fun e ->
+                  if not props.disabled then
+                      onKeyDown e)
+              prop.onBlur (fun _ ->
+                  if not props.disabled then
+                      settle ()) ]
 
     let listElement =
         Html.ul
@@ -267,6 +275,8 @@ let private renderCombobox (props: ComboboxProps) : RenderedElement =
 
     Html.span
         [ prop.className "fuaran-combobox"
+          if props.disabled then
+              prop.custom ("aria-disabled", "true")
           prop.children [ inputElement; listElement ] ]
 
 /// The public surface — `Render.fs` invokes this.

@@ -495,6 +495,9 @@ module Class =
     let FilterCheckbox = "fuaran-filter-checkbox"
 
     [<Literal>]
+    let FilterDisabled = "fuaran-filter-disabled"
+
+    [<Literal>]
     let FilterInput = "fuaran-filter-input"
 
     [<Literal>]
@@ -541,6 +544,9 @@ module Class =
 
     [<Literal>]
     let FormField = "fuaran-form-field"
+
+    [<Literal>]
+    let FieldDisabled = "fuaran-field-disabled"
 
     [<Literal>]
     let FormFieldControlComboboxInput =

@@ -237,9 +237,10 @@ let tests =
               let crossChip =
                   Fuaran.filters
                       "chips"
-                      [ { Name = "alpha"
-                          Label = TextSource.Literal "alpha"
-                          Kind = FormFieldKind.Text(Some(Binding.Filter("beta", None)), None) } ]
+                      [ { Defaults.filter with
+                            Name = "alpha"
+                            Label = TextSource.Literal "alpha"
+                            Kind = FormFieldKind.Text(Some(Binding.Filter("beta", None)), None) } ]
 
               let facts = BindingWalk.collectFacts crossChip
 

@@ -1,4 +1,4 @@
-﻿module Fuaran.UI.Tests.DeadOnDecode
+module Fuaran.UI.Tests.DeadOnDecode
 
 // ============================================================================
 //  Phase 430 — the slot capability table + the dead-on-decode lint.
@@ -50,13 +50,14 @@ let private deadChip: Node<Msg> =
         "filters"
         (NodeKind.Filters
             { Items =
-                [ { Name = "q"
-                    Label = TextSource.Literal "Search"
-                    Kind =
-                      FormFieldKind.Text(
-                          Some(FieldValue.ofText (Binding.Filter("q", Some ""))),
-                          (Some placeholder |> Option.map FieldChange.ofText)
-                      ) } ] })
+                [ { Defaults.filter with
+                      Name = "q"
+                      Label = TextSource.Literal "Search"
+                      Kind =
+                          FormFieldKind.Text(
+                              Some(FieldValue.ofText (Binding.Filter("q", Some ""))),
+                              (Some placeholder |> Option.map FieldChange.ofText)
+                          ) } ] })
 
 [<Tests>]
 let tests =

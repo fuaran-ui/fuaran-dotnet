@@ -10,6 +10,28 @@ consequence.
 
 ---
 
+## 2026-12-31 — D108: `FilterSpec` chips and `FormField` controls carry an optional reactive `disabled: Binding<bool>`
+
+**Decided (Phase 3364, implementing the 2026-12-31 Option 3A ruling in `docs/design/link-button-text-emphasis-disabled-chip.md`).** Both `FilterSpec` and `FormField` gain an optional `disabled: Binding<bool>` wire member, omitted on the wire when `None` (matching `ButtonSpec`, `SelectSpec`, `ToggleSpec`, `FileUploadSpec`, `FormSpec`, and `TabHeader`). Pre-existing `Filters` and `Form` documents encode and render 100% byte-identically.
+
+1. **Effective disabled semantics (narrowing-only).**
+   - For a `FilterSpec` chip: `isChipDisabled = resolveBool item.Disabled = Some true`.
+   - For a `FormField`: `isFieldDisabled = resolveBool field.Disabled = Some true`, and `effectiveDisabled = (resolveBool form.Disabled = Some true) || isFieldDisabled`. A field inside a disabled `Form` cannot re-enable itself.
+   - Whole-form `FormSpec.disabled` keeps its existing `<fieldset class="fuaran-form-fieldset" disabled>` wrapping without adding per-field `disabled` attributes or `.fuaran-field-disabled` when `field.Disabled = None`, preserving 100% byte-identity on existing `form-disabled` fixtures.
+2. **Byte-identical five-host rendering and CSS (`.NET`, TypeScript, Python, Go, Rust).**
+   - When `isChipDisabled` is `true`, the outer filter chip `<label>` appends class `fuaran-filter-disabled` and the underlying control(s) emit native HTML boolean `disabled` (`<input ... disabled>`, `<select ... disabled>`, `<textarea ... disabled>`, `<button ... disabled>` on horizontal `SegmentedChoice`, `<input type="radio" ... disabled>` on vertical `SegmentedChoice` and writable `Rating`, both `min`/`max` `<input ... disabled>` on `Range`/`DateTimeRange`, knot `<input ... disabled>` on `Curve`), plus `aria-disabled="true"` on composite wrappers (`role="radiogroup"`, `fuaran-segmented-vertical`, `fuaran-combobox`, `fuaran-tokens`, `fuaran-curve`, `fuaran-rating`).
+   - When `isFieldDisabled` is `true`, the outer `.fuaran-form-field` container appends class `fuaran-field-disabled` and its underlying control(s) emit native `disabled` plus `aria-disabled="true"` on composite wrappers identically across all five hosts.
+3. **Write-gate, submit harvest, validation, and `BindingWalk`.**
+   - `BindingWalk` traverses `FilterSpec.Disabled` and `FormField.Disabled` across all walks so reactive subscriptions, dead-binding checks, state seeding (`.NET` and TypeScript `withStateSeeds`), and parameter pruning observe reactive disabled bindings.
+   - Client renderers (`.NET` and TypeScript) suppress change/store write-back and `CommitLocal` when `effectiveDisabled` is `true`, omit disabled fields from form submit payloads, and skip client `FieldRule` checks on disabled fields at submit.
+   - `Fuaran.UI.ServerDriven` refuses inbound `Filters` mutations targeting a disabled chip (`PayloadOutOfBounds`), suppresses `resolveAction`, omits disabled fields from `FormBuffer` flush/submit and `CommitLocal`, and skips server-side `FormValidation` on disabled fields (matching HTML5 disabled-control submission semantics).
+
+**Rejected.** Adding `disabled` to `FilterSpec` only (Option 3B) was rejected because `FilterSpec` and `FormField` share `FormFieldKind` and leaving `FormField` whole-form-only would keep an avoidable asymmetry across identical controls. Declining the slot in favour of `Switch` hiding or standalone `Box` controls (Option 3C) was rejected because hiding causes toolbar layout jump and breaks assistive-technology visibility of unavailable filters, while breaking out of `Filters` loses `Binding.Filter` auto-binding and `.fuaran-filters` chip chrome.
+
+**Consequence.** Every conformant host (`.NET`, TypeScript, Python, Go, Rust) decodes, encodes, and server-renders disabled `FilterSpec` chips and `FormField` controls byte-identically; `.NET` (`Field.withDisabled`, `Filter.withDisabled`, C# `WithDisabled`, VB `WithDisabled`) exposes additive builders; `.fuaran-filter-disabled` and `.fuaran-field-disabled` are declared in `Css.fs` and `fuaran-mechanics.css` / `fuaran-reference-skin.css` and synced to all five host CSS copies. No wire-profile step (§15.4 optional-field exemption).
+
+---
+
 ## 2026-12-31 — D107: `DataGrid` action cells (`CellKindErased.Button` and `ButtonGroupItem`) vary per row via four optional declarative row-field members (`whenField`, `whenEquals`, `disabledField`, `labelField`)
 
 **Decided (Phase 3363, implementing the 2026-12-31 Option A ruling in `docs/design/datagrid-row-varying-action-cells.md`).** Both `CellKindErased.Button` and `ButtonGroupItem` gain four optional wire-survivable string fields — `whenField`, `whenEquals`, `disabledField`, and `labelField` — each omitted on the wire when `None`. Pre-existing `Button` and `ButtonGroup` documents encode and render 100% byte-identically.

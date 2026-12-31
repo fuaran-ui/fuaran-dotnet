@@ -76,22 +76,24 @@ let private tree: Node<Msg> =
                           OnSelect = Some(fun i -> Action.Dispatch(StepChosen i)) }
                   Fuaran.filters
                       "flt"
-                      [ { Name = "region"
-                          Label = TextSource.Literal "Region"
-                          Kind =
-                            FormFieldKind.SegmentedChoice(
-                                Binding.Static(Some [ opt "north"; opt "south" ]),
-                                Some(FieldValue.ofText (Binding.Static None)),
-                                Some(FieldChange.ofChoice (fun v -> Action.Dispatch(RegionFiltered v))),
-                                Orientation.Horizontal
-                            ) }
-                        { Name = "name"
-                          Label = TextSource.Literal "Name"
-                          Kind =
-                            FormFieldKind.Text(
-                                Some(FieldValue.ofText (Binding.Static(Some ""))),
-                                Some(FieldChange.ofText (fun v -> Action.Dispatch(NameFiltered v)))
-                            ) } ]
+                      [ { Defaults.filter with
+                            Name = "region"
+                            Label = TextSource.Literal "Region"
+                            Kind =
+                                FormFieldKind.SegmentedChoice(
+                                    Binding.Static(Some [ opt "north"; opt "south" ]),
+                                    Some(FieldValue.ofText (Binding.Static None)),
+                                    Some(FieldChange.ofChoice (fun v -> Action.Dispatch(RegionFiltered v))),
+                                    Orientation.Horizontal
+                                ) }
+                        { Defaults.filter with
+                            Name = "name"
+                            Label = TextSource.Literal "Name"
+                            Kind =
+                                FormFieldKind.Text(
+                                    Some(FieldValue.ofText (Binding.Static(Some ""))),
+                                    Some(FieldChange.ofText (fun v -> Action.Dispatch(NameFiltered v)))
+                                ) } ]
                   // Phase 1115 — an upload declaring BOTH ingress gestures. The
                   // fixture exists to verify (not to assert) that the two
                   // existing allow-list rows carry the new routes: a conformant
@@ -549,4 +551,46 @@ let tests =
               match validate allow unboundSelect (ev "region-none" "change" [ "value", LiveValue.Str "North" ]) with
               | Ok { Action = None } -> ()
               | other -> failtestf "expected unbound Select to resolve no action, got %A" other
+          }
+
+          test "Phase 3364 (D108): disabled FilterSpec chip refuses inbound change with PayloadOutOfBounds" {
+              let lockedChip =
+                  { Defaults.filter<Msg> with
+                      Name = "locked"
+                      Label = TextSource.Literal "Locked"
+                      Kind =
+                          FormFieldKind.Text(
+                              Some(FieldValue.ofText (Binding.Static(Some ""))),
+                              Some(FieldChange.ofText (fun _ -> Action.Dispatch Clicked))
+                          ) }
+                  |> Filter.withDisabled (Binding.Static(Some true))
+
+              let activeChip =
+                  { Defaults.filter<Msg> with
+                      Name = "active"
+                      Label = TextSource.Literal "Active"
+                      Kind =
+                          FormFieldKind.Text(
+                              Some(FieldValue.ofText (Binding.Static(Some ""))),
+                              Some(FieldChange.ofText (fun _ -> Action.Dispatch Clicked))
+                          ) }
+
+              let flNode = Fuaran.filters "fl-gate" [ lockedChip; activeChip ]
+
+              match
+                  validate
+                      allow
+                      flNode
+                      (ev "fl-gate" "change" [ "name", LiveValue.Str "locked"; "value", LiveValue.Str "x" ])
+              with
+              | Error(RejectReason.PayloadOutOfBounds("fl-gate", _)) -> ()
+              | other -> failtestf "expected PayloadOutOfBounds for disabled filter chip, got %A" other
+
+              expectDispatch
+                  (validate
+                      allow
+                      flNode
+                      (ev "fl-gate" "change" [ "name", LiveValue.Str "active"; "value", LiveValue.Str "x" ]))
+                  Clicked
+                  "enabled sibling chip still dispatches"
           } ]

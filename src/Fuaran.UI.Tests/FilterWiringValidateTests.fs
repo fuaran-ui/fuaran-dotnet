@@ -1,4 +1,4 @@
-﻿module Fuaran.UI.Tests.FilterWiringValidate
+module Fuaran.UI.Tests.FilterWiringValidate
 
 // ============================================================================
 //  The consolidated 421/424/425 validator follow-up: the cross-tree filter
@@ -37,9 +37,10 @@ let private dashboard id children : Node<Msg> =
 let private declarativeChip (name: string) : Node<Msg> =
     Fuaran.filters
         "chips"
-        [ { Name = name
-            Label = TextSource.Literal name
-            Kind = FormFieldKind.Text(Some(Binding.Filter(name, None)), None) } ]
+        [ { Defaults.filter with
+              Name = name
+              Label = TextSource.Literal name
+              Kind = FormFieldKind.Text(Some(Binding.Filter(name, None)), None) } ]
 
 let private embeddedSource =
     Fuaran.Core.Embedded

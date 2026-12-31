@@ -6,16 +6,16 @@
   "artifacts": { "systemPrompt": "system-prompt.md", "fewShot": "few-shot.jsonl" },
   "schema": "../../prompt-pack/schema.json",
   "schemaNote": "The wire schema is the CONTRACT, not a compiled dimension — every variant shares the canonical artefact rather than carrying a copy.",
-  "variantSha256": "sha256:ad5b79c65dbf549c3a171531425bc34b23ffdbf77093451d54f43150b6a86033",
-  "bytes": { "systemPrompt": 130043, "fewShot": 16290, "total": 146333 },
+  "variantSha256": "sha256:dd3625a5cbe4eb6faf752a6cf7e743a46897433d5375bcccb8377e86621e72d1",
+  "bytes": { "systemPrompt": 130091, "fewShot": 16290, "total": 146381 },
   "source": {
     "pack": "docs/prompt-pack-lenient",
-    "systemPromptSha256": "sha256:c17f209bd7de2fb9538ec2a9a9d0a465eb8dbd5e3baf3589fc9fae2e9aa81401",
+    "systemPromptSha256": "sha256:6a58a50716b28fbf404c6b3ac6276e6fca435f44bbf46f007b475ce6a21b2eb8",
     "fewShotSha256": "sha256:b749d083c972b13833eccdc59cd53f00bcb7255f772f8fae4cd30e0158765353"
   },
   "index": {
     "file": "../../tools/section-demand-index.json",
-    "sha256": "sha256:298abfd88d1fc88ba4e9b471a93fa34f1587d559d00365619c34ff6f3eaf2458"
+    "sha256": "sha256:ba26a85cfea4a324dfb39f135cd0f826529c10e601797cdcfe86d61b3ccd25c9"
   },
   "dimensions": {
     "dialect": { "value": "lenient", "why": "flip record line 808: | \u0060claude-opus-4-8@low\u0060 | 12/12 (was 11/12) | \u22126.0% | **ADOPT** \u2014 dialect eligible as this family\u0027s pack dimension |" },

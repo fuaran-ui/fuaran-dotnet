@@ -80,9 +80,10 @@ let private formOf (kind: FormFieldKind<obj>) : Node<obj> =
 let private filterOf (kind: FormFieldKind<obj>) : Node<obj> =
     Fuaran.filters
         "fv-filters"
-        [ { Kind = kind
-            Label = TextSource.Literal "Chip"
-            Name = "fv-chip" } ]
+        [ { Defaults.filter with
+              Kind = kind
+              Label = TextSource.Literal "Chip"
+              Name = "fv-chip" } ]
 
 /// Mount `node` over `stored` under the key, run `body` on the container with every message dispatched so far, and
 /// take the page down again.

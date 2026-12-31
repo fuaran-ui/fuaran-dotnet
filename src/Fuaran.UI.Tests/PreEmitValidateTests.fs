@@ -1,4 +1,4 @@
-﻿module Fuaran.UI.Tests.PreEmitValidate
+module Fuaran.UI.Tests.PreEmitValidate
 
 open Expecto
 open Fuaran.UI
@@ -798,9 +798,10 @@ let private comboboxForm (fieldId: string) (options: Binding<SelectOption list>)
 let private comboboxFilters (name: string) (options: Binding<SelectOption list>) : Node<Msg> =
     Fuaran.filters
         "fs"
-        [ { Name = name
-            Label = TextSource.Literal "Chip"
-            Kind = FormFieldKind.Combobox(false, None, options, Some(FieldValue.ofText (Binding.Filter(name, None)))) } ]
+        [ { Defaults.filter with
+              Name = name
+              Label = TextSource.Literal "Chip"
+              Kind = FormFieldKind.Combobox(false, None, options, Some(FieldValue.ofText (Binding.Filter(name, None)))) } ]
 
 /// Only the Phase 1113 defect, for the reason `embedDefects` states.
 let private comboboxDefects (tree: Node<Msg>) : PreEmitDefect list =
@@ -846,9 +847,10 @@ let private colourForm (fieldId: string) (value: Binding<string>) : Node<Msg> =
 let private ratingFilters (name: string) (value: Binding<float>) : Node<Msg> =
     Fuaran.filters
         "fs"
-        [ { Name = name
-            Label = TextSource.Literal "Chip"
-            Kind = FormFieldKind.Rating(false, 5, None, (Some value |> Option.map FieldValue.ofNumber)) } ]
+        [ { Defaults.filter with
+              Name = name
+              Label = TextSource.Literal "Chip"
+              Kind = FormFieldKind.Rating(false, 5, None, (Some value |> Option.map FieldValue.ofNumber)) } ]
 
 /// Only the two Phase 1130 defects, for the reason `embedDefects` states.
 let private ratingColourDefects (tree: Node<Msg>) : PreEmitDefect list =
@@ -1475,9 +1477,10 @@ let tests =
               let chip =
                   Fuaran.filters
                       "chips"
-                      [ { Name = "dept"
-                          Label = TextSource.Literal "dept"
-                          Kind = FormFieldKind.Text(Some(FieldValue.ofText (Binding.Filter("dept", None))), None) } ]
+                      [ { Defaults.filter with
+                            Name = "dept"
+                            Label = TextSource.Literal "dept"
+                            Kind = FormFieldKind.Text(Some(FieldValue.ofText (Binding.Filter("dept", None))), None) } ]
 
               let writer =
                   Fuaran.button
@@ -6257,9 +6260,10 @@ let private tokensFilters
     : Node<Msg> =
     Fuaran.filters
         "fs"
-        [ { Name = name
-            Label = TextSource.Literal "Chip"
-            Kind = FormFieldKind.Tokens(allowFreeText, None, suggestions, (value |> Option.map FieldValue.ofTokens)) } ]
+        [ { Defaults.filter with
+              Name = name
+              Label = TextSource.Literal "Chip"
+              Kind = FormFieldKind.Tokens(allowFreeText, None, suggestions, (value |> Option.map FieldValue.ofTokens)) } ]
 
 /// Only the two Phase 1121 defects, for the reason `embedDefects` states: the
 /// fixtures carry other shapes, so asserting `Ok()` would couple these tests to
@@ -7722,9 +7726,10 @@ let private curveForm (x: RangePair) (y: RangePair) (value: Binding<(float * flo
 let private curveFilters (x: RangePair) (y: RangePair) (value: Binding<(float * float) list> option) : Node<Msg> =
     Fuaran.filters
         "fs"
-        [ { Name = "c"
-            Label = TextSource.Literal "Chip"
-            Kind = FormFieldKind.Curve(CurveMethod.Step, None, (value |> Option.map FieldValue.ofKnots), x, y) } ]
+        [ { Defaults.filter with
+              Name = "c"
+              Label = TextSource.Literal "Chip"
+              Kind = FormFieldKind.Curve(CurveMethod.Step, None, (value |> Option.map FieldValue.ofKnots), x, y) } ]
 
 /// Only the three Phase 2755 codes, for `tokensDefects`' reason.
 let private curveCodes (tree: Node<Msg>) : string list =
