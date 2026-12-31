@@ -9,6 +9,7 @@ This document declares which Fuaran *language-tier* surfaces are stable, what co
 | Package | Licence | Version status |
 |---|---|---|
 | `Fuaran.UI` | Apache-2.0 | pre-1.0 |
+| `Fuaran.UI.Query` | Apache-2.0 | pre-1.0 — arrives in 0.127.0 (Phase 2539), opt-in local pipeline evaluator, see that slot |
 | `Fuaran.UI.Drawing3D` | Apache-2.0 | pre-1.0 — arrived in 0.114.0 (fuaran#3078), see that slot |
 | `Fuaran.UI.Charts3D` | Apache-2.0 | pre-1.0 — arrived in 0.125.0 (Phase 3131), see that slot |
 | `Fuaran.UI.Renderer.Core` | Apache-2.0 | pre-1.0 |
@@ -8451,6 +8452,27 @@ answer does: `Fuaran.Compute.*` 0.55.2 has the sources of 0.55.1, on the same `F
 - **Invariant lock (`StateStoreWriteGuardTests.fs`):** A source-reading test over `src/Fuaran.UI.Renderer/` fails if
   any `StateStore.set`, `StateStore.remove`, or scoped `.Set`/`.Remove` call appears outside `treeStateWriteOutcome`
   or the `BrowserRuntime.SetState` host seam.
+
+### What rides this slot — Phase 2539 (`Fuaran.UI` core carries Compute types only; local pipeline evaluation moves to opt-in `Fuaran.UI.Query`)
+
+**Class: BREAKING (source break for consumers calling local pipeline evaluation through `Fuaran.UI` alone; rides the standing untagged `0.127.0` breaking-class draft without advancing `<Version>`).** No wire byte, conformance fixture, or rendered DOM output changes.
+
+- **New package `Fuaran.UI.Query` (Fable-portable, ships `fable/` sources):** carries the opt-in reference pipeline evaluator callers moved out of `Fuaran.UI` core:
+  - `Fuaran.UI.QueryRefine` (`RefineError`, `refineLocally`) — moved verbatim from `Fuaran.UI` with its module name preserved.
+  - `Fuaran.UI.QueryEvaluator` — opt-in facade over `Fuaran.Compute.DataFrame` (`reference : Derivation.PipelineEvaluator`, `evalPipeline`, `evalPipelineWithInEnv`, `evalPrepared`, `toTable`, `errorString`, `noResolve`).
+  - `Fuaran.UI.DerivationEval` — `trace`, binding `Derivation.traceWith` to `QueryEvaluator.reference`.
+  - `Fuaran.UI.RecipeEval` — `buildFor`, `build`, `forChart`, `forGrid`, `verifyAgainst`, `verify`, `verifyTextAgainst`, `verifyText`, binding `Recipe.*With` to `QueryEvaluator.reference`.
+- **`Fuaran.UI` core carries zero `DataFrame.evalPipeline*` / `DataFrame.evalPrepared` calls:**
+  - `QueryRefine.fs` is removed from `Fuaran.UI` (lives in `Fuaran.UI.Query`).
+  - `Derivation.fs` introduces `PipelineEvaluator`, `noResolve`, `formatEvalError`, `traceWith`, and `traceSchema` (static schema-only tracing with zero evaluator dependency), replacing `Derivation.trace`.
+  - `Recipe.fs` introduces `buildForWith`, `buildWith`, `forChartWith`, `forGridWith`, `verifyAgainstWith`, `verifyWith`, `verifyTextAgainstWith`, and `verifyTextWith`, taking an injected `Derivation.PipelineEvaluator` and replacing the implicit reference-evaluator entry points.
+  - `QuerySource.fs` and `BindingSources.fs` already held zero evaluator calls and are unchanged.
+- **Bundle attribution reading:** committed in [`docs/COMPUTE-BUNDLE-READING.md`](docs/COMPUTE-BUNDLE-READING.md), naming both the renderer-layer seam (Phase 3359) and the upstream `fuaran-core-compute` types/codec split follow-up.
+- **Migration:**
+  1. Consumers calling `Fuaran.UI.QueryRefine.refineLocally` add a `PackageReference` to `Fuaran.UI.Query` (module name `Fuaran.UI.QueryRefine` is unchanged).
+  2. Consumers calling `Derivation.trace` either switch to `Derivation.traceSchema` (for `rows = None` static schema traces with zero evaluator weight), pass a custom evaluator to `Derivation.traceWith`, or add `Fuaran.UI.Query` and call `DerivationEval.trace`.
+  3. Consumers calling `Recipe.build` / `forChart` / `forGrid` / `verify*` either pass an evaluator to `Recipe.*With` or add `Fuaran.UI.Query` and call `RecipeEval.*`.
+  4. Hosts referencing `Fuaran.UI.Renderer.Core`, `Fuaran.UI.Renderer`, `Fuaran.UI.Renderer.Server`, or `Fuaran.UI.Cli` receive `Fuaran.UI.Query` transitively until Phase 3359 decouples the renderer layer behind an injectable seam.
 
 ---
 

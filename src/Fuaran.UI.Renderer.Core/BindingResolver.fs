@@ -1900,7 +1900,7 @@ let derivationTrace
 
             match budget with
             | Error refusal -> Error(Fuaran.UI.Derivation.DerivationRefusal.Unresolved refusal)
-            | Ok() -> Fuaran.UI.Derivation.trace rows resolved binding
+            | Ok() -> Fuaran.UI.DerivationEval.trace rows resolved binding
 
 /// Phase 2751 — the marks of the live refresh that produced `binding`'s value:
 /// the site the slot's own evaluation asked the store about (the same param

@@ -575,7 +575,7 @@ let chartRecipeJson<'Msg>
     else
         recipeSourcesFor sources spec.Source
         |> Option.bind (fun rs ->
-            match Recipe.forChart policy.RecipeSources rs spec with
+            match RecipeEval.forChart policy.RecipeSources rs spec with
             | Ok recipe -> Some(Recipe.encode recipe)
             | Error _ -> None)
 
@@ -591,7 +591,7 @@ let gridRecipeJson<'Msg>
     else
         recipeSourcesFor sources spec.Source
         |> Option.bind (fun rs ->
-            match Recipe.forGrid policy.RecipeSources rs spec with
+            match RecipeEval.forGrid policy.RecipeSources rs spec with
             | Ok recipe -> Some(Recipe.encode recipe)
             | Error _ -> None)
 

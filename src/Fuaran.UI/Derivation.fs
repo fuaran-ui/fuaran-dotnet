@@ -11,13 +11,15 @@ module Fuaran.UI.Derivation
 //  when the caller asks, the table after that step, bounded by a row limit the
 //  caller states.
 //
-//  Two halves, kept apart so Phase 2539's evaluator split can move one without
-//  the other: the SCHEMA half (verb, wire form, status, schema) evaluates
-//  nothing; the TABLE half is the reference evaluator
-//  (`DataFrame.evalPipelineWithInEnv`) over each step's prefix and adds no
-//  evaluator of its own. Evaluating the prefix, rather than feeding one step's
-//  table to the next, is what makes the last step's table the binding's value
-//  by construction: the last prefix IS the pipeline the binding runs.
+//  Two halves, kept apart so Phase 2539's evaluator split moves the evaluator
+//  out of `Fuaran.UI` core: the SCHEMA half (verb, wire form, status, schema)
+//  evaluates nothing (`traceSchema`); the TABLE half (`traceWith`) accepts a
+//  caller-supplied `PipelineEvaluator` over each step's prefix, and
+//  `Fuaran.UI.Query.DerivationEval.trace` binds the pinned reference evaluator
+//  (`DataFrame.evalPipelineWithInEnv`). Evaluating the prefix, rather than
+//  feeding one step's table to the next, is what makes the last step's table
+//  the binding's value by construction: the last prefix IS the pipeline the
+//  binding runs.
 //
 //  What the binding runs is the EFFECTIVE pipeline, and that rule is defined
 //  here once (`effective`) for the resolver and the trace alike: list params
@@ -59,6 +61,56 @@ type DerivationSources =
         Resolve: string -> Result<Table, EvalError>
     }
 
+/// A pipeline evaluator handed in by the caller (Phase 2539): takes
+/// `(resolveRef, scalarEnv, pipeline, inputTable)` and returns either the
+/// evaluated `Table` or a human-readable error string. `Fuaran.UI` core never
+/// calls `DataFrame.evalPipeline*` directly; hosts that evaluate pipelines
+/// locally supply `Fuaran.UI.QueryEvaluator.reference` from the opt-in
+/// `Fuaran.UI.Query` package.
+type PipelineEvaluator =
+    (string -> Result<Table, EvalError>)
+        -> Map<string, Cell>
+        -> Fuaran.Compute.Transform list
+        -> Table
+        -> Result<Table, string>
+
+/// Default `Ref` resolver refusing every reference as `EvalError.UnresolvedSource`,
+/// without touching `Fuaran.Compute.DataFrame` (Phase 2539).
+let noResolve (name: string) : Result<Table, EvalError> = Error(EvalError.UnresolvedSource name)
+
+/// Format an `EvalError` without calling `Fuaran.Compute.DataFrame.errorString`
+/// so `Fuaran.UI` core keeps zero static references to the evaluator module
+/// (Phase 2539).
+let formatEvalError (e: EvalError) : string =
+    match e with
+    | UnknownColumn(n, avail) -> "unknown column '" + n + "'; available: " + String.concat ", " avail
+    | TypeError d -> "type error: " + d
+    | AggError d -> "aggregate error: " + d
+    | JoinError d -> "join error: " + d
+    | ArityError(fn, exp, got) -> "function '" + fn + "' expects " + string exp + " args, got " + string got
+    | UnresolvedSource r -> "unresolved source ref: " + r
+    | OverflowError d -> "overflow: " + d
+    | UnboundParam(n, bound) -> "unbound param '" + n + "'; bound: " + String.concat ", " bound
+    | UnpinnedClock g ->
+        "unpinned clock: a now("
+        + NowGrain.tag g
+        + ") reached evaluation with no ClockWitness; pin one with evalPipelineAt (or Transform.substituteNow)"
+    | FunctionError(name, detail) -> "function '" + name + "': " + detail
+    | RecursiveFunction cycle -> "recursive functions: " + String.concat " -> " cycle
+    | ExpansionTooLarge(at, bound) -> "the expansion of " + at + " exceeds " + string bound + " expression nodes"
+    | InvalidKnots detail -> "invalid knots: " + detail
+    | UnsupportedFit(family, link) ->
+        "fit: the family '"
+        + family
+        + "' under the link '"
+        + link
+        + "' is not evaluated by this version"
+    | FitError detail -> detail
+    | KMeansError detail -> detail
+    | BootstrapError detail -> detail
+    | DownsampleError detail -> detail
+    | UnitMismatch(step, _, left, right) -> "unit mismatch in " + step + ": " + left + " against " + right
+
 /// Builders over `DerivationSources`.
 [<RequireQualifiedAccess>]
 module DerivationSources =
@@ -69,7 +121,7 @@ module DerivationSources =
           Env = Map.empty
           Lists = Map.empty
           Unbound = Set.empty
-          Resolve = DataFrame.noResolve }
+          Resolve = noResolve }
 
 /// Whether a written step runs.
 [<RequireQualifiedAccess>]
@@ -243,22 +295,27 @@ let pipelineOf (binding: Binding<'T>) : Result<DerivationSubject * Fuaran.Comput
     | Binding.I18n(key, _) -> none "I18n" ("the localised message '" + key + "'")
     | Binding.Invoke(capabilityId, _) -> none "Invoke" ("the answer of the host capability '" + capabilityId + "'")
 
-/// The first `limit` rows of `table`, through the reference evaluator's own
+/// The first `limit` rows of `table`, through the caller-supplied evaluator's
 /// `limit` rather than a slicing of this module's.
-let private bounded (limit: int) (table: Table) : Result<StageTable, string> =
+let private bounded (evaluate: PipelineEvaluator) (limit: int) (table: Table) : Result<StageTable, string> =
     let count = Table.rowCount table
 
     if count <= limit then
         Ok { RowCount = count; Rows = table }
     else
-        DataFrame.evalPipeline [ Limit(Slot.Lit(max 0 limit), Slot.Lit 0) ] table
+        evaluate noResolve Map.empty [ Limit(Slot.Lit(max 0 limit), Slot.Lit 0) ] table
         |> Result.map (fun rows -> { RowCount = count; Rows = rows })
-        |> Result.mapError DataFrame.errorString
 
-/// How `binding` was computed over `sources`. `rows` asks for the table at each
-/// point, at most that many rows of it; `None` traces the schema half alone and
-/// evaluates nothing. A binding with no pipeline is refused with the reason.
-let trace
+/// How `binding` was computed over `sources`, using the caller-supplied
+/// `evaluate` function when `rows` is `Some` (Phase 2539). `rows` asks for the
+/// table at each point, at most that many rows of it; `None` traces the schema
+/// half alone and never invokes `evaluate`. A binding with no pipeline is
+/// refused with the reason.
+///
+/// Hosts using the pinned reference evaluator call `Fuaran.UI.DerivationEval.trace`
+/// (from the opt-in `Fuaran.UI.Query` package).
+let traceWith
+    (evaluate: PipelineEvaluator)
     (rows: int option)
     (sources: DerivationSources)
     (binding: Binding<'T>)
@@ -303,9 +360,8 @@ let trace
         let tableAt (pipeline: Fuaran.Compute.Transform list) : Result<StageTable, string> option =
             rows
             |> Option.map (fun limit ->
-                DataFrame.evalPipelineWithInEnv sources.Resolve sources.Env pipeline input
-                |> Result.mapError DataFrame.errorString
-                |> Result.bind (bounded limit))
+                evaluate sources.Resolve sources.Env pipeline input
+                |> Result.bind (bounded evaluate limit))
 
         let start =
             { Schema = inputSchema
@@ -353,6 +409,11 @@ let trace
             { Subject = subject
               Input = start
               Steps = traced }
+
+/// Trace only the static schema half of `binding` over `sources`, evaluating no
+/// pipeline step (Phase 2539). Needs no reference evaluator package.
+let traceSchema (sources: DerivationSources) (binding: Binding<'T>) : Result<DerivationTrace, DerivationRefusal> =
+    traceWith (fun _ _ _ _ -> Error "schema-only trace does not evaluate pipelines") None sources binding
 
 /// The table the trace ends on: the last step's, or the input's for an empty
 /// pipeline. `None` when the trace was taken without tables.

@@ -122,7 +122,6 @@
     <Compile Include="RenderFidelity.fs" />
     <Compile Include="QueryBinding.fs" />
     <Compile Include="QuerySource.fs" />
-    <Compile Include="QueryRefine.fs" />
     <Compile Include="RetrievalSource.fs" />
     <!-- Structural predicates over decoded `Node` trees — the query surface for
          searching a CORPUS of applications (kind / binding / shape / style /

@@ -908,7 +908,7 @@ let verify (args: string list) : int * string =
                     | Error err, _
                     | _, Error err -> err
                     | Ok expectedSpecHash, Ok recipeJson ->
-                        match Recipe.verifyTextAgainst expectedSpecHash recipeJson with
+                        match RecipeEval.verifyTextAgainst expectedSpecHash recipeJson with
                         | Ok verified ->
                             let rows = Fuaran.Core.Table.rowCount verified.Result
 

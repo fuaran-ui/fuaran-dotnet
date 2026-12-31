@@ -179,7 +179,7 @@ module RecipeSources =
           Env = Map.empty
           Lists = Map.empty
           Unbound = Set.empty
-          Resolve = DataFrame.noResolve }
+          Resolve = Derivation.noResolve }
 
     /// A host-resolved table registered under `name`, with `Resolve` answering `input` for `name`.
     let ofHostTable (name: string) (input: Table) : RecipeSources =
@@ -193,7 +193,7 @@ module RecipeSources =
                 if requested = name then
                     Ok input
                 else
-                    DataFrame.noResolve requested }
+                    Derivation.noResolve requested }
 
     /// Lift `Derivation.DerivationSources` paired with its `SourceOrigin`.
     let ofDerivation (origin: SourceOrigin) (sources: Derivation.DerivationSources) : RecipeSources =
@@ -499,8 +499,13 @@ let private referencedNames (steps: Transform list) : string list =
 
 // ─── Building a recipe ───────────────────────────────────────────────────────
 
-/// Build a recipe for `subject` and `binding` over `sources` under `disclosure` (D103).
-let buildFor<'T, 'Msg>
+/// Build a recipe for `subject` and `binding` over `sources` under `disclosure`,
+/// running the pipeline through the caller-supplied `evaluate` function (D103, Phase 2539).
+///
+/// Hosts using the pinned reference evaluator call `Fuaran.UI.RecipeEval.buildFor`
+/// (from the opt-in `Fuaran.UI.Query` package).
+let buildForWith<'T, 'Msg>
+    (evaluate: Derivation.PipelineEvaluator)
     (disclosure: SourceDisclosure)
     (subject: RecipeSubject<'Msg>)
     (sources: RecipeSources)
@@ -533,7 +538,7 @@ let buildFor<'T, 'Msg>
                     | _ ->
                         match sources.Resolve name with
                         | Ok resolvedTable -> Ok(resolvedTable, SourceOrigin.HostResolved(Some name))
-                        | Error e -> Error(RecipeBuildRefusal.Unresolved(DataFrame.errorString e))
+                        | Error e -> Error(RecipeBuildRefusal.Unresolved(Derivation.formatEvalError e))
                 | _ -> Ok(sources.Input, sources.Origin)
 
             match inputAndOrigin with
@@ -556,7 +561,7 @@ let buildFor<'T, 'Msg>
                     | name :: rest ->
                         match sources.Resolve name with
                         | Ok t -> resolveRefs (Map.add name t acc) rest
-                        | Error e -> Error(RecipeBuildRefusal.Unresolved(DataFrame.errorString e))
+                        | Error e -> Error(RecipeBuildRefusal.Unresolved(Derivation.formatEvalError e))
 
                 match resolveRefs Map.empty appliedRefs with
                 | Error refusal -> Error refusal
@@ -566,8 +571,8 @@ let buildFor<'T, 'Msg>
                         | Some t -> Ok t
                         | None -> sources.Resolve name
 
-                    match DataFrame.evalPipelineWithInEnv resolver parameters.Env effective inputTable with
-                    | Error e -> Error(RecipeBuildRefusal.EvaluationFailed(DataFrame.errorString e))
+                    match evaluate resolver parameters.Env effective inputTable with
+                    | Error msg -> Error(RecipeBuildRefusal.EvaluationFailed msg)
                     | Ok rawResult ->
                         let finalResult, anyWithheld =
                             match subject with
@@ -619,29 +624,35 @@ let buildFor<'T, 'Msg>
                               Result = finalResult
                               Stamp = stamp }
 
-/// Build a standalone recipe from `binding` and `sources` under `disclosure`.
-let build<'T>
+/// Build a standalone recipe from `binding` and `sources` under `disclosure`,
+/// using the caller-supplied `evaluate` function (Phase 2539).
+let buildWith<'T>
+    (evaluate: Derivation.PipelineEvaluator)
     (disclosure: SourceDisclosure)
     (sources: RecipeSources)
     (binding: Binding<'T>)
     : Result<Recipe, RecipeBuildRefusal> =
-    buildFor disclosure RecipeSubject.Standalone sources binding
+    buildForWith evaluate disclosure RecipeSubject.Standalone sources binding
 
-/// Build a recipe for a `Chart` figure over `sources` under `disclosure`.
-let forChart<'Msg>
+/// Build a recipe for a `Chart` figure over `sources` under `disclosure`,
+/// using the caller-supplied `evaluate` function (Phase 2539).
+let forChartWith<'Msg>
+    (evaluate: Derivation.PipelineEvaluator)
     (disclosure: SourceDisclosure)
     (sources: RecipeSources)
     (spec: ChartSpec<'Msg>)
     : Result<Recipe, RecipeBuildRefusal> =
-    buildFor disclosure (RecipeSubject.Chart spec) sources spec.Source
+    buildForWith evaluate disclosure (RecipeSubject.Chart spec) sources spec.Source
 
-/// Build a recipe for a bound `DataGrid` figure over `sources` under `disclosure`.
-let forGrid<'Msg>
+/// Build a recipe for a bound `DataGrid` figure over `sources` under `disclosure`,
+/// using the caller-supplied `evaluate` function (Phase 2539).
+let forGridWith<'Msg>
+    (evaluate: Derivation.PipelineEvaluator)
     (disclosure: SourceDisclosure)
     (sources: RecipeSources)
     (spec: DataGridSpec<'Msg>)
     : Result<Recipe, RecipeBuildRefusal> =
-    buildFor disclosure (RecipeSubject.DataGrid spec) sources spec.Source
+    buildForWith evaluate disclosure (RecipeSubject.DataGrid spec) sources spec.Source
 
 // ─── Canonical JSON codec (`FuaranRecipeV1`, zero nulls) ─────────────────────
 
@@ -930,9 +941,17 @@ let private checkStamp (expectedSpecHash: string option) (recipe: Recipe) : Resu
                 )
             | _ -> Ok()
 
-/// Verify a decoded `Recipe`, optionally holding `stamp.specHash` against an
-/// `expectedSpecHash` from a figure node (D103).
-let verifyAgainst (expectedSpecHash: string option) (recipe: Recipe) : Result<unit, RecipeFailure> =
+/// Verify a decoded `Recipe` using the caller-supplied `evaluate` function,
+/// optionally holding `stamp.specHash` against an `expectedSpecHash` from a
+/// figure node (D103, Phase 2539).
+///
+/// Hosts using the pinned reference evaluator call `Fuaran.UI.RecipeEval.verifyAgainst`
+/// (from the opt-in `Fuaran.UI.Query` package).
+let verifyAgainstWith
+    (evaluate: Derivation.PipelineEvaluator)
+    (expectedSpecHash: string option)
+    (recipe: Recipe)
+    : Result<unit, RecipeFailure> =
     match checkStamp expectedSpecHash recipe with
     | Error failure -> Error failure
     | Ok() ->
@@ -985,15 +1004,11 @@ let verifyAgainst (expectedSpecHash: string option) (recipe: Recipe) : Result<un
                         let resolver name =
                             match Map.tryFind name recipe.Sources with
                             | Some t -> Ok t
-                            | None -> DataFrame.noResolve name
+                            | None -> Derivation.noResolve name
 
-                        match DataFrame.evalPipelineWithInEnv resolver recipe.Parameters.Env effective sourceTable with
-                        | Error e ->
-                            Error(
-                                RecipeFailure.Pipeline(
-                                    "reference evaluation refused the pipeline: " + DataFrame.errorString e
-                                )
-                            )
+                        match evaluate resolver recipe.Parameters.Env effective sourceTable with
+                        | Error msg ->
+                            Error(RecipeFailure.Pipeline("reference evaluation refused the pipeline: " + msg))
                         | Ok recomputed ->
                             let actualBytes =
                                 canonical (ColumnCodec.encodeJson (DataSource.Embedded recomputed))
@@ -1014,13 +1029,22 @@ let verifyAgainst (expectedSpecHash: string option) (recipe: Recipe) : Result<un
                                 Ok()
             | Some _, None -> Error(RecipeFailure.Stamp "source rows are present, but stamp omits sourceFingerprint")
 
-/// Verify a decoded `Recipe` by re-evaluating its pipeline over its source rows (D103).
-let verify (recipe: Recipe) : Result<unit, RecipeFailure> = verifyAgainst None recipe
+/// Verify a decoded `Recipe` by re-evaluating its pipeline through `evaluate` (D103, Phase 2539).
+let verifyWith (evaluate: Derivation.PipelineEvaluator) (recipe: Recipe) : Result<unit, RecipeFailure> =
+    verifyAgainstWith evaluate None recipe
 
-/// Decode and verify a JSON recipe document, optionally checking `expectedSpecHash`.
-let verifyTextAgainst (expectedSpecHash: string option) (text: string) : Result<Recipe, RecipeFailure> =
+/// Decode and verify a JSON recipe document through `evaluate`, optionally
+/// checking `expectedSpecHash` (Phase 2539).
+let verifyTextAgainstWith
+    (evaluate: Derivation.PipelineEvaluator)
+    (expectedSpecHash: string option)
+    (text: string)
+    : Result<Recipe, RecipeFailure> =
     decode text
-    |> Result.bind (fun recipe -> verifyAgainst expectedSpecHash recipe |> Result.map (fun () -> recipe))
+    |> Result.bind (fun recipe ->
+        verifyAgainstWith evaluate expectedSpecHash recipe
+        |> Result.map (fun () -> recipe))
 
-/// Decode and verify a JSON recipe document.
-let verifyText (text: string) : Result<Recipe, RecipeFailure> = verifyTextAgainst None text
+/// Decode and verify a JSON recipe document through `evaluate` (Phase 2539).
+let verifyTextWith (evaluate: Derivation.PipelineEvaluator) (text: string) : Result<Recipe, RecipeFailure> =
+    verifyTextAgainstWith evaluate None text

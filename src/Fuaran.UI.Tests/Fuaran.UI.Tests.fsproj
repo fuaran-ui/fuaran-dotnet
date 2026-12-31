@@ -583,6 +583,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
+    <!-- Phase 2539 — opt-in local pipeline evaluator (QueryRefine, QueryEvaluator, DerivationEval, RecipeEval). -->
+    <ProjectReference Include="..\Fuaran.UI.Query\Fuaran.UI.Query.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Charts\Fuaran.UI.Charts.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Drawing3D\Fuaran.UI.Drawing3D.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Charts3D\Fuaran.UI.Charts3D.fsproj" />

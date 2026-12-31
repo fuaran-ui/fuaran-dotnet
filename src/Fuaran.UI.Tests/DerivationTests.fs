@@ -148,7 +148,7 @@ let corpusTests =
                   let binding = rowsBinding (TransformSource.Data(Embedded v.Source)) v.Pipeline None
 
                   let trace =
-                      traceOk (Derivation.trace all (DerivationSources.ofTable v.Source) binding)
+                      traceOk (DerivationEval.trace all (DerivationSources.ofTable v.Source) binding)
 
                   Expect.equal (List.length trace.Steps) (List.length v.Pipeline) (v.Id + ": one entry per step")
 
@@ -173,7 +173,7 @@ let corpusTests =
                   let binding = rowsBinding (TransformSource.Data(Embedded v.Source)) v.Pipeline None
 
                   let trace =
-                      traceOk (Derivation.trace all (DerivationSources.ofTable v.Source) binding)
+                      traceOk (DerivationEval.trace all (DerivationSources.ofTable v.Source) binding)
 
                   for step in trace.Steps do
                       let prefix = List.take (step.Index + 1) v.Pipeline
@@ -286,7 +286,10 @@ let traceTests =
               let pipeline = [ Join(Ref "targets", [ "g", "g" ], Inner); Project [ "g", "g" ] ]
 
               let binding = rowsBinding (TransformSource.Data(Embedded sales)) pipeline None
-              let trace = traceOk (Derivation.trace all (DerivationSources.ofTable sales) binding)
+
+              let trace =
+                  traceOk (DerivationEval.trace all (DerivationSources.ofTable sales) binding)
+
               let join = trace.Steps[0].Output.Schema
 
               Expect.isFalse (SchemaWalk.isClosed join) "a Ref with no declared schema opens the walk"
@@ -323,7 +326,7 @@ let traceTests =
 
               let pipeline = [ Join(Ref "targets", [ "g", "g" ], Inner) ]
               let binding = rowsBinding (TransformSource.Data(Embedded sales)) pipeline None
-              let trace = traceOk (Derivation.trace all sources binding)
+              let trace = traceOk (DerivationEval.trace all sources binding)
 
               Expect.isTrue (SchemaWalk.isClosed trace.Steps[0].Output.Schema) "the declared Ref closes the walk"
               Expect.equal (finalTable trace).RowCount 2 "the two 'a' rows join"
@@ -338,7 +341,9 @@ let traceTests =
                           Body = Binary(Mul, Arg "x", Lit(Int 2)) } ]
 
               let binding = rowsBinding (TransformSource.Data(Embedded sales)) pipeline None
-              let trace = traceOk (Derivation.trace all (DerivationSources.ofTable sales) binding)
+
+              let trace =
+                  traceOk (DerivationEval.trace all (DerivationSources.ofTable sales) binding)
 
               match trace.Steps[0].Output.Table, DataFrame.evalPipeline pipeline sales with
               | Some(Ok first), Ok whole ->
@@ -351,14 +356,14 @@ let traceTests =
                   rowsBinding (TransformSource.Data(Embedded sales)) [ Sort [ Slot.Lit "v", Desc ] ] None
 
               let bounded =
-                  traceOk (Derivation.trace (Some 2) (DerivationSources.ofTable sales) binding)
+                  traceOk (DerivationEval.trace (Some 2) (DerivationSources.ofTable sales) binding)
 
               let final = finalTable bounded
               Expect.equal final.RowCount 5 "the full count is reported"
               Expect.equal (Table.rowCount final.Rows) 2 "two rows are carried"
 
               let schemaOnly =
-                  traceOk (Derivation.trace None (DerivationSources.ofTable sales) binding)
+                  traceOk (DerivationEval.trace None (DerivationSources.ofTable sales) binding)
 
               Expect.isTrue
                   (schemaOnly.Input.Table.IsNone
@@ -374,7 +379,7 @@ let traceTests =
           test "a binding with no pipeline is refused with where its value comes from" {
               let binding: Binding<float> = Binding.State("revenue", None)
 
-              match Derivation.trace all (DerivationSources.ofTable sales) binding with
+              match DerivationEval.trace all (DerivationSources.ofTable sales) binding with
               | Error(DerivationRefusal.NoPipeline(case, source) as refusal) ->
                   Expect.equal case "State" "the refusal names the binding's case"
                   Expect.stringContains source "revenue" "and where its value comes from"
@@ -832,7 +837,10 @@ module DerivationLaws =
 
                 match DataFrameCodec.decodePipeline pipeline with
                 | Ok p ->
-                    Derivation.trace i.Rows (sources input) (rowsBinding (TransformSource.Data(Embedded input)) p None)
+                    DerivationEval.trace
+                        i.Rows
+                        (sources input)
+                        (rowsBinding (TransformSource.Data(Embedded input)) p None)
                 | Error e -> failwithf "%s: the pipeline did not decode: %A" id e
             | DerivationSubject.Expr, None, Some expr, None ->
                 match
@@ -840,7 +848,7 @@ module DerivationLaws =
                     |> Result.mapError string
                     |> Result.bind (DataFrameCodec.decodeExpr >> Result.mapError string)
                 with
-                | Ok e -> Derivation.trace i.Rows (sources exprFrame) (Binding.Expr(e, None): Binding<JVal>)
+                | Ok e -> DerivationEval.trace i.Rows (sources exprFrame) (Binding.Expr(e, None): Binding<JVal>)
                 | Error e -> failwithf "%s: the expression did not decode: %s" id e
             | _ -> failwithf "%s: an input carries the members its subject names and no other" id
 
@@ -1036,7 +1044,9 @@ let lawFamilyTests =
 
           test "the decoder refuses what is not a trace, naming the member" {
               let wire =
-                  Derivation.encode (traceOk (Derivation.trace (Some 2) (DerivationSources.ofTable sales) totalBinding))
+                  Derivation.encode (
+                      traceOk (DerivationEval.trace (Some 2) (DerivationSources.ofTable sales) totalBinding)
+                  )
 
               let edited (f: string -> string) = f wire
 

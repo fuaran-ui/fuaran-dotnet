@@ -272,7 +272,7 @@ let goldenTests =
                           Expect.isSome parsed.Stamp.SourceFingerprint $"{c.Name}: sourceFingerprint present"
 
                           Expect.equal
-                              (Recipe.verifyTextAgainst (Some expectedSpecHash) actualRecipe
+                              (RecipeEval.verifyTextAgainst (Some expectedSpecHash) actualRecipe
                                |> Result.map ignore)
                               (Ok())
                               $"{c.Name}: verifies cleanly"
@@ -281,7 +281,7 @@ let goldenTests =
                           Expect.isNone parsed.Stamp.SourceFingerprint $"{c.Name}: sourceFingerprint omitted"
                           Expect.isFalse (actualRecipe.Contains "ACC-900") $"{c.Name}: sensitive host column absent"
 
-                          match Recipe.verifyText actualRecipe with
+                          match RecipeEval.verifyText actualRecipe with
                           | Error(Recipe.RecipeFailure.UndisclosedSource _) -> ()
                           | other -> failtestf "%s: expected UndisclosedSource, got %A" c.Name other
               } ]
@@ -343,7 +343,7 @@ let corpusTests =
                           let reference = DataFrame.evalPipelineInEnv Map.empty v.Pipeline v.Source
 
                           let built =
-                              Recipe.build
+                              RecipeEval.build
                                   Recipe.SourceDisclosure.ResultOnly
                                   (Recipe.RecipeSources.ofTable v.Source)
                                   binding
@@ -357,7 +357,7 @@ let corpusTests =
 
                               let json = Recipe.encode recipe
 
-                              match Recipe.verifyText json with
+                              match RecipeEval.verifyText json with
                               | Ok verified ->
                                   Expect.equal
                                       (ColumnCodec.encode (DataSource.Embedded verified.Result))
@@ -367,7 +367,7 @@ let corpusTests =
                                   failtestf "%s: verifyText failed with %s" v.Id (Recipe.RecipeFailure.describe err)
                           | Error _, Error(Recipe.RecipeBuildRefusal.EvaluationFailed _) -> ()
                           | refOut, builtOut ->
-                              failtestf "%s: reference %A and Recipe.build %A disagreed" v.Id refOut builtOut) ]
+                              failtestf "%s: reference %A and RecipeEval.build %A disagreed" v.Id refOut builtOut) ]
 
 // ─── 3. Typed failure attribution on altered recipes (Task 6) ────────────────
 
@@ -402,7 +402,7 @@ let alterationTests =
             Env = Map.ofList [ "minUnits", Cell.Int 7 ] }
 
     let baseRecipe () : Recipe.Recipe =
-        match Recipe.forChart Recipe.SourceDisclosure.ResultOnly sampleSources sampleChart with
+        match RecipeEval.forChart Recipe.SourceDisclosure.ResultOnly sampleSources sampleChart with
         | Ok r -> r
         | Error e -> failtestf "baseRecipe failed: %s" (Recipe.RecipeBuildRefusal.describe e)
 
@@ -410,8 +410,8 @@ let alterationTests =
         "Phase 2778 — altered recipes fail by name"
         [ test "unaltered recipe verifies Ok" {
               let r = baseRecipe ()
-              Expect.equal (Recipe.verify r) (Ok()) "base recipe verifies"
-              Expect.isOk (Recipe.verifyText (Recipe.encode r)) "encoded text verifies"
+              Expect.equal (RecipeEval.verify r) (Ok()) "base recipe verifies"
+              Expect.isOk (RecipeEval.verifyText (Recipe.encode r)) "encoded text verifies"
           }
 
           test "altering source rows fails naming 'source'" {
@@ -423,7 +423,7 @@ let alterationTests =
 
               let altered = { r with Source = Some tamperedSource }
 
-              match Recipe.verifyText (Recipe.encode altered) with
+              match RecipeEval.verifyText (Recipe.encode altered) with
               | Error(Recipe.RecipeFailure.Source _ as f) ->
                   Expect.equal (Recipe.RecipeFailure.kind f) "source" "names source"
                   Expect.stringContains (Recipe.RecipeFailure.describe f) "source mismatch" "describes source mismatch"
@@ -437,7 +437,7 @@ let alterationTests =
                   { r with
                       Pipeline = [ Sort [ Slot.Lit "region", Desc ] ] }
 
-              match Recipe.verifyText (Recipe.encode alteredPipeline) with
+              match RecipeEval.verifyText (Recipe.encode alteredPipeline) with
               | Error(Recipe.RecipeFailure.Pipeline _ as f) ->
                   Expect.equal (Recipe.RecipeFailure.kind f) "pipeline" "names pipeline"
 
@@ -453,7 +453,7 @@ let alterationTests =
                           { r.Parameters with
                               Env = Map.ofList [ "minUnits", Cell.Int 99 ] } }
 
-              match Recipe.verifyText (Recipe.encode alteredParams) with
+              match RecipeEval.verifyText (Recipe.encode alteredParams) with
               | Error(Recipe.RecipeFailure.Pipeline _) -> ()
               | other -> failtestf "expected Pipeline failure on parameter edit, got %A" other
 
@@ -467,7 +467,7 @@ let alterationTests =
                           { r.Stamp with
                               PipelineHash = Recipe.pipelineHashOf badStep r.Parameters } }
 
-              match Recipe.verify restampedBadPipeline with
+              match RecipeEval.verify restampedBadPipeline with
               | Error(Recipe.RecipeFailure.Pipeline _ as f) ->
                   Expect.stringContains (Recipe.RecipeFailure.describe f) "reference evaluation refused" "eval refusal"
               | other -> failtestf "expected Pipeline failure on eval refusal, got %A" other
@@ -482,7 +482,7 @@ let alterationTests =
 
               let altered = { r with Result = tamperedResult }
 
-              match Recipe.verifyText (Recipe.encode altered) with
+              match RecipeEval.verifyText (Recipe.encode altered) with
               | Error(Recipe.RecipeFailure.Result _ as f) ->
                   Expect.equal (Recipe.RecipeFailure.kind f) "result" "names result"
                   Expect.stringContains (Recipe.RecipeFailure.describe f) "result mismatch" "describes result mismatch"
@@ -517,14 +517,14 @@ let alterationTests =
                               SourceFingerprint = None } }
 
               for candidate in [ badEvalVer; badLowVer; badSpecDigest; missingSourceFp ] do
-                  match Recipe.verify candidate with
+                  match RecipeEval.verify candidate with
                   | Error(Recipe.RecipeFailure.Stamp _ as f) ->
                       Expect.equal (Recipe.RecipeFailure.kind f) "stamp" "names stamp"
                   | other -> failtestf "expected Stamp failure, got %A" other
 
               let otherHash = "sha256:" + String.replicate 64 "0"
 
-              match Recipe.verifyTextAgainst (Some otherHash) (Recipe.encode r) with
+              match RecipeEval.verifyTextAgainst (Some otherHash) (Recipe.encode r) with
               | Error(Recipe.RecipeFailure.Stamp _ as f) ->
                   Expect.stringContains
                       (Recipe.RecipeFailure.describe f)
@@ -539,7 +539,7 @@ let alterationTests =
                     """{"$type":"WrongType","parameters":{},"pipeline":[],"result":{"columns":{},"schema":[]},"stamp":{"evaluatorVersion":"pipeline-eval@1","loweringVersion":"chart-lowering@1","pipelineHash":"sha256:0000000000000000000000000000000000000000000000000000000000000000","specHash":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}"""
                     """{"$type":"FuaranRecipeV1","extra":1}"""
                     """{"$type":"FuaranRecipeV1","source":null}""" ] do
-                  match Recipe.verifyText bad with
+                  match RecipeEval.verifyText bad with
                   | Error(Recipe.RecipeFailure.InvalidFormat _ as f) ->
                       Expect.equal (Recipe.RecipeFailure.kind f) "invalid-format" "names invalid-format"
                   | other -> failtestf "expected InvalidFormat for '%s', got %A" bad other
@@ -569,12 +569,12 @@ let disclosureAndWithheldTests =
                   { Recipe.RecipeSources.ofTable Table.empty with
                       Env = Map.ofList [ "rate", Cell.Float 2.5 ] }
 
-              match Recipe.build Recipe.SourceDisclosure.ResultOnly sources binding with
+              match RecipeEval.build Recipe.SourceDisclosure.ResultOnly sources binding with
               | Error e -> failtestf "Expr recipe failed: %s" (Recipe.RecipeBuildRefusal.describe e)
               | Ok r ->
                   Expect.isSome r.Source "Expr unit frame is inline and disclosed"
                   Expect.equal r.Stamp.LoweringVersion Recipe.bindingLoweringVersion "standalone lowering version"
-                  Expect.isOk (Recipe.verifyText (Recipe.encode r)) "Expr recipe verifies"
+                  Expect.isOk (RecipeEval.verifyText (Recipe.encode r)) "Expr recipe verifies"
           }
 
           test "a non-pipeline binding is refused with NoPipeline" {
@@ -582,7 +582,10 @@ let disclosureAndWithheldTests =
               Expect.isFalse (Recipe.hasPipeline staticBinding) "Static has no pipeline"
 
               match
-                  Recipe.build Recipe.SourceDisclosure.AllowAll (Recipe.RecipeSources.ofTable Table.empty) staticBinding
+                  RecipeEval.build
+                      Recipe.SourceDisclosure.AllowAll
+                      (Recipe.RecipeSources.ofTable Table.empty)
+                      staticBinding
               with
               | Error(Recipe.RecipeBuildRefusal.NoPipeline _) -> ()
               | other -> failtestf "expected NoPipeline, got %A" other
@@ -614,7 +617,7 @@ let disclosureAndWithheldTests =
 
               // 1. Default ResultOnly -> neither 'sales' nor 'targets' disclosed
               let rDefault =
-                  match Recipe.build Recipe.SourceDisclosure.ResultOnly sources joinBinding with
+                  match RecipeEval.build Recipe.SourceDisclosure.ResultOnly sources joinBinding with
                   | Ok r -> r
                   | Error e -> failtestf "%s" (Recipe.RecipeBuildRefusal.describe e)
 
@@ -624,7 +627,10 @@ let disclosureAndWithheldTests =
               // 2. Only 'sales' allowed, 'targets' still restricted -> still result-only!
               let rPartial =
                   match
-                      Recipe.build (Recipe.SourceDisclosure.AllowSources(Set.ofList [ "sales" ])) sources joinBinding
+                      RecipeEval.build
+                          (Recipe.SourceDisclosure.AllowSources(Set.ofList [ "sales" ]))
+                          sources
+                          joinBinding
                   with
                   | Ok r -> r
                   | Error e -> failtestf "%s" (Recipe.RecipeBuildRefusal.describe e)
@@ -635,7 +641,7 @@ let disclosureAndWithheldTests =
               // 3. Both 'sales' and 'targets' allowed -> full recipe with 'source' and 'sources.targets', verifies offline!
               let rBoth =
                   match
-                      Recipe.build
+                      RecipeEval.build
                           (Recipe.SourceDisclosure.AllowSources(Set.ofList [ "sales"; "targets" ]))
                           sources
                           joinBinding
@@ -646,7 +652,7 @@ let disclosureAndWithheldTests =
               Expect.isSome rBoth.Source "primary source disclosed when both permitted"
               Expect.isTrue (Map.containsKey "targets" rBoth.Sources) "secondary Ref disclosed in sources"
               let encoded = Recipe.encode rBoth
-              Expect.isOk (Recipe.verifyText encoded) "join recipe with disclosed sources verifies offline"
+              Expect.isOk (RecipeEval.verifyText encoded) "join recipe with disclosed sources verifies offline"
           }
 
           test
@@ -672,7 +678,7 @@ let disclosureAndWithheldTests =
               Expect.isFalse (Recipe.canOfferForChart inlineWithheldChart) "D99 clause 4 forbids inline withheld recipe"
 
               match
-                  Recipe.forChart
+                  RecipeEval.forChart
                       Recipe.SourceDisclosure.AllowAll
                       (Recipe.RecipeSources.ofTable withheldInput)
                       inlineWithheldChart
@@ -690,7 +696,7 @@ let disclosureAndWithheldTests =
                           ) }
 
               match
-                  Recipe.forChart
+                  RecipeEval.forChart
                       Recipe.SourceDisclosure.AllowAll
                       (Recipe.RecipeSources.ofHostTable "governed" withheldInput)
                       hostWithheldChart
@@ -740,7 +746,7 @@ let serverRendererTests =
                       let specHash = Recipe.nodeKindSpecHash c.Figure.Kind
 
                       Expect.isOk
-                          (Recipe.verifyTextAgainst (Some specHash) recipeText)
+                          (RecipeEval.verifyTextAgainst (Some specHash) recipeText)
                           $"{c.Name}: inline SSR recipe verifies against figure specHash"
           }
 
@@ -756,7 +762,7 @@ let serverRendererTests =
               | Some json ->
                   Expect.isFalse (json.Contains "ACC-900") "raw host rows never leaked under default policy"
 
-                  match Recipe.verifyText json with
+                  match RecipeEval.verifyText json with
                   | Error(Recipe.RecipeFailure.UndisclosedSource _) -> ()
                   | other -> failtestf "expected UndisclosedSource, got %A" other
 
@@ -767,7 +773,7 @@ let serverRendererTests =
               | None -> failtest "expected disclosed recipe link"
               | Some json ->
                   Expect.isTrue (json.Contains "ACC-9001") "disclosed source carries input columns when allowed"
-                  Expect.isOk (Recipe.verifyText json) "disclosed SSR recipe verifies"
+                  Expect.isOk (RecipeEval.verifyText json) "disclosed SSR recipe verifies"
           }
 
           test "RenderPolicy.ReaderExport = Refuse and Exportable = false emit zero recipe controls or bytes" {

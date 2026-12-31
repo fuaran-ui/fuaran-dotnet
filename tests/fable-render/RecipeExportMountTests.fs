@@ -12,7 +12,7 @@ module FableRender.RecipeExportMountTests
 //   2. Activating `"Export recipe"` (under a runtime permitting `Export`, and
 //      refused under default-deny) delivers a `data:application/json;charset=utf-8,`
 //      anchor (`download="<id>.recipe.json"`) whose payload passes
-//      `Fuaran.UI.Recipe.verifyTextAgainst` in JavaScript and matches `.NET`
+//      `Fuaran.UI.RecipeEval.verifyTextAgainst` in JavaScript and matches `.NET`
 //      canonical recipe bytes.
 //   3. A host-resolved `Query` source defaults to a result-only recipe on the
 //      client and includes raw source rows only when `Policy.RecipeSources`
@@ -169,7 +169,7 @@ let tests =
 
                       Expect.equal json expectedGolden01 "Fable client download is byte-identical to .NET Golden 01"
 
-                      match Recipe.verifyTextAgainst (Some expectedSpecHash) json with
+                      match RecipeEval.verifyTextAgainst (Some expectedSpecHash) json with
                       | Ok verified ->
                           Expect.equal
                               (Table.rowCount verified.Result)
@@ -218,7 +218,7 @@ let tests =
                           )
 
                       Expect.isTrue
-                          (match Recipe.verifyTextAgainst (Some(Recipe.nodeKindSpecHash grid.Kind)) json with
+                          (match RecipeEval.verifyTextAgainst (Some(Recipe.nodeKindSpecHash grid.Kind)) json with
                            | Ok _ -> true
                            | Error _ -> false)
                           "grid recipe verifies under Fable"))
@@ -272,7 +272,7 @@ let tests =
 
                       Expect.isFalse (json.Contains "SEC-") "default ResultOnly leaks no raw host cells"
 
-                      match Recipe.verifyText json with
+                      match RecipeEval.verifyText json with
                       | Error(Recipe.RecipeFailure.UndisclosedSource _) -> ()
                       | other -> failtest (sprintf "expected UndisclosedSource, got %A" other))
 
@@ -295,7 +295,7 @@ let tests =
                       Expect.isTrue (json.Contains "SEC-1") "permitted source includes input table"
 
                       Expect.isTrue
-                          (match Recipe.verifyText json with
+                          (match RecipeEval.verifyText json with
                            | Ok _ -> true
                            | Error _ -> false)
                           "permitted host recipe verifies")

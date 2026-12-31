@@ -208,7 +208,7 @@ let recipeVerifyCliTests =
 
     let validRecipe =
         match
-            Fuaran.UI.Recipe.forChart
+            Fuaran.UI.RecipeEval.forChart
                 Fuaran.UI.Recipe.SourceDisclosure.ResultOnly
                 (Fuaran.UI.Recipe.RecipeSources.ofTable salesTable)
                 chartSpec

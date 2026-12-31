@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.UI.Query</PackageId>
+    <Description>Opt-in local pipeline evaluator for Fuaran UI (Phase 2539): local DataFrame query refinement (Fuaran.UI.QueryRefine), the reference pipeline evaluator facade (Fuaran.UI.QueryEvaluator), derivation table tracing (Fuaran.UI.DerivationEval), and offline recipe build and verification (Fuaran.UI.RecipeEval). Keeps Fuaran.UI core free of direct DataFrame.evalPipeline calls. Fable-portable. Apache-2.0 licensed.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>fuaran;ui;query;dataframe;evaluator;fable</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable/" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="QueryEvaluator.fs" />
+    <Compile Include="QueryRefine.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <PackageReference Include="Fuaran.Core.Column" />
+    <PackageReference Include="Fuaran.Compute.DataFrame" />
+  </ItemGroup>
+</Project>

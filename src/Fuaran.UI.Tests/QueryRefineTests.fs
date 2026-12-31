@@ -123,6 +123,63 @@ let private zeroRequeryTests =
                   Expect.equal calls.Value 1 "exactly one source call — refinements never re-query"
               | other -> failtestf "expected Ok WithRows, got %A" other ]
 
+// ─── Phase 2539: Fuaran.UI core carries zero DataFrame.evalPipeline* calls ───
+
+let private coreBoundaryTests =
+    testList
+        "Phase 2539 — Fuaran.UI core evaluator boundary"
+        [ testCase "no .fs file in src/Fuaran.UI calls DataFrame.evalPipeline* or DataFrame.evalPrepared"
+          <| fun _ ->
+              let uiDir =
+                  System.IO.Path.GetFullPath(System.IO.Path.Combine(__SOURCE_DIRECTORY__, "..", "Fuaran.UI"))
+
+              Expect.isTrue (System.IO.Directory.Exists uiDir) $"expected src/Fuaran.UI at {uiDir}"
+
+              let forbidden =
+                  [ "DataFrame.evalPipeline"
+                    "DataFrame.evalPipelineWithInEnv"
+                    "DataFrame.evalPrepared"
+                    "DataFrame.noResolve"
+                    "DataFrame.errorString" ]
+
+              let offenders =
+                  System.IO.Directory.GetFiles(uiDir, "*.fs", System.IO.SearchOption.TopDirectoryOnly)
+                  |> Array.collect (fun path ->
+                      let fileName = System.IO.Path.GetFileName path
+
+                      System.IO.File.ReadAllLines path
+                      |> Array.mapi (fun idx line -> idx + 1, line)
+                      |> Array.choose (fun (lineNo, line) ->
+                          let trimmed = line.TrimStart()
+
+                          if trimmed.StartsWith("//") then
+                              None
+                          else
+                              forbidden
+                              |> List.tryFind (fun tok -> line.Contains(tok, System.StringComparison.Ordinal))
+                              |> Option.map (fun tok -> sprintf "%s:%d references %s" fileName lineNo tok)))
+
+              Expect.isEmpty
+                  offenders
+                  ("Fuaran.UI core must not call DataFrame evaluator entry points (Phase 2539); found: "
+                   + String.concat "; " offenders)
+
+          testCase "Derivation.traceSchema traces static schema without calling any pipeline evaluator"
+          <| fun _ ->
+              let binding: Binding<obj seq> =
+                  Binding.Transform(
+                      TransformSource.Data(Embedded salesTable),
+                      [ Filter(Binary(Gt, Col "revenue", Lit(Float 20.0))) ],
+                      None
+                  )
+
+              match Derivation.traceSchema (Derivation.DerivationSources.ofTable salesTable) binding with
+              | Ok trace ->
+                  Expect.equal trace.Steps.Length 1 "one step traced"
+                  Expect.isNone trace.Input.Table "input table omitted in schema-only trace"
+                  Expect.isNone trace.Steps[0].Output.Table "step table omitted in schema-only trace"
+              | Error refusal -> failtestf "expected schema trace, got %A" refusal ]
+
 [<Tests>]
 let tests =
-    testList "Phase 324 — client-side refinement" [ fastPathTests; zeroRequeryTests ]
+    testList "Phase 324 — client-side refinement" [ fastPathTests; zeroRequeryTests; coreBoundaryTests ]

@@ -119,6 +119,10 @@ let private catalogDir = Path.Combine(repoRoot, "samples", "catalog")
 
 let private packableProjects =
     [ "Fuaran.UI"
+      // Phase 2539 — opt-in local pipeline evaluator (QueryRefine, QueryEvaluator,
+      // DerivationEval, RecipeEval). References Fuaran.UI; Renderer.Core and Cli
+      // project-reference it, so it packs right after Fuaran.UI.
+      "Fuaran.UI.Query"
       "Fuaran.UI.Renderer.Core"
       // Phase 526 — Chart → Drawing lowering. Renderer + Renderer.Server project-reference
       // it, so their nupkgs declare a dependency on it; it must pack alongside them.

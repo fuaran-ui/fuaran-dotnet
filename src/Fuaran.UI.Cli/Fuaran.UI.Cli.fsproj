@@ -32,6 +32,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuaran.UI.Client\Fuaran.UI.Client.fsproj" />
+    <!-- Phase 2539 — `fuaran verify` re-evaluates recipe pipelines through RecipeEval. -->
+    <ProjectReference Include="..\Fuaran.UI.Query\Fuaran.UI.Query.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Ops\Fuaran.UI.Ops.fsproj" />
     <!-- The elicitation reject families decode through `Elicitation`, which lives here. -->
     <ProjectReference Include="..\Fuaran.UI.OpStream.Abstractions\Fuaran.UI.OpStream.Abstractions.fsproj" />

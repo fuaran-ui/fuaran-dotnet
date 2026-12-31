@@ -2,13 +2,17 @@ module Fuaran.UI.QueryRefine
 
 // ============================================================================
 //  Client-side refinement = local data, not round-trips (Phase 324 task 4).
+//  Moved from `Fuaran.UI` core into the opt-in `Fuaran.UI.Query` package in
+//  Phase 2539 (preserving the `Fuaran.UI.QueryRefine` module name) so hosts
+//  that render trees without local pipeline refinement carry no direct
+//  `DataFrame.evalPipeline` call from `Fuaran.UI`.
 //
 //  Once a query has resolved to a `Table` (the `QuerySource` `WithRows` path),
 //  follow-on tweaks — "sort descending", "filter to region X", "regroup by
 //  month" — apply as a `Fuaran.Compute.DataFrame` pipeline over the columns ALREADY
 //  IN HAND, through the pinned reference evaluator. No re-query, no LLM call:
 //  the LLM writes the coarse query once, interaction is native-speed local
-//  algebra. This is the "fluent" feel the portal promises.
+//  algebra.
 //
 //  TIED BACK TO THE 323 TYPE-THREAD. A refinement can change the result schema
 //  (a `GroupBy` collapses columns, a `Project` drops one), which can invalidate
@@ -20,7 +24,7 @@ module Fuaran.UI.QueryRefine
 //  FABLE + .NET PARITY (FGP 4). FSharp.Core + `Fuaran.Core.Column`/`DataFrame`
 //  only — `DataFrame.evalPipeline` is the pinned cross-host evaluator (certified
 //  byte-identical by `Conformance.transformLaws`), so the refinement resolves
-//  identically in the fuaran-live fable-host and under these .NET tests.
+//  identically in browser Fable hosts and under .NET tests.
 // ============================================================================
 
 open Fuaran.UI.Types

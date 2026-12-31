@@ -297,6 +297,20 @@ A renderer phase that claims something about elements adds its case there, besid
 in the render-cost benchmark, which no gate runs. `tests/fable-laws/fable-check.tests.ps1` plants each of the
 regressions above in the compiled renderer and requires the stage to go red on it.
 
+## Local pipeline evaluation: `Fuaran.UI.Query` (Phase 2539)
+
+`Fuaran.UI` core carries the `Fuaran.Compute` algebra types, wire codec (`DataFrameCodec`), and static schema walk
+(`SchemaWalk`), and makes zero direct calls to `DataFrame.evalPipeline*` or `DataFrame.evalPrepared`. Local
+pipeline execution lives in the opt-in `Fuaran.UI.Query` package:
+
+| Host need | Packages required |
+|---|---|
+| Decode, encode, validate (`PreEmitValidate`), read-set analysis (`BindingReadSet`), schema-only dashboard gating (`QuerySource.checkDashboard`), static schema tracing (`Derivation.traceSchema`), recipe JSON codec (`Recipe.decode` / `Recipe.encode`) | `Fuaran.UI` only — no `Fuaran.UI.Query` reference needed |
+| Local refinement over fetched rows (`QueryRefine.refineLocally`), derivation table tracing (`DerivationEval.trace`), offline recipe build/verify (`RecipeEval.build` / `RecipeEval.forChart` / `RecipeEval.forGrid` / `RecipeEval.verify*`), or direct `QueryEvaluator` calls | Add `Fuaran.UI.Query` |
+| Client or server rendering (`Fuaran.UI.Renderer`, `Fuaran.UI.Renderer.Server`, `Fuaran.UI.Renderer.Core`) | `Fuaran.UI.Renderer.Core` currently references `Fuaran.UI.Query` directly so `BindingResolver` and `GridExport` stay synchronous out of the box; Phase 3359 introduces an injectable renderer seam and browser dynamic `import()` over `Fuaran.UI.Query` so non-compute browser entry chunks drop the evaluator closure |
+
+See [`COMPUTE-BUNDLE-READING.md`](COMPUTE-BUNDLE-READING.md) for the measured before/after byte attribution.
+
 ## See also
 
 - [`../STABILITY.md`](../STABILITY.md) — which of these surfaces are stable and what a version bump means.
