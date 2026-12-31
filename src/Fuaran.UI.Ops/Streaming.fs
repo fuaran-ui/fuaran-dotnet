@@ -252,9 +252,11 @@ let decodeStream (frames: StreamFrame list) : Result<StreamDecode, JsonDecode.De
 /// way; a `lowerTree`-derived sequence never fails (pre-order guarantees each
 /// parent exists before its child is inserted), so the `Error` arm is the
 /// honest surface for a corrupted stream.
+///
+/// Threads Core's `IndexedTree` across the fold (`Apply.applyFold`, Phase
+/// 2621) so a progressive build of N nodes costs O(N log N) instead of O(N²).
 let applyFold (ops: TreeOp<'Msg> list) (initial: Node<'Msg>) : Result<Node<'Msg>, ApplyError> =
-    ops
-    |> List.fold (fun acc op -> acc |> Result.bind (Apply.apply op)) (Ok initial)
+    Apply.applyFold ops initial
 
 // ─── Skeleton placeholders for pending subtrees (Task 4) ─────────────────────
 //
