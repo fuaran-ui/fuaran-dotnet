@@ -10,6 +10,26 @@ consequence.
 
 ---
 
+## 2026-12-31 — D109: `AgGridAdapter` and `AgChartAdapter` dynamically import their AG npm packages independently on first accepted mount
+
+**Decided (Phase 3358).** `AgGridAdapter.fs` and `AgChartAdapter.fs` in `Fuaran.UI.Renderer` no longer emit top-level static `import` statements against `ag-grid-community`, `ag-grid-react`, `ag-charts-community`, or `ag-charts-react`. Instead, each adapter owns an independent, memoised dynamic `import()` loader triggered only when an accepted visualisation of its own kind first mounts (or when the host explicitly calls a preload warmup helper).
+
+1. **Two independent lazy loaders.**
+   - `AgGridAdapter` loads `Promise.all([import('ag-grid-community'), import('ag-grid-react')])` inside a React wrapper component on the first accepted `RenderGrid` mount, registers `AllCommunityModule` once on resolution, renders a deterministic `.fuaran-grid-loading` container shell (`role="status"`, `aria-busy="true"`) while pending, and fires `OnGridReady` / `OnVisReady` once `AgGridReact` mounts.
+   - `AgChartAdapter` independently loads `Promise.all([import('ag-charts-community'), import('ag-charts-react')])` inside a React wrapper component on the first accepted `RenderChart` mount, invokes `AgChartsCommunityModule.setup()` once on resolution when `ChartBackendCapability.Community` is declared (leaving registration to the host under `Enterprise`), renders a deterministic `.fuaran-chart-loading` container shell (`role="status"`, `aria-busy="true"`) while pending, and fires `OnChartReady` / `OnVisReady` once `AgCharts` mounts.
+   - A transient import rejection clears the memoised pending slot and reports via `Diagnostics.warn` so a subsequent mount or preload attempt can retry.
+2. **Synchronous planning and fallback precede every dynamic import.**
+   - State-slot short-circuits (`OnLoading`, `OnError`, `OnEmpty`), `AgGridPlan.plan` validation and refusal warnings, and `AgChartPlan.project` capability/channel projection all run synchronously before the lazy wrapper is returned.
+   - A declined `ChartSpec` (`AgChartPlan.project = Error _`) still returns `None` synchronously so `Render.fs` falls back to the first-party SVG lowering without fetching `ag-charts-*`; `StaticRows` grids and `DataGrid` state slots likewise short-circuit synchronously without fetching `ag-grid-*`.
+3. **Additive preload warmup helpers.**
+   - `AgGridAdapter.preload : unit -> JS.Promise<unit>`, `AgChartAdapter.preload : unit -> JS.Promise<unit>`, and forwarding `AgAdapter.preloadGrid` / `AgAdapter.preloadChart` let hosts prefetch either chunk ahead of first mount while keeping `AgAdapter.adapter`, `AgAdapter.adapterWith`, `AgGridAdapter.renderGridWithReady`, and `AgChartAdapter.renderChartWithReady` unchanged.
+
+**Rejected.** Keeping top-level static imports and expecting hosts to hand-split `AgAdapter` behind a dynamic wrapper was rejected because wiring `AgAdapter.adapter` would still bundle `ag-grid-*` and `ag-charts-*` together (~2.3 MB minified) and couple grid-only views to `ag-charts-*` (and vice versa). Returning a loading placeholder before running `AgChartPlan.project` was rejected because unsupported charts would trigger unnecessary third-party chunk fetches instead of falling back synchronously to the first-party lowering.
+
+**Consequence.** Wiring `AgAdapter.adapter` keeps `ag-grid-*` and `ag-charts-*` out of a host's initial boot chunk, grid-only views never download `ag-charts-*`, chart-only views never download `ag-grid-*`, and Fable samples that do not wire `AgAdapter` (`samples/mvu-children`, `samples/apply-demo`) drop all four unused AG npm dependencies cleanly.
+
+---
+
 ## 2026-12-31 — D108: `FilterSpec` chips and `FormField` controls carry an optional reactive `disabled: Binding<bool>`
 
 **Decided (Phase 3364, implementing the 2026-12-31 Option 3A ruling in `docs/design/link-button-text-emphasis-disabled-chip.md`).** Both `FilterSpec` and `FormField` gain an optional `disabled: Binding<bool>` wire member, omitted on the wire when `None` (matching `ButtonSpec`, `SelectSpec`, `ToggleSpec`, `FileUploadSpec`, `FormSpec`, and `TabHeader`). Pre-existing `Filters` and `Form` documents encode and render 100% byte-identically.

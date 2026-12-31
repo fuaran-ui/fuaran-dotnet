@@ -42,6 +42,7 @@
     <Compile Include="Charts3DTurnTests.fs" />
     <Compile Include="LocalBindingsSubmitTests.fs" />
     <Compile Include="RecipeExportMountTests.fs" />
+    <Compile Include="AgDynamicImportTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

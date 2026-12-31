@@ -30,22 +30,168 @@ open Fable.Core.JsInterop
 open Fuaran.UI.Renderer.ReactBinding
 open Fuaran.UI.Types
 
-// ─── npm imports ─────────────────────────────────────────────────────
+// ─── Lazy dynamic npm imports (Phase 3358) ───────────────────────────
+//
+// `ag-charts-community` and `ag-charts-react` are loaded on demand via dynamic
+// `import()` rather than top-level static imports so wiring `AgAdapter` does
+// not pull AG Charts into a host's initial boot chunk, and grid-only views
+// never fetch `ag-charts-*`.
 
-let private agChartsCommunityModule: obj =
-    import "AgChartsCommunityModule" "ag-charts-community"
+type internal LoadedAgChart =
+    { AgChartsCommunityModule: obj
+      AgCharts: obj }
 
-let private agCharts: obj = import "AgCharts" "ag-charts-react"
+#if FABLE_COMPILER
+[<Emit("Promise.all([import('ag-charts-community'), import('ag-charts-react')])")>]
+let private importAgChartPackages () : JS.Promise<obj[]> = jsNative
 
+[<Emit("Promise.resolve($0)")>]
+let private resolvedPromise (value: 'T) : JS.Promise<'T> = jsNative
+
+[<Emit("$0.then($1)")>]
+let private promiseThen (p: JS.Promise<'a>) (onFulfilled: 'a -> 'b) : JS.Promise<'b> = jsNative
+
+[<Emit("$0.then($1, function (e) { $2(e); throw e; })")>]
+let private promiseMapOrRecover (p: JS.Promise<'a>) (onFulfilled: 'a -> 'b) (onRejected: obj -> unit) : JS.Promise<'b> =
+    jsNative
+
+[<Emit("$0.then($1, $2)")>]
+let private promiseObserve (p: JS.Promise<'a>) (onFulfilled: 'a -> unit) (onRejected: obj -> unit) : unit = jsNative
+
+let private defaultModuleLoader () : JS.Promise<LoadedAgChart> =
+    promiseThen (importAgChartPackages ()) (fun mods ->
+        let community = mods[0]
+        let react = mods[1]
+
+        { AgChartsCommunityModule = community?AgChartsCommunityModule
+          AgCharts = react?AgCharts })
+
+let mutable private moduleLoader: unit -> JS.Promise<LoadedAgChart> =
+    defaultModuleLoader
+
+let mutable private loadedChart: LoadedAgChart option = None
+let mutable private pendingLoad: JS.Promise<LoadedAgChart> option = None
 let mutable private chartsModulesRegistered = false
 
-let private ensureChartsModulesRegistered () =
+let private ensureChartsModulesRegistered (loaded: LoadedAgChart) =
     if not chartsModulesRegistered then
         // AG Charts v13+ module registration — `setup()` registers all
         // Community modules in Integrated mode (chart + axes + series).
         // Mirrors the platform adapter's chart path.
-        agChartsCommunityModule?setup ()
+        loaded.AgChartsCommunityModule?setup()
         chartsModulesRegistered <- true
+
+let private loadChartModules (registerCommunity: bool) : JS.Promise<LoadedAgChart> =
+    match loadedChart with
+    | Some loaded ->
+        if registerCommunity then
+            ensureChartsModulesRegistered loaded
+
+        resolvedPromise loaded
+    | None ->
+        match pendingLoad with
+        | Some p ->
+            if registerCommunity then
+                promiseThen p (fun loaded ->
+                    ensureChartsModulesRegistered loaded
+                    loaded)
+            else
+                p
+        | None ->
+            let p =
+                promiseMapOrRecover
+                    (moduleLoader ())
+                    (fun loaded ->
+                        if registerCommunity then
+                            ensureChartsModulesRegistered loaded
+
+                        loadedChart <- Some loaded
+                        loaded)
+                    (fun err ->
+                        pendingLoad <- None
+                        Diagnostics.warn (sprintf "AG Charts adapter: failed to load ag-charts modules: %O" err) err)
+
+            pendingLoad <- Some p
+            p
+
+let internal setModuleLoaderForTest (loader: unit -> JS.Promise<LoadedAgChart>) : unit =
+    moduleLoader <- loader
+    loadedChart <- None
+    pendingLoad <- None
+    chartsModulesRegistered <- false
+
+let internal resetModuleLoaderForTest () : unit =
+    moduleLoader <- defaultModuleLoader
+    loadedChart <- None
+    pendingLoad <- None
+    chartsModulesRegistered <- false
+#endif
+
+/// Warm up the `ag-charts-community` and `ag-charts-react` chunks before the
+/// first `Chart` mounts (Phase 3358). Safe to call multiple times: the dynamic
+/// import is memoised and `AgChartsCommunityModule.setup()` is invoked once on
+/// resolution.
+let preload () : JS.Promise<unit> =
+#if FABLE_COMPILER
+    promiseThen (loadChartModules true) ignore
+#else
+    jsNative
+#endif
+
+type private LazyAgChartProps =
+    { ChartProps: obj
+      RegisterCommunity: bool }
+
+let private renderLazyAgChart (props: LazyAgChartProps) : RenderedElement =
+#if FABLE_COMPILER
+    let loaded, setLoaded = React.useState<LoadedAgChart option> (fun () -> loadedChart)
+
+    React.useEffect (
+        (fun () ->
+            match loaded with
+            | Some resolved ->
+                if props.RegisterCommunity then
+                    ensureChartsModulesRegistered resolved
+
+                fun () -> ()
+            | None ->
+                let mutable disposed = false
+
+                promiseObserve
+                    (loadChartModules props.RegisterCommunity)
+                    (fun resolved ->
+                        if not disposed then
+                            setLoaded (Some resolved))
+                    (fun _ -> ())
+
+                fun () -> disposed <- true),
+        [| box loaded.IsSome; box props.RegisterCommunity |]
+    )
+
+    match loaded with
+    | Some resolved ->
+        if props.RegisterCommunity then
+            ensureChartsModulesRegistered resolved
+
+        let chartElement =
+            ReactInterop.createElementWithProps (resolved.AgCharts, props.ChartProps)
+
+        // Wrap to give AG Charts a sized container — the chart auto-sizes
+        // to its parent, so the wrapper has to declare a usable size.
+        Html.div
+            [ prop.className "fuaran-chart"
+              prop.style [ style.width (length.percent 100); style.height 320 ]
+              prop.children [ chartElement ] ]
+    | None ->
+        Html.div
+            [ prop.className "fuaran-chart fuaran-chart-loading"
+              prop.role "status"
+              prop.custom ("aria-busy", "true")
+              prop.style [ style.width (length.percent 100); style.height 320 ] ]
+#else
+    ignore props
+    jsNative
+#endif
 
 // Deterministic correlation id (Phase 138) — seeded from the binding error
 // message so the same failing chart renders byte-identical output (cache-
@@ -257,20 +403,16 @@ let renderChartWithReady<'Msg>
 
                 let chartProps = createObj ([ "options" ==> options ] @ readyProps)
 
-                let chartElement = ReactInterop.createElementWithProps (agCharts, chartProps)
-
                 // A host that declares Enterprise registers Enterprise's modules, which
                 // hold Community's too.
-                if capability = AgChartPlan.ChartBackendCapability.Community then
-                    ensureChartsModulesRegistered ()
+                let registerCommunity = capability = AgChartPlan.ChartBackendCapability.Community
 
-                // Wrap to give AG Charts a sized container — the chart auto-sizes
-                // to its parent, so the wrapper has to declare a usable size.
                 Some(
-                    Html.div
-                        [ prop.className "fuaran-chart"
-                          prop.style [ style.width (length.percent 100); style.height 320 ]
-                          prop.children [ chartElement ] ]
+                    ReactInterop.createComponent
+                        (box renderLazyAgChart)
+                        (box
+                            { ChartProps = chartProps
+                              RegisterCommunity = registerCommunity })
                 )
 
 /// `renderChartWithReady` for a host on AG Charts Community with no ready hook.

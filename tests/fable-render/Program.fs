@@ -16,6 +16,7 @@ module FableRender.Program
 // ============================================================================
 
 #if FABLE_COMPILER
+open Fable.Core
 open Fable.Core.JsInterop
 open FableRender.Expecto
 
@@ -25,9 +26,14 @@ let private publish (verdict: Verdict) : unit =
     if verdict.Tests = 0 || verdict.Failed > 0 then
         emitJsStatement () "process.exitCode = 1"
 
-[<EntryPoint>]
-let main _ =
-    let verdict =
+[<Emit("$0.then($1)")>]
+let private promiseThen (p: JS.Promise<'a>) (f: 'a -> 'b) : JS.Promise<'b> = jsNative
+
+[<Emit("await $0")>]
+let private awaitTopLevel (p: JS.Promise<unit>) : unit = jsNative
+
+let private runAll () : JS.Promise<unit> =
+    let syncVerdict =
         runTests (
             testList
                 "fable-render"
@@ -49,11 +55,19 @@ let main _ =
                   FableRender.DrawingCanvasTests.tests
                   FableRender.Charts3DTurnTests.tests
                   FableRender.LocalBindingsSubmitTests.tests
-                  FableRender.RecipeExportMountTests.tests ]
+                  FableRender.RecipeExportMountTests.tests
+                  FableRender.AgDynamicImportTests.staticTests ]
         )
 
-    publish verdict
-    0
+    promiseThen (FableRender.AgDynamicImportTests.runAsyncTests ()) (fun asyncVerdict ->
+        let combined =
+            { Tests = syncVerdict.Tests + asyncVerdict.Tests
+              Failed = syncVerdict.Failed + asyncVerdict.Failed }
+
+        printfn "TOTAL tests=%d failed=%d" combined.Tests combined.Failed
+        publish combined)
+
+do awaitTopLevel (runAll ())
 #else
 [<EntryPoint>]
 let main _ =

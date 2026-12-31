@@ -7824,6 +7824,18 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 3358 (independent dynamic import of `ag-grid-*` and `ag-charts-*` in `AgGridAdapter` and `AgChartAdapter`, `D109`)
+
+**Class: ADDITIVE (moves `ag-grid-*` and `ag-charts-*` from top-level static imports to independent memoised dynamic `import()` loaders triggered on first accepted mount, and adds `AgGridAdapter.preload`, `AgChartAdapter.preload`, `AgAdapter.preloadGrid`, and `AgAdapter.preloadChart`; rides the standing untagged `0.127.0` draft without raising its class).** Existing `AgAdapter.adapter`, `AgAdapter.adapterWith`, `AgGridAdapter.renderGridWithReady`, `AgGridAdapter.renderGrid`, `AgChartAdapter.renderChartWithReady`, and `AgChartAdapter.renderChart` signatures and return types are unchanged.
+
+- **Independent code-splitting (`docs/DECISIONS.md` `D109`):**
+  - `AgGridAdapter.fs` dynamically imports `ag-grid-community` and `ag-grid-react` inside a React wrapper component on the first accepted `RenderGrid` mount (after synchronous state-slot checks and `AgGridPlan.plan` validation/refusal warnings), registers `AllCommunityModule` once on resolution, renders `.fuaran-grid-loading` while pending, and delivers `OnGridReady` / `OnVisReady` once mounted.
+  - `AgChartAdapter.fs` independently imports `ag-charts-community` and `ag-charts-react` on the first accepted `RenderChart` mount (after synchronous state-slot checks and `AgChartPlan.project` so declined charts return `None` synchronously and fall back to the first-party chart lowering without fetching AG), calls `AgChartsCommunityModule.setup()` once for `ChartBackendCapability.Community`, renders `.fuaran-chart-loading` while pending, and delivers `OnChartReady` / `OnVisReady` once mounted.
+  - Optional warmup helpers `AgGridAdapter.preload`, `AgChartAdapter.preload`, `AgAdapter.preloadGrid`, and `AgAdapter.preloadChart` (`unit -> JS.Promise<unit>`) allow hosts to prefetch either chunk before first mount.
+- **Samples & Fable DOM verification:**
+  - Removed unused `ag-grid-community`, `ag-grid-react`, `ag-charts-community`, and `ag-charts-react` npm dependencies from `samples/mvu-children` and `samples/apply-demo`.
+  - Added `tests/fable-render/AgDynamicImportTests.fs` verifying zero static AG imports in compiled JS, independent grid-only vs chart-only lazy loading, synchronous fallback on declined specs, preload deduplication/retry, and ready-callback delivery.
+
 ### What rides this slot — Phase 2780 (the AI wire keeps a number's digits, and one parser reads it on both hosts)
 
 **Class: BREAKING (source-breaking for code that reads or builds a `Fuaran.UI.AiWire` `JsonValue`; rides the standing
