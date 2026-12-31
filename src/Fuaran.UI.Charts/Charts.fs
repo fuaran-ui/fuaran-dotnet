@@ -180,19 +180,20 @@ type ChartLegendPosition = Fuaran.UI.Types.ChartLegendPosition
 /// a pre-881 picture byte-for-byte.
 type ChartDataLabels = Fuaran.UI.Types.ChartDataLabels
 
-/// A chart's data-addressed annotations (Phase 1490 — §4l).
+/// A chart's data-addressed annotations (Phase 1490; `docs/CHART-LOWERING-DESIGN.md`,
+/// "annotationMarks").
 ///
 /// A WIRE vocabulary (`ChartSpec.Annotations`), re-exported here on the same
 /// terms as the two above: this module draws them and owns neither. Absent
 /// emits nothing, so a pre-1490 spec draws a pre-1490 picture byte-for-byte.
 type ChartAnnotation = Fuaran.UI.Types.ChartAnnotation
 
-/// An annotation's x address (Phase 1491 — §4l). A WIRE vocabulary
+/// An annotation's x address (Phase 1491). A WIRE vocabulary
 /// (`ChartAnnotation.EventMarker`'s `at`), re-exported here on the same terms as
 /// the four above.
 type ChartAnnotationX = Fuaran.UI.Types.ChartAnnotationX
 
-/// A range band's address PAIR (Phase 1492 — §4l). A WIRE vocabulary
+/// A range band's address PAIR (Phase 1492). A WIRE vocabulary
 /// (`ChartAnnotation.RangeBand`'s `range`), re-exported here on the same terms
 /// as the five above; the case carries the axis, so the pair and the axis it is
 /// on cannot disagree.
@@ -529,9 +530,9 @@ type ChartStyle =
         /// that takes the text off the line it belongs to.
         DataLabelEndNudgeY: float
 
-        // ── Annotation ink + geometry (Phase 1490 — §4l) ──
+        // ── Annotation ink + geometry (Phase 1490) ──
         //
-        // §4l's "never geometry, never style" prohibition has two halves with
+        // The "never geometry, never style" prohibition has two halves with
         // two owners, and this is the second: an annotation carries an ADDRESS
         // and a LABEL, and every pixel and every drop of ink it draws with comes
         // from here. That is what makes a data-addressed annotation survive a
@@ -1377,7 +1378,7 @@ let private resolveDisplayUnit (style: ChartStyle) (fmt: Format option) (maxAbs:
 //
 // NORMATIVE CROSS-HOST SPEC (R2), the same standing as the text metrics and the
 // number formatter above: every conformant host reproduces this module exactly,
-// and `docs/CHARTS-DRAWING-PRIMITIVE-DESIGN.md` §4h carries it as the
+// and `docs/CHART-LOWERING-DESIGN.md`, "The temporal calendar", carries it as the
 // language-neutral statement. The `chart-lowering/*` goldens pin it.
 //
 // FIVE RULES, and each one exists to remove a way two hosts could disagree.
@@ -1486,7 +1487,7 @@ module Temporal =
     /// ahead of the decoder and the pre-emit validator. Both of those now REFUSE
     /// an unparseable annotation date, and this lowering reads one as the epoch
     /// (below); those are two answers to one question, so they must be asked of
-    /// one calendar. The rule stated in §4h is unchanged, and the values are
+    /// one calendar. The rule is unchanged, and the values are
     /// identical — only the home moved.
     let isLeapYear (y: int) : bool = HostPrelude.IsoDate.isLeapYear y
 
@@ -2304,8 +2305,8 @@ let describeRefusal (r: ChartRefusal) : string =
 // NORMATIVE CROSS-HOST SPEC, the same standing as the text metrics, the number
 // formatter and the temporal calendar above: every conformant host reproduces
 // this grammar exactly, the `chart-lowering/*` goldens pin it, and
-// `docs/CHARTS-DRAWING-PRIMITIVE-DESIGN.md` §4i carries the language-neutral
-// statement.
+// `docs/CHART-LOWERING-DESIGN.md`, "The accessible summary", carries the
+// language-neutral statement.
 //
 // WHY IT EXISTS. Phase 532's R3 gave the drawing root `role="img"` — the right
 // answer for a chart read as one graphic, because it stops a reader announcing
@@ -2339,7 +2340,7 @@ let describeRefusal (r: ChartRefusal) : string =
 // generated from the RESOLVED annotations — what the lowering drew — so a
 // marker whose label the fit gate suppressed is still announced: suppression is
 // a decision about ink, not about meaning. Their grammar is at the clause site
-// below and normatively in §4i.
+// below and in the same section of that document.
 
 /// The clause separator + terminator. Periods, not commas: a screen reader
 /// pauses at a sentence boundary, and four comma-spliced clauses read as one
@@ -3075,22 +3076,27 @@ let rowOfMarkId<'Msg> (spec: ChartSpec<'Msg>) (rows: Row seq) (markId: string) :
 
 // ─── The lowering ─────────────────────────────────────────────────────────────
 //
-// The lowering is a pipeline of STAGES (Phase 2068), each a pure function of the
-// style, the spec, the rows and the records of the stages before it, and each
-// returning one typed record (or, for a stage with one result, that result).
-// `lowerRows`, at the end of this section, runs them in the order they are
-// written here and assembles their shapes in painter's order:
+// The lowering is a pipeline of STAGES, each a pure function of the style, the
+// spec, the rows and the records of the stages before it, and each returning one
+// typed record (or, for a stage with one result, that result). `lowerVertical`,
+// at the end of this section, runs them in the order they are written here (but
+// `annotationMarks` before `dataLabels`, which yield to its labels) and assembles
+// their shapes in painter's order:
 //
 //   seriesData -> valueAxis -> categoryAxis -> frame -> legendLayout -> plotArea
 //     -> axisChrome -> seriesMarks -> dataLabels -> annotationMarks
 //     -> legendAndTitles -> pieMarks, then accessibleSummaryOf for the `<desc>`.
 //
 // A stage opens with the fields it reads from earlier records, bound to the
-// names its body uses. Every stage runs for every kind, as the single function
-// they were cut from did; only `pieMarks` defers its work, to the `Pie` arm.
+// names its body uses. Every stage runs for every kind; only `pieMarks` defers
+// its work, to the `Pie` and `Donut` arm.
+//
+// A comment here states a rule the code must keep. The reasons, the alternatives
+// declined and the history are in `docs/CHART-LOWERING-DESIGN.md`, one section a
+// stage in this order.
 
 
-/// A chart's handle found on the data it moves (Phase 3129, D94).
+/// A chart's handle found on the data it moves (D94).
 type private DrawnHandle =
     {
         /// Its place in `ChartSpec.Handles`.
@@ -3146,7 +3152,7 @@ let private lineHandles<'Msg> (spec: ChartSpec<'Msg>) : (int * ChartHandle) list
         | _ -> (ChartColumns.handleProblem spec i).IsNone)
 
 /// A chart's handles that move a line of their own, as the annotations that draw it, each
-/// at the value held or at rest (Phase 3129, D94). The line then has every rule an
+/// at the value held or at rest (D94). The line then has every rule an
 /// annotation has: its place on the axis, its label and its words in the summary.
 let private withHandleLines<'Msg> (held: (int * float) list) (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
     let lines =
@@ -3183,67 +3189,67 @@ type private SeriesData =
     {
         Categories: string array
         N: int
-        /// The series in the order the chart states them (Phase 3126).
+        /// The series in the order the chart states them.
         Plotted: PlottedSeries array
-        /// One value per series per row; `None` is a MISSING or a WITHHELD value
-        /// (Phase 2809), which no domain, sum, share, peak or label reads.
+        /// One value per series per row; `None` is a MISSING or a WITHHELD value,
+        /// which no domain, sum, share, peak or label reads.
         Series: float option array array
-        /// Phase 2809 — whether each row is withheld (`isWithheldRow`).
+        /// Whether each row is withheld (`isWithheldRow`).
         Withheld: bool array
         M: int
-        /// Phase 3128 (D92) — whether a reader has muted each series. A muted one keeps
+        /// D92 — whether a reader has muted each series. A muted one keeps
         /// its slot, its colour and its legend entry, and has no value anywhere.
         Muted: bool array
-        /// Phase 3126 — whether the left axis measures shares (`normalizedApplies`).
+        /// Whether the left axis measures shares (`normalizedApplies`).
         Normalized: bool
-        /// Phase 3126 — the bar slots of a category, in first-appearance order: the
+        /// The bar slots of a category, in first-appearance order: the
         /// series of one stack share one, and any other bar series has its own.
         Slots: int array array
-        /// Phase 3126 — where each value is drawn from and to: `0` to the value, or
+        /// Where each value is drawn from and to: `0` to the value, or
         /// its stack's running sums either side of it, a share of the stack's total
         /// under `Normalized`. `None` draws nothing: a value missing or withheld,
         /// and a share of a total of zero.
         Spans: (float * float) option array array
-        /// Phase 3126 — the number each value is read out as: itself, or its share.
+        /// The number each value is read out as: itself, or its share.
         Shown: float option array array
-        /// Phase 3126 — each value's fact id (`FactField`), as text: `None` where
+        /// Each value's fact id (`FactField`), as text: `None` where
         /// the value is not drawn as a mark of its own, or its cell is empty.
         Facts: string option array array
         IsPie: bool
         /// What each category is called in words: its key, or a `Histogram` bin's two
         /// bounds.
         Names: string array
-        /// Phase 3127 (D91) — each `Histogram` bin's start and end; empty for any other
+        /// D91 — each `Histogram` bin's start and end; empty for any other
         /// kind.
         Bins: (float * float) array
         ReferenceLines: (float * TextSource option) array
-        /// Phase 3129 (D94) — how many of those the chart states itself. The rest are its
+        /// D94 — how many of those the chart states itself. The rest are its
         /// handles' own, which a reader may move to the top of the axis, so their labels
         /// need somewhere to go there.
         StatedLines: int
-        /// Phase 2654 — each series' interval on each row as `(low, high)`,
+        /// Each series' interval on each row as `(low, high)`,
         /// normalised; `None` where either end is missing, the row is withheld, or
         /// the series reads no interval.
         Intervals: (float * float) option array array
-        /// Phase 3129 (D94) — the row each handle names (`placesNamed`).
+        /// D94 — the row each handle names (`placesNamed`).
         Named: int option array
         /// What a reader may drag, each found on the data.
         Handles: DrawnHandle array
         /// The x places the axis reaches for a handle's two ends.
         HandleReach: float array
-        /// Phase 2654 — each row's present, non-negative size (`SizeField`), or
+        /// Each row's present, non-negative size (`SizeField`), or
         /// `[||]` when no size is read.
         Sizes: float option array
-        /// Phase 2654 — each row's present path order (`PathField`), or `[||]`
+        /// Each row's present path order (`PathField`), or `[||]`
         /// when no path is read.
         PathKeys: float option array
-        /// Phase 2654 — the x reference lines, in document order (Scatter only).
+        /// The x reference lines, in document order (Scatter only).
         ReferenceLinesX: (float * TextSource option) array
         RangeBandsDeclared: (int * ChartAnnotationRange * TextSource option) array
         ValueBands: (int * float * float * TextSource option) array
         DataMin: float
         DataMax: float
-        /// Phase 3126 — the extent the right axis must span, where a series is read
+        /// The extent the right axis must span, where a series is read
         /// against one.
         RightExtent: (float * float) option
     }
@@ -3255,19 +3261,12 @@ let private seriesData<'Msg>
     (spec: ChartSpec<'Msg>)
     (rows: Row list)
     : SeriesData =
-    // ORDER IS LOAD-BEARING SINCE PHASE 879. The plot rectangle used to be the
-    // first thing computed, from four constant margins. It is now DERIVED from
-    // the text the chart is going to print — the widest formatted y tick decides
-    // the left margin, and the category labels' tilt decides the bottom one — so
-    // everything text-metric-shaped is computed first, the margins next, and the
-    // plot rectangle (and every scale over it) only then.
+    // The margins are DERIVED from the text the chart prints, so everything measured
+    // from text is computed first, the margins next, and the plot rectangle and every
+    // scale over it last.
 
-    // ARRAYS, not lists, for everything the nested series-by-point loops index
-    // (Phase 790). F# list indexing is O(index), so `series.[j].[i]` inside a
-    // per-category × per-series loop made Pie roughly O(n²) and stacked bar
-    // roughly O(n²m + nm²). Array access is O(1), so the lowering is linear in
-    // points. The emitted geometry is byte-identical — this is an access-cost
-    // fix, not a layout change.
+    // ARRAYS, not lists, for everything the series-by-point loops index: a list's
+    // indexing is O(index), which would make them quadratic.
     let categories =
         rows
         |> List.map (fun r -> BindingResolver.projectRowFieldString r spec.XField)
@@ -3279,9 +3278,9 @@ let private seriesData<'Msg>
     let normalized = normalizedApplies spec plotted
     let mutes = plotted |> Array.mapi (fun j _ -> List.contains j muted)
 
-    // Phase 2809 (D38) — a withheld row's values are never read, so they join
-    // the missing ones as `None` here and every reader below treats them alike;
-    // only the placeholder marks and the summary ask which of the two it was.
+    // A withheld row's values are never read (D38), so they join the missing ones as
+    // `None` here and every reader below treats them alike; only the placeholder
+    // marks and the summary ask which of the two it was.
     let withheld = rows |> List.map (isWithheldRow spec.WithheldField) |> List.toArray
 
     let readSeries (s: PlottedSeries) : float option array =
@@ -3295,11 +3294,9 @@ let private seriesData<'Msg>
 
     let m = Array.length series
 
-    // Stacking applies to bars and areas only (Phase 637), and a stack is one
-    // mark's, on one axis, in one group (Phase 3126): series that name no group
-    // share the unnamed one. Values stack as-is by plain cumulative sum per
-    // category — deterministic and total; a negative value simply lowers the
-    // running sum (mixed-sign stacks are a validation concern, not a lowering one).
+    // Only bars and areas stack, and a stack is one mark's, on one axis, in one
+    // group: series that name no group share the unnamed one. Values sum plainly per
+    // category, so a negative one lowers the running sum.
     let stacks: int array array =
         [| 0 .. m - 1 |]
         |> Array.filter (fun j -> plotted.[j].Stacked)
@@ -3320,10 +3317,9 @@ let private seriesData<'Msg>
 
     let shown: float option array array = series |> Array.map Array.copy
 
-    // Per stack and category, the running sums across its series, from 0. A
-    // missing or withheld value adds nothing (Phase 2809): the stack is a sum of
-    // what is drawn. Under `Normalized` every sum is taken over the stack's total,
-    // so the last is 1 exactly, and a total of zero has no shares to draw.
+    // Per stack and category, the running sums across its series, from 0. A missing
+    // or withheld value adds nothing. Under `Normalized` every sum is taken over the
+    // stack's total, so the last is 1 exactly, and a total of zero has no shares.
     for stack in stacks do
         for i in 0 .. n - 1 do
             let value (j: int) =
@@ -3344,9 +3340,6 @@ let private seriesData<'Msg>
                         spans.[j].[i] <- None
                         shown.[j].[i] <- None)
 
-    // Hoisted here from the legend section (Phase 1490): the annotation slot
-    // below is neutralised on the polar arm, so the answer is needed before the
-    // value domain rather than after it.
     let isPie =
         match spec.Kind with
         | ChartKind.Pie
@@ -3373,25 +3366,13 @@ let private seriesData<'Msg>
             |> List.toArray
         | None -> categories
 
-    // ── Data-addressed annotations (Phase 1490 — §4l) ────────────────────────
+    // ── Data-addressed annotations ───────────────────────────────────────────
     //
-    // The reference lines, in DOCUMENT ORDER, which is what `<n>` in the mark id
-    // `annotation|reference|<n>` indexes. The index is per CASE, so a later
-    // member of a different case never renumbers one of these.
-    //
-    // PIE IS EXCLUDED, and neutralised rather than half-applied — the Phase 882
-    // treatment of `xScale`. The polar arm has no value axis, so a value-axis
-    // address names nothing there; drawing a horizontal line across a pie would
-    // be an assertion about a space the picture does not have.
-    //
-    // A NON-FINITE VALUE IS DROPPED HERE, and the lowering stays TOTAL. It
-    // cannot arrive from the wire (the decoder refuses it) and it is refused
-    // pre-emit on the authoring path (FUARAN137), so this filter is the third
-    // gate and not the first: what it buys is that a lowering handed one anyway
-    // — through a construction site neither gate sits on — draws the chart it
-    // can rather than taking `niceDomain`, every gridline and every mark to NaN.
-    // Phase 3126 — an axis of shares runs from 0 to 1, so an address outside it
-    // names no place on the chart and is dropped with the non-finite ones.
+    // The reference lines, in DOCUMENT ORDER: `<n>` in the mark id
+    // `annotation|reference|<n>` counts within this case alone. A pie has no value
+    // axis, so it has none. A non-finite value, or one outside an axis of shares, is
+    // dropped so that the lowering stays TOTAL; the decoder and FUARAN137 refuse it
+    // before it reaches here.
     let addressable (v: float) =
         not (System.Double.IsNaN v || System.Double.IsInfinity v)
         && (not normalized || (v >= 0.0 && v <= 1.0))
@@ -3418,18 +3399,11 @@ let private seriesData<'Msg>
         |> linesOf
         |> Array.length
 
-    // ── Range bands (Phase 1492 — §4l) ───────────────────────────────────────
+    // ── Range bands ──────────────────────────────────────────────────────────
     //
-    // The band subsequence in DOCUMENT ORDER, carrying its per-case index —
-    // `<n>` in `annotation|band|<n>` — because the two arms are resolved in two
-    // different places and a band's identity must not depend on which. A value
-    // band's ends must join the value domain HERE, before `niceDomain`; an x
-    // band's addresses cannot be resolved until the axis form is known, several
-    // hundred lines below. Numbering once, over the whole case, is what keeps
-    // the two halves from inventing two orderings of one list.
-    //
-    // PIE IS NEUTRALISED, as it is for both other members: a polar arm has
-    // neither axis for a band to span.
+    // Numbered ONCE over the whole case, in document order (`<n>` in
+    // `annotation|band|<n>`), because the value bands are resolved here, before
+    // `niceDomain`, and the x bands only when the axis form is known. A pie has none.
     let rangeBandsDeclared: (int * ChartAnnotationRange * TextSource option)[] =
         if isPie then
             [||]
@@ -3443,16 +3417,9 @@ let private seriesData<'Msg>
             |> List.mapi (fun i (range, label) -> i, range, label)
             |> List.toArray
 
-    /// The VALUE-axis bands, as `(index, lo, hi, label)` in the axis's own
-    /// units. `lo`/`hi` are the pair NORMALISED, not the pair as authored: an
-    /// unordered pair is refused pre-emit (FUARAN141) and at the wire boundary,
-    /// so what reaches here backwards came through a construction site neither
-    /// gate sits on — and the lowering's job at that point is to stay TOTAL and
-    /// draw the region the author named, which is the same division of labour
-    /// the non-finite filter and the duplicated-key resolution already draw.
-    ///
-    /// A non-finite end drops the whole band rather than half of it: half a
-    /// band is not a smaller claim, it is a different one.
+    /// The VALUE-axis bands, as `(index, lo, hi, label)` in the axis's own units.
+    /// The pair is NORMALISED, so that a backwards one that passed FUARAN141 still
+    /// draws the region it names, and a non-finite end drops the whole band.
     let valueBands: (int * float * float * TextSource option)[] =
         rangeBandsDeclared
         |> Array.choose (fun (i, range, label) ->
@@ -3461,7 +3428,7 @@ let private seriesData<'Msg>
                 Some(i, min a b, max a b, label)
             | _ -> None)
 
-    // ── The mark channels (Phase 2654, D39) ──────────────────────────────────
+    // ── The mark channels (D39) ──────────────────────────────────
     //
     // A withheld row reads NO channel value: its interval and its size are
     // values of the datum, so they are withheld with it (the path order is a
@@ -3485,7 +3452,7 @@ let private seriesData<'Msg>
                     (readChannel iv.High)
             | _ -> Array.create n None)
 
-    // Phase 3126 — a drawn value's fact id: its fact cell as the text a category is
+    // A drawn value's fact id: its fact cell as the text a category is
     // read as. An empty cell names no fact, and a value with no mark of its own
     // (missing, withheld, a share of nothing) carries none.
     let facts: string option array array =
@@ -3500,9 +3467,8 @@ let private seriesData<'Msg>
         | Some f -> readChannel f |> Array.map (Option.filter (fun v -> v >= 0.0))
         | None -> [||]
 
-    // The path order is read off every row, withheld or not: it is WHERE the row
-    // sits on the path, and a withheld row's missing point then BREAKS the path
-    // there rather than letting it join across the row as if it were absent.
+    // The path order is read off every row, withheld or not: a withheld row's missing
+    // point BREAKS the path there rather than letting it join across the row.
     let pathKeys: float option array =
         match scatterChannel spec spec.PathField with
         | Some f -> rows |> List.map (fun r -> presentValueOf r f) |> List.toArray
@@ -3527,12 +3493,11 @@ let private seriesData<'Msg>
             |> List.toArray
         | _ -> [||]
 
-    /// What the series of one axis are drawn across: both ends of every value,
-    /// and — Phase 2654 — of every interval, on the rule the annotations below
-    /// state: an error bar that ran off the axis would end where the data did not.
+    /// What the series of one axis are drawn across: both ends of every value and of
+    /// every interval.
     // An axis that starts at zero spans where each mark starts as well as where it
-    // ends. One scaled any other way (Phase 3127, D91) carries lines and points alone,
-    // whose value is their one end.
+    // ends. One scaled any other way (D91) carries lines and points alone, whose
+    // value is their one end.
     let drawnOn (secondary: bool) : float list =
         let fromZero = (if secondary then spec.Y2Scale else spec.YScale).IsNone
 
@@ -3548,7 +3513,7 @@ let private seriesData<'Msg>
                           yield! [ fst ends; snd ends ] ]
 
     // An axis whose every series is muted keeps the numbers it had, rather than
-    // taking ticks nothing is read against (Phase 3128, D92).
+    // taking ticks nothing is read against (D92).
     let drawnOn (secondary: bool) : float list =
         match drawnOn secondary with
         | [] when Array.contains true mutes ->
@@ -3565,7 +3530,7 @@ let private seriesData<'Msg>
         | [], _ -> 0.0, 0.0
         | values, _ -> List.min values, List.max values
 
-    // Phase 3129 (D94) — a handle on a value the chart draws. A row the data has not got,
+    // D94 — a handle on a value the chart draws. A row the data has not got,
     // and one that is missing, withheld or muted, has none, and widens nothing.
     let handles: DrawnHandle array =
         spec.Handles
@@ -3607,20 +3572,12 @@ let private seriesData<'Msg>
     let allValues =
         let vs = drawnOn false @ reachedOn false
 
-        // §4l rule 3 — AN ADDRESS PARTICIPATES IN THE DOMAIN IT ADDRESSES, on
-        // the same terms the series data does, and BEFORE `niceDomain` runs. A
-        // threshold above every bar is still drawn, and the axis says so; the
-        // alternative (clamping the line to the data's own domain) would draw a
-        // line at a value that is not the value declared, which is worse than
-        // not drawing it at all.
+        // AN ADDRESS PARTICIPATES IN THE DOMAIN IT ADDRESSES, on the terms the series
+        // data does and before `niceDomain` runs: a threshold above every bar is drawn
+        // where it is, and the axis reaches it.
         let vs = vs @ [ for v, _ in referenceLines -> v ]
 
-        // Phase 1492 — a value band's BOTH ends join the domain, on exactly the
-        // same rule. A tolerance band whose upper edge sits above every datum is
-        // still drawn whole, and the axis says so; clipping it at the data's own
-        // maximum would draw a band that ends where the author did not end it,
-        // which is the misreading the reference line's own widening exists to
-        // prevent.
+        // A value band's BOTH ends join the domain, on the same rule.
         let vs =
             vs
             @ [ for _, lo, hi, _ in valueBands do
@@ -3672,7 +3629,7 @@ let private seriesData<'Msg>
       DataMax = dataMax
       RightExtent = rightExtent }
 
-/// Phase 3127 (D91) — how a value axis is scaled: its domain, its ticks and where a
+/// D91 — how a value axis is scaled: its domain, its ticks and where a
 /// value stands on it. A scale here is one `appliedMembers` has let through, and
 /// `None` is the linear axis from zero.
 module private ValueScale =
@@ -3779,7 +3736,7 @@ module private ValueScale =
         | Some ChartYScale.IncludeZero
         | None -> niceDomain targetTicks (min 0.0 lo) (max 0.0 hi)
 
-/// A number on a logarithmic axis (Phase 3127, D91), where one step's precision fits
+/// A number on a logarithmic axis (D91), where one step's precision fits
 /// no two ticks: three significant figures and no trailing zeros, with the decimals
 /// the chart's format declares as the fewest. `lettered` gives each value of a
 /// thousand or more its own letter, for an axis tall enough to need them. A value
@@ -3836,16 +3793,16 @@ type private ValueAxis =
         /// A value as every readout writes it.
         TipValueText: float -> string
         DatumTip: string -> string -> float -> DrawStyle -> DrawStyle
-        /// Phase 2654 — a datum's readout with a trailing part (a sized point's
+        /// A datum's readout with a trailing part (a sized point's
         /// size), in the same separator.
         DatumTipWith: string -> string -> float -> string -> DrawStyle -> DrawStyle
-        /// Phase 2654 — an interval's readout: "Series · Category · low – high".
+        /// An interval's readout: "Series · Category · low – high".
         IntervalTip: string -> string -> float -> float -> DrawStyle -> DrawStyle
         SeriesTip: string -> DrawStyle -> DrawStyle
-        /// Phase 3126 — the right axis, where a series is read against one: the
+        /// The right axis, where a series is read against one: the
         /// same record in its own format, its zero at the height of this one's.
         Right: ValueAxis option
-        /// Phase 3127 (D91) — the scale it is drawn on; `None` is the linear axis from
+        /// D91 — the scale it is drawn on; `None` is the linear axis from
         /// zero.
         Scale: ChartYScale option
         /// Where a value stands along the axis, in units a linear rule can place: the
@@ -3855,16 +3812,16 @@ type private ValueAxis =
         /// that one line may mark it. False where either is scaled any other way than
         /// from zero (D91).
         SharedZero: bool
-        /// Phase 3130 (D95) — how an axis of dates that runs ACROSS writes its ticks: each
+        /// D95 — how an axis of dates that runs ACROSS writes its ticks: each
         /// one's own words, and those of the day it is in where they go in a row beneath.
         Dated: ((float -> string) * (float -> string) option) option
     }
 
-/// Phase 3126 (D90) — two axes on one set of gridlines. Each keeps its own nice
-/// step, and both take the larger count of steps above zero and the larger count
-/// below it, so zero is at one height and every tick of either is level with a
-/// tick of the other. The ticks are whole steps, unrounded: a rate's step is
-/// often finer than the two decimals `niceDomain` rounds its own to.
+/// Two axes on one set of gridlines (D90). Each keeps its own nice step, and both
+/// take the larger count of steps above zero and the larger count below it, so
+/// zero is at one height and every tick of either is level with a tick of the
+/// other. The ticks are whole steps, unrounded: a rate's step is often finer than
+/// the two decimals `niceDomain` rounds its own to.
 let private levelledDomains
     (left: float * float * float * float list)
     (right: float * float * float * float list)
@@ -3897,18 +3854,18 @@ let private axisOver
         | Some(ChartYScale.SymLog _) -> true
         | _ -> false
 
-    // ── Value-axis number formatting (Phase 876) ──
-    // The declared meaning (`ChartSpec.ValueFormat`) chooses the arms; the
-    // style chooses whether a large magnitude is stated once as a display unit;
-    // the tick STEP chooses the precision. The unit is resolved from the
-    // PRINTED magnitude, so a `Percent` axis is measured after its ×100.
+    // ── Value-axis number formatting ──
+    // The declared meaning (`ChartSpec.ValueFormat`) chooses the arms, the style
+    // whether a large magnitude is stated once as a display unit, and the tick STEP
+    // the precision. The unit is resolved from the PRINTED magnitude, so a `Percent`
+    // axis is measured after its ×100.
     let yDisplayUnit =
         let unit =
             resolveDisplayUnit style valueFormat (max (abs niceLo) (abs niceHi) * formatValueScale valueFormat)
 
         // A logarithmic axis has no one unit its ticks share. A fitted one may span so
         // little of its values' size that the unit would take three decimals to tell two
-        // ticks apart, and then the plain numbers are shorter (Phase 3127, D91).
+        // ticks apart, and then the plain numbers are shorter (D91).
         if
             logarithmic
             || scale = Some ChartYScale.FitData
@@ -3931,61 +3888,29 @@ let private axisOver
             formatValue valueFormat yDisplayUnit.Divisor yDisplayUnit.DropSymbol yStep v
             + yDisplayUnit.TickSuffix
 
-    // ── Hover readout (Phase 883) ────────────────────────────────────────────
+    // ── Hover readout ────────────────────────────────────────────────────────
     //
-    // THE TIP IS WHERE FULL PRECISION LIVES. Phase 881 deferred label precision
-    // to here for a reason it wrote down: "a label more precise than its own
-    // axis is a chart disagreeing with itself". A printed data label therefore
-    // goes through `yTickText` — the axis's own formatter, the axis's step
-    // precision, the axis's display unit — and reads *roughly where*. The tip
-    // answers the different question, *what exactly is this*, so it takes the
-    // opposite three decisions, deliberately:
-    //
-    //   * UNSCALED by the display unit. An axis in millions scales once and
-    //     says so in its unit slot; a tooltip has no unit slot beside it, and
-    //     "1.2" with the "millions" three inches away is a number a reader can
-    //     misread. The tip prints the raw magnitude.
-    //   * THE DATUM'S OWN PRECISION, not the tick step's — the smallest number
-    //     of decimals that reproduces the value exactly (capped at 6, and
-    //     tolerant of float noise, so 0.1 + 0.2 reads "0.3" and not
-    //     "0.30000000000000004"). An author's EXPLICIT `Format.Number d` /
-    //     `Format.Percent d` still wins: a declared precision is a statement
-    //     about the data, not about the axis, so it holds in both places.
-    //   * THE CURRENCY SYMBOL IS KEPT. The ticks drop it because the axis-unit
-    //     label states it once; a tip stands alone and must say what it is.
-    //
-    // Everything else is the shared formatter (`formatValue`), so thousands
-    // grouping, the round-half-up rule, the `%` suffix and the sign placement
-    // are one implementation across ticks, labels and tips.
-    //
-    // Phase 3126 — a SHARE is a quotient, with no precision of its own to give,
-    // so its readout states one: a tenth of a percent.
+    // A tick or a data label says roughly where; the tip says exactly what. So the
+    // tip is UNSCALED by the display unit, KEEPS the currency symbol, and takes the
+    // DATUM'S OWN precision: the fewest decimals that reproduce it, at most 6, unless
+    // the format declares them. A SHARE is a quotient with no precision of its own,
+    // so its readout gives a tenth of a percent.
     let tipValueText (v: float) : string =
         if shares then
             exactValueText (Some(Format.Percent(Some 1))) v
         else
             exactValueText valueFormat v
 
-    /// The readout for a PER-DATUM mark (a bar, a stack segment, a wedge, a
-    /// scatter point): "Series · Category · value". Both leading parts are
-    /// untrusted strings straight off the data feed — the renderer's XML escape
-    /// is what makes that safe, and it is audited (SANITIZATION.md).
-    ///
-    /// The series name is the one the LEGEND gives it (`PlottedSeries.Words`),
-    /// not the capitalised axis title: the legend is what a reader
-    /// cross-references a colour against, so the tip agrees with the legend.
+    /// The readout for a PER-DATUM mark (a bar, a stack segment, a wedge, a scatter
+    /// point): "Series · Category · value", the series by the name the LEGEND gives it
+    /// (`PlottedSeries.Words`). Both leading parts are untrusted strings off the data
+    /// feed, made safe by the renderer's XML escape.
     let datumTip (seriesField: string) (categoryKey: string) (v: float) (style: DrawStyle) : DrawStyle =
         withTip (seriesField + tipSeparator + categoryKey + tipSeparator + tipValueText v) style
 
-    /// The readout for a SERIES-LEVEL mark (a line, an area band or its edge).
-    /// THE TIP'S GRANULARITY FOLLOWS THE MARK'S IDENTITY GRANULARITY — Phase
-    /// 642 gives one `MarkId` to the whole polyline because one element IS the
-    /// whole series, and a single `<title>` on it cannot honestly name one
-    /// point's value: SVG resolves the tooltip per ELEMENT, so whichever value
-    /// was chosen would be reported for a hover anywhere along the line. The
-    /// series name is what that element actually is, so that is what it says.
-    /// Per-point readouts on a line need per-point elements, which is geometry
-    /// this phase does not add.
+    /// The readout for a SERIES-LEVEL mark (a line, an area band or its edge): the
+    /// series name alone. One element is the whole series, so no one point's value
+    /// would be true of a hover anywhere along it.
     let seriesTip (seriesField: string) (style: DrawStyle) : DrawStyle = withTip seriesField style
 
     let datumTipWith (seriesField: string) (categoryKey: string) (v: float) (suffix: string) (style: DrawStyle) =
@@ -4080,7 +4005,7 @@ type private CategoryAxis =
     {
         /// A `Scatter`'s or a `Histogram`'s axis: continuous, over numbers.
         IsNumericX: bool
-        /// A continuous axis over dates, or over instants (Phase 3127, D91).
+        /// A continuous axis over dates, or over instants (D91).
         IsTemporal: bool
         /// Each marker's place: a category's index, or a day or an instant in the axis's
         /// own units. `XBands` is addressed the same way.
@@ -4092,17 +4017,17 @@ type private CategoryAxis =
         XNiceHi: float
         XTicks: float list
         XTickText: float -> string
-        /// Phase 3127 (D91) — for an `Instant` axis ticked within the day, a tick's time
+        /// D91 — for an `Instant` axis ticked within the day, a tick's time
         /// and its day apart, so the day can be written once under the ticks it covers.
         XClock: ((float -> string) * (float -> string)) option
-        /// Phase 3128 (D92) — the window the axis is drawn over, as places on it (two
+        /// D92 — the window the axis is drawn over, as places on it (two
         /// categories' indices, or two values): `None` is the whole axis.
         Window: (float * float) option
         /// Where an end of a window falls on the axis.
         PlaceOf: ChartStop -> float option
         /// Each row's own stretch of the axis: a point, except for a bin.
         Places: (float * float) array
-        /// Phase 3130 (D95) — the rows whose bars stand on a time axis, whose slots the
+        /// D95 — the rows whose bars stand on a time axis, whose slots the
         /// axis is inset for; 0 where it draws no bar. A facet grid's panels share one.
         BarRows: int
     }
@@ -4127,36 +4052,20 @@ let private categoryAxis<'Msg>
     let categories = data.Categories
     let rangeBandsDeclared = data.RangeBandsDeclared
 
-    // ── Linear x-scale (Phase 636 — the Scatter arm's numeric x axis) ──
-    // Scatter reads the x-field NUMERICALLY and plots on a linear x-domain (the
-    // first non-band x-scale arm). The domain is NOT zero-anchored — a scatter's
-    // x range carries no baseline semantics (the y domain stays zero-anchored
-    // with the other arms, deliberately: one shared y-domain rule).
+    // ── The numeric x axis ──
+    // A continuous axis over numbers. Its domain is NOT zero-anchored: a scatter's x
+    // range carries no baseline.
     let isNumericX = ChartColumns.hasNumberAxis spec
 
-    // ── Temporal x-scale (Phase 882 — the SECOND non-band x-scale) ──
+    // ── The temporal x axis ──
     //
-    // DECLARED, never inferred. `ChartSpec.XScale = Temporal` is the author
-    // saying "this column is dates"; the language then GROUNDS that claim
-    // against the statically-known column type (FUARAN097) wherever it can.
-    // Inference was the alternative and is wrong twice over: the schema is
-    // statically known only for an embedded table with an EMPTY pipeline
-    // (FUARAN086's window), so an inferred axis would make the same tree draw a
-    // band axis or a temporal one depending on where its rows came from — a
-    // picture that depends on data PROVENANCE — and sniffing the cell strings
-    // for an ISO-8601 shape is the guess-dressed-as-a-rule §4e refused. Absent
-    // is `Category`, which is every pre-882 chart, byte-for-byte.
-    //
-    // Pie is excluded because it HAS no x axis: a temporal declaration there is
-    // dead intent the polar arm cannot honour, and neutralising it here keeps
-    // the pie geometry free of a scale it never reads.
+    // DECLARED (`ChartSpec.XScale`), never inferred from the cells, so the picture
+    // never depends on where its rows came from. A pie has no x axis and ignores it.
     let isTemporal = drawsTimeAxis spec
 
-    /// Each row's x as a DAY NUMBER, read off the same string projection the
-    /// band arms label with — which is exactly the canonical ISO-8601 form a
-    /// `Cell.Date` / `Cell.Timestamp` carries through the row bridge. So the
-    /// mark identity below keeps the ISO string while the geometry uses the
-    /// integer, and neither has to be derived from the other.
+    /// Each row's place on a time axis, read off the string projection the band arms
+    /// label with, which is the cell's canonical ISO-8601 form: the mark identities
+    /// keep that string while the geometry uses the number.
     let isInstant = spec.XScale = Some ChartXScale.Instant
 
     let timeValues: float[] =
@@ -4165,35 +4074,16 @@ let private categoryAxis<'Msg>
         else
             [||]
 
-    // ── Event markers (Phase 1491 — §4l) ─────────────────────────────────────
+    // ── Event markers ────────────────────────────────────────────────────────
     //
-    // The vertical half of the annotation family, in DOCUMENT ORDER within its
-    // own case — which is what `<n>` in the mark id `annotation|event|<n>`
-    // indexes, and why a reference line landing between two of these never
-    // renumbers them.
+    // In DOCUMENT ORDER within their own case (`annotation|event|<n>`). A chart
+    // admits ONE address form: a `Category` key on a band axis, whose place is the
+    // band's index, or a date on a time axis, whose place is the day or the instant.
+    // A pie and a numeric x have neither, so they draw none.
     //
-    // ONE FORM PER CHART, which is what lets the resolved address be a single
-    // `int`. §4l rule 1 admits a `Category` key on a BAND axis and a `Date`
-    // under a TEMPORAL one, and those two axes are mutually exclusive — so every
-    // marker this lowering admits carries the chart's one form, and the int is a
-    // BAND INDEX under `bandX` and a DAY NUMBER under `isTemporal`.
-    //
-    // PIE IS NEUTRALISED and Scatter's numeric x admits neither form, on Phase
-    // 1490's treatment of the value-axis address and Phase 882's of `xScale`
-    // before it: a polar arm has no x axis at all, and a continuous NUMERIC x
-    // has neither bands to name nor a calendar to name a day in. Drawing at a
-    // position the axis does not have would be an assertion about a space the
-    // picture lacks.
-    //
-    // THE DROPS HERE ARE THE THIRD GATE, not the first. A mismatched form is
-    // refused pre-emit (FUARAN139) and an unparseable date at the wire boundary
-    // and pre-emit both (FUARAN140); an ungrounded or duplicated key is
-    // FUARAN138. What the filtering buys is that a lowering handed one anyway —
-    // through a construction site none of those sits on — stays TOTAL and draws
-    // the chart it can. A DUPLICATED key resolves to the FIRST matching band,
-    // deterministically: the picture is then well-defined even though the
-    // validator is right to refuse it, which is exactly the division of labour
-    // the non-finite filter above already draws.
+    // Whatever names no place is dropped, so that the lowering stays TOTAL; FUARAN138,
+    // 139 and 140 refuse it earlier. A DUPLICATED key resolves to the FIRST matching
+    // band.
     let bandX =
         not isTemporal
         && not isNumericX
@@ -4216,19 +4106,10 @@ let private categoryAxis<'Msg>
             | _ -> Option.None)
         |> List.toArray
 
-    /// The X-AXIS bands (Phase 1492), as `(index, from, to, label)` with the two
-    /// addresses RESOLVED to the chart's one form — a band index under `bandX`,
-    /// a day number under `isTemporal` — exactly as `eventMarkers` resolves its
-    /// single address, and for the same reason: §4l rule 1 makes the two axis
-    /// forms mutually exclusive, so one `int` per end is the whole vocabulary.
-    ///
-    /// BOTH ENDS MUST BE THE SAME FORM. A `Category` paired with a `Date` is a
-    /// mismatch FUARAN139 refuses; here it simply yields no band, because half a
-    /// pair addresses no interval.
-    ///
-    /// The pair is NORMALISED (`min`/`max`) on `valueBands`' argument: an
-    /// unordered pair is refused by two gates upstream, and a lowering handed
-    /// one anyway draws the region named rather than an inverted rectangle.
+    /// The X-AXIS bands, as `(index, from, to, label)`, each end resolved as an event
+    /// marker's address is. BOTH ENDS MUST BE THE SAME FORM: a mismatched pair
+    /// (FUARAN139) addresses no interval and yields no band. The pair is NORMALISED,
+    /// as a value band's is.
     let xBands: (int * float * float * TextSource option)[] =
         let resolve (at: ChartAnnotationX) : float option =
             match at with
@@ -4246,11 +4127,9 @@ let private categoryAxis<'Msg>
                 | _ -> Option.None
             | _ -> Option.None)
 
-    /// The x axis is CONTINUOUS (Phase 903's split) on exactly two arms: the
-    /// Scatter arm's numeric x and a temporal x. Everything keyed off this —
-    /// tick marks AT the value, vertical gridlines, marks placed by value rather
-    /// than by band index — follows from that one property rather than from a
-    /// list of kinds.
+    /// Whether the x axis is CONTINUOUS. Tick marks at the value, vertical gridlines
+    /// and marks placed by value all follow from this one property, never from a list
+    /// of kinds.
     let isContinuousX = isNumericX || isTemporal
 
     let xValues =
@@ -4259,15 +4138,15 @@ let private categoryAxis<'Msg>
         elif spec.Kind = ChartKind.Histogram then
             data.Bins |> Array.map (fun (lo, hi) -> (lo + hi) / 2.0)
         elif isNumericX then
-            // A MISSING x (Phase 2809) has no position: it is NaN here, read by
-            // nothing but the domain's filter below and the marks' skip.
+            // A MISSING x has no position: it is NaN here, read by nothing but the domain's
+            // filter below and the marks' skip.
             rows
             |> List.map (fun r -> presentValueOf r spec.XField |> Option.defaultValue nan)
             |> List.toArray
         else
             [||]
 
-    // ── The window (Phase 3128, D92) ─────────────────────────────────────────
+    // ── The window (D92) ─────────────────────────────────────────
     //
     // A zoomed chart is every row placed over a shorter axis and then cut at the
     // plot's edges (`PlotCut`), so what is drawn inside the window is what the whole
@@ -4293,28 +4172,15 @@ let private categoryAxis<'Msg>
         |> Option.filter (fun _ -> bandX || isContinuousX)
         |> Option.bind (resolveWindow isContinuousX placeOf places)
 
-    /// §4l rule 3 on the X axis — A TEMPORAL ADDRESS ENTERS THE EXTENT, before
-    /// the ticks are chosen, on the same terms the row dates do. A launch marked
-    /// a month after the last datum is still drawn, and the axis says so; the
-    /// alternative would clamp it to the data's own last day, drawing the event
-    /// at a date that is not the date declared.
-    ///
-    /// A CATEGORY ADDRESS WIDENS NOTHING, and the asymmetry is §4l's rather than
-    /// an inconsistency: a band axis's domain IS the set of keys in the rows, so
-    /// a key outside it is not a wider axis but an ungrounded reference — which
-    /// is why that form is grounded (FUARAN138) and this one is not.
-    ///
-    /// This does NOT reopen §4h's no-nicing rule: the marker's day joins the
-    /// data whose extent the domain is, and the domain is still not snapped
-    /// outward to a calendar boundary.
+    /// The times the domain is the extent of: the rows', and every temporal address,
+    /// which joins before the ticks are chosen, so a marker a month after the last
+    /// datum is drawn at its own date. A CATEGORY address widens nothing: a key no row
+    /// holds is an ungrounded reference (FUARAN138), not a wider axis.
     let domainTimes: float[] =
         match window with
         | Some(lo, hi) when isTemporal -> [| lo; hi |]
         | _ when isTemporal ->
-            // Phase 1492 — a temporal BAND's two days join the extent on the
-            // same rule, and it is the sharper case: a recession band whose end
-            // lies past the last datum would otherwise be silently truncated at
-            // the plot's right edge, which reads as the recession ENDING there.
+            // A temporal BAND's two ends join the extent on the same rule.
             Array.concat
                 [ timeValues
                   eventMarkers |> Array.map fst
@@ -4327,9 +4193,8 @@ let private categoryAxis<'Msg>
     /// the axis's granularity.
     let temporalStep: Instants.Step option =
         if isTemporal then
-            // `domainDays`, not `dayValues` — the extent the ticks are chosen
-            // for includes any event marker's own date (§4l rule 3), so a rung
-            // is picked for the axis the reader will actually see.
+            // The extent with the annotations in it (`domainTimes`), so the rung is picked
+            // for the axis the reader sees.
             let maxTicks = int style.TargetTickCount + 1
 
             if isInstant then
@@ -4347,18 +4212,16 @@ let private categoryAxis<'Msg>
             let lo, hi = Instants.domain domainTimes
             lo, hi, 1.0, Instants.ticks step lo hi
         | Some(Instants.Step.Calendar step) ->
-            // The domain is the data's own extent (rule 2) — deliberately NOT
-            // nice-d outward — and the ticks are the calendar-aligned instants
-            // inside it. `xStep` carries the rung's NOMINAL length, which is
-            // what the label format reads.
+            // The domain is the data's own extent, NOT snapped outward, and the ticks are the
+            // calendar-aligned instants inside it. `xStep` carries the rung's NOMINAL length,
+            // which is what the label format reads.
             let lo, hi = Temporal.domain (Array.map int domainTimes)
 
             float lo, float hi, Temporal.nominalDays step, (Temporal.ticks step lo hi |> List.map float)
         | _ ->
             if isNumericX then
-                // Phase 2654 — an x reference line's value joins the x domain,
-                // §4l rule 3 on the x axis: a quadrant line beyond every point is
-                // still drawn, and the axis says so.
+                // An x reference line's value joins the x domain, as a value address joins the
+                // value domain.
                 let presentXs =
                     Array.append
                         ((if spec.Kind = ChartKind.Histogram then
@@ -4379,16 +4242,9 @@ let private categoryAxis<'Msg>
             else
                 0.0, 1.0, 1.0, []
 
-    // The Scatter arm's x IS a value axis, so its ticks take the same canonical
-    // formatter (Phase 876) — thousands separators + step-derived decimals.
-    // `ValueFormat` is deliberately NOT applied to it: one declared meaning
-    // cannot be true of two different measures (a "height vs weight" scatter
-    // does not have pounds on both axes), and there is no second axis-unit slot
-    // to state an x display unit in until the axis-title phase lands.
-    //
-    // A TEMPORAL tick takes the calendar label instead (Phase 882) — the same
-    // one-formatter-per-axis discipline over a different vocabulary: the number
-    // formatter has nothing true to say about a date.
+    // One formatter an axis: a numeric x takes the canonical number formatter, a
+    // temporal one the calendar's label. `ValueFormat` is deliberately NOT applied to
+    // a numeric x: it states the meaning of the values, and x is another measure.
     let xTickText (v: float) : string =
         match temporalStep with
         | Some step when isInstant -> Instants.label step v
@@ -4440,7 +4296,7 @@ type private Frame =
         WidestOf: string seq -> float
         XTitle: TextSource option
         YTitle: TextSource option
-        /// Phase 3127 (D91) — what each title says of its axis, after its own words and
+        /// D91 — what each title says of its axis, after its own words and
         /// kept when they are cut: the scale, or that the times are UTC.
         XTitleSuffix: string
         YTitleSuffix: string
@@ -4449,19 +4305,19 @@ type private Frame =
         MarginTop: float
         YTickLabelText: float -> string
         PlotX0: float
-        /// Phase 3126 — the right axis's title, its tick text as drawn, and the
+        /// The right axis's title, its tick text as drawn, and the
         /// width its ticks and title take beside the plot: 0 with no right axis.
         Y2Title: TextSource option
         Y2TickLabelText: float -> string
         Y2Band: float
         /// The pie's values, one per category; `None` is missing or withheld
-        /// (Phase 2809) and takes no share of the total.
+        /// and takes no share of the total.
         PieValues: float option array
         PieRefused: bool
         PieFractions: float array
     }
 
-/// What an axis's title says of its scale (Phase 3127, D91): a logarithmic axis read as
+/// What an axis's title says of its scale (D91): a logarithmic axis read as
 /// a linear one is misread, and its ticks alone are easily missed.
 let private scaleWords (axis: ValueAxis) : string =
     match axis.Scale with
@@ -4489,13 +4345,11 @@ let private frame<'Msg>
     let isTemporal = categoryAxis.IsTemporal
     let isInstant = isTemporal && spec.XScale = Some ChartXScale.Instant
 
-    // ── Text-metric layout (Phase 879) ───────────────────────────────────────
+    // ── Text-metric layout ───────────────────────────────────────────────────
     //
-    // Everything below reads `TextMetrics` and nothing reads a font. The four
-    // decisions, in dependency order: the LEFT margin (from the widest formatted
-    // y tick), the band pitch that follows from it, the category-label TILT
-    // (from the widest category name against that pitch), and the BOTTOM margin
-    // the chosen tilt needs to fall into.
+    // Everything below reads `TextMetrics` and nothing reads a font. In dependency
+    // order: the LEFT margin (from the widest y tick), the band pitch that follows,
+    // the category labels' TILT against that pitch, and the BOTTOM margin it needs.
 
     let tickSize = style.TickFontSize
     let titleSize = style.TitleFontSize
@@ -4505,21 +4359,11 @@ let private frame<'Msg>
     let widestOf (texts: string seq) : float =
         texts |> Seq.fold (fun acc t -> max acc (TextMetrics.width tickSize t)) 0.0
 
-    // ── Axis names + subtitle (Phase 878) ────────────────────────────────────
+    // ── Axis names + subtitle ────────────────────────────────────────────────
     //
-    // Resolved HERE, before any margin, because both margins have to reserve a
-    // line for text whose presence is decided by these three fields — the left
-    // margin for the rotated y-axis title, the top margin for the subtitle. The
-    // same dependency Phase 879 established when the bottom margin started
-    // reserving the x-axis title's line.
-    /// Phase 882 wires §4e's date-axis rule: a SELF-EVIDENT DATE AXIS SUPPRESSES
-    /// ITS DEFAULT TITLE — an axis reading "Jan Feb Mar" does not need the word
-    /// "Date" beneath it. Two boundaries, both stated when the rule was written
-    /// down and both kept: it applies to the FALLBACK only (an explicit `XTitle`
-    /// is the author overriding the default and always draws), and it suppresses
-    /// the TITLE, never the axis. The declaration is what made it wirable —
-    /// nothing before 882 could tell a date column from a string one, which is
-    /// why 878 recorded the rule instead of shipping it.
+    // Resolved before any margin, because the margins reserve a line for each.
+    /// The x title, falling back to the capitalised field name. A date axis is
+    /// self-evident and suppresses that FALLBACK; an explicit `XTitle` always draws.
     let xTitle =
         if isInstant && Option.isNone spec.XTitle then
             Some(TextSource.Literal "UTC")
@@ -4528,15 +4372,8 @@ let private frame<'Msg>
         else
             axisTitleOf spec.XTitle spec.XField
 
-    // The y fallback is the capitalised FIRST y-field (Phase 3126: the first
-    // series read against that axis, by its label where it has one; and on an
-    // axis of shares, which measures no series, what it does measure). It is the honest answer
-    // to "what is on this axis", where the retired `"Value"` literal named
-    // neither the measure nor its unit — and it makes ONE rule cover both axes
-    // rather than a rule for x and a constant for y. The multi-series chart is
-    // the case it serves least well; there the legend already names every
-    // series, and an author plotting genuinely different measures should
-    // declare `YTitle`, which is precisely why the field exists.
+    // The y fallback is the first series read against that axis, by its label where it
+    // has one; an axis of shares says what it measures.
     let titleOn (secondary: bool) (declared: TextSource option) : TextSource option =
         match data.Plotted |> Array.tryFind (fun s -> s.Secondary = secondary) with
         | Some first -> axisTitleOf (declared |> Option.orElse first.Label) first.Field
@@ -4554,11 +4391,8 @@ let private frame<'Msg>
         | None -> None
 
     // ── Top margin ──
-    // A subtitle takes one line under the visible title, and EVERYTHING below
-    // it in the top band moves down by exactly that line: the legend row, the
-    // display-unit slot, and the plot itself (so on the Pie arm the wedge
-    // centre moves too). Reserved only when a subtitle is present, so a chart
-    // without one keeps the pre-878 layout byte-for-byte.
+    // A subtitle takes one line under the visible title, and EVERYTHING below it in
+    // the top band moves down by exactly that line. Reserved only when it is present.
     let subtitleBand =
         match spec.Subtitle with
         | Some _ -> TextMetrics.lineHeight subtitleSize style.TextLineHeightFactor
@@ -4567,19 +4401,14 @@ let private frame<'Msg>
     let marginTop = r2 (style.MarginTop + subtitleBand)
 
     // ── Left margin ──
-    // The tick column must clear `TickLabelGap` from the spine and
-    // `AxisLabelPadding` from the canvas edge. The ceiling is a share of the
-    // canvas; a tick column that would breach it is TRUNCATED (never allowed to
-    // eat the plot), which is why the truncation budget is derived from the
-    // ceiling — a constant — and not from the margin it is about to decide.
+    // The tick column clears `TickLabelGap` from the spine and `AxisLabelPadding` from
+    // the canvas edge. A column that would breach the ceiling is TRUNCATED, to a
+    // budget derived from the ceiling, never from the margin it is about to decide.
     let leftCeiling = style.MarginLeftMaxShare * style.Width
 
-    // Phase 878 — the rotated y-axis title occupies one LINE of the left
-    // margin, outboard of the tick column. Only its line height (plus the
-    // padding beside it) is reserved here: the title is rotated, so its LENGTH
-    // runs vertically and is bounded against the plot height further down. That
-    // is what keeps this acyclic — exactly the shape Phase 879 gave the x-axis
-    // title's line in the bottom margin.
+    // The rotated y title takes one LINE of the left margin, outboard of the ticks.
+    // Its LENGTH runs vertically and is bounded against the plot's height later, which
+    // is what keeps this acyclic.
     let titleBandOf (title: TextSource option) : float =
         match title with
         | Some _ -> lineHeight + style.AxisLabelPadding
@@ -4605,10 +4434,10 @@ let private frame<'Msg>
 
     let plotX0 = marginLeft
 
-    // ── The right axis's band (Phase 3126, D90) ──
-    // The left margin's own rule turned: the ticks clear the spine and the outer
-    // edge by the same constants, the title takes one line outboard of them, and
-    // the same ceiling truncates a column that would eat the plot.
+    // ── The right axis's band (D90) ──
+    // The left margin's own rule turned: the ticks clear the spine and the outer edge
+    // by the same constants, the title takes one line outboard of them, and the same
+    // ceiling truncates a column that would eat the plot.
     let y2TickLabelText, y2Band =
         match valueAxis.Right with
         | None -> (fun _ -> ""), 0.0
@@ -4624,31 +4453,17 @@ let private frame<'Msg>
 
             text, r2 (min leftCeiling required)
 
-    // ── Legend placement (Phase 880; BAND overflow fallback 2026-08-18) ──────
+    // ── The pie's shares ─────────────────────────────────────────────────────
     //
-    // ONE legend with four placements, resolved HERE — AFTER the left margin,
-    // whose `plotX0` is where a band packs FROM, and before the plot's right
-    // edge, because a `Right` legend's column width is an INPUT to the plot
-    // rectangle and a `Bottom` legend's band is an input to the bottom margin.
-    // Same acyclicity discipline the text metrics established: everything the
-    // layout reads is computed before the layout that reads it. Phase 880
-    // resolved this block above ALL the margins; the overflow rule moved it
-    // below the LEFT one, because that is where the band's available width
-    // comes from. Nothing between the two reads the legend, so the block moved
-    // whole and not one term of it changed.
-    //
-    // The pie arm's shares are resolved here for the same reason: its legend
-    // labels carry them ("name (NN%)"), so they are layout input, not output.
-    // (`isPie` itself moved UP to the value-domain block in Phase 1490, which
-    // needs the same answer earlier; nothing else about this block changed.)
+    // Resolved here because the pie's legend labels carry them ("name (NN%)"), so they
+    // are an input to the layout. The legend itself is placed after the left margin,
+    // where a band packs FROM, and before the plot's edges, which it moves.
     let pieValues = if isPie && m = 1 then series.[0] else [||]
 
     let pieTotal = pieValues |> Array.choose id |> Array.sum
 
-    // The Phase-638 bounded-v1 guard, unchanged and merely lifted: exactly one
-    // series, no negative value, a positive total. A refused pie draws no
-    // geometry AND no legend — a legend for a picture that was refused would be
-    // a claim about data the drawing declined to show.
+    // Exactly one series, no negative value and a positive total, or no geometry is
+    // drawn AND no legend: a legend would claim data the drawing declined to show.
     let pieRefused =
         isPie
         && (m <> 1
@@ -4690,18 +4505,18 @@ let private frame<'Msg>
 type private LegendLayout =
     {
         LegendEntries: (string * string) array
-        /// Phase 3126 — the entries drawn as a label whose text is not known here
+        /// The entries drawn as a label whose text is not known here
         /// (a bound or a translated one), index-aligned: it is drawn as authored,
         /// and measured by the column's name.
         LegendLabels: TextSource option array
-        /// Phase 3126 — whether each entry's swatch is a short line in the series'
+        /// Whether each entry's swatch is a short line in the series'
         /// own stroke rather than a square.
         LineSwatches: bool array
-        /// Phase 2809 — each entry's swatch paint, index-aligned with
+        /// Each entry's swatch paint, index-aligned with
         /// `LegendEntries`: the entry's colour, or, for a WITHHELD pie category,
         /// the outlined placeholder carrying that datum's mark and readout.
         SwatchStyles: DrawStyle array
-        /// Phase 3128 — the entries of muted series, drawn hollow and faint.
+        /// The entries of muted series, drawn hollow and faint.
         Muted: bool array
         /// Each entry's row and x in a band.
         BandPlaces: (int * float) array
@@ -4734,21 +4549,12 @@ let private legendLayout<'Msg>
     let pieRefused = frame.PieRefused
     let pieFractions = frame.PieFractions
 
-    /// The legend's rows in draw order — `(colour, label)`. TWO sources, ONE
-    /// shape, which is what Phase 880 unified: the cartesian arms legend their
-    /// SERIES and only when there is more than one (with a single series the
-    /// title already names it — the pre-880 rule, preserved exactly), while the
-    /// pie arm legends its CATEGORIES, which is why a single-series pie legends
-    /// and a single-series bar does not. Before this phase these were two
-    /// separate emitters with two separate constant sets, and only one of them
-    /// could honour a position.
-    // Phase 3126 — a series is legended when there is another beside it, or when
-    // its name must say a role or an axis. Where the chart draws more than one kind
-    // of mark, or a role a line shows by its stroke, a line's swatch is a line.
-    // Phase 2809 (D38) — on the pie a MISSING category has no entry at all (a
-    // `0%` entry would be the zero the gap rule removes), and a WITHHELD one has
-    // the entry `name (withheld)`, whose outlined swatch IS the datum's
-    // placeholder: the polar arm has no zero line to centre one on.
+    /// The legend's entries, in draw order. The cartesian arms legend their SERIES,
+    /// when there is another beside it or its name must say a role or an axis; the pie
+    /// arm legends its CATEGORIES. A missing category has no entry, and a WITHHELD one
+    /// has `name (withheld)`, whose outlined swatch IS the datum's placeholder (D38).
+    // Where the chart draws more than one kind of mark, or a role a line shows by its
+    // stroke, a line's swatch is a line.
     let lineSwatches =
         not isPie
         && (plotted |> Array.distinctBy _.Kind |> Array.length > 1
@@ -4771,10 +4577,8 @@ let private legendLayout<'Msg>
                     elif Option.isNone frame.PieValues.[i] then
                         None
                     else
-                        // Routed through the canonical formatter (Phase 876) — one
-                        // rounding + rendering rule for every number this module
-                        // prints. A share is a whole percent, so the shipped `NN%`
-                        // shape is unchanged.
+                        // The canonical formatter, as for every number this module prints; a share is a
+                        // whole percent.
                         let pct = formatValue None 1.0 false 1.0 (f * 100.0)
 
                         Some(
@@ -4798,11 +4602,8 @@ let private legendLayout<'Msg>
 
     let legendEntries: (string * string)[] = entriesWithSwatches |> Array.map fst
 
-    /// The placement the author ASKED FOR: their explicit `ChartSpec` value
-    /// where there is one, else the host style's default. With no entries at
-    /// all the answer is `None` whatever either of them said — so an explicit
-    /// position on a single-series chart still draws nothing, and, more to the
-    /// point, reserves no space.
+    /// The placement ASKED FOR: the spec's, else the style's. With no entries it is
+    /// `None` whatever either says, so nothing is reserved.
     let requestedPos =
         if Array.isEmpty legendEntries then
             ChartLegendPosition.None
@@ -4816,26 +4617,19 @@ let private legendLayout<'Msg>
             | _ when style.LegendPosition <> ends -> style.LegendPosition
             | _ -> ChartLegendPosition.Right
 
-    /// A BAND entry's PITCH: the swatch's label offset, the label's own natural
-    /// width, and the gap before the next entry. Read by the overflow predicate
-    /// AND by the band emitter far below — one expression, deliberately, so the
-    /// rule can never decide against geometry the drawing does not use. The name
-    /// is the untruncated one, because a band never truncates.
+    /// A BAND entry's PITCH: the swatch's label offset, the untruncated label's width
+    /// and the gap before the next entry. The overflow predicate AND the band emitter
+    /// read this one expression, so the rule never decides against geometry the
+    /// drawing does not use.
     let bandEntryWidth (t: string) : float =
         style.LegendLabelOffsetX + TextMetrics.width tickSize t + style.LegendEntryGap
 
-    /// The width a BAND has to pack into: from the plot's left edge, where the
-    /// band starts, to the plot's right edge — which on a band arm is the canvas
-    /// less the right margin, since a band reserves no column and
-    /// `legendColumnW` is 0 there by construction. So the term is not circular,
-    /// and it is the PLOT's width rather than the canvas-minus-declared-margins
-    /// width: the band packs from `plotX0`, the autosized left margin, not from
-    /// `style.MarginLeft`.
+    /// The width a BAND has to pack into: from the plot's left edge, where it starts,
+    /// to the plot's right edge. A band reserves no column, so this is not circular.
     let bandAvailableW = style.Width - max style.MarginRight frame.Y2Band - plotX0
 
-    /// A name cut to `budget`. Phase 3126 — it is the NAME that is cut: what
-    /// follows it says which axis or role the colour stands for, and nothing else
-    /// in the legend does.
+    /// A name cut to `budget`. It is the NAME that is cut: what follows it says which
+    /// axis or role the colour stands for, and nothing else in the legend does.
     let boundedName (budget: float) (j: int) (t: string) : string =
         let qualifier = if isPie then "" else plotted.[j].Qualifier
 
@@ -4848,34 +4642,14 @@ let private legendLayout<'Msg>
                 (t.Substring(0, t.Length - qualifier.Length))
             + qualifier
 
-    /// **The BAND overflow rule (operator decision, 2026-08-18).** An explicit
-    /// `Top` or `Bottom` legend whose entries do not pack into one band row
-    /// FALLS BACK TO THE RIGHT-HAND COLUMN. A band's width is the SUM of its
-    /// entries, so it runs off the canvas once the names are long enough or
-    /// numerous enough — and truncating any one name cannot fix a sum, which is
-    /// why Phase 879's per-entry natural pitch and Phase 880's repositioning
-    /// both left it standing.
+    /// **The BAND overflow rule.** A `Top` or `Bottom` legend whose entries do not
+    /// pack into its band FALLS BACK, whole, to the RIGHT-HAND COLUMN. The packed sum
+    /// includes the last entry's trailing `LegendEntryGap`, which is the clearance to
+    /// the margin, and the comparison is a strict `>`, so an exact fit stays a band.
     ///
-    /// The column never loses information, never grows the band unboundedly, and
-    /// reuses layout that already shipped. The two alternatives were considered
-    /// and DECLINED: a second row grows the reserved band and moves the plot
-    /// rectangle with the entry COUNT (chrome sliding under a data refresh, the
-    /// thing this module's mark-identity rule exists to avoid); a refusal past a
-    /// computed entry count loses the legend entirely, when the author's intent —
-    /// a visible legend — is honourable at a different edge. So `Top`/`Bottom`
-    /// mean "band if it fits, column if it cannot"; the wire is unchanged.
-    ///
-    /// The comparison is against the packed sum INCLUDING the last entry's
-    /// trailing `LegendEntryGap`, exactly as the emitter computes it — that gap
-    /// is the clearance to the right margin, so a legend whose ink would fit but
-    /// whose clearance would not is treated as overflowing. Strict `>`, so an
-    /// exact fit stays a band. And the fallback is UNIFORM: the whole legend
-    /// moves, never a split across two edges.
-    ///
-    /// Phase 3126 — a legend whose names say a role or an axis wraps before it
-    /// falls back: such names are long, and the column they would need takes the
-    /// room a right axis has already taken from the plot. The entries fill each row
-    /// in turn, up to `LegendBandMaxRows`; a name longer than a row is cut to it.
+    /// A legend whose names say a role or an axis wraps before it falls back: the
+    /// entries fill each row in turn, up to `LegendBandMaxRows`, and a name longer than
+    /// a row is cut to it.
     let bandNames, bandPlaces, bandWraps =
         let wraps = not isPie && plotted |> Array.exists (fun s -> s.Qualifier <> "")
 
@@ -4924,10 +4698,7 @@ let private legendLayout<'Msg>
             requestedPos
 
     /// COLUMN arms: the widest label decides the column, bounded by
-    /// `LegendColumnMaxShare` of the canvas and truncated beyond it — the
-    /// margin autosizes' posture, adopted for the same reason. A name with no
-    /// bound is a data problem the layout should report by truncating, not
-    /// absorb by shrinking the picture.
+    /// `LegendColumnMaxShare` of the canvas and truncated beyond it, as the margins are.
     let legendNameBudget =
         max
             0.0
@@ -4940,11 +4711,7 @@ let private legendLayout<'Msg>
         | ChartLegendPosition.Right
         | ChartLegendPosition.EndsWithSeries ->
             legendEntries |> Array.mapi (fun j (_, t) -> boundedName legendNameBudget j t)
-        // A BAND arm packs at each entry's NATURAL width and never
-        // truncates: the overflow it can suffer is in the SUM, not in one
-        // name, so truncating would cost information without fixing
-        // anything. A band that cannot pack falls back to the column above
-        // — and then this arm is `Right`, so the budget applies after all.
+        // A BAND arm never truncates: what overflows is the SUM, not one name.
         | _ -> bandNames
 
     /// The height of a band's rows past the first.
@@ -4958,11 +4725,8 @@ let private legendLayout<'Msg>
         | ChartLegendPosition.EndsWithSeries -> r2 (style.LegendColumnGap + widestOf legendTexts)
         | _ -> 0.0
 
-    /// The `Bottom` band's height — one line plus its padding, reserved BELOW
-    /// everything the bottom margin's autosize already accounts for (the x-axis
-    /// title's line included), so the two computations never contend for the
-    /// same pixels. The exact mirror of `subtitleBand` at the top: one term
-    /// that shifts the whole band, present only when the arm is.
+    /// The `Bottom` band's height: one line plus its padding, reserved BELOW everything
+    /// the bottom margin's autosize accounts for, so the two never contend.
     let legendBandH =
         match legendPos with
         | ChartLegendPosition.Bottom -> r2 (lineHeight + style.AxisLabelPadding + bandRowsH)
@@ -5015,9 +4779,9 @@ type private PlotArea =
         PlotY1: float
         PlotH: float
         YScale: float -> float
-        /// Phase 3126 — the right axis's scale; the left's own with no right axis.
+        /// The right axis's scale; the left's own with no right axis.
         Y2Scale: float -> float
-        /// Phase 3127 (D91) — the labels the x axis was to write before any was cut, and
+        /// D91 — the labels the x axis was to write before any was cut, and
         /// the days written in a second row under the times, each with its place.
         XLabelsAuthored: string array
         XDays: (float * string) list
@@ -5103,13 +4867,10 @@ let private plotArea<'Msg>
     let legendColumnW = legendLayout.LegendColumnW
     let legendBandH = legendLayout.LegendBandH
 
-    // Phase 880 — a `Right` legend takes its column off the plot, not off the
-    // right margin: the margin stays the clearance between the legend's widest
-    // label and the canvas edge, exactly as it was the clearance to the plot
-    // before. Every other placement leaves `legendColumnW = 0`, so the pre-880
-    // rectangle is recovered term-for-term.
-    // Phase 3126 — a right axis's band sits between the plot and that column, or,
-    // with no column, takes the place of the margin it is wider than.
+    // A `Right` legend takes its column off the plot, not off the right margin, which
+    // stays the clearance to the canvas edge. A right axis's band sits between the plot
+    // and that column, or, with no column, takes the place of the margin it is wider
+    // than.
     let plotX1 =
         match legendLayout.LegendPos with
         | ChartLegendPosition.Right -> style.Width - style.MarginRight - frame.Y2Band - legendColumnW
@@ -5119,7 +4880,7 @@ let private plotArea<'Msg>
 
     let plotW = plotX1 - plotX0
 
-    // Phase 3127 (D91) — how far across the plot the marks run. Names at the lines'
+    // D91 — how far across the plot the marks run. Names at the lines'
     // ends stand outside the plot, unless a right axis is there: then they stand inside
     // it, between the last marks and the axis, whose numbers they would cover.
     let marksW =
@@ -5131,7 +4892,7 @@ let private plotArea<'Msg>
         else
             plotW
 
-    // Phase 3128 (D92) — a windowed axis divides the plot among the rows it holds.
+    // D92 — a windowed axis divides the plot among the rows it holds.
     let firstBand, held =
         match categoryAxis.Window with
         | Some(lo, hi) when not categoryAxis.IsContinuousX -> int lo, int hi - int lo + 1
@@ -5140,7 +4901,7 @@ let private plotArea<'Msg>
 
     let bandW = if held > 0 then marksW / float held else marksW
 
-    // Phase 3130 (D95) — a bar on a time axis stands over its date, so the axis's first
+    // D95 — a bar on a time axis stands over its date, so the axis's first
     // and last dates stand half a slot in from the plot's ends, as the first and last
     // categories of a band axis do, and never more than a quarter of the way.
     let inset =
@@ -5154,17 +4915,15 @@ let private plotArea<'Msg>
     let centreX (i: int) : float =
         r2 (plotX0 + bandW * (float (i - firstBand) + 0.5))
 
-    /// The `i`th BAND BOUNDARY — `n` bands have `n+1` of them, boundary `0` at
-    /// the y-axis spine and boundary `n` at the plot's right edge. Phase 903's
-    /// category tick marks land here, where a label lands at `centreX`.
+    /// The `i`th BAND BOUNDARY: `n` bands have `n+1`, boundary `0` at the y-axis spine
+    /// and boundary `n` at the plot's right edge. The category tick marks land here,
+    /// the labels at `centreX`.
     let boundaryX (i: int) : float =
         r2 (plotX0 + bandW * float (i - firstBand))
 
-    // ── The x-axis-label ANGLE LADDER (Phase 903, correcting Phase 879) ──
-    // The BAND arms label categories; Pie has no x axis at all and Scatter
-    // labels numeric x ticks (short by construction, left horizontal). Both of
-    // those must contribute NO drop, or their bottom margin — and with it the
-    // pie's centre — would move for a decision they never take.
+    // ── The x-axis-label ANGLE LADDER ──
+    // The BAND arms label categories. A pie has no x axis and a numeric x labels its
+    // ticks flat, so both must contribute NO drop, or their bottom margin would move.
     let drawsCategoryLabels =
         not isNumericX
         && not isTemporal
@@ -5173,13 +4932,8 @@ let private plotArea<'Msg>
             | ChartKind.Donut -> false
             | _ -> true)
 
-    // Phase 882 — a TEMPORAL axis labels its TICKS, and the ladder applies to
-    // them: same three rungs, same footprint formula, measured against the TICK
-    // PITCH instead of the band pitch. A date label is not short by
-    // construction the way a numeric tick is (`15 Jan 26` against `150`), so
-    // leaving it always-flat would recreate exactly the overlap the ladder
-    // exists to resolve — and reusing the ladder rather than adding a second
-    // rule is what keeps one angle policy for the whole x axis.
+    // A TEMPORAL axis labels its TICKS under the same ladder, measured against the
+    // tick pitch: a date label is not short by construction, as a numeric tick is.
     let temporalTickTexts =
         if isTemporal then
             xTicks |> List.map xTickText |> List.toArray
@@ -5190,12 +4944,9 @@ let private plotArea<'Msg>
     /// arms' categories or a temporal axis's ticks. Scatter and Pie: no.
     let drawsXAxisLabels = drawsCategoryLabels || isTemporal
 
-    /// The pitch the ladder measures a label against: a band's width, or — on a
-    /// temporal axis — the SMALLEST pixel gap between consecutive ticks, since
-    /// calendar gaps are not uniform (28 to 31 days a month) and the tightest
-    /// pair is the one that has to fit. Computable here because it needs `plotW`
-    /// only, which the left margin has already fixed: the acyclicity Phase 879
-    /// established survives intact, with nothing reading the bottom margin the
+    /// The pitch the ladder measures a label against: a band's width or, on a temporal
+    /// axis, the SMALLEST gap between consecutive ticks, since calendar gaps are not
+    /// uniform. It needs `plotW` only, so nothing here reads the bottom margin the
     /// ladder is about to decide.
     let xLabelPitch =
         if not isTemporal then
@@ -5213,14 +4964,12 @@ let private plotArea<'Msg>
 
                 scaleW * minGap / span
 
-    /// The x-scale before rounding. Split out by Phase 882 so the bar arms can
-    /// derive an UNROUNDED slot origin from it: rounding a centre and then
-    /// subtracting half a width would round twice, and the band arms' goldens
-    /// pin the single-rounding form.
+    /// The x scale before rounding, so that the bar arms round once: rounding a centre
+    /// and then subtracting half a width would round twice.
     let xScaleRaw (v: float) : float =
         plotX0 + inset + (v - xNiceLo) / (xNiceHi - xNiceLo) * scaleW
 
-    // Phase 3127 (D91) — times within a day take two rows: the times, and under the
+    // D91 — times within a day take two rows: the times, and under the
     // first of each day the day's name, so no two midnights look alike. A time is never
     // cut or turned: where they would run together, every second tick is labelled, or
     // every third, and so on. An unlabelled tick keeps its place, with no words.
@@ -5235,31 +4984,17 @@ let private plotArea<'Msg>
         | None when isTemporal -> temporalTickTexts
         | None -> categories
 
-    // A rotated label's footprint ALONG the axis is its width's horizontal
-    // projection plus the line height's: `w·cos θ + h·sin θ`. At 0° that is the
-    // bare width (`cos 0 = 1`, `sin 0 = 0`, both exact on every IEEE-754 host,
-    // so the flat rung needs no special case); at 90° the width term vanishes,
-    // so the vertical arm packs one label per line height at any category count
-    // — which is why it is the terminal rung and there is nothing beyond it.
+    // A rotated label's footprint ALONG the axis: `w·cos θ + h·sin θ`. At 0° that is
+    // the bare width, exactly; at 90° it is the line height, at any width.
     let radians (deg: float) : float = deg * System.Math.PI / 180.0
 
     let alongAxisFootprint (deg: float) (w: float) : float =
         w * cos (radians deg) + lineHeight * sin (radians deg)
 
-    // THREE RUNGS, ONE PREDICATE, applied to the WIDEST label and therefore
-    // UNIFORMLY to the axis: flat while every label fits its band, 30° when it
-    // does not, vertical when 30° no longer packs either. Phase 879 read the
-    // tilt as the resting state and started at rung two; the operator's
-    // correction (2026-08-17) is that the tilt is the MIDDLE rung of a
-    // fit-driven ladder — "North South East West" is legible flat and should
-    // read flat. Deciding on the widest label rather than per-label is what
-    // keeps an axis from mixing angles, which reads as a defect however
-    // individually-correct each label's own angle would be.
-    //
-    // The decision is taken on the labels AS AUTHORED (Phase 879's rule, kept):
-    // `widestOf xLabelsAsAuthored`, not the truncated `xLabelTexts` — the
-    // truncation budget below is a function of the angle, so reading the
-    // truncated text here would be circular as well as wrong.
+    // THREE RUNGS, ONE PREDICATE, on the WIDEST label and so UNIFORM over the axis:
+    // flat while every label fits its band, tilted when one does not, vertical when
+    // the tilt does not pack either. Decided on the labels AS AUTHORED, because the
+    // truncation budget below is a function of the angle.
     let widestXLabel = widestOf xLabelsAsAuthored
 
     let packsAt (deg: float) : bool =
@@ -5272,13 +5007,8 @@ let private plotArea<'Msg>
             || style.LabelTiltDegrees <= 0.0
             || xClockRows.IsSome
         then
-            // `LabelTiltDegrees = 0` is FLAT-ALWAYS, not "the ladder with a
-            // flat rung": a host that zeroed the tilt angle named the one
-            // rotation the ladder is allowed to use, and escalating past that
-            // to vertical would override an explicit choice with a computed
-            // one. An author who wants the ladder leaves the default in place —
-            // which since Phase 903 already starts flat, so the opt-out costs
-            // nothing but the escalation it deliberately declines.
+            // `LabelTiltDegrees = 0` is FLAT-ALWAYS: a host that zeroed the tilt has declined
+            // the escalation, vertical included.
             0.0
         elif packsAt 0.0 then
             0.0
@@ -5288,14 +5018,10 @@ let private plotArea<'Msg>
             style.VerticalTiltDegrees
 
     // ── Bottom margin ──
-    // A tilted label falls `w·sin θ` below its anchor. Below the plot, top to
-    // bottom: the label offset, that drop, the padding, the x-axis title's own
-    // LINE (`AxisTitleBottomOffset` measures to its BASELINE, so the glyphs
-    // above that baseline need reserving separately — omitting this term let a
-    // long tilted label run into the title), and the title's inset from the
-    // canvas bottom. Same ceiling-then-truncate posture as the left margin —
-    // the budget comes from the ceiling, so the truncation that feeds the
-    // margin does not depend on the margin.
+    // Below the plot, top to bottom: the label offset, the tilted label's drop
+    // (`w·sin θ`), the padding, the x title's own LINE (`AxisTitleBottomOffset`
+    // measures to its BASELINE) and its inset from the canvas bottom. Ceiling, then
+    // truncate, as the left margin.
     let sinTilt = sin (radians tiltDegrees)
     let bottomCeiling = style.MarginBottomMaxShare * style.Height
 
@@ -5313,9 +5039,8 @@ let private plotArea<'Msg>
     let categoryLabelText (c: string) : string =
         TextMetrics.truncateToWidth tickSize categoryTextBudget c
 
-    /// The x labels as DRAWN — the ladder's own labels, bounded by the drop
-    /// ceiling. Empty on the arms that draw none, so their bottom margin is
-    /// unmoved (Scatter's short numeric ticks are emitted separately, flat).
+    /// The x labels as DRAWN: the ladder's own, bounded by the drop ceiling. Empty on
+    /// the arms the ladder does not govern.
     let xLabelTexts =
         if drawsXAxisLabels then
             xLabelsAsAuthored |> Array.map categoryLabelText
@@ -5330,10 +5055,8 @@ let private plotArea<'Msg>
         + lineHeight
         + style.AxisTitleBottomOffset
 
-    // The `Bottom` legend's band is ADDED to the autosized margin rather than
-    // competing inside its ceiling: the ceiling exists to stop LABELS eating
-    // the plot, and the legend is not a label. So the picture shrinks by the
-    // band, and the tilt escalation still sees the budget it had.
+    // The `Bottom` legend's band is ADDED to the autosized margin, outside its
+    // ceiling: the ceiling stops LABELS eating the plot, and the legend is not one.
     let marginBottom =
         r2 (legendBandH + max style.MarginBottom (min bottomCeiling requiredBottom))
 
@@ -5429,7 +5152,7 @@ let private axisChrome<'Msg>
     // ── Axes + gridlines ──
     let axisStyle = styleStrokeInk style style.AxisOpacity style.AxisStrokeWidth
 
-    // Phase 3126 (D90) — the right axis has a spine, ticks, labels and a title of
+    // D90 — the right axis has a spine, ticks, labels and a title of
     // its own, and no gridline: a reader traces every mark on the left axis's, and
     // the two sets of ticks are level (`levelledDomains`).
     let axes =
@@ -5451,15 +5174,8 @@ let private axisChrome<'Msg>
             let y = yScale t
             Shape.Line(r2 plotX0, y, r2 plotX1, y, gridStyle))
 
-    // Vertical gridlines — wherever the x axis is CONTINUOUS (Phase 875 for
-    // Scatter, extended to the temporal axis by Phase 882). A continuous scale
-    // has readable x positions, so a reader traces a point back to an x value
-    // the same way the horizontal grid lets them trace a y value. A BAND x-axis
-    // has no such positions to trace (a category is a label, not a magnitude),
-    // so a vertical rule there would be decoration. Stating it as "continuous"
-    // rather than "Scatter" is what let the temporal axis inherit the behaviour
-    // instead of re-deciding it — including on a temporal BAR chart, where the
-    // rules read as date guides through the bars rather than as chrome.
+    // Vertical gridlines wherever the x axis is CONTINUOUS, temporal bars included. A
+    // band axis has no positions to trace.
     let xGridlines =
         if isContinuousX then
             xTicks
@@ -5467,12 +5183,8 @@ let private axisChrome<'Msg>
         else
             []
 
-    // Zero baseline (Phase 875) — only when the domain CROSSES zero, where the
-    // sign of a value is a reading of the chart and the zero line is what the
-    // reader measures against. Drawn at axis strength, over the ordinary
-    // gridline it shares a y with, so it separates from the grid; when the
-    // domain does not cross zero the axis spine already IS the baseline and a
-    // second rule at the same strength would be noise.
+    // The zero baseline, at axis strength, only when the domain CROSSES zero;
+    // otherwise the axis spine already is the baseline.
     let zeroLine =
         if niceLo < 0.0 && niceHi > 0.0 && valueAxis.SharedZero then
             let y = yScale 0.0
@@ -5480,19 +5192,10 @@ let private axisChrome<'Msg>
         else
             []
 
-    // Outside tick marks (Phase 875) — outside the plot on both axes, so the
-    // plot area stays ink-free and the marks tie each label to its position.
-    //
-    // BAND vs CONTINUOUS (Phase 903). Where the axis is CONTINUOUS a tick marks
-    // a VALUE and sits at it: the y axis, and Scatter's numeric x. Where it is a
-    // BAND axis a tick DELIMITS a group, so the `n+1` marks land on the band
-    // BOUNDARIES and the label stays centred in the band between two of them —
-    // the category-axis convention every spreadsheet draws, and the honest one:
-    // a category has an extent, not a position, and a mark under its centre
-    // claims a coordinate the axis does not have. Phase 882's temporal axis
-    // TAKES the continuous side of this split: a date IS a position, so its
-    // marks sit at their dates and its labels are centred ON them — there are no
-    // boundaries to delimit, because there are no bands.
+    // Tick marks stand OUTSIDE the plot on both axes. On a CONTINUOUS axis a tick
+    // marks a VALUE and sits at it, a date included. On a BAND axis a tick DELIMITS a
+    // group, so the `n+1` marks sit on the band BOUNDARIES and the label is centred
+    // between two of them.
     let tickMarks =
         if style.TickMarkLength <= 0.0 then
             []
@@ -5517,11 +5220,9 @@ let private axisChrome<'Msg>
 
             yMarks @ xMarks @ y2Marks
 
-    // y-axis tick labels — right-anchored (End) so the number column sits cleanly
-    // in the left margin, ending just before the axis. The text is the
-    // margin-bounded one (Phase 879): whatever the margin was sized for is
-    // exactly what gets drawn, so a truncation can never disagree with the room
-    // made for it.
+    // The y tick labels, right-anchored so the column ends just before the axis. The
+    // text is the one the margin was sized for, so a truncation always agrees with the
+    // room made for it.
     let yTickLabels =
         ticks
         |> List.map (fun t ->
@@ -5542,30 +5243,12 @@ let private axisChrome<'Msg>
                 textStyle style (Some style.LabelOpacity) TextAnchor.Start tickSize Emphasis.Normal
             ))
 
-    // x-axis labels — band arms label each category under its band centre;
-    // Scatter labels its numeric x-ticks along the linear axis (Phase 636).
+    // The x labels: a band's under its CENTRE, a continuous axis's under its tick.
     //
-    // Every category label sits at its band CENTRE — including since Phase 903,
-    // when the tick marks moved to the boundaries: the label names the band, the
-    // marks delimit it, and that is the whole point of the split.
-    //
-    // The ANCHOR follows the ladder's rung. At the FLAT rung a label is
-    // `Middle`-anchored on the band centre — the ordinary reading of a centred
-    // caption, and the pre-879 convention this restores. At either ROTATED rung
-    // it is `End`-anchored at the same point and rotated NEGATIVELY
-    // (counter-clockwise, against `DrawStyle.Rotation`'s clockwise convention):
-    // the anchor is the pivot, so the text ENDS under the band centre and runs
-    // back down-and-left, reading up-to-the-right into it. The opposite sign
-    // would swing the same text up into the plot area. At the vertical rung this
-    // degenerates to reading bottom-up — the y-axis title's convention. Scatter's numeric ticks stay horizontal + `Middle`: they are
-    // short by construction, and centring them on their tick is the correct
-    // reading of a value axis.
-    //
-    // Phase 882 — a TEMPORAL axis's labels sit at their TICKS (not at a band
-    // centre, because there are no bands) and take the ladder's rung and anchor
-    // exactly as the band arms do. So one expression covers "centred at the
-    // position the label names" on both, and the only thing that differs is
-    // which positions those are.
+    // The ANCHOR follows the ladder's rung: `Middle` when flat, and `End` when rotated,
+    // at the same point. The rotation is NEGATIVE (counter-clockwise), so the text ends
+    // under its position and runs back down-and-left; the opposite sign would swing it
+    // up into the plot.
     let tiltedLabelStyle =
         let s =
             textStyle style (Some style.LabelOpacity) TextAnchor.End tickSize Emphasis.Normal
@@ -5610,44 +5293,17 @@ let private axisChrome<'Msg>
                 Shape.Label(centreX i, r2 (plotY1 + style.CategoryLabelOffsetY), TextSource.Literal c, xLabelStyle))
             |> Array.toList
 
-    // ── Axis titles + the display-unit slot (Phase 878) ──
+    // ── Axis titles + the display-unit slot ──
     //
-    // Three rules, and together they retire the hardcoded `"Value"`:
+    //   1. NAMES. The x title is centred under the tick band, and the y title is
+    //      ROTATED by `-YAxisTitleDegrees` in the left margin, reading bottom-up.
+    //   2. UNITS KEEP THEIR OWN SLOT, top-left: the display unit and NOTHING else, and
+    //      not drawn at all where no scaling is in play. It is never composed into the
+    //      title, whose text may not be known here.
+    //   3. DEDUPE. An explicit `Subtitle` SUPPRESSES the unit slot, by its PRESENCE
+    //      alone and never by comparing text.
     //
-    //   1. NAMES. The x title stays centred under the tick band (where it has
-    //      always been); the y title is ROTATED by `-YAxisTitleDegrees` in the
-    //      left margin, centred on the plot, reading BOTTOM-UP — the
-    //      conventional treatment, and the same sign convention Phase 879's
-    //      vertical category labels already use. Each falls back to its
-    //      capitalised field name, so an axis is never nameless.
-    //
-    //   2. UNITS KEEP THEIR OWN SLOT. The top-left label states the Phase-876
-    //      display unit and NOTHING else: with no scaling in play it is not
-    //      drawn at all, where it previously fell back to the literal `"Value"`
-    //      — a word naming neither the measure nor its unit, printed on every
-    //      chart in the corpus. Composing the unit INTO the rotated title
-    //      ("Revenue (Millions of £)") was the alternative and was rejected:
-    //      that concatenation is only expressible when the title is a
-    //      `Literal`, so a bound or i18n title would silently fall back to a
-    //      different layout — and a layout rule with a shape that depends on
-    //      which `TextSource` arm an author reached for is not a rule. Two
-    //      slots, always the same two, is what stays total.
-    //
-    //   3. DEDUPE. An explicit `Subtitle` SUPPRESSES the unit slot. The
-    //      subtitle is the author's own place to say "£m", and the machine
-    //      restating it two lines away is exactly the clutter this rule exists
-    //      to prevent — so the author's sentence wins. PRESENCE is the whole
-    //      test: no string comparison, which is what keeps the rule total over
-    //      every `TextSource` arm and identical on every host.
-    //
-    // A SELF-EVIDENT DATE AXIS SUPPRESSES ITS DEFAULT TITLE — an axis reading
-    // "Jan Feb Mar" does not need the word "Month" beneath it. The rule is
-    // recorded here and in `docs/CHARTS-DRAWING-PRIMITIVE-DESIGN.md` §4e, and
-    // is WIRED when Phase 882's temporal axis lands: nothing in the lowering
-    // can currently tell a date column from a string one, and inferring it from
-    // the label text would be a guess dressed as a rule. It will apply to the
-    // FALLBACK only — an explicit `XTitle` is the author overriding the
-    // default, and always draws.
+    // The reasons are in `docs/CHART-LOWERING-DESIGN.md`, "axisChrome".
 
     let axisTitleStyle (anchor: TextAnchor) : DrawStyle =
         textStyle style None anchor tickSize Emphasis.Normal
@@ -5657,10 +5313,7 @@ let private axisChrome<'Msg>
         | Some t ->
             [ Shape.Label(
                   r2 ((plotX0 + plotX1) / 2.0),
-                  // Phase 880 — the x title rides ABOVE a `Bottom` legend band,
-                  // keeping its own inset from whatever is beneath it.
-                  // `legendBandH` is 0 on every other arm, so the pre-880
-                  // baseline is unchanged.
+                  // The x title rides ABOVE a `Bottom` legend's band.
                   r2 (style.Height - legendBandH - style.AxisTitleBottomOffset),
                   boundTextWith tickSize plotW frame.XTitleSuffix t,
                   axisTitleStyle TextAnchor.Middle
@@ -5674,11 +5327,9 @@ let private axisChrome<'Msg>
                 { axisTitleStyle TextAnchor.Middle with
                     Rotation = Some(r2 -style.YAxisTitleDegrees) }
 
-            // `Middle`-anchored at the plot's vertical centre: the anchor is
-            // the pivot, so the rotated text stays centred on the axis it
-            // names, whatever its length. The x is measured from the CANVAS
-            // edge, not the autosized margin, so the title does not slide as
-            // tick widths change.
+            // `Middle`-anchored at the plot's vertical centre: the anchor is the pivot. The x
+            // is measured from the CANVAS edge, not the autosized margin, so the title does not
+            // slide as the tick widths change.
             [ Shape.Label(
                   r2 style.YAxisTitleOffsetX,
                   r2 ((plotY0 + plotY1) / 2.0),
@@ -5698,11 +5349,9 @@ let private axisChrome<'Msg>
                   axisTitleStyle TextAnchor.Start
               ) ]
 
-    // Phase 3126 — the right axis's title and unit mirror the left's about the
-    // plot: the title turned the other way, so its glyphs stand towards the canvas
-    // edge as the left's do, and the unit ending where the left's begins. A
-    // subtitle does not suppress THIS unit: it states the chart's one unit, and a
-    // chart with a right axis has two.
+    // The right axis's title and unit mirror the left's about the plot: the title turned
+    // the other way, and the unit ending where the left's begins. A subtitle does not
+    // suppress THIS unit: it states the chart's one unit, and such a chart has two.
     let y2TitleShapes =
         match valueAxis.Right with
         | None -> []
@@ -5743,7 +5392,7 @@ let private axisChrome<'Msg>
       XLabels = xLabels
       AxisTitles = axisTitles }
 
-/// How a line runs through its points (Phase 3127, D91): through straight segments, or
+/// How a line runs through its points (D91): through straight segments, or
 /// through cubics. A step IS straight segments, with a corner more to each point.
 [<RequireQualifiedAccess>]
 type private Trace =
@@ -5869,7 +5518,7 @@ module private Trace =
 type private SeriesMarks =
     {
         XCentre: int -> float
-        /// Phase 3126 — whether the chart's bars are one stack to a category, which
+        /// Whether the chart's bars are one stack to a category, which
         /// takes the band's middle rather than a slot of a group.
         OneStack: bool
         /// The distance between two slots' centres: the band's own for `OneStack`.
@@ -5908,33 +5557,20 @@ let private seriesMarks<'Msg>
     let xScale = plot.XScale
     let withheld = data.Withheld
 
-    // ── Where a datum sits along x (Phase 882) ───────────────────────────────
+    // ── Where a datum sits along x ───────────────────────────────────────────
     //
-    // ONE pair of expressions the series geometry reads, and the band-vs-value
-    // difference lives here and nowhere else. On a band axis a datum sits at its
-    // band's INDEX; on a temporal axis it sits at its DATE — the same datum, a
-    // different question asked of the axis.
-    //
-    // The temporal slot keeps `bandW` as its PITCH — `plotW / n`, the average
-    // spacing — so a bar's thickness is decided by the same expression on both
-    // axes and a monthly bar chart looks like a bar chart rather than like a
-    // sequence of hairlines. With irregular dates two slots can overlap; that is
-    // honest, because the bars are at their true positions and the overlap is
-    // the data's, not the layout's. `BarMaxThickness` already bounds the other
-    // direction.
-    //
-    // The axis is inset by half such a slot at each end (Phase 3130, D95), so the first
-    // and last bars stand inside the plot; a line on the same chart is drawn over the
-    // same scale.
+    // The band-vs-value difference lives in this pair of expressions and nowhere else.
+    // A temporal slot keeps `bandW`, the average spacing, as its PITCH, so a bar's
+    // thickness is one expression on both axes. Bars at irregular dates may overlap:
+    // they stand at their true positions. The axis is inset by half a slot at each end
+    // (D95), so the first and last bars stand inside the plot.
 
     /// The x a datum's mark centres on.
     let xCentre (i: int) : float =
         if isTemporal then xScale xValues.[i] else centreX i
 
-    /// The UNROUNDED left edge of the slot a datum's bar geometry lays out in.
-    /// Unrounded because the bar arms round once, at the end — the band form is
-    /// `plotX0 + bandW·i` character-for-character, so every band golden is
-    /// unmoved.
+    /// The UNROUNDED left edge of the slot a datum's bar geometry lays out in: the bar
+    /// arms round once, at the end.
     let slotOriginX (i: int) : float =
         if isTemporal then
             xScaleRaw xValues.[i] - bandW / 2.0
@@ -5943,11 +5579,10 @@ let private seriesMarks<'Msg>
 
     // ── Bar geometry ──
     //
-    // Stated once (Phase 881) because the cap labels have to land on the SAME
-    // caps the rectangles draw: one expression per quantity, so a label and its
-    // bar cannot disagree about where the bar is. A category's bars stand in
-    // SLOTS (Phase 3126, `SeriesData.Slots`), the group's width split between
-    // them; a chart whose only slot is a stack has no group to split.
+    // One expression per quantity, because the cap labels have to land on the SAME caps
+    // the rectangles draw. A category's bars stand in SLOTS (`SeriesData.Slots`), the
+    // group's width split between them; a chart whose only slot is a stack has no group
+    // to split.
     let barGroupW = bandW * style.BarGroupWidthFraction
 
     let oneStack = slots.Length = 1 && plotted.[slots.[0].[0]].Stacked
@@ -5959,7 +5594,7 @@ let private seriesMarks<'Msg>
         else
             barGroupW
 
-    // A `Histogram`'s bar is as wide as its bin, less a hairline (Phase 3127, D91).
+    // A `Histogram`'s bar is as wide as its bin, less a hairline (D91).
     let slotW =
         match Array.tryHead data.Bins with
         | Some(lo, hi) -> r2 (max 1.0 (xScaleRaw hi - xScaleRaw lo - style.HistogramBarGap))
@@ -5977,7 +5612,7 @@ let private seriesMarks<'Msg>
 
             r2 (origin + (slotSubW - slotW) / 2.0)
 
-    // ── The WITHHELD placeholder (Phase 2809, D38) ──
+    // ── The WITHHELD placeholder (D38) ──
     //
     // An outlined square of `WithheldMarkSize`, centred on the zero line: a fixed
     // size, so no height implies a value. `x` and `w` are the slot it spans — a
@@ -5987,7 +5622,7 @@ let private seriesMarks<'Msg>
     let withheldSide = style.WithheldMarkSize
 
     /// Where a mark with no value of its own stands on an axis: at zero, or at the foot
-    /// of the plot where the axis does not hold zero (Phase 3127, D91).
+    /// of the plot where the axis does not hold zero (D91).
     let baselineOn (axis: ValueAxis) (scale: float -> float) : float =
         if axis.NiceLo <= 0.0 && axis.NiceHi >= 0.0 && axis.Scale <> Some ChartYScale.Log10 then
             scale 0.0
@@ -6012,8 +5647,8 @@ let private seriesMarks<'Msg>
     /// The series with no bar slot, whose placeholders stand at the point.
     let pointSeries = plotted |> Array.filter (fun s -> s.Kind <> ChartSeriesKind.Bar)
 
-    // Phase 3126 — beside bars, whose own placeholders are on the zero line, the
-    // point placeholders stand one square above it, so neither hides the other.
+    // Beside bars, whose own placeholders are on the zero line, the point placeholders
+    // stand one square above it, so neither hides the other.
     let stripY =
         if Array.isEmpty slots then
             zeroY
@@ -6044,7 +5679,7 @@ let private seriesMarks<'Msg>
     let present (values: 'V option array) (i: int) = Option.isSome values.[i]
     let valueAt (values: float option array) (i: int) = values.[i] |> Option.defaultValue 0.0
 
-    /// Phase 3126 — the scale and the readouts of the axis a series is read against.
+    /// The scale and the readouts of the axis a series is read against.
     let scaleOf (j: int) : float -> float =
         if plotted.[j].Secondary then plot.Y2Scale else yScale
 
@@ -6056,14 +5691,14 @@ let private seriesMarks<'Msg>
     let spanAt (j: int) (i: int) : float * float =
         spans.[j].[i] |> Option.defaultValue (0.0, 0.0)
 
-    // ── The interval (Phase 2654, D39) ──
+    // ── The interval (D39) ──
     //
-    // An ERROR BAR on the per-datum marks (Bar, Scatter): a stem from the low end
-    // to the high end and a cap of `IntervalCapWidth` at each, in the axis ink,
-    // after the mark it qualifies. A BAND on the series marks (Line, Area): one
-    // translucent polygon per run of present intervals, in the series colour,
-    // behind the one series of a chart that declares it, and over the lines where a
-    // series states its own (Phase 3126). A row with no interval draws neither.
+    // An ERROR BAR on the per-datum marks (Bar, Scatter): a stem from the low end to the
+    // high end and a cap of `IntervalCapWidth` at each, in the axis ink, after the mark
+    // it qualifies. A BAND on the series marks (Line, Area): one translucent polygon per
+    // run of present intervals, in the series colour, behind the one series of a chart
+    // that declares it, and over the lines where a series states its own. A row with no
+    // interval draws neither.
     let intervals = data.Intervals
 
     let intervalInk = styleStrokeInk style style.AxisOpacity style.ReferenceStrokeWidth
@@ -6103,16 +5738,13 @@ let private seriesMarks<'Msg>
                               (styleFillOpacity (colourFor style j) style.IntervalBandOpacity
                                |> withTip (plotted.[j].Words + tipSeparator + intervalWord)) ]
 
-    // ── Bars (Phase 637, 875; by slot since Phase 3126) ──
+    // ── Bars, by slot ──
     //
     // A bar runs from its span's start to its end: zero to the value, or a stack's
     // running sums either side of it. In a stack each segment is shortened by
-    // `StackSegmentGap` on the side facing the next one, so the boundaries read as
-    // gaps rather than colour changes (Phase 875) — and only where another DRAWN
-    // segment follows (Phase 2809: a missing one draws nothing), so the stack's
-    // outer tip keeps its full height and the total stays honest. `max 0.0` covers
-    // a segment thinner than the gap. A withheld category's slot is split evenly
-    // between its series (Phase 2809).
+    // `StackSegmentGap` on the side facing the next DRAWN one, so the stack's outer tip
+    // keeps its full height; `max 0.0` covers a segment thinner than the gap. A withheld
+    // category's slot is split evenly between its series.
     let barShapes: Shape list =
         [ for slot in 0 .. slots.Length - 1 do
               let members = slots.[slot]
@@ -6156,31 +5788,25 @@ let private seriesMarks<'Msg>
                                       slotW,
                                       hgt,
                                       None,
-                                      // Phase 883 — a stack SEGMENT's tip carries its OWN
-                                      // series value, never the running total. This is
-                                      // where an interior segment finally gets a readout:
-                                      // Phase 881 prints the stack TOTAL at the cap and
-                                      // nothing else (an interior number is unreadable
-                                      // against the segment above it) and pointed here for
-                                      // the rest.
+                                      // A stack SEGMENT's tip carries its OWN series value, never the running total: the
+                                      // cap label prints the total, and an interior value is readable nowhere else.
                                       fillStyle style s (colourFor style j)
                                       |> withMark s.Field categories.[i]
                                       |> withFact data.Facts.[j].[i]
                                       |> (axisOf j).DatumTip s.Words data.Names.[i] (valueAt data.Shown.[j] i)
                                   ) ]
 
-    // ── Areas (Phase 637) ──
+    // ── Areas ──
     //
-    // One band per run of present values (Phase 2809), under a full-strength edge:
-    // closed on the baseline, or in a stack on the boundary below it. Painted in
-    // series order, later over earlier; the translucent fill keeps an overlap
-    // legible, and the edge keeps each series distinct.
+    // One band per run of present values, under a full-strength edge: closed on the
+    // baseline, or in a stack on the boundary below it. Painted in series order, later
+    // over earlier.
     /// A run's points as drawn, along one end of each point's span.
     let edgeOf (j: int) (pick: float * float -> float) (first: int, last: int) : Trace =
         Trace.through spec.Curve [ for i in first..last -> dp (xCentre i) (scaleOf j (pick (spanAt j i))) ]
 
     /// The runs a series' line or edge is drawn over. One point is no line: it is
-    /// `pointMarkers`' alone (Phase 3127, D91).
+    /// `pointMarkers`' alone (D91).
     let drawnRuns (j: int) : (int * int) list =
         presentRuns n (present spans.[j])
         |> List.filter (fun (first, last) -> last > first)
@@ -6213,8 +5839,8 @@ let private seriesMarks<'Msg>
 
     // ── Lines ──
     //
-    // One polyline per run of present values (Phase 2809): a gap BREAKS the line
-    // rather than dropping it to zero.
+    // One polyline per run of present values: a gap BREAKS the line rather than dropping
+    // it to zero.
     let lineShapes: Shape list =
         [ for j in 0 .. m - 1 do
               let s = plotted.[j]
@@ -6228,12 +5854,11 @@ let private seriesMarks<'Msg>
                                |> withSeriesMark s.Field
                                |> seriesTip s.Words) ]
 
-    // ── Markers (Phase 3127, D91) ──
+    // ── Markers (D91) ──
     //
-    // A point with no neighbour is ALWAYS marked: a line through it has no length and
-    // an area under it no width, so it was a value the chart held and did not show.
-    // `markers` asks for the rest. Each is one datum's mark, so it says its own value
-    // and a click on it finds its row, as a scatter point's does.
+    // A point with no neighbour is ALWAYS marked: a line through it has no length and an
+    // area under it no width. `markers` asks for the rest. Each is one datum's mark, so
+    // it says its own value and a click on it finds its row, as a scatter point's does.
     let pointMarkers: Shape list =
         [ for j in 0 .. m - 1 do
               let s = plotted.[j]
@@ -6266,11 +5891,9 @@ let private seriesMarks<'Msg>
         | ChartKind.Bar
         | ChartKind.Line
         | ChartKind.Area ->
-            // Phase 3126 (D90) — ONE painter's order whatever the chart draws:
-            // areas, then bars, then lines, then the placeholders of the series that
-            // have no bar slot. A bar never hides a line and an area never washes
-            // over a bar, however the list was written; within a kind the list's own
-            // order holds. The intervals follow, except that a band the CHART
+            // ONE painter's order whatever the chart draws (D90): areas, then bars, then lines,
+            // then the placeholders of the series that have no bar slot; within a kind the
+            // list's own order holds. The intervals follow, except that a band the CHART
             // declares (`Interval` over `YFields`) stays behind its one series.
             let statedOneByOne = spec.Series.IsSome
 
@@ -6283,19 +5906,16 @@ let private seriesMarks<'Msg>
               yield! pointPlaceholders
               if statedOneByOne then
                   yield! intervalBands
-              // Phase 2654 — the error bars, after every bar.
+              // The error bars, after every bar.
               yield! errorBars ]
         | ChartKind.Scatter ->
-            // Fixed-radius point marks per datum (Phase 636). A missing x or
-            // y cell draws NO point (Phase 2809, D38) — a point at 0.0 would be
-            // a datum the table never stated; grounded validation makes a
-            // non-numeric column loud upstream.
+            // One point mark per datum. A missing x or y cell draws NO point (D38): a point at
+            // 0.0 would be a datum the table never stated.
             let xPresent (i: int) = not (System.Double.IsNaN xValues.[i])
 
-            // Phase 2654 (D39) — the SIZE channel. Above `ScatterMinRadius` a
-            // point's area is proportional to its size, the largest size drawn
-            // taking `ScatterMaxRadius`; a row whose size is missing or negative
-            // draws no point (the gap rule). No size channel: one fixed radius.
+            // The SIZE channel (D39). Above `ScatterMinRadius` a point's area is proportional to
+            // its size, the largest size drawn taking `ScatterMaxRadius`; a row whose size is
+            // missing or negative draws no point. No size channel: one fixed radius.
             let sizes = data.Sizes
             let sizeField = scatterChannel spec spec.SizeField |> Option.defaultValue ""
 
@@ -6312,11 +5932,10 @@ let private seriesMarks<'Msg>
                         else
                             style.ScatterMinRadius)
 
-            // Phase 2654 (D39) — the PATH channel: each series' points joined in
-            // ascending `PathField` order (stable, so equal orders keep source
-            // order). Rows with no path order are not on the path; a row on it
-            // whose point is missing or withheld BREAKS it. A run of one point
-            // has no segment and draws nothing. Painted under the points.
+            // The PATH channel (D39): each series' points joined in ascending `PathField` order
+            // (stable, so equal orders keep source order). Rows with no path order are not on the
+            // path; a row on it whose point is missing or withheld BREAKS it. A run of one point
+            // draws nothing. Painted under the points.
             let pathKeys = data.PathKeys
 
             let pathOrder: int array =
@@ -6366,11 +5985,8 @@ let private seriesMarks<'Msg>
                                   xScale xValues.[i],
                                   yScale (valueAt values i),
                                   radius,
-                                  // The tip's middle part is the x cell as PROJECTED
-                                  // (`categories.[i]`), not the mark id's canonical
-                                  // numeric form: the id is for object constancy, the
-                                  // tip is for a human, and on a temporal axis the
-                                  // projection is the ISO date rather than a day count.
+                                  // The tip's middle part is the x cell as PROJECTED (`categories.[i]`), not the mark
+                                  // id's canonical numeric form: the id is for object constancy, the tip for a human.
                                   if Array.isEmpty sizes then
                                       markStyle |> datumTip yf categories.[i] (valueAt values i)
                                   else
@@ -6383,7 +5999,7 @@ let private seriesMarks<'Msg>
                               )
                       | _ -> ()
 
-              // Phase 2654 — the error bars, after the points.
+              // The error bars, after the points.
               for j in 0 .. m - 1 do
                   for i in 0 .. n - 1 do
                       if xPresent i then
@@ -6407,9 +6023,9 @@ let private seriesMarks<'Msg>
       SlotX = slotX
       SeriesShapes = seriesShapes }
 
-/// The box a drawn label occupies (Phase 3194): `X0..X1` along x, and from one
-/// line above its baseline (`Y0`) down to the baseline (`Y1`) — the extent every
-/// fit in this lowering already measures a label by.
+/// The box a drawn label occupies: `X0..X1` along x, and from one line above its
+/// baseline (`Y0`) down to the baseline (`Y1`), the extent every fit in this
+/// lowering measures a label by.
 [<RequireQualifiedAccess>]
 type private LabelBox =
     { X0: float
@@ -6417,10 +6033,9 @@ type private LabelBox =
       X1: float
       Y1: float }
 
-/// Every bar's cap: its series, its slot's middle and the value it ends at. A
-/// stack has one, its TOTAL — the value the whole bar's height means — and a
-/// category with no drawn segment (Phase 2809) has none. A stack of shares always
-/// ends at 100%, so it has no cap to write (Phase 3126).
+/// Every bar's cap: its series, its slot's middle and the value it ends at. A stack
+/// has one, its TOTAL, and a category with no drawn segment has none. A stack of
+/// shares always ends at 100%, so it has no cap to write.
 let private barCaps (data: SeriesData) (marks: SeriesMarks) : (int * float * float) list =
     [ for slot in 0 .. data.Slots.Length - 1 do
           let members = data.Slots.[slot]
@@ -6453,89 +6068,50 @@ let private dataLabels<'Msg>
     let plotY1 = plot.PlotY1
     let xCentre = marks.XCentre
 
-    /// Phase 3126 — the scale and the tick text of the axis a series is read
-    /// against: a label is written as its own axis writes a value.
+    /// The scale and the tick text of the axis a series is read against: a label is
+    /// written as its own axis writes a value.
     let axisOf (j: int) : (float -> float) * (float -> string) =
         match valueAxis.Right with
         | Some right when plotted.[j].Secondary -> plot.Y2Scale, right.YTickText
         | _ -> plot.YScale, valueAxis.YTickText
 
-    // ── Data labels (Phase 881) — the values, written selectively ────────────
+    // ── Data labels: the values, written selectively ─────────────────────────
     //
-    // `ChartSpec.DataLabels` has two states and no third: `Off` (the default,
-    // and what an absent field means) and `Ends`. There is deliberately NO
-    // all-points mode — a number on every interior point is the clutter this
-    // vocabulary exists to prevent, so the API cannot express it. `Ends` names
-    // the placements that read on their own:
+    // `Ends` names the placements that read on their own, and there is NO all-points
+    // mode:
     //
-    //   * BARS label the CAP — above a positive cap, below a negative one, the
-    //     two placements exact mirrors of each other about the cap.
-    //   * A GROUPED bar labels every bar. A STACKED bar labels the TOTAL at the
-    //     stack cap and nothing else: an interior segment's own value is
-    //     unreadable against the segment above it, and the legend plus the
-    //     Phase-883 hover readout already serve it.
-    //   * LINES and AREA EDGES label the LAST point of each series, right of
-    //     the endpoint and nudged up off the line — the end of a series is the
-    //     value a reader is looking for, and it is the one point with clear air
-    //     beside it.
-    //   * SCATTER gets nothing in v1 (RECORDED DECISION, not an omission): a
-    //     scatter's "ends" are not privileged points. Its x axis is a value
-    //     axis, so the last row carries no meaning the first does not, and
-    //     labelling by row order would present an accident of the feed as a
-    //     reading of the chart. Whatever a scatter's labels turn out to be —
-    //     extremes, outliers, a named subset — it is a different rule, and one
-    //     that needs its own evidence.
-    //   * PIE is unchanged: its legend already carries `name (NN%)`.
+    //   * BARS label the CAP: above a positive one, below a negative one, as mirrors.
+    //   * A GROUPED bar labels every bar; a STACKED bar its TOTAL and nothing else.
+    //   * LINES and AREA EDGES label the LAST point of each series.
+    //   * A SCATTER gets nothing: its last row is no privileged point.
+    //   * A PIE's legend already carries the share.
     //
-    // EVERY value goes through the axis's own formatter (`yTickText`), so a
-    // label and a tick agree by construction — same precision from the same
-    // tick step, and the same display-unit scaling, so a chart in millions
-    // labels in millions rather than restating the magnitude the axis just
-    // scaled away.
-    //
-    // NO LABEL EVER MOVES A MARGIN. The plot rectangle is decided long before
-    // this point and is not revisited: a label either fits the room the picture
-    // already has, or it is SUPPRESSED. That is what keeps `Off` byte-identical
-    // to the pre-881 layout, and it is also the honest posture — a value that
-    // cannot be written legibly is still on the axis and still under the
-    // pointer, where a clipped or overlapping one is a wrong picture.
+    // Every value goes through the axis's own formatter, so a label and a tick agree.
+    // NO LABEL EVER MOVES A MARGIN: it fits the room the picture already has, or it is
+    // SUPPRESSED.
     let dataLabelSize = style.DataLabelFontSize
 
     let dataLabelLine = TextMetrics.lineHeight dataLabelSize style.TextLineHeightFactor
 
     let dataLabelStyle (anchor: TextAnchor) : DrawStyle =
-        // Label-role ink at the chrome opacity — NEVER the series colour. A
-        // value is a reading of the mark, not a second copy of its identity,
-        // and a coloured number would compete with the mark it describes (and
-        // would have to clear the surface contrast gate on its own, which the
-        // palette is not chosen for).
+        // Label-role ink at the chrome opacity, NEVER the series colour: a value is a
+        // reading of the mark, not a second copy of its identity.
         textStyle style (Some style.LabelOpacity) anchor dataLabelSize Emphasis.Normal
 
-    // ── The rooms a label is measured against (Phase 3194, D82) ──────────────
+    // ── The rooms a label is measured against (D82) ──────────────────────────
     //
-    // Phase 881's posture stands — fit the room the picture already has, or be
-    // suppressed — and three of the rooms it measured were wrong, each dropping
-    // exactly the label a reader looks for.
-    //
-    //   1. THE TOP BAND. Above a positive cap, and above an end label, the room
-    //      runs to the bottom of whatever the frame draws above the plot — the
-    //      title, the subtitle, a top legend row, the display-unit slot — and
-    //      not to the plot's top edge. The value axis rounds up to a neat
-    //      maximum, so the tallest mark always sits just under that edge, and
-    //      measuring to it dropped the peak's label on every chart whose peak
-    //      came near the maximum. A text's bottom edge is its baseline, the
-    //      convention every fit here measures a label by. Where the band is full
-    //      the ceiling is the plot's top edge, as before. The room BELOW a
-    //      negative cap is unchanged.
+    //   1. THE TOP BAND. Above a positive cap, and above an end label, the room runs to
+    //      the bottom of whatever the frame draws above the plot (the title, the
+    //      subtitle, a top legend, the unit slot), and to the plot's top edge where that
+    //      band is full. A text's bottom edge is its baseline.
     //   2. THE END LABEL'S SIDE. One decision per chart, below.
     //   3. ONE WIDTH DECISION FOR GROUPED CAPS. Below.
     //
-    // And a data label never overlaps an annotation label: the annotation
-    // labels are drawn last and are the authored words, so a data label whose
-    // box (grown by the padding) meets one is suppressed. Phase 3126 — on a chart
-    // that draws more than one kind of mark, or measures against two axes, a label
-    // yields in the same way to every line, and an END label to every bar and
-    // every cap label too.
+    // A data label whose box, grown by the padding, meets an annotation label's is
+    // suppressed: those are the authored words. On a chart that draws more than one kind
+    // of mark, measures against two axes or names its lines at their ends, a label yields
+    // in the same way to every line, and an END label to every bar and every cap label
+    // too.
     let topBandBottom =
         [ if Option.isSome spec.Title then
               style.TitleBaselineY
@@ -6605,11 +6181,9 @@ let private dataLabels<'Msg>
 
                 min (height x0) (height x1) < box.Y1 && max (height x0) (height x1) > box.Y0))
 
-    /// The single fit gate: `TextMetrics.fitsBox` (Phase 879) against the room
-    /// the placement actually has. No fit, no label — never a clip, never an
-    /// overlap, and never a fallback placement inside the bar (a label inside a
-    /// bar reads as part of the bar's colour, and the whole point of the cap
-    /// placement is that the number sits on the surface, not on the ink).
+    /// The single fit gate: `TextMetrics.fitsBox` against the room the placement has. No
+    /// fit, no label: never a clip, never an overlap, and never a fallback placement
+    /// inside the bar.
     let dataLabel
         (obstacles: LabelBox list)
         (anchor: TextAnchor)
@@ -6632,21 +6206,17 @@ let private dataLabels<'Msg>
         else
             None
 
-    /// A value at a bar's cap, centred on `cx`. `pitch` is the distance to the
-    /// NEXT label's centre — the neighbouring bar's slot — so the width budget
-    /// is what separates two labels rather than what fits one bar: a label may
-    /// legitimately be wider than the bar it caps, and may not be wider than
-    /// the room between it and its neighbour.
+    /// A value at a bar's cap, centred on `cx`. `pitch` is the distance to the NEXT
+    /// label's centre: a label may be wider than the bar it caps, and not wider than the
+    /// room between it and its neighbour.
     let capLabel (j: int) (cx: float) (pitch: float) (v: float) : (Shape * LabelBox) option =
         let scale, text = axisOf j
         let capY = scale v
         let maxWidth = max 0.0 (pitch - 2.0 * style.DataLabelPadding)
 
-        // The room in the direction the label goes, less the cap clearance:
-        // below a negative cap, to the plot's bottom edge less the padding; above
-        // a positive one, to the ceiling (rule 1). `DataLabelOffsetY` is one
-        // constant used twice, so the two placements are mirrors and neither can
-        // drift from the other.
+        // The room in the direction the label goes, less the cap clearance: below a negative
+        // cap, to the plot's bottom edge less the padding; above a positive one, to the
+        // ceiling (rule 1). One `DataLabelOffsetY` serves both, so they stay mirrors.
         if v < 0.0 then
             dataLabel
                 annotationLabelBoxes
@@ -6666,12 +6236,9 @@ let private dataLabels<'Msg>
                 (capY - style.DataLabelOffsetY - ceiling)
                 (text v)
 
-    /// The series-endpoint labels, in series order, each a baseline and its text. Two gates, and the second
-    /// is the vertical analogue of the cap labels' pitch: every endpoint label
-    /// shares one x, so the thing they can collide with is each other. A label
-    /// is admitted only when its line clears every ALREADY-ADMITTED label's by
-    /// the padding — series order decides who yields, which makes the outcome
-    /// deterministic and the earlier series the one that keeps its number.
+    /// The series-endpoint labels, in series order, each a baseline and its text. They
+    /// share one x, so a label is admitted only when its line clears every
+    /// ALREADY-ADMITTED label's by the padding: the earlier series keeps its number.
     let endpointLabels (obstacles: LabelBox list) (labels: (float * string) list) : Shape list =
         if n = 0 then
             []
@@ -6702,16 +6269,10 @@ let private dataLabels<'Msg>
 
             let heightRoom (baseline: float) = baseline - ceiling
 
-            // Rule 2 — THE SIDE, one decision per chart. The labels the
-            // vertical gates admit (separation and the height to the ceiling)
-            // are measured, and the widest decides: where it fits to the right
-            // of the last point, every label goes right, as before; where it
-            // does not — on a date axis the last point IS the plot's right edge,
-            // so nothing fits there — every label goes LEFT, end-anchored
-            // `DataLabelEndOffsetX` before the point on the same baseline, the
-            // exact mirror of the right-hand placement. One side per chart keeps
-            // the labels in one column, so the separation rule above applies
-            // unchanged.
+            // Rule 2: THE SIDE, one decision per chart. The widest of the labels the vertical
+            // gates admit decides: where it fits to the right of the last point, every label goes
+            // right; where it does not, every label goes LEFT, end-anchored `DataLabelEndOffsetX`
+            // before the point on the same baseline.
             let widest =
                 admitInOrder (fun baseline text ->
                     if dataLabelLine <= heightRoom baseline then
@@ -6720,13 +6281,10 @@ let private dataLabels<'Msg>
                         None)
                 |> List.fold max 0.0
 
-            // The width budget on the right runs to the PLOT's right edge, not
-            // the canvas's: beyond it lies the legend column (or the right
-            // margin), and a label that ran into the legend would be exactly the
-            // collision the gate exists to refuse. On the left it runs to the
-            // plot's left edge.
+            // The room on the right runs to the PLOT's right edge, not the canvas's: beyond it
+            // lies the legend column. On the left it runs to the plot's left edge.
             let rightX = px + style.DataLabelEndOffsetX
-            // A name at the line's end has that side (Phase 3127, D91).
+            // A name at the line's end has that side (D91).
             let rightRoom =
                 if legendLayout.LegendPos = ChartLegendPosition.EndsWithSeries then
                     0.0
@@ -6746,12 +6304,10 @@ let private dataLabels<'Msg>
 
     let caps = barCaps data marks
 
-    // Rule 3 — ONE WIDTH DECISION for the grouped caps, made on the widest label
-    // of the chart against the slot pitch. Tested one label at a time, the narrow
-    // numbers fitted and the wide ones did not, so the picture labelled the small
-    // values and hid the large ones. Now either every cap label passes the width
-    // test or none is drawn; the height test stays per label. One stack to a
-    // category is not a group: its labels are a band apart, and each is tested.
+    // Rule 3: ONE WIDTH DECISION for the grouped caps, made on the widest label of the
+    // chart against the slot pitch, so that either every cap label passes the width test
+    // or none is drawn; the height test stays per label. One stack to a category is not a
+    // group: its labels are a band apart, and each is tested.
     let capsFit =
         marks.OneStack
         || (let widest =
@@ -6762,11 +6318,9 @@ let private dataLabels<'Msg>
             widest <= max 0.0 (marks.SlotPitch - 2.0 * style.DataLabelPadding))
 
     /// Each line's and each area's label at the last row, on its own drawn edge. A
-    /// stacked area's is the cumulative value there — the edge that was drawn, not
-    /// the series' own datum, which is nowhere on the picture — and a share's is
-    /// the share itself, at the middle of its band (Phase 3126). A series whose
-    /// LAST value is missing or withheld has no endpoint to label (Phase 2809): a
-    /// number at the last row's x would belong to no mark.
+    /// stacked area's is the cumulative value there, the edge that was drawn, and a
+    /// share's is the share itself, at the middle of its band. A series whose LAST value
+    /// is missing or withheld has no endpoint to label.
     let ends: (float * string) list =
         [ if n > 0 then
               for j in 0 .. m - 1 do
@@ -6792,8 +6346,8 @@ let private dataLabels<'Msg>
                 else
                     []
 
-            // The placeholders stand with the bars here; with no bar drawn an end
-            // label reads against the annotation labels alone, as it always has.
+            // The placeholders stand with the bars here; with no bar drawn an end label reads
+            // against the annotation labels alone.
             let bars =
                 if Array.isEmpty data.Slots then
                     []
@@ -6825,8 +6379,8 @@ type private AnnotationMarks =
         RangeBandShapes: Shape list
         EventMarkerShapes: Shape list
         AnnotationLabelShapes: Shape list
-        /// Phase 3194 — the box each drawn annotation label occupies, in the
-        /// order of `AnnotationLabelShapes`; the data labels yield to these.
+        /// The box each drawn annotation label occupies, in the order of
+        /// `AnnotationLabelShapes`; the data labels yield to these.
         AnnotationLabelBoxes: LabelBox list
     }
 
@@ -6853,51 +6407,28 @@ let private annotationMarks
     let yScale = plot.YScale
     let xScale = plot.XScale
 
-    // ── Annotations (Phase 1490 — §4l) — the marks, then the labels ──────────
+    // ── Annotations: the marks, then the labels ──────────────────────────────
     //
-    // TWO lists, not one, because §4l's draw order separates them: the lines
-    // sit in front of the series (rung 3) and EVERY annotation label is last,
-    // above all marks (rung 4). Within each rung the tie is document order
-    // inside the case, which is the same order `<n>` counts in — so the mark id
-    // and the paint order are read off one list and cannot disagree.
-    //
-    // The order is stated in the design doc, pinned by these goldens, and left
-    // to no stylesheet on purpose: in inline SVG z-order IS emission order, so a
-    // host that painted these in a different sequence would still produce a
-    // valid document showing a different picture, and no schema or validator
-    // could see it. [Phase 1492](the range band) is where the other half of the
-    // rule — behind the series — is first exercised.
+    // TWO lists, because the draw order separates them: the lines sit in front of the
+    // series, and EVERY annotation label is last, above all marks. Within each the order
+    // is the document's inside the case, which is what `<n>` in the mark id counts.
     let referenceStyle =
         styleStrokeInk style style.ReferenceOpacity style.ReferenceStrokeWidth
 
-    // `Quiet` — the vocabulary's own word for subordinate text, and the only
-    // label in this lowering that takes it (the visible title is `Loud`, every
-    // other label `Normal`). It is a design statement first: an annotation label
-    // is the most subordinate text on the chart, because it NAMES a line the
-    // picture has already drawn, so it should not compete with the values and
-    // the axis names that carry the data. It is also what makes an annotation
-    // label identifiable in a lowered drawing at all — without it, a
-    // `Start`-anchored muted 12px label is exactly what a Phase-881 endpoint
-    // data label is, and no reader of the emitted tree could tell the families
-    // apart.
+    // `Quiet`, and the only label in this lowering that is: an annotation label is
+    // subordinate to the values and the axis names, and its emphasis is what tells it
+    // from an endpoint data label in the emitted tree.
     let annotationLabelStyle =
         textStyle style (Some style.LabelOpacity) TextAnchor.Start style.AnnotationLabelFontSize Emphasis.Quiet
 
-    /// An annotation label, under Phase 881's rule and the Phase 1143 text
-    /// contract at once. `fitsBox` is the single predicate and a no-fit is a
-    /// SUPPRESSION — never a clip, never an overlap, never a nudge onto a mark
-    /// — but it can only be asked of a `Literal`: the text behind a `Bound` or
-    /// an `I18n` arm is not known here, and measuring text that is not the text
-    /// drawn is silently wrong. So a non-`Literal` label is admitted on
-    /// PRESENCE and may overrun, which is the same honest boundary `boundText`
-    /// draws for truncation (text-contract clauses 3 and 4). A suppressed label
-    /// never suppresses its annotation: the line still draws.
+    /// An annotation label. A `Literal` that does not fit is SUPPRESSED, never clipped or
+    /// nudged, and its annotation still draws. The text of a `Bound` or `I18n` arm is not
+    /// known here, so it is admitted on PRESENCE and may overrun (clauses 3 and 4 of the
+    /// text contract).
     ///
-    /// Each admitted label comes with the BOX it occupies (Phase 3194), so the
-    /// data labels can yield to it: the drawn `x` and baseline, the text's
-    /// measured width (a non-`Literal` arm, whose text is not known here, is
-    /// given the whole width budget it was admitted against), and one line
-    /// above the baseline.
+    /// Each admitted label comes with the BOX it occupies, so the data labels can yield
+    /// to it: the text's measured width, or for a non-`Literal` arm the whole width budget
+    /// it was admitted against, and one line above the baseline.
     let annotationLabel
         (x: float)
         (baseline: float)
@@ -6926,9 +6457,9 @@ let private annotationMarks
         else
             []
 
-    /// For vertical lines at `xs`, the x each one's label must not reach: its
-    /// successor in `(x, index)` order, or the plot's right edge for the last.
-    /// One rule for the event markers and the x reference lines (Phase 2654).
+    /// For vertical lines at `xs`, the x each one's label must not reach: its successor in
+    /// `(x, index)` order, or the plot's right edge for the last. One rule for the event
+    /// markers and the x reference lines.
     let labelRightOf (xs: float[]) : float[] =
         let order = Array.init xs.Length id |> Array.sortBy (fun i -> xs[i], i)
         let right = Array.create xs.Length plotX1
@@ -6943,10 +6474,9 @@ let private annotationMarks
               let v, _ = referenceLines.[i]
               let y = yScale v
 
-              // Phase 642 identity: `annotation|<case>|<n>`, with `<n>` the
-              // document-order index within this case. NOT the value itself — a
-              // float has no canonical string form the wire defines, and an
-              // ordinal is unique by construction and moved by no data change.
+              // The identity is `annotation|<case>|<n>`, `<n>` the document-order index within the
+              // case. NOT the value: a float has no canonical string form, and an ordinal is moved
+              // by no data change.
               yield
                   Shape.Line(
                       r2 plotX0,
@@ -6957,8 +6487,8 @@ let private annotationMarks
                           MarkId = Some("annotation|reference|" + string i) }
                   )
 
-          // Phase 2654 — the x reference lines: the same line, standing across
-          // the plot's height at a numeric x, numbered in their own case.
+          // The x reference lines: the same line, standing across the plot's height at a numeric
+          // x, numbered in their own case.
           for i in 0 .. referenceLinesX.Length - 1 do
               let x = xScale (fst referenceLinesX.[i])
 
@@ -6972,28 +6502,17 @@ let private annotationMarks
                           MarkId = Some("annotation|referencex|" + string i) }
                   ) ]
 
-    /// Phase 2654 — the x each x reference line's label must not reach: the
-    /// next line to its right, the event markers' rule exactly (`labelRightOf`).
+    /// The x each x reference line's label must not reach (`labelRightOf`).
     let referenceXLabelRight: float[] =
         labelRightOf (referenceLinesX |> Array.map (fst >> xScale))
 
-    /// The range bands as PLOT RECTANGLES — `(index, x0, y0, x1, y1, label)`,
-    /// ordered by the per-case index that both arms were numbered with, so the
-    /// paint order and the `annotation|band|<n>` ids agree by construction
-    /// rather than by the arms happening to be appended the right way round.
+    /// The range bands as PLOT RECTANGLES, `(index, x0, y0, x1, y1, label)`, ordered by the
+    /// per-case index both arms were numbered with.
     ///
-    /// EACH BAND SPANS THE OTHER AXIS IN FULL. A value band runs the plot's
-    /// whole width and an x band its whole height, because the band's claim is
-    /// about ONE axis: a tolerance band that stopped short of the plot's edge
-    /// would be asserting something about x it was never given.
-    ///
-    /// THE X ARM TAKES PHASE 903'S BOUNDARIES, not its centres — which is where
-    /// the band differs from the event marker drawn from the same address. A
-    /// marker is a POSITION and a band is an EXTENT, so "Q2 to Q3" runs from
-    /// Q2's band START to Q3's band END: shading centre-to-centre would leave
-    /// half of each named quarter outside the region that names it. On a
-    /// continuous temporal axis a date IS a position, so the band runs between
-    /// the two mapped days and there are no boundaries to take.
+    /// EACH BAND SPANS THE OTHER AXIS IN FULL: its claim is about ONE axis. On a band axis
+    /// it runs from its first category's START to its last one's END, where an event marker
+    /// at the same address stands at the centre: a band is an EXTENT, a marker a POSITION.
+    /// On a time axis it runs between the two mapped places.
     let rangeBands: (int * float * float * float * float * TextSource option)[] =
         Array.append
             (valueBands
@@ -7009,10 +6528,8 @@ let private annotationMarks
                  i, x0, r2 plotY0, x1, r2 plotY1, label))
         |> Array.sortBy (fun (i, _, _, _, _, _) -> i)
 
-    /// The band's ink: `ChartStyle.Ink` — `currentColor` (Phase 536) — as a
-    /// FILL at `BandOpacity`, with no stroke. §4l's prohibition is what makes
-    /// this one line: the wire carries no colour, no opacity and no edge, so
-    /// there is nothing here to read off the annotation.
+    /// The band's ink: `ChartStyle.Ink` as a FILL at `BandOpacity`, with no stroke. The wire
+    /// carries no colour, no opacity and no edge.
     let bandStyle = styleFillOpacity style.Ink style.BandOpacity
 
     let rangeBandShapes: Shape list =
@@ -7023,9 +6540,7 @@ let private annotationMarks
                       y0,
                       r2 (x1 - x0),
                       r2 (y1 - y0),
-                      // No corner radius. A band is a region of the SPACE, and
-                      // a rounded region would read as an object drawn on the
-                      // chart rather than as part of its ground.
+                      // No corner radius: a band is a region of the space, not an object on the chart.
                       None,
                       { bandStyle with
                           MarkId = Some("annotation|band|" + string i) }
@@ -7033,12 +6548,8 @@ let private annotationMarks
 
     let eventStyle = styleStrokeInk style style.EventOpacity style.EventStrokeWidth
 
-    /// The x an event marker's line stands at (Phase 1491). PHASE 903'S SPLIT,
-    /// applied to an address rather than to a datum: a BAND axis has no
-    /// positions, only extents, so the marker sits at the band's CENTRE — the
-    /// same place the band's own label sits, which is what makes "the event
-    /// happened in Q3" read as being about Q3 rather than about its edge. A
-    /// CONTINUOUS axis has positions, so the marker sits at the mapped value.
+    /// The x an event marker's line stands at: the band's CENTRE on a band axis, where the
+    /// band's own label sits, and the mapped value on a continuous one.
     let eventMarkerX (i: int) : float =
         let at, _ = eventMarkers[i]
         if isTemporal then xScale at else centreX (int at)
@@ -7057,22 +6568,9 @@ let private annotationMarks
                           MarkId = Some("annotation|event|" + string i) }
                   ) ]
 
-    /// The x each event marker's label must not reach — Phase 881's rule applied
-    /// ALONG X, which is where this member earns its own phase.
-    ///
-    /// Markers close together are the normal case (five shocks in a decade land
-    /// within a few pixels of each other), and the rule is: never overlapped,
-    /// never nudged across another marker, SUPPRESSED on no fit. So a label's
-    /// width budget runs to its NEIGHBOUR's line rather than to the plot edge,
-    /// and the neighbour is the successor in `(x, document index)` order — total
-    /// and stable, so the goldens pin one answer.
-    ///
-    /// Two markers on ONE position are legitimate (§4l says so explicitly, which
-    /// is why identity is an ordinal rather than the address). They fall out of
-    /// the same rule rather than needing one of their own: the earlier gets a
-    /// budget of zero and is suppressed, the later runs to the next distinct
-    /// position — one label at that x, never two overlaid, and the picture still
-    /// shows both lines.
+    /// The x each event marker's label must not reach: its NEIGHBOUR's line, the successor in
+    /// `(x, document index)` order. Of two markers on ONE position, which is legitimate, the
+    /// earlier gets a budget of zero and is suppressed, and both lines still draw.
     let eventLabelRight: float[] =
         labelRightOf (Array.init eventMarkers.Length eventMarkerX)
 
@@ -7085,9 +6583,9 @@ let private annotationMarks
                   let above = y - style.AnnotationLabelNudgeY
                   let roomAbove = max 0.0 (above - plotY0 - style.AnnotationLabelPadding)
 
-                  // Phase 3129 (D94) — a reader may leave a handle's line at the top of the
-                  // axis, and its name goes with it: below the line where no line of text
-                  // fits above. A line the chart states keeps Phase 1490's rule.
+                  // A reader may leave a handle's line at the top of the axis, and its name goes with it:
+                  // below the line where no line of text fits above (D94). A line the chart states is
+                  // always labelled above.
                   let fitsAbove =
                       i < data.StatedLines
                       || TextMetrics.lineHeight style.AnnotationLabelFontSize style.TextLineHeightFactor
@@ -7106,28 +6604,20 @@ let private annotationMarks
                       annotationLabel
                           x
                           baseline
-                          // The width budget runs to the PLOT's right edge, for
-                          // Phase 881's reason: beyond it lies the legend column
-                          // or the right margin, and a label that ran into
-                          // either is the collision the gate exists to refuse.
+                          // The width budget runs to the PLOT's right edge: beyond it lies the legend column or
+                          // the right margin.
                           (max 0.0 (plotX1 - x - style.AnnotationLabelPadding))
                           room
                           t
 
-          // Phase 1491 — the event markers' labels, after the reference lines'
-          // and in document order within their own case. Both families are rung
-          // 4, so this is a tie inside a rung; ordering by case keeps every
-          // pre-1491 golden byte-identical, and §4l's tiebreak (document order
-          // within the case) is honoured inside each run.
+          // The event markers' labels, after the reference lines' and in document order within
+          // their own case.
           for i in 0 .. eventMarkers.Length - 1 do
               match snd eventMarkers[i] with
               | None -> ()
               | Some t ->
-                  // AT THE TOP OF THE PLOT, beside the line. Top rather than
-                  // beside the mark it names, because a vertical marker names no
-                  // single datum — it names the whole column of the picture — and
-                  // the top is the one place on that column no series occupies by
-                  // construction.
+                  // AT THE TOP OF THE PLOT, beside the line: a vertical marker names no single datum but
+                  // the whole column of the picture.
                   let x = eventMarkerX i + style.AnnotationLabelOffsetX
                   let baseline = plotY0 + style.AnnotationLabelFontSize + style.AnnotationLabelNudgeY
 
@@ -7136,28 +6626,19 @@ let private annotationMarks
                           x
                           baseline
                           (max 0.0 (eventLabelRight[i] - x - style.AnnotationLabelPadding))
-                          // The vertical budget is the plot's own height: one
-                          // line always fits it, which is the honest statement —
-                          // markers collide along X, and that is the axis the
-                          // gate is really measuring.
+                          // The vertical budget is the plot's own height, which one line always fits: markers
+                          // collide along X.
                           (max 0.0 (plotY1 - plotY0 - style.AnnotationLabelPadding))
                           t
 
-          // Phase 1492 — the range bands' labels, after the other two cases'.
-          // All three are rung 4, so the case order here is a tie inside a rung
-          // and is chosen to keep every pre-1492 golden byte-identical; §4l's
-          // tiebreak (document order within the case) is honoured inside the run.
+          // The range bands' labels, after the other two cases' and in document order within
+          // their own.
           for _, x0, y0, x1, y1, label in rangeBands do
               match label with
               | None -> ()
               | Some t ->
-                  // INSIDE THE BAND'S TOP EDGE, which is one rule serving both
-                  // arms rather than two placements: the top-left corner of the
-                  // band's own rectangle is the one point every band has,
-                  // whichever axis it spans, and it is where a reader looks for
-                  // the name of a region. Inside and not above, deliberately —
-                  // a label ABOVE a value band would sit over the series, and a
-                  // label above an x band would leave the plot entirely.
+                  // INSIDE THE BAND'S TOP-LEFT CORNER, one rule for both arms: a label above a value band
+                  // would sit over the series, and one above an x band would leave the plot.
                   let x = x0 + style.AnnotationLabelOffsetX
                   let baseline = y0 + style.AnnotationLabelFontSize + style.AnnotationLabelNudgeY
 
@@ -7165,21 +6646,14 @@ let private annotationMarks
                       annotationLabel
                           x
                           baseline
-                          // BOTH BUDGETS ARE THE BAND'S OWN, not the plot's, and
-                          // that is what makes this member's gate bite where the
-                          // other two's do not. A narrow x band is the ordinary
-                          // case — a fortnight on a decade axis — and its name
-                          // will not fit inside it; a thin value band is the same
-                          // fact on the other axis. Suppressed, per Phase 881:
-                          // never clipped, never spilled across the boundary of
-                          // the region it names, and the band still draws.
+                          // BOTH BUDGETS ARE THE BAND'S OWN, not the plot's: a name never spills across the
+                          // boundary of the region it names. Suppressed on no fit, and the band still draws.
                           (max 0.0 (x1 - x - style.AnnotationLabelPadding))
                           (max 0.0 (y1 - y0 - style.AnnotationLabelPadding))
                           t
 
-          // Phase 2654 — the x reference lines' labels, last of the rung and in
-          // document order: at the top of the plot beside the line, as an event
-          // marker's, with the width budget running to the next line.
+          // The x reference lines' labels, last and in document order: at the top of the plot
+          // beside the line, with the width budget running to the next line.
           for i in 0 .. referenceLinesX.Length - 1 do
               match snd referenceLinesX.[i] with
               | None -> ()
@@ -7201,7 +6675,7 @@ let private annotationMarks
       AnnotationLabelShapes = annotationLabels |> List.map fst
       AnnotationLabelBoxes = annotationLabels |> List.map snd }
 
-/// How much of a legend label's strength a muted series keeps (Phase 3128, D92). Its
+/// How much of a legend label's strength a muted series keeps (D92). Its
 /// swatch is hollow as well, so the two are told apart without it.
 [<Literal>]
 let private MutedLabelShare = 0.6
@@ -7247,35 +6721,13 @@ let private legendAndTitles<'Msg>
         else
             Shape.Rectangle(x, y, size, size, Some style.LegendSwatchCornerRadius, legendLayout.SwatchStyles.[j])
 
-    // ── Legend (Phase 880) — one entry list, four placements ──
+    // ── Legend: one entry list, four placements ──
     //
-    // COLUMN (`Right`, the shipped default): one row per entry, each a swatch
-    // and its label, the plot already shrunk by the column above. Rows are
-    // TOP-ALIGNED with the plot rather than vertically centred, deliberately:
-    // centring makes row j's y a function of the entry COUNT, so adding a
-    // series moves every row that was already there — chrome sliding under a
-    // data refresh is precisely what this module's mark-identity rule exists to
-    // avoid, and there is no reason to reintroduce it for the legend. Reading
-    // order is also series order, which is the order the rows are in.
-    //
-    // This is what structurally retires the overflow. A BAND's width is the SUM
-    // of its entries, so it runs off the canvas once the names are long enough
-    // or numerous enough, silently and with no ellipsis. A COLUMN's width is
-    // the MAX of its entries — bounded by `LegendColumnMaxShare` and truncated
-    // at it — and its height is one pitch per entry into 400 px of canvas.
-    // Neither term grows without limit, so the eight-slot palette's eight-series
-    // chart legends itself by construction rather than by luck of naming.
-    //
-    // BAND (`Top` / `Bottom`): Phase 879's horizontal row, entries laid out
-    // cumulatively from the plot's left edge at each entry's own natural width
-    // — unchanged for `Top`, which is the pre-880 shape every pre-880 golden
-    // pins. A band that cannot PACK into the plot's width no longer runs off the
-    // edge: `BandOverflow` above sends the whole legend to the column instead
-    // (operator decision, 2026-08-18), so by the time this arm is reached the
-    // entries are known to fit.
-    //
-    // The label styling is one expression for all four: chrome ink at
-    // `LabelOpacity`, `Start`-anchored, tick-sized.
+    // COLUMN (`Right`): one row per entry, TOP-ALIGNED with the plot in series order, so
+    // adding a series moves no row that was already there. BAND (`Top` / `Bottom`): entries
+    // laid out from the plot's left edge, each at its own natural width; one that did not
+    // pack became the column in `legendLayout`. AT THE LINES' ENDS: `seriesEnds` draws the
+    // names, and nothing is drawn here.
     let legendLabelStyle (j: int) =
         let opacity =
             if legendLayout.Muted.[j] then
@@ -7305,11 +6757,8 @@ let private legendAndTitles<'Msg>
                   yield! legendRow swatchX (plotY0 + style.LegendRowPitchY * float j) j ]
         | ChartLegendPosition.Top
         | ChartLegendPosition.Bottom ->
-            // Phase 878 — the TOP band sits BELOW the subtitle, so it moves
-            // down by the line the subtitle took; `subtitleBand` is 0 without
-            // one, leaving the pre-878 constants exactly where they were. The
-            // BOTTOM band mirrors from the canvas bottom off the band the
-            // margin already reserved, so it needs no constants of its own.
+            // The TOP band sits BELOW the subtitle, so it moves down by the line the subtitle took.
+            // The BOTTOM band mirrors from the canvas bottom off the band the margin reserved.
             let swatchY, baselineY =
                 match legendPos with
                 | ChartLegendPosition.Bottom ->
@@ -7373,7 +6822,7 @@ let private legendAndTitles<'Msg>
       TitleShapes = titleShapes
       SubtitleShapes = subtitleShapes }
 
-/// The names a chart of lines asked for at its lines' ends (Phase 3127, D91), each in its
+/// The names a chart of lines asked for at its lines' ends (D91), each in its
 /// series' colour beside the last point the series draws; `None` where they do not all
 /// fit whole, and then the legend has them.
 ///
@@ -7479,7 +6928,7 @@ let private seriesEnds
                   ) ])
         |> fun shapes -> Some(List.concat shapes, Array.ofList boxes)
 
-/// Why a `Pie` or a `Donut` draws no slices, in words (Phase 3127, D91). Read off the
+/// Why a `Pie` or a `Donut` draws no slices, in words (D91). Read off the
 /// released values alone: a withheld one is neither counted nor hinted at.
 let private pieRefusalWords<'Msg> (spec: ChartSpec<'Msg>) (data: SeriesData) (pieValues: float option array) : string =
     let negatives =
@@ -7519,28 +6968,12 @@ let private pieMarks<'Msg>
     let plotY0 = plot.PlotY0
     let plotY1 = plot.PlotY1
 
-    // ── Pie (Phase 638) — the polar arm: no cartesian chrome ──
+    // ── Pie: the polar arm, with no cartesian chrome ──
     //
-    // Bounded v1: exactly ONE series (multi-series pie is a grounded-validation
-    // refusal upstream, never a silent first-series truncation) and non-negative
-    // values (any negative refuses the geometry — a mixed-sign pie has no
-    // honest reading). Zero-value categories draw no wedge but keep their
-    // legend row. Wedges start at 12 o'clock and sweep clockwise; arcs are the
-    // standard <=90-degree-segment cubic-Bezier approximation (the closed
-    // `CurveCommand` vocabulary has no arc case, deliberately). A lone 100%
-    // category degenerates to a `Circle`. Category share reads in the legend
-    // ("name (NN%)") — outside labels with leader lines are a later variant.
-    // Trig note: cos/sin are IEEE-double library calls on every host; a
-    // last-ulp divergence cannot flip the 2 dp `r2` rounding except at exact
-    // .005 boundaries, the same exposure `niceNum`'s `10.0 ** exp` already
-    // carries.
-    //
-    // Phase 880 — this emits WEDGES ONLY. The pie's legend was the vertical
-    // right-hand column the cartesian arms have now converged on, so it is
-    // emitted by the shared `legend` above (from the shared `legendEntries`,
-    // which carry the shares) and honours `LegendPosition` like any other. The
-    // guard + the shares themselves were lifted above the margins, because the
-    // legend's width is layout input.
+    // Exactly ONE series, and no negative value. A zero-value category draws no wedge and
+    // keeps its legend row. Wedges start at 12 o'clock and sweep clockwise, each arc the
+    // standard cubic approximation in segments of at most 90 degrees. This emits WEDGES
+    // ONLY: the pie's legend is the shared one.
     let pieShapes () : Shape list =
         if pieRefused then
             refusalShapes style spec.Title (pieRefusalWords spec data pieValues)
@@ -7569,7 +7002,7 @@ let private pieMarks<'Msg>
 
                       CurveCommand.CubicTo(c1, c2, pt radius t1) ]
 
-            // Phase 3127 (D91) — a `Donut` is a pie with a hole: the same wedges, each
+            // D91 — a `Donut` is a pie with a hole: the same wedges, each
             // closed along the hole's edge instead of through the centre.
             let hole =
                 if spec.Kind = ChartKind.Donut then
@@ -7601,10 +7034,8 @@ let private pieMarks<'Msg>
             let starts = pieFractions |> Array.scan (+) 0.0
             let top = -System.Math.PI / 2.0
 
-            // Half the angular padding comes off each end of every wedge
-            // (Phase 875), so the separation is a sliver of absent ink — no
-            // surface colour is needed and the result is theme-invariant, which
-            // a stroked wedge border could not be.
+            // Half the angular padding comes off each end of every wedge, so the separation is absent
+            // ink and needs no surface colour.
             let halfGap = style.WedgeGapDegrees * System.Math.PI / 360.0
 
             let segs =
@@ -7620,17 +7051,11 @@ let private pieMarks<'Msg>
                               styleFill colour
                               |> withMark yf categories.[i]
                               |> withFact data.Facts.[0].[i]
-                              // The wedge's own VALUE, not its share. The share
-                              // is already stated, once, in the legend entry
-                              // (`name (NN%)`); restating it here would make the
-                              // one number the pie does not otherwise print —
-                              // the magnitude behind the slice — the one number
-                              // still unreachable.
+                              // The wedge's own VALUE, not its share, which the legend entry already states.
                               |> datumTip yf categories.[i] (pieValues.[i] |> Option.defaultValue 0.0)
 
                           if f >= 1.0 - 1e-9 then
-                              // A lone 100% category is a circle — there is no
-                              // neighbour to separate from, so no padding.
+                              // A lone 100% category is a whole circle: no neighbour, so no padding.
                               yield
                                   (match hole with
                                    | None -> Shape.Circle(cx, cy, radius, markStyle)
@@ -7639,14 +7064,11 @@ let private pieMarks<'Msg>
                               let a0 = top + 2.0 * System.Math.PI * starts.[i] + halfGap
                               let a1 = top + 2.0 * System.Math.PI * starts.[i + 1] - halfGap
 
-                              // A wedge narrower than the padding is DROPPED
-                              // rather than drawn inverted — the alternative is
-                              // a sliver sweeping the wrong way round the
-                              // circle, which is a wrong picture, not a small one.
+                              // A wedge narrower than the padding is DROPPED: it would sweep the wrong way round.
                               if a1 > a0 then
                                   yield Shape.Curve(wedge a0 a1, markStyle) ]
 
-            // The total, and what it measures, in the hole (Phase 3127, D91). Each line
+            // The total, and what it measures, in the hole (D91). Each line
             // is as wide as the hole is at that height, less a margin. A cut label keeps
             // its words in its tip, and a total too long for the hole is written to three
             // figures, then set smaller. Where a slice is withheld the total would give it away, so the
@@ -7763,23 +7185,19 @@ let private accessibleSummaryOf<'Msg>
     let xTickText = categoryAxis.XTickText
     let pieRefused = frame.PieRefused
 
-    // ── The accessible summary (Phase 921) ───────────────────────────────────
+    // ── The accessible summary ───────────────────────────────────────────────
     //
-    // The grammar is stated once, at the section head above and normatively in
-    // §4i; what follows is its four clauses in order. Every string it reads is
-    // either a canonical constant, a field/category name off the data feed (each
-    // clamped), or a number through the axis's own Phase-876 formatter — so it
-    // is deterministic, host-invariant, and bounded.
+    // The grammar is stated at the summary's own section above; what follows is its clauses
+    // in order. Every string is a canonical constant, a clamped name off the data feed, or a
+    // number through the axis's own formatter, so it is host-invariant and bounded.
     let accessibleSummary: string option =
-        // A REFUSED PIE announces nothing, for exactly the reason Phase 880 gave
-        // when it stopped emitting the refused pie's legend: "a legend for a
-        // picture that was refused would be a claim about data the drawing
-        // declined to show". A summary is the same claim, in words.
+        // A REFUSED PIE announces nothing, as it draws no legend: a summary would claim data the
+        // drawing declined to show.
         if pieRefused then
             None
         else
-            // Phase 3128 (D92) — a view says what it shows: the series that are not muted,
-            // and the stretch of the axis it is drawn over.
+            // A view says what it shows (D92): the series that are not muted, and the stretch of the
+            // axis it is drawn over.
             let all = m
 
             let shownSeries =
@@ -7817,14 +7235,9 @@ let private accessibleSummaryOf<'Msg>
                 else
                     counted m + ": " + namedSeries
 
-            // The extent clause follows the X AXIS's own kind, not the chart's:
-            // a band axis has categories and states its first and last, while a
-            // continuous axis (Phase 903's split — the Scatter arm's numeric x
-            // and Phase 882's temporal x) has a DOMAIN and states its endpoints
-            // through that axis's own tick formatter. So a temporal chart reads
-            // "Jan 26 to Dec 26" in the format its ticks are already drawn in,
-            // and the summary can never disagree with the picture about how a
-            // date is written.
+            // The extent clause follows the X AXIS's own kind, not the chart's: a band axis states
+            // its first and last category, a continuous one its domain's ends through its own tick
+            // formatter, so the summary writes a date as the picture does.
             let extentClause =
                 if spec.Kind = ChartKind.Histogram then
                     if n = 0 then
@@ -7853,40 +7266,19 @@ let private accessibleSummaryOf<'Msg>
                     + " to "
                     + clampText summaryMaxNameChars categories.[held.[n - 1]]
 
-            // The peak is the largest SINGLE DATUM — never a stacked total,
-            // because the clause names one series at one category and a total
-            // belongs to neither. Ties resolve to the earliest category, then
-            // the earliest series (a strict `>` scanned category-major), which
-            // is the axis's own reading order.
-            //
-            // Its NUMBER takes the value axis's rendering: the Phase-876
-            // formatter at the axis's step precision, plus the axis's display
-            // unit stated in the axis's own words. The chart says one thing in
-            // one vocabulary. (Phase 883's tip takes the opposite three
-            // decisions — unscaled, the datum's own precision, currency symbol
-            // kept — because a tooltip stands alone with no unit slot beside it.
-            // A summary is not alone: it names the unit itself.)
-            //
-            // Its CATEGORY is the datum's own label, verbatim — not the axis
-            // format, even on a temporal axis. The extent clause has already
-            // stated how the axis writes a date; this clause has to identify one
-            // point, and "Mar 26" identifies a month where "2026-03-15"
-            // identifies the datum.
-            //
-            // The unit suffix is hoisted out of this clause (Phase 1494)
-            // because the annotation clauses below print numbers on the same
-            // axis and must say the same thing about their magnitude.
+            // The peak is the largest SINGLE DATUM, never a stacked total, because the clause names
+            // one series at one category. Ties resolve to the earliest category, then the earliest
+            // series. Its NUMBER takes the value axis's rendering and unit; its CATEGORY is the
+            // datum's own label verbatim, even on a temporal axis, because it has to identify one
+            // point.
             let unitSuffixOf (unit: DisplayUnit) =
                 if unit.Label = "" then "" else " " + unit.Label
 
             let unitSuffix = unitSuffixOf yDisplayUnit
 
-            // Phase 2809 — over PRESENT values only: a missing or withheld
-            // value is no datum, and a chart with none has no peak clause.
-            //
-            // Phase 3126 — one peak an AXIS: two axes measure two things, and the
-            // larger of a revenue and a rate says nothing. The right axis's peak is
-            // written as that axis writes a value, and a share is a share.
+            // Over PRESENT values only: a chart with none has no peak clause. One peak an AXIS,
+            // because two axes measure two things; the right axis's is written as that axis writes a
+            // value, and a share is a share.
             let peakOn (secondary: bool) (tickText: float -> string) (suffix: string) : string list =
                 let mutable best: (int * int * float) option = None
 
@@ -7915,63 +7307,29 @@ let private accessibleSummaryOf<'Msg>
                    | Some right -> peakOn true right.YTickText (unitSuffixOf right.YDisplayUnit)
                    | None -> [])
 
-            // Phase 2809 (D38) — the withheld clause: every series value of a
-            // withheld row, counted. A chart with nothing withheld gains no
-            // clause, so every pre-2809 summary is byte-unchanged.
+            // The withheld clause (D38): every series value of a withheld row, counted. A chart with
+            // nothing withheld has no clause.
             let withheldClause =
                 withheldClause ((held |> Array.filter (fun i -> data.Withheld.[i]) |> Array.length) * m)
 
-            // ── The annotation clauses (Phase 1494 — §4i, extended) ───────
+            // ── The annotation clauses ────────────────────────────────────
             //
-            // One clause per MEMBER of the annotation family, appended after
-            // the four data clauses, in the `ChartAnnotation` declaration
-            // order: reference lines, event markers, range bands. After,
-            // because clauses 1–4 describe the DATA and an annotation is the
-            // author's mark ON that data — a reader needs the frame before the
-            // marks on it — and because appending is what keeps every chart
-            // WITHOUT annotations byte-identical to its pre-1494 golden.
-            //
-            // WHAT IS ANNOUNCED IS WHAT WAS DRAWN. These read the RESOLVED
-            // lists, so a member the lowering dropped (non-finite, ungrounded
-            // key, mismatched axis form, or any member at all on the polar
-            // arm) is announced by nobody. That is §4i's refused-pie rule at
-            // the level of one annotation: naming a line the picture declined
-            // to draw would be a claim about ink that is not there.
-            //
-            // AND A SUPPRESSED LABEL IS STILL ANNOUNCED — which is the whole
-            // point of the phase. The fit gate above is a decision about INK:
-            // it refuses to draw glyphs that would overlap a mark or another
-            // annotation. It is not a decision about MEANING, and the summary
-            // is where suppressed meaning goes, so these clauses read the
-            // resolved lists and never the shapes that survived the gate.
+            // One clause per MEMBER of the annotation family, after the data clauses: reference
+            // lines, event markers, range bands. They read the RESOLVED lists, so an annotation the
+            // lowering dropped is announced by nobody, and one whose LABEL was suppressed is still
+            // announced: the fit gate is a decision about ink, not about meaning.
 
-            /// An annotation's label as summary words: ` (<label>)`, or nothing.
-            ///
-            /// ONLY THE `Literal` ARM CONTRIBUTES, and it is the same honest
-            /// boundary `annotationLabel`'s fit gate draws one screen up: the
-            /// text behind a `Bound` or an `I18n` arm is not known here, and
-            /// announcing something that is not the text drawn is silently
-            /// wrong in exactly the way measuring it would be. The ADDRESS is
-            /// always stated, so the annotation is never unannounced — which is
-            /// what makes this weaker than §4i's reason for keeping the TITLE
-            /// out altogether: there, dropping the arm left nothing at all.
-            ///
-            /// An EMPTY literal contributes nothing rather than an empty pair
-            /// of brackets — the rule §4i already gives the empty title at the
-            /// root wiring.
-            ///
-            /// The brackets are the delimiter, not decoration: a label is
-            /// untrusted feed text and may itself contain the `", "` the item
-            /// list is joined with.
+            /// An annotation's label as summary words: ` (<label>)`, or nothing. Only a non-empty
+            /// `Literal` contributes: the text behind a `Bound` or an `I18n` arm is not known here.
+            /// The ADDRESS is always stated. The brackets are the delimiter: a label is untrusted
+            /// feed text and may itself hold the `", "` the items are joined with.
             let annotationLabelWords (label: TextSource option) : string =
                 match label with
                 | Some(TextSource.Literal s) when s <> "" -> " (" + clampText summaryMaxNameChars s + ")"
                 | _ -> ""
 
             /// One annotation clause: `1 <noun>: <item>` or
-            /// `<k> <plural>: <item>, …[, and <k−4> more]`. The fold is Phase
-            /// 921's exactly — four named, then a count, the singular falling
-            /// out of the arithmetic rather than being a case.
+            /// `<k> <plural>: <item>, …[, and <k−4> more]`.
             let annotationClause (noun: string) (plural: string) (items: string list) : string list =
                 match items with
                 | [] -> []
@@ -7991,12 +7349,9 @@ let private accessibleSummaryOf<'Msg>
                     else
                         [ head + named ]
 
-            /// A resolved x address in the ADDRESS'S OWN VOCABULARY — a
-            /// category key on a band axis, the axis's own Phase-882 tick label
-            /// on a temporal one. Never the authored ISO string: clause 3 has
-            /// already stated how this axis writes a date, and a summary that
-            /// wrote it two ways would disagree with the picture about one of
-            /// them.
+            /// A resolved x address in the axis's own words: a category key on a band axis, the tick
+            /// label on a temporal one. Never the authored ISO string, which would write a date two
+            /// ways.
             let xAddressWords (at: float) : string =
                 if isTemporal then
                     xTickText at
@@ -8017,14 +7372,8 @@ let private accessibleSummaryOf<'Msg>
                 |> List.ofArray
                 |> annotationClause "event" "events"
 
-            // The two band arms rejoined on the per-case ordinal they were
-            // numbered with, which is the order `<n>` counts in and the order
-            // they are painted in — so the clause cannot disagree with the mark
-            // ids about which band is which.
-            //
-            // A VALUE PAIR STATES ITS UNIT ONCE, after the second number: the
-            // pair is one measurement in one unit, and saying it twice says
-            // nothing more.
+            // The two band arms rejoined on the per-case ordinal, which is the order they are painted
+            // in. A VALUE PAIR states its unit ONCE, after the second number.
             let bandClause =
                 Array.append
                     (valueBands
@@ -8037,7 +7386,7 @@ let private accessibleSummaryOf<'Msg>
                 |> List.ofArray
                 |> annotationClause "band" "bands"
 
-            // Phase 2654 — the x reference lines, in the x axis's own words.
+            // The x reference lines, in the x axis's own words.
             let referenceXClause =
                 data.ReferenceLinesX
                 |> Array.filter (fun (v, _) -> drawn v v)
@@ -8045,8 +7394,7 @@ let private accessibleSummaryOf<'Msg>
                 |> List.ofArray
                 |> annotationClause "x reference line" "x reference lines"
 
-            // Phase 2654 (D39) — each channel read names its column, so a reader
-            // of the summary knows what the marks' extra dimension says.
+            // Each channel read names its column (D39).
             let named (f: string) = clampText summaryMaxNameChars f
 
             let channelClauses =
@@ -8076,8 +7424,7 @@ let private accessibleSummaryOf<'Msg>
                              | SortDirection.Desc -> ", descending")
                   | None -> () ]
 
-            // Phase 3127 (D91) — a scale other than the linear one from zero is said
-            // before any value read on it.
+            // A scale other than the linear one from zero is said before any value read on it (D91).
             let scaleClause =
                 scaleClauses "Value axis" valueAxis.Scale
                 @ (match valueAxis.Right with
@@ -8106,51 +7453,34 @@ let private accessibleSummaryOf<'Msg>
 
     accessibleSummary
 
-// ─── The Heatmap arm (Phase 2655) ────────────────────────────────────────────
+// ─── The Heatmap arm ─────────────────────────────────────────────────────────
 //
 // NORMATIVE CROSS-HOST SPEC (WIRE_FORMAT §3.6.35): every host that lowers the
 // `chart-lowering/heatmap/` subfamily reproduces this arm byte-for-byte.
+// `docs/CHART-LOWERING-DESIGN.md`, "The heatmap", states its frame and its reasons.
 //
-// A heatmap is not a series chart. It is a CELL GRID: the columns are the
-// distinct `XField` keys and the rows the distinct keys of the ROW FIELD
-// (`YFields[0]`), both in first-appearance order; a cell's value is the VALUE
-// FIELD (`YFields[1]`) of the first row carrying that pair. The validator fixes
-// which entry is which (FUARAN170: exactly two). A pair no row carries — or a
-// row whose value cell is empty, text or non-finite — is an ABSENT cell: it
-// draws the SURFACE (`fill="none"` under a gridline-weight outline), never a
-// zero, because a zero is a value and an absence is not.
+// A heatmap is a CELL GRID: the columns are the distinct `XField` keys and the rows the
+// distinct keys of the ROW FIELD (`YFields[0]`), both in first-appearance order; a cell's
+// value is the VALUE FIELD (`YFields[1]`) of the first row carrying that pair (FUARAN170:
+// exactly two fields). A pair no row carries, or one whose value is empty, text or
+// non-finite, is an ABSENT cell: it draws the surface, never a zero.
 //
-// A WITHHELD cell (Phase 2810, WIRE_FORMAT §3.6.36 rule 8) is a pair whose first
-// row is withheld (`isWithheldRow`): some records exist and a gate suppressed the
-// value. It is drawn apart from an absent one: the withheld placeholder's paint
-// (`withheldStyle`) over the whole cell, carrying the cell's mark and the readout
-// `row · x · withheld`; its value is never read (no scale extent, no label). Any
-// withheld cell adds the KEY under the ramp and the summary's withheld clause; a
-// chart with none draws exactly 2655's picture.
+// A WITHHELD cell (WIRE_FORMAT §3.6.36 rule 8) is a pair whose first row is withheld: the
+// withheld placeholder's paint over the whole cell, with the readout `row · x · withheld`.
+// Its value is never read. Any withheld cell adds the KEY under the ramp and the summary's
+// withheld clause.
 //
-// THE COLOUR IS A BIN, NOT AN INTERPOLATION. The declared scale
-// (`ChartSpec.Scale`, default `Sequential` over the data's extent) maps a value
-// to a fraction, and the fraction to one stop of the installed ramp by
-// `floor(t · n)`, clamped to the last stop: plain IEEE arithmetic in a fixed
-// order, so every host picks the same stop and the same literal hex. The ramp's
-// stop count IS the declared bin count. A non-finite declared bound is read as
-// absent.
+// THE COLOUR IS A BIN, NOT AN INTERPOLATION. The declared scale (`ChartSpec.Scale`,
+// default `Sequential` over the data's extent) maps a value to a fraction `t`, and the
+// fraction to one of the ramp's `n` stops, clamped to the last. A non-finite declared bound
+// is read as absent.
 //
 //   Sequential  lo = min ?? data min, hi = max ?? data max;
-//               t = (v − lo) / (hi − lo) clamped to [0, 1] (0 when hi <= lo).
+//               t = (v − lo) / (hi − lo) clamped to [0, 1] (0 when hi <= lo);
+//               bin = floor(t · n).
 //   Diverging   m = midpoint ?? 0; lo, hi as above;
 //               e = max(m − lo, hi − m); t = (v − m) / e clamped to [−1, 1]
 //               (0 when e <= 0); bin = floor((t + 1) / 2 · n).
-//
-// The chrome: row labels right-aligned in a Phase-879 autosized left margin;
-// column labels centred under each column, truncated to the column; the axis
-// titles with the shared fallbacks (x the capitalised x field, y the capitalised
-// row field); a legend RAMP in a right-hand column (one swatch per stop, the
-// highest bin on top) labelled with the scale's ends and, when diverging, its
-// midpoint; the title and subtitle as every arm draws them. `LegendPosition =
-// None` drops the ramp; any other position is the column (a ramp is a column).
-// `DataLabels = Ends` writes each present cell's value at its centre in
-// `RampLabelInk` where it fits, and nothing where it does not.
 
 /// The heatmap's grid, read once from the capped rows.
 type private HeatmapGrid =
@@ -8161,11 +7491,11 @@ type private HeatmapGrid =
         RowKeys: string array
         /// (column, row) → the first row's value, for the PRESENT cells only.
         Cells: Map<int * int, float>
-        /// Phase 2810 — the (column, row) pairs whose first row is WITHHELD
-        /// (`isWithheldRow`); their values are never read.
+        /// The (column, row) pairs whose first row is WITHHELD (`isWithheldRow`); their values are
+        /// never read.
         Withheld: Set<int * int>
-        /// Phase 3126 — (column, row) → the fact id of the row a PRESENT cell was
-        /// read from, where that row has one.
+        /// (column, row) → the fact id of the row a PRESENT cell was read from, where that row has
+        /// one.
         Facts: Map<int * int, string>
     }
 
@@ -8234,9 +7564,9 @@ let private boundOr (declared: float option) (fallback: float) : float =
     | Some v when not (System.Double.IsNaN v || System.Double.IsInfinity v) -> v
     | _ -> fallback
 
-/// A declared colour scale over the values it colours (Phase 2655; shared by a heatmap and
-/// a map since Phase 3131, D96): the ramp, the bin of a value, and the ends + midpoint the
-/// legend states. `Parts` offers it outside this module (Phase 3131, D97).
+/// A declared colour scale over the values it colours, shared by a heatmap and a map (D96):
+/// the ramp, the bin of a value, and the ends + midpoint the legend states. `Parts` offers it
+/// outside this module (D97).
 type ColourScale =
     { Ramp: string array
       BinOf: float -> int
@@ -8313,7 +7643,7 @@ let private colourScale (style: ChartStyle) (scale: ChartScale option) (values: 
           High = dataMax
           Midpoint = None }
 
-// ═══ Layout diagnostics (Phase 3124, D88) ════════════════════════════════════
+// ═══ Layout diagnostics (D88) ════════════════════════════════════
 //
 //  What a lowering had to give up to fit its canvas, measured from the stages
 //  that decided it: labels turned, cut or left out, a legend moved or cut off, a
@@ -8351,10 +7681,10 @@ type internal LayoutMeasures =
         LegendPlacement: ChartLegendPosition
         LegendBandOverflow: (float * float) option
         HiddenLegendEntries: int
-        /// Phase 3127 — the names a chart asked for at its lines' ends and has in the
-        /// legend instead, because they did not all fit there.
+        /// The names a chart asked for at its lines' ends and has in the legend instead, because
+        /// they did not all fit there.
         UnplacedSeriesLabels: int
-        /// Phase 3131 — a map's rows that name none of its regions.
+        /// A map's rows that name none of its regions.
         UnmatchedRows: int
         /// The plot rectangle's area, in square canvas units.
         PlotUnits: float
@@ -8386,7 +7716,7 @@ type private Lowered =
     {
         Drawing: DrawingSpec
         Measure: unit -> LayoutMeasures
-        /// Phase 3128 (D92) — what a client steps through; `None` where the chart has
+        /// D92 — what a client steps through; `None` where the chart has
         /// neither stops nor series to mute.
         Readout: unit -> ChartReadout option
     }
@@ -8575,7 +7905,7 @@ type ChartLayoutFinding internal (code: string, value: float, threshold: float) 
     /// The threshold it breached.
     member _.Threshold = threshold
 
-/// What a chart's lowering measured of its own legibility (Phase 3124, D88),
+/// What a chart's lowering measured of its own legibility (D88),
 /// beside the drawing `tryLowerWithDiagnostics` gives with it.
 [<Sealed>]
 type ChartLayoutDiagnostics internal (style: ChartStyle, measures: LayoutMeasures) =
@@ -8733,8 +8063,8 @@ module ChartLayoutDiagnostics =
 
 // ── The column a colour scale is keyed in ───────────────────────────────────
 
-/// What a scale's column says beside its ramp's ends (Phase 2810; a list since Phase 3131,
-/// D96): the word for a look that is no bin, and its swatch, by its left edge and middle.
+/// What a scale's column says beside its ramp's ends (D96): the word for a look that is no
+/// bin, and its swatch, by its left edge and middle.
 type private RampKey =
     { Word: string
       Swatch: float -> float -> Shape list }
@@ -8858,7 +8188,7 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
     let plotY0 = r2 (style.MarginTop + subtitleBand)
     let plotY1 = r2 (style.Height - style.MarginBottom)
 
-    // ── Left margin: the row labels (Phase 879's derivation) ──
+    // ── Left margin: the row labels, on the value ticks' rule ──
     let leftCeiling = style.MarginLeftMaxShare * style.Width
 
     let yTitleBand =
@@ -8886,9 +8216,8 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
         | Some ChartLegendPosition.None -> false
         | _ -> true
 
-    // Phase 2810 — a chart with any withheld cell keys it under the ramp, so the
-    // column is wide enough for that entry's word too. None withheld: no key, and
-    // the column is exactly 2655's.
+    // A chart with any withheld cell keys it under the ramp, so the column is wide enough for
+    // that entry's word too.
     let keys =
         [ if not grid.Withheld.IsEmpty then
               { Word = withheldWord
@@ -8934,9 +8263,8 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
 
                   match Map.tryFind (i, j) grid.Cells with
                   | _ when grid.Withheld.Contains(i, j) ->
-                      // Phase 2810 (D38) — a WITHHELD cell: the withheld
-                      // placeholder fitted to the cell, with the cell's own mark
-                      // and a readout that carries no number.
+                      // A WITHHELD cell (D38): the withheld placeholder fitted to the cell, with the cell's own
+                      // mark and a readout that carries no number.
                       Shape.Rectangle(
                           x,
                           y,
@@ -9067,7 +8395,7 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
     let titleShapes, subtitleShapes =
         titleBlock style spec.Title spec.Subtitle plotX0 plotX1
 
-    // ── The accessible summary (Phase 921's posture, the heatmap's clauses) ──
+    // ── The accessible summary: the shared grammar, the heatmap's clauses ──
     let name (s: string) = clampText summaryMaxNameChars s
     let absent = n * m - grid.Cells.Count - grid.Withheld.Count
 
@@ -9119,8 +8447,8 @@ let private lowerHeatmap<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (grid
                 PlotUnits = max 0.0 plotW * max 0.0 plotH }
       Readout = fun () -> None }
 
-/// Phase 3129 (D94) — how near a pointer must be to a chart's handle: a target of 24 units
-/// across, which the client never lets fall below 24 CSS pixels.
+/// How near a pointer must be to a chart's handle (D94): a target of 24 units across, which
+/// the client never lets fall below 24 CSS pixels.
 [<Literal>]
 let private handleHitRadius = 12.0
 
@@ -9132,7 +8460,7 @@ let private readoutSeries (style: ChartStyle) (data: SeriesData) : ChartReadoutS
           Colour = colourFor style j
           Shown = not data.Muted.[j] })
 
-/// A chart's handles as a drawing's own (Phase 3129, D94): each stands where the value it
+/// A chart's handles as a drawing's own (D94): each stands where the value it
 /// moves is drawn, and carries the scale of the axis it moves along, so a client turns a
 /// place into a value by the arithmetic that placed the marks. `along` is the scale of the
 /// value axis, left or right, and `x` that of a continuous x axis; `across` is where a
@@ -9227,7 +8555,7 @@ let private pointAcross (data: SeriesData) (marks: SeriesMarks) (otherwise: floa
         | Some slot -> marks.SlotX row slot + marks.SlotW / 2.0
         | None -> marks.XCentre row
 
-/// What a client reads the vertical frame by (Phase 3128, D92), from the very values
+/// What a client reads the vertical frame by (D92), from the very values
 /// its marks were placed and its tips were written with.
 let private readoutOf<'Msg>
     (style: ChartStyle)
@@ -9427,7 +8755,7 @@ let private seriesOfMark (shape: Shape) : string =
         | None -> ""
 
 /// `seriesMarks` without the placeholders of muted series: a withheld row draws one
-/// for each series, and a muted series draws nothing (Phase 3128, D92).
+/// for each series, and a muted series draws nothing (D92).
 let private shownMarks (data: SeriesData) (marks: SeriesMarks) : SeriesMarks =
     if Array.contains true data.Muted then
         let muted =
@@ -9442,18 +8770,9 @@ let private shownMarks (data: SeriesData) (marks: SeriesMarks) : SeriesMarks =
     else
         marks
 
-/// The core lowering: an ALREADY-CAPPED row list to a canonical `DrawingSpec`,
-/// under an explicit `ChartStyle` (Phase 885 — every colour, size, weight and
-/// offset below reads from it). The public entry points (`lower` / `lowerWith` /
-/// `lowerWithStyle` / `tryLower*`) apply the Phase-790 cost caps before this
-/// runs, so it never sees an over-budget input.
-/// Lowered arms: `Bar` (grouped + stacked), `Line`, `Area` (overlaid +
-/// stacked), `Scatter` (linear numeric x), `Pie` (polar, single-series) —
-/// Phases 533 + 637 + 636 + 638, and `Heatmap` (Phase 2655, `lowerHeatmap`
-/// above — a cell grid, not a series). `Stacked = true` on a kind where
-/// stacking is meaningless (`Line`, `Scatter`, `Pie`) is ignored — the flag
-/// only changes `Bar` / `Area` geometry.
-/// The vertical frame every kind but a horizontal Bar is drawn in.
+/// The vertical frame every series kind but a horizontal `Bar` is drawn in, under an explicit
+/// `ChartStyle`: the stages, run in order over rows the public entry points have already
+/// capped. `Stacked` on a kind where stacking is meaningless is ignored.
 let private lowerVertical<'Msg>
     (style: ChartStyle)
     (spec: ChartSpec<'Msg>)
@@ -9464,8 +8783,8 @@ let private lowerVertical<'Msg>
     (frame: Frame)
     (layoutClauses: string list)
     : Lowered =
-    // Names at the lines' ends are tried first where they are asked for. Where they do
-    // not all fit, the legend takes them: a name is never dropped (Phase 3127).
+    // Names at the lines' ends are tried first where they are asked for. Where they do not all
+    // fit, the legend takes them: a name is never dropped.
     let laidOut (endsAdmitted: bool) =
         let legendLayout = legendLayout style spec data frame endsAdmitted
         let plot = plotArea style spec data valueAxis categoryAxis frame legendLayout
@@ -9496,7 +8815,7 @@ let private lowerVertical<'Msg>
     let titles = legendAndTitles style spec frame legendLayout plot axisChrome
     let pieShapes = pieMarks style spec data valueAxis frame plot
 
-    // Phase 3129 (D94) — a value outside the window has nothing here to drag.
+    // A value outside the window has nothing here to drag.
     let handles =
         let numericPoints = spec.Kind = ChartKind.Scatter && not categoryAxis.IsTemporal
 
@@ -9528,8 +8847,8 @@ let private lowerVertical<'Msg>
 
         drawingHandles shown false (valueScaleAt valueAxis (plot.PlotY1, plot.PlotY0)) x across spec
 
-    // Phase 3128 (D92) — what lies along a windowed axis is cut at the plot's edges.
-    // The chrome beside the plot does not lie along it, and is left alone.
+    // What lies along a windowed axis is cut at the plot's edges (D92). The chrome beside the
+    // plot does not lie along it, and is left alone.
     let cut: Shape list -> Shape list =
         match categoryAxis.Window with
         | None -> id
@@ -9542,11 +8861,9 @@ let private lowerVertical<'Msg>
             | Shape.Line(x1, _, x2, _, _) when x1 = x2 -> cut [ shape ]
             | _ -> [ shape ])
 
-    // Pie is polar — no axes/gridlines/tick chrome; every other arm assembles
-    // the shared cartesian chrome in painter's order: gridlines (h then v), the
-    // zero baseline, axes, tick marks, y-tick + x labels, axis titles, series,
-    // legend, chart title. Since Phase 880 BOTH arms take the same `legend` in
-    // the same slot — geometry, then legend, then titles.
+    // A pie is polar and draws no axis chrome. Every other arm assembles the shared chrome in
+    // PAINTER'S ORDER: in inline SVG z-order IS emission order, so this list is part of the
+    // picture, and `docs/CHART-LOWERING-DESIGN.md`, "Assembly", gives the reason for each place.
     let shapes =
         match spec.Kind with
         | ChartKind.Pie
@@ -9554,18 +8871,8 @@ let private lowerVertical<'Msg>
         | ChartKind.Pie
         | ChartKind.Donut -> pieShapes () @ titles.Legend @ titles.TitleShapes @ titles.SubtitleShapes
         | _ ->
-            // Phase 1492 (§4l rung 1) — the RANGE BANDS, first of everything:
-            // behind the series, and behind the grid and axes with it. This is
-            // the half of the draw order the first two members could not
-            // exercise, and it is why §4l states the order as data rather than
-            // leaving it to a stylesheet. In inline SVG z-order IS emission
-            // order, so a host that emitted a band after its series would draw
-            // a tinted rectangle OVER the data: a valid document, a different
-            // picture, and nothing in a schema or a validator could see it.
-            //
-            // Before the GRID too, not merely before the series. A gridline is
-            // chrome for reading positions off the plot, and chrome a band
-            // covered would go missing exactly where the band drew attention.
+            // The RANGE BANDS first of everything: behind the series, and behind the grid and axes, which
+            // a band must not cover.
             cut annotations.RangeBandShapes
             @ axisChrome.Gridlines
             @ axisChrome.XGridlines
@@ -9577,26 +8884,17 @@ let private lowerVertical<'Msg>
             @ axisChrome.AxisTitles
             @ cut marks.SeriesShapes
             @ (seriesEnds |> Option.map fst |> Option.defaultValue [])
-            // Phase 881 — the values sit ON the series, so they are painted
-            // straight after it and before the legend: over their own marks,
-            // under nothing that would obscure them.
+            // The values sit ON the series: over their own marks, before the legend.
             @ cut dataLabelShapes
-            // Phase 1490 (§4l rung 3) — reference lines in FRONT of the series.
-            // A threshold drawn under the bars it measures is a threshold the
-            // reader cannot check the bars against.
+            // The reference lines in FRONT of the series they measure.
             @ cut annotations.ReferenceLineShapes
-            // Phase 1491 (§4l rung 3, beside the reference lines) — the event
-            // markers, also in FRONT of the series. A shock drawn under the line
-            // it explains is a shock the reader cannot line the data up against.
+            // The event markers, also in FRONT of the series.
             @ cut annotations.EventMarkerShapes
             @ titles.Legend
             @ titles.TitleShapes
             @ titles.SubtitleShapes
-            // Phase 1490 (§4l rung 4) — every annotation label LAST, above all
-            // marks. Last literally, and not merely after the series: the label
-            // is the only part of an annotation that carries authored words, and
-            // a rung that put it under the legend column would suppress it on
-            // exactly the charts that are busiest.
+            // Every annotation label LAST, above all marks and the legend: it is the only part of an
+            // annotation that carries authored words.
             @ cut annotations.AnnotationLabelShapes
 
     { Drawing =
@@ -9632,31 +8930,23 @@ let private lowerVertical<'Msg>
 
                 Some(readoutOf style spec rows data valueAxis categoryAxis frame plot marks legend) }
 
-// ═══ The layout members (Phase 2843, D86) ═══════════════════════════════════
+// ═══ The layout members (D86) ═══════════════════════════════════════════════
 //
-//  D39 ruling 2 set orientation and facets apart from the mark channels: each
-//  owns the whole FRAME rather than a mark. Both are built here from the stages
-//  above, never beside them.
+//  Orientation and facets own the whole FRAME rather than a mark. Both are built here from the
+//  stages above, never beside them; `docs/CHART-LOWERING-DESIGN.md`, "Orientation and facets",
+//  gives the reasons.
 //
-//   * A HORIZONTAL Bar is the vertical Bar's marks drawn in a transposed plot.
-//     The marks stage runs unchanged over a plot whose category axis runs DOWN
-//     the canvas and whose value scale runs ACROSS it, and every mark is then
-//     mirrored across the diagonal (`transpose`), which swaps coordinates and
-//     never computes one, so the bars, the stack gaps, the interval caps and the
-//     withheld placeholders are the vertical rules exactly. The text is laid out
-//     afresh: the category labels down the left, sized by the rule the vertical
-//     frame applies to its value tick labels, and the value tick labels along
-//     the bottom. A reference line is a vertical line, drawn and labelled by the
-//     x reference line's own rule. An event marker, a range band and a temporal
-//     axis have no place on a ranked category axis (FUARAN207) and are not drawn.
-//   * A FACETED chart is one panel per distinct facet value, in first-appearance
-//     order, in a grid of the smallest square number of columns that holds
-//     them. Every panel is this lowering, under SHARED scales: the value domain
-//     of all the rows, the continuous x domain of all the rows, and on a
-//     category axis every category of all the rows, a panel missing one drawing
-//     the gap D38 draws for a missing value. One legend and one title serve the
-//     grid; each panel is titled with its facet value. A panel whose rows are
-//     all withheld still draws its placeholders.
+//   * A HORIZONTAL Bar is the vertical Bar's marks drawn in a transposed plot. The marks stage
+//     runs unchanged over a plot whose category axis runs DOWN the canvas and whose value scale
+//     runs ACROSS it, and every mark is then mirrored across the diagonal (`transpose`), which
+//     swaps coordinates and never computes one. The text is laid out afresh. An event marker, a
+//     range band and a temporal axis have no place on a ranked category axis (FUARAN207) and are
+//     not drawn.
+//   * A FACETED chart is one panel per distinct facet value, in first-appearance order, in a grid
+//     of the smallest square number of columns that holds them. Every panel is this lowering,
+//     under SHARED scales: the value domain, the continuous x domain and, on a category axis,
+//     every category of all the rows, a panel missing one drawing a gap. One legend and one title
+//     serve the grid; each panel is titled with its facet value.
 
 /// The facet grid's shared scales: the whole chart's value domain and its x axis.
 type private SharedScales =
@@ -9664,7 +8954,7 @@ type private SharedScales =
       DataMax: float
       Axis: CategoryAxis }
 
-/// Phase 2843 (D86) — the summary clauses the layout members add.
+/// The summary clauses the layout members add.
 let private layoutClausesOf<'Msg> (spec: ChartSpec<'Msg>) (facets: int option) : string list =
     [ if horizontalApplies spec then
           yield "Bars drawn horizontally"
@@ -9672,8 +8962,7 @@ let private layoutClausesOf<'Msg> (spec: ChartSpec<'Msg>) (facets: int option) :
       | Some field, Some count -> yield sprintf "In %d panels by %s" count (clampText summaryMaxNameChars field)
       | _ -> () ]
 
-/// Phase 2843 (D86) — what a horizontal Bar does not draw (FUARAN207) is
-/// neutralised before any stage reads it.
+/// What a horizontal Bar does not draw (FUARAN207) is neutralised before any stage reads it.
 let private layoutSpec<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
     if horizontalApplies spec then
         { spec with
@@ -9689,8 +8978,8 @@ let private layoutSpec<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
     else
         spec
 
-/// Phase 2843 (D86) — a shape mirrored across the diagonal: x and y swap, and a
-/// rectangle's width and height, an ellipse's radii, with them.
+/// A shape mirrored across the diagonal: x and y swap, and a rectangle's width and height, an
+/// ellipse's radii, with them.
 let rec private transpose (shape: Shape) : Shape =
     let swap (p: DrawPoint) : DrawPoint = { X = p.Y; Y = p.X }
 
@@ -9716,8 +9005,8 @@ let rec private transpose (shape: Shape) : Shape =
     | Shape.Ellipse(cx, cy, rx, ry, s) -> Shape.Ellipse(cy, cx, ry, rx, s)
     | Shape.Label(x, y, t, s) -> Shape.Label(y, x, t, s)
 
-/// Phase 2843 (D86) — a panel's shape moved to its cell, and its mark identity
-/// given the panel's facet key after the first part (`series|facet|category`).
+/// A panel's shape moved to its cell, and its mark identity given the panel's facet key after the
+/// first part (`series|facet|category`).
 let rec private placeInPanel (facet: string) (dx: float) (dy: float) (shape: Shape) : Shape =
     let pt (p: DrawPoint) : DrawPoint =
         { X = r2 (p.X + dx); Y = r2 (p.Y + dy) }
@@ -9762,8 +9051,8 @@ type private HorizontalFrame =
       Plot: PlotArea
       Chrome: AxisChrome }
 
-/// Phase 2843 (D86) — the frame of a horizontal chart, from the stages it shares with the
-/// vertical one: the categories down the left and the value axis along the bottom.
+/// The frame of a horizontal chart, from the stages it shares with the vertical one: the
+/// categories down the left and the value axis along the bottom.
 let private horizontalFrame<'Msg>
     (style: ChartStyle)
     (spec: ChartSpec<'Msg>)
@@ -9963,8 +9252,8 @@ let private horizontalFrame<'Msg>
       Plot = plot
       Chrome = chrome }
 
-/// Phase 2843 (D86) — a horizontal Bar from the stages it shares with the
-/// vertical one (the data, the value axis, the frame's text sizes and titles).
+/// A horizontal Bar from the stages it shares with the vertical one (the data, the value axis, the
+/// frame's text sizes and titles).
 let private lowerHorizontalBar<'Msg>
     (style: ChartStyle)
     (spec: ChartSpec<'Msg>)
@@ -10119,9 +9408,9 @@ let private lowerHorizontalBar<'Msg>
                 TruncatedCategoryLabels = truncatedCount data.Categories plot.XLabelTexts }
       Readout = fun () -> Some(legendReadout spec style data valueAxis titles.LegendBoxes) }
 
-/// One chart's lowering from its rows read once (Phase 3059): `spec` with its
-/// layout neutralised (`layoutSpec`), the rows in drawing order and the series
-/// read off them. Under the facet grid's shared scales when it is a panel.
+/// One chart's lowering from its rows read once: `spec` with its layout neutralised (`layoutSpec`),
+/// the rows in drawing order and the series read off them. Under the facet grid's shared scales
+/// when it is a panel.
 let private lowerSortedWith<'Msg>
     (window: ChartWindow option)
     (shared: SharedScales option)
@@ -10161,12 +9450,10 @@ let private lowerSortedWith<'Msg>
     else
         lowerVertical style spec rows data valueAxis categoryAxis frame layoutClauses
 
-/// The rows a chart lowers from, read once (Phase 3059): its layout neutralised
-/// (`layoutSpec`), then — Phase 2654 (D39) — a declared order applied BEFORE
-/// layout, so every stage reads the rows in it and nothing else needs to know,
-/// then the series read off them.
-///
-/// Phase 3129 (D94) — a handle's own line is an annotation from here on, at the value `held`.
+/// The rows a chart lowers from, read once: its layout neutralised (`layoutSpec`), then a declared
+/// order applied BEFORE layout, so every stage reads the rows in it and nothing else needs to know,
+/// then the series read off them. A handle's own line is an annotation from here on, at the value
+/// `held` (D94).
 let private readRows<'Msg>
     (held: (int * float) list)
     (muted: int list)
@@ -10191,7 +9478,7 @@ let private lowerRowsWith<'Msg>
     let spec, rows, data = readRows [] muted spec rows
     lowerSortedWith None shared layoutClauses style spec rows data
 
-/// Phase 2843 (D86) — the facet grid, over the rows read once (`readRows`).
+/// The facet grid (D86), over the rows read once (`readRows`).
 let private lowerFaceted<'Msg>
     (style: ChartStyle)
     (spec: ChartSpec<'Msg>)
@@ -15069,7 +14356,7 @@ let tableOfStagedView<'Msg> (view: ChartView) (staged: StagedChart<'Msg>) : Acce
 //
 //  WHAT THIS IS NOT. It is not a chart. There is no `ChartSpec`, so there are no
 //  axes, ticks, gridlines, legend, scale negotiation, palette or display unit,
-//  and — stated because it is the one genuine thing option B held — no §4j
+//  and — stated because it is the one genuine thing option B held — no
 //  PROVENANCE STAMP: the stamp is minted over the canonical wire encoding of a
 //  `ChartSpec`, and a `Sparkline` has none to hash. It gains the shared GEOMETRY
 //  builder, not the provenance record. An export-oriented consumer that needs a

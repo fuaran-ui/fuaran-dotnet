@@ -2,8 +2,9 @@
 
 > Phase 1143, 2026-09-02. What a chart's `TextSource`-typed fields do when a `Chart` node is
 > lowered to a `Drawing`. Host-neutral: it states what **every** conformant lowering does, not
-> what one implementation happens to do. Pairs with `CHARTS-DRAWING-PRIMITIVE-DESIGN.md` (the
-> `Drawing` primitive's own design) and the `chart-lowering/*` fixture family, which pins it.
+> what one implementation happens to do. Pairs with
+> [`CHART-LOWERING-DESIGN.md`](CHART-LOWERING-DESIGN.md) (the reference lowering's stages and their
+> reasons) and the `chart-lowering/*` fixture family, which pins it.
 
 `ChartSpec` declares five `TextSource`-typed slots, and therefore five whose value may be a
 `Literal`, a `Bound` binding, or an `I18n` key:
@@ -14,7 +15,7 @@
 | `Subtitle` | the muted qualifier under it (Phase 878) |
 | `XTitle` | the category-axis name (Phase 878) |
 | `YTitle` | the value-axis name (Phase 878) |
-| `Annotations[i]`'s `label` | the optional name on a data-addressed annotation (Phase 1490 — §4l) |
+| `Annotations[i]`'s `label` | the optional name on a data-addressed annotation (Phase 1490) |
 
 The fifth is the first that is not a FIELD of `ChartSpec`: it rides a member of the annotations
 list, so a chart carries as many of them as it declares annotations. Nothing else about it is
