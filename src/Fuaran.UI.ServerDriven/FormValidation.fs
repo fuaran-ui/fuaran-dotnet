@@ -117,37 +117,17 @@ let private patternTimeout = System.TimeSpan.FromMilliseconds 100.0
 /// so the browser, a static projection and this re-check agree without a second
 /// definition of the rule.
 ///
-/// Two failure modes are caught deliberately, and BOTH resolve to MET:
+/// Two failures are caught, and they answer differently:
 ///   • a malformed pattern (`ArgumentException`, which `RegexParseException`
-///     derives from) — a rule that is not a regex constrains nothing, and
+///     derives from) is MET — a rule that is not a regex constrains nothing, and
 ///     turning an author's typo into a form nobody can submit is worse than the
 ///     slot not binding. Refusing a malformed pattern is a decode-time job (the
 ///     spec already makes three rule shapes decode errors), not this tier's.
-///   • a timeout — resolving it to UNMET would let one hostile submission deny
-///     a legitimate one purely by choosing a slow input.
-/// The two failure classes above, as a predicate — an EXCEPTION FILTER rather
-/// than two `with` arms, so the one arm that has no meaning under Fable can be
-/// dropped at a declaration boundary instead of inside the handler.
-///
-/// A filter is the shape that keeps the .NET semantics exactly as they were:
-/// `false` re-raises, so every exception outside these two classes still
-/// propagates — a catch-all `| _ -> true` would silently swallow them, which is
-/// a widening this tier must not do.
-let private isBenignPatternFailure (ex: exn) : bool =
-#if FABLE_COMPILER
-    // Fable lowers `Regex` onto the JavaScript `RegExp`, which has no match
-    // timeout at all — so `RegexMatchTimeoutException` cannot be raised on this
-    // path, and the type test for it is one Fable refuses to emit (it can only
-    // ever evaluate to false). The malformed-pattern class is the one that
-    // survives; everything else propagates, as on .NET.
-    ex :? System.ArgumentException
-#else
-    match ex with
-    | :? System.ArgumentException -> true
-    | :? System.Text.RegularExpressions.RegexMatchTimeoutException -> true
-    | _ -> false
-#endif
-
+///   • a timeout is UNMET — a server-side check that cannot finish has not
+///     shown that the value meets the rule. The match runs once per submission,
+///     against that submission's own value, so refusing a value that timed out
+///     refuses only that submission.
+/// Every other exception propagates.
 let private matchesPattern (pattern: string) (s: string) : bool =
     try
         // `\A(?:…)\z` is HTML `pattern`'s whole-value anchoring. The author's
@@ -159,8 +139,13 @@ let private matchesPattern (pattern: string) (s: string) : bool =
             System.Text.RegularExpressions.RegexOptions.None,
             patternTimeout
         )
-    with ex when isBenignPatternFailure ex ->
-        true
+    with
+    | :? System.ArgumentException -> true
+#if !FABLE_COMPILER
+    // Fable lowers `Regex` onto the JavaScript `RegExp`, which has no match
+    // timeout, and refuses to emit a type test for an exception it cannot raise.
+    | :? System.Text.RegularExpressions.RegexMatchTimeoutException -> false
+#endif
 
 /// The value adapter: a submitted `LiveValue` as the shape a rule reads.
 ///
