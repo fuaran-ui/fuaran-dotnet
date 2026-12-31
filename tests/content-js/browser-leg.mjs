@@ -262,7 +262,19 @@ const PERTURBATIONS = [
         "if (type === \"submit\") {\n      // Form flush", "if (type === \"submit\") { return {};\n      // Form flush"],
     ["AppendText does nothing",
         "if (e && p.delta) {",
-        "if (false) {"]
+        "if (false) {"],
+    ["SetWrapperAttr lands on the body instead of the wrapper",
+        "case \"SetWrapperAttr\": { var e = byId(p.nodeId); if (e) e.setAttribute(p.name, p.value); break; }",
+        "case \"SetWrapperAttr\": { var e = byId(p.nodeId); if (e) bodyOf(e).setAttribute(p.name, p.value); break; }"],
+    ["RemoveWrapperAttr does nothing",
+        "case \"RemoveWrapperAttr\": { var e = byId(p.nodeId); if (e) e.removeAttribute(p.name); break; }",
+        "case \"RemoveWrapperAttr\": { break; }"],
+    ["SetSlotText does nothing",
+        "h.textContent = p.text;",
+        ""],
+    ["RemoveRange does nothing",
+        "case \"RemoveRange\": {",
+        "case \"RemoveRange\": { break;"]
 ];
 
 function main() {

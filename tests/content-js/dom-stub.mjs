@@ -55,10 +55,94 @@ class StubElement {
         return Object.prototype.hasOwnProperty.call(this._attrs, name);
     }
 
+    get parentElement() {
+        return this.parentNode && this.parentNode.tagName ? this.parentNode : null;
+    }
+
     appendChild(child) {
+        if (child.parentNode) {
+            child.remove();
+        }
         child.parentNode = this;
         this.children.push(child);
         return child;
+    }
+
+    insertBefore(child, before) {
+        if (!before) {
+            return this.appendChild(child);
+        }
+        const idx = this.children.indexOf(before);
+        if (idx < 0) {
+            throw new Error("dom-stub: insertBefore reference node is not a child of this element.");
+        }
+        if (child.parentNode) {
+            child.remove();
+        }
+        const adjusted = this.children.indexOf(before);
+        child.parentNode = this;
+        this.children.splice(adjusted, 0, child);
+        return child;
+    }
+
+    remove() {
+        if (!this.parentNode) {
+            return;
+        }
+        const idx = this.parentNode.children.indexOf(this);
+        if (idx >= 0) {
+            this.parentNode.children.splice(idx, 1);
+        }
+        this.parentNode = null;
+    }
+
+    replaceWith(el) {
+        if (!this.parentNode) {
+            return;
+        }
+        const parent = this.parentNode;
+        const idx = parent.children.indexOf(this);
+        if (idx < 0) {
+            return;
+        }
+        if (el.parentNode) {
+            el.remove();
+        }
+        el.parentNode = parent;
+        parent.children[idx] = el;
+        this.parentNode = null;
+    }
+
+    contains(other) {
+        for (let cur = other; cur; cur = cur.parentNode) {
+            if (cur === this) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    focus() {
+        let root = this;
+        while (root.parentNode) {
+            root = root.parentNode;
+        }
+        const doc = root._ownerDoc;
+        if (!doc) {
+            return;
+        }
+        const prev = doc.activeElement;
+        doc.activeElement = this;
+        if (prev && prev !== this && prev.listeners && prev.listeners.has("blur")) {
+            for (const fn of prev.listeners.get("blur")) {
+                fn({ type: "blur", target: prev });
+            }
+        }
+        if (this.listeners.has("focus")) {
+            for (const fn of this.listeners.get("focus")) {
+                fn({ type: "focus", target: this });
+            }
+        }
     }
 
     get firstElementChild() {
@@ -71,6 +155,9 @@ class StubElement {
     }
 
     set textContent(value) {
+        for (const c of this.children) {
+            c.parentNode = null;
+        }
         this.children = [];
         this._text = String(value);
     }
@@ -217,8 +304,10 @@ function compileSimple(member, whole) {
 class StubDocument {
     constructor() {
         this.documentElement = new StubElement("html");
+        this.documentElement._ownerDoc = this;
         this.body = new StubElement("body");
         this.documentElement.appendChild(this.body);
+        this.activeElement = this.body;
         this.listeners = new Map();
         this.readyState = "complete";
         // The shim's auto-start reads this; a harness never wants auto-start.

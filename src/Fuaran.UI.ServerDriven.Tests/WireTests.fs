@@ -24,13 +24,43 @@ let domPatchTests =
                   (DomPatch.encode (DomPatch.RemoveAttr("n1", "disabled")))
                   """{"kind":"RemoveAttr","nodeId":"n1","name":"disabled"}"""
                   "RemoveAttr shape"
+
+              Expect.equal
+                  (DomPatch.encode (DomPatch.SetWrapperAttr("n1", "dir", "rtl")))
+                  """{"kind":"SetWrapperAttr","nodeId":"n1","name":"dir","value":"rtl"}"""
+                  "SetWrapperAttr shape"
+
+              Expect.equal
+                  (DomPatch.encode (DomPatch.RemoveWrapperAttr("n1", "dir")))
+                  """{"kind":"RemoveWrapperAttr","nodeId":"n1","name":"dir"}"""
+                  "RemoveWrapperAttr shape"
+
+              Expect.equal
+                  (DomPatch.kind (DomPatch.SetWrapperAttr("n1", "dir", "rtl")))
+                  "SetWrapperAttr"
+                  "SetWrapperAttr kind"
+
+              Expect.equal
+                  (DomPatch.kind (DomPatch.RemoveWrapperAttr("n1", "dir")))
+                  "RemoveWrapperAttr"
+                  "RemoveWrapperAttr kind"
           }
 
-          test "SetText escapes control characters" {
+          test "SetText / SetSlotText escape control characters" {
               Expect.equal
                   (DomPatch.encode (DomPatch.SetText("t", "a\"b\nc")))
                   """{"kind":"SetText","nodeId":"t","text":"a\"b\nc"}"""
                   "quotes + newline escaped"
+
+              Expect.equal
+                  (DomPatch.encode (DomPatch.SetSlotText("card-1", "heading", "Title \"A\"\n2")))
+                  """{"kind":"SetSlotText","nodeId":"card-1","slot":"heading","text":"Title \"A\"\n2"}"""
+                  "SetSlotText shape"
+
+              Expect.equal
+                  (DomPatch.kind (DomPatch.SetSlotText("card-1", "heading", "x")))
+                  "SetSlotText"
+                  "SetSlotText kind"
           }
 
           test "AppendText carries nodeId and delta with canonical string escaping (Phase 2537)" {
@@ -54,11 +84,18 @@ let domPatchTests =
                   "InsertFragment shape with numeric position"
           }
 
-          test "RemoveNode / ReorderChildren" {
+          test "RemoveNode / RemoveRange / ReorderChildren" {
               Expect.equal
                   (DomPatch.encode (DomPatch.RemoveNode "gone"))
                   """{"kind":"RemoveNode","nodeId":"gone"}"""
                   "RemoveNode shape"
+
+              Expect.equal
+                  (DomPatch.encode (DomPatch.RemoveRange("dash", 2, 5)))
+                  """{"kind":"RemoveRange","parentId":"dash","start":2,"count":5}"""
+                  "RemoveRange shape"
+
+              Expect.equal (DomPatch.kind (DomPatch.RemoveRange("dash", 2, 5))) "RemoveRange" "RemoveRange kind"
 
               Expect.equal
                   (DomPatch.encode (DomPatch.ReorderChildren("p", [ "b"; "a"; "c" ])))

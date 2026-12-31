@@ -28,21 +28,31 @@ open Fuaran.UI.Renderer
 //  node). The floor is always correct, and it is what a write gets unless the
 //  granular arm below claims it.
 //
-//  **Granular lowering (Phase 2526).** A write the prop map covers needs no
-//  render at all:
+//  **Granular lowering (Phase 2526 / Phase 3063).** A write the prop map or the
+//  wrapper/slot/range arms cover needs no fragment render:
 //    - `UpdateProp` on a mapped attribute → `SetAttr` per attribute it moves, or
 //      `RemoveAttr` where the value cleared the attribute;
 //    - `UpdateProp` on a text field holding a literal → `SetText`;
-//    - a text-only `EditNode` of a `Heading` or `Badge` → `SetText`, in a script
-//      (`lowerScript`), the one reading that holds the node's old kind;
+//    - `UpdateProp` on `Heading` of a `Disclosure` (or of an already-headed `Box`
+//      or `SummaryList` in `lowerScript`) holding a literal → `SetSlotText` on
+//      the `"heading"` slot;
+//    - a text-only `EditNode` of a `Heading`, `Text`, or `Badge` → `SetText`, in
+//      a script (`lowerScript`), the one reading that holds the node's old kind;
+//    - `UpdateStyle` / `PatchStyle` in `lowerScript` when the node carries no
+//      hydration island boundary, no host-bound tooltip, and no unmapped body
+//      style delta → `SetWrapperAttr` / `RemoveWrapperAttr` for wrapper `class`
+//      and `dir` (plus `SetAttr` on body `class` for mapped style-bearing bodies);
+//    - consecutive `RemoveNode` ops removing >= 2 contiguous children of a
+//      1-to-1 container (`Box`, `SummaryList`, `Disclosure`, `ScrollArea`) in
+//      `lowerScript` → one `RemoveRange(parentId, start, count)`;
 //    - an `UpdateState` that leaves a stateless node stateless → nothing, in a
 //      script (the diff pairs every `EditNode` with one).
 //  Everything else keeps the floor: a bound text (its value needs the host's
 //  sources, which this core does not hold), a prop that moves the tag or the
-//  element structure, a URL (`ReplaceBinding`, egress-checked by the host's
-//  render), every style, state and binding edit, and both trait edits: a node's
-//  accessibility and tooltip land on its wrapper unless the kind forwards them
-//  to its body, and a granular patch cannot reach the wrapper.
+//  element structure (such as `None <-> Some _` container headings), a URL
+//  (`ReplaceBinding`, egress-checked by the host's render), unmapped body-style
+//  changes, state and binding edits, and both trait edits: a node's accessibility
+//  and tooltip land on its wrapper unless the kind forwards them to its body.
 //
 //  The map is `PropSlot.slotOf`, and it says WHERE a prop lands, never what it
 //  renders as: the value is read off `ElementPlan`, the same plan the server
@@ -162,6 +172,106 @@ let private stateless (node: Node<'Msg>) : bool =
     | None -> true
     | Some state -> state.OnLoading.IsNone && state.OnEmpty.IsNone && state.OnError.IsNone
 
+let private tooltipSourceIndependent (node: Node<'Msg>) : bool =
+    match node.Tooltip with
+    | None
+    | Some(TextSource.Literal _) -> true
+    | Some(TextSource.Bound _)
+    | Some(TextSource.I18n _) -> false
+
+let private containerHeadingPatches
+    (bothSides: NodeId -> (Node<'Msg> * Node<'Msg>) option)
+    (newTree: Node<'Msg>)
+    (id: NodeId)
+    : DomPatch list option =
+    match findNode id newTree with
+    | Some { Kind = NodeKind.Disclosure { Heading = TextSource.Literal text } } ->
+        Some [ DomPatch.SetSlotText(raw id, "heading", text) ]
+    | _ ->
+        match bothSides id with
+        | Some({ Kind = NodeKind.Box { Heading = Some _ } },
+               { Kind = NodeKind.Box { Heading = Some(TextSource.Literal text) } })
+        | Some({ Kind = NodeKind.SummaryList { Heading = Some _ } },
+               { Kind = NodeKind.SummaryList { Heading = Some(TextSource.Literal text) } }) ->
+            Some [ DomPatch.SetSlotText(raw id, "heading", text) ]
+        | _ -> None
+
+let private changedBodyClassPatches (before: Node<'Msg>) (after: Node<'Msg>) : DomPatch list option =
+    let slot = PropSlot.Attrs [ "class" ]
+
+    match PropSlot.patches before slot, PropSlot.patches after slot with
+    | Some b, Some a when b = a -> Some []
+    | _, Some a -> Some a
+    | _, None -> None
+
+let private styleBodyPatches (before: Node<'Msg>) (after: Node<'Msg>) : DomPatch list option =
+    let s1 = before.Style |> Option.defaultValue Fuaran.UI.Defaults.style
+    let s2 = after.Style |> Option.defaultValue Fuaran.UI.Defaults.style
+
+    match after.Kind with
+    | NodeKind.Heading _ ->
+        if s1.Role = s2.Role then
+            Some []
+        else
+            changedBodyClassPatches before after
+    | NodeKind.Badge _
+    | NodeKind.Icon _ ->
+        if s1.Tone = s2.Tone then
+            Some []
+        else
+            changedBodyClassPatches before after
+    | NodeKind.Button spec ->
+        if s1.Appearance = s2.Appearance && s1.Tone = s2.Tone then
+            Some []
+        elif spec.Affordance.IsNone then
+            changedBodyClassPatches before after
+        else
+            None
+    | NodeKind.Metric _
+    | NodeKind.Callout _
+    | NodeKind.Progress _
+    | NodeKind.Toast _ -> if s1.Tone = s2.Tone then Some [] else None
+    | NodeKind.Fact _ ->
+        if s1.Tone = s2.Tone && s1.Emphasis = s2.Emphasis then
+            Some []
+        else
+            None
+    | NodeKind.LabelValueRow _ -> if s1.Emphasis = s2.Emphasis then Some [] else None
+    | _ -> Some []
+
+let private stylePatches (before: Node<'Msg>) (after: Node<'Msg>) : DomPatch list option =
+    if
+        Fuaran.UI.Node.islandId before <> None
+        || Fuaran.UI.Node.islandId after <> None
+        || not (tooltipSourceIndependent before)
+        || not (tooltipSourceIndependent after)
+    then
+        None
+    else
+        match styleBodyPatches before after with
+        | None -> None
+        | Some bodyPatches ->
+            let r1 = ElementPlan.NodePlan.route BindingResolver.empty before
+            let r2 = ElementPlan.NodePlan.route BindingResolver.empty after
+            let s1 = before.Style |> Option.defaultValue Fuaran.UI.Defaults.style
+            let s2 = after.Style |> Option.defaultValue Fuaran.UI.Defaults.style
+
+            let dir1 =
+                Accessibility.bidiAttributes before.Kind s1 |> List.tryHead |> Option.map snd
+
+            let dir2 =
+                Accessibility.bidiAttributes after.Kind s2 |> List.tryHead |> Option.map snd
+
+            let wrapperPatches =
+                [ if r1.ClassName <> r2.ClassName then
+                      yield DomPatch.SetWrapperAttr(after.Id, "class", r2.ClassName)
+                  if dir1 <> dir2 then
+                      match dir2 with
+                      | Some d -> yield DomPatch.SetWrapperAttr(after.Id, "dir", d)
+                      | None -> yield DomPatch.RemoveWrapperAttr(after.Id, "dir") ]
+
+            Some(wrapperPatches @ bodyPatches)
+
 /// `lowerOp` under an explicit map, reading `oldTree` where the caller holds the
 /// tree the op was applied to. The law perturbs the map through this.
 let rec lowerOpWith<'Msg>
@@ -208,9 +318,16 @@ let rec lowerOpWith<'Msg>
     | TreeOp.InsertChild(parentId, child) ->
         [ DomPatch.InsertFragment(raw parentId, landedIndex parentId (NodeId child.Id), renderFragment child) ]
     | TreeOp.UpdateProp(id, field, _) ->
-        findNode id newTree
-        |> Option.bind (fun node -> slotOf node.Kind field |> Option.bind (PropSlot.patches node))
-        |> Option.defaultWith (fun () -> reRender id)
+        let mapped =
+            findNode id newTree
+            |> Option.bind (fun node -> slotOf node.Kind field |> Option.bind (PropSlot.patches node))
+
+        match mapped with
+        | Some patches -> patches
+        | None when field = "Heading" ->
+            containerHeadingPatches bothSides newTree id
+            |> Option.defaultWith (fun () -> reRender id)
+        | None -> reRender id
     | TreeOp.EditNode(id, _) ->
         bothSides id
         |> Option.bind (fun (before, after) -> PropSlot.textOnlyEdit before after)
@@ -220,7 +337,10 @@ let rec lowerOpWith<'Msg>
         | Some(before, after) when stateless before && stateless after -> []
         | _ -> reRender id
     | TreeOp.UpdateStyle(id, _)
-    | TreeOp.PatchStyle(id, _)
+    | TreeOp.PatchStyle(id, _) ->
+        bothSides id
+        |> Option.bind (fun (before, after) -> stylePatches before after)
+        |> Option.defaultWith (fun () -> reRender id)
     | TreeOp.UpdateAccessibility(id, _)
     | TreeOp.UpdateTooltip(id, _)
     | TreeOp.ReplaceBinding(id, _, _) -> reRender id
@@ -254,6 +374,53 @@ let lowerOp<'Msg> (renderFragment: Node<'Msg> -> string) (newTree: Node<'Msg>) (
 let lower<'Msg> (renderFragment: Node<'Msg> -> string) (newTree: Node<'Msg>) (ops: TreeOp<'Msg> list) : DomPatch list =
     ops |> List.collect (lowerOp renderFragment newTree)
 
+let private isOneToOneRangeContainer (kind: NodeKind<'Msg>) : bool =
+    match kind with
+    | NodeKind.Box _
+    | NodeKind.SummaryList _
+    | NodeKind.Disclosure _
+    | NodeKind.ScrollArea _ -> true
+    | _ -> false
+
+let rec private tryRangeRemovalTarget (treeBefore: Node<'Msg>) (targetId: NodeId) : (string * int) option =
+    let childrenOpt = getChildren treeBefore.Kind
+
+    let direct =
+        match childrenOpt with
+        | Some kids when
+            isOneToOneRangeContainer treeBefore.Kind
+            && (kids |> List.forall (fun c -> c.Visible.IsNone))
+            ->
+            kids
+            |> List.tryFindIndex (fun c -> NodeId c.Id = targetId)
+            |> Option.map (fun idx -> treeBefore.Id, idx)
+        | _ -> None
+
+    match direct with
+    | Some hit -> Some hit
+    | None ->
+        match childrenOpt with
+        | Some kids -> kids |> List.tryPick (fun c -> tryRangeRemovalTarget c targetId)
+        | None -> None
+
+type private PendingRemoval =
+    { FirstChildId: string
+      ParentId: string
+      Start: int
+      Count: int }
+
+let private flushPendingRemoval (pending: PendingRemoval option) (chunks: DomPatch list list) : DomPatch list list =
+    match pending with
+    | None -> chunks
+    | Some p when p.Count = 1 -> [ DomPatch.RemoveNode p.FirstChildId ] :: chunks
+    | Some p -> [ DomPatch.RemoveRange(p.ParentId, p.Start, p.Count) ] :: chunks
+
+let rec private flattenOps<'Msg> (ops: TreeOp<'Msg> list) : TreeOp<'Msg> list =
+    ops
+    |> List.collect (function
+        | TreeOp.Batch inner -> flattenOps inner
+        | op -> [ op ])
+
 /// Lower a whole `TreeOp` script — a `TreeOpDiff.diff` result — applied to
 /// `oldTree`, reading each op against the tree as it stands right AFTER that op
 /// (Phase 2304). The DOM the shim patches is the tree the script has built so
@@ -267,34 +434,77 @@ let lower<'Msg> (renderFragment: Node<'Msg> -> string) (newTree: Node<'Msg>) (op
 /// content of leaves — which `lower` against the final tree does not
 /// tolerate. An op the apply engine refuses lowers to nothing and leaves the
 /// tree as it was.
-let rec private lowerSteps<'Msg>
+let private lowerSteps<'Msg>
     (slotOf: NodeKind<'Msg> -> string -> PropSlot option)
     (renderFragment: Node<'Msg> -> string)
     (tree: Node<'Msg>)
     (ops: TreeOp<'Msg> list)
     : DomPatch list list * Node<'Msg> =
     // Chunks accumulate newest-first, so a long script stays linear.
-    ops
-    |> List.fold
-        (fun (chunks: DomPatch list list, t: Node<'Msg>) op ->
-            match op with
-            | TreeOp.Batch inner ->
-                let inner', t' = lowerSteps slotOf renderFragment t inner
-                inner' @ chunks, t'
-            | _ ->
+    let chunks, pending, finalTree =
+        flattenOps ops
+        |> List.fold
+            (fun (chunks: DomPatch list list, pending: PendingRemoval option, t: Node<'Msg>) op ->
                 match Fuaran.UI.Ops.Apply.apply op t with
-                | Ok t' -> lowerOpWith slotOf renderFragment (Some t) t' op :: chunks, t'
-                | Error _ -> chunks, t)
-        ([], tree)
+                | Error _ -> chunks, pending, t
+                | Ok t' ->
+                    match op with
+                    | TreeOp.RemoveNode targetId ->
+                        match tryRangeRemovalTarget t targetId with
+                        | Some(parentId, idx) ->
+                            match pending with
+                            | Some p when p.ParentId = parentId && idx = p.Start ->
+                                chunks, Some { p with Count = p.Count + 1 }, t'
+                            | Some p when p.ParentId = parentId && idx = p.Start - 1 ->
+                                chunks,
+                                Some
+                                    { p with
+                                        Start = p.Start - 1
+                                        Count = p.Count + 1 },
+                                t'
+                            | otherPending ->
+                                let chunks' = flushPendingRemoval otherPending chunks
 
-/// Two adjacent re-renders of one node ship the first for nothing: the second
-/// replaces it whole. The diff's floor spells one node's change as an `EditNode`
-/// followed by its state and style edits, each a step of its own.
+                                chunks',
+                                Some
+                                    { FirstChildId = raw targetId
+                                      ParentId = parentId
+                                      Start = idx
+                                      Count = 1 },
+                                t'
+                        | None ->
+                            let chunks' = flushPendingRemoval pending chunks
+                            [ DomPatch.RemoveNode(raw targetId) ] :: chunks', None, t'
+                    | _ ->
+                        let chunks' = flushPendingRemoval pending chunks
+                        lowerOpWith slotOf renderFragment (Some t) t' op :: chunks', None, t')
+            ([], None, tree)
+
+    flushPendingRemoval pending chunks, finalTree
+
+let private singleNodePatchTarget (patch: DomPatch) : string option =
+    match patch with
+    | DomPatch.SetAttr(id, _, _)
+    | DomPatch.RemoveAttr(id, _)
+    | DomPatch.SetWrapperAttr(id, _, _)
+    | DomPatch.RemoveWrapperAttr(id, _)
+    | DomPatch.SetText(id, _)
+    | DomPatch.AppendText(id, _)
+    | DomPatch.SetSlotText(id, _, _)
+    | DomPatch.ReplaceFragment(id, _) -> Some id
+    | DomPatch.InsertFragment _
+    | DomPatch.RemoveNode _
+    | DomPatch.RemoveRange _
+    | DomPatch.ReorderChildren _
+    | DomPatch.MoveNode _ -> None
+
+/// Any single-node patch on `a` followed immediately by a `ReplaceFragment` of
+/// `a` ships for nothing: the replacement renders `a` as it stands after both.
 let private supersede (patches: DomPatch list) : DomPatch list =
     List.foldBack
         (fun patch kept ->
-            match patch, kept with
-            | DomPatch.ReplaceFragment(a, _), DomPatch.ReplaceFragment(b, _) :: _ when a = b -> kept
+            match singleNodePatchTarget patch, kept with
+            | Some a, DomPatch.ReplaceFragment(b, _) :: _ when a = b -> kept
             | _ -> patch :: kept)
         patches
         []

@@ -116,12 +116,21 @@ let private decodePatch (where: string) (v: JVal) : DomPatch =
     | Some(_, JStr "RemoveAttr") ->
         let m = closed where [ "kind"; "nodeId"; "name" ] v
         DomPatch.RemoveAttr(s "nodeId" m, s "name" m)
+    | Some(_, JStr "SetWrapperAttr") ->
+        let m = closed where [ "kind"; "nodeId"; "name"; "value" ] v
+        DomPatch.SetWrapperAttr(s "nodeId" m, s "name" m, s "value" m)
+    | Some(_, JStr "RemoveWrapperAttr") ->
+        let m = closed where [ "kind"; "nodeId"; "name" ] v
+        DomPatch.RemoveWrapperAttr(s "nodeId" m, s "name" m)
     | Some(_, JStr "SetText") ->
         let m = closed where [ "kind"; "nodeId"; "text" ] v
         DomPatch.SetText(s "nodeId" m, s "text" m)
     | Some(_, JStr "AppendText") ->
         let m = closed where [ "kind"; "nodeId"; "delta" ] v
         DomPatch.AppendText(s "nodeId" m, s "delta" m)
+    | Some(_, JStr "SetSlotText") ->
+        let m = closed where [ "kind"; "nodeId"; "slot"; "text" ] v
+        DomPatch.SetSlotText(s "nodeId" m, s "slot" m, s "text" m)
     | Some(_, JStr "ReplaceFragment") ->
         let m = closed where [ "kind"; "nodeId"; "html" ] v
         DomPatch.ReplaceFragment(s "nodeId" m, s "html" m)
@@ -131,6 +140,9 @@ let private decodePatch (where: string) (v: JVal) : DomPatch =
     | Some(_, JStr "RemoveNode") ->
         let m = closed where [ "kind"; "nodeId" ] v
         DomPatch.RemoveNode(s "nodeId" m)
+    | Some(_, JStr "RemoveRange") ->
+        let m = closed where [ "kind"; "parentId"; "start"; "count" ] v
+        DomPatch.RemoveRange(s "parentId" m, i "start" m, i "count" m)
     | Some(_, JStr "ReorderChildren") ->
         let m = closed where [ "kind"; "parentId"; "orderedIds" ] v
 

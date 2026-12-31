@@ -6,7 +6,7 @@
  * per-app logic, no framework — just (1) event delegation on
  * `[data-fuaran-node-id]` elements, (2) a transport that ships
  * `(nodeId, event, payload)` to the server and receives frames back, (3) a
- * `DomPatch` applier (the ~8 primitives, addressing by `data-fuaran-node-id`),
+ * `DomPatch` applier (13 primitives, addressing by `data-fuaran-node-id`),
  * and (4) a `ClientEffect` performer (clipboard / navigate / focus / download /
  * file-read). Target: a few KB minified.
  *
@@ -14,8 +14,9 @@
  * the specification's `server-driven/` corpus family, WIRE_FORMAT.md §33):
  *   server → client frame: { "seq": number, "patches": DomPatch[], "effects": ClientEffect[] }
  *   client → server event:  { "nodeId": string, "event": string, "payload": any, "lastSeq": number }
- *   DomPatch.kind ∈ SetAttr | RemoveAttr | SetText | AppendText | ReplaceFragment |
- *                   InsertFragment | RemoveNode | ReorderChildren | MoveNode
+ *   DomPatch.kind ∈ SetAttr | RemoveAttr | SetWrapperAttr | RemoveWrapperAttr | SetText | AppendText |
+ *                   SetSlotText | ReplaceFragment | InsertFragment | RemoveNode | RemoveRange |
+ *                   ReorderChildren | MoveNode
  *   ClientEffect.kind ∈ WriteToClipboard | Navigate | PushState | Focus | Download | ReadFileBody
  *                     | Print | Confirm
  *
@@ -42,15 +43,67 @@
   var FIELD = "data-fuaran-field"; // per-field buffer marker (form policy)
   var COMMIT = "data-fuaran-commit"; // explicit per-field flush trigger (Apply)
 
-  // ── DOM addressing ──────────────────────────────────────────────────────
+  // ── DOM addressing (per-root Map<string, Element> index) ────────────────
+  var nodeIndex = new Map();
+  var sharedTemplate = null;
+  var sharedRange = null;
+
+  function inDoc(el) {
+    if (!el) return false;
+    if (typeof el.isConnected === "boolean") return el.isConnected;
+    var root = document && document.documentElement;
+    for (var cur = el; cur; cur = cur.parentNode) if (cur === root) return true;
+    return false;
+  }
+  function indexSubtree(el) {
+    if (!el) return;
+    if (el.hasAttribute && el.hasAttribute(ATTR)) {
+      var id = el.getAttribute(ATTR);
+      if (id !== null) nodeIndex.set(id, el);
+    }
+    if (el.querySelectorAll) {
+      var all = el.querySelectorAll("[" + ATTR + "]");
+      for (var i = 0; i < all.length; i++) {
+        var cid = all[i].getAttribute(ATTR);
+        if (cid !== null) nodeIndex.set(cid, all[i]);
+      }
+    }
+  }
+  function unindexSubtree(el) {
+    if (!el) return;
+    if (el.hasAttribute && el.hasAttribute(ATTR)) {
+      var id = el.getAttribute(ATTR);
+      if (id !== null && nodeIndex.get(id) === el) nodeIndex.delete(id);
+    }
+    if (el.querySelectorAll) {
+      var all = el.querySelectorAll("[" + ATTR + "]");
+      for (var i = 0; i < all.length; i++) {
+        var cid = all[i].getAttribute(ATTR);
+        if (cid !== null && nodeIndex.get(cid) === all[i]) nodeIndex.delete(cid);
+      }
+    }
+  }
+  function rebuildIndex() {
+    nodeIndex.clear();
+    if (typeof document !== "undefined" && document.documentElement) indexSubtree(document.documentElement);
+  }
+  rebuildIndex();
+
   function byId(nodeId) {
+    var cached = nodeIndex.get(nodeId);
+    if (cached) {
+      if (inDoc(cached) && cached.getAttribute(ATTR) === nodeId) return cached;
+      nodeIndex.delete(nodeId);
+    }
     // Real Fuaran nodes address by data-fuaran-node-id; form fields are not
     // nodes but are addressable sub-parts (the Phase 156 field-error patch +
     // the buffer harvest target them by data-fuaran-field) — fall back to it.
-    return (
-      document.querySelector("[" + ATTR + '="' + cssEscape(nodeId) + '"]') ||
-      document.querySelector("[" + FIELD + '="' + cssEscape(nodeId) + '"]')
-    );
+    var found = document.querySelector("[" + ATTR + '="' + cssEscape(nodeId) + '"]');
+    if (found) {
+      nodeIndex.set(nodeId, found);
+      return found;
+    }
+    return document.querySelector("[" + FIELD + '="' + cssEscape(nodeId) + '"]');
   }
   // A node's marker sits on its WRAPPER; what the node renders is the wrapper's
   // first element child, its BODY, with the tooltip hint (when it has one) after
@@ -97,9 +150,13 @@
     return el;
   }
   function parseFragment(html) {
-    var t = document.createElement("template");
+    var t = sharedTemplate || (sharedTemplate = document.createElement("template"));
     t.innerHTML = html.trim();
-    return t.content.firstElementChild;
+    var content = t.content || t;
+    var el = content.firstElementChild;
+    if (el && el.remove) el.remove();
+    t.innerHTML = "";
+    return el;
   }
 
   // ── UX quick-win hooks (Phase 158) ───────────────────────────────────────
@@ -179,6 +236,8 @@
     switch (p.kind) {
       case "SetAttr": { var e = byId(p.nodeId); if (e) bodyOf(e).setAttribute(p.name, p.value); break; }
       case "RemoveAttr": { var e = byId(p.nodeId); if (e) bodyOf(e).removeAttribute(p.name); break; }
+      case "SetWrapperAttr": { var e = byId(p.nodeId); if (e) e.setAttribute(p.name, p.value); break; }
+      case "RemoveWrapperAttr": { var e = byId(p.nodeId); if (e) e.removeAttribute(p.name); break; }
       case "SetText": { var e = byId(p.nodeId); if (e) bodyOf(e).textContent = p.text; break; }
       case "AppendText": {
         var e = byId(p.nodeId);
@@ -190,12 +249,25 @@
         }
         break;
       }
+      case "SetSlotText": {
+        var e = byId(p.nodeId);
+        if (e && p.slot === "heading") {
+          var b = bodyOf(e);
+          var h = b && b.firstElementChild;
+          if (h && !h.hasAttribute(ATTR) && (h.tagName === "HEADER" || h.tagName === "SUMMARY")) {
+            h.textContent = p.text;
+          }
+        }
+        break;
+      }
       case "ReplaceFragment": {
         var e = byId(p.nodeId);
         var frag = parseFragment(p.html);
         if (e && frag) {
           var saved = captureFocus(e); // QW5 — preserve focus/caret/scroll
+          unindexSubtree(e);
           e.replaceWith(frag);
+          indexSubtree(frag);
           restoreFocus(saved);
         }
         break;
@@ -210,9 +282,48 @@
         } else {
           kids[p.position].parentElement.insertBefore(frag, kids[p.position]);
         }
+        indexSubtree(frag);
         break;
       }
-      case "RemoveNode": { var e = byId(p.nodeId); if (e) e.remove(); break; }
+      case "RemoveNode": {
+        var e = byId(p.nodeId);
+        if (e) {
+          unindexSubtree(e);
+          e.remove();
+        }
+        break;
+      }
+      case "RemoveRange": {
+        var parent = byId(p.parentId);
+        if (!parent || !(p.count > 0) || p.start < 0) break;
+        var kids = fuaranChildren(parent);
+        if (p.start >= kids.length) break;
+        var end = Math.min(kids.length, p.start + p.count);
+        for (var ri = p.start; ri < end; ri++) unindexSubtree(kids[ri]);
+        var first = kids[p.start], last = kids[end - 1], holder = first.parentElement;
+        if (
+          p.start === 0 &&
+          end === kids.length &&
+          holder &&
+          holder.children &&
+          holder.children.length === kids.length &&
+          (!holder.childNodes || holder.childNodes.length === kids.length)
+        ) {
+          holder.textContent = "";
+        } else if (holder && last.parentElement === holder && document.createRange) {
+          var range = sharedRange || (sharedRange = document.createRange());
+          range.setStartBefore(first);
+          range.setEndAfter(last);
+          range.deleteContents();
+          if (document.documentElement) {
+            range.setStart(document.documentElement, 0);
+            range.collapse(true);
+          }
+        } else {
+          for (var rj = p.start; rj < end; rj++) kids[rj].remove();
+        }
+        break;
+      }
       case "MoveNode": {
         // Relocate the LIVE element (identity-preserving — focus / scroll / state survive).
         var e = byId(p.nodeId);
@@ -236,8 +347,25 @@
       }
     }
   }
+  var applying = false;
+  var pendingPatches = [];
   function applyPatches(patches) {
-    if (patches) for (var i = 0; i < patches.length; i++) applyPatch(patches[i]);
+    if (!patches || !patches.length) return;
+    if (applying) {
+      pendingPatches.push(patches);
+      return;
+    }
+    applying = true;
+    try {
+      var queue = patches;
+      while (queue) {
+        for (var i = 0; i < queue.length; i++) applyPatch(queue[i]);
+        queue = pendingPatches.length ? pendingPatches.shift() : null;
+      }
+    } finally {
+      pendingPatches.length = 0;
+      applying = false;
+    }
   }
 
   // ── ClientEffect performer ──────────────────────────────────────────────
@@ -581,6 +709,7 @@
   var delegationWired = false;
 
   function start(config, adapterFactory) {
+    rebuildIndex();
     var adapter = (adapterFactory || sseAdapter)(config);
     var send = function (event) { if (current) return current.adapter.send(event); };
     if (current && current.stream && current.stream.close) {

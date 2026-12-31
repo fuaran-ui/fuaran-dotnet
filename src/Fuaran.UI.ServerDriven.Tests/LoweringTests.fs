@@ -195,20 +195,19 @@ let private frameBytes (patches: DomPatch list) : int =
     |> FrameWire.encodeSse
     |> System.Text.Encoding.UTF8.GetByteCount
 
-/// The Phase 152 floor for one op: the changed node, re-rendered.
+/// The Phase 152 floor for one op: the changed node, re-rendered (or removed one by one).
 let private floorOf (after: Node<obj>) (op: TreeOp<obj>) : DomPatch list =
-    let id =
-        match op with
-        | TreeOp.UpdateProp(NodeId id, _, _)
-        | TreeOp.EditNode(NodeId id, _)
-        | TreeOp.UpdateState(NodeId id, _)
-        | TreeOp.UpdateStyle(NodeId id, _)
-        | TreeOp.PatchStyle(NodeId id, _) -> id
-        | other -> failtestf "the reading drew an op it does not price: %A" other
-
-    match Fuaran.UI.Ops.Introspect.findNode (NodeId id) after with
-    | Some node -> [ DomPatch.ReplaceFragment(id, serverRender node) ]
-    | None -> failtestf "the reading's op names no node: %s" id
+    match op with
+    | TreeOp.RemoveNode(NodeId id) -> [ DomPatch.RemoveNode id ]
+    | TreeOp.UpdateProp(NodeId id, _, _)
+    | TreeOp.EditNode(NodeId id, _)
+    | TreeOp.UpdateState(NodeId id, _)
+    | TreeOp.UpdateStyle(NodeId id, _)
+    | TreeOp.PatchStyle(NodeId id, _) ->
+        match Fuaran.UI.Ops.Introspect.findNode (NodeId id) after with
+        | Some node -> [ DomPatch.ReplaceFragment(id, serverRender node) ]
+        | None -> failtestf "the reading's op names no node: %s" id
+    | other -> failtestf "the reading drew an op it does not price: %A" other
 
 type private FrameReading =
     { Lowered: DomPatch list
@@ -266,10 +265,14 @@ let frameCostTests =
                                   { Defaults.style with
                                       Direction = TextDirection.Rtl } })
 
-              Expect.equal
-                  (style.Lowered |> List.map DomPatch.kind)
-                  [ "ReplaceFragment" ]
-                  "a style change keeps the floor"
+              Expect.isNonEmpty style.Lowered "style edit emits wrapper patches"
+
+              Expect.isTrue
+                  (style.Lowered |> List.forall (fun p -> DomPatch.kind p = "SetWrapperAttr"))
+                  "a wrapper style change lowers to SetWrapperAttr without re-rendering the subtree"
+
+              Expect.isLessThan style.LoweredBytes 500 "style edit frame drops under 500 bytes (Phase 3063)"
+              Expect.isLessThan style.LoweredBytes style.FloorBytes "and costs far less than the 22 KB fragment floor"
 
               let row = readWrite "row" (fun w -> { w with Cell = "99.5" })
 
@@ -283,9 +286,71 @@ let frameCostTests =
               let panel = readWrite "card heading" (fun w -> { w with Panel = "Renamed panel" })
 
               Expect.equal
-                  (panel.Lowered |> List.map DomPatch.kind)
-                  [ "ReplaceFragment" ]
-                  "a container's heading keeps the floor: it is not the node's body"
+                  panel.Lowered
+                  [ DomPatch.SetSlotText("site-7", "heading", "Renamed panel") ]
+                  "a headed container's heading change lowers to one SetSlotText"
+
+              Expect.isLessThan panel.LoweredBytes 500 "card heading edit frame drops under 500 bytes (Phase 3063)"
+              Expect.isLessThan panel.LoweredBytes panel.FloorBytes "and costs far less than the 22 KB fragment floor"
+
+              // Range removal reading on the 24-site dashboard: drop 12 contiguous site cards (4..15)
+              // and clear all 24 site cards (0..23), comparing RemoveRange against per-node RemoveNode.
+              let beforeBoard = boardWith id
+
+              let afterDrop12 =
+                  dash
+                      [ for i in 0..23 do
+                            if i < 4 || i > 15 then
+                                yield siteOf i (untouched i) ]
+
+              let opsDrop12 = TreeOpDiff.diff beforeBoard afterDrop12
+              let floorDrop12 = opsDrop12 |> List.collect (floorOf afterDrop12)
+              let loweredDrop12 = Lowering.lowerScript serverRender beforeBoard opsDrop12
+              let floorDrop12Bytes = frameBytes floorDrop12
+              let loweredDrop12Bytes = frameBytes loweredDrop12
+
+              printfn
+                  "Phase 3063 frame cost - remove 12 sites: %d op(s); floor %d patch(es) %d bytes; lowered %d patch(es) [%s] %d bytes"
+                  opsDrop12.Length
+                  floorDrop12.Length
+                  floorDrop12Bytes
+                  loweredDrop12.Length
+                  (loweredDrop12 |> List.map DomPatch.kind |> String.concat ",")
+                  loweredDrop12Bytes
+
+              Expect.equal
+                  loweredDrop12
+                  [ DomPatch.RemoveRange("dash", 4, 12) ]
+                  "12 contiguous site removals coalesce to one RemoveRange"
+
+              Expect.isLessThan loweredDrop12Bytes 500 "RemoveRange frame is under 500 bytes"
+              Expect.isLessThan loweredDrop12Bytes floorDrop12Bytes "and smaller than 12 individual RemoveNode patches"
+
+              let afterClear24 = dash []
+              let opsClear24 = TreeOpDiff.diff beforeBoard afterClear24
+              let floorClear24 = opsClear24 |> List.collect (floorOf afterClear24)
+              let loweredClear24 = Lowering.lowerScript serverRender beforeBoard opsClear24
+              let floorClear24Bytes = frameBytes floorClear24
+              let loweredClear24Bytes = frameBytes loweredClear24
+
+              printfn
+                  "Phase 3063 frame cost - clear 24 sites: %d op(s); floor %d patch(es) %d bytes; lowered %d patch(es) [%s] %d bytes"
+                  opsClear24.Length
+                  floorClear24.Length
+                  floorClear24Bytes
+                  loweredClear24.Length
+                  (loweredClear24 |> List.map DomPatch.kind |> String.concat ",")
+                  loweredClear24Bytes
+
+              Expect.equal
+                  loweredClear24
+                  [ DomPatch.RemoveRange("dash", 0, 24) ]
+                  "clearing all 24 sites coalesces to one RemoveRange"
+
+              Expect.isLessThan
+                  loweredClear24Bytes
+                  floorClear24Bytes
+                  "and shrinks the clear frame over 24 RemoveNode patches"
           } ]
 
 // ─── Phase 2526: the prop map and the DOM-equivalence law ───────────────────
@@ -396,10 +461,28 @@ module private Dom =
         | Element(tag, attrs, children) -> [ Element(tag, attrs, children |> List.collect (rewrite id f)) ]
         | Text _ -> [ el ]
 
+    /// Direct Fuaran-node children of `wrapper` (descendants carrying `data-fuaran-node-id`
+    /// whose nearest marked ancestor is `wrapper`), in document order.
+    let private directMarkedChildIds (wrapper: Element) : string list =
+        let rec collectInside (el: Element) : string list =
+            match el with
+            | Text _ -> []
+            | Element(_, attrs, kids) ->
+                match attrs.TryFind "data-fuaran-node-id" with
+                | Some cid -> [ cid ]
+                | None -> kids |> List.collect collectInside
+
+        match wrapper with
+        | Element(_, _, kids) -> kids |> List.collect collectInside
+        | Text _ -> []
+
     /// One patch, by the shim's `applyPatch`.
     let apply (toBody: bool) (dom: Element list) (patch: DomPatch) : Element list =
         let onNode id f =
             dom |> List.collect (rewrite id (fun el -> [ onBody toBody f el ]))
+
+        let onWrapper id f =
+            dom |> List.collect (rewrite id (fun el -> [ f el ]))
 
         let withAttrs (edit: Map<string, string> -> Map<string, string>) (el: Element) =
             match el with
@@ -409,6 +492,8 @@ module private Dom =
         match patch with
         | DomPatch.SetAttr(id, name, value) -> onNode id (withAttrs (Map.add name value))
         | DomPatch.RemoveAttr(id, name) -> onNode id (withAttrs (Map.remove name))
+        | DomPatch.SetWrapperAttr(id, name, value) -> onWrapper id (withAttrs (Map.add name value))
+        | DomPatch.RemoveWrapperAttr(id, name) -> onWrapper id (withAttrs (Map.remove name))
         | DomPatch.SetText(id, text) ->
             onNode id (fun el ->
                 match el with
@@ -428,7 +513,67 @@ module private Dom =
 
                     Element(tag, attrs, next)
                 | Text _ -> failtest "an append-text patch reached a text node")
+        | DomPatch.SetSlotText(id, slot, text) ->
+            if slot <> "heading" then
+                dom
+            else
+                onNode id (fun el ->
+                    match el with
+                    | Element(tag, attrs, children) ->
+                        let firstElIdx =
+                            children
+                            |> List.tryFindIndex (function
+                                | Element _ -> true
+                                | Text _ -> false)
+
+                        match firstElIdx with
+                        | Some idx ->
+                            let updated =
+                                children
+                                |> List.mapi (fun i c ->
+                                    if i <> idx then
+                                        c
+                                    else
+                                        match c with
+                                        | Element(htag, hattrs, _) when
+                                            not (hattrs.ContainsKey "data-fuaran-node-id")
+                                            && (htag = "header" || htag = "summary")
+                                            ->
+                                            Element(htag, hattrs, (if text = "" then [] else [ Text text ]))
+                                        | unchanged -> unchanged)
+
+                            Element(tag, attrs, updated)
+                        | None -> el
+                    | Text _ -> failtest "a slot-text patch reached a text node")
         | DomPatch.ReplaceFragment(id, html) -> dom |> List.collect (rewrite id (fun _ -> parse html))
+        | DomPatch.RemoveNode id -> dom |> List.collect (rewrite id (fun _ -> []))
+        | DomPatch.RemoveRange(parentId, start, count) ->
+            if count <= 0 || start < 0 then
+                dom
+            else
+                onWrapper parentId (fun parent ->
+                    let kidIds = directMarkedChildIds parent
+
+                    if start >= kidIds.Length then
+                        parent
+                    else
+                        let stop = min kidIds.Length (start + count)
+                        let doomed = kidIds[start .. stop - 1] |> Set.ofList
+
+                        let rec dropDoomed (el: Element) : Element list =
+                            match el with
+                            | Element(_, attrs, _) when
+                                (match attrs.TryFind "data-fuaran-node-id" with
+                                 | Some cid -> doomed.Contains cid
+                                 | None -> false)
+                                ->
+                                []
+                            | Element(t, a, cs) -> [ Element(t, a, cs |> List.collect dropDoomed) ]
+                            | Text _ -> [ el ]
+
+                        match parent with
+                        | Element(t, a, cs) -> Element(t, a, cs |> List.collect dropDoomed)
+                        | Text _ -> parent)
         | other -> failtestf "the law drew a patch the applier does not model: %A" other
 
 type private Rng = { mutable State: uint64 }
@@ -464,12 +609,12 @@ let private optional (values: string list) (r: Rng) : PropValue =
 
 let private boundText: TextSource = TextSource.I18n("a.key", Map.empty)
 
-/// A mapped-kind leaf, with a tooltip on some of them so a hint sits behind the body.
+/// A mapped or unmapped leaf, with a tooltip on some of them so a hint sits behind the body.
 let private leafOf (id: string) (r: Rng) : Node<obj> =
     let label = TextSource.Literal(pick texts r)
 
     let node: Node<obj> =
-        match below 8 r with
+        match below 9 r with
         | 0 ->
             Fuaran.heading
                 id
@@ -498,71 +643,234 @@ let private leafOf (id: string) (r: Rng) : Node<obj> =
                     Rel = Some "nofollow"
                     Target = Some "_blank" }
         | 6 -> Fuaran.textSpec id { Text = label }
+        | 7 ->
+            Fuaran.callout
+                id
+                { Defaults.callout<obj> with
+                    Body = TextSource.Literal "notice" }
         | _ -> Fuaran.markdown id "a *body*"
 
-    if below 3 r = 0 then
-        { node with
-            Tooltip = Some(TextSource.Literal "a hint") }
+    let withHint =
+        if below 3 r = 0 then
+            { node with
+                Tooltip = Some(TextSource.Literal "a hint") }
+        else
+            node
+
+    if below 4 r = 0 then
+        { withHint with
+            Style =
+                Some
+                    { Defaults.style with
+                        Direction = TextDirection.Rtl } }
     else
-        node
+        withHint
 
-/// One drawn write to `node`, mapped or not: the ops carry the values every
-/// host's wire can, a cleared option included.
-let private opFor (node: Node<obj>) (r: Rng) : TreeOp<obj> =
+/// A headed or unheaded container holding generated leaves, exercising `SetSlotText`,
+/// wrapper `SetWrapperAttr` / `RemoveWrapperAttr`, and `RemoveRange`.
+let private containerOf (id: string) (r: Rng) : Node<obj> =
+    let kids = [ for j in 1 .. 3 + below 3 r -> leafOf $"{id}-c{j}" r ]
+
+    let optHeading =
+        if below 3 r = 0 then
+            None
+        else
+            Some(TextSource.Literal(pick texts r))
+
+    let node: Node<obj> =
+        match below 3 r with
+        | 0 ->
+            Fuaran.card
+                id
+                { Defaults.card<obj> with
+                    Heading = optHeading
+                    Children = kids }
+        | 1 ->
+            Fuaran.summaryList
+                id
+                { Heading = optHeading
+                  Children = kids }
+        | _ ->
+            Fuaran.disclosure
+                id
+                { Defaults.disclosure<obj> with
+                    Heading = TextSource.Literal(pick texts r)
+                    DefaultOpen = below 2 r = 0
+                    Children = kids }
+
+    let withHint =
+        if below 4 r = 0 then
+            { node with
+                Tooltip = Some(TextSource.Literal "section hint") }
+        else
+            node
+
+    if below 3 r = 0 then
+        { withHint with
+            Style =
+                Some
+                    { (withHint.Style |> Option.defaultValue Defaults.style) with
+                        Direction = TextDirection.Rtl } }
+    else
+        withHint
+
+let private randomStyleOp (id: NodeId) (r: Rng) : TreeOp<obj> =
+    let tone =
+        pick
+            [ ToneVariant.Default
+              ToneVariant.Brand
+              ToneVariant.Success
+              ToneVariant.Warning
+              ToneVariant.Critical ]
+            r
+
+    let direction = pick [ TextDirection.Auto; TextDirection.Ltr; TextDirection.Rtl ] r
+    let emphasis = pick [ Emphasis.Normal; Emphasis.Loud ] r
+
+    let weight =
+        pick [ StyleWeight.Compact; StyleWeight.Standard; StyleWeight.Spacious ] r
+
+    let role = pick [ StyleRole.None; StyleRole.Eyebrow; StyleRole.Lede ] r
+
+    let appearance =
+        pick [ Appearance.Auto; Appearance.Solid; Appearance.Outline; Appearance.Plain ] r
+
+    if below 2 r = 0 then
+        TreeOp.UpdateStyle(
+            id,
+            { Defaults.style with
+                Tone = tone
+                Direction = direction
+                Emphasis = emphasis
+                Weight = weight
+                Role = role
+                Appearance = appearance }
+        )
+    else
+        TreeOp.PatchStyle(
+            id,
+            { StyleDelta.empty with
+                Tone = if below 2 r = 0 then Some tone else None
+                Direction = Some direction
+                Emphasis = if below 2 r = 0 then Some emphasis else None
+                Weight = if below 2 r = 0 then Some weight else None
+                Role = if below 3 r = 0 then Some role else None
+                Appearance = if below 3 r = 0 then Some appearance else None }
+        )
+
+/// One drawn op batch (1 op for content/style edits, 1..3 ops for child removals)
+/// against a live `node` in the current tree.
+let private opsFor (node: Node<obj>) (r: Rng) : TreeOp<obj> list =
     let id = NodeId node.Id
-    let prop field value = TreeOp.UpdateProp(id, field, value)
+    let prop field value = [ TreeOp.UpdateProp(id, field, value) ]
 
-    match node.Kind with
-    | NodeKind.Heading _ ->
-        match below 4 r with
-        | 0 -> prop "Level" (PropValue.Wire(JInt(1 + below 6 r)))
-        | 1 -> prop "Text" (native boundText)
-        | 2 ->
-            TreeOp.EditNode(
-                id,
-                NodeKind.Heading
-                    { Defaults.heading with
-                        Text = TextSource.Literal(pick texts r) }
-            )
-        | _ -> prop "Text" (text r)
-    | NodeKind.Badge _ ->
-        match below 2 r with
-        | 0 -> TreeOp.UpdateState(id, Defaults.stateBehaviour<obj>)
-        | _ -> prop "Label" (text r)
-    | NodeKind.Button _ -> prop "Label" (text r)
-    | NodeKind.Icon _ ->
-        match below 3 r with
-        | 0 -> prop "Icon" (PropValue.Wire(JStr "moon"))
-        | 1 -> prop "Size" (native (pick [ IconSize.Small; IconSize.Large ] r))
-        | _ -> prop "Label" (optional [ "A moon"; "<A> star" ] r)
-    | NodeKind.Link _ ->
-        match below 4 r with
-        | 0 -> prop "Rel" (optional [ "external"; "noopener" ] r)
-        | 1 -> prop "Target" (optional [ "_blank"; "_self"; "named" ] r)
-        | 2 -> prop "Download" (PropValue.Wire(JBool(below 2 r = 0)))
-        | _ -> prop "Label" (text r)
-    | NodeKind.Text _ ->
-        match below 3 r with
-        | 0 -> TreeOp.AppendText(id, pick texts r)
-        | 1 -> TreeOp.EditNode(id, NodeKind.Text { Text = TextSource.Literal(pick texts r) })
-        | _ -> prop "Text" (text r)
-    | NodeKind.Markdown _ ->
-        match below 2 r with
-        | 0 -> TreeOp.AppendText(id, pick texts r)
-        | _ -> prop "Text" (text r)
-    | _ -> prop "Text" (text r)
+    if below 5 r = 0 then
+        [ randomStyleOp id r ]
+    else
+        match node.Kind with
+        | NodeKind.Box { Children = kids }
+        | NodeKind.SummaryList { Children = kids } ->
+            match below 5 r with
+            | 0 when kids.Length >= 2 ->
+                let count = min kids.Length (2 + below 2 r)
+                let start = below (kids.Length - count + 1) r
+                let slice = kids[start .. start + count - 1]
+                let ordered = if below 2 r = 0 then slice else List.rev slice
+                [ for c in ordered -> TreeOp.RemoveNode(NodeId c.Id) ]
+            | 1 when kids.Length >= 1 ->
+                let c = pick kids r
+                [ TreeOp.RemoveNode(NodeId c.Id) ]
+            | 2 -> prop "Heading" cleared
+            | 3 -> prop "Heading" (native (Some boundText))
+            | _ -> prop "Heading" (text r)
+        | NodeKind.Disclosure { Children = kids } ->
+            match below 4 r with
+            | 0 when kids.Length >= 2 ->
+                let count = min kids.Length (2 + below 2 r)
+                let start = below (kids.Length - count + 1) r
+                let slice = kids[start .. start + count - 1]
+                let ordered = if below 2 r = 0 then slice else List.rev slice
+                [ for c in ordered -> TreeOp.RemoveNode(NodeId c.Id) ]
+            | 1 -> prop "Heading" (native boundText)
+            | _ -> prop "Heading" (text r)
+        | NodeKind.Heading _ ->
+            match below 4 r with
+            | 0 -> prop "Level" (PropValue.Wire(JInt(1 + below 6 r)))
+            | 1 -> prop "Text" (native boundText)
+            | 2 ->
+                [ TreeOp.EditNode(
+                      id,
+                      NodeKind.Heading
+                          { Defaults.heading with
+                              Text = TextSource.Literal(pick texts r) }
+                  ) ]
+            | _ -> prop "Text" (text r)
+        | NodeKind.Badge _ ->
+            match below 2 r with
+            | 0 -> [ TreeOp.UpdateState(id, Defaults.stateBehaviour<obj>) ]
+            | _ -> prop "Label" (text r)
+        | NodeKind.Button _ -> prop "Label" (text r)
+        | NodeKind.Icon _ ->
+            match below 3 r with
+            | 0 -> prop "Icon" (PropValue.Wire(JStr "moon"))
+            | 1 -> prop "Size" (native (pick [ IconSize.Small; IconSize.Large ] r))
+            | _ -> prop "Label" (optional [ "A moon"; "<A> star" ] r)
+        | NodeKind.Link _ ->
+            match below 4 r with
+            | 0 -> prop "Rel" (optional [ "external"; "noopener" ] r)
+            | 1 -> prop "Target" (optional [ "_blank"; "_self"; "named" ] r)
+            | 2 -> prop "Download" (PropValue.Wire(JBool(below 2 r = 0)))
+            | _ -> prop "Label" (text r)
+        | NodeKind.Text _ ->
+            match below 3 r with
+            | 0 -> [ TreeOp.AppendText(id, pick texts r) ]
+            | 1 -> [ TreeOp.EditNode(id, NodeKind.Text { Text = TextSource.Literal(pick texts r) }) ]
+            | _ -> prop "Text" (text r)
+        | NodeKind.Markdown _ ->
+            match below 2 r with
+            | 0 -> [ TreeOp.AppendText(id, pick texts r) ]
+            | _ -> prop "Text" (text r)
+        | NodeKind.Callout _ -> [ randomStyleOp id r ]
+        | _ -> [ randomStyleOp id r ]
 
-/// One generated (tree, op script).
+let rec private liveTargets (rootId: string) (n: Node<obj>) : Node<obj> list =
+    let here = if n.Id = rootId then [] else [ n ]
+
+    let below =
+        Fuaran.UI.Ops.Introspect.getChildren n.Kind
+        |> Option.defaultValue []
+        |> List.collect (liveTargets rootId)
+
+    here @ below
+
+/// One generated (tree, op script), advancing `cur` at each step so every drawn op
+/// targets a live node even after earlier removals.
 let private drawn (seed: int) : Node<obj> * TreeOp<obj> list =
     let r = rngOf seed
-    let leaves = [ for i in 1 .. 2 + below 5 r -> leafOf $"leaf-{i}" r ]
-    let ops = [ for _ in 1 .. 1 + below 6 r -> opFor (pick leaves r) r ]
-    dash leaves, ops
+    let leaves = [ for i in 1 .. 2 + below 4 r -> leafOf $"leaf-{i}" r ]
+    let containers = [ for i in 1 .. 1 + below 2 r -> containerOf $"box-{i}" r ]
+    let initial = dash (leaves @ containers)
+    let mutable cur = initial
+    let acc = ResizeArray<TreeOp<obj>>()
+    let steps = 2 + below 5 r
+
+    for _ in 1..steps do
+        let targets = liveTargets initial.Id cur
+
+        if not targets.IsEmpty then
+            for op in opsFor (pick targets r) r do
+                match Fuaran.UI.Ops.Apply.apply op cur with
+                | Ok next ->
+                    cur <- next
+                    acc.Add op
+                | Error e -> failtestf "a drawn op did not apply: %A -> %A" op e
+
+    initial, List.ofSeq acc
 
 /// The law on one (tree, script): `None`, or the patches and the two DOMs.
-let private divergence
+let private divergenceWith
     (slotOf: NodeKind<obj> -> string -> Lowering.PropSlot option)
-    (toBody: bool)
+    (applyPatch: Dom.Element list -> DomPatch -> Dom.Element list)
     (tree: Node<obj>, ops: TreeOp<obj> list)
     : (DomPatch list * string) option =
     let after =
@@ -576,8 +884,7 @@ let private divergence
 
     let patches = Lowering.lowerScriptWith slotOf serverRender tree ops
 
-    let patched =
-        patches |> List.fold (Dom.apply toBody) (Dom.parse (serverRender tree))
+    let patched = patches |> List.fold applyPatch (Dom.parse (serverRender tree))
 
     let rendered = Dom.parse (serverRender after)
 
@@ -586,11 +893,22 @@ let private divergence
     else
         Some(patches, sprintf "patched: %A\nrendered: %A" patched rendered)
 
+let private divergence
+    (slotOf: NodeKind<obj> -> string -> Lowering.PropSlot option)
+    (toBody: bool)
+    (pair: Node<obj> * TreeOp<obj> list)
+    : (DomPatch list * string) option =
+    divergenceWith slotOf (Dom.apply toBody) pair
+
 let private lawSeeds = [ 1..400 ]
 
 let private lawHolds (slotOf: NodeKind<obj> -> string -> Lowering.PropSlot option) (toBody: bool) : bool =
     lawSeeds
     |> List.forall (fun seed -> (divergence slotOf toBody (drawn seed)).IsNone)
+
+let private lawHoldsWithApplier (applyPatch: Dom.Element list -> DomPatch -> Dom.Element list) : bool =
+    lawSeeds
+    |> List.forall (fun seed -> (divergenceWith Lowering.PropSlot.slotOf applyPatch (drawn seed)).IsNone)
 
 /// Every mapped prop, on a node that bears it.
 let private mapped: (Node<obj> * string) list =
@@ -714,8 +1032,18 @@ let granularTests =
 
               Expect.equal
                   kinds
-                  (set [ "SetText"; "AppendText"; "SetAttr"; "RemoveAttr"; "ReplaceFragment" ])
-                  "the generated scripts reach every arm"
+                  (set
+                      [ "SetText"
+                        "AppendText"
+                        "SetSlotText"
+                        "SetAttr"
+                        "RemoveAttr"
+                        "SetWrapperAttr"
+                        "RemoveWrapperAttr"
+                        "RemoveNode"
+                        "RemoveRange"
+                        "ReplaceFragment" ])
+                  "the generated scripts reach every granular, wrapper, slot, and range arm"
           }
 
           test "the law goes red when the map or the addressing is perturbed" {
@@ -736,11 +1064,36 @@ let granularTests =
                   | NodeKind.Link _, "Target" -> Some(Lowering.PropSlot.Attrs [ "target" ])
                   | _ -> slotOf kind field
 
+              let wrapperAttrOnBody (dom: Dom.Element list) (patch: DomPatch) =
+                  match patch with
+                  | DomPatch.SetWrapperAttr(id, name, value) -> Dom.apply true dom (DomPatch.SetAttr(id, name, value))
+                  | _ -> Dom.apply true dom patch
+
+              let wrapperRemoveDropped (dom: Dom.Element list) (patch: DomPatch) =
+                  match patch with
+                  | DomPatch.RemoveWrapperAttr _ -> dom
+                  | _ -> Dom.apply true dom patch
+
+              let slotTextDropped (dom: Dom.Element list) (patch: DomPatch) =
+                  match patch with
+                  | DomPatch.SetSlotText _ -> dom
+                  | _ -> Dom.apply true dom patch
+
+              let rangeOffByOne (dom: Dom.Element list) (patch: DomPatch) =
+                  match patch with
+                  | DomPatch.RemoveRange(pid, start, count) ->
+                      Dom.apply true dom (DomPatch.RemoveRange(pid, start, count - 1))
+                  | _ -> Dom.apply true dom patch
+
               Expect.isTrue (lawHolds slotOf true) "the unperturbed law holds"
               Expect.isFalse (lawHolds wrongAttribute true) "an attribute named wrongly"
               Expect.isFalse (lawHolds claimsTheTag true) "a prop that moves the tag, claimed as an attribute"
               Expect.isFalse (lawHolds dropsTheRel true) "an attribute a prop moves, left out"
               Expect.isFalse (lawHolds slotOf false) "a granular patch landing on the wrapper"
+              Expect.isFalse (lawHoldsWithApplier wrapperAttrOnBody) "SetWrapperAttr landing on the body"
+              Expect.isFalse (lawHoldsWithApplier wrapperRemoveDropped) "RemoveWrapperAttr ignored"
+              Expect.isFalse (lawHoldsWithApplier slotTextDropped) "SetSlotText ignored"
+              Expect.isFalse (lawHoldsWithApplier rangeOffByOne) "RemoveRange count off by one"
           } ]
 
 // ─── Phase 2527: the trait edits on the real renderer ───────────────────────

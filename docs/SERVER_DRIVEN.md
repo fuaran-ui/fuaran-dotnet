@@ -48,38 +48,44 @@ Step ⑤ has a floor and a granular arm (Phase 2526; the reading behind it is
 **The floor** re-renders the changed node and emits `ReplaceFragment(id, html)`. It is always correct, and it is
 what a write gets unless the arm below claims it.
 
-**The granular arm** needs no render. `Lowering.PropSlot.slotOf` says where a prop lands, and the value is read
-off `ElementPlan`, the same plan the server renderer emits, so the patch and the fragment cannot disagree:
+**The granular arm** needs no render. `Lowering.PropSlot.slotOf` maps leaf body props, and `Lowering` also lowers
+container heading slots, wrapper style changes, and contiguous child removals directly from `ElementPlan`, the same
+plan the server renderer emits, so the patches and the rendered fragment cannot disagree:
 
-| Kind | Field | Lowers to |
+| Kind | Write | Lowers to |
 |---|---|---|
-| `Heading` | `Text` | `SetText` |
-| `Text` | `Text` | `SetText` (or `AppendText` for `TreeOp.AppendText`) |
-| `Heading` | `Variant` | `SetAttr class` |
-| `Badge` | `Label` | `SetText` |
-| `Badge` | `Variant` | `SetAttr class` |
+| `Heading` | `Text` (`UpdateProp` or text-only `EditNode`) | `SetText` |
+| `Text` | `Text` (`UpdateProp`, text-only `EditNode`, or `AppendText`) | `SetText` / `AppendText` |
+| `Badge` | `Label` (`UpdateProp` or text-only `EditNode`) | `SetText` |
 | `Button` | `Label`, with no icon and no declared affordance | `SetText` |
-| `Button` | `Variant`, with no declared affordance | `SetAttr class` |
 | `Icon` | `Icon` | `SetAttr data-icon` |
-| `Icon` | `Size`, `Tone` | `SetAttr class` |
+| `Icon` | `Size` | `SetAttr class` |
 | `Icon` | `Label` | `SetAttr` / `RemoveAttr` of `role`, `aria-label`, `aria-hidden` |
 | `Link` | `Label`, unprotected | `SetText` |
 | `Link` | `Rel`, `Download`, unprotected | `SetAttr` / `RemoveAttr` |
 | `Link` | `Target`, unprotected | `SetAttr` / `RemoveAttr` of `target` and the `rel` it decides |
+| `Disclosure` | `Heading` (`UpdateProp`, literal) | `SetSlotText` (`slot = "heading"`) |
+| `Box` (`Card`), `SummaryList` | `Heading` (`UpdateProp` in `lowerScript`, already headed -> literal) | `SetSlotText` (`slot = "heading"`) |
+| Any node without island or bound tooltip | `UpdateStyle` / `PatchStyle` in `lowerScript` (when unmapped body style is unchanged) | `SetWrapperAttr` / `RemoveWrapperAttr` of `class`, `dir` (plus `SetAttr class` on mapped `Heading`/`Badge`/`Icon`/`Button` bodies) |
+| `Box`, `SummaryList`, `Disclosure`, `ScrollArea` | `>= 2` consecutive contiguous `RemoveNode` ops in `lowerScript` (`Visible = None` children) | `RemoveRange` (`parentId`, `start`, `count`) |
 
-A `SetText` needs a literal text; a bound one keeps the floor, because its value needs the host's sources. Two
-more arms read the node as it stood, so they hold in a script (`lowerScript`, what the driver calls) and not in
-`lower`: a text-only `EditNode` of a `Heading` or `Badge` lowers to `SetText`, and an `UpdateState` that leaves a
-stateless node stateless lowers to nothing. A script's adjacent re-renders of one node ship the last.
+A `SetText` or `SetSlotText` needs a literal text; a bound one keeps the floor, because its value needs the host's
+sources. An `UpdateState` that leaves a stateless node stateless lowers to nothing in `lowerScript`. Any single-node
+patch on a node followed immediately by a `ReplaceFragment` of that same node is superseded by the `ReplaceFragment`.
 
-Everything else keeps the floor: a prop that moves the tag or the element structure, every style, state and
-binding edit, and a URL, which the host's render checks against its egress policy.
+Everything else keeps the floor: a prop that moves the tag or the element structure (including `None <-> Some _`
+container-heading transitions on `Box` and `SummaryList`), unmapped display kinds whose body reads a changed `Tone` or
+`Emphasis` (`Metric`, `Callout`, `Progress`, `Toast`, `Fact`, `LabelValueRow`), `UpdateAccessibility` and
+`UpdateTooltip`, state and binding edits, and a URL, which the host's render checks against its egress policy.
 
-**A granular patch lands on the node's body.** A node's `data-fuaran-node-id` sits on its wrapper, and what the
-node renders is the wrapper's first element child, with the tooltip hint after it. The shim writes that element
-for a node-addressed `SetText` / `SetAttr` / `RemoveAttr`, and writes a form field addressed by
-`data-fuaran-field` directly. So an attribute of the wrapper itself (its class, `dir`, a wrapper-level ARIA
-attribute) is out of a granular patch's reach, and so is anything deeper than the body. Both keep the floor.
+**Addressing wrapper, body, and heading slot.** A node's `data-fuaran-node-id` sits on its wrapper, and what the
+node renders is the wrapper's first element child, with the tooltip hint after it. The shim writes the body element
+for a node-addressed `SetText` / `AppendText` / `SetAttr` / `RemoveAttr`, writes a form field addressed by
+`data-fuaran-field` directly, writes the wrapper itself for `SetWrapperAttr` / `RemoveWrapperAttr`, and writes the
+leading `<header>` or `<summary>` inside a container's body for `SetSlotText` (`slot = "heading"`). `fuaran-live-patch.js`
+maintains a per-root `Map<string, Element>` synced across mount, insert, replace, and remove so node lookups run in
+`O(1)` without per-patch `querySelector` scans, reuses a single `<template>` element in `parseFragment`, and queues
+re-entrant `applyPatches` calls triggered by synchronous focus/blur handlers in FIFO order.
 
 The law: for generated trees and op scripts, applying the patches to the old tree's DOM yields the DOM the new
 tree renders to (`LoweringTests.fs`), and it goes red when the map or the addressing is perturbed.

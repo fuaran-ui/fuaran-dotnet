@@ -49,38 +49,50 @@ second overwrote the first. That doubling was the largest avoidable cost in the 
 **A write to a container costs its subtree.** The style and card-heading rows re-render the whole site. Neither
 is a prop the body of the node shows, so neither is in the map below. See "What stays on the floor".
 
-## After
+## After (Phase 2526, then Phase 3063)
 
-| Write | Patches | Frame bytes | Before |
-|---|---|---|---|
-| Label | 1 `SetText` | 133 | 351 |
-| Style | 1 `ReplaceFragment` | 22,277 | 22,277 |
-| Row | 1 `ReplaceFragment` | 10,477 | 20,893 |
-| Card heading | 1 `ReplaceFragment` | 22,256 | 22,256 |
+At Phase 2526, only body-addressed leaf props lowered granularly; style and container-heading writes kept the
+`ReplaceFragment` floor (`22,277` and `22,256` bytes then; `33,110` and `33,089` bytes on the current dual-layout
+chart renderer, where first paint is `722,113` bytes and an empty frame remains `62` bytes).
 
-The `DomPatch` vocabulary did not change. `SERVER_DRIVEN.md`, "What a content write lowers to", says what lowers
-to what.
+Phase 3063 adds four `DomPatch` cases (`SetWrapperAttr`, `RemoveWrapperAttr`, `SetSlotText`, and `RemoveRange`) so
+wrapper style edits, container headings (`Box` / `Card`, `SummaryList`, `Disclosure`), and contiguous child removals
+lower without fragment rendering:
 
-## The premise that did not hold
+| Write | Patches | Frame bytes (Phase 3063) | Phase 2526 | Current `ReplaceFragment` / `RemoveNode` floor |
+|---|---|---:|---:|---:|
+| Label (`Heading` text) | 1 `SetText` | 133 | 133 | 351 (`1 ReplaceFragment`) |
+| Style (site card `Direction = Rtl`) | 2 `SetWrapperAttr` (`class`, `dir`) | 312 | 22,277 | 33,110 (`1 ReplaceFragment`) |
+| Row (one cell of 50×4 table) | 1 `ReplaceFragment` | 10,477 | 10,477 | 20,893 (`2 ReplaceFragment`) |
+| Card heading (site card `Heading`) | 1 `SetSlotText` (`slot = "heading"`) | 142 | 22,256 | 33,089 (`1 ReplaceFragment`) |
+| Remove 12 contiguous sites (`4..15`) | 1 `RemoveRange` (`start = 4, count = 12`) | 123 | 547 | 547 (`12 RemoveNode`) |
+| Clear all 24 sites (`0..23`) | 1 `RemoveRange` (`start = 0, count = 24`) | 123 | 1,035 | 1,035 (`24 RemoveNode`) |
 
-The phase took it that `SetText` and `SetAttr` worked and only lacked an emitter. They had never been emitted
+Style edits on the 24-site card drop from `33,110` bytes (`22,277` at Phase 2526) to `312` bytes (`106.1×` smaller),
+and card-heading edits drop from `33,089` bytes (`22,256` at Phase 2526) to `142` bytes (`233.0×` smaller).
+`SERVER_DRIVEN.md`, "What a content write lowers to", documents every lowering arm and soundness guard.
+
+## The premise that did not hold at Phase 2526
+
+Phase 2526 took it that `SetText` and `SetAttr` worked and only lacked an emitter. They had never been emitted
 for a node. A node's `data-fuaran-node-id` sits on its wrapper `<div>`, and the text and attributes a prop moves
 sit on the body element inside it, so the shim's `e.textContent = …` on the wrapper would have erased the
-heading and its tooltip hint, and a `SetAttr` would have landed on the wrapper. The shim now lands a
-node-addressed granular patch on the wrapper's first element child. A form field is addressed by its own
+heading and its tooltip hint, and a `SetAttr` would have landed on the wrapper. The shim lands a
+node-addressed `SetText` / `SetAttr` / `RemoveAttr` on the wrapper's first element child (`bodyOf`), while
+`SetWrapperAttr` / `RemoveWrapperAttr` address the wrapper itself and `SetSlotText` (`slot = "heading"`) addresses
+the leading `<header>` or `<summary>` inside a headed container's body. A form field is addressed by its own
 marker and stays its own target.
-
-That makes the body the only part of a node a granular patch can reach, which is what bounds the map.
 
 ## What stays on the floor
 
-- A style edit. It moves the wrapper's class and any inline declarations, and it is the next candidate if style
-  writes turn out to be common.
-- A container's own heading (`Card`, `Disclosure`, `SummaryList`). It is a descendant of the body, not the body,
-  and no patch can address it without a new address form, which is a vocabulary change. At 22 KB per write this
-  is the largest cost the phase leaves in place.
+- Structural container-heading transitions (`None <-> Some _` on `Box` or `SummaryList`), which add or remove the
+  `<header>` element (and `.fuaran-card-body` on `Box`), and bound/i18n container headings.
+- Style edits on nodes carrying a hydration island boundary (`data-fuaran-island`), a host-bound/i18n tooltip, or an
+  unmapped display kind whose body reads the changed `Tone` / `Emphasis` field (`Metric`, `Callout`, `Progress`,
+  `Toast`, `Fact`, `LabelValueRow`).
+- Node-level `Accessibility` and `Tooltip` trait edits (`UpdateAccessibility`, `UpdateTooltip`).
 - A row. The table is re-rendered once; there is no row-level patch.
 - A bound text, a link's `Href`, and anything else whose value needs the host's sources or egress policy.
 
 The falsifier for this decision is the table: a change that moved the floor's bytes out of `ReplaceFragment`, or
-a tree whose writes are mostly leaf labels with large frames, would reopen it.
+a tree whose writes are mostly unmapped display subtrees with large frames, would reopen it.

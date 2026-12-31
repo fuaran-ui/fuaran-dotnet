@@ -375,6 +375,274 @@ const cases = [
             assert.equal(hint.textContent, "a hint");
             assert.equal(wrapper.children.length, 2);
         }
+    },
+
+    // ─── Phase 3063: Map node index, FIFO re-entrancy queue, wrapper/slot/range patches ──
+    {
+        name: "the per-root Map node index resolves indexed nodes with zero querySelector scans and beats same-id fields",
+        subject: "liveShim",
+        mutate: (src) => src.replace("var cached = nodeIndex.get(nodeId);", "var cached = null;"),
+        run: (source) => {
+            const document = new StubDocument();
+            // A field and a node sharing id "n1": data-fuaran-node-id must win via the index.
+            const field = new StubElement("div", { "data-fuaran-field": "n1" });
+            field.textContent = "field";
+            document.body.appendChild(field);
+
+            const box = new StubElement("div", { "data-fuaran-node-id": "box-1", class: "fuaran-node" });
+            const boxBody = new StubElement("section", { class: "fuaran-box" });
+            const boxHeader = new StubElement("header", { class: "fuaran-card-heading" });
+            boxHeader.textContent = "Sites";
+            const boxContent = new StubElement("div", { class: "fuaran-card-body" });
+            const n1 = new StubElement("div", { "data-fuaran-node-id": "n1" });
+            const n1Body = new StubElement("span");
+            n1Body.textContent = "before";
+            n1.appendChild(n1Body);
+            const c2 = new StubElement("div", { "data-fuaran-node-id": "c2" });
+            c2.appendChild(new StubElement("span"));
+            const c3 = new StubElement("div", { "data-fuaran-node-id": "c3" });
+            c3.appendChild(new StubElement("span"));
+            boxContent.appendChild(n1);
+            boxContent.appendChild(c2);
+            boxContent.appendChild(c3);
+            boxBody.appendChild(boxHeader);
+            boxBody.appendChild(boxContent);
+            box.appendChild(boxBody);
+            document.body.appendChild(box);
+
+            const context = loadInto(source, { document });
+            let scans = 0;
+            const origQuerySelector = document.querySelector.bind(document);
+            document.querySelector = (sel) => {
+                scans += 1;
+                return origQuerySelector(sel);
+            };
+
+            context.window.FuaranLive.applyPatches([
+                { kind: "SetText", nodeId: "n1", text: "indexed" },
+                { kind: "SetWrapperAttr", nodeId: "box-1", name: "dir", value: "rtl" },
+                { kind: "SetSlotText", nodeId: "box-1", slot: "heading", text: "Renamed" },
+                { kind: "RemoveNode", nodeId: "c3" },
+                { kind: "RemoveRange", parentId: "box-1", start: 0, count: 2 }
+            ]);
+
+            assert.equal(scans, 0, "every indexed node lookup resolved in O(1) without document.querySelector");
+            assert.equal(n1Body.textContent, "indexed", "the node beat the same-id form field");
+            assert.equal(field.textContent, "field", "the same-id form field was untouched");
+            assert.equal(box.getAttribute("dir"), "rtl");
+            assert.equal(boxHeader.textContent, "Renamed");
+            assert.equal(boxContent.children.length, 0);
+
+            // Removed nodes were evicted from the Map: patching detached c2 does not mutate it.
+            context.window.FuaranLive.applyPatches([{ kind: "SetText", nodeId: "c2", text: "ghost" }]);
+            assert.equal(c2.firstElementChild.textContent, "", "evicted detached node is not written");
+        }
+    },
+    {
+        name: "byId evicts a stale Map entry when its element was detached outside the shim",
+        subject: "liveShim",
+        mutate: (src) =>
+            src.replace(
+                "if (inDoc(cached) && cached.getAttribute(ATTR) === nodeId) return cached;",
+                "return cached;"
+            ),
+        run: (source) => {
+            const document = new StubDocument();
+            const oldNode = new StubElement("div", { "data-fuaran-node-id": "swap-1" });
+            const oldBody = new StubElement("span");
+            oldBody.textContent = "stale";
+            oldNode.appendChild(oldBody);
+            document.body.appendChild(oldNode);
+
+            const context = loadInto(source, { document });
+            // External DOM swap (as when a host or test harness replaces innerHTML without start()).
+            oldNode.remove();
+            const freshNode = new StubElement("div", { "data-fuaran-node-id": "swap-1" });
+            const freshBody = new StubElement("span");
+            freshBody.textContent = "before";
+            freshNode.appendChild(freshBody);
+            document.body.appendChild(freshNode);
+
+            context.window.FuaranLive.applyPatches([{ kind: "SetText", nodeId: "swap-1", text: "after" }]);
+            assert.equal(freshBody.textContent, "after", "the live replacement receives the patch");
+            assert.equal(oldBody.textContent, "stale", "the detached element was evicted, not written");
+        }
+    },
+    {
+        name: "applyPatches queues re-entrant calls fired by synchronous focus events in FIFO order",
+        subject: "liveShim",
+        mutate: (src) =>
+            src.replace(
+                "if (applying) {\n      pendingPatches.push(patches);\n      return;\n    }",
+                ""
+            ),
+        run: (source) => {
+            const document = new StubDocument();
+            const log = new StubElement("div", { "data-fuaran-node-id": "log" });
+            const logBody = new StubElement("span");
+            log.appendChild(logBody);
+            const srcBox = new StubElement("div", { "data-fuaran-node-id": "src-box" });
+            const destBox = new StubElement("div", { "data-fuaran-node-id": "dest-box" });
+            const item = new StubElement("div", { "data-fuaran-node-id": "item-1" });
+            const btn = new StubElement("button");
+            item.appendChild(btn);
+            srcBox.appendChild(item);
+            document.body.appendChild(log);
+            document.body.appendChild(srcBox);
+            document.body.appendChild(destBox);
+
+            const context = loadInto(source, { document });
+            document.activeElement = btn;
+            let firedDuringMove = false;
+            btn.addEventListener("focus", () => {
+                firedDuringMove = true;
+                context.window.FuaranLive.applyPatches([
+                    { kind: "SetText", nodeId: "log", text: "second-frame-from-focus" }
+                ]);
+            });
+
+            context.window.FuaranLive.applyPatches([
+                { kind: "SetText", nodeId: "log", text: "first-frame-start" },
+                { kind: "MoveNode", nodeId: "item-1", newParentId: "dest-box", position: 0 },
+                { kind: "SetText", nodeId: "log", text: "first-frame-end" }
+            ]);
+
+            assert.equal(firedDuringMove, true, "moveInto fallback synchronously re-focused btn mid-frame");
+            assert.equal(
+                logBody.textContent,
+                "second-frame-from-focus",
+                "the outer frame finished first-frame-end before draining the queued focus frame"
+            );
+        }
+    },
+    {
+        name: "SetWrapperAttr and RemoveWrapperAttr write the wrapper element, leaving the body untouched",
+        subject: "liveShim",
+        mutate: (src) =>
+            src.replace(
+                'case "SetWrapperAttr": { var e = byId(p.nodeId); if (e) e.setAttribute(p.name, p.value); break; }',
+                'case "SetWrapperAttr": { var e = byId(p.nodeId); if (e) bodyOf(e).setAttribute(p.name, p.value); break; }'
+            ),
+        run: (source) => {
+            const { document, body, hint } = nodeWithHint();
+            const wrapper = body.parentNode;
+            const context = loadInto(source, { document });
+
+            context.window.FuaranLive.applyPatches([
+                { kind: "SetWrapperAttr", nodeId: "n1", name: "class", value: "fuaran-node fuaran-tone-brand" },
+                { kind: "SetWrapperAttr", nodeId: "n1", name: "dir", value: "rtl" }
+            ]);
+            assert.equal(wrapper.getAttribute("class"), "fuaran-node fuaran-tone-brand");
+            assert.equal(wrapper.getAttribute("dir"), "rtl");
+            assert.equal(body.getAttribute("class"), "fuaran-heading", "body class is untouched");
+            assert.equal(body.hasAttribute("dir"), false);
+            assert.equal(hint.textContent, "a hint");
+
+            context.window.FuaranLive.applyPatches([
+                { kind: "RemoveWrapperAttr", nodeId: "n1", name: "dir" }
+            ]);
+            assert.equal(wrapper.hasAttribute("dir"), false);
+        }
+    },
+    {
+        name: "SetSlotText writes a container's leading <header> or <summary> and never touches a child node",
+        subject: "liveShim",
+        mutate: (src) => src.replace("h.textContent = p.text;", ""),
+        run: (source) => {
+            const document = new StubDocument();
+
+            // 1. Headed Box (<header>) + tooltip sibling on wrapper.
+            const card = new StubElement("div", { "data-fuaran-node-id": "card-1" });
+            const cardBody = new StubElement("section", { class: "fuaran-box" });
+            const header = new StubElement("header", { class: "fuaran-card-heading" });
+            header.textContent = "Old card";
+            const inner = new StubElement("div", { class: "fuaran-card-body" });
+            const child = new StubElement("div", { "data-fuaran-node-id": "child-1" });
+            const childSpan = new StubElement("span");
+            childSpan.textContent = "child text";
+            child.appendChild(childSpan);
+            inner.appendChild(child);
+            cardBody.appendChild(header);
+            cardBody.appendChild(inner);
+            const hint = new StubElement("span", { role: "tooltip" });
+            hint.textContent = "card hint";
+            card.appendChild(cardBody);
+            card.appendChild(hint);
+            document.body.appendChild(card);
+
+            // 2. Disclosure (<summary>).
+            const disc = new StubElement("div", { "data-fuaran-node-id": "disc-1" });
+            const details = new StubElement("details", { class: "fuaran-disclosure" });
+            const summary = new StubElement("summary", { class: "fuaran-disclosure-summary" });
+            summary.textContent = "Old summary";
+            details.appendChild(summary);
+            disc.appendChild(details);
+            document.body.appendChild(disc);
+
+            // 3. Unheaded Box whose first child inside bodyOf is a marked child node.
+            const unheaded = new StubElement("div", { "data-fuaran-node-id": "box-plain" });
+            const plainBody = new StubElement("div", { class: "fuaran-box" });
+            const firstKid = new StubElement("header", { "data-fuaran-node-id": "kid-h" });
+            firstKid.textContent = "keep me";
+            plainBody.appendChild(firstKid);
+            unheaded.appendChild(plainBody);
+            document.body.appendChild(unheaded);
+
+            loadInto(source, { document }).window.FuaranLive.applyPatches([
+                { kind: "SetSlotText", nodeId: "card-1", slot: "heading", text: "New card" },
+                { kind: "SetSlotText", nodeId: "disc-1", slot: "heading", text: "New summary" },
+                { kind: "SetSlotText", nodeId: "box-plain", slot: "heading", text: "Must not overwrite child" }
+            ]);
+
+            assert.equal(header.textContent, "New card");
+            assert.equal(childSpan.textContent, "child text", "card body children untouched");
+            assert.equal(hint.textContent, "card hint", "wrapper tooltip untouched");
+            assert.equal(summary.textContent, "New summary");
+            assert.equal(firstKid.textContent, "keep me", "marked child node is never treated as a heading slot");
+        }
+    },
+    {
+        name: "RemoveRange deletes a contiguous child slice and fast-clears without losing container heading or tooltip",
+        subject: "liveShim",
+        mutate: (src) => src.replace('case "RemoveRange": {', 'case "RemoveRange": { break;'),
+        run: (source) => {
+            const document = new StubDocument();
+            const card = new StubElement("div", { "data-fuaran-node-id": "card-r" });
+            const section = new StubElement("section", { class: "fuaran-box" });
+            const header = new StubElement("header", { class: "fuaran-card-heading" });
+            header.textContent = "Sites";
+            const holder = new StubElement("div", { class: "fuaran-card-body" });
+            for (const id of ["s0", "s1", "s2", "s3"]) {
+                const k = new StubElement("div", { "data-fuaran-node-id": id });
+                k.appendChild(new StubElement("span"));
+                holder.appendChild(k);
+            }
+            section.appendChild(header);
+            section.appendChild(holder);
+            const hint = new StubElement("span", { role: "tooltip" });
+            hint.textContent = "hint";
+            card.appendChild(section);
+            card.appendChild(hint);
+            document.body.appendChild(card);
+
+            const context = loadInto(source, { document });
+            // Slice removal (middle 2 children: s1, s2).
+            context.window.FuaranLive.applyPatches([
+                { kind: "RemoveRange", parentId: "card-r", start: 1, count: 2 }
+            ]);
+            assert.deepEqual(
+                holder.children.map((c) => c.getAttribute("data-fuaran-node-id")),
+                ["s0", "s3"]
+            );
+
+            // Full clear (remaining 2 children: s0, s3) via holder.textContent = "".
+            context.window.FuaranLive.applyPatches([
+                { kind: "RemoveRange", parentId: "card-r", start: 0, count: 2 }
+            ]);
+            assert.equal(holder.children.length, 0);
+            assert.equal(header.textContent, "Sites", "container heading preserved across fast clear");
+            assert.equal(hint.textContent, "hint", "wrapper tooltip preserved across fast clear");
+        }
     }
 ];
 

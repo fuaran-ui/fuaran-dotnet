@@ -9,7 +9,7 @@ namespace Fuaran.UI.ServerDriven
 //  live channel, and the shim applies them to the addressable DOM (each node
 //  carries `data-fuaran-node-id`) — targeted, no full re-render, no flash.
 //
-//  ~7 primitives, deliberately tiny so the shim stays a few KB and Fuaran-
+//  13 primitives, deliberately compact so the shim stays a few KB and Fuaran-
 //  agnostic. Structure-adding ops carry pre-rendered HTML *fragments*
 //  (produced server-side via `Fuaran.UI.Renderer.Server`, byte-identical to
 //  first paint — no visual seam); granular ops carry just the text/attr delta.
@@ -99,11 +99,21 @@ type DomPatch =
     /// Remove attribute `name` from the addressed node's body element, or from
     /// the addressed form field.
     | RemoveAttr of nodeId: string * name: string
+    /// Set attribute `name` to `value` on the addressed node's wrapper element
+    /// itself (never its body).
+    | SetWrapperAttr of nodeId: string * name: string * value: string
+    /// Remove attribute `name` from the addressed node's wrapper element itself
+    /// (never its body).
+    | RemoveWrapperAttr of nodeId: string * name: string
     /// Replace the text content of the addressed node's body element.
     | SetText of nodeId: string * text: string
     /// Append `delta` to the text content of the addressed node's body element
     /// (Phase 2537 — streamed text in O(|delta|) wire bytes and DOM work).
     | AppendText of nodeId: string * delta: string
+    /// Replace the text content of a structural slot inside the addressed node's
+    /// body (`slot = "heading"`: the leading `<header>` or `<summary>` of a
+    /// headed `Box`, `SummaryList`, or `Disclosure`).
+    | SetSlotText of nodeId: string * slot: string * text: string
     /// Replace the addressed node's outer HTML with a pre-rendered fragment
     /// (a kind swap or a wholesale node re-render).
     | ReplaceFragment of nodeId: string * html: string
@@ -111,6 +121,8 @@ type DomPatch =
     | InsertFragment of parentId: string * position: int * html: string
     /// Remove the addressed node from the DOM.
     | RemoveNode of nodeId: string
+    /// Remove `count` contiguous node children of `parentId` starting at `start`.
+    | RemoveRange of parentId: string * start: int * count: int
     /// Reorder `parentId`'s children to the given id order (DOM move, no
     /// re-render — preserves element identity / focus / scroll).
     | ReorderChildren of parentId: string * orderedIds: string list
@@ -130,11 +142,15 @@ module DomPatch =
         match patch with
         | SetAttr _ -> "SetAttr"
         | RemoveAttr _ -> "RemoveAttr"
+        | SetWrapperAttr _ -> "SetWrapperAttr"
+        | RemoveWrapperAttr _ -> "RemoveWrapperAttr"
         | SetText _ -> "SetText"
         | AppendText _ -> "AppendText"
+        | SetSlotText _ -> "SetSlotText"
         | ReplaceFragment _ -> "ReplaceFragment"
         | InsertFragment _ -> "InsertFragment"
         | RemoveNode _ -> "RemoveNode"
+        | RemoveRange _ -> "RemoveRange"
         | ReorderChildren _ -> "ReorderChildren"
         | MoveNode _ -> "MoveNode"
 
@@ -144,13 +160,22 @@ module DomPatch =
         | SetAttr(nodeId, name, value) ->
             $"""{{"kind":"SetAttr","nodeId":{q nodeId},"name":{q name},"value":{q value}}}"""
         | RemoveAttr(nodeId, name) -> $"""{{"kind":"RemoveAttr","nodeId":{q nodeId},"name":{q name}}}"""
+        | SetWrapperAttr(nodeId, name, value) ->
+            $"""{{"kind":"SetWrapperAttr","nodeId":{q nodeId},"name":{q name},"value":{q value}}}"""
+        | RemoveWrapperAttr(nodeId, name) -> $"""{{"kind":"RemoveWrapperAttr","nodeId":{q nodeId},"name":{q name}}}"""
         | SetText(nodeId, text) -> $"""{{"kind":"SetText","nodeId":{q nodeId},"text":{q text}}}"""
         | AppendText(nodeId, delta) -> $"""{{"kind":"AppendText","nodeId":{q nodeId},"delta":{q delta}}}"""
+        | SetSlotText(nodeId, slot, text) ->
+            $"""{{"kind":"SetSlotText","nodeId":{q nodeId},"slot":{q slot},"text":{q text}}}"""
         | ReplaceFragment(nodeId, html) -> $"""{{"kind":"ReplaceFragment","nodeId":{q nodeId},"html":{q html}}}"""
         | InsertFragment(parentId, position, html) ->
             let p = position.ToString(inv)
             $"""{{"kind":"InsertFragment","parentId":{q parentId},"position":{p},"html":{q html}}}"""
         | RemoveNode nodeId -> $"""{{"kind":"RemoveNode","nodeId":{q nodeId}}}"""
+        | RemoveRange(parentId, start, count) ->
+            let s = start.ToString(inv)
+            let c = count.ToString(inv)
+            $"""{{"kind":"RemoveRange","parentId":{q parentId},"start":{s},"count":{c}}}"""
         | ReorderChildren(parentId, orderedIds) ->
             let ids = orderedIds |> List.map q |> String.concat ","
             $"""{{"kind":"ReorderChildren","parentId":{q parentId},"orderedIds":[{ids}]}}"""
