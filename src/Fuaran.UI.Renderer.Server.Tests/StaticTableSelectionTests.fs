@@ -146,6 +146,7 @@ let tests =
                       grid
                       { Citations = []
                         Headers = countries.Headers
+                        RowAction = None
                         Rows = countries.Rows
                         Sortable = None
                         DefaultSort = None }
@@ -166,6 +167,36 @@ let tests =
                   (behaviours plan)
                   [ for i in 0..2 -> ElementPlan.Attach.GridRowSelect, string i ]
                   "one per row"
+          }
+
+          test "Phase 2549 (D105): selectable static table with RowAction attaches StaticRowAction beside GridRowSelect" {
+              let grid =
+                  match table.Kind with
+                  | NodeKind.DataGrid g -> g
+                  | _ -> failwith "a table is a DataGrid"
+
+              let plan: ElementPlan.Plan<string> =
+                  ElementPlan.VisPlan.staticGrid
+                      BindingResolver.empty
+                      "countries"
+                      grid
+                      { Citations = []
+                        Headers = countries.Headers
+                        RowAction =
+                          Some
+                              [ for i in 0..2 ->
+                                    { Label = TextSource.Literal(sprintf "Open %d" i)
+                                      Action = Action.Print } ]
+                        Rows = countries.Rows
+                        Sortable = None
+                        DefaultSort = None }
+
+              Expect.equal
+                  (ElementPlan.Attach.points plan)
+                  [ for i in 0..2 do
+                        yield ElementPlan.Attach.GridRowSelect, string i
+                        yield ElementPlan.Attach.StaticRowAction, string i ]
+                  "every row attaches GridRowSelect on <tr> and StaticRowAction on its trailing button"
           }
 
           test "the drill validates with no row-identity, inert-control or selection defect" {

@@ -1224,6 +1224,16 @@ which is a different gate with a different remedy (merge two near-synonyms; do n
 
 ---
 
+## Phase 2549 charter walk — `StaticRows.rowAction` and `RowAction` (§2.1 record/field addition, `D105`, RULED 2026-12-31)
+
+- **Scope:** Additive optional field `rowAction: RowAction<'Msg> list option` on `StaticRows<'Msg>` (with new non-discriminated record `RowAction = { action: Action<'Msg>; label: TextSource }`). No new `NodeKind` discriminator; no wire-profile step (§15.4 optional-field exemption). A static table omitting `rowAction` encodes and renders byte-identically to pre-2549.
+- **§1.1 Demand:** Tabular admin surfaces and the 200-row load-speed study (`docs/CLIENT-RENDER-COST.md`). An admin-table benchmark spike fell back from a static table to 200 `Box` card rows solely because each row needed an explicit action button, paying 2,006 DOM elements (`table-200`) or 1,606 (`table-200-text`) and 802 tree nodes instead of 3 tree nodes. Re-measured on both instruments (`table-200-static`, 200 rows with `RowAction`, AMD Ryzen 9 9950X, Edge 159 headless 30 samples / .NET 10 SSR 200 samples): browser DOM drops from 2,006 (`table-200`) and 1,606 (`table-200-text`) to **1,014** elements, browser full render drops from 11.23 ms / 9.01 ms to **7.15 ms** (React render 2.30 / 2.05 ms -> **1.08 ms**, structural change 6.42 / 4.53 ms -> **3.40 ms**), and .NET SSR drops from 1,542.0 µs (4.90 MB alloc, 194,202 B HTML) / 757.1 µs (2.72 MB, 180,602 B) to **134.1 µs** (**834,832 B** alloc, **43,429 B** HTML — 11.5x faster than `table-200`, 5.6x faster than `table-200-text`).
+- **§1.2 Irreducibility:** Cannot be expressed through `DataGrid`'s `CellKind.Button` or `onRowClick` closures (both are in-process host closures that erase to `"<closure>"` on the wire and cannot travel in a wire-serialised static table) nor through `Box` rows (which inflate tree nodes 267x and DOM elements ~2x).
+- **§1.3 Cost:** One optional field (`staticRows.rowAction`) and one two-field record (`RowAction`) across the IDL, wire corpus (`nodes/table-row-action.json`, four `reject-table-row-action-*` vectors, `render-fidelity.json`), and all five conformant hosts (`.NET`, TypeScript, Go, Python, Rust). Reuses the existing `.fuaran-grid-cell-button` stylesheet class with zero CSS or vocabulary-fingerprint movement.
+- **§3 Confusion delta (named for evaluation):** Zero confusion with `OnRowClick` / `rowKeyField` selection. `rowKeyField` makes clicking a row select that row (`SelectionStore` write-back); `onRowClick` is a host-only row closure on bound grids; `staticRows.rowAction` is a wire-serialisable `Action` rendered as an explicit trailing `<button class="fuaran-grid-cell-button" type="button">` cell whose click calls `stopPropagation()` so it never triggers row selection.
+
+---
+
 ## See also
 
 - [`STABILITY.md`](../STABILITY.md) – version-bump classification of a kind change (this charter governs

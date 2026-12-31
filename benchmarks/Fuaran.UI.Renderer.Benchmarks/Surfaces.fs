@@ -344,4 +344,38 @@ let private table200Of (name: string) (words: string -> string -> Node<unit>) : 
 let private table200 = table200Of "table-200" Fuaran.markdown
 let private table200Text = table200Of "table-200-text" Fuaran.text
 
-let all: Surface list = [ sites24; catalog; shell; table200; table200Text ]
+/// Phase 2549 (D105) — the same 200-row table as a single static `DataGrid`
+/// (`Fuaran.table`) carrying per-row `RowAction` buttons instead of 200 `Box`
+/// card rows. Same `dashboard "table" [ tick; ... ]` envelope as `table-200`
+/// and `table-200-text`.
+let private table200Static: Surface =
+    let key = "table-tick"
+    let tick = metric "tick" "Tick" (Binding.State(key, Some 0.0))
+
+    let tbl =
+        Fuaran.table
+            "rows"
+            { Defaults.table<unit> with
+                Headers = [ TextSource.Literal "Label"; TextSource.Literal "Value" ]
+                Rows =
+                    [ for i in 0..199 -> [ TextSource.Literal("Row " + string i); TextSource.Literal(string (i * 7)) ] ]
+                RowAction =
+                    Some
+                        [ for _ in 0..199 ->
+                              { Label = TextSource.Literal "+"
+                                Action = Action.Print } ] }
+
+    let root (extra: Node<unit> list) =
+        dashboard "table" ([ tick; tbl ] @ extra)
+
+    { Name = "table-200-static"
+      Tree = root []
+      Grown = root [ grownChild ]
+      Channel = StateWrite
+      Key = key
+      Values = nonNull (box 1.0), nonNull (box 2.0)
+      Readers = [ tick ]
+      WithoutCharts = None }
+
+let all: Surface list =
+    [ sites24; catalog; shell; table200; table200Text; table200Static ]

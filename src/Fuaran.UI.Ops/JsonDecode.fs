@@ -9153,12 +9153,53 @@ let private decodeTableCitations
             wrongType (sprintf "%s[%d]" path at) "a cell no other citation in this list names"
         | None -> Ok citations)
 
+/// Phase 2549 (D105) — decode one `RowAction` (`label` + `action`).
+let private decodeRowActionAs<'Msg>
+    (message: string -> Result<'Msg, DecodeError>)
+    (path: string)
+    (j: Json)
+    : Result<RowAction<'Msg>, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let labelR =
+            requireField path fields "label" "TextSource"
+            |> Result.bind (decodeTextSource (path + ".label"))
+
+        let actionR =
+            requireField path fields "action" "Action"
+            |> Result.bind (decodeActionAs message (path + ".action"))
+
+        match labelR, actionR with
+        | Ok label, Ok action -> Ok { Action = action; Label = label }
+        | Error e, _
+        | _, Error e -> Error e
+
+let private decodeRowActionsAs<'Msg>
+    (message: string -> Result<'Msg, DecodeError>)
+    (rows: TextSource list list)
+    (path: string)
+    (j: Json)
+    : Result<RowAction<'Msg> list, DecodeError> =
+    requireArray path j
+    |> Result.bind (fun els ->
+        if List.length els <> List.length rows then
+            wrongType path "one rowAction entry per row in staticRows.rows"
+        else
+            traverseIndexed (fun i el -> decodeRowActionAs message (sprintf "%s[%d]" path i) el) els)
+
 /// Phase 393 — decode the `{headers, rows}` static-rows object of a read-only grid
 /// (also the shape the legacy `Table` decode-upgrade reads). Cells are `TextSource`.
 ///
 /// Phase 801 — plus the two optional sort-intent slots. Both absent ⇒ the returned
 /// record is the pre-801 shape and re-encodes byte-identically.
-let private decodeStaticRows (path: string) (j: Json) : Result<StaticRows, DecodeError> =
+///
+/// Phase 2549 (D105) — plus optional `rowAction` (one `RowAction` per row in `rows`).
+let private decodeStaticRowsAs<'Msg>
+    (message: string -> Result<'Msg, DecodeError>)
+    (path: string)
+    (j: Json)
+    : Result<StaticRows<'Msg>, DecodeError> =
     match requireObject path j with
     | Error e -> Error e
     | Ok fields ->
@@ -9204,19 +9245,31 @@ let private decodeStaticRows (path: string) (j: Json) : Result<StaticRows, Decod
             | Some v, Ok rows -> decodeTableCitations rows (path + ".citations") v
             | Some _, Error e -> Error e
 
-        match citationsR, headersR, rowsR, sortableR, defaultSortR with
-        | Ok citations, Ok headers, Ok rows, Ok sortable, Ok defaultSort ->
+        // Phase 2549 (D105) — read against the rows, so a bad row list is reported first.
+        let rowActionR =
+            match tryField fields "rowAction", rowsR with
+            | None, _ -> Ok None
+            | Some v, Ok rows -> decodeRowActionsAs message rows (path + ".rowAction") v |> Result.map Some
+            | Some _, Error e -> Error e
+
+        match citationsR, headersR, rowActionR, rowsR, sortableR, defaultSortR with
+        | Ok citations, Ok headers, Ok rowAction, Ok rows, Ok sortable, Ok defaultSort ->
             Ok
                 { Citations = citations
                   DefaultSort = defaultSort
                   Headers = headers
+                  RowAction = rowAction
                   Rows = rows
                   Sortable = sortable }
-        | Error e, _, _, _, _
-        | _, Error e, _, _, _
-        | _, _, Error e, _, _
-        | _, _, _, Error e, _
-        | _, _, _, _, Error e -> Error e
+        | Error e, _, _, _, _, _
+        | _, Error e, _, _, _, _
+        | _, _, Error e, _, _, _
+        | _, _, _, Error e, _, _
+        | _, _, _, _, Error e, _
+        | _, _, _, _, _, Error e -> Error e
+
+let private decodeStaticRows (path: string) (j: Json) : Result<StaticRows<obj>, DecodeError> =
+    decodeStaticRowsAs (fun _ -> Ok(box closureSentinel)) path j
 
 let private decodeGridSpec (path: string) (j: Json) : Result<GridSpec<obj>, DecodeError> =
     match requireObject path j with
@@ -9411,7 +9464,7 @@ let private decodeGridSpec (path: string) (j: Json) : Result<GridSpec<obj>, Deco
         // data-bound grid so existing fixtures stay byte-identical) carries the retired
         // `Table`'s `TextSource` header/row matrix; when present the renderer emits static
         // `<table>` markup from it. `decodeStaticRows` reads the `{headers, rows}` object.
-        let staticRowsR: Result<StaticRows option, DecodeError> =
+        let staticRowsR: Result<StaticRows<obj> option, DecodeError> =
             match tryField fields "staticRows" with
             | None -> Ok None
             | Some sJ -> decodeStaticRows (path + ".staticRows") sJ |> Result.map Some
@@ -12810,8 +12863,6 @@ module Coerce =
     let internal tryDefaultSortOption (v: obj) : Result<DefaultSort option, DecodeError> =
         viaJsonOpt decodeDefaultSort v
 
-    let internal tryStaticRowsOption (v: obj) : Result<StaticRows option, DecodeError> = viaJsonOpt decodeStaticRows v
-
     let internal tryShapeList (v: obj) : Result<Shape list, DecodeError> = viaJson (listOf decodeShape) v
 
     let internal tryDrawStyle (v: obj) : Result<DrawStyle, DecodeError> = viaJson decodeDrawStyle v
@@ -12905,6 +12956,9 @@ module Coerce =
 
     let internal tryKeyBindingList<'Msg> (v: obj) : Result<KeyBinding<'Msg> list, DecodeError> =
         viaJson (decodeKeyBindingsAs messageOnTree) v
+
+    let internal tryStaticRowsOption<'Msg> (v: obj) : Result<StaticRows<'Msg> option, DecodeError> =
+        viaJsonOpt (decodeStaticRowsAs messageOnTree) v
 
 // ─── Public surface ─────────────────────────────────────────────────────
 

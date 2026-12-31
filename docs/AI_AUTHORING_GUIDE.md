@@ -594,8 +594,14 @@ Authoring example (a canonical metric-selector shape):
 |---|---|---|
 | `Fuaran.grid` (in `Visualisation`) | `DataGrid` | AG Grid-backed editable table. |
 | `Fuaran.chart` | `Chart` | AG Charts-backed chart. |
-| `Fuaran.table` | `DataGrid` (`staticRows` mode) | Simple read-only HTML table. Phase 393 retired the separate `Table` kind: `Fuaran.table` is an authoring shorthand that lowers into `NodeKind.DataGrid` with a `staticRows` payload, so **there is no `"$type": "Table"` on the wire** — emit `DataGrid`. |
+| `Fuaran.table` | `DataGrid` (`staticRows` mode) | Static HTML table (with optional `sortable`/`defaultSort`, cell `citations`, positional `TonedPill` columns, `rowKeyField` row selection, and Phase 2549 per-row `rowAction` buttons). Phase 393 retired the separate `Table` kind: `Fuaran.table` lowers into `NodeKind.DataGrid` with a `staticRows` payload, so **there is no `"$type": "Table"` on the wire** — emit `DataGrid`. |
 | `Fuaran.map` | `Map` | Geographic map with markers. |
+
+#### Choosing between a static table (`staticRows`), `Box` rows, and a bound `DataGrid` (Phase 2549)
+
+- **Use a static table (`DataGrid` with `staticRows`, `Fuaran.table`)** when rows are known at emission time and each row is tabular cells — including when every row needs a single wire-serialisable action button (`staticRows.rowAction`: one `{"action": <Action>, "label": <TextSource>}` per row, rendered as the trailing `<button class="fuaran-grid-cell-button" type="button">` cell). Keeping a 200-row actionable table as a single static table stays 3 tree nodes / 1,014 DOM elements (~7.15 ms browser full render, 134 µs .NET SSR) instead of 802 tree nodes / 1,606–2,006 DOM elements as `Box` card rows.
+- **Use `Box` rows** only when each row is a heterogeneous card or rich multi-control layout (multiple stacked controls, nested charts/badges/disclosures, or variable structure per item) that does not fit a uniform column table. Never reach for `Box` rows merely to attach one button to a tabular row.
+- **Use a bound `DataGrid` (`source` without `staticRows`)** when rows come from a live `Query`, `State`, or `Transform` feed, or when the table needs paging, inline editing, row reordering, or cross-grid row transfer.
 
 ### Structural kinds
 

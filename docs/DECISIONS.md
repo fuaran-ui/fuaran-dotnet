@@ -10,6 +10,24 @@ consequence.
 
 ---
 
+## 2026-12-31 — D105: `StaticRows.rowAction` (`RowAction = { action; label }`) carries wire-serialisable per-row actions on static tables
+
+**Decided (Phase 2549).** `StaticRows` gains an optional `rowAction: RowAction<'Msg> list option` field (omitted on the wire when `None`), where `RowAction<'Msg>` is a non-discriminated record `{ Action: Action<'Msg>; Label: TextSource }` (Ordinal wire field order: `action`, `label`). Because `RowAction` carries `Action<'Msg>`, `StaticRows` becomes `StaticRows<'Msg>` in the generated F# layer (`StaticRows<TMsg>` in TypeScript), mirroring `KeyBinding<'Msg>`.
+
+1. **Length alignment and decode refusals.** When `rowAction` is present on `staticRows`, its array length MUST equal `rows.length` (one `RowAction` per row). A length mismatch or non-array value is `WRONG_TYPE` at `$…staticRows.rowAction`; a `RowAction` missing `label` or `action` is `MISSING_FIELD` at `$…staticRows.rowAction[i].{label|action}`.
+2. **Byte-identical HTML projection across all five hosts (`ElementPlan.VisPlan.staticGrid`).**
+   - When `rowAction` is absent (`None`), every static table encodes and renders 100% byte-for-byte identically to pre-2549 (`nodes/table-1.json`).
+   - When `rowAction` is present (`Some actions`), `<thead><tr>` appends one trailing `<th class="fuaran-table-header"></th>`, and each `<tbody><tr>` appends one trailing `<td class="fuaran-table-cell"><button class="fuaran-grid-cell-button" type="button">…</button></td>` holding the resolved `label` text (plus `data-fuaran-commit="<nodeId>"` when `action` is `Action.CommitLocal`). Reuses the existing `.fuaran-grid-cell-button` CSS class across all hosts (zero CSS or vocabulary-fingerprint change).
+   - Client renderers (`Fuaran.UI.Renderer` via `Attach.StaticRowAction` and `@fuaran-ui/renderer`) wire the button's `onClick` through the runtime's dispatch gate (`CanDispatch`) and call `stopPropagation()` so clicking the trailing action button never fires `GridRowSelect` on a selectable static table.
+3. **Tree walks and analysis.** `BindingWalk`, `DeadOnDecode`, `StructuralQuery.actionsOf`, and `UiWitness` walk `StaticRows.RowAction` labels (`TextSource`) and actions (`Action<'Msg>`) on the same wire-survivable footing as `Button.OnClick`, `Callout.OnDismiss`, and `Box.KeyBindings`.
+4. **Measured 200-row impact (`table-200-static` vs `table-200` / `table-200-text`, `docs/CLIENT-RENDER-COST.md`).** On AMD Ryzen 9 9950X (Edge 159 headless 30 samples / .NET 10 SSR 200 samples): tree nodes 802 -> **3**, DOM elements 2,006 / 1,606 -> **1,014**, browser full render 11.23 / 9.01 ms -> **7.15 ms**, browser React render 2.30 / 2.05 ms -> **1.08 ms**, browser structural change 6.42 / 4.53 ms -> **3.40 ms**, and .NET SSR 1,542.0 / 757.1 µs -> **134.1 µs** (HTML 194,202 / 180,602 B -> **43,429 B**, allocation 4.90 / 2.72 MB -> **834,832 B**).
+
+**Rejected.** Reusing `DataGrid.onRowClick` or `CellKind.Button` for static tables was rejected because both are host-only closures that erase to `"<closure>"` on the wire and cannot survive wire serialisation. Modelling per-row actions as a list of `RowAction option` (sparse `null` entries) was rejected because D1 forbids JSON `null` in canonical wire output and every row in an actionable table carries an explicit label and action.
+
+**Consequence.** Every conformant host (`.NET`, TypeScript, Go, Python, Rust) decodes, validates, encodes, and server-renders `staticRows.rowAction` byte-identically; F# exposes `TableSpec<'Msg>.RowAction`, C# exposes `RowAction` / `TableOptions.RowAction`, TypeScript exposes `RowAction<TMsg>` / `TableOptions.rowAction`, and Python exposes `RowAction` / `ui.table(..., row_action=...)`. No wire-profile step (§15.4 optional-field exemption).
+
+---
+
 ## 2026-12-31 — D104: `Callout.onDismiss` dispatches through the gate, and standalone boolean toggles live on `Input` `NodeKind.Toggle` (`ToggleAppearance = Switch | Checkbox`), not `Meta` `NodeKind.Switch`
 
 **Decided (Phase 2538).** Two authoring gaps from real tree-authored surfaces are closed additively across the IDL, wire corpus, and all five conformant hosts:

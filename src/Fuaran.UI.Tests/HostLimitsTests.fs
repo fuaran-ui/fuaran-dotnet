@@ -55,6 +55,7 @@ let private gridWithStaticRows (id: string) (rows: int) : Node<Msg> =
                                 { Citations = []
                                   DefaultSort = None
                                   Headers = [ TextSource.Literal "n" ]
+                                  RowAction = None
                                   Rows = [ for i in 1..rows -> [ TextSource.Literal(string i) ] ]
                                   Sortable = None } } }
     | _ -> failwith "mkDataGrid built something other than a DataGrid"

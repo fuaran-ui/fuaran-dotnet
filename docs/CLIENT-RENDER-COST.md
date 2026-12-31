@@ -325,3 +325,39 @@ on any surface. For a long ordered series, reduce the rows in the chart's own pi
 Either keeps rows the data holds, never an average, so a click on a point still finds its row. A few hundred to a
 thousand rows is enough for a chart 1,000 pixels wide. Both read an ordered column: a scatter is not one, and is
 better filtered, grouped, or drawn as a heatmap of counts.
+
+## Static table with per-row actions against Box rows on the 200-row table (Phase 2549)
+
+`table-200-static` expresses the same 200-row surface as `table-200` (`Box` card rows with `Markdown` + `Button`) and
+`table-200-text` (`Box` card rows with `Text` + `Button`), but as a single `Fuaran.table` (`DataGrid` in `staticRows`
+mode) carrying `RowAction` (`label: "+"`, `action: Print`) per row, inside the identical `dashboard "table" [ tick; ... ]`
+envelope. Both instruments ran sequentially on one quiet machine (AMD Ryzen 9 9950X, 32 logical cores, 62 GiB, Windows 11
+build 26300): Instrument 1 is `.NET 10` SSR (`Fuaran.UI.Ops.Benchmarks ssr-render 200`, 200 samples), and Instrument 2 is
+headless Edge 159.0.4402.78 (`benchmarks/Fuaran.UI.Renderer.Benchmarks/reading-2549.json`, 30 samples, 0 console errors).
+
+| Instrument & metric | `table-200` (`Box` + `Markdown`) | `table-200-text` (`Box` + `Text`) | `table-200-static` (`staticRows` + `RowAction`) |
+|---|---:|---:|---:|
+| Tree nodes | 802 | 802 | 3 |
+| Browser DOM elements | 2,006 | 1,606 | 1,014 |
+| Browser full render, total (median, ms) | 11.23 | 9.01 | 7.15 |
+| Browser full render, construction (ms) | 4.86 | 3.19 | 2.81 |
+| Browser full render, React render (ms) | 2.30 | 2.05 | 1.08 |
+| Browser full render, commit (ms) | 0.33 | 0.37 | 0.24 |
+| Browser full render, layout (ms) | 3.74 | 3.25 | 2.97 |
+| Browser structural change, total (ms) | 6.42 | 4.53 | 3.40 |
+| Browser one reactive write, total (ms) | 0.36 | 0.52 | 0.35 |
+| Browser `RenderContext.create` (isolated, ms) | 0.230 | 0.240 | 0.135 |
+| Browser `keyWalks` (isolated, ms) | 0.430 | 0.375 | 0.215 |
+| Browser whole-tree construction (isolated, ms) | 4.56 | 1.89 | 2.15 |
+| .NET SSR render median (µs) | 1,542.0 | 757.1 | 134.1 |
+| .NET SSR allocation / render (bytes) | 4,900,656 | 2,716,832 | 834,832 |
+| HTML output size (bytes) | 194,202 | 180,602 | 43,429 |
+
+Collapsing 200 `Box` card subtrees (802 tree nodes) into one `DataGrid` (`staticRows` + `rowAction`, 3 tree nodes total)
+cuts DOM elements by 49% against `table-200` (37% against `table-200-text`), halves React render (2.30 / 2.05 ms -> 1.08 ms)
+and `keyWalks` (0.430 / 0.375 ms -> 0.215 ms), lowers browser full render by 36% (11.23 -> 7.15 ms) and structural re-render
+by 47% (6.42 -> 3.40 ms), and speeds up .NET SSR by **11.5x** against `table-200` (**5.6x** against `table-200-text`) while
+shrinking the emitted HTML by 78% (194,202 -> 43,429 bytes) and per-render heap allocation by 83%. Note that off-path
+`constructWhole` on `table-200-static` (2.15 ms) is slightly above `table-200-text` (1.89 ms) because `staticGrid` builds
+1,004 table elements and 200 `StaticRowAction` click handlers inside one `ElementPlan` pass, whereas `fullRender.construct`
+and `reactRender` both favour `table-200-static` cleanly once wrapper overhead and React reconciliation are included.

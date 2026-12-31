@@ -7716,6 +7716,7 @@ let table: Node<obj> =
                         { Citations = []
                           DefaultSort = None
                           Headers = [ TextSource.Literal "Term"; TextSource.Literal "Definition" ]
+                          RowAction = None
                           Rows =
                             [ [ TextSource.Literal "MVU"; TextSource.Literal "Model-View-Update" ]
                               [ TextSource.Literal "DSL"; TextSource.Literal "Domain-specific language" ] ]
@@ -7742,11 +7743,31 @@ let tableSortable: Node<obj> =
                                 { Column = 1
                                   Direction = SortDirection.Desc }
                           Headers = [ TextSource.Literal "Region"; TextSource.Literal "Revenue" ]
+                          RowAction = None
                           Rows =
                             [ [ TextSource.Literal "North"; TextSource.Literal "1200" ]
                               [ TextSource.Literal "South"; TextSource.Literal "980" ] ]
                           Sortable = Some true } })
         None
+
+/// Phase 2549 (D105) — a static table carrying per-row `rowAction` buttons: one
+/// `RowAction` (`label` + wire-serialisable `Action`) per row, rendered as the
+/// trailing action column on every conformant host.
+[<NodeFixture "Visualisation/Grid (Phase 2549 — static-table mode with per-row rowAction buttons)">]
+let tableRowAction: Node<obj> =
+    Fuaran.table
+        "table-row-action"
+        { Defaults.table<obj> with
+            Headers = [ TextSource.Literal "Item"; TextSource.Literal "Qty" ]
+            Rows =
+                [ [ TextSource.Literal "Apples"; TextSource.Literal "4" ]
+                  [ TextSource.Literal "Pears"; TextSource.Literal "7" ] ]
+            RowAction =
+                Some
+                    [ { Label = TextSource.Literal "Inspect"
+                        Action = Action.SetState("selectedItem", Some(JStr "apples"), None) }
+                      { Label = TextSource.Literal "Inspect"
+                        Action = Action.Print } ] }
 
 /// Phase 2473 — a static table whose declared columns tone its change column by
 /// sign. No new vocabulary: the `columns` a `DataGrid` always carries sit beside

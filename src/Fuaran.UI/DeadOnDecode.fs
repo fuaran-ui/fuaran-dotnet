@@ -231,6 +231,12 @@ let lint<'Msg> (root: Node<'Msg>) : LintFinding list =
         | NodeKind.DataGrid g ->
             handler nodeId "GridSpec.onRowClick" g.OnRowClick.IsSome true "$selection (its own NodeId)"
 
+            g.StaticRows
+            |> Option.bind _.RowAction
+            |> Option.iter (fun actions ->
+                for ra in actions do
+                    findings.AddRange(callFindings nodeId ra.Action))
+
             if g.RowKey.IsSome then
                 findings.Add(
                     blankDisplay

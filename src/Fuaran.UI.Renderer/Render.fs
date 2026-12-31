@@ -3933,6 +3933,15 @@ let rec private renderKind
 
                                   SelectionStore.set parentNodeId (box (GridModel.staticRow spec.Columns texts))) ]
                         | _ -> []
+                    | ElementPlan.Attach.StaticRowAction ->
+                        match sr.RowAction, System.Int32.TryParse key with
+                        | Some actions, (true, i) when i >= 0 && i < List.length actions ->
+                            let ra = List.item i actions
+
+                            [ prop.onClick (fun e ->
+                                  e.stopPropagation ()
+                                  runAction ctx ra.Action) ]
+                        | _ -> []
                     | _ -> gridExportAttach ctx parentNodeId project point key
 
             // Phase 2768 — a host that refuses export gets the table alone.

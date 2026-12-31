@@ -873,6 +873,36 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.staticRows.citations[0].reference"
         IsOp = false
         Description = "a citation that cites nothing — `reference` is the member that makes it one" }
+      // Phase 2549 (D105) — what decode refuses of `staticRows.rowAction`.
+      { Id = "reject-table-row-action-length-mismatch"
+        Json =
+          """{"id":"t","kind":{"$type":"DataGrid","columns":[],"source":{"$type":"Static","value":[]},"staticRows":{"headers":["Item","Qty"],"rowAction":[{"action":{"$type":"Print"},"label":"Open"}],"rows":[["Apples","4"],["Pears","7"]]}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.staticRows.rowAction"
+        IsOp = false
+        Description =
+          "a `staticRows.rowAction` list whose length does not match `staticRows.rows` — every row carries one action or none carries `rowAction`" }
+      { Id = "reject-table-row-action-missing-label"
+        Json =
+          """{"id":"t","kind":{"$type":"DataGrid","columns":[],"source":{"$type":"Static","value":[]},"staticRows":{"headers":["Item"],"rowAction":[{"action":{"$type":"Print"}}],"rows":[["Apples"]]}}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.staticRows.rowAction[0].label"
+        IsOp = false
+        Description = "a `RowAction` missing its required `label` TextSource" }
+      { Id = "reject-table-row-action-missing-action"
+        Json =
+          """{"id":"t","kind":{"$type":"DataGrid","columns":[],"source":{"$type":"Static","value":[]},"staticRows":{"headers":["Item"],"rowAction":[{"label":"Open"}],"rows":[["Apples"]]}}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.staticRows.rowAction[0].action"
+        IsOp = false
+        Description = "a `RowAction` missing its required `action` payload" }
+      { Id = "reject-table-row-action-not-array"
+        Json =
+          """{"id":"t","kind":{"$type":"DataGrid","columns":[],"source":{"$type":"Static","value":[]},"staticRows":{"headers":["Item"],"rowAction":"open","rows":[["Apples"]]}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.staticRows.rowAction"
+        IsOp = false
+        Description = "a `staticRows.rowAction` that is not a JSON array" }
       { Id = "reject-markdown-citations-empty"
         Json = """{"id":"m","kind":{"$type":"Markdown","citations":[],"text":"x"}}"""
         ExpectedCode = DecodeErrorCode.WRONG_TYPE

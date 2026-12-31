@@ -287,6 +287,7 @@ let tests =
                             Defaults.dataGrid
                             { Citations = []
                               Headers = [ lit "H" ]
+                              RowAction = None
                               Rows = [ [ lit "c" ]; [ lit "d" ] ]
                               Sortable = None
                               DefaultSort = None }
@@ -539,6 +540,7 @@ let tests =
                                             Some
                                                 { Citations = []
                                                   Headers = [ lit "H" ]
+                                                  RowAction = None
                                                   Rows = [ [ lit "c" ]; [ lit "d" ] ]
                                                   Sortable = None
                                                   DefaultSort = None } })

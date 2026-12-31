@@ -7824,6 +7824,22 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2549 (`StaticRows.rowAction` and `RowAction` per-row action buttons on static tables, `D105`)
+
+**Class: ADDITIVE (optional `StaticRows<'Msg>.RowAction: RowAction<'Msg> list option` and non-discriminated record `RowAction<'Msg> = { Action: Action<'Msg>; Label: TextSource }`; rides the standing untagged `0.127.0` draft without raising its class and takes no wire-profile step under §15.4).** Existing static tables omitting `rowAction` encode and render 100% byte-identically to pre-2549 (`nodes/table-1.json`).
+
+- **IDL & wire contract (`WIRE_FORMAT.md` §3.2, `D105`):**
+  - Declares `RowAction` (`action: Action`, `label: TextSource`, Ordinal key order) and appends optional `rowAction: RowAction<'Msg> list option` on `StaticRows<'Msg>` (making `StaticRows` generic over `'Msg` in `Generated.fs`, mirroring `KeyBinding<'Msg>`).
+  - Decode enforces `rowAction.Length = rows.Length` when present (`WRONG_TYPE` at `$…staticRows.rowAction` on mismatch or non-array; `MISSING_FIELD` on missing `label` or `action`).
+  - Corpus pins `nodes/table-row-action.json`, four `reject-table-row-action-*` vectors, and `render-fidelity.json` (`DataGrid` row updated).
+- **Rendering & five-host parity (`.NET`, TypeScript, Go, Python, Rust):**
+  - `ElementPlan.VisPlan.staticGrid` (shared across `.NET` client & server renderers) and all four sibling hosts append `<th class="fuaran-table-header"></th>` in `<thead><tr>` and `<td class="fuaran-table-cell"><button class="fuaran-grid-cell-button" type="button">…</button></td>` (carrying `data-fuaran-commit` for `Action.CommitLocal`) in each `<tbody><tr>` when `rowAction` is present, reusing `.fuaran-grid-cell-button` with zero CSS or vocabulary-fingerprint drift.
+  - Client renderers (`Fuaran.UI.Renderer` via `Attach.StaticRowAction`, `@fuaran-ui/renderer`) dispatch through `CanDispatch` and call `stopPropagation()` so row actions never spuriously trigger `GridRowSelect`.
+  - Tree walks (`BindingWalk`, `DeadOnDecode`, `StructuralQuery`, `UiWitness`) walk `StaticRows.RowAction` labels and actions.
+  - Authoring surfaces: F# `TableSpec<'Msg>.RowAction` + `Table.requireRowActions`, C# `RowAction` + `TableOptions.RowAction`, TypeScript `RowAction<TMsg>` + `TableOptions.rowAction`, Python `RowAction` + `ui.table(..., row_action=...)`.
+- **Measured 200-row benchmark (`table-200-static` vs `table-200` / `table-200-text`, `docs/CLIENT-RENDER-COST.md`):**
+  - Tree nodes 802 -> 3; browser DOM elements 2,006 / 1,606 -> 1,014; browser full render 11.23 / 9.01 ms -> 7.15 ms (React render 2.30 / 2.05 ms -> 1.08 ms; structural change 6.42 / 4.53 ms -> 3.40 ms); .NET SSR 1,542.0 / 757.1 µs -> 134.1 µs (alloc 4.90 / 2.72 MB -> 834,832 B; HTML 194,202 / 180,602 B -> 43,429 B).
+
 ### What rides this slot — Phase 2538 (Dismissable `Callout.OnDismiss` and standalone `Input` `NodeKind.Toggle` with `ToggleAppearance = Switch | Checkbox`, `D104`)
 
 **Class: ADDITIVE (optional `CalloutSpec.OnDismiss: Action<'Msg> option`, new `Input` `NodeKind.Toggle of ToggleSpec<'Msg>`, and identity enum `ToggleAppearance = Switch | Checkbox`; rides the standing untagged `0.127.0` draft without raising its class).** Existing trees, `Callout` fixtures without `onDismiss`, and `NodeKind.Switch` conditional branch containers keep encoding and rendering byte-identically.

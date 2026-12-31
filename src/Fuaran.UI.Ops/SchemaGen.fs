@@ -627,6 +627,8 @@ let private defs: (string * J) list =
             "Home"
             "End" ]
       "KeyBinding", record [ "action"; "key" ] [ "action", ref "Action"; "key", ref "BoxKey" ]
+      // Phase 2549 (D105) — per-row action button on a static table.
+      "RowAction", record [ "action"; "label" ] [ "action", ref "Action"; "label", ref "TextSource" ]
       // Phase 864 — lower-case on the wire, the `LinkProtection` posture (Phase 3180 added `password`).
       "TextFormat", enumDef [ "email"; "url"; "tel"; "password" ]
       "CompareOp", enumDef [ "eq"; "neq"; "lt"; "lte"; "gt"; "gte" ]
@@ -2130,6 +2132,8 @@ let private defs: (string * J) list =
                       [ "column", JObj [ "type", JStr "integer"; "minimum", JInt 0 ]
                         "direction", enumDef [ "asc"; "desc" ] ]
                   "headers", arrayOf (ref "TextSource")
+                  // Phase 2549 (D105) — optional per-row action buttons (one entry per row).
+                  "rowAction", arrayOf (ref "RowAction")
                   "rows", arrayOf (arrayOf (ref "TextSource"))
                   "sortable", boolean ] ]
 

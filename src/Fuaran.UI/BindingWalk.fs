@@ -2531,6 +2531,12 @@ let private walkTree<'Msg>
                 for header in sr.Headers do
                     recordText inUses readerId header
 
+                sr.RowAction
+                |> Option.iter (fun actions ->
+                    for ra in actions do
+                        recordText inUses readerId ra.Label
+                        recordCalls inUses readerId ra.Action)
+
                 for row in sr.Rows do
                     for cell in row do
                         recordText inUses readerId cell

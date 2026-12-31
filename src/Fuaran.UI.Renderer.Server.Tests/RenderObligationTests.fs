@@ -1303,9 +1303,10 @@ let private boundGridOverRows (nodeId: string) (rowAction: bool) : Node<obj> =
 /// which pins `OnRowClick` to `None` by construction and so cannot express the
 /// input this assertion is about.
 let private staticGrid (nodeId: string) (rowAction: bool) : Node<obj> =
-    let rows: StaticRows =
+    let rows: StaticRows<obj> =
         { Citations = []
           Headers = [ TextSource.Literal "Reference" ]
+          RowAction = Option.None
           Rows = [ [ TextSource.Literal "S-1" ] ]
           Sortable = Option.None
           DefaultSort = Option.None }

@@ -435,7 +435,7 @@ let gridRecords<'Msg> (locale: string) (columns: ColumnErased<'Msg> list) (rows:
 /// A static grid's file: the resolved header and cell TEXT, exactly what the
 /// table shows (a static grid holds its rows in the tree, so the scope is never
 /// a page).
-let staticRecords (sources: BindingResolver.BindingSources) (sr: StaticRows) =
+let staticRecords (sources: BindingResolver.BindingSources) (sr: StaticRows<'Msg>) =
     (sr.Headers |> List.map (BindingResolver.resolveTextSource sources)),
     (sr.Rows |> List.map (List.map (BindingResolver.resolveTextSource sources)))
 

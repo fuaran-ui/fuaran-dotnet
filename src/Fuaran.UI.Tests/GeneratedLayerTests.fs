@@ -1036,6 +1036,9 @@ let generatedLayerTests =
                     "reject-table-citation-row-negative.json"
                     "reject-table-citation-row-range.json"
                     "reject-table-citations-empty.json"
+                    // Phase 2549 (D105) — `rowAction` length is checked against sibling `rows.length`
+                    // in the policy decoder; the pure structural IDL decoder checks wire shapes only.
+                    "reject-table-row-action-length-mismatch.json"
                     // Phase 3255 — a param's `field` is non-empty, a constraint on a
                     // string's content the structure does not state.
                     "reject-transform-param-empty-field.json"
@@ -2586,4 +2589,127 @@ let slotsOfBindingTests =
 
               Expect.isFalse (checkboxHtml.Contains("<form")) "standalone checkbox renders outside any Form"
               Expect.isTrue (checkboxHtml.Contains("Include archived rows")) "checkbox label provides accessible name"
+          }
+
+          test "Phase 2549 (D105): StaticRows.RowAction round-trip, byte-identity, CommitLocal, and walks" {
+              let plain: Node<obj> =
+                  Fuaran.table
+                      "t-plain"
+                      { Defaults.table<obj> with
+                          Headers = [ TextSource.Literal "Item"; TextSource.Literal "Qty" ]
+                          Rows =
+                              [ [ TextSource.Literal "Apples"; TextSource.Literal "4" ]
+                                [ TextSource.Literal "Pears"; TextSource.Literal "7" ] ] }
+
+              let withActions: Node<obj> =
+                  Fuaran.table
+                      "t-act"
+                      { Defaults.table<obj> with
+                          Headers = [ TextSource.Literal "Item"; TextSource.Literal "Qty" ]
+                          Rows =
+                              [ [ TextSource.Literal "Apples"; TextSource.Literal "4" ]
+                                [ TextSource.Literal "Pears"; TextSource.Literal "7" ] ]
+                          RowAction =
+                              Some
+                                  [ { Label = TextSource.Literal "Inspect"
+                                      Action = Action.Print }
+                                    { Label = TextSource.Literal "Commit"
+                                      Action = Action.CommitLocal "qty-field" } ] }
+
+              let plainWire = Generated.encodeNode plain
+              Expect.isFalse (plainWire.Contains("\"rowAction\"")) "omitted RowAction writes no rowAction key"
+
+              let typedWithCallback: Node<string> =
+                  Fuaran.table
+                      "t-map"
+                      { Defaults.table<string> with
+                          Headers = [ TextSource.Literal "Item" ]
+                          Rows = [ [ TextSource.Literal "Apples" ] ]
+                          RowAction =
+                              Some
+                                  [ { Label = TextSource.Literal "Inspect"
+                                      Action =
+                                        Action.ReadFileBody(
+                                            "f1",
+                                            None,
+                                            FileReadEncoding.Text,
+                                            Some(fun _ -> "open-apples")
+                                        ) } ] }
+
+              let mapped: Node<int> = Node.mapMsg String.length typedWithCallback
+
+              match mapped.Kind with
+              | NodeKind.DataGrid { StaticRows = Some sr } ->
+                  match sr.RowAction with
+                  | Some [ r0 ] ->
+                      match r0.Action with
+                      | Action.ReadFileBody(_, _, _, Some onRead) ->
+                          Expect.equal (onRead "ok") 11 "Node.mapMsg maps RowAction.Action"
+                      | other -> failtestf "expected Action.ReadFileBody with mapped callback, got %A" other
+                  | other -> failtestf "expected one RowAction, got %A" other
+              | other -> failtestf "expected DataGrid, got %A" other
+
+              let html = Fuaran.UI.Renderer.Server.Render.renderStatic withActions
+
+              Expect.isTrue
+                  (html.Contains(
+                      """<thead><tr><th class="fuaran-table-header">Item</th><th class="fuaran-table-header">Qty</th><th class="fuaran-table-header"></th></tr></thead>"""
+                  ))
+                  "appends trailing empty header cell"
+
+              Expect.isTrue
+                  (html.Contains(
+                      """<td class="fuaran-table-cell"><button class="fuaran-grid-cell-button" type="button">Inspect</button></td>"""
+                  ))
+                  "renders trailing button cell"
+
+              Expect.isTrue
+                  (html.Contains(
+                      """<td class="fuaran-table-cell"><button class="fuaran-grid-cell-button" type="button" data-fuaran-commit="qty-field">Commit</button></td>"""
+                  ))
+                  "renders data-fuaran-commit on CommitLocal RowAction"
+
+              Expect.throws
+                  (fun () ->
+                      Fuaran.table
+                          "t-bad"
+                          { Defaults.table<obj> with
+                              Headers = [ TextSource.Literal "Item" ]
+                              Rows = [ [ TextSource.Literal "A" ]; [ TextSource.Literal "B" ] ]
+                              RowAction =
+                                  Some
+                                      [ { Label = TextSource.Literal "OnlyOne"
+                                          Action = Action.Print } ] }
+                      |> ignore)
+                  "Fuaran.table refuses mismatched RowAction length"
+
+              let plainHtml = Fuaran.UI.Renderer.Server.Render.renderStatic plain
+
+              Expect.isFalse
+                  (plainHtml.Contains("fuaran-grid-cell-button"))
+                  "plain static table renders no action button"
+
+              let withCall: Node<obj> =
+                  Fuaran.table
+                      "t-call"
+                      { Defaults.table<obj> with
+                          Headers = [ TextSource.Literal "Item" ]
+                          Rows = [ [ TextSource.Literal "Apples" ] ]
+                          RowAction =
+                              Some
+                                  [ { Label = TextSource.Bound(Binding.State("btnLabel", Some "Go"))
+                                      Action = Action.Call("items.inspect", None, None) } ] }
+
+              let facts = BindingWalk.collect withCall
+
+              Expect.isTrue
+                  (facts.Calls |> List.exists (fun c -> c.Endpoint = "items.inspect"))
+                  "BindingWalk records Action.Call inside StaticRows.RowAction"
+
+              let queryRes =
+                  StructuralQuery.evaluate
+                      (StructuralQuery.Predicate.Dispatches(StructuralQuery.Act.Call "items.inspect"))
+                      withCall
+
+              Expect.equal queryRes.Matched (Set.singleton "t-call") "StructuralQuery finds Action inside RowAction"
           } ]

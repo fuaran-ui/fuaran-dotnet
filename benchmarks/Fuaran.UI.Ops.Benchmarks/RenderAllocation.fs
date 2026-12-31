@@ -271,6 +271,8 @@ let ssrLegs: SsrLeg list =
     [ renderLeg "sites-24"
       renderLeg "catalog"
       renderLeg "table-200"
+      renderLeg "table-200-text"
+      renderLeg "table-200-static"
       hydratableLeg "catalog" ]
 
 /// One leg's reading.

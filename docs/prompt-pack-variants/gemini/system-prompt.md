@@ -324,7 +324,7 @@ InputKind =
 | FileUpload { accept:str[]; label:TextSource; acceptPaste?:bool; capture?:"Camera"|"Microphone"; destination?:str; disabled?:Binding_bool; dropTarget?:bool; maxBytes?:int; maxFiles?:int; multiple?:bool }
 | Select { label:TextSource; source:Binding_list_SelectOption; affordance?:Affordance; disabled?:Binding_bool; groups?:SelectOptionGroup[]; multiple?:bool; placeholder?:TextSource; value?:Binding_str_choice; values?:Binding_list_str }
 VisKind =
-| DataGrid { columns:ColumnErased[]; source:Binding_hosted; defaultSort?:{ column:int; direction:"asc"|"desc" }; editOpKey?:str; editStateKey?:str; editable?:bool; exportable?:bool; keepRowsTogether?:bool; pageSize?:int; pageStateKey?:str; reorderable?:bool; repeatHeader?:bool; rowKeyField?:str; rowTotal?:Binding_int; sortStateKey?:str; staticRows?:{ headers:TextSource[]; rows:TextSource[][]; citations?:TableCitation[]; defaultSort?:{ column:int; direction:"asc"|"desc" }; sortable?:bool }; transferInKey?:str; transferOutKey?:str; windowStateKey?:str }
+| DataGrid { columns:ColumnErased[]; source:Binding_hosted; defaultSort?:{ column:int; direction:"asc"|"desc" }; editOpKey?:str; editStateKey?:str; editable?:bool; exportable?:bool; keepRowsTogether?:bool; pageSize?:int; pageStateKey?:str; reorderable?:bool; repeatHeader?:bool; rowKeyField?:str; rowTotal?:Binding_int; sortStateKey?:str; staticRows?:{ headers:TextSource[]; rows:TextSource[][]; citations?:TableCitation[]; defaultSort?:{ column:int; direction:"asc"|"desc" }; rowAction?:RowAction[]; sortable?:bool }; transferInKey?:str; transferOutKey?:str; windowStateKey?:str }
 | Chart { kind:"Line"|"Bar"|"Area"|"Pie"|"Scatter"|"Heatmap"|"Donut"|"Histogram"|"BoxPlot"|"RangeBar"|"Treemap"|"Sankey"|"Choropleth"; source:Binding_hosted; xField:str; yFields:str[]; annotations?:ChartAnnotation[]; binEndField?:str; brushStateKey?:str; centreLabel?:TextSource; curve?:CurveMethod; dataLabels?:"Off"|"Ends"; exportable?:bool; facetField?:str; factField?:str; groupField?:str; handles?:ChartHandle[]; innerRadius?:num; interval?:ChartInterval; legendPosition?:"Top"|"Right"|"Bottom"|"None"|"EndsWithSeries"; markers?:bool; normalized?:bool; orientation?:Orientation; outlierField?:str; pathField?:str; regions?:ChartRegion[]; scale?:ChartScale; series?:ChartSeriesSpec[]; showNavigator?:bool; sizeField?:str; sortBy?:{ field:str; direction:"asc"|"desc" }; stacked?:bool; subtitle?:TextSource; title?:TextSource; valueFormat?:Format; viewportStateKey?:str; withheldField?:str; xScale?:"Category"|"Temporal"|"Instant"; xTitle?:TextSource; y2Format?:Format; y2Scale?:ChartYScale; y2Title?:TextSource; yScale?:ChartYScale; yTitle?:TextSource }
 | Map { centreLatitude:num; centreLongitude:num; source:Binding_list_MapMarker; zoom:int }
 TreeOp =
@@ -751,6 +751,7 @@ MapMarker { label:TextSource; latitude:num; longitude:num }
 MarkdownCitation { name:str; reference:str; label?:TextSource }
 MetricComparison { label:TextSource; value:Binding_float; format?:CellFormat; polarity?:TrendPolarity }
 RangePair { max:num; min:num }
+RowAction { action:Action; label:TextSource }
 SelectOption { label:TextSource; value:str }
 SelectOptionGroup { label:str; values:str[] }
 SemanticStyle { appearance?:Appearance; direction?:TextDirection; emphasis?:Emphasis; role?:StyleRole; surface?:SurfaceRole; tone?:ToneVariant; voice?:FontVoice; weight?:StyleWeight }

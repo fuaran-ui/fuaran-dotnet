@@ -1695,6 +1695,17 @@ module Table =
             invalidArg (nameof citations) $"two table citations name one cell: row {row}, column {column}"
         | None -> ()
 
+    /// Phase 2549 (D105) — what decode refuses of a static table's `rowAction`:
+    /// when present, it carries exactly one `RowAction` per row in `rows`.
+    let requireRowActions (rows: TextSource list list) (rowAction: RowAction<'Msg> list option) : unit =
+        match rowAction with
+        | None -> ()
+        | Some actions ->
+            if List.length actions <> List.length rows then
+                invalidArg
+                    (nameof rowAction)
+                    $"a static table's rowAction list must have one entry per row (got {List.length actions} for {List.length rows} rows)"
+
     /// Phase 2592 — a static table's cell cites its figure:
     /// `Fuaran.table "t" spec |> Table.withCitation 0 1 factId (Some "Q3 revenue")`. Row and
     /// column are zero-based into its rows, and the cell's text stays as the rows hold it. The
@@ -2466,6 +2477,7 @@ module Fuaran =
     /// emits the pre-801 wire byte-for-byte.
     let table (id: string) (spec: TableSpec<'Msg>) : Node<'Msg> =
         Table.requireCitations spec.Rows spec.Citations
+        Table.requireRowActions spec.Rows spec.RowAction
 
         // `StaticRows` cells are `TextSource` (stage 4b closed the transient
         // string-narrowing at the IDL seam) — `Bound` / `I18n` cells ride
@@ -2497,6 +2509,7 @@ module Fuaran =
                         { Citations = spec.Citations
                           DefaultSort = spec.DefaultSort
                           Headers = spec.Headers
+                          RowAction = spec.RowAction
                           Rows = spec.Rows
                           Sortable = spec.Sortable } }
 

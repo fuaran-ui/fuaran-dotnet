@@ -189,6 +189,9 @@ let private schemaInexpressibleRejects: Set<string> =
           "reject-table-citation-column-range"
           "reject-table-citation-column-jagged"
           "reject-table-citation-cell-repeated"
+          // Phase 2549 (D105) — `rowAction` length is checked against sibling `rows.length`,
+          // a cross-member relation no JSON Schema keyword states.
+          "reject-table-row-action-length-mismatch"
           // Phase 2571 — the option-group refusals are relations ACROSS the
           // document (a value unique over every group's list; a value one of the
           // sibling `source`'s options carries). `uniqueItems` reaches one array

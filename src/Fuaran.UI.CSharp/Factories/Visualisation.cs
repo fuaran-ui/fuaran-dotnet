@@ -127,7 +127,10 @@ public static partial class Fuaran
                         c.Column,
                         c.Label is { } l ? Fs.Some(l.Inner) : Fs.None<FsGen.TextSource>(),
                         c.Reference,
-                        c.Row))))));
+                        c.Row))),
+                options.RowAction is { } rowActions
+                    ? Fs.Some(Fs.List(rowActions.Select(ra => new FsGen.RowAction<object>(ra.Action.Inner, ra.Label.Inner))))
+                    : Fs.None<Microsoft.FSharp.Collections.FSharpList<FsGen.RowAction<object>>>())));
 
     /// <summary>A marker map.</summary>
     public static FuaranNode Map(MapOptions options) =>
@@ -531,7 +534,17 @@ public sealed record TableOptions
     /// <summary>The cells whose figures name their Facts (Phase 2592), by zero-based row
     /// and column into <see cref="Rows"/>; omitted on the wire when empty.</summary>
     public IEnumerable<TableCitation>? Citations { get; init; }
+
+    /// <summary>Optional per-row action buttons (one entry per row in <see cref="Rows"/>),
+    /// rendered as the table's trailing column (Phase 2549, D105). Absent leaves the pre-2549
+    /// wire and markup byte-identical.</summary>
+    public IEnumerable<RowAction>? RowAction { get; init; }
 }
+
+/// <summary>One per-row action button on a static table (Phase 2549, D105).</summary>
+/// <param name="Label">The text shown on the row's action button.</param>
+/// <param name="Action">The wire-serialisable action dispatched when the button is activated.</param>
+public sealed record RowAction(Text Label, FuaranAction Action);
 
 /// <summary>One cell of a static table that cites its figure (Phase 2592).</summary>
 /// <param name="Row">The cited cell's zero-based row.</param>

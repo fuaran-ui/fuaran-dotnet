@@ -30,7 +30,7 @@ module Fuaran.UI.Renderer.StateSeeds
 open Fuaran.UI.Types
 
 /// Phase 2474 — every STATIC table in `node`, with its id.
-let rec private staticTables<'Msg> (node: Node<'Msg>) : (string * DataGridSpec<'Msg> * StaticRows) list =
+let rec private staticTables<'Msg> (node: Node<'Msg>) : (string * DataGridSpec<'Msg> * StaticRows<'Msg>) list =
     let own =
         match node.Kind with
         | NodeKind.DataGrid grid ->

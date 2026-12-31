@@ -1230,6 +1230,11 @@ module Attach =
     [<Literal>]
     let GridRowSelect = "grid-row-select"
 
+    /// A static table row's trailing action button was clicked; key = the row
+    /// index (Phase 2549, D105).
+    [<Literal>]
+    let StaticRowAction = "static-row-action"
+
     /// A map marker was clicked; key = its index (Phase 2290).
     [<Literal>]
     let MarkerClick = "marker-click"
@@ -3513,14 +3518,32 @@ module VisPlan =
     /// a label is the `fuaran-cited-label` span as the cell's first child, the span a
     /// cited figure in a sentence draws (WIRE_FORMAT.md §3.6.33). A table citing nothing
     /// emits exactly what it did. Coordinates address `sr.Rows` as authored.
+    /// Phase 2549 (D105) — when `sr.RowAction = Some actions`, appends one
+    /// trailing header cell (`<th class="fuaran-table-header"></th>`) and one
+    /// trailing body cell per row holding `<button class="fuaran-grid-cell-button"
+    /// type="button" [data-fuaran-commit="..."]>Label</button>` with
+    /// `Attach.StaticRowAction`. When `sr.RowAction = None`, emits byte-identical
+    /// markup to pre-2549.
     let staticGrid
         (sources: BindingResolver.BindingSources)
         (nodeId: string)
         (spec: DataGridSpec<'Msg>)
-        (sr: StaticRows)
+        (sr: StaticRows<'Msg>)
         : Plan<'E> =
         let text = BindingResolver.resolveTextSource sources
         let columns = Array.ofList spec.Columns
+        let rowActions = sr.RowAction |> Option.map Array.ofList
+
+        let rowActionButton (i: int) (ra: RowAction<'Msg>) : Plan<'E> =
+            Plan.element
+                "button"
+                [ Prop.Attr("class", "fuaran-grid-cell-button")
+                  Prop.Attr("type", "button")
+                  match ra.Action with
+                  | Action.CommitLocal fieldId -> Prop.Attr("data-fuaran-commit", fieldId)
+                  | _ -> ()
+                  Prop.Behaviour(Attach.StaticRowAction, string i) ]
+                (Content.Text(text ra.Label))
 
         let cellContent (row: Row) (j: int) (cellText: string) : Content<'E> =
             match Array.tryItem j columns |> Option.map _.Kind with
@@ -3608,9 +3631,10 @@ module VisPlan =
                                     "tr"
                                     []
                                     (Content.Children(
-                                        sr.Headers
-                                        |> List.mapi (fun i h ->
-                                            keyed "th" Css.Class.TableHeader i (Content.Text(text h)))
+                                        [ for i, h in List.indexed sr.Headers do
+                                              yield keyed "th" Css.Class.TableHeader i (Content.Text(text h))
+                                          if rowActions.IsSome then
+                                              yield keyed "th" Css.Class.TableHeader sr.Headers.Length (Content.Text "") ]
                                     )) ])
                       Plan.element
                           "tbody"
@@ -3623,8 +3647,17 @@ module VisPlan =
 
                                   let cells =
                                       Content.Children(
-                                          rowTexts
-                                          |> List.mapi (fun j cell -> bodyCell i j (cellContent record j cell))
+                                          [ for j, cell in List.indexed rowTexts do
+                                                yield bodyCell i j (cellContent record j cell)
+                                            match rowActions |> Option.bind (Array.tryItem i) with
+                                            | Some ra ->
+                                                yield
+                                                    keyed
+                                                        "td"
+                                                        Css.Class.TableCell
+                                                        rowTexts.Length
+                                                        (Content.Children [ rowActionButton i ra ])
+                                            | None -> () ]
                                       )
 
                                   match keyAt with

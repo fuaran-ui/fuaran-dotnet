@@ -356,6 +356,10 @@ let private actionsOf (label: 'Msg -> string option) (node: Node<'Msg>) : Carrie
         | Some action -> carriedOf label action
         | None -> []
     | NodeKind.Box s -> s.KeyBindings |> List.collect (fun kb -> carriedOf label kb.Action)
+    | NodeKind.DataGrid s ->
+        match s.StaticRows |> Option.bind _.RowAction with
+        | Some actions -> actions |> List.collect (fun ra -> carriedOf label ra.Action)
+        | None -> []
     | _ -> []
 
 let private actMatches (query: Act) (carried: Carried) : bool =

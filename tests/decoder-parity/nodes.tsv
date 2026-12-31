@@ -310,6 +310,7 @@ table-1	ok 428ab325b5462b38 215	steps=19 units=215 nesting=5 parses=1	ok 428ab32
 table-citation-all	ok 9737cea60543d140 717	steps=53 units=717 nesting=5 parses=1	ok 9737cea60543d140 717	recovered=	refused=	ok 9737cea60543d140 717
 table-citation-none	ok ef6e6d36f45952b9 239	steps=25 units=239 nesting=5 parses=1	ok ef6e6d36f45952b9 239	recovered=	refused=	ok ef6e6d36f45952b9 239
 table-citation-some	ok b13ed97c9a0f9f5b 671	steps=53 units=671 nesting=6 parses=1	ok b13ed97c9a0f9f5b 671	recovered=	refused=	ok b13ed97c9a0f9f5b 671
+table-row-action	ok a84e75488da3fafb 332	steps=30 units=332 nesting=6 parses=1	ok a84e75488da3fafb 332	recovered=	refused=	ok a84e75488da3fafb 332
 table-selectable-detail	ok 5036bd0fe5272d68 1221	steps=94 units=1221 nesting=10 parses=1	ok 5036bd0fe5272d68 1221	recovered=	refused=	ok 5036bd0fe5272d68 1221
 table-sortable-1	ok b135ca66ddce6512 255	steps=23 units=255 nesting=5 parses=1	ok b135ca66ddce6512 255	recovered=	refused=	ok b135ca66ddce6512 255
 table-toned-column	ok 81dfb3f3d28d7a2b 391	steps=33 units=391 nesting=6 parses=1	ok 81dfb3f3d28d7a2b 391	recovered=	refused=	ok 81dfb3f3d28d7a2b 391

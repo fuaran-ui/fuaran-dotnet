@@ -55,6 +55,7 @@ let private staticGrid (id: string) (headers: string list) (rows: string list li
                         Some
                             { Citations = []
                               Headers = headers |> List.map TextSource.Literal
+                              RowAction = None
                               Rows = rows |> List.map (List.map TextSource.Literal)
                               Sortable = None
                               DefaultSort = None } } }

@@ -1910,13 +1910,17 @@ and ChartSeriesRole = Generated.ChartSeriesRole
 ///
 /// Phase 2592 adds `Citations`: the cells whose figures name their Facts, by zero-based
 /// row and column into `Rows`. Empty ⇒ no member on the wire.
+///
+/// Phase 2549 (D105) adds `RowAction`: optional per-row action buttons (one entry per row
+/// in `Rows`), rendered as the table's trailing column. `None` ⇒ byte-identical to pre-2549.
 and TableSpec<'Msg> =
     { Headers: TextSource list
       Rows: TextSource list list
       OnRowClick: (int -> Action<'Msg>) option
       Sortable: bool option
       DefaultSort: DefaultSort option
-      Citations: TableCitation list }
+      Citations: TableCitation list
+      RowAction: RowAction<'Msg> list option }
 
 /// Minimal viable Map spec for session 3b. Coordinates are WGS-84 latitude /
 /// longitude in decimal degrees. The renderer defers to a host-provided map
@@ -1989,8 +1993,10 @@ and CustomSpec = Generated.CustomSpec
 /// The static read-only rows of a `DataGrid` (generated — Phase 393's folded
 /// `Table`): `TextSource` header / cell text (the old `(headers, rows)` tuple
 /// as a record), plus the Phase 801 optional sort-intent slots `Sortable` and
-/// `DefaultSort` (both `None` ⇒ the pre-801 wire, byte-for-byte).
-and StaticRows = Generated.StaticRows
+/// `DefaultSort` (both `None` ⇒ the pre-801 wire, byte-for-byte), Phase 2592
+/// `Citations`, and Phase 2549 (D105) optional `RowAction` per row.
+and RowAction<'Msg> = Generated.RowAction<'Msg>
+and StaticRows<'Msg> = Generated.StaticRows<'Msg>
 and TableCitation = Generated.TableCitation
 
 /// A static table's declared INITIAL order (generated — Phase 801): `Column` is

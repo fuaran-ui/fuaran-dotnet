@@ -956,6 +956,10 @@ let handlers (node: Node<obj>) : (string * Action<obj>) list =
     | NodeKind.Box spec ->
         spec.KeyBindings
         |> List.map (fun kb -> "keydown:" + boxKeyName kb.Key, kb.Action)
+    | NodeKind.DataGrid spec ->
+        match spec.StaticRows |> Option.bind _.RowAction with
+        | Some actions -> actions |> List.mapi (fun i ra -> sprintf "row-action:%d" i, ra.Action)
+        | None -> []
     | _ -> []
 
 /// `WalkWitness.Nodes` — Core's node witness over the STRUCTURAL surface, the

@@ -1,0 +1,981 @@
+{
+  "machine": {
+    "cpu": "AMD Ryzen 9 9950X 16-Core Processor            ",
+    "logicalCores": 32,
+    "memoryGiB": 62,
+    "os": "win32 10.0.26300",
+    "node": "v22.23.4",
+    "browser": "159.0.4402.78"
+  },
+  "samples": 30,
+  "trustedTypes": true,
+  "consoleErrors": {
+    "count": 0,
+    "first": []
+  },
+  "surfaces": [
+    {
+      "surface": "table-200",
+      "shape": {
+        "nodes": 802,
+        "fragmentRefs": 0,
+        "charts": 0,
+        "topLevelSubtrees": 201,
+        "subscribedSubtrees": 1,
+        "dependentSubtrees": 1,
+        "stateKeys": 1,
+        "filterKeys": 0
+      },
+      "markup": {
+        "sha256": "ba90c7ed1aef822d126c4f73b6ce9e8cb28cbc1c86adb1dabe629202c5b5bb4a",
+        "length": 194202
+      },
+      "isolated": {
+        "keyWalks": {
+          "median": 0.43,
+          "p95": 0.775,
+          "min": 0.25
+        },
+        "contextCreate": {
+          "median": 0.23,
+          "p95": 0.49,
+          "min": 0.125
+        },
+        "fragmentExpansionCold": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "fragmentExpansionMemo": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "transformEvaluation": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "chartLowering": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "chartReadsSeparate": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "chartReadsStaged": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "chartRerender": null,
+        "chartRerenderUnkeyed": null,
+        "chartRerenderControlLowerings": null,
+        "chartSinkSanitise": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "constructWhole": {
+          "median": 4.56,
+          "p95": 9.085,
+          "min": 2.86
+        },
+        "constructReaders": {
+          "median": 0.025,
+          "p95": 0.04,
+          "min": 0.01
+        },
+        "constructWithoutCharts": null
+      },
+      "perNode": {
+        "nodes": 802,
+        "planned": 401,
+        "literals": 200,
+        "route": {
+          "median": 0.28,
+          "p95": 0.475,
+          "min": 0.155
+        },
+        "kindPlan": {
+          "median": 0.765,
+          "p95": 1.31,
+          "min": 0.385
+        },
+        "literalText": {
+          "median": 0.01,
+          "p95": 0.02,
+          "min": 0.005
+        },
+        "emitKind": {
+          "median": 0.17,
+          "p95": 0.35,
+          "min": 0.095
+        },
+        "emitWrapper": {
+          "median": 0.29,
+          "p95": 0.56,
+          "min": 0.2
+        },
+        "constructWhole": {
+          "median": 4.455,
+          "p95": 6.655,
+          "min": 3.03
+        }
+      },
+      "fullRender": {
+        "total": {
+          "median": 11.225,
+          "p95": 11.68,
+          "min": 10.845
+        },
+        "construct": {
+          "median": 4.855,
+          "p95": 5.45,
+          "min": 4.545
+        },
+        "reactRender": {
+          "median": 2.3,
+          "p95": 2.485,
+          "min": 1.815
+        },
+        "commit": {
+          "median": 0.33,
+          "p95": 0.395,
+          "min": 0.25
+        },
+        "layout": {
+          "median": 3.735,
+          "p95": 3.835,
+          "min": 3.68
+        },
+        "commits": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "elements": {
+          "median": 2006,
+          "p95": 2006,
+          "min": 2006
+        }
+      },
+      "writeReactive": {
+        "total": {
+          "median": 0.36,
+          "p95": 0.435,
+          "min": 0.325
+        },
+        "fanOut": {
+          "median": 0.015,
+          "p95": 0.025,
+          "min": 0.015
+        },
+        "reactRender": {
+          "median": 0.115,
+          "p95": 0.17,
+          "min": 0.085
+        },
+        "commit": {
+          "median": 0.09,
+          "p95": 0.115,
+          "min": 0.065
+        },
+        "layout": {
+          "median": 0.135,
+          "p95": 0.175,
+          "min": 0.125
+        },
+        "constructOffPath": {
+          "median": 4.155,
+          "p95": 4.825,
+          "min": 2.815
+        },
+        "commits": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "boundaryRenders": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "domChanged": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        }
+      },
+      "writePlain": {
+        "total": {
+          "median": 0.02,
+          "p95": 0.035,
+          "min": 0.015
+        },
+        "fanOut": {
+          "median": 0.015,
+          "p95": 0.025,
+          "min": 0.005
+        },
+        "reactRender": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "commit": {
+          "median": 0.005,
+          "p95": 0.01,
+          "min": 0
+        },
+        "layout": {
+          "median": 0.005,
+          "p95": 0.01,
+          "min": 0
+        },
+        "constructOffPath": {
+          "median": 4.3,
+          "p95": 5.035,
+          "min": 2.91
+        },
+        "commits": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "boundaryRenders": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "domChanged": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        }
+      },
+      "structural": {
+        "total": {
+          "median": 6.415,
+          "p95": 6.985,
+          "min": 5.25
+        },
+        "construct": {
+          "median": 4.86,
+          "p95": 5.28,
+          "min": 4.275
+        },
+        "reactRender": {
+          "median": 0.51,
+          "p95": 0.83,
+          "min": 0.38
+        },
+        "commit": {
+          "median": 0.81,
+          "p95": 1.055,
+          "min": 0.47
+        },
+        "layout": {
+          "median": 0.18,
+          "p95": 0.195,
+          "min": 0.125
+        },
+        "commits": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "elementsMoved": {
+          "median": 4,
+          "p95": 4,
+          "min": 4
+        }
+      },
+      "mutationsPerUpdate": {
+        "writeReactive": {
+          "total": 1,
+          "characterData:#text": 1
+        },
+        "writePlain": {
+          "total": 0
+        },
+        "structural": {
+          "total": 1,
+          "childList:SECTION": 1
+        }
+      },
+      "checks": {
+        "writeReactive": {
+          "plannedBoundaries": 1,
+          "fewestBoundaries": 1,
+          "mostBoundaries": 1,
+          "matchesFresh": true,
+          "focusKept": null
+        },
+        "writePlain": {
+          "plannedBoundaries": 1,
+          "fewestBoundaries": 0,
+          "mostBoundaries": 0,
+          "matchesFresh": false,
+          "focusKept": null
+        }
+      }
+    },
+    {
+      "surface": "table-200-text",
+      "shape": {
+        "nodes": 802,
+        "fragmentRefs": 0,
+        "charts": 0,
+        "topLevelSubtrees": 201,
+        "subscribedSubtrees": 1,
+        "dependentSubtrees": 1,
+        "stateKeys": 1,
+        "filterKeys": 0
+      },
+      "markup": {
+        "sha256": "58c1ad8425c01162014b3c63a2015d3cebbf98f2e78dec81ec079e28df0c1f7f",
+        "length": 180602
+      },
+      "isolated": {
+        "keyWalks": {
+          "median": 0.375,
+          "p95": 0.555,
+          "min": 0.105
+        },
+        "contextCreate": {
+          "median": 0.24,
+          "p95": 0.385,
+          "min": 0.07
+        },
+        "fragmentExpansionCold": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "fragmentExpansionMemo": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "transformEvaluation": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "chartLowering": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "chartReadsSeparate": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "chartReadsStaged": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "chartRerender": null,
+        "chartRerenderUnkeyed": null,
+        "chartRerenderControlLowerings": null,
+        "chartSinkSanitise": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "constructWhole": {
+          "median": 1.89,
+          "p95": 2.865,
+          "min": 1.1
+        },
+        "constructReaders": {
+          "median": 0.02,
+          "p95": 0.03,
+          "min": 0.005
+        },
+        "constructWithoutCharts": null
+      },
+      "perNode": {
+        "nodes": 802,
+        "planned": 801,
+        "literals": 600,
+        "route": {
+          "median": 0.37,
+          "p95": 0.415,
+          "min": 0.205
+        },
+        "kindPlan": {
+          "median": 0.785,
+          "p95": 1.125,
+          "min": 0.37
+        },
+        "literalText": {
+          "median": 0.025,
+          "p95": 0.05,
+          "min": 0.015
+        },
+        "emitKind": {
+          "median": 0.22,
+          "p95": 0.36,
+          "min": 0.13
+        },
+        "emitWrapper": {
+          "median": 0.315,
+          "p95": 0.52,
+          "min": 0.22
+        },
+        "constructWhole": {
+          "median": 1.75,
+          "p95": 2.3,
+          "min": 1.13
+        }
+      },
+      "feliz": {
+        "felizMatches": true,
+        "total": {
+          "median": 9.04,
+          "p95": 9.965,
+          "min": 7.29
+        },
+        "construct": {
+          "median": 2.665,
+          "p95": 2.92,
+          "min": 2.3
+        },
+        "reactRender": {
+          "median": 2.295,
+          "p95": 2.565,
+          "min": 1.51
+        },
+        "commit": {
+          "median": 0.4,
+          "p95": 0.47,
+          "min": 0.28
+        },
+        "layout": {
+          "median": 3.79,
+          "p95": 4.415,
+          "min": 3.11
+        },
+        "elements": {
+          "median": 1606,
+          "p95": 1606,
+          "min": 1606
+        }
+      },
+      "fullRender": {
+        "total": {
+          "median": 9.01,
+          "p95": 10.705,
+          "min": 8.25
+        },
+        "construct": {
+          "median": 3.185,
+          "p95": 3.71,
+          "min": 2.875
+        },
+        "reactRender": {
+          "median": 2.05,
+          "p95": 2.78,
+          "min": 1.73
+        },
+        "commit": {
+          "median": 0.37,
+          "p95": 0.425,
+          "min": 0.315
+        },
+        "layout": {
+          "median": 3.245,
+          "p95": 4.27,
+          "min": 3.11
+        },
+        "commits": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "elements": {
+          "median": 1606,
+          "p95": 1606,
+          "min": 1606
+        }
+      },
+      "writeReactive": {
+        "total": {
+          "median": 0.52,
+          "p95": 0.595,
+          "min": 0.42
+        },
+        "fanOut": {
+          "median": 0.025,
+          "p95": 0.035,
+          "min": 0.01
+        },
+        "reactRender": {
+          "median": 0.17,
+          "p95": 0.195,
+          "min": 0.135
+        },
+        "commit": {
+          "median": 0.13,
+          "p95": 0.175,
+          "min": 0.095
+        },
+        "layout": {
+          "median": 0.195,
+          "p95": 0.215,
+          "min": 0.14
+        },
+        "constructOffPath": {
+          "median": 2.975,
+          "p95": 3.48,
+          "min": 1.395
+        },
+        "commits": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "boundaryRenders": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "domChanged": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        }
+      },
+      "writePlain": {
+        "total": {
+          "median": 0.035,
+          "p95": 0.04,
+          "min": 0.02
+        },
+        "fanOut": {
+          "median": 0.02,
+          "p95": 0.025,
+          "min": 0.01
+        },
+        "reactRender": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "commit": {
+          "median": 0.005,
+          "p95": 0.01,
+          "min": 0
+        },
+        "layout": {
+          "median": 0.005,
+          "p95": 0.01,
+          "min": 0
+        },
+        "constructOffPath": {
+          "median": 2.935,
+          "p95": 3.48,
+          "min": 1.49
+        },
+        "commits": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "boundaryRenders": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "domChanged": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        }
+      },
+      "structural": {
+        "total": {
+          "median": 4.53,
+          "p95": 5.465,
+          "min": 3.855
+        },
+        "construct": {
+          "median": 3.345,
+          "p95": 3.74,
+          "min": 2.595
+        },
+        "reactRender": {
+          "median": 0.49,
+          "p95": 0.81,
+          "min": 0.31
+        },
+        "commit": {
+          "median": 0.6,
+          "p95": 0.915,
+          "min": 0.475
+        },
+        "layout": {
+          "median": 0.18,
+          "p95": 0.255,
+          "min": 0.115
+        },
+        "commits": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "elementsMoved": {
+          "median": 4,
+          "p95": 4,
+          "min": 4
+        }
+      },
+      "mutationsPerUpdate": {
+        "writeReactive": {
+          "total": 1,
+          "characterData:#text": 1
+        },
+        "writePlain": {
+          "total": 0
+        },
+        "structural": {
+          "total": 1,
+          "childList:SECTION": 1
+        }
+      },
+      "checks": {
+        "writeReactive": {
+          "plannedBoundaries": 1,
+          "fewestBoundaries": 1,
+          "mostBoundaries": 1,
+          "matchesFresh": true,
+          "focusKept": null
+        },
+        "writePlain": {
+          "plannedBoundaries": 1,
+          "fewestBoundaries": 0,
+          "mostBoundaries": 0,
+          "matchesFresh": false,
+          "focusKept": null
+        }
+      }
+    },
+    {
+      "surface": "table-200-static",
+      "shape": {
+        "nodes": 3,
+        "fragmentRefs": 0,
+        "charts": 0,
+        "topLevelSubtrees": 2,
+        "subscribedSubtrees": 1,
+        "dependentSubtrees": 1,
+        "stateKeys": 1,
+        "filterKeys": 0
+      },
+      "markup": {
+        "sha256": "3958c0a09b3601e37de745466b7db987c7c4dc72be5ee3ac6e21edb2cfedda2e",
+        "length": 43429
+      },
+      "isolated": {
+        "keyWalks": {
+          "median": 0.215,
+          "p95": 0.25,
+          "min": 0.11
+        },
+        "contextCreate": {
+          "median": 0.135,
+          "p95": 0.245,
+          "min": 0.055
+        },
+        "fragmentExpansionCold": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "fragmentExpansionMemo": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "transformEvaluation": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "chartLowering": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "chartReadsSeparate": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "chartReadsStaged": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "chartRerender": null,
+        "chartRerenderUnkeyed": null,
+        "chartRerenderControlLowerings": null,
+        "chartSinkSanitise": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "constructWhole": {
+          "median": 2.145,
+          "p95": 2.72,
+          "min": 1.415
+        },
+        "constructReaders": {
+          "median": 0.04,
+          "p95": 0.07,
+          "min": 0.02
+        },
+        "constructWithoutCharts": null
+      },
+      "perNode": {
+        "nodes": 3,
+        "planned": 1,
+        "literals": 0,
+        "route": {
+          "median": 0.025,
+          "p95": 0.055,
+          "min": 0.015
+        },
+        "kindPlan": {
+          "median": 0.015,
+          "p95": 0.025,
+          "min": 0.005
+        },
+        "literalText": {
+          "median": 0,
+          "p95": 0.005,
+          "min": 0
+        },
+        "emitKind": {
+          "median": 0.01,
+          "p95": 0.015,
+          "min": 0.005
+        },
+        "emitWrapper": {
+          "median": 0.005,
+          "p95": 0.02,
+          "min": 0
+        },
+        "constructWhole": {
+          "median": 2.365,
+          "p95": 2.97,
+          "min": 1.245
+        }
+      },
+      "fullRender": {
+        "total": {
+          "median": 7.15,
+          "p95": 8.1,
+          "min": 6.02
+        },
+        "construct": {
+          "median": 2.81,
+          "p95": 3.14,
+          "min": 2.035
+        },
+        "reactRender": {
+          "median": 1.075,
+          "p95": 1.33,
+          "min": 0.775
+        },
+        "commit": {
+          "median": 0.24,
+          "p95": 0.33,
+          "min": 0.17
+        },
+        "layout": {
+          "median": 2.965,
+          "p95": 3.84,
+          "min": 2.74
+        },
+        "commits": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "elements": {
+          "median": 1014,
+          "p95": 1014,
+          "min": 1014
+        }
+      },
+      "writeReactive": {
+        "total": {
+          "median": 0.35,
+          "p95": 0.435,
+          "min": 0.305
+        },
+        "fanOut": {
+          "median": 0.02,
+          "p95": 0.03,
+          "min": 0.015
+        },
+        "reactRender": {
+          "median": 0.155,
+          "p95": 0.2,
+          "min": 0.12
+        },
+        "commit": {
+          "median": 0.07,
+          "p95": 0.09,
+          "min": 0.06
+        },
+        "layout": {
+          "median": 0.105,
+          "p95": 0.12,
+          "min": 0.085
+        },
+        "constructOffPath": {
+          "median": 2.015,
+          "p95": 2.96,
+          "min": 1.015
+        },
+        "commits": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "boundaryRenders": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "domChanged": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        }
+      },
+      "writePlain": {
+        "total": {
+          "median": 0.04,
+          "p95": 0.045,
+          "min": 0.03
+        },
+        "fanOut": {
+          "median": 0.02,
+          "p95": 0.025,
+          "min": 0.01
+        },
+        "reactRender": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "commit": {
+          "median": 0.01,
+          "p95": 0.02,
+          "min": 0.005
+        },
+        "layout": {
+          "median": 0.005,
+          "p95": 0.01,
+          "min": 0
+        },
+        "constructOffPath": {
+          "median": 2.2,
+          "p95": 2.845,
+          "min": 1.545
+        },
+        "commits": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "boundaryRenders": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        },
+        "domChanged": {
+          "median": 0,
+          "p95": 0,
+          "min": 0
+        }
+      },
+      "structural": {
+        "total": {
+          "median": 3.4,
+          "p95": 4.17,
+          "min": 2.465
+        },
+        "construct": {
+          "median": 2.585,
+          "p95": 3.26,
+          "min": 1.875
+        },
+        "reactRender": {
+          "median": 0.335,
+          "p95": 0.485,
+          "min": 0.175
+        },
+        "commit": {
+          "median": 0.33,
+          "p95": 0.415,
+          "min": 0.255
+        },
+        "layout": {
+          "median": 0.125,
+          "p95": 0.175,
+          "min": 0.065
+        },
+        "commits": {
+          "median": 1,
+          "p95": 1,
+          "min": 1
+        },
+        "elementsMoved": {
+          "median": 4,
+          "p95": 4,
+          "min": 4
+        }
+      },
+      "mutationsPerUpdate": {
+        "writeReactive": {
+          "total": 1,
+          "characterData:#text": 1
+        },
+        "writePlain": {
+          "total": 0
+        },
+        "structural": {
+          "total": 1,
+          "childList:SECTION": 1
+        }
+      },
+      "checks": {
+        "writeReactive": {
+          "plannedBoundaries": 1,
+          "fewestBoundaries": 1,
+          "mostBoundaries": 1,
+          "matchesFresh": true,
+          "focusKept": null
+        },
+        "writePlain": {
+          "plannedBoundaries": 1,
+          "fewestBoundaries": 0,
+          "mostBoundaries": 0,
+          "matchesFresh": false,
+          "focusKept": null
+        }
+      }
+    }
+  ]
+}

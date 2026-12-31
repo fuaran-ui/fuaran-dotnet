@@ -2192,12 +2192,25 @@ let private defaultSortRecord =
 ///
 /// Phase 2592 adds `citations`, the cells whose figures name their Facts (WIRE_FORMAT.md
 /// §3.6.33). Omitted when empty, so a table citing nothing is byte-unchanged.
+///
+/// Phase 2549 (D105) adds `RowAction` and the optional `rowAction` list on `StaticRows`:
+/// one button (label + wire-serialisable `Action`) per row, rendered as the row's trailing
+/// cell. Omitted when absent so a static table without row actions encodes and renders
+/// byte-identically. Field order is Ordinal (`action` < `label`).
+let private rowActionRecord =
+    { Name = "RowAction"
+      Fields = [ req "action" (TUnion("Action", [])); req "label" (TUnion("TextSource", [])) ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
+
 let private staticRowsRecord =
     { Name = "StaticRows"
       Fields =
         [ omit "citations" (TList(TRecord("TableCitation", []))) (VList [])
           opt "defaultSort" (TRecord("DefaultSort", []))
           req "headers" (TList(TUnion("TextSource", [])))
+          opt "rowAction" (TList(TRecord("RowAction", [])))
           req "rows" (TList(TList(TUnion("TextSource", []))))
           opt "sortable" TBool ]
       Annotations = Annotations.Empty
@@ -4612,6 +4625,7 @@ let private declared: Idl =
           chartRegionRecord
           chartSortRecord
           chartSeriesSpecRecord
+          rowActionRecord
           staticRowsRecord
           compareRuleRecord
           fieldRuleRecord
@@ -6803,6 +6817,11 @@ let private docs: (string * string) list =
       "record:RangePair", "The `{min, max}` value of a `Range` control."
       "record-field:RangePair.max", "The upper end of the selected range."
       "record-field:RangePair.min", "The lower end of the selected range."
+      "record:RowAction",
+      "A per-row action button on a static table: the button's label and the wire-serialisable `Action` it dispatches."
+      "record-field:RowAction.action",
+      "The typed `Action` dispatched (through `CanDispatch`) when the row button is activated."
+      "record-field:RowAction.label", "The text shown on the row's action button."
       "record:SelectOption", "One option of a choice control: the text shown and the value it selects."
       "record-field:SelectOption.label", "The text shown for the option."
       "record-field:SelectOption.value", "The value the option selects."
@@ -6831,10 +6850,13 @@ let private docs: (string * string) list =
       "A callback building the node rendered on error from the error payload; in-process only, the wire carries only its presence."
       "record-field:StateBehaviour.onLoading",
       "The node rendered in place of this one while its data is loading. Omitted means the host default."
-      "record:StaticRows", "A `DataGrid`'s static header-and-row content, with optional sort intent and cell citations."
+      "record:StaticRows",
+      "A `DataGrid`'s static header-and-row content, with optional sort intent, cell citations, and per-row action buttons."
       "record-field:StaticRows.citations", "The cells whose figures cite a fact. Empty by default."
       "record-field:StaticRows.defaultSort", "The table's initial order. Omitted means rows are shown as given."
       "record-field:StaticRows.headers", "The column headers."
+      "record-field:StaticRows.rowAction",
+      "Optional per-row action buttons (one entry per row in `rows`), rendered as the table's trailing column. Omitted means no action column."
       "record-field:StaticRows.rows", "The table's rows, each a list of cells in header order."
       "record-field:StaticRows.sortable",
       "Whether the table invites interactive column sorting; a host honours it with whatever sorting it has. Omitted means no sorting is declared."

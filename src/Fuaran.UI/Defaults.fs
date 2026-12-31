@@ -648,7 +648,9 @@ let table<'Msg> : TableSpec<'Msg> =
       Sortable = Option.None
       DefaultSort = Option.None
       // Phase 2592 — likewise a citation.
-      Citations = [] }
+      Citations = []
+      // Phase 2549 (D105) — opt-in per-row action buttons; None omits the wire member.
+      RowAction = Option.None }
 
 let map<'Msg> : MapSpec<'Msg> =
     { Source = noBinding<MapMarker list>

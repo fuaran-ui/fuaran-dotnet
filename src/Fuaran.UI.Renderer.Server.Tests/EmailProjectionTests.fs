@@ -952,6 +952,7 @@ let renderCheckedLimits =
                             { Citations = []
                               DefaultSort = Option.None
                               Headers = [ lit "Col" ]
+                              RowAction = Option.None
                               Rows = [ for i in 1..count -> [ lit (sprintf "row-%d" i) ] ]
                               Sortable = Option.None } })
 
