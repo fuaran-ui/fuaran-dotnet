@@ -713,18 +713,50 @@ let private liftNumber (f: float) : JVal =
 
 /// An array lifts only when EVERY element does — a partial lift would be a
 /// silently truncated table, which is the failure `None` exists to prevent.
-let private liftAll (items: JVal option list) : JVal option =
-    if items |> List.forall Option.isSome then
-        Some(JArr(items |> List.map Option.get))
-    else
-        None
+let private liftArrayWith (lift: 'a -> JVal option) (items: 'a[]) : JVal option =
+    let n = items.Length
+    let buf = Array.zeroCreate<JVal> n
+    let mutable i = 0
+    let mutable ok = true
 
-/// The object twin of `liftAll`, on the same all-or-nothing rule.
-let private liftFields (fields: (string * JVal option) list) : JVal option =
-    if fields |> List.forall (fun (_, fv) -> Option.isSome fv) then
-        Some(JObj(fields |> List.map (fun (k, fv) -> k, Option.get fv)))
-    else
+    while ok && i < n do
+        match lift items.[i] with
+        | Some jv ->
+            buf.[i] <- jv
+            i <- i + 1
+        | None -> ok <- false
+
+    if not ok then
         None
+    else
+        let mutable xs = []
+
+        for k = n - 1 downto 0 do
+            xs <- buf.[k] :: xs
+
+        Some(JArr xs)
+
+let private liftListWith (lift: 'a -> JVal option) (items: 'a list) : JVal option =
+    let buf = ResizeArray<JVal>()
+    let mutable cur = items
+    let mutable ok = true
+
+    while ok && not cur.IsEmpty do
+        match lift cur.Head with
+        | Some jv ->
+            buf.Add jv
+            cur <- cur.Tail
+        | None -> ok <- false
+
+    if not ok then
+        None
+    else
+        let mutable xs = []
+
+        for k = buf.Count - 1 downto 0 do
+            xs <- buf.[k] :: xs
+
+        Some(JArr xs)
 
 /// Lift a store-resolved value to a `JVal` (see the section note above).
 /// `None` when the value has no faithful structural lift — callers surface
@@ -760,27 +792,71 @@ let rec jvalOfResolved (v: obj) : JVal option =
         | "number" -> Some(liftNumber (unbox<float> v))
         | _ ->
             if JsLift.jsIsArray v then
-                liftAll (unbox<obj[]> v |> Array.toList |> List.map jvalOfResolved)
+                liftArrayWith jvalOfResolved (unbox<obj[]> v)
             elif JsLift.jsIsPlainObject v then
-                JsLift.jsKeys v
-                |> Array.toList
-                |> List.sortWith (fun a b -> System.String.CompareOrdinal(a, b))
-                |> List.map (fun k -> k, jvalOfResolved (JsLift.jsGet v k))
-                |> liftFields
+                let keys =
+                    JsLift.jsKeys v
+                    |> Array.sortWith (fun a b -> System.String.CompareOrdinal(a, b))
+
+                let n = keys.Length
+                let buf = Array.zeroCreate<string * JVal> n
+                let mutable i = 0
+                let mutable ok = true
+
+                while ok && i < n do
+                    let k = keys.[i]
+
+                    match jvalOfResolved (JsLift.jsGet v k) with
+                    | Some jv ->
+                        buf.[i] <- (k, jv)
+                        i <- i + 1
+                    | None -> ok <- false
+
+                if not ok then
+                    None
+                else
+                    let mutable fields = []
+
+                    for idx = n - 1 downto 0 do
+                        fields <- buf.[idx] :: fields
+
+                    Some(JObj fields)
             elif JsLift.jsIsFSharpMap v then
                 // The `Row` / `JValObj`-object shape. Sorted ordinally like the
                 // plain-object arm above rather than trusting the map's own
                 // comparer, so one wire value cannot depend on which host lifted it.
-                JsLift.jsEntries v
-                |> Array.toList
-                |> List.map (fun kv -> unbox<string> kv[0], kv[1])
-                |> List.sortWith (fun (a, _) (b, _) -> System.String.CompareOrdinal(a, b))
-                |> List.map (fun (k, fv) -> k, jvalOfResolved fv)
-                |> liftFields
+                let entries =
+                    JsLift.jsEntries v
+                    |> Array.sortWith (fun (a: obj[]) (b: obj[]) ->
+                        System.String.CompareOrdinal(unbox<string> a.[0], unbox<string> b.[0]))
+
+                let n = entries.Length
+                let buf = Array.zeroCreate<string * JVal> n
+                let mutable i = 0
+                let mutable ok = true
+
+                while ok && i < n do
+                    let kv = entries.[i]
+
+                    match jvalOfResolved kv.[1] with
+                    | Some jv ->
+                        buf.[i] <- (unbox<string> kv.[0], jv)
+                        i <- i + 1
+                    | None -> ok <- false
+
+                if not ok then
+                    None
+                else
+                    let mutable fields = []
+
+                    for idx = n - 1 downto 0 do
+                        fields <- buf.[idx] :: fields
+
+                    Some(JObj fields)
             elif JsLift.jsIsPlainIterable v then
                 // An F# `list` or `seq` — the `Row seq` a Phase-1075 seed and an
                 // editable grid's write-back both carry.
-                liftAll (JsLift.jsToArray v |> Array.toList |> List.map jvalOfResolved)
+                liftArrayWith jvalOfResolved (JsLift.jsToArray v)
             else
                 None
 #else
@@ -799,14 +875,50 @@ let rec jvalOfResolved (v: obj) : JVal option =
     | :? float as f -> Some(liftNumber f)
     | :? (obj list) as xs ->
         // The `JValObj` array lowering (the bounded server store's shape).
-        liftAll (xs |> List.map jvalOfResolved)
+        liftListWith jvalOfResolved xs
     | :? Map<string, obj> as m ->
         // The `JValObj` object lowering / a single `Row`.
-        liftFields (m |> Map.toList |> List.map (fun (k, fv) -> k, jvalOfResolved fv))
+        let buf = ResizeArray<string * JVal>(m.Count)
+        use e = (m :> System.Collections.Generic.IEnumerable<_>).GetEnumerator()
+        let mutable ok = true
+
+        while ok && e.MoveNext() do
+            let kv = e.Current
+
+            match jvalOfResolved kv.Value with
+            | Some jv -> buf.Add(kv.Key, jv)
+            | None -> ok <- false
+
+        if not ok then
+            None
+        else
+            let mutable fields = []
+
+            for idx = buf.Count - 1 downto 0 do
+                fields <- buf.[idx] :: fields
+
+            Some(JObj fields)
     | :? seq<Row> as rows ->
         // The editable-grid write-back shape: a `Row seq` written whole to a
         // State key. Rows lift element-wise (each `Row` is the Map arm above).
-        liftAll (rows |> Seq.toList |> List.map (box >> jvalOfResolved))
+        let buf = ResizeArray<JVal>()
+        use e = rows.GetEnumerator()
+        let mutable ok = true
+
+        while ok && e.MoveNext() do
+            match jvalOfResolved (box e.Current) with
+            | Some jv -> buf.Add jv
+            | None -> ok <- false
+
+        if not ok then
+            None
+        else
+            let mutable xs = []
+
+            for idx = buf.Count - 1 downto 0 do
+                xs <- buf.[idx] :: xs
+
+            Some(JArr xs)
     | _ -> None
 #endif
 
@@ -1312,21 +1424,15 @@ and private evalTransformFrameAt
     (pipeline: Fuaran.Compute.Transform list)
     (parameters: TransformParam list)
     : Result<Fuaran.Core.Table, string> =
-    evalTransformFrameWithinAt depth TransformBudget.defaults sources sources source pipeline parameters
+    evalTransformFrameWithinAt depth TransformBudget.defaults sources source pipeline parameters
 
 /// `evalTransformFrame` under an EXPLICIT budget (Phase 1532). The budgeted form
 /// is the real one; the arity above is it at `TransformBudget.defaults`, which
 /// is what keeps "the default is a real limit" a property of the code rather
 /// than a claim about it — there is one evaluation path, entered at two arities.
-///
-/// `render` is the render whose prepared sources the input is shared through
-/// (Phase 1890, `PreparedSources`); it is `sources` itself except where a caller
-/// evaluates under a narrowed copy of the render's sources, as `evalExprCell`
-/// does, and must not open a second scope for it.
 and private evalTransformFrameWithinAt
     (depth: int)
     (budget: TransformBudget)
-    (render: BindingSources)
     (sources: BindingSources)
     (source: TransformSource)
     (pipeline: Fuaran.Compute.Transform list)
@@ -1426,7 +1532,7 @@ and private evalTransformFrameWithinAt
                     evaluated |> Result.mapError (fun e -> "Transform evaluation failed: " + e)
             | _ -> evalTable input
 
-        transformInputAt depth render sources source
+        transformInputAt depth sources source
         |> Result.bind (fun (input, siteKeyOf) -> evalSite (siteKeyOf closedPipeline) input)
 
 /// A Transform's `parameters` resolved to the evaluation environment (Phase 282/424/610, extracted
@@ -1532,16 +1638,13 @@ and private transformParamsAt
 /// derivation trace reads exactly the input the slot evaluates over.
 and private transformInputAt
     (depth: int)
-    (render: BindingSources)
     (sources: BindingSources)
     (source: TransformSource)
     : Result<Fuaran.Compute.Prepared * (Fuaran.Compute.Transform list -> string), string> =
-    // Phase 1890 — every site over one source object shares one prepared
-    // input for the render `sources` stands for. The key is the object the
-    // table is read FROM (the embedded table, the resolved store value),
-    // by reference, so a scoped rebinding prepares its own.
-    let prepared (from: obj) (toTable: unit -> Result<Fuaran.Core.Table, string>) =
-        PreparedSources.prepare render from toTable
+    // Phase 1890 / Phase 3060 — every site over one source object shares one
+    // prepared input keyed directly on `from` object identity (`PreparedSources`),
+    // surviving `BindingSources` record clones while isolating scoped rebindings.
+    let prepared (from: obj) (toTable: unit -> Result<Fuaran.Core.Table, string>) = PreparedSources.prepare from toTable
 
     match source with
     | TransformSource.Data(Fuaran.Core.Ref name) ->
@@ -1677,16 +1780,14 @@ and private evalExprCellAt
     // key that would name it, and a session's bounded store is for the tables
     // that are worth keeping.
     //
-    // Phase 1890 — the frame is ONE value for the process (`Derivation.exprFrame`), so
-    // every `Expr` of a render shares one prepared input, scoped by the
-    // render's own sources rather than by this narrowed copy of them.
+    // Phase 1890 / Phase 3060 — `Derivation.exprFrame` is one value for the process, so
+    // every `Expr` shares one prepared input keyed directly on `exprFrame`'s object identity.
     let narrowed = { sources with LiveTransforms = None }
 
     match
         evalTransformFrameWithinAt
             depth
             TransformBudget.defaults
-            sources
             narrowed
             (TransformSource.Data(Fuaran.Core.Embedded Fuaran.UI.Derivation.exprFrame))
             pipeline
@@ -1719,16 +1820,6 @@ let private evalTransformFrame
     : Result<Fuaran.Core.Table, string> =
     evalTransformFrameAt 1 sources source pipeline parameters
 
-let private evalTransformFrameWithin
-    (budget: TransformBudget)
-    (render: BindingSources)
-    (sources: BindingSources)
-    (source: TransformSource)
-    (pipeline: Fuaran.Compute.Transform list)
-    (parameters: TransformParam list)
-    : Result<Fuaran.Core.Table, string> =
-    evalTransformFrameWithinAt 1 budget render sources source pipeline parameters
-
 let private transformParams
     (sources: BindingSources)
     (parameters: TransformParam list)
@@ -1736,11 +1827,10 @@ let private transformParams
     transformParamsAt 1 sources parameters
 
 let private transformInput
-    (render: BindingSources)
     (sources: BindingSources)
     (source: TransformSource)
     : Result<Fuaran.Compute.Prepared * (Fuaran.Compute.Transform list -> string), string> =
-    transformInputAt 1 render sources source
+    transformInputAt 1 sources source
 
 let private evalExprCell
     (sources: BindingSources)
@@ -1763,7 +1853,7 @@ let derivationSources
     let over (source: TransformSource) (parameters: TransformParam list option) =
         transformParams sources (defaultArg parameters [])
         |> Result.bind (fun (env, lists, unbound) ->
-            transformInput sources sources source
+            transformInput sources source
             |> Result.map (fun (input, _) ->
                 ({ Input = Fuaran.Compute.DataFrame.toTable input
                    Env = env
@@ -1835,7 +1925,7 @@ let refreshMarks (sources: BindingSources) (binding: Binding<'T>) : RefreshMarks
                 if not closed then
                     None
                 else
-                    match transformInput sources sources source with
+                    match transformInput sources source with
                     | Ok(_, siteKeyOf) -> Some(reporting.LastRefresh(siteKeyOf closedPipeline))
                     | Error _ -> None
         | _ -> None
