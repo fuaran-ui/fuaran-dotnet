@@ -567,6 +567,14 @@ internal sealed class ChartBuilder : NodeBuilder
                 Fs.None<string>(),
                 Fs.None<string>(),
                 Fs.Empty<Generated.ChartRegion>(),
+                Fs.None<string>(),
+                Fs.None<FSharpList<string>>(),
+                Fs.None<Generated.FunnelBase>(),
+                Fs.None<FSharpList<Generated.WaterfallStep>>(),
+                Fs.None<double>(),
+                Fs.None<string>(),
+                Fs.None<string>(),
+                Fs.None<FSharpList<double>>(),
                 Fs.None<FSharpFunc<FSharpMap<string, object>, FsAction>>()));
     }
 }

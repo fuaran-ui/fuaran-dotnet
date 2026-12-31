@@ -2028,14 +2028,20 @@ type PreEmitDefect =
     /// id and the problem.
     | ChartHandleInvalid of nodeId: string * problem: string
 
-    /// **FUARAN218 (Error)**. A `BoxPlot`, a `RangeBar`, a `Treemap`, a `Sankey` or, since
-    /// Phase 3131, a `Choropleth` whose columns or static rows are not what the kind draws
-    /// (Phase 3130, D95; Phase 3131, D96): not as many
+    /// **FUARAN218 (Error)**. A `BoxPlot`, a `RangeBar`, a `Treemap`, a `Sankey`, a
+    /// `Choropleth` or, since Phase 2656, a `Fan`, a `NestedFunnel`, a `Dumbbell`, a
+    /// `Waterfall`, a `Slope` or a `CorrespondenceMap` whose columns, kind-specific members
+    /// or static rows are not what the kind draws (Phase 3130, D95; Phase 3131, D96;
+    /// Phase 2656, D106): not as many
     /// value columns as it reads by position; two boxes for one group, or five numbers out
     /// of order; a span that ends before it starts, or an end that is no date on an axis
-    /// of dates; a negative tile or flow; flows that go round in a circle; or regions that are
+    /// of dates; a negative tile or flow; flows that go round in a circle; regions that are
     /// missing, share a key, hold no outline that can be drawn, are past the bound, or are
-    /// each named by two rows. The lowering refuses the same rows in the same words. Carries the node id and the problem.
+    /// each named by two rows; or a missing `series2`/`rowField`/`columnField`, invalid
+    /// `stages`/`steps`/`moverThreshold`/`inertia`, duplicate category/stage/step keys, a
+    /// negative fan or funnel share, a non-nested funnel stage, a `Start` step after the
+    /// opening step, a non-reconciling `Subtotal`/`Total` step, or a row naming both
+    /// `rowField` and `columnField`. The lowering refuses the same rows in the same words. Carries the node id and the problem.
     | ChartMarkShape of nodeId: string * problem: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
@@ -6371,6 +6377,7 @@ module private ChartRules =
                     | None ->
                         spec.YFields
                         @ Option.toList spec.OutlierField
+                        @ Option.toList spec.Series2
                         @ (spec.Interval
                            |> Option.map (fun iv -> [ iv.Low; iv.High ])
                            |> Option.defaultValue [])
@@ -6412,15 +6419,18 @@ module private ChartRules =
             || spec.Kind = ChartKind.Area
             || spec.Kind = ChartKind.BoxPlot
             || spec.Kind = ChartKind.RangeBar
+            || spec.Kind = ChartKind.Dumbbell
+            || spec.Kind = ChartKind.Slope
         then
             axis "yScale" "left" spec.YScale false
 
             if ChartColumns.seriesOverCategories spec.Kind then
                 axis "y2Scale" "right" spec.Y2Scale true
 
-    /// Phase 3130 (D95) — what a box plot, a range bar, a treemap, a flow diagram or, since
-    /// Phase 3131 (D96), a map may say: FUARAN172 for a member the kind does not read, FUARAN218 for columns and
-    /// static rows that are not what it draws.
+    /// Phase 3130 (D95) — what a box plot, a range bar, a treemap, a flow diagram, a map
+    /// (Phase 3131, D96) or one of Phase 2656's six statistical and comparison kinds (D106)
+    /// may say: FUARAN172 for a member the kind does not read, FUARAN218 for columns,
+    /// kind-specific members and static rows that are not what it draws.
     let private marksShape (ctx: WalkContext) (nodeId: string) (kindName: string) (spec: ChartSpec<'Msg>) : unit =
         let unread (at: string) (declared: bool) (accepts: string) =
             if declared then
@@ -6431,7 +6441,27 @@ module private ChartRules =
             ctx.Defects.Add(PreEmitDefect.ChartMarkShape(nodeId, problem))
             locateLast ctx at
 
-        let hasAxes = spec.Kind = ChartKind.BoxPlot || spec.Kind = ChartKind.RangeBar
+        let hasAxes =
+            match spec.Kind with
+            | ChartKind.BoxPlot
+            | ChartKind.RangeBar
+            | ChartKind.Dumbbell
+            | ChartKind.Waterfall
+            | ChartKind.Slope
+            | ChartKind.CorrespondenceMap -> true
+            | _ -> false
+
+        let hasLegend =
+            match spec.Kind with
+            | ChartKind.Fan
+            | ChartKind.NestedFunnel
+            | ChartKind.Dumbbell
+            | ChartKind.Waterfall
+            | ChartKind.Slope
+            | ChartKind.CorrespondenceMap -> true
+            | _ -> false
+
+        let noDataLabels = spec.Kind = ChartKind.BoxPlot || spec.Kind = ChartKind.RangeBar
 
         unread "xScale" spec.XScale.IsSome "Bar, Line, Area and Scatter"
         unread "stacked" spec.Stacked "Bar and Area"
@@ -6443,13 +6473,14 @@ module private ChartRules =
 
         unread
             "legendPosition"
-            (spec.LegendPosition.IsSome
+            (not hasLegend
+             && spec.LegendPosition.IsSome
              && spec.LegendPosition <> Some ChartLegendPosition.EndsWithSeries)
             "a kind whose series or slices have names of their own to key"
 
         unread
             "dataLabels"
-            (hasAxes && spec.DataLabels = Some ChartDataLabels.Ends)
+            (noDataLabels && spec.DataLabels = Some ChartDataLabels.Ends)
             "every kind but BoxPlot and RangeBar"
 
         unread "xTitle" (not hasAxes && spec.XTitle.IsSome) "a kind with an x axis"
@@ -6466,11 +6497,12 @@ module private ChartRules =
             if spec.Series.IsNone then
                 refuse "yFields" problem
         | None, source ->
-            match ChartMarks.regionProblem spec, source with
-            | Some problem, _ -> refuse "regions" problem
-            | None, Binding.Static(Some rows) ->
+            match ChartMarks.regionProblem spec, ChartMarks.promotedSpecProblem spec, source with
+            | Some problem, _, _ -> refuse "regions" problem
+            | None, Some(at, problem), _ -> refuse at problem
+            | None, None, Binding.Static(Some rows) ->
                 ChartMarks.problem spec (List.ofSeq rows) |> Option.iter (refuse "source")
-            | None, _ -> ()
+            | None, None, _ -> ()
 
     /// Phase 3127 (D91) — FUARAN213: a histogram draws bins it is given.
     let private histogramShape (ctx: WalkContext) (nodeId: string) (spec: ChartSpec<'Msg>) : unit =
@@ -6639,6 +6671,12 @@ module private ChartRules =
             | ChartKind.Treemap -> "Treemap"
             | ChartKind.Sankey -> "Sankey"
             | ChartKind.Choropleth -> "Choropleth"
+            | ChartKind.Fan -> "Fan"
+            | ChartKind.NestedFunnel -> "NestedFunnel"
+            | ChartKind.Dumbbell -> "Dumbbell"
+            | ChartKind.Waterfall -> "Waterfall"
+            | ChartKind.Slope -> "Slope"
+            | ChartKind.CorrespondenceMap -> "CorrespondenceMap"
 
         // FUARAN168 — an empty YFields derives its series from a Query's rows
         // (Phase 2568) and is admitted over nothing else.
@@ -6691,11 +6729,21 @@ module private ChartRules =
         channelOn
             "interval"
             spec.Interval.IsSome
-            [ ChartKind.Bar; ChartKind.Line; ChartKind.Area; ChartKind.Scatter ]
-            "Bar, Line, Area and Scatter"
+            [ ChartKind.Bar
+              ChartKind.Line
+              ChartKind.Area
+              ChartKind.Scatter
+              ChartKind.Dumbbell
+              ChartKind.Slope ]
+            "Bar, Line, Area, Scatter, Dumbbell and Slope"
 
         channelOn "sizeField" spec.SizeField.IsSome [ ChartKind.Scatter ] "Scatter"
-        channelOn "pathField" spec.PathField.IsSome [ ChartKind.Scatter ] "Scatter"
+
+        channelOn
+            "pathField"
+            spec.PathField.IsSome
+            [ ChartKind.Scatter; ChartKind.CorrespondenceMap ]
+            "Scatter and CorrespondenceMap"
 
         channelOn
             "a ReferenceLineX annotation"
@@ -6713,8 +6761,11 @@ module private ChartRules =
               ChartKind.Pie
               ChartKind.Donut
               ChartKind.BoxPlot
-              ChartKind.RangeBar ]
-            "Bar, Line, Area, Pie, Donut, BoxPlot and RangeBar"
+              ChartKind.RangeBar
+              ChartKind.Fan
+              ChartKind.Dumbbell
+              ChartKind.Slope ]
+            "Bar, Line, Area, Pie, Donut, BoxPlot, RangeBar, Fan, Dumbbell and Slope"
 
         // Phase 2843 (D86) — the LAYOUT members ride the same refusal: a
         // horizontal frame is a Bar's, and a facet grid shares a value and a
@@ -6722,8 +6773,8 @@ module private ChartRules =
         channelOn
             "a Horizontal orientation"
             (spec.Orientation = Orientation.Horizontal)
-            [ ChartKind.Bar; ChartKind.BoxPlot; ChartKind.RangeBar ]
-            "Bar, BoxPlot and RangeBar"
+            [ ChartKind.Bar; ChartKind.BoxPlot; ChartKind.RangeBar; ChartKind.Dumbbell ]
+            "Bar, BoxPlot, RangeBar and Dumbbell"
 
         channelOn
             "facetField"
@@ -6743,15 +6794,34 @@ module private ChartRules =
         channelOn
             "yScale"
             spec.YScale.IsSome
-            (ChartKind.Scatter :: ChartKind.BoxPlot :: ChartKind.RangeBar :: cartesian)
-            "Bar, Line, Area, Scatter, BoxPlot and RangeBar"
+            (ChartKind.Scatter
+             :: ChartKind.BoxPlot
+             :: ChartKind.RangeBar
+             :: ChartKind.Dumbbell
+             :: ChartKind.Slope
+             :: cartesian)
+            "Bar, Line, Area, Scatter, BoxPlot, RangeBar, Dumbbell and Slope"
 
         channelOn "innerRadius" spec.InnerRadius.IsSome [ ChartKind.Donut ] "Donut"
-        channelOn "centreLabel" spec.CentreLabel.IsSome [ ChartKind.Donut ] "Donut"
+        channelOn "centreLabel" spec.CentreLabel.IsSome [ ChartKind.Donut; ChartKind.Fan ] "Donut and Fan"
         channelOn "binEndField" spec.BinEndField.IsSome [ ChartKind.Histogram ] "Histogram"
         channelOn "outlierField" spec.OutlierField.IsSome [ ChartKind.BoxPlot ] "BoxPlot"
         channelOn "groupField" spec.GroupField.IsSome [ ChartKind.Treemap ] "Treemap"
         channelOn "regions" (not spec.Regions.IsEmpty) [ ChartKind.Choropleth ] "Choropleth"
+
+        channelOn
+            "series2"
+            spec.Series2.IsSome
+            [ ChartKind.Fan; ChartKind.NestedFunnel; ChartKind.Dumbbell; ChartKind.Slope ]
+            "Fan, NestedFunnel, Dumbbell and Slope"
+
+        channelOn "stages" spec.Stages.IsSome [ ChartKind.NestedFunnel ] "NestedFunnel"
+        channelOn "funnelBase" spec.FunnelBase.IsSome [ ChartKind.NestedFunnel ] "NestedFunnel"
+        channelOn "steps" spec.Steps.IsSome [ ChartKind.Waterfall ] "Waterfall"
+        channelOn "moverThreshold" spec.MoverThreshold.IsSome [ ChartKind.Slope ] "Slope"
+        channelOn "rowField" spec.RowField.IsSome [ ChartKind.CorrespondenceMap ] "CorrespondenceMap"
+        channelOn "columnField" spec.ColumnField.IsSome [ ChartKind.CorrespondenceMap ] "CorrespondenceMap"
+        channelOn "inertia" spec.Inertia.IsSome [ ChartKind.CorrespondenceMap ] "CorrespondenceMap"
 
         // Phase 3127 (D91) — what a LINE is drawn by: refused where no mark is one.
         let onLines (channel: string) (at: string) (declared: bool) (reads: bool) (accepts: string) =
@@ -6857,7 +6927,13 @@ module private ChartRules =
          | ChartKind.RangeBar
          | ChartKind.Treemap
          | ChartKind.Sankey
-         | ChartKind.Choropleth when spec.Stacked && not stacks ->
+         | ChartKind.Choropleth
+         | ChartKind.Fan
+         | ChartKind.NestedFunnel
+         | ChartKind.Dumbbell
+         | ChartKind.Waterfall
+         | ChartKind.Slope
+         | ChartKind.CorrespondenceMap when spec.Stacked && not stacks ->
              defects.Add(PreEmitDefect.ChartStackedMeaningless(nodeIdStr, kindName))
          | _ -> ())
 
@@ -7189,7 +7265,8 @@ module private ChartRules =
                          // the chart declares its x to mean (Phase 3127).
                          let numericX =
                              match spec.Kind with
-                             | ChartKind.Histogram -> true
+                             | ChartKind.Histogram
+                             | ChartKind.CorrespondenceMap -> true
                              | ChartKind.Scatter -> not temporalX
                              | _ -> false
 

@@ -227,6 +227,12 @@ let structuralChildren: DialectElement list =
           "Chart.regions"
           "one ChartRegion; `outline` is its rings as text, and `label-x` + `label-y` flatten `labelAt`"
           [ "key"; "label"; "outline"; "label-x"; "label-y" ]
+      // Phase 2656 — one step role of a Waterfall chart.
+      child
+          "Step"
+          "Chart.steps"
+          "one WaterfallStep; `key` names the step's xField value and `kind` its WaterfallStepKind"
+          [ "key"; "kind" ]
       child "Prop" "Custom.props" "rename — one entry of the props map, authored as name/value" [ "name"; "value" ]
 
       // Node-valued slots — the child element names the slot.
@@ -335,6 +341,8 @@ let attributeOnly: (string * string) list =
       "DataGrid.source", "narrowed — a query name, widened to Binding on translation"
       "Sparkline.source", "narrowed — a query name, widened to Binding on translation"
       "Chart.y-fields", "narrowed — a comma-separated string authoring a list<str>"
+      "Chart.stages", "narrowed — a pipe/comma-separated string authoring a list<str> (Phase 2656)"
+      "Chart.inertia", "narrowed — a comma-separated pair authoring a list<float> (Phase 2656)"
       "Mount.capabilities", "narrowed — a comma-separated string authoring a list<str>"
       "Custom.exposed-node-ids", "narrowed — a comma-separated string authoring a list<str>"
       "FileUpload.accept", "narrowed — a comma-separated string authoring a list<str>"
@@ -353,6 +361,8 @@ let notChildAuthorable: (string * string) list =
       "Box.keyBindings", "GAP — the VB tier spells no Action vocabulary, in either shape"
       "Chart.source", "narrowed — the `source` attribute carries a query name, widened to a Binding on translation"
       "Chart.yFields", "narrowed — `y-fields`, a comma-separated string"
+      "Chart.stages", "narrowed — `stages`, a pipe/comma-separated string (Phase 2656)"
+      "Chart.inertia", "narrowed — `inertia`, a comma-separated pair of shares (Phase 2656)"
       "Chart.valueFormat", "sugar — the `value-format-*` attribute family"
       "Chart.yScale", "sugar — the `y-scale` attribute (Phase 3130)"
       "Custom.exposedNodeIds", "narrowed — `exposed-node-ids`, a comma-separated string"
@@ -489,6 +499,8 @@ let csharpEnums: CSharpEnumMirror list =
       mirror "ChartSeriesKind" "ChartSeriesKind"
       mirror "ChartSeriesAxis" "ChartSeriesAxis"
       mirror "ChartSeriesRole" "ChartSeriesRole"
+      mirror "FunnelBase" "FunnelBase"
+      mirror "WaterfallStepKind" "WaterfallStepKind"
       mirror "TimeGrain" "TimeGrain"
       mirror "DurationUnit" "DurationUnit"
       mirror "DurationStyle" "DurationStyle"

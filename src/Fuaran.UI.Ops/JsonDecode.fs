@@ -2413,11 +2413,17 @@ let private decodeChartKind (path: string) (j: Json) : Result<ChartKind, DecodeE
     | JString "Treemap" -> Ok ChartKind.Treemap
     | JString "Sankey" -> Ok ChartKind.Sankey
     | JString "Choropleth" -> Ok ChartKind.Choropleth
+    | JString "Fan" -> Ok ChartKind.Fan
+    | JString "NestedFunnel" -> Ok ChartKind.NestedFunnel
+    | JString "Dumbbell" -> Ok ChartKind.Dumbbell
+    | JString "Waterfall" -> Ok ChartKind.Waterfall
+    | JString "Slope" -> Ok ChartKind.Slope
+    | JString "CorrespondenceMap" -> Ok ChartKind.CorrespondenceMap
     | JString s ->
         unknownEnumCase
             path
             s
-            "Line | Bar | Area | Pie | Scatter | Heatmap | Donut | Histogram | BoxPlot | RangeBar | Treemap | Sankey | Choropleth"
+            "Line | Bar | Area | Pie | Scatter | Heatmap | Donut | Histogram | BoxPlot | RangeBar | Treemap | Sankey | Choropleth | Fan | NestedFunnel | Dumbbell | Waterfall | Slope | CorrespondenceMap"
     | _ -> wrongType path "JSON string (ChartKind)"
 
 /// A `DataGrid`'s `pageSize`: an integer of 1 or more (Phase 2965: one rule, read by the grid
@@ -9772,6 +9778,42 @@ let private decodeChartRegion (path: string) (j: Json) : Result<ChartRegion, Dec
         | _, _, Error e, _
         | _, _, _, Error e -> Error e
 
+/// Phase 2656 (D106) — `NestedFunnel` denominator mode (`Reach` or `Conversion`).
+let private decodeFunnelBase (path: string) (j: Json) : Result<FunnelBase, DecodeError> =
+    match j with
+    | JString "Reach" -> Ok FunnelBase.Reach
+    | JString "Conversion" -> Ok FunnelBase.Conversion
+    | JString s -> unknownEnumCase path s "Reach | Conversion"
+    | _ -> wrongType path "JSON string (FunnelBase)"
+
+/// Phase 2656 (D106) — `Waterfall` step role (`Start`, `Delta`, `Subtotal`, `Total`).
+let private decodeWaterfallStepKind (path: string) (j: Json) : Result<WaterfallStepKind, DecodeError> =
+    match j with
+    | JString "Start" -> Ok WaterfallStepKind.Start
+    | JString "Delta" -> Ok WaterfallStepKind.Delta
+    | JString "Subtotal" -> Ok WaterfallStepKind.Subtotal
+    | JString "Total" -> Ok WaterfallStepKind.Total
+    | JString s -> unknownEnumCase path s "Start | Delta | Subtotal | Total"
+    | _ -> wrongType path "JSON string (WaterfallStepKind)"
+
+/// Phase 2656 (D106) — one step role declaration of a `Waterfall` bridge.
+let private decodeWaterfallStep (path: string) (j: Json) : Result<WaterfallStep, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let keyR =
+            requireField path fields "key" "the step's key"
+            |> Result.bind (requireString (path + ".key"))
+
+        let kindR =
+            requireField path fields "kind" "the step's kind (Start | Delta | Subtotal | Total)"
+            |> Result.bind (decodeWaterfallStepKind (path + ".kind"))
+
+        match keyR, kindR with
+        | Ok key, Ok kind -> Ok { Key = key; Kind = kind }
+        | Error e, _
+        | _, Error e -> Error e
+
 /// Phase 3129 (D94) — one thing a reader may drag on a chart: its shape, finite numbers,
 /// and dates that name a day. What each needs beside it is the validator's (FUARAN217).
 let private decodeChartHandle (path: string) (j: Json) : Result<ChartHandle, DecodeError> =
@@ -10263,20 +10305,51 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
             | _, _, Error e, _
             | _, _, _, Error e -> Error e
 
-        // A box plot's outliers and a treemap's groups (Phase 3130, D95), and a map's
-        // regions (Phase 3131, D96), of which an empty list is an absent one.
+        // A box plot's outliers and a treemap's groups (Phase 3130, D95), a map's
+        // regions (Phase 3131, D96), and Phase 2656's promoted statistical and
+        // comparison members (D106).
+        let promotedR =
+            match
+                optString "series2",
+                optional "stages" (fun subPath v ->
+                    requireArray subPath v
+                    |> Result.bind (traverseIndexed (fun i -> requireString (sprintf "%s[%d]" subPath i)))),
+                optional "funnelBase" decodeFunnelBase,
+                optional "steps" (fun subPath v ->
+                    requireArray subPath v
+                    |> Result.bind (traverseIndexed (fun i -> decodeWaterfallStep (sprintf "%s[%d]" subPath i)))),
+                optional "moverThreshold" requireFloat,
+                optString "rowField",
+                optString "columnField",
+                optional "inertia" (fun subPath v ->
+                    requireArray subPath v
+                    |> Result.bind (traverseIndexed (fun i -> requireFloat (sprintf "%s[%d]" subPath i))))
+            with
+            | Ok series2, Ok stages, Ok funnelBase, Ok steps, Ok moverThreshold, Ok rowField, Ok columnField, Ok inertia ->
+                Ok(series2, stages, funnelBase, steps, moverThreshold, rowField, columnField, inertia)
+            | Error e, _, _, _, _, _, _, _
+            | _, Error e, _, _, _, _, _, _
+            | _, _, Error e, _, _, _, _, _
+            | _, _, _, Error e, _, _, _, _
+            | _, _, _, _, Error e, _, _, _
+            | _, _, _, _, _, Error e, _, _
+            | _, _, _, _, _, _, Error e, _
+            | _, _, _, _, _, _, _, Error e -> Error e
+
         let marksR =
             match
                 optString "outlierField",
                 optString "groupField",
                 fieldOrDefault fields "regions" [] (fun v ->
                     requireArray (path + ".regions") v
-                    |> Result.bind (traverseIndexed (fun i -> decodeChartRegion (sprintf "%s.regions[%d]" path i))))
+                    |> Result.bind (traverseIndexed (fun i -> decodeChartRegion (sprintf "%s.regions[%d]" path i)))),
+                promotedR
             with
-            | Ok outlierField, Ok groupField, Ok regions -> Ok(outlierField, groupField, regions)
-            | Error e, _, _
-            | _, Error e, _
-            | _, _, Error e -> Error e
+            | Ok outlierField, Ok groupField, Ok regions, Ok promoted -> Ok(outlierField, groupField, regions, promoted)
+            | Error e, _, _, _
+            | _, Error e, _, _
+            | _, _, Error e, _
+            | _, _, _, Error e -> Error e
 
         // `stacked` (Phase 126, restated Phase 1585): OMIT-AT-DEFAULT. The IDL
         // declares it `omitDefault false`, so the encoder emits it only when it
@@ -10342,7 +10415,10 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
           Ok(series, normalized, y2Title, y2Format, factField),
           Ok((yScale, y2Scale), curve, markers, innerRadius, centreLabel, binEndField),
           Ok(viewportStateKey, brushStateKey, showNavigator, handles),
-          Ok(outlierField, groupField, regions) ->
+          Ok(outlierField,
+             groupField,
+             regions,
+             (series2, stages, funnelBase, steps, moverThreshold, rowField, columnField, inertia)) ->
             Ok
                 { Source = source
                   Kind = kind
@@ -10385,6 +10461,14 @@ let private decodeChartSpec (path: string) (j: Json) : Result<ChartSpec<obj>, De
                   OutlierField = outlierField
                   GroupField = groupField
                   Regions = regions
+                  Series2 = series2
+                  Stages = stages
+                  FunnelBase = funnelBase
+                  Steps = steps
+                  MoverThreshold = moverThreshold
+                  RowField = rowField
+                  ColumnField = columnField
+                  Inertia = inertia
                   OnPointClick = onPointClick
                   Stacked = stacked }
         | Error e, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _

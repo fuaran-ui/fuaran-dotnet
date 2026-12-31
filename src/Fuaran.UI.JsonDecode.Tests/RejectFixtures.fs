@@ -2723,6 +2723,35 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.regions[0].key"
         IsOp = false
         Description = "A map region with no key for a row to name (Phase 3131)" }
+      // Phase 2656 (D106) — promoted statistical and comparison chart slots.
+      { Id = "reject-chart-funnel-base-unknown"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","funnelBase":"Cumulative","kind":"NestedFunnel","source":{"$type":"Static","value":[]},"xField":"s","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.funnelBase"
+        IsOp = false
+        Description = "A NestedFunnel funnelBase outside Reach | Conversion (Phase 2656)" }
+      { Id = "reject-chart-waterfall-step-kind-unknown"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Waterfall","source":{"$type":"Static","value":[]},"steps":[{"key":"Open","kind":"Balance"}],"xField":"s","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.UNKNOWN_DU_CASE
+        ExpectedPath = "$.kind.steps[0].kind"
+        IsOp = false
+        Description = "A Waterfall step kind outside Start | Delta | Subtotal | Total (Phase 2656)" }
+      { Id = "reject-chart-waterfall-step-no-key"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","kind":"Waterfall","source":{"$type":"Static","value":[]},"steps":[{"kind":"Start"}],"xField":"s","yFields":["v"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.MISSING_FIELD
+        ExpectedPath = "$.kind.steps[0].key"
+        IsOp = false
+        Description = "A Waterfall step entry missing its required key (Phase 2656)" }
+      { Id = "reject-chart-inertia-text"
+        Json =
+          """{"id":"x","kind":{"$type":"Chart","columnField":"c","inertia":[0.6,"25%"],"kind":"CorrespondenceMap","rowField":"r","source":{"$type":"Static","value":[]},"xField":"x","yFields":["y"]},"state":{},"style":{"emphasis":"Normal","tone":"Default","weight":"Standard"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.inertia[1]"
+        IsOp = false
+        Description = "A CorrespondenceMap inertia share written as formatted text rather than a number (Phase 2656)" }
       // ─── Phase 1122 — the timed-advance interval's POSITIVE floor ─────
       //
       // Three vectors, and each pins a different way the slot can be got

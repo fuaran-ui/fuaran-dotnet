@@ -95,6 +95,72 @@ module ChartMarks =
             Unmatched: int
         }
 
+    /// One mirrored category row of a `Fan` chart (Phase 2656, D106).
+    type FanSlice =
+        { Name: string
+          Primary: float option
+          Mirrored: float option
+          Withheld: bool
+          Row: int }
+
+    type FanSlices =
+        { Slices: FanSlice list
+          Incomplete: int }
+
+    /// One stage of a `NestedFunnel` chart (Phase 2656, D106).
+    type FunnelStage =
+        { Name: string
+          Primary: float option
+          Reference: float option
+          Withheld: bool
+          Row: int }
+
+    type FunnelStages =
+        { Stages: FunnelStage list
+          Unmatched: int
+          Incomplete: int }
+
+    /// One paired category or entity row of a `Dumbbell` or `Slope` chart (Phase 2656, D106).
+    type PairedRow =
+        { Name: string
+          First: float option
+          Second: float option
+          Interval: (float * float) option
+          Withheld: bool
+          Row: int }
+
+    type PairedRows =
+        { Rows: PairedRow list
+          Incomplete: int }
+
+    /// One step bar of a `Waterfall` bridge (Phase 2656, D106).
+    type WaterfallBar =
+        { Name: string
+          Kind: WaterfallStepKind
+          Value: float option
+          From: float
+          To: float
+          Withheld: bool
+          Row: int }
+
+    type WaterfallBars =
+        { Bars: WaterfallBar list
+          Incomplete: int }
+
+    /// One row or column entity (or fidelity-ring vertex) of a `CorrespondenceMap` (Phase 2656, D106).
+    type BiplotPoint =
+        { Label: string
+          IsColumn: bool
+          X: float option
+          Y: float option
+          PathOrder: float option
+          Withheld: bool
+          Row: int }
+
+    type BiplotPoints =
+        { Points: BiplotPoint list
+          Incomplete: int }
+
     /// The most regions a map holds.
     [<Literal>]
     let MaxRegions = 2000
@@ -111,14 +177,20 @@ module ChartMarks =
 
     // ── What a chart names ──────────────────────────────────────────────────
 
-    /// Whether a kind is one of the five read here.
+    /// Whether a kind is one of the mark kinds read here.
     let isOne (kind: ChartKind) : bool =
         match kind with
         | ChartKind.BoxPlot
         | ChartKind.RangeBar
         | ChartKind.Treemap
         | ChartKind.Sankey
-        | ChartKind.Choropleth -> true
+        | ChartKind.Choropleth
+        | ChartKind.Fan
+        | ChartKind.NestedFunnel
+        | ChartKind.Dumbbell
+        | ChartKind.Waterfall
+        | ChartKind.Slope
+        | ChartKind.CorrespondenceMap -> true
         | _ -> false
 
     /// The columns that say which mark a row is, in the order a table reads them: a
@@ -127,6 +199,9 @@ module ChartMarks =
         match spec.Kind, spec.YFields with
         | ChartKind.Treemap, _ -> Option.toList spec.GroupField @ [ spec.XField ]
         | ChartKind.Sankey, target :: _ -> [ spec.XField; target ]
+        | ChartKind.CorrespondenceMap, _ ->
+            [ yield! Option.toList spec.RowField; yield! Option.toList spec.ColumnField ]
+            |> List.filter ((<>) "")
         | _ -> [ spec.XField ]
 
     /// The columns that say WHERE a row was drawn, which a withheld row still is: the names
@@ -147,9 +222,17 @@ module ChartMarks =
 
     /// The columns that hold what a mark is worth, in the same order.
     let valuesOf (spec: ChartSpec<'Msg>) : string list =
+        let iv =
+            match spec.Interval with
+            | Some i -> [ i.Low; i.High ]
+            | None -> []
+
         match spec.Kind, spec.YFields with
         | ChartKind.Sankey, _ :: values -> values
         | ChartKind.BoxPlot, five -> five @ Option.toList spec.OutlierField
+        | (ChartKind.Fan | ChartKind.NestedFunnel), values -> values @ Option.toList spec.Series2
+        | (ChartKind.Dumbbell | ChartKind.Slope), values -> values @ Option.toList spec.Series2 @ iv
+        | ChartKind.CorrespondenceMap, values -> spec.XField :: values @ Option.toList spec.PathField
         | _, values -> values
 
     /// Whether a range bar's two ends are dates or instants: its value axis is declared
@@ -192,6 +275,26 @@ module ChartMarks =
         | ChartKind.Sankey ->
             needs 2 "a flow has an end and a size, so name the columns of its target and its value, in that order"
         | ChartKind.Choropleth -> needs 1 "a region has one fill, so name the one column that holds its value"
+        | ChartKind.Fan ->
+            needs
+                1
+                "a fan compares two series across its vertical, so name the clockwise column in yFields and the mirrored column in series2"
+        | ChartKind.NestedFunnel ->
+            needs
+                1
+                "a funnel measures one primary stage series in yFields (and an optional reference outline in series2)"
+        | ChartKind.Dumbbell ->
+            needs
+                1
+                "a dumbbell joins two series per category, so name the primary column in yFields and the paired column in series2"
+        | ChartKind.Waterfall ->
+            needs 1 "a waterfall decomposes one value column step by step, so name that one column in yFields"
+        | ChartKind.Slope ->
+            needs
+                1
+                "a slope chart joins two periods per entity, so name the first period in yFields and the second in series2"
+        | ChartKind.CorrespondenceMap ->
+            needs 1 "a correspondence map plots Dimension 1 from xField and Dimension 2 from one column in yFields"
         | _ -> None
 
     /// A name as a refusal quotes it.
@@ -283,6 +386,129 @@ module ChartMarks =
                         sprintf "has %d regions with the key %s; each needs its own" count (quoted key))
 
                 spec.Regions |> List.tryPick outlineProblem |> Option.orElseWith twice
+
+    /// What is wrong with the kind-specific members a promoted chart states (Phase 2656, D106),
+    /// whatever its rows hold: `(memberPath, problem)` or `None`.
+    let promotedSpecProblem (spec: ChartSpec<'Msg>) : (string * string) option =
+        let blank (opt: string option) =
+            match opt with
+            | None
+            | Some "" -> true
+            | _ -> false
+
+        match spec.Kind with
+        | ChartKind.Fan ->
+            if blank spec.Series2 then
+                Some(
+                    "series2",
+                    "names no series2; a fan mirrors two share series about its vertical, so name the mirrored column in series2"
+                )
+            else
+                None
+        | ChartKind.Dumbbell ->
+            if blank spec.Series2 then
+                Some(
+                    "series2",
+                    "names no series2; a dumbbell joins two series per category, so name the paired column in series2"
+                )
+            else
+                None
+        | ChartKind.Slope ->
+            if blank spec.Series2 then
+                Some(
+                    "series2",
+                    "names no series2; a slope chart compares two periods per entity, so name the second period in series2"
+                )
+            elif
+                spec.MoverThreshold
+                |> Option.exists (fun t -> System.Double.IsNaN t || System.Double.IsInfinity t || t < 0.0)
+            then
+                Some(
+                    "moverThreshold",
+                    "declares a moverThreshold that is below zero or not a finite number; state a finite threshold >= 0"
+                )
+            else
+                None
+        | ChartKind.NestedFunnel ->
+            if spec.Series2 = Some "" then
+                Some("series2", "declares an empty series2; name the reference entity's column, or drop series2")
+            else
+                match spec.Stages with
+                | None -> None
+                | Some stages ->
+                    if stages.Length < 2 then
+                        Some(
+                            "stages",
+                            sprintf
+                                "states %d %s in stages; a funnel needs at least 2 nested stages"
+                                stages.Length
+                                (if stages.Length = 1 then "stage" else "stages")
+                        )
+                    elif stages |> List.exists ((=) "") then
+                        Some("stages", "states an empty stage name in stages; give every stage a name")
+                    else
+                        stages
+                        |> List.countBy id
+                        |> List.tryFind (fun (_, count) -> count > 1)
+                        |> Option.map (fun (dup, count) ->
+                            "stages",
+                            sprintf "names stage %s %d times in stages; each stage appears once" (quoted dup) count)
+        | ChartKind.Waterfall ->
+            match spec.Steps with
+            | None -> None
+            | Some steps ->
+                if steps |> List.exists (fun s -> s.Key = "") then
+                    Some("steps", "has a step in steps with no key, which no row can name")
+                else
+                    steps
+                    |> List.countBy _.Key
+                    |> List.tryFind (fun (_, count) -> count > 1)
+                    |> Option.map (fun (dup, count) ->
+                        "steps",
+                        sprintf
+                            "has %d entries in steps with the key %s; each step needs at most one role"
+                            count
+                            (quoted dup))
+        | ChartKind.CorrespondenceMap ->
+            if blank spec.RowField then
+                Some(
+                    "rowField",
+                    "names no rowField; a correspondence map plots row and column entities together, so name the row-entity column in rowField"
+                )
+            elif blank spec.ColumnField then
+                Some(
+                    "columnField",
+                    "names no columnField; a correspondence map plots row and column entities together, so name the column-entity column in columnField"
+                )
+            else
+                match spec.Inertia with
+                | None -> None
+                | Some shares ->
+                    if shares.Length <> 2 then
+                        Some(
+                            "inertia",
+                            sprintf
+                                "states %d inertia %s; state exactly 2 shares [dim1, dim2]"
+                                shares.Length
+                                (if shares.Length = 1 then "share" else "shares")
+                        )
+                    elif
+                        shares
+                        |> List.exists (fun s ->
+                            System.Double.IsNaN s || System.Double.IsInfinity s || not (s > 0.0 && s <= 1.0))
+                    then
+                        Some(
+                            "inertia",
+                            "states an inertia share outside (0, 1]; each axis explains a positive share at most 1"
+                        )
+                    elif shares.[0] + shares.[1] > 1.0 + 1e-6 then
+                        Some(
+                            "inertia",
+                            "states two inertia shares whose sum exceeds 1; the two axes together cannot explain more than 100% of total inertia"
+                        )
+                    else
+                        None
+        | _ -> None
 
     // ── Reading the rows ────────────────────────────────────────────────────
 
@@ -686,17 +912,412 @@ module ChartMarks =
                       Unmatched = unmatched.Length }
         | _ -> Ok { Places = []; Unmatched = 0 }
 
+    let private canonicalSumText (v: float) : string =
+        let rounded =
+            if abs v < 1e-12 then
+                0.0
+            else
+                let mag = floor (abs v * 1e6 + 0.5) / 1e6
+                if v < 0.0 then -mag else mag
+
+        Fuaran.Core.Canonical.write Fuaran.Core.Rendering.CrossHost (Fuaran.Core.JFloat rounded)
+
+    /// Duplicate key check over `xField`, returning the first repeated key and its count.
+    let private duplicateKey (spec: ChartSpec<'Msg>) (rows: Row list) (what: string) : string option =
+        rows
+        |> List.map (fun row -> text row spec.XField)
+        |> List.countBy id
+        |> List.tryFind (fun (_, count) -> count > 1)
+        |> Option.map (fun (key, count) -> sprintf "has %d rows for %s; %s" count (quoted key) what)
+
+    /// A `Fan`'s mirrored category rows (Phase 2656, D106).
+    let fanSlices (spec: ChartSpec<'Msg>) (rows: Row list) : Result<FanSlices, string> =
+        match spec.YFields, spec.Series2 with
+        | [ primaryField ], Some mirroredField when mirroredField <> "" ->
+            match duplicateKey spec rows "a fan gives each category one mirrored pair" with
+            | Some err -> Error err
+            | None ->
+                let read =
+                    rows
+                    |> List.mapi (fun i row ->
+                        let name = text row spec.XField
+                        let withheld = isWithheld spec row
+                        let p = if withheld then None else number row primaryField
+                        let m = if withheld then None else number row mirroredField
+
+                        row,
+                        { Name = name
+                          Primary = p
+                          Mirrored = m
+                          Withheld = withheld
+                          Row = i })
+
+                let negative =
+                    read
+                    |> List.tryPick (fun (row, s) ->
+                        match s.Primary, s.Mirrored with
+                        | Some v, _ when v < 0.0 -> Some(text row primaryField, s.Name)
+                        | _, Some v when v < 0.0 -> Some(text row mirroredField, s.Name)
+                        | _ -> None)
+
+                match negative with
+                | Some(valText, name) ->
+                    Error(
+                        sprintf
+                            "holds the negative share %s for %s; a fan wedge has no meaning below zero"
+                            valText
+                            (quoted name)
+                    )
+                | None ->
+                    let slices = List.map snd read
+
+                    let incomplete =
+                        slices
+                        |> List.filter (fun s -> not s.Withheld && s.Primary.IsNone && s.Mirrored.IsNone)
+                        |> List.length
+
+                    Ok
+                        { Slices = slices
+                          Incomplete = incomplete }
+        | _ -> Ok { Slices = []; Incomplete = 0 }
+
+    /// A `NestedFunnel`'s ordered stage ladder (Phase 2656, D106).
+    let funnelStages (spec: ChartSpec<'Msg>) (rows: Row list) : Result<FunnelStages, string> =
+        match spec.YFields with
+        | [ primaryField ] ->
+            match duplicateKey spec rows "a funnel gives each stage one row" with
+            | Some err -> Error err
+            | None ->
+                let indexed = rows |> List.mapi (fun i row -> text row spec.XField, (i, row))
+                let byKey = Map.ofList indexed
+
+                let orderedR =
+                    match spec.Stages with
+                    | Some declared ->
+                        match declared |> List.tryFind (fun k -> not (Map.containsKey k byKey)) with
+                        | Some missing -> Error(sprintf "names stage %s in stages, which no row holds" (quoted missing))
+                        | None ->
+                            let chosen = declared |> List.map (fun k -> k, byKey.[k])
+                            let chosenSet = Set.ofList declared
+
+                            let unmatched =
+                                indexed
+                                |> List.filter (fun (k, _) -> not (Set.contains k chosenSet))
+                                |> List.length
+
+                            Ok(chosen, unmatched)
+                    | None ->
+                        if rows.Length = 1 then
+                            Error "has 1 stage; a funnel needs at least 2 nested stages"
+                        else
+                            Ok(indexed, 0)
+
+                match orderedR with
+                | Error err -> Error err
+                | Ok(ordered, unmatched) ->
+                    let refField =
+                        match spec.Series2 with
+                        | Some f when f <> "" -> Some f
+                        | _ -> None
+
+                    let checkLadder (col: string) : string option =
+                        let mutable prev: (string * string * float) option = None
+                        let mutable err: string option = None
+
+                        for (name, (_, row)) in ordered do
+                            if err.IsNone && not (isWithheld spec row) then
+                                match number row col with
+                                | None -> ()
+                                | Some v when v < 0.0 ->
+                                    err <-
+                                        Some(
+                                            sprintf
+                                                "holds the negative value %s at stage %s; a funnel stage cannot be below zero"
+                                                (text row col)
+                                                (quoted name)
+                                        )
+                                | Some v ->
+                                    match prev with
+                                    | Some(prevName, prevText, prevVal) when v > prevVal + 1e-9 ->
+                                        err <-
+                                            Some(
+                                                sprintf
+                                                    "is not nested: stage %s (%s) exceeds earlier stage %s (%s)"
+                                                    (quoted name)
+                                                    (text row col)
+                                                    (quoted prevName)
+                                                    prevText
+                                            )
+                                    | _ -> prev <- Some(name, text row col, v)
+
+                        err
+
+                    match
+                        checkLadder primaryField
+                        |> Option.orElseWith (fun () -> refField |> Option.bind checkLadder)
+                    with
+                    | Some err -> Error err
+                    | None ->
+                        let stages =
+                            ordered
+                            |> List.map (fun (name, (i, row)) ->
+                                let withheld = isWithheld spec row
+
+                                { Name = name
+                                  Primary = if withheld then None else number row primaryField
+                                  Reference =
+                                    if withheld then
+                                        None
+                                    else
+                                        refField |> Option.bind (number row)
+                                  Withheld = withheld
+                                  Row = i })
+
+                        let incomplete =
+                            stages
+                            |> List.filter (fun s -> not s.Withheld && s.Primary.IsNone)
+                            |> List.length
+
+                        Ok
+                            { Stages = stages
+                              Unmatched = unmatched
+                              Incomplete = incomplete }
+        | _ ->
+            Ok
+                { Stages = []
+                  Unmatched = 0
+                  Incomplete = 0 }
+
+    let private pairedRows (what: string) (spec: ChartSpec<'Msg>) (rows: Row list) : Result<PairedRows, string> =
+        match spec.YFields, spec.Series2 with
+        | [ firstField ], Some secondField when secondField <> "" ->
+            match duplicateKey spec rows what with
+            | Some err -> Error err
+            | None ->
+                let read =
+                    rows
+                    |> List.mapi (fun i row ->
+                        let withheld = isWithheld spec row
+                        let a = if withheld then None else number row firstField
+                        let b = if withheld then None else number row secondField
+
+                        let iv =
+                            if withheld then
+                                None
+                            else
+                                match spec.Interval with
+                                | Some interval ->
+                                    match number row interval.Low, number row interval.High with
+                                    | Some lo, Some hi -> Some(min lo hi, max lo hi)
+                                    | _ -> None
+                                | None -> None
+
+                        { Name = text row spec.XField
+                          First = a
+                          Second = b
+                          Interval = iv
+                          Withheld = withheld
+                          Row = i })
+
+                let incomplete =
+                    read
+                    |> List.filter (fun r -> not r.Withheld && (r.First.IsNone || r.Second.IsNone))
+                    |> List.length
+
+                Ok { Rows = read; Incomplete = incomplete }
+        | _ -> Ok { Rows = []; Incomplete = 0 }
+
+    /// A `Dumbbell`'s paired category rows (Phase 2656, D106).
+    let dumbbells (spec: ChartSpec<'Msg>) (rows: Row list) : Result<PairedRows, string> =
+        pairedRows "a dumbbell gives each category one pair" spec rows
+
+    /// A `Slope` chart's two-period entity rows (Phase 2656, D106).
+    let slopes (spec: ChartSpec<'Msg>) (rows: Row list) : Result<PairedRows, string> =
+        pairedRows "a slope chart gives each entity one line" spec rows
+
+    /// A `Waterfall`'s additive step bars, checking exact reconciliation at `Subtotal` and
+    /// `Total` steps whenever no contributing step is withheld or missing (Phase 2656, D106).
+    let waterfallSteps (spec: ChartSpec<'Msg>) (rows: Row list) : Result<WaterfallBars, string> =
+        match spec.YFields with
+        | [ valueField ] ->
+            match duplicateKey spec rows "a waterfall gives each step one bar" with
+            | Some err -> Error err
+            | None ->
+                let roles =
+                    spec.Steps
+                    |> Option.defaultValue []
+                    |> List.map (fun s -> s.Key, s.Kind)
+                    |> Map.ofList
+
+                let mutable running = 0.0
+                let mutable tainted = false
+                let mutable err: string option = None
+                let bars = ResizeArray<WaterfallBar>()
+
+                rows
+                |> List.iteri (fun i row ->
+                    if err.IsNone then
+                        let name = text row spec.XField
+
+                        let kind = Map.tryFind name roles |> Option.defaultValue WaterfallStepKind.Delta
+
+                        let withheld = isWithheld spec row
+                        let v = if withheld then None else number row valueField
+
+                        if kind = WaterfallStepKind.Start && i > 0 then
+                            err <-
+                                Some(
+                                    sprintf
+                                        "places Start step %s after the opening step; Start may appear only first"
+                                        (quoted name)
+                                )
+                        else
+                            match withheld, v, kind with
+                            | true, _, _
+                            | false, None, _ ->
+                                tainted <- true
+
+                                bars.Add
+                                    { Name = name
+                                      Kind = kind
+                                      Value = None
+                                      From = running
+                                      To = running
+                                      Withheld = withheld
+                                      Row = i }
+                            | false, Some value, WaterfallStepKind.Start ->
+                                running <- value
+                                tainted <- false
+
+                                bars.Add
+                                    { Name = name
+                                      Kind = kind
+                                      Value = Some value
+                                      From = 0.0
+                                      To = value
+                                      Withheld = false
+                                      Row = i }
+                            | false, Some value, WaterfallStepKind.Delta ->
+                                let from = running
+                                running <- running + value
+
+                                bars.Add
+                                    { Name = name
+                                      Kind = kind
+                                      Value = Some value
+                                      From = from
+                                      To = running
+                                      Withheld = false
+                                      Row = i }
+                            | false, Some value, (WaterfallStepKind.Subtotal | WaterfallStepKind.Total) ->
+                                let tol = 1e-6 * max 1.0 (max (abs running) (abs value))
+
+                                if not tainted && abs (running - value) > tol then
+                                    err <-
+                                        Some(
+                                            sprintf
+                                                "does not reconcile at %s: the steps sum to %s, not %s"
+                                                (quoted name)
+                                                (canonicalSumText running)
+                                                (text row valueField)
+                                        )
+                                else
+                                    running <- value
+                                    tainted <- false
+
+                                    bars.Add
+                                        { Name = name
+                                          Kind = kind
+                                          Value = Some value
+                                          From = 0.0
+                                          To = value
+                                          Withheld = false
+                                          Row = i })
+
+                match err with
+                | Some e -> Error e
+                | None ->
+                    let list = List.ofSeq bars
+
+                    let incomplete =
+                        list |> List.filter (fun b -> not b.Withheld && b.Value.IsNone) |> List.length
+
+                    Ok { Bars = list; Incomplete = incomplete }
+        | _ -> Ok { Bars = []; Incomplete = 0 }
+
+    /// A `CorrespondenceMap`'s row entities, column entities, and fidelity-ring vertices
+    /// (Phase 2656, D106).
+    let correspondencePoints (spec: ChartSpec<'Msg>) (rows: Row list) : Result<BiplotPoints, string> =
+        match spec.YFields, spec.RowField, spec.ColumnField with
+        | [ yField ], Some rowField, Some colField when rowField <> "" && colField <> "" ->
+            let mutable err: string option = None
+            let points = ResizeArray<BiplotPoint>()
+
+            rows
+            |> List.iteri (fun i row ->
+                if err.IsNone then
+                    let withheld = isWithheld spec row
+                    let rName = text row rowField
+                    let cName = text row colField
+
+                    if not withheld && rName <> "" && cName <> "" then
+                        err <-
+                            Some(
+                                sprintf
+                                    "names both row %s and column %s on one row; give each row either a rowField label or a columnField label"
+                                    (quoted rName)
+                                    (quoted cName)
+                            )
+                    else
+                        let x = if withheld then None else number row spec.XField
+                        let y = if withheld then None else number row yField
+
+                        let pathOrder =
+                            if withheld then
+                                None
+                            else
+                                spec.PathField |> Option.bind (number row)
+
+                        points.Add
+                            { Label = if cName <> "" then cName else rName
+                              IsColumn = cName <> ""
+                              X = x
+                              Y = y
+                              PathOrder = pathOrder
+                              Withheld = withheld
+                              Row = i })
+
+            match err with
+            | Some e -> Error e
+            | None ->
+                let list = List.ofSeq points
+
+                let incomplete =
+                    list
+                    |> List.filter (fun p -> not p.Withheld && (p.X.IsNone || p.Y.IsNone))
+                    |> List.length
+
+                Ok
+                    { Points = list
+                      Incomplete = incomplete }
+        | _ -> Ok { Points = []; Incomplete = 0 }
+
     /// Every number a chart draws on its value axis from the rows, with its column and the
     /// row it stands in: what a logarithmic axis must be able to place.
     let axisNumbers (spec: ChartSpec<'Msg>) (rows: Row list) : (string * Row * float) list =
-        [ for field in spec.YFields @ Option.toList spec.OutlierField do
+        let iv =
+            match spec.Interval with
+            | Some i -> [ i.Low; i.High ]
+            | None -> []
+
+        [ for field in spec.YFields @ Option.toList spec.OutlierField @ Option.toList spec.Series2 @ iv do
               for row in rows do
                   if not (isWithheld spec row) then
                       match number row field with
                       | Some v -> yield field, row, v
                       | None -> () ]
 
-    /// What is wrong with a chart of one of the five kinds over `rows`, or `None`.
+    /// What is wrong with a chart of one of the mark kinds over `rows`, or `None`.
     let problem (spec: ChartSpec<'Msg>) (rows: Row list) : string option =
         let refused (answer: Result<'T, string>) =
             match answer with
@@ -705,6 +1326,7 @@ module ChartMarks =
 
         fieldProblem spec
         |> Option.orElseWith (fun () -> regionProblem spec)
+        |> Option.orElseWith (fun () -> promotedSpecProblem spec |> Option.map snd)
         |> Option.orElseWith (fun () ->
             match spec.Kind with
             | ChartKind.BoxPlot -> groups spec rows |> refused
@@ -712,4 +1334,10 @@ module ChartMarks =
             | ChartKind.Treemap -> tiles spec rows |> refused
             | ChartKind.Sankey -> flows spec rows |> refused
             | ChartKind.Choropleth -> places spec rows |> refused
+            | ChartKind.Fan -> fanSlices spec rows |> refused
+            | ChartKind.NestedFunnel -> funnelStages spec rows |> refused
+            | ChartKind.Dumbbell -> dumbbells spec rows |> refused
+            | ChartKind.Waterfall -> waterfallSteps spec rows |> refused
+            | ChartKind.Slope -> slopes spec rows |> refused
+            | ChartKind.CorrespondenceMap -> correspondencePoints spec rows |> refused
             | _ -> None)

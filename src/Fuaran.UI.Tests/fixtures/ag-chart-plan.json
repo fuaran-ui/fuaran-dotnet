@@ -183,5 +183,11 @@
 {"case":"Treemap","community":{"fallback":["treemap"]},"enterprise":{"fallback":["treemap"]}},
 {"case":"Sankey","community":{"fallback":["sankey"]},"enterprise":{"fallback":["sankey"]}},
 {"case":"Choropleth","community":{"fallback":["choropleth"]},"enterprise":{"fallback":["choropleth"]}},
+{"case":"Fan","community":{"fallback":["fan"]},"enterprise":{"fallback":["fan"]}},
+{"case":"NestedFunnel","community":{"fallback":["nested-funnel"]},"enterprise":{"fallback":["nested-funnel"]}},
+{"case":"Dumbbell","community":{"fallback":["dumbbell"]},"enterprise":{"fallback":["dumbbell"]}},
+{"case":"Waterfall","community":{"fallback":["waterfall"]},"enterprise":{"fallback":["waterfall"]}},
+{"case":"Slope","community":{"fallback":["slope"]},"enterprise":{"fallback":["slope"]}},
+{"case":"CorrespondenceMap","community":{"fallback":["correspondence-map"]},"enterprise":{"fallback":["correspondence-map"]}},
 {"case":"Bar, two channels AG has none of","community":{"fallback":["withheld-field","facet-field"]},"enterprise":{"fallback":["withheld-field","facet-field"]}}
 ]

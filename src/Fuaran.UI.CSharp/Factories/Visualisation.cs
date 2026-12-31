@@ -104,6 +104,21 @@ public static partial class Fuaran
                 options.GroupField is { } gf ? Fs.Some(gf) : Fs.None<string>(),
                 // Phase 3131 — the outlines a map colours.
                 Fs.List((options.Regions ?? Enumerable.Empty<ChartRegion>()).Select(r => r.Inner)),
+                // Phase 2656 — statistical and comparison chart members (D106).
+                options.Series2 is { } s2 ? Fs.Some(s2) : Fs.None<string>(),
+                options.Stages is { } stg
+                    ? Fs.Some(Fs.List(stg))
+                    : Fs.None<Microsoft.FSharp.Collections.FSharpList<string>>(),
+                options.FunnelBase is { } fb ? Fs.Some(fb.ToFs()) : Fs.None<FsGen.FunnelBase>(),
+                options.Steps is { } stp
+                    ? Fs.Some(Fs.List(stp.Select(s => s.Inner)))
+                    : Fs.None<Microsoft.FSharp.Collections.FSharpList<FsGen.WaterfallStep>>(),
+                options.MoverThreshold is { } mt ? Fs.Some(mt) : Fs.None<double>(),
+                options.RowField is { } rf ? Fs.Some(rf) : Fs.None<string>(),
+                options.ColumnField is { } cf ? Fs.Some(cf) : Fs.None<string>(),
+                options.Inertia is { } ine
+                    ? Fs.Some(Fs.List(ine))
+                    : Fs.None<Microsoft.FSharp.Collections.FSharpList<double>>(),
                 Fs.None<Microsoft.FSharp.Core.FSharpFunc<FsRow, FsAction>>())));
 
     /// <summary>A static (non-data-bound) HTML table.</summary>
@@ -397,6 +412,34 @@ public sealed record ChartOptions
     /// <summary>The regions a <see cref="ChartKind.Choropleth"/> colours (Phase 3131), in the
     /// order a reader walks them.</summary>
     public IEnumerable<ChartRegion>? Regions { get; init; }
+
+    /// <summary>The second paired or mirrored value column (Phase 2656): required on
+    /// <see cref="ChartKind.Fan"/>, <see cref="ChartKind.Dumbbell"/> and
+    /// <see cref="ChartKind.Slope"/>, and optional on <see cref="ChartKind.NestedFunnel"/>.</summary>
+    public string? Series2 { get; init; }
+
+    /// <summary>The ordered stage ladder of a <see cref="ChartKind.NestedFunnel"/> (Phase 2656).</summary>
+    public IEnumerable<string>? Stages { get; init; }
+
+    /// <summary>Denominator mode of a <see cref="ChartKind.NestedFunnel"/> (Phase 2656).</summary>
+    public FunnelBase? FunnelBase { get; init; }
+
+    /// <summary>Step role declarations of a <see cref="ChartKind.Waterfall"/> (Phase 2656).</summary>
+    public IEnumerable<WaterfallStep>? Steps { get; init; }
+
+    /// <summary>Non-negative absolute delta threshold highlighting movers on a
+    /// <see cref="ChartKind.Slope"/> chart (Phase 2656).</summary>
+    public double? MoverThreshold { get; init; }
+
+    /// <summary>Row-entity label column of a <see cref="ChartKind.CorrespondenceMap"/> (Phase 2656).</summary>
+    public string? RowField { get; init; }
+
+    /// <summary>Column-entity label column of a <see cref="ChartKind.CorrespondenceMap"/> (Phase 2656).</summary>
+    public string? ColumnField { get; init; }
+
+    /// <summary>Two-element explained-inertia shares <c>[dim1, dim2]</c> of a
+    /// <see cref="ChartKind.CorrespondenceMap"/> (Phase 2656).</summary>
+    public IEnumerable<double>? Inertia { get; init; }
 
     /// <summary>The colour scale of a heatmap's or a map's values. Unset is sequential, over
     /// the values drawn.</summary>

@@ -142,6 +142,34 @@ Module GapClosureSlots
             h.Check("3131: a region that cannot be read is refused by name", refused.Contains("""N"""), refused)
         Next
 
+        ' ── Phase 2656 — six statistical and comparison chart kinds (D106) ──────
+        Dim funnel = FuaranXml.Encode(<Chart id="c" kind="NestedFunnel" x-field="stage" y-fields="reach" series2="peer" stages="Aware|Trial|Repeat" funnel-base="Conversion"/>)
+        h.Check("2656: a nested funnel reaches the wire",
+                funnel.Contains("""kind"":""NestedFunnel""") AndAlso
+                funnel.Contains("""series2"":""peer""") AndAlso
+                funnel.Contains("""stages"":[""Aware"",""Trial"",""Repeat""]") AndAlso
+                funnel.Contains("""funnelBase"":""Conversion"""), funnel)
+
+        Dim waterfall = FuaranXml.Encode(<Chart id="c" kind="Waterfall" x-field="step" y-fields="delta">
+                                             <Step key="Opening" kind="Start"/>
+                                             <Step key="Closing" kind="Total"/>
+                                         </Chart>)
+        h.Check("2656: a waterfall's steps reach the wire",
+                waterfall.Contains("""kind"":""Waterfall""") AndAlso
+                waterfall.Contains("""steps"":[{""key"":""Opening"",""kind"":""Start""},{""key"":""Closing"",""kind"":""Total""}]"), waterfall)
+
+        Dim biplot = FuaranXml.Encode(<Chart id="c" kind="CorrespondenceMap" x-field="dim1" y-fields="dim2" row-field="brand" column-field="trait" inertia="0.62|0.24"/>)
+        h.Check("2656: a correspondence map reaches the wire",
+                biplot.Contains("""kind"":""CorrespondenceMap""") AndAlso
+                biplot.Contains("""rowField"":""brand""") AndAlso
+                biplot.Contains("""columnField"":""trait""") AndAlso
+                biplot.Contains("""inertia"":[0.62,0.24]"), biplot)
+
+        Dim slope = FuaranXml.Encode(<Chart id="c" kind="Slope" x-field="entity" y-fields="q1" series2="q2" mover-threshold="4.5"/>)
+        h.Check("2656: a slope chart reaches the wire",
+                slope.Contains("""kind"":""Slope""") AndAlso
+                slope.Contains("""moverThreshold"":4.5"), slope)
+
     End Sub
 
 End Module

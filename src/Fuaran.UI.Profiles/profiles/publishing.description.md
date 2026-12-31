@@ -11,7 +11,7 @@ Present a self-contained data figure, statistical table or annotated summary ove
 
 - **`Box`** — required: `children`, `layout`; optional: `breakBefore`, `heading`, `keepTogether`, `role`
 - **`Callout`** — required: `body`; optional: `heading`, `icon`
-- **`Chart`** — required: `kind`, `source`, `xField`, `yFields`; optional: `annotations`, `binEndField`, `centreLabel`, `curve`, `dataLabels`, `exportable`, `facetField`, `factField`, `groupField`, `innerRadius`, `interval`, `legendPosition`, `markers`, `normalized`, `orientation`, `outlierField`, `pathField`, `scale`, `series`, `sizeField`, `sortBy`, `stacked`, `subtitle`, `title`, `valueFormat`, `withheldField`, `xScale`, `xTitle`, `y2Format`, `y2Scale`, `y2Title`, `yScale`, `yTitle`
+- **`Chart`** — required: `kind`, `source`, `xField`, `yFields`; optional: `annotations`, `binEndField`, `centreLabel`, `columnField`, `curve`, `dataLabels`, `exportable`, `facetField`, `factField`, `funnelBase`, `groupField`, `inertia`, `innerRadius`, `interval`, `legendPosition`, `markers`, `moverThreshold`, `normalized`, `orientation`, `outlierField`, `pathField`, `rowField`, `scale`, `series`, `series2`, `sizeField`, `sortBy`, `stacked`, `stages`, `steps`, `subtitle`, `title`, `valueFormat`, `withheldField`, `xScale`, `xTitle`, `y2Format`, `y2Scale`, `y2Title`, `yScale`, `yTitle`
 - **`DataGrid`** — required: `columns`, `source`; optional: `defaultSort`, `exportable`, `keepRowsTogether`, `repeatHeader`, `rowKeyField`
 - **`Fact`** — required: `label`, `value`; optional: `help`, `icon`, `reference`
 - **`Heading`** — required: `level`, `text`

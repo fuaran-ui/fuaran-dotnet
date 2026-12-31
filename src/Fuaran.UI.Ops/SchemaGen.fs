@@ -661,7 +661,15 @@ let private defs: (string * J) list =
             "RangeBar"
             "Treemap"
             "Sankey"
-            "Choropleth" ]
+            "Choropleth"
+            "Fan"
+            "NestedFunnel"
+            "Dumbbell"
+            "Waterfall"
+            "Slope"
+            "CorrespondenceMap" ]
+      "FunnelBase", enumDef [ "Reach"; "Conversion" ]
+      "WaterfallStepKind", enumDef [ "Start"; "Delta"; "Subtotal"; "Total" ]
       "ChartLegendPosition", enumDef [ "Top"; "Right"; "Bottom"; "None"; "EndsWithSeries" ]
       "ChartDataLabels", enumDef [ "Off"; "Ends" ]
       "ChartXScale", enumDef [ "Category"; "Temporal"; "Instant" ]
@@ -2228,6 +2236,16 @@ let private defs: (string * J) list =
             "groupField", str
             // Phase 3131 (D96). What an outline must be is the validator's (FUARAN218).
             "regions", arrayOf (ref "ChartRegion")
+            // Phase 2656 (D106). Which kind reads each, and what its value or rows must be,
+            // is the validator's (FUARAN172, FUARAN218), not the schema's.
+            "series2", str
+            "stages", arrayOf str
+            "funnelBase", ref "FunnelBase"
+            "steps", arrayOf (ref "WaterfallStep")
+            "moverThreshold", number
+            "rowField", str
+            "columnField", str
+            "inertia", arrayOf number
             "onPointClick", closure ]
 
       "ChartInterval", record [ "low"; "high" ] [ "low", str; "high", str ]
@@ -2340,6 +2358,9 @@ let private defs: (string * J) list =
             "outline", arrayOf (arrayOf number)
             "label", ref "TextSource"
             "labelAt", ref "DrawPoint" ]
+
+      // Phase 2656 (D106) — one step role declaration of a waterfall bridge.
+      "WaterfallStep", record [ "key"; "kind" ] [ "key", str; "kind", ref "WaterfallStepKind" ]
 
       "MapMarker",
       record [ "label"; "latitude"; "longitude" ] [ "label", ref "TextSource"; "latitude", number; "longitude", number ]

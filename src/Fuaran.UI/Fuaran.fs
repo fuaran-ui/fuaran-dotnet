@@ -2248,6 +2248,10 @@ module Fuaran =
             Label = Some(TextSource.Literal label)
             LabelAt = Some { X = x; Y = y } }
 
+    /// Phase 2656 (D106) — one step-role declaration on a `Waterfall` chart (`ChartSpec.Steps`),
+    /// associating the step's `xField` key with `Start`, `Delta`, `Subtotal`, or `Total`.
+    let waterfallStep (key: string) (kind: WaterfallStepKind) : WaterfallStep = { Key = key; Kind = kind }
+
     /// Phase 3129 (D94) — a line across a chart that a reader may drag between `min` and
     /// `max`, resting at `value`; the number is held under `stateKey`.
     let movableLine (label: string) (stateKey: string) (min: float, max: float) (value: float) : ChartHandle =

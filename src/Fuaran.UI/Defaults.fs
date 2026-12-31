@@ -625,6 +625,14 @@ let chart<'Msg> : ChartSpec<'Msg> =
       OutlierField = Option.None
       GroupField = Option.None
       Regions = []
+      Series2 = Option.None
+      Stages = Option.None
+      FunnelBase = Option.None
+      Steps = Option.None
+      MoverThreshold = Option.None
+      RowField = Option.None
+      ColumnField = Option.None
+      Inertia = Option.None
       OnPointClick = Option.None
       Stacked = false }
 

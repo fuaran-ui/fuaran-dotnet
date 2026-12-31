@@ -53,6 +53,14 @@ Friend Module VisualisationMapping
                 .OutlierField = OptStr(el, "outlier-field"),
                 .GroupField = OptStr(el, "group-field"),
                 .Regions = ReadRegions(el),
+                .Series2 = OptStr(el, "series2"),
+                .Stages = ReadStages(el),
+                .FunnelBase = OptEnum(Of Csharp.FunnelBase)(el, "funnel-base"),
+                .Steps = ReadSteps(el),
+                .MoverThreshold = OptDoubleAttr(el, "mover-threshold"),
+                .RowField = OptStr(el, "row-field"),
+                .ColumnField = OptStr(el, "column-field"),
+                .Inertia = ReadInertia(el),
                 .Stacked = AttrBool(el, "stacked")})
 
         d("Table") = Function(el) Csharp.Fuaran.Table(
@@ -367,6 +375,50 @@ Friend Module VisualisationMapping
         Next
 
         Return found
+    End Function
+
+    ''' <summary>
+    ''' Phase 2656 — a funnel's ordered stage ladder (`stages="Aware|Trial|Repeat"`).
+    ''' Absent omits the slot on the wire.
+    ''' </summary>
+    Private Function ReadStages(el As XElement) As IEnumerable(Of String)
+        If Not HasAttr(el, "stages") Then Return Nothing
+        Return PipeList(Attr(el, "stages"))
+    End Function
+
+    ''' <summary>
+    ''' Phase 2656 — a waterfall's step roles (`&lt;Step key="Opening" kind="Start"/&gt;`).
+    ''' No children means an absent slot.
+    ''' </summary>
+    Private Function ReadSteps(el As XElement) As IEnumerable(Of Csharp.WaterfallStep)
+        Dim steps = ChildElements(el, "Step").Select(
+            Function(s) New Csharp.WaterfallStep(
+                Attr(s, "key"),
+                AsEnum(Of Csharp.WaterfallStepKind)(s, "kind", Csharp.WaterfallStepKind.Delta))).ToList()
+
+        If steps.Count = 0 Then Return Nothing
+        Return steps
+    End Function
+
+    ''' <summary>
+    ''' Phase 2656 — a correspondence map's explained-inertia shares (`inertia="0.62|0.24"`).
+    ''' Absent omits the slot; a non-numeric entry is refused by name.
+    ''' </summary>
+    Private Function ReadInertia(el As XElement) As IEnumerable(Of Double)
+        If Not HasAttr(el, "inertia") Then Return Nothing
+        Dim raw = Attr(el, "inertia")
+        Dim values = New List(Of Double)
+
+        For Each part In raw.Split({"|"c, ","c}, StringSplitOptions.RemoveEmptyEntries)
+            Dim parsed As Double
+            If Not Double.TryParse(part.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, parsed) Then
+                Throw New ArgumentException(
+                    $"<{el.Name.LocalName}> has '{part}' in inertia='{raw}'; each inertia share must be a number.")
+            End If
+            values.Add(parsed)
+        Next
+
+        Return values
     End Function
 
     ''' <summary>

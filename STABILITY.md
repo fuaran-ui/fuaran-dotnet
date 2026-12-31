@@ -7824,6 +7824,19 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 2656 (Six statistical and comparison chart kinds — `Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`, `Slope`, and `CorrespondenceMap`, `D106`)
+
+**Class: ADDITIVE (six new `ChartKind` cases — `Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`, `Slope`, `CorrespondenceMap` — plus identity enums `FunnelBase = Reach | Conversion` and `WaterfallStepKind = Start | Delta | Subtotal | Total`, non-discriminated record `WaterfallStep = { Key: string; Kind: WaterfallStepKind }`, and eight optional `ChartSpec<'Msg>` members `Series2`, `Stages`, `FunnelBase`, `Steps`, `MoverThreshold`, `RowField`, `ColumnField`, `Inertia`; rides the standing untagged `0.127.0` draft without raising its class).** Existing chart trees and every prior `chart-lowering/*` golden remain byte-identical.
+
+- **IDL, charter admission, and wire contract (`WIRE_FORMAT.md` §3.6.53 & §11.0, `docs/DECISIONS.md` `D106`, `docs/VOCABULARY.md`):**
+  - Widens `ChartKind` from 13 to 19 cases; adds `FunnelBase`, `WaterfallStepKind`, and `WaterfallStep`; and appends the eight optional members on `ChartSpec<'Msg>` (all omitted when `None`).
+  - F* structural proof twin (`proofs/Vocabulary.fst`, `proofs/VocabularyProofs.fst`) updated and verified for `ChartKind` (`19` cases), `FunnelBase`, `WaterfallStepKind`, `WaterfallStep`, and `Chart`'s 8 new optional slots.
+  - Corpus pins six `nodes/chart-*.json` round-trip documents, four `reject/reject-chart-*` decode refusals, eight `validate/manifest.json` pre-emit vectors (`FUARAN172` and `FUARAN218`), and 24 `chart-lowering/promoted/*` goldens (`expected`, `diagnostics`, `table`).
+- **Pre-emit validation, lowering, and five-host parity (`.NET`, TypeScript, Go, Python, Rust):**
+  - `PreEmitValidate` enforces `FUARAN172` on kind-restricted members (`series2`, `stages`, `funnelBase`, `steps`, `moverThreshold`, `rowField`, `columnField`, `inertia`), `FUARAN086` / `FUARAN087` column grounding (including numeric `xField` on `CorrespondenceMap`), `FUARAN089` (`stacked` dead-intent warning), `FUARAN217` (interactive handle refusal on all six kinds), and `FUARAN218` (column arity, spec invariants, and static-row subset / reconciliation / disjoint-label contracts) across all five hosts.
+  - `Fuaran.UI.Charts` and `@fuaran-ui/charts` lower all six kinds to byte-identical `DrawingSpec` geometry, layout diagnostics, accessible `ChartTable` models, and interactive readout marks across all 24 `chart-lowering/promoted/` cases; `fuaran-go`, `fuaran-py`, and `fuaran-rs` round-trip and validate all six kinds and render their declared §11.0 floor (`NotLowered` / hydration placeholder).
+  - Authoring surfaces updated across F# (`Types.fs`, `Defaults.fs`, `Fuaran.fs`), C# (`Fuaran.UI.CSharp` `Enums.cs`, `WaterfallStep.cs`, `ChartOptions`), Visual Basic (`Fuaran.UI.VisualBasic`), TypeScript (`@fuaran-ui/schema`, `@fuaran-ui/ui`), and Python (`fuaran_ui.schema.types`, `fuaran.chart`), plus `Fuaran.UI.Profiles` (`publishing` profile allows all six static analytical kinds).
+
 ### What rides this slot — Phase 2549 (`StaticRows.rowAction` and `RowAction` per-row action buttons on static tables, `D105`)
 
 **Class: ADDITIVE (optional `StaticRows<'Msg>.RowAction: RowAction<'Msg> list option` and non-discriminated record `RowAction<'Msg> = { Action: Action<'Msg>; Label: TextSource }`; rides the standing untagged `0.127.0` draft without raising its class and takes no wire-profile step under §15.4).** Existing static tables omitting `rowAction` encode and render 100% byte-identically to pre-2549 (`nodes/table-1.json`).

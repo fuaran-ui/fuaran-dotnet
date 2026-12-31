@@ -168,7 +168,22 @@ let private genChartKind =
           ChartKind.RangeBar
           ChartKind.Treemap
           ChartKind.Sankey
-          ChartKind.Choropleth ]
+          ChartKind.Choropleth
+          ChartKind.Fan
+          ChartKind.NestedFunnel
+          ChartKind.Dumbbell
+          ChartKind.Waterfall
+          ChartKind.Slope
+          ChartKind.CorrespondenceMap ]
+
+let private genFunnelBase = Gen.elements [ FunnelBase.Reach; FunnelBase.Conversion ]
+
+let private genWaterfallStepKind =
+    Gen.elements
+        [ WaterfallStepKind.Start
+          WaterfallStepKind.Delta
+          WaterfallStepKind.Subtotal
+          WaterfallStepKind.Total ]
 
 let private genChartLegendPosition =
     Gen.elements
@@ -1190,6 +1205,13 @@ let private genChartRegion: Gen<ChartRegion> =
               LabelAt = labelAt }
     }
 
+let private genWaterfallStep: Gen<WaterfallStep> =
+    gen {
+        let! key = genNonEmptyString
+        let! kind = genWaterfallStepKind
+        return { Key = key; Kind = kind }
+    }
+
 let private genChartHandle: Gen<ChartHandle> =
     gen {
         let! label = genTextSource
@@ -1288,6 +1310,15 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
         let! outlierField = genOption genNonEmptyString
         let! groupField = genOption genNonEmptyString
         let! regions = genSmallList genChartRegion
+        // Phase 2656 (D106) — statistical and comparison chart members.
+        let! series2 = genOption genNonEmptyString
+        let! stages = genOption (genSmallList genNonEmptyString)
+        let! funnelBase = genOption genFunnelBase
+        let! steps = genOption (genSmallList genWaterfallStep)
+        let! moverThreshold = genOption genFloat
+        let! rowField = genOption genNonEmptyString
+        let! columnField = genOption genNonEmptyString
+        let! inertia = genOption (genSmallList genFloat)
         // Phase 3128 — the reader's window, selection and navigator, over any chart.
         let! viewportStateKey = genOption genNonEmptyString
         let! brushStateKey = genOption genNonEmptyString
@@ -1343,6 +1374,14 @@ let private genChartSpec: Gen<ChartSpec<obj>> =
                 OutlierField = outlierField
                 GroupField = groupField
                 Regions = regions
+                Series2 = series2
+                Stages = stages
+                FunnelBase = funnelBase
+                Steps = steps
+                MoverThreshold = moverThreshold
+                RowField = rowField
+                ColumnField = columnField
+                Inertia = inertia
                 ViewportStateKey = viewportStateKey
                 BrushStateKey = brushStateKey
                 ShowNavigator = showNavigator

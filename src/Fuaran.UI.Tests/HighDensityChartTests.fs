@@ -674,6 +674,12 @@ let private agCases: (string * ChartSpec<obj> * Row list) list =
       agCase "Treemap" (chart ChartKind.Treemap [ "a" ]) agRows
       agCase "Sankey" (chart ChartKind.Sankey [ "x"; "a" ]) agRows
       agCase "Choropleth" (chart ChartKind.Choropleth [ "a" ]) agRows
+      agCase "Fan" (chart ChartKind.Fan [ "a" ]) agRows
+      agCase "NestedFunnel" (chart ChartKind.NestedFunnel [ "a" ]) agRows
+      agCase "Dumbbell" (chart ChartKind.Dumbbell [ "a" ]) agRows
+      agCase "Waterfall" (chart ChartKind.Waterfall [ "a" ]) agRows
+      agCase "Slope" (chart ChartKind.Slope [ "a" ]) agRows
+      agCase "CorrespondenceMap" (chart ChartKind.CorrespondenceMap [ "a" ]) agRows
 
       agCase
           "Bar, two channels AG has none of"
@@ -843,10 +849,19 @@ let agChartTests =
                         "InnerRadius"
                         "CentreLabel"
                         "BinEndField"
-                        // A box plot's, a treemap's and a map's, which are declined as kinds too.
+                        // A box plot's, a treemap's, a map's and Phase 2656's statistical kinds,
+                        // which are declined as kinds too.
                         "OutlierField"
                         "GroupField"
                         "Regions"
+                        "Series2"
+                        "Stages"
+                        "FunnelBase"
+                        "Steps"
+                        "MoverThreshold"
+                        "RowField"
+                        "ColumnField"
+                        "Inertia"
                         // Declined, on some kind or package.
                         "Series"
                         "Normalized"

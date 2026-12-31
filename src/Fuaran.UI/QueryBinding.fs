@@ -188,7 +188,7 @@ let private queryRef (b: Binding<'T>) : string option =
 let chartXClass (spec: ChartSpec<'Msg>) : BindingSinkClass =
     match spec.XScale, spec.Kind with
     | Some(ChartXScale.Temporal | ChartXScale.Instant), _ -> BindingSinkClass.Temporal
-    | _, (ChartKind.Scatter | ChartKind.Histogram) -> BindingSinkClass.Numeric
+    | _, (ChartKind.Scatter | ChartKind.Histogram | ChartKind.CorrespondenceMap) -> BindingSinkClass.Numeric
     | _ -> BindingSinkClass.Categorical
 
 /// The sink class of one of a chart's `yFields` (Phase 3130, D95): a number, but for the

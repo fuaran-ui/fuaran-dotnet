@@ -325,6 +325,12 @@ internal static class EnumMap
             ChartKind.Treemap => FsGen.ChartKind.Treemap,
             ChartKind.Sankey => FsGen.ChartKind.Sankey,
             ChartKind.Choropleth => FsGen.ChartKind.Choropleth,
+            ChartKind.Fan => FsGen.ChartKind.Fan,
+            ChartKind.NestedFunnel => FsGen.ChartKind.NestedFunnel,
+            ChartKind.Dumbbell => FsGen.ChartKind.Dumbbell,
+            ChartKind.Waterfall => FsGen.ChartKind.Waterfall,
+            ChartKind.Slope => FsGen.ChartKind.Slope,
+            ChartKind.CorrespondenceMap => FsGen.ChartKind.CorrespondenceMap,
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ChartKind case"),
         };
 
@@ -389,6 +395,24 @@ internal static class EnumMap
             ChartSeriesRole.Forecast => FsGen.ChartSeriesRole.Forecast,
             ChartSeriesRole.Comparison => FsGen.ChartSeriesRole.Comparison,
             _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared ChartSeriesRole case"),
+        };
+
+    internal static FsGen.FunnelBase ToFs(this FunnelBase v) =>
+        v switch
+        {
+            FunnelBase.Reach => FsGen.FunnelBase.Reach,
+            FunnelBase.Conversion => FsGen.FunnelBase.Conversion,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared FunnelBase case"),
+        };
+
+    internal static FsGen.WaterfallStepKind ToFs(this WaterfallStepKind v) =>
+        v switch
+        {
+            WaterfallStepKind.Start => FsGen.WaterfallStepKind.Start,
+            WaterfallStepKind.Delta => FsGen.WaterfallStepKind.Delta,
+            WaterfallStepKind.Subtotal => FsGen.WaterfallStepKind.Subtotal,
+            WaterfallStepKind.Total => FsGen.WaterfallStepKind.Total,
+            _ => throw new ArgumentOutOfRangeException(nameof(v), v, "not a declared WaterfallStepKind case"),
         };
 
     internal static FsGen.TimeGrain ToFs(this TimeGrain v) =>

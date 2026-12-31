@@ -402,7 +402,13 @@ let private chartKind =
           "RangeBar"
           "Treemap"
           "Sankey"
-          "Choropleth" ]
+          "Choropleth"
+          "Fan"
+          "NestedFunnel"
+          "Dumbbell"
+          "Waterfall"
+          "Slope"
+          "CorrespondenceMap" ]
 
 /// Phase 880 — which edge of the chart the series legend occupies, or `None`,
 /// which suppresses it entirely. `EndsWithSeries` (Phase 3127, D91) writes each
@@ -439,6 +445,17 @@ let private chartSeriesAxis =
 /// dash and the opacity, and the lowering also says it in words.
 let private chartSeriesRole =
     Declare.enumOf "ChartSeriesRole" [ "Actual"; "Forecast"; "Comparison" ]
+
+/// Phase 2656 (D106) — what base a `NestedFunnel`'s stages are read against: the
+/// top universe stage (`Reach`, the default when omitted), or the stage
+/// immediately above each step (`Conversion`).
+let private funnelBase = Declare.enumOf "FunnelBase" [ "Reach"; "Conversion" ]
+
+/// Phase 2656 (D106) — what one bar of a `Waterfall` does: sets the opening level
+/// (`Start`), adds or subtracts an increment (`Delta`), or reconciles the running
+/// sum to a grounded checkpoint (`Subtotal`, `Total`).
+let private waterfallStepKind =
+    Declare.enumOf "WaterfallStepKind" [ "Start"; "Delta"; "Subtotal"; "Total" ]
 
 let private hashStrictness =
     Declare.enumOf "HashStrictness" [ "StrictReplay"; "AdvisoryWarning"; "Enforced" ]
@@ -3697,6 +3714,19 @@ let visKinds: IdlKind list =
             // outline must be is the validator's (FUARAN218), and which kind reads it
             // (FUARAN172).
             omit "regions" (TList(TRecord("ChartRegion", []))) (VList [])
+            // Phase 2656 (D106) — six promoted chart kinds (`Fan`, `NestedFunnel`,
+            // `Dumbbell`, `Waterfall`, `Slope`, `CorrespondenceMap`) and their optional
+            // kind-specific members. Every member is `opt` (omitted when `None`) so
+            // pre-2656 `Chart` documents stay byte-identical, and `FUARAN172` refuses
+            // each member on every kind that does not read it.
+            opt "series2" TStr
+            opt "stages" (TList TStr)
+            opt "funnelBase" (TEnum "FunnelBase")
+            opt "steps" (TList(TRecord("WaterfallStep", [])))
+            opt "moverThreshold" TFloat
+            opt "rowField" TStr
+            opt "columnField" TStr
+            opt "inertia" (TList TFloat)
             opt "onPointClick" (handlerOf "Map<string, obj>" "unknown") ] }
       { Tag = "Map"
         Category = "Visualisation"
@@ -4228,6 +4258,16 @@ let private chartRegionRecord =
       Inline = false
       Params = [] }
 
+/// Phase 2656 (D106) — one step role of a `Waterfall`: the step's `xField` key and
+/// whether it opens (`Start`), increments (`Delta`), or reconciles (`Subtotal`,
+/// `Total`) the running sum. Steps not listed in `Chart.steps` default to `Delta`.
+let private waterfallStepRecord =
+    { Name = "WaterfallStep"
+      Fields = [ req "key" TStr; req "kind" (TEnum "WaterfallStepKind") ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
+
 /// Phase 2654 (D39) — a mark's INTERVAL: the two columns holding each datum's
 /// low and high ends, in the value axis's own units. A row whose either end is
 /// missing draws no interval (the 2809 gap rule); an end pair written backwards
@@ -4584,6 +4624,8 @@ let private declared: Idl =
           chartSeriesKind
           chartSeriesAxis
           chartSeriesRole
+          funnelBase
+          waterfallStepKind
           hashStrictness
           hostEffect
           determinismSource
@@ -4623,6 +4665,7 @@ let private declared: Idl =
           chartIntervalRecord
           chartHandleRecord
           chartRegionRecord
+          waterfallStepRecord
           chartSortRecord
           chartSeriesSpecRecord
           rowActionRecord
@@ -4909,6 +4952,22 @@ let private docs: (string * string) list =
       "The column a `Treemap`'s tiles are grouped by: each value is one block, named and coloured, with its tiles inside. One level, and no deeper. Absent means one block of tiles."
       "kind-field:Chart.regions",
       "The regions a `Choropleth` colours by its rows, in the order a reader walks them (Phase 3131). They are drawn together, scaled by one factor to fit. Read by `Choropleth` alone; absent means none, which a `Choropleth` refuses (FUARAN218)."
+      "kind-field:Chart.series2",
+      "The second paired or mirrored value column: required on `Fan` (mirrored anticlockwise shares), `Dumbbell` (paired comparison series), and `Slope` (second period spine), and optional on `NestedFunnel` (reference-entity dashed outline). Refused on every other kind (FUARAN172)."
+      "kind-field:Chart.stages",
+      "The ordered stage ladder of a `NestedFunnel` (matching `xField` keys, at least two distinct stages). Absent reads the stages in row order. Refused on every other kind (FUARAN172)."
+      "kind-field:Chart.funnelBase",
+      "Whether a `NestedFunnel` measures and draws cumulative share of the top stage (`Reach`, the default when omitted) or step-to-step conversion from the preceding stage (`Conversion`). Refused on every other kind (FUARAN172)."
+      "kind-field:Chart.steps",
+      "The step roles (`Start`, `Delta`, `Subtotal`, `Total`) of a `Waterfall`, keyed by `xField`. Unlisted steps default to `Delta`; `Subtotal` and `Total` require exact additive reconciliation with the running sum (FUARAN218). Refused on every other kind (FUARAN172)."
+      "kind-field:Chart.moverThreshold",
+      "Non-negative absolute delta threshold `|v2 - v1| >= threshold` highlighting movers on a `Slope` chart. Absent highlights entities whose absolute movement is at least half the largest observed absolute movement. Refused on every other kind (FUARAN172)."
+      "kind-field:Chart.rowField",
+      "The column holding contingency-table row-entity names on a `CorrespondenceMap` (required on `CorrespondenceMap`, refused on every other kind via FUARAN172)."
+      "kind-field:Chart.columnField",
+      "The column holding contingency-table column-entity names on a `CorrespondenceMap` (required on `CorrespondenceMap`, refused on every other kind via FUARAN172)."
+      "kind-field:Chart.inertia",
+      "Two-element list `[dim1Share, dim2Share]` of explained inertia shares (`0 < s <= 1`, `s1 + s2 <= 1`) written onto the Dimension 1 and Dimension 2 axis titles of a `CorrespondenceMap`. Refused on every other kind (FUARAN172)."
       "kind-field:Chart.onPointClick",
       "An in-process handler called with the clicked point's row; it travels on the wire only as a `\"<closure>\"` sentinel."
       "kind:CodeBlock",
@@ -5821,6 +5880,11 @@ let private docs: (string * string) list =
       "record-field:ChartRegion.label", "The region's name as a reader is told it. Absent means its key."
       "record-field:ChartRegion.labelAt",
       "Where the middle of the label stands, in the outline's units. It is written only where it fits its region. Absent means the region's name is not written on the map."
+      "record:WaterfallStep",
+      "One step-role declaration on a `Waterfall` chart: the step's `xField` key and its `WaterfallStepKind`."
+      "record-field:WaterfallStep.key", "The `xField` step name this role applies to. Unique within `Chart.steps`."
+      "record-field:WaterfallStep.kind",
+      "Whether this step opens the bridge (`Start`), adds a signed increment (`Delta`), or reconciles the running sum (`Subtotal`, `Total`)."
       "union:ChartHandleMove", "What a chart's handle moves. Every case states its two ends, and the axis reaches both."
       "case:ChartHandleMove.ReferenceLine",
       "A line across the plot at a value of the left axis, drawn as `ChartAnnotation.ReferenceLine` is."
@@ -6260,6 +6324,18 @@ let private docs: (string * string) list =
       "Flows from node to node, each as thick as its value. No flow may lead back to where it started."
       "enum-case:ChartKind.Choropleth",
       "A map of regions, each filled by the bin its row's value falls in; see `regions` and `scale`. For places marked on a map of the world, see the `Map` kind."
+      "enum-case:ChartKind.Fan",
+      "Two share series (`yFields[0]` clockwise on the right, `series2` mirrored anticlockwise on the left) across equal-angle radial slots with wedge annular area proportional to value, around an optional `centreLabel` hub."
+      "enum-case:ChartKind.NestedFunnel",
+      "Strictly nested monotonic stages (`0 <= s_{i+1} <= s_i`), drawn by cumulative `Reach` or step `Conversion` (`funnelBase`) with an optional `series2` reference-entity outline."
+      "enum-case:ChartKind.Dumbbell",
+      "Paired series (`yFields[0]` and `series2`) joined per category with signed gap readout, supporting `sortBy`, `interval`, and `orientation`."
+      "enum-case:ChartKind.Waterfall",
+      "Additive signed steps summing to reconciled `Subtotal` and `Total` checkpoints (`steps`)."
+      "enum-case:ChartKind.Slope",
+      "Two-period comparison (`yFields[0]` left spine, `series2` right spine), one line per entity with movers highlighted (`moverThreshold`)."
+      "enum-case:ChartKind.CorrespondenceMap",
+      "Shared-axis 2-D biplot of row entities (`rowField`) and column entities (`columnField`) around `(0, 0)`, with optional axis `inertia` shares and `pathField` closed fidelity ring."
       "enum:ChartLegendPosition",
       lines
           [ "Which edge of the chart the series legend occupies — or `None`, which"
@@ -6321,6 +6397,19 @@ let private docs: (string * string) list =
       "enum-case:ChartSeriesRole.Actual", "Measured values."
       "enum-case:ChartSeriesRole.Forecast", "Projected values: a dashed line, or a translucent bar."
       "enum-case:ChartSeriesRole.Comparison", "Values to compare against, such as last year's: drawn fainter."
+      "enum:FunnelBase", "Which denominator a `NestedFunnel` measures and draws each stage against."
+      "enum-case:FunnelBase.Reach",
+      "Cumulative reach as a share of the top entry stage (`s_i / s_0`), drawn as nested area-proportional discs. The default when `funnelBase` is omitted."
+      "enum-case:FunnelBase.Conversion",
+      "Conditional step conversion from the stage immediately above (`s_i / s_{i-1}`), drawn as concentric polar conversion rings."
+      "enum:WaterfallStepKind", "The role a step plays in a `Waterfall` additive decomposition."
+      "enum-case:WaterfallStepKind.Start",
+      "The opening grounded baseline bar at the first step (`0` to `value`), seeding the running sum."
+      "enum-case:WaterfallStepKind.Delta",
+      "A floating signed increment (`running` to `running + value`). The default for any step not listed in `Chart.steps`."
+      "enum-case:WaterfallStepKind.Subtotal",
+      "An intermediate grounded bar (`0` to `value`) checked to equal the running sum."
+      "enum-case:WaterfallStepKind.Total", "A closing grounded bar (`0` to `value`) checked to equal the running sum."
       "enum-case:ChartXScale.Temporal",
       lines
           [ "Dates: the x column carries canonical ISO-8601 dates (`YYYY-MM-DD`, or a"

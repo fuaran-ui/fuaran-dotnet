@@ -1234,6 +1234,21 @@ which is a different gate with a different remedy (merge two near-synonyms; do n
 
 ---
 
+## Phase 2656 charter walk — six `ChartKind` variants (`Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`, `Slope`, `CorrespondenceMap`, §2 variant + §2.1 field additions, `D106`, RULED 2026-12-31)
+
+- **Scope:** Six new `ChartKind` enum variants (`Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`, `Slope`, `CorrespondenceMap`) and eight optional kind-specific `ChartSpec` fields (`series2`, `stages`, `funnelBase: FunnelBase`, `steps: WaterfallStep list`, `moverThreshold`, `rowField`, `columnField`, `inertia`), reusing existing `ChartSpec` channels (`sortBy`, `interval`, `orientation`, `pathField`, `centreLabel`, `yScale`). Zero new top-level `NodeKind`s (plateau budget untouched at §3.1); zero movement on pre-2656 `Chart` wire bytes.
+- **§1.1 Demand & §2 variant justification:** Multi-wave survey reach analysis (`Fan`, `NestedFunnel`), paired-cohort and two-period movement analysis (`Dumbbell`, `Slope`), additive variance/factor bridge decomposition (`Waterfall`), and contingency/perceptual correspondence analysis (`CorrespondenceMap`). None reduces to generic mark channels on `Bar`, `Line`, `Pie`, `RangeBar`, or `Scatter` without losing structural invariants (mirrored pick-any annular areas, strict monotonic stage nesting and `Reach | Conversion` base semantics, signed paired gaps, additive subtotal/total reconciliation, foregrounded two-period movers, and two-role shared-axis biplots with validated inertia shares and closed fidelity rings; see `D106`).
+- **§1.3 Cost:** Six `ChartKind` tokens (`enum-tokens.json`), two supporting enums (`FunnelBase`, `WaterfallStepKind`), one two-field record (`WaterfallStep`), and eight optional `ChartSpec` fields across the IDL, wire corpus (`chart-lowering/promoted/`, `nodes/`, `reject/`, `validate/`), and all five conformant codec hosts (`.NET`, TypeScript, Python, Go, Rust).
+- **§3 Confusion deltas (named for evaluation):**
+  1. `Fan` (two mirrored pick-any share series across equal-angle slots around a hub) vs `Pie` / `Donut` (single-series parts of a 100% whole).
+  2. `NestedFunnel` (monotonically decreasing subset stages of one universe, `Reach | Conversion`) vs `Sankey` (directed acyclic multi-node flows) and `Bar` (unconstrained category magnitudes).
+  3. `Dumbbell` (signed difference between two named series `yFields[0]` and `series2` per category) vs `RangeBar` (unsigned `[start, end]` interval requiring `start <= end`).
+  4. `Waterfall` (running additive steps reconciled against `Start | Subtotal | Total`) vs stacked `Bar` (independent category stacks grounded at zero).
+  5. `Slope` (many entities compared across two periods `yFields[0]` and `series2` with movers foregrounded) vs `Line` (few series plotted across an arbitrary-length category or temporal x-axis).
+  6. `CorrespondenceMap` (row and column entities plotted together around `(0, 0)` with validated `[dim1, dim2]` inertia shares and closed `pathField` fidelity ring) vs `Scatter` (homogeneous numeric `(x, y)` series).
+
+---
+
 ## See also
 
 - [`STABILITY.md`](../STABILITY.md) – version-bump classification of a kind change (this charter governs

@@ -361,6 +361,53 @@ public enum ChartKind
     /// <summary>The <c>Choropleth</c> value of <see cref="ChartKind"/>: a map of regions, each
     /// filled by its value (Phase 3131).</summary>
     Choropleth,
+    /// <summary>The <c>Fan</c> value of <see cref="ChartKind"/>: two share series mirrored
+    /// clockwise and anticlockwise across the vertical diameter (Phase 2656).</summary>
+    Fan,
+    /// <summary>The <c>NestedFunnel</c> value of <see cref="ChartKind"/>: ordered nested stages
+    /// as bottom-tangent discs (<c>Reach</c>) or concentric conversion rings (<c>Conversion</c>)
+    /// (Phase 2656).</summary>
+    NestedFunnel,
+    /// <summary>The <c>Dumbbell</c> value of <see cref="ChartKind"/>: paired dots joined by a
+    /// gap bar per category (Phase 2656).</summary>
+    Dumbbell,
+    /// <summary>The <c>Waterfall</c> value of <see cref="ChartKind"/>: an additive bridge of
+    /// <c>Start</c>, <c>Delta</c>, <c>Subtotal</c> and <c>Total</c> steps (Phase 2656).</summary>
+    Waterfall,
+    /// <summary>The <c>Slope</c> value of <see cref="ChartKind"/>: two vertical period spines
+    /// joined by entity movement lines (Phase 2656).</summary>
+    Slope,
+    /// <summary>The <c>CorrespondenceMap</c> value of <see cref="ChartKind"/>: a symmetric
+    /// two-dimensional plane of row and column entities (Phase 2656).</summary>
+    CorrespondenceMap,
+}
+
+/// <summary>
+/// Whether a <see cref="ChartKind.NestedFunnel"/> measures cumulative share of the top stage
+/// (<see cref="Reach"/>, the default when omitted) or step-to-step conversion from the preceding
+/// stage (<see cref="Conversion"/>) (Phase 2656, D106).
+/// </summary>
+public enum FunnelBase
+{
+    /// <summary>Cumulative share of the first stage, drawn as bottom-tangent nested discs.</summary>
+    Reach,
+    /// <summary>Step-to-step conversion from the preceding stage, drawn as concentric annular rings.</summary>
+    Conversion,
+}
+
+/// <summary>
+/// Role of a step in a <see cref="ChartKind.Waterfall"/> bridge (Phase 2656, D106).
+/// </summary>
+public enum WaterfallStepKind
+{
+    /// <summary>Opening total bar grounded at zero, allowed only at the first step.</summary>
+    Start,
+    /// <summary>Floating signed step advancing the running sum.</summary>
+    Delta,
+    /// <summary>Intermediate subtotal grounded at zero, reconciling with the running sum.</summary>
+    Subtotal,
+    /// <summary>Closing total grounded at zero, reconciling with the running sum.</summary>
+    Total,
 }
 
 /// <summary>

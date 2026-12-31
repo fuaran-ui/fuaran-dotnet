@@ -193,6 +193,32 @@ internal static class GapClosureSlots
         var hill = Chart3DSpec.Titled("Yield", "Water", "Nitrogen", "t/ha").WithTurning("view");
         var surface = Chart3D.Create(hill, Data3D.SurfaceOf([0, 1, 2], [0, 1], [[1, 2, double.NaN], [3, 5, 4]]));
         h.Check("3131: a surface is drawn", surface.Problem is null && surface.Drawing.Shapes.Count() > 5, surface.Summary);
+
+        // ── Phase 2656 — six statistical and comparison chart kinds (D106) ──
+        foreach (var (kind, options, said) in new (string, ChartOptions, string)[]
+        {
+            ("Fan", new ChartOptions { Id = "c", Kind = ChartKind.Fan, XField = "segment", YFields = ["wave1"], Series2 = "wave2" },
+                "\"series2\":\"wave2\""),
+            ("NestedFunnel", new ChartOptions { Id = "c", Kind = ChartKind.NestedFunnel, XField = "stage", YFields = ["reach"], Stages = ["Aware", "Trial", "Repeat"], FunnelBase = FunnelBase.Conversion, Series2 = "peer" },
+                "\"funnelBase\":\"Conversion\""),
+            ("Dumbbell", new ChartOptions { Id = "c", Kind = ChartKind.Dumbbell, XField = "attribute", YFields = ["groupA"], Series2 = "groupB" },
+                "\"series2\":\"groupB\""),
+            ("Waterfall", new ChartOptions { Id = "c", Kind = ChartKind.Waterfall, XField = "step", YFields = ["delta"], Steps = [new("Opening", WaterfallStepKind.Start), new("Closing", WaterfallStepKind.Total)] },
+                "\"steps\":[{\"key\":\"Opening\",\"kind\":\"Start\"},{\"key\":\"Closing\",\"kind\":\"Total\"}]"),
+            ("Slope", new ChartOptions { Id = "c", Kind = ChartKind.Slope, XField = "entity", YFields = ["q1"], Series2 = "q2", MoverThreshold = 4.5 },
+                "\"moverThreshold\":4.5"),
+            ("CorrespondenceMap", new ChartOptions { Id = "c", Kind = ChartKind.CorrespondenceMap, XField = "dim1", YFields = ["dim2"], RowField = "brand", ColumnField = "trait", Inertia = [0.62, 0.24] },
+                "\"inertia\":[0.62,0.24]"),
+        })
+        {
+            var chart = Fuaran.Chart(options).Encode();
+            h.Check($"2656: {kind} reaches the wire", chart.Contains($"\"kind\":\"{kind}\"") && chart.Contains(said), chart);
+        }
+
+        h.Check("2656 control: promoted members omitted when undeclared",
+            !bars.Contains("series2") && !bars.Contains("stages") && !bars.Contains("funnelBase")
+            && !bars.Contains("steps") && !bars.Contains("moverThreshold") && !bars.Contains("rowField")
+            && !bars.Contains("columnField") && !bars.Contains("inertia"), bars);
         h.Check("3131: and described", surface.Summary.Contains("Highest 5 at Water 1, Nitrogen 1") && surface.Summary.Contains("1 value missing"), surface.Summary);
         h.Check("3131: and turned from two numbers", surface.StateKeys.SequenceEqual(["view.yaw", "view.pitch"])
             && surface.NodeAt<object>("s", 1.2, 0.3).Kind.IsDrawing, string.Join(",", surface.StateKeys));

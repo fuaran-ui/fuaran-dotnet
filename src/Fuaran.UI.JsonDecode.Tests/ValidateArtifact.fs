@@ -379,7 +379,39 @@ let all: Vector list =
       v
           "validate-bar-with-scale"
           "A Bar that states a colour scale, which a Heatmap and a Choropleth read (FUARAN169)."
-          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","scale":{"$type":"Sequential"},"source":{"$type":"Query","name":"rates"},"xField":"ward","yFields":["rate"]}}""" ]
+          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","scale":{"$type":"Sequential"},"source":{"$type":"Query","name":"rates"},"xField":"ward","yFields":["rate"]}}"""
+      v
+          "validate-fan-no-series2"
+          "A Fan that omits series2, leaving nothing to mirror across its vertical diameter (FUARAN218)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Fan","source":{"$type":"Query","name":"shares"},"xField":"segment","yFields":["cohortA"]}}"""
+      v
+          "validate-fan-negative-share"
+          "A Fan whose static rows carry a negative wedge share (FUARAN218)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Fan","series2":"cohortB","source":{"$type":"Static","value":[{"cohortA":0.4,"cohortB":-0.1,"segment":"North"}]},"xField":"segment","yFields":["cohortA"]}}"""
+      v
+          "validate-funnel-not-nested"
+          "A NestedFunnel whose later stage exceeds an earlier stage, breaking the subset invariant (FUARAN218)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"NestedFunnel","source":{"$type":"Static","value":[{"primary":40,"stage":"Aware"},{"primary":55,"stage":"Trial"}]},"stages":["Aware","Trial"],"xField":"stage","yFields":["primary"]}}"""
+      v
+          "validate-waterfall-unreconciled"
+          "A Waterfall whose closing Total does not equal the running sum of its opening and delta steps (FUARAN218)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Waterfall","source":{"$type":"Static","value":[{"amount":100,"step":"Opening"},{"amount":25,"step":"Growth"},{"amount":120,"step":"Closing"}]},"steps":[{"key":"Opening","kind":"Start"},{"key":"Closing","kind":"Total"}],"xField":"step","yFields":["amount"]}}"""
+      v
+          "validate-slope-negative-threshold"
+          "A Slope chart declaring a negative moverThreshold (FUARAN218)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Slope","moverThreshold":-2,"series2":"p2","source":{"$type":"Query","name":"periods"},"xField":"entity","yFields":["p1"]}}"""
+      v
+          "validate-correspondence-bad-inertia"
+          "A CorrespondenceMap whose two inertia shares exceed 100% in sum (FUARAN218)."
+          """{"id":"c","kind":{"$type":"Chart","columnField":"trait","inertia":[0.7,0.4],"kind":"CorrespondenceMap","rowField":"item","source":{"$type":"Query","name":"biplot"},"xField":"dim1","yFields":["dim2"]}}"""
+      v
+          "validate-bar-with-series2"
+          "A Bar that declares series2, which belongs to paired and mirrored chart kinds (FUARAN172)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","series2":"other","source":{"$type":"Query","name":"sales"},"xField":"quarter","yFields":["revenue"]}}"""
+      v
+          "validate-bar-with-steps"
+          "A Bar that declares waterfall steps, which only a Waterfall reads (FUARAN172)."
+          """{"id":"c","kind":{"$type":"Chart","kind":"Bar","source":{"$type":"Query","name":"sales"},"steps":[{"key":"Q1","kind":"Start"}],"xField":"quarter","yFields":["revenue"]}}""" ]
 
 /// Every node object in a canonical document, in document order, with its
 /// JSONPath. A node is the root or an object at a position that holds one

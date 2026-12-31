@@ -5577,6 +5577,114 @@ let chartChoropleth: Node<obj> =
         ))
         None
 
+/// Phase 2656 (D106) — a `Fan` chart comparing two mirrored share series about the vertical
+/// diameter with a central hub label.
+[<NodeFixture "Visualisation/Chart (Phase 2656 — Fan: mirrored share comparison)">]
+let chartFan: Node<obj> =
+    node
+        "chart-fan"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("shares", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Fan
+                XField = "segment"
+                YFields = [ "cohortA" ]
+                Series2 = Some "cohortB"
+                CentreLabel = Some(TextSource.Literal "Share") }
+        ))
+        None
+
+/// Phase 2656 (D106) — a `NestedFunnel` over an explicit stage ladder under `Conversion` base
+/// with a reference-entity comparison series.
+[<NodeFixture "Visualisation/Chart (Phase 2656 — NestedFunnel: ordered stages and conversion base)">]
+let chartNestedFunnel: Node<obj> =
+    node
+        "chart-nested-funnel"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("funnel", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.NestedFunnel
+                XField = "stage"
+                YFields = [ "primary" ]
+                Series2 = Some "benchmark"
+                Stages = Some [ "Aware"; "Consider"; "Trial"; "Repeat" ]
+                FunnelBase = Some FunnelBase.Conversion }
+        ))
+        None
+
+/// Phase 2656 (D106) — a `Dumbbell` paired comparison chart across categories.
+[<NodeFixture "Visualisation/Chart (Phase 2656 — Dumbbell: paired gap comparison)">]
+let chartDumbbell: Node<obj> =
+    node
+        "chart-dumbbell"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("gaps", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Dumbbell
+                XField = "attribute"
+                YFields = [ "baseline" ]
+                Series2 = Some "followup"
+                Orientation = Orientation.Horizontal }
+        ))
+        None
+
+/// Phase 2656 (D106) — a `Waterfall` additive bridge with `Start`, `Subtotal` and `Total` steps.
+[<NodeFixture "Visualisation/Chart (Phase 2656 — Waterfall: additive step bridge)">]
+let chartWaterfall: Node<obj> =
+    node
+        "chart-waterfall"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("bridge", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Waterfall
+                XField = "step"
+                YFields = [ "amount" ]
+                Steps =
+                    Some
+                        [ { Key = "Opening"
+                            Kind = WaterfallStepKind.Start }
+                          { Key = "Operating"
+                            Kind = WaterfallStepKind.Subtotal }
+                          { Key = "Closing"
+                            Kind = WaterfallStepKind.Total } ] }
+        ))
+        None
+
+/// Phase 2656 (D106) — a `Slope` two-period comparison chart with an explicit mover threshold.
+[<NodeFixture "Visualisation/Chart (Phase 2656 — Slope: two-period entity movement)">]
+let chartSlope: Node<obj> =
+    node
+        "chart-slope"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("periods", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.Slope
+                XField = "entity"
+                YFields = [ "period1" ]
+                Series2 = Some "period2"
+                MoverThreshold = Some 5.0 }
+        ))
+        None
+
+/// Phase 2656 (D106) — a `CorrespondenceMap` two-dimensional association map with row and column
+/// entity fields and explained inertia shares.
+[<NodeFixture "Visualisation/Chart (Phase 2656 — CorrespondenceMap: row/column association plane)">]
+let chartCorrespondenceMap: Node<obj> =
+    node
+        "chart-correspondence-map"
+        (NodeKind.Chart(
+            { Defaults.chart with
+                Source = Binding.Query("biplot", (fun _ -> Seq.empty), None)
+                Kind = ChartKind.CorrespondenceMap
+                XField = "dim1"
+                YFields = [ "dim2" ]
+                RowField = Some "rowEntity"
+                ColumnField = Some "colEntity"
+                Inertia = Some [ 0.62; 0.24 ]
+                PathField = Some "ringOrder" }
+        ))
+        None
+
 /// Phase 881 — `dataLabels`: whether the values are written onto the picture.
 /// The PRESENT half of the pair; every other chart fixture pins the absent
 /// half, which means `Off` — and `Off` is also the default, so an absent field

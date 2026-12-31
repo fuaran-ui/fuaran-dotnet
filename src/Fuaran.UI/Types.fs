@@ -1868,6 +1868,17 @@ and ChartHandleMove = Generated.ChartHandleMove
 /// and its outline as rings of numbers. y runs down, and nothing is projected.
 and ChartRegion = Generated.ChartRegion
 
+/// Phase 2656 (D106) — what denominator a `NestedFunnel` measures and draws its
+/// stages against (`ChartSpec.FunnelBase`): `Reach` (default) or `Conversion`.
+and FunnelBase = Generated.FunnelBase
+
+/// Phase 2656 (D106) — the role one step plays in a `Waterfall` bridge
+/// (`Start`, `Delta`, `Subtotal`, `Total`).
+and WaterfallStepKind = Generated.WaterfallStepKind
+
+/// Phase 2656 (D106) — one declared step role of a `Waterfall` (`ChartSpec.Steps`).
+and WaterfallStep = Generated.WaterfallStep
+
 /// Phase 2654 (D39) — a chart's INTERVAL channel (`ChartSpec.Interval`): the
 /// columns holding each datum's low and high ends, on the single series.
 and ChartInterval = Generated.ChartInterval

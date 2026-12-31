@@ -81,7 +81,8 @@ module ChartColumns =
     let hasNumberAxis (spec: ChartSpec<'Msg>) : bool =
         match spec.Kind with
         | ChartKind.Scatter
-        | ChartKind.Histogram -> true
+        | ChartKind.Histogram
+        | ChartKind.CorrespondenceMap -> true
         | _ -> false
 
     /// Why a chart has no x axis for a window or a brush to lie along (Phase 3128,
@@ -96,6 +97,12 @@ module ChartColumns =
         | ChartKind.Treemap -> Some "a treemap has no x axis"
         | ChartKind.Sankey -> Some "a flow diagram has no x axis"
         | ChartKind.Choropleth -> Some "a map has no x axis"
+        | ChartKind.Fan -> Some "a fan has no x axis"
+        | ChartKind.NestedFunnel -> Some "a funnel has no x axis"
+        | ChartKind.Dumbbell -> Some "a dumbbell's categories are no stretch of an axis"
+        | ChartKind.Waterfall -> Some "a waterfall's steps are no stretch of an axis"
+        | ChartKind.Slope -> Some "a slope chart's entities are no stretch of an axis"
+        | ChartKind.CorrespondenceMap -> Some "a correspondence map is a shared two-dimensional plane"
         | _ when spec.FacetField.IsSome -> Some "a faceted chart has an x axis in every panel"
         | ChartKind.Bar when spec.Orientation = Orientation.Horizontal ->
             Some "a horizontal chart's categories run down it"
@@ -106,8 +113,9 @@ module ChartColumns =
     let hasTimeAxis (spec: ChartSpec<'Msg>) : bool =
         match spec.Kind, spec.XScale with
         | (ChartKind.Pie | ChartKind.Donut | ChartKind.Histogram | ChartKind.Heatmap), _
-        | (ChartKind.BoxPlot | ChartKind.RangeBar | ChartKind.Treemap | ChartKind.Sankey | ChartKind.Choropleth), _ ->
-            false
+        | (ChartKind.BoxPlot | ChartKind.RangeBar | ChartKind.Treemap | ChartKind.Sankey | ChartKind.Choropleth), _
+        | (ChartKind.Fan | ChartKind.NestedFunnel | ChartKind.Dumbbell | ChartKind.Waterfall | ChartKind.Slope | ChartKind.CorrespondenceMap),
+          _ -> false
         | ChartKind.Bar, _ when spec.Orientation = Orientation.Horizontal -> false
         | _, (Some ChartXScale.Temporal | Some ChartXScale.Instant) -> true
         | _ -> false
@@ -157,6 +165,12 @@ module ChartColumns =
             | ChartKind.Treemap -> Some "has nothing to move on a treemap"
             | ChartKind.Sankey -> Some "has nothing to move on a flow diagram"
             | ChartKind.Choropleth -> Some "has nothing to move on a map"
+            | ChartKind.Fan -> Some "has nothing to move on a fan"
+            | ChartKind.NestedFunnel -> Some "has nothing to move on a funnel"
+            | ChartKind.Dumbbell -> Some "has nothing to move on a dumbbell"
+            | ChartKind.Waterfall -> Some "has nothing to move on a waterfall"
+            | ChartKind.Slope -> Some "has nothing to move on a slope chart"
+            | ChartKind.CorrespondenceMap -> Some "has nothing to move on a correspondence map"
             | _ when spec.FacetField.IsSome -> Some "cannot move on a faceted chart, which has an axis in every panel"
             | _ -> None
 
@@ -245,10 +259,13 @@ module ChartColumns =
     let zeroBased (spec: ChartSpec<'Msg>) (secondary: bool) : (string * string) option =
         match spec.Kind with
         | ChartKind.Scatter
-        // A box and a span stand where their ends are and measure nothing from zero
-        // (Phase 3130, D95).
+        // A box, a span, a dumbbell, a slope line and a correspondence biplot stand where
+        // their values are and measure nothing from zero (Phases 3130/2656, D95/D106).
         | ChartKind.BoxPlot
-        | ChartKind.RangeBar -> None
+        | ChartKind.RangeBar
+        | ChartKind.Dumbbell
+        | ChartKind.Slope
+        | ChartKind.CorrespondenceMap -> None
         | ChartKind.Bar
         | ChartKind.Line
         | ChartKind.Area ->
@@ -285,6 +302,9 @@ module ChartColumns =
         | ChartKind.Sankey -> Some("", "a flow")
         | ChartKind.Choropleth -> Some("", "a region")
         | ChartKind.Histogram -> Some("", "a bar")
+        | ChartKind.Fan -> Some("", "a wedge")
+        | ChartKind.NestedFunnel -> Some("", "a stage")
+        | ChartKind.Waterfall -> Some("", "a step")
 
     /// Whether a mark of the chart is a line or an area, which is what a curve, a
     /// marker and a name beside a line's end are drawn on.
@@ -333,6 +353,9 @@ module ChartColumns =
         @ optional true "binEndField" spec.BinEndField
         @ optional true "outlierField" spec.OutlierField
         @ optional false "groupField" spec.GroupField
+        @ optional true "series2" spec.Series2
+        @ optional false "rowField" spec.RowField
+        @ optional false "columnField" spec.ColumnField
         @ (spec.Series
            |> Option.defaultValue []
            |> List.mapi (fun i s ->

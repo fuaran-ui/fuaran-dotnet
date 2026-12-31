@@ -2131,7 +2131,13 @@ let isLowered (kind: ChartKind) : bool =
     | ChartKind.RangeBar
     | ChartKind.Treemap
     | ChartKind.Sankey
-    | ChartKind.Choropleth -> true
+    | ChartKind.Choropleth
+    | ChartKind.Fan
+    | ChartKind.NestedFunnel
+    | ChartKind.Dumbbell
+    | ChartKind.Waterfall
+    | ChartKind.Slope
+    | ChartKind.CorrespondenceMap -> true
 
 // ─── Cost bounds (Phase 790) ─────────────────────────────────────────────────
 //
@@ -2161,6 +2167,16 @@ type ChartLimits =
         MaxFlows: int
         /// Phase 3130 (D95) — maximum number of nodes a `Sankey` may draw.
         MaxFlowNodes: int
+        /// Phase 2656 (D106) — maximum total wedges (2 * categories) a `Fan` may draw.
+        MaxFanWedges: int
+        /// Phase 2656 (D106) — maximum stages a `NestedFunnel` may draw.
+        MaxFunnelStages: int
+        /// Phase 2656 (D106) — maximum step bars a `Waterfall` may draw.
+        MaxWaterfallSteps: int
+        /// Phase 2656 (D106) — maximum paired rows a `Dumbbell` or `Slope` may draw.
+        MaxPairedEntities: int
+        /// Phase 2656 (D106) — maximum points (entities + ring vertices) a `CorrespondenceMap` may draw.
+        MaxCorrespondencePoints: int
     }
 
 /// Why a lowering refused. Carries the observed magnitude and the breached
@@ -2193,6 +2209,16 @@ type ChartRefusal =
     | TooManyFlows of flows: int * limit: int
     /// Phase 3130 (D95) — more nodes than `MaxFlowNodes`.
     | TooManyFlowNodes of nodes: int * limit: int
+    /// Phase 2656 (D106) — more total wedges than `MaxFanWedges`.
+    | TooManyFanWedges of wedges: int * limit: int
+    /// Phase 2656 (D106) — more stages than `MaxFunnelStages`.
+    | TooManyFunnelStages of stages: int * limit: int
+    /// Phase 2656 (D106) — more step bars than `MaxWaterfallSteps`.
+    | TooManyWaterfallSteps of steps: int * limit: int
+    /// Phase 2656 (D106) — more paired rows than `MaxPairedEntities`.
+    | TooManyPairedEntities of entities: int * limit: int
+    /// Phase 2656 (D106) — more points than `MaxCorrespondencePoints`.
+    | TooManyCorrespondencePoints of points: int * limit: int
 
 module ChartLimits =
     /// The shipped defaults. 32 series exceeds any legible categorical palette
@@ -2207,7 +2233,12 @@ module ChartLimits =
           MaxPointsPerSeries = 10_000
           MaxFacets = 12
           MaxFlows = 1_000
-          MaxFlowNodes = 200 }
+          MaxFlowNodes = 200
+          MaxFanWedges = 64
+          MaxFunnelStages = 16
+          MaxWaterfallSteps = 64
+          MaxPairedEntities = 200
+          MaxCorrespondencePoints = 500 }
 
     /// No caps — the trusted-author case (the chart is your own data).
     let unlimited: ChartLimits =
@@ -2215,7 +2246,12 @@ module ChartLimits =
           MaxPointsPerSeries = System.Int32.MaxValue
           MaxFacets = System.Int32.MaxValue
           MaxFlows = System.Int32.MaxValue
-          MaxFlowNodes = System.Int32.MaxValue }
+          MaxFlowNodes = System.Int32.MaxValue
+          MaxFanWedges = System.Int32.MaxValue
+          MaxFunnelStages = System.Int32.MaxValue
+          MaxWaterfallSteps = System.Int32.MaxValue
+          MaxPairedEntities = System.Int32.MaxValue
+          MaxCorrespondencePoints = System.Int32.MaxValue }
 
 /// A human-readable one-line description of a refusal — the text a refusal
 /// drawing carries as its `<desc>`.
@@ -2252,6 +2288,16 @@ let describeRefusal (r: ChartRefusal) : string =
     | TooManyFlows(flows, limit) -> sprintf "Chart not rendered: %d flows exceeds the limit of %d." flows limit
     | TooManyFlowNodes(nodes, limit) ->
         sprintf "Chart not rendered: flows between %d nodes exceeds the limit of %d." nodes limit
+    | TooManyFanWedges(wedges, limit) ->
+        sprintf "Chart not rendered: %d fan wedges exceeds the limit of %d." wedges limit
+    | TooManyFunnelStages(stages, limit) ->
+        sprintf "Chart not rendered: %d funnel stages exceeds the limit of %d." stages limit
+    | TooManyWaterfallSteps(steps, limit) ->
+        sprintf "Chart not rendered: %d waterfall steps exceeds the limit of %d." steps limit
+    | TooManyPairedEntities(entities, limit) ->
+        sprintf "Chart not rendered: %d paired entities exceeds the limit of %d." entities limit
+    | TooManyCorrespondencePoints(points, limit) ->
+        sprintf "Chart not rendered: %d correspondence points exceeds the limit of %d." points limit
 
 // ─── The accessible summary (Phase 921) ──────────────────────────────────────
 //
@@ -2485,7 +2531,12 @@ let private statedSeries<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
 let private appliedMembers<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
     let scale (declared: ChartYScale option) (secondary: bool) =
         match declared with
-        | None when spec.Kind = ChartKind.RangeBar -> Some ChartYScale.FitData
+        | None when
+            spec.Kind = ChartKind.RangeBar
+            || spec.Kind = ChartKind.Dumbbell
+            || spec.Kind = ChartKind.Slope
+            ->
+            Some ChartYScale.FitData
         | None
         | Some ChartYScale.IncludeZero -> None
         | Some(ChartYScale.Temporal | ChartYScale.Instant) when spec.Kind <> ChartKind.RangeBar || secondary -> None
@@ -2495,6 +2546,7 @@ let private appliedMembers<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
 
     let lines = ChartColumns.drawsLines spec
     let donut = spec.Kind = ChartKind.Donut
+    let fan = spec.Kind = ChartKind.Fan
     let histogram = spec.Kind = ChartKind.Histogram
 
     { spec with
@@ -2509,7 +2561,7 @@ let private appliedMembers<'Msg> (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
              | position -> position)
         XScale = if histogram then None else spec.XScale
         InnerRadius = spec.InnerRadius |> Option.filter (fun r -> donut && r > 0.0 && r < 1.0)
-        CentreLabel = if donut then spec.CentreLabel else None
+        CentreLabel = if donut || fan then spec.CentreLabel else None
         BinEndField = if histogram then spec.BinEndField else None }
 
 /// A `Histogram` row's two bounds (Phase 3127, D91): `xField`'s and `binEndField`'s.
@@ -2678,6 +2730,12 @@ let private summaryKindWords (kind: ChartKind) (normalized: bool) (plotted: Plot
     | ChartKind.Treemap -> "Treemap"
     | ChartKind.Sankey -> "Flow diagram"
     | ChartKind.Choropleth -> "Region map"
+    | ChartKind.Fan -> "Fan chart"
+    | ChartKind.NestedFunnel -> "Nested funnel chart"
+    | ChartKind.Dumbbell -> "Dumbbell chart"
+    | ChartKind.Waterfall -> "Waterfall chart"
+    | ChartKind.Slope -> "Slope chart"
+    | ChartKind.CorrespondenceMap -> "Correspondence map"
     | ChartKind.Bar
     | ChartKind.Line
     | ChartKind.Area ->
@@ -2715,7 +2773,7 @@ let private sortApplies<'Msg> (spec: ChartSpec<'Msg>) : ChartSort option =
     match spec.SortBy, spec.Kind with
     | _ when isTimeScale spec.XScale -> None
     | Some sort,
-      (ChartKind.Bar | ChartKind.Line | ChartKind.Area | ChartKind.Pie | ChartKind.Donut | ChartKind.BoxPlot | ChartKind.RangeBar) ->
+      (ChartKind.Bar | ChartKind.Line | ChartKind.Area | ChartKind.Pie | ChartKind.Donut | ChartKind.BoxPlot | ChartKind.RangeBar | ChartKind.Fan | ChartKind.Dumbbell | ChartKind.Slope) ->
         Some sort
     | _ -> None
 
@@ -2943,6 +3001,29 @@ let private marksOfRow<'Msg> (spec: ChartSpec<'Msg>) (row: Row) : string list =
     | ChartKind.Choropleth, [ value ] -> [ markOf [ value; name ] ]
     | ChartKind.Treemap, [ value ] -> [ markOf (value :: Option.toList (Option.map text spec.GroupField) @ [ name ]) ]
     | ChartKind.Sankey, [ target; value ] -> [ markOf [ value; name; text target ] ]
+    | ChartKind.Fan, [ primary ] ->
+        [ yield markOf [ primary; name ]
+          match spec.Series2 with
+          | Some mirrored when mirrored <> "" -> yield markOf [ mirrored; name ]
+          | _ -> () ]
+    | ChartKind.NestedFunnel, [ primary ] ->
+        [ yield markOf [ primary; name ]
+          match spec.Series2 with
+          | Some r when r <> "" -> yield markOf [ r; name ]
+          | _ -> () ]
+    | (ChartKind.Dumbbell | ChartKind.Slope), [ first ] ->
+        [ yield markOf [ first; name ]
+          match spec.Series2 with
+          | Some s when s <> "" -> yield markOf [ s; name ]
+          | _ -> () ]
+    | ChartKind.Waterfall, [ value ] -> [ markOf [ value; name ] ]
+    | ChartKind.CorrespondenceMap, [ _ ] ->
+        [ match spec.RowField with
+          | Some rf when rf <> "" && text rf <> "" -> yield markOf [ rf; text rf ]
+          | _ -> ()
+          match spec.ColumnField with
+          | Some cf when cf <> "" && text cf <> "" -> yield markOf [ cf; text cf ]
+          | _ -> () ]
     | _ -> []
 
 /// Phase 933 — the INVERSE of `withMark`: given the `data-fuaran-mark` id read
@@ -8626,6 +8707,11 @@ module ChartLayoutDiagnostics =
             | MarkShape _ -> "mark-shape", 1, 0
             | TooManyFlows(flows, limit) -> "too-many-flows", flows, limit
             | TooManyFlowNodes(nodes, limit) -> "too-many-flow-nodes", nodes, limit
+            | TooManyFanWedges(wedges, limit) -> "too-many-fan-wedges", wedges, limit
+            | TooManyFunnelStages(stages, limit) -> "too-many-funnel-stages", stages, limit
+            | TooManyWaterfallSteps(steps, limit) -> "too-many-waterfall-steps", steps, limit
+            | TooManyPairedEntities(entities, limit) -> "too-many-paired-entities", entities, limit
+            | TooManyCorrespondencePoints(points, limit) -> "too-many-correspondence-points", points, limit
             | BadBin(bin, bins, problem) ->
                 (match problem with
                  | ChartBins.Problem.Unbounded -> "bin-unbounded"
@@ -11807,6 +11893,2233 @@ let private lowerRegions<'Msg>
                   Rings = region.Rings })
             |> List.toArray)
 
+// ── Phase 2656 (D106) — Six statistical and comparison chart kinds ───────────
+
+[<RequireQualifiedAccess>]
+type private PromotedSwatch =
+    | Fill of string
+    | Dot of string
+    | HollowSquare of string
+    | Dashed of string
+
+let private polarPt (cx: float) (cy: float) (radius: float) (a: float) : DrawPoint =
+    dp (r2 (cx + radius * cos a)) (r2 (cy + radius * sin a))
+
+let private polarArcCubics (cx: float) (cy: float) (radius: float) (a0: float) (a1: float) : CurveCommand list =
+    let segments = max 1 (int (ceil (abs (a1 - a0) / (System.Math.PI / 2.0) - 1e-9)))
+
+    [ for s in 0 .. segments - 1 do
+          let t0 = a0 + (a1 - a0) * float s / float segments
+          let t1 = a0 + (a1 - a0) * float (s + 1) / float segments
+          let k = 4.0 / 3.0 * tan ((t1 - t0) / 4.0)
+
+          let c1 =
+              dp (r2 (cx + radius * (cos t0 - k * sin t0))) (r2 (cy + radius * (sin t0 + k * cos t0)))
+
+          let c2 =
+              dp (r2 (cx + radius * (cos t1 + k * sin t1))) (r2 (cy + radius * (sin t1 - k * cos t1)))
+
+          CurveCommand.CubicTo(c1, c2, polarPt cx cy radius t1) ]
+
+let private polarWedge
+    (cx: float)
+    (cy: float)
+    (inner: float)
+    (outer: float)
+    (a0: float)
+    (a1: float)
+    : CurveCommand list =
+    CurveCommand.MoveTo(polarPt cx cy outer a0) :: polarArcCubics cx cy outer a0 a1
+    @ CurveCommand.LineTo(polarPt cx cy inner a1) :: polarArcCubics cx cy inner a1 a0
+    @ [ CurveCommand.Close ]
+
+let private polarRing (cx: float) (cy: float) (inner: float) (outer: float) (a0: float) : CurveCommand list =
+    let a1 = a0 + 2.0 * System.Math.PI
+
+    CurveCommand.MoveTo(polarPt cx cy outer a0) :: polarArcCubics cx cy outer a0 a1
+    @ [ CurveCommand.Close; CurveCommand.MoveTo(polarPt cx cy inner a1) ]
+    @ polarArcCubics cx cy inner a1 a0
+    @ [ CurveCommand.Close ]
+
+let private promotedLegendPos (declared: ChartLegendPosition option) : ChartLegendPosition =
+    match declared with
+    | Some ChartLegendPosition.None -> ChartLegendPosition.None
+    | Some ChartLegendPosition.Bottom -> ChartLegendPosition.Bottom
+    | Some ChartLegendPosition.Right -> ChartLegendPosition.Right
+    | _ -> ChartLegendPosition.Top
+
+let private drawSwatch (x: float) (midY: float) (swatch: PromotedSwatch) : Shape =
+    match swatch with
+    | PromotedSwatch.Fill colour -> Shape.Rectangle(r2 x, r2 (midY - 4.5), 9.0, 9.0, None, styleFill colour)
+    | PromotedSwatch.Dot colour -> Shape.Circle(r2 (x + 4.5), r2 midY, 4.0, styleFill colour)
+    | PromotedSwatch.HollowSquare colour ->
+        Shape.Rectangle(
+            r2 (x + 1.0),
+            r2 (midY - 3.5),
+            7.0,
+            7.0,
+            None,
+            { styleStroke colour 1.75 with
+                Fill = Some(Binding.Static(Some "none")) }
+        )
+    | PromotedSwatch.Dashed colour ->
+        Shape.Line(
+            r2 x,
+            r2 midY,
+            r2 (x + 12.0),
+            r2 midY,
+            { styleStroke colour 1.75 with
+                StrokeDash = Some [ 4.0; 3.0 ] }
+        )
+
+let private promotedLegend
+    (style: ChartStyle)
+    (declared: ChartLegendPosition option)
+    (box: ChartGeometry.Box)
+    (items: (PromotedSwatch * string) list)
+    : ChartGeometry.Box * Shape list * int * ChartLegendPosition =
+    let pos = promotedLegendPos declared
+
+    if pos = ChartLegendPosition.None || items.IsEmpty then
+        box, [], 0, ChartLegendPosition.None
+    else
+        let fs = style.TickFontSize
+        let lh = TextMetrics.lineHeight fs style.TextLineHeightFactor
+        let swatchW = 13.0
+        let labelPad = 5.0
+        let itemGap = 14.0
+
+        match pos with
+        | ChartLegendPosition.Right ->
+            let maxColW = min 148.0 (max 56.0 (box.Width * 0.30))
+            let labelBudget = max 20.0 (maxColW - swatchW - labelPad - 10.0)
+
+            let rendered =
+                items
+                |> List.map (fun (sw, name) ->
+                    let shown = TextMetrics.truncateToWidth fs labelBudget name
+                    sw, name, shown, TextMetrics.width fs shown)
+
+            let truncated =
+                rendered
+                |> List.filter (fun (_, name, shown, _) -> shown <> name)
+                |> List.length
+
+            let widest = rendered |> List.map (fun (_, _, _, w) -> w) |> List.max
+            let colW = r2 (swatchW + labelPad + widest + 10.0)
+            let colX = r2 (box.X1 - colW + 8.0)
+            let nextBox = { box with X1 = r2 (box.X1 - colW) }
+
+            let shapes =
+                rendered
+                |> List.mapi (fun i (sw, _, shown, _) ->
+                    let midY = box.Y0 + lh * 0.5 + float i * (lh + 4.0)
+
+                    [ drawSwatch colX midY sw
+                      Shape.Label(
+                          r2 (colX + swatchW + labelPad),
+                          r2 (midY + style.TickLabelBaselineDy),
+                          TextSource.Literal shown,
+                          textStyle style None TextAnchor.Start fs Emphasis.Normal
+                      ) ])
+                |> List.concat
+
+            nextBox, shapes, truncated, ChartLegendPosition.Right
+        | _ ->
+            let stripH = r2 (lh + 6.0)
+
+            let midY, nextBox =
+                if pos = ChartLegendPosition.Bottom then
+                    box.Y1 - lh * 0.5, { box with Y1 = r2 (box.Y1 - stripH) }
+                else
+                    box.Y0 + lh * 0.5, { box with Y0 = r2 (box.Y0 + stripH) }
+
+            let labelBudget =
+                max
+                    20.0
+                    ((box.Width - float (items.Length - 1) * itemGap) / float items.Length
+                     - swatchW
+                     - labelPad)
+
+            let rendered =
+                items
+                |> List.map (fun (sw, name) ->
+                    let shown = TextMetrics.truncateToWidth fs labelBudget name
+                    sw, name, shown, swatchW + labelPad + TextMetrics.width fs shown)
+
+            let truncated =
+                rendered
+                |> List.filter (fun (_, name, shown, _) -> shown <> name)
+                |> List.length
+
+            let mutable curX = box.X0
+
+            let shapes =
+                [ for (sw, _, shown, itemW) in rendered do
+                      yield drawSwatch curX midY sw
+
+                      yield
+                          Shape.Label(
+                              r2 (curX + swatchW + labelPad),
+                              r2 (midY + style.TickLabelBaselineDy),
+                              TextSource.Literal shown,
+                              textStyle style None TextAnchor.Start fs Emphasis.Normal
+                          )
+
+                      curX <- curX + itemW + itemGap ]
+
+            nextBox, shapes, truncated, pos
+
+let private signedWords (words: float -> string) (v: float) : string =
+    if v > 0.0 then "+" + words v else words v
+
+let private lowerFan<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.FanSlices)
+    : Lowered =
+    let primaryField = List.head spec.YFields
+    let mirroredField = Option.defaultValue "" spec.Series2
+    let slices = List.toArray read.Slices
+    let rowArray = List.toArray rows
+    let words = exactValueText spec.ValueFormat
+    let wantsValue = spec.DataLabels = Some ChartDataLabels.Ends
+    let withheldRows = slices |> Array.filter _.Withheld |> Array.length
+
+    let releasedValues =
+        [ for s in slices do
+              if not s.Withheld then
+                  match s.Primary with
+                  | Some v -> yield v
+                  | None -> ()
+
+                  match s.Mirrored with
+                  | Some v -> yield v
+                  | None -> () ]
+
+    let vMax =
+        match releasedValues |> List.filter (fun v -> v > 0.0) with
+        | [] -> 0.0
+        | pos -> List.max pos
+
+    let frame =
+        plainFrame
+            style
+            spec.Title
+            spec.Subtitle
+            [ if releasedValues.IsEmpty then
+                  yield "no values"
+              yield! withheldClause (withheldRows * 2) ]
+
+    let box, legendShapes, truncLegend, legendPos =
+        promotedLegend
+            style
+            spec.LegendPosition
+            frame.Box
+            [ PromotedSwatch.Fill(colourFor style 0), primaryField
+              PromotedSwatch.Fill(colourFor style 1), mirroredField ]
+
+    let cx = r2 ((box.X0 + box.X1) / 2.0)
+    let cy = r2 ((box.Y0 + box.Y1) / 2.0)
+
+    let outerR =
+        r2 (max 20.0 (min style.PieRadius (min (box.Width * 0.32) (box.Height * 0.44))))
+
+    let innerR = r2 (0.36 * outerR)
+    let n = slices.Length
+    let cPrimary = colourFor style 0
+    let cMirrored = colourFor style 1
+
+    let guides =
+        [ Shape.Circle(
+              cx,
+              cy,
+              outerR,
+              { withheldStyle style with
+                  StrokeDash = Some [ 2.0; 3.0 ] }
+          )
+          Shape.Circle(cx, cy, innerR, withheldStyle style)
+          Shape.Line(
+              cx,
+              r2 (cy - outerR - 6.0),
+              cx,
+              r2 (cy + outerR + 6.0),
+              styleStrokeInk style style.AxisOpacity style.AxisStrokeWidth
+          ) ]
+
+    let radiusOf (v: float) : float =
+        if vMax <= 0.0 || v <= 0.0 then
+            innerR
+        else
+            r2 (max (innerR + 1.0) (sqrt (innerR * innerR + (v / vMax) * (outerR * outerR - innerR * innerR))))
+
+    let wedgeBox (r: float) (a0: float) (a1: float) : float * float * float * float =
+        let angles =
+            [ yield a0
+              yield a1
+              for k in -4 .. 4 do
+                  let cardinal = float k * (System.Math.PI / 2.0)
+
+                  if cardinal > min a0 a1 && cardinal < max a0 a1 then
+                      yield cardinal ]
+
+        let xs = angles |> List.collect (fun a -> [ cx + innerR * cos a; cx + r * cos a ])
+
+        let ys = angles |> List.collect (fun a -> [ cy + innerR * sin a; cy + r * sin a ])
+
+        r2 (List.min xs), r2 (List.min ys), r2 (List.max xs), r2 (List.max ys)
+
+    let wedgeShapes = ResizeArray<Shape>()
+    let labelShapes = ResizeArray<Shape>()
+    let readoutMarks = ResizeArray<ChartReadoutMark>()
+    let mutable suppressedLabels = 0
+    let mutable truncCatLabels = 0
+    let fs = style.DataLabelFontSize
+    let lh = TextMetrics.lineHeight fs style.TextLineHeightFactor
+    let mutable lastRightY = -1e9
+
+    if n > 0 then
+        let bandAngle = System.Math.PI / float n
+        let halfGap = min (bandAngle * 0.2) (style.WedgeGapDegrees * System.Math.PI / 360.0)
+
+        for i in 0 .. n - 1 do
+            let s = slices.[i]
+            let fact = factOf spec.FactField rowArray.[s.Row]
+            let a0 = -System.Math.PI / 2.0 + float i * bandAngle + halfGap
+            let a1 = -System.Math.PI / 2.0 + float (i + 1) * bandAngle - halfGap
+            let b0 = -System.Math.PI / 2.0 - float (i + 1) * bandAngle + halfGap
+            let b1 = -System.Math.PI / 2.0 - float i * bandAngle - halfGap
+            let pId = markOf [ primaryField; s.Name ]
+            let mId = markOf [ mirroredField; s.Name ]
+
+            if s.Withheld then
+                if a1 > a0 then
+                    wedgeShapes.Add(
+                        Shape.Curve(
+                            polarWedge cx cy innerR outerR a0 a1,
+                            { (withheldStyle style
+                               |> withTip (primaryField + tipSeparator + s.Name + tipSeparator + withheldWord)) with
+                                MarkId = Some pId }
+                        )
+                    )
+
+                if b1 > b0 then
+                    wedgeShapes.Add(
+                        Shape.Curve(
+                            polarWedge cx cy innerR outerR b0 b1,
+                            { (withheldStyle style
+                               |> withTip (mirroredField + tipSeparator + s.Name + tipSeparator + withheldWord)) with
+                                MarkId = Some mId }
+                        )
+                    )
+
+                let x0, y0, x1, y1 = wedgeBox outerR a0 a1
+
+                readoutMarks.Add
+                    { MarkId = pId
+                      Title = s.Name
+                      Lines = [| primaryField, withheldWord; mirroredField, withheldWord |]
+                      State = ChartReadoutState.Withheld
+                      X0 = x0
+                      Y0 = y0
+                      X1 = x1
+                      Y1 = y1
+                      Ribbon = None
+                      Rings = [||] }
+            else
+                let emitSide
+                    (field: string)
+                    (id: string)
+                    (colour: string)
+                    (optV: float option)
+                    (u0: float)
+                    (u1: float)
+                    =
+                    match optV with
+                    | Some v ->
+                        let r = radiusOf v
+                        let x0, y0, x1, y1 = wedgeBox (max (innerR + 1.0) r) u0 u1
+
+                        if v > 0.0 && r > innerR && u1 > u0 then
+                            wedgeShapes.Add(
+                                Shape.Curve(
+                                    polarWedge cx cy innerR r u0 u1,
+                                    { (styleFill colour
+                                       |> withTip (field + tipSeparator + s.Name + tipSeparator + words v)
+                                       |> withFact fact) with
+                                        MarkId = Some id }
+                                )
+                            )
+
+                        readoutMarks.Add
+                            { MarkId = id
+                              Title = s.Name
+                              Lines = [| field, words v |]
+                              State = ChartReadoutState.Released
+                              X0 = x0
+                              Y0 = y0
+                              X1 = x1
+                              Y1 = y1
+                              Ribbon = None
+                              Rings = [||] }
+                    | None ->
+                        let x0, y0, x1, y1 = wedgeBox (innerR + 1.0) u0 u1
+
+                        readoutMarks.Add
+                            { MarkId = id
+                              Title = s.Name
+                              Lines = [| field, missingWords |]
+                              State = ChartReadoutState.Missing
+                              X0 = x0
+                              Y0 = y0
+                              X1 = x1
+                              Y1 = y1
+                              Ribbon = None
+                              Rings = [||] }
+
+                emitSide primaryField pId cPrimary s.Primary a0 a1
+                emitSide mirroredField mId cMirrored s.Mirrored b0 b1
+
+            let midA = (a0 + a1) / 2.0
+            let lx = r2 (cx + (outerR + 8.0) * cos midA)
+            let ly = r2 (cy + (outerR + 8.0) * sin midA)
+
+            if ly - lastRightY >= lh then
+                let rawText =
+                    if wantsValue && not s.Withheld then
+                        let pTxt = s.Primary |> Option.map words |> Option.defaultValue missingWords
+                        let mTxt = s.Mirrored |> Option.map words |> Option.defaultValue missingWords
+                        s.Name + " (" + pTxt + " / " + mTxt + ")"
+                    else
+                        s.Name
+
+                let avail = max 16.0 (box.X1 - lx)
+                let shown = TextMetrics.truncateToWidth fs avail rawText
+
+                if shown <> rawText then
+                    truncCatLabels <- truncCatLabels + 1
+
+                labelShapes.Add(
+                    Shape.Label(
+                        lx,
+                        r2 (ly + style.TickLabelBaselineDy),
+                        TextSource.Literal shown,
+                        textStyle style None TextAnchor.Start fs Emphasis.Normal
+                    )
+                )
+
+                lastRightY <- ly
+            else
+                suppressedLabels <- suppressedLabels + 1
+
+    let hubShapes =
+        match spec.CentreLabel with
+        | Some label ->
+            let room = max 12.0 (2.0 * innerR - 8.0)
+
+            [ Shape.Label(
+                  cx,
+                  r2 (cy + style.TickLabelBaselineDy),
+                  boundText style.TickFontSize room label,
+                  textStyle style None TextAnchor.Middle style.TickFontSize Emphasis.Loud
+              ) ]
+        | None -> []
+
+    let clauses =
+        [ yield
+              sprintf
+                  "%s comparing %s and %s by %s"
+                  (summaryKindWords spec.Kind false [||])
+                  (said primaryField)
+                  (said mirroredField)
+                  (said spec.XField)
+          yield counted n "category" "categories"
+          if releasedValues.IsEmpty then
+              yield "No values"
+          else
+              let bestP =
+                  slices
+                  |> Array.choose (fun s ->
+                      if s.Withheld then
+                          None
+                      else
+                          s.Primary |> Option.map (fun v -> s.Name, v))
+                  |> (fun xs -> if xs.Length = 0 then None else Some(Array.maxBy snd xs))
+
+              let bestM =
+                  slices
+                  |> Array.choose (fun s ->
+                      if s.Withheld then
+                          None
+                      else
+                          s.Mirrored |> Option.map (fun v -> s.Name, v))
+                  |> (fun xs -> if xs.Length = 0 then None else Some(Array.maxBy snd xs))
+
+              match bestP with
+              | Some(name, v) -> yield sprintf "Highest %s %s, %s" (said primaryField) (said name) (words v)
+              | None -> ()
+
+              match bestM with
+              | Some(name, v) -> yield sprintf "Highest %s %s, %s" (said mirroredField) (said name) (words v)
+              | None -> ()
+          if read.Incomplete > 0 then
+              yield counted read.Incomplete "incomplete row" "incomplete rows"
+          yield! withheldClause (withheldRows * 2) ]
+
+    laid
+        style
+        spec
+        clauses
+        (guides
+         @ List.ofSeq wedgeShapes
+         @ hubShapes
+         @ List.ofSeq labelShapes
+         @ legendShapes
+         @ frame.Note
+         @ frame.Titles)
+        (fun () ->
+            { unmeasured with
+                TruncatedCategoryLabels = truncCatLabels
+                TruncatedLegendLabels = truncLegend
+                SuppressedDataLabels = suppressedLabels
+                LegendPlacement = legendPos
+                PlotUnits = max 0.0 box.Width * max 0.0 box.Height })
+        (fun () -> readoutMarks.ToArray())
+
+let private lowerNestedFunnel<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.FunnelStages)
+    : Lowered =
+    let primaryField = List.head spec.YFields
+
+    let refField =
+        match spec.Series2 with
+        | Some f when f <> "" -> Some f
+        | _ -> None
+
+    let mode = Option.defaultValue FunnelBase.Reach spec.FunnelBase
+    let stages = List.toArray read.Stages
+    let rowArray = List.toArray rows
+    let words = exactValueText spec.ValueFormat
+    let wantsValue = spec.DataLabels = Some ChartDataLabels.Ends
+    let withheldCount = stages |> Array.filter _.Withheld |> Array.length
+
+    let hasValues = stages |> Array.exists (fun s -> not s.Withheld && s.Primary.IsSome)
+
+    let frame =
+        plainFrame
+            style
+            spec.Title
+            spec.Subtitle
+            [ if not hasValues then
+                  yield "no values"
+              if read.Unmatched > 0 then
+                  yield counted read.Unmatched "row outside stages" "rows outside stages"
+              yield! withheldClause withheldCount ]
+
+    let legendItems =
+        [ for i in 0 .. stages.Length - 1 -> PromotedSwatch.Fill(colourFor style i), stages.[i].Name ]
+        @ (match refField with
+           | Some rf -> [ PromotedSwatch.Dashed style.Ink, rf ]
+           | None -> [])
+
+    let box, legendShapes, truncLegend, legendPos =
+        promotedLegend style spec.LegendPosition frame.Box legendItems
+
+    let cx = r2 (box.X0 + min (box.Width * 0.36) (style.PieRadius + 24.0))
+    let cy = r2 ((box.Y0 + box.Y1) / 2.0)
+
+    let outerR =
+        r2 (max 20.0 (min style.PieRadius (min (cx - box.X0 - 8.0) (box.Height * 0.44))))
+
+    let m = stages.Length
+
+    let topPrimary =
+        stages
+        |> Array.tryPick (fun s ->
+            if s.Withheld then
+                None
+            else
+                s.Primary |> Option.filter (fun v -> v > 0.0))
+        |> Option.defaultValue 0.0
+
+    let topRef =
+        stages
+        |> Array.tryPick (fun s ->
+            if s.Withheld then
+                None
+            else
+                s.Reference |> Option.filter (fun v -> v > 0.0))
+        |> Option.defaultValue 0.0
+
+    let stageShapes = ResizeArray<Shape>()
+    let refShapes = ResizeArray<Shape>()
+    let calloutShapes = ResizeArray<Shape>()
+    let readoutMarks = ResizeArray<ChartReadoutMark>()
+    let mutable suppressedLabels = 0
+    let fs = style.DataLabelFontSize
+    let lh = TextMetrics.lineHeight fs style.TextLineHeightFactor
+    let labelX = r2 (cx + outerR + 16.0)
+    let labelAvail = max 20.0 (box.X1 - labelX)
+    let mutable lastLabelY = -1e9
+
+    match mode with
+    | FunnelBase.Reach ->
+        for i in 0 .. m - 1 do
+            let st = stages.[i]
+            let id = markOf [ primaryField; st.Name ]
+            let fact = factOf spec.FactField rowArray.[st.Row]
+
+            if st.Withheld then
+                let fallbackR = r2 (max 6.0 (outerR * float (m - i) / float (max 1 m)))
+                let cyStage = r2 (cy + outerR - fallbackR)
+
+                stageShapes.Add(
+                    Shape.Circle(
+                        cx,
+                        cyStage,
+                        fallbackR,
+                        { (withheldStyle style |> withTip (st.Name + tipSeparator + withheldWord)) with
+                            MarkId = Some id }
+                    )
+                )
+
+                readoutMarks.Add
+                    { MarkId = id
+                      Title = st.Name
+                      Lines = [| primaryField, withheldWord |]
+                      State = ChartReadoutState.Withheld
+                      X0 = r2 (cx - fallbackR)
+                      Y0 = r2 (cyStage - fallbackR)
+                      X1 = r2 (cx + fallbackR)
+                      Y1 = r2 (cyStage + fallbackR)
+                      Ribbon = None
+                      Rings = [||] }
+            else
+                match st.Primary with
+                | Some v when v > 0.0 && topPrimary > 0.0 ->
+                    let share = min 1.0 (v / topPrimary)
+                    let ri = r2 (max 3.0 (outerR * sqrt share))
+                    let cyStage = r2 (cy + outerR - ri)
+                    let pct = shareWords share
+                    let tip = st.Name + tipSeparator + words v + " (" + pct + " reach)"
+
+                    stageShapes.Add(
+                        Shape.Circle(
+                            cx,
+                            cyStage,
+                            ri,
+                            { (styleFill (colourFor style i) |> withTip tip |> withFact fact) with
+                                Stroke = Some(Binding.Static(Some style.RampLabelInk))
+                                StrokeWidth = Some(Binding.Static(Some 1.0))
+                                MarkId = Some id }
+                        )
+                    )
+
+                    readoutMarks.Add
+                        { MarkId = id
+                          Title = st.Name
+                          Lines = [| primaryField, words v; "reach", pct |]
+                          State = ChartReadoutState.Released
+                          X0 = r2 (cx - ri)
+                          Y0 = r2 (cyStage - ri)
+                          X1 = r2 (cx + ri)
+                          Y1 = r2 (cyStage + ri)
+                          Ribbon = None
+                          Rings = [||] }
+                | Some v ->
+                    readoutMarks.Add
+                        { MarkId = id
+                          Title = st.Name
+                          Lines = [| primaryField, words v; "reach", shareWords 0.0 |]
+                          State = ChartReadoutState.Released
+                          X0 = r2 (cx - 2.0)
+                          Y0 = r2 (cy + outerR - 4.0)
+                          X1 = r2 (cx + 2.0)
+                          Y1 = r2 (cy + outerR)
+                          Ribbon = None
+                          Rings = [||] }
+                | None ->
+                    readoutMarks.Add
+                        { MarkId = id
+                          Title = st.Name
+                          Lines = [| primaryField, missingWords |]
+                          State = ChartReadoutState.Missing
+                          X0 = r2 (cx - 2.0)
+                          Y0 = r2 (cy + outerR - 4.0)
+                          X1 = r2 (cx + 2.0)
+                          Y1 = r2 (cy + outerR)
+                          Ribbon = None
+                          Rings = [||] }
+
+                match refField, st.Reference with
+                | Some rf, Some rv when rv > 0.0 && topRef > 0.0 ->
+                    let rShare = min 1.0 (rv / topRef)
+                    let rRef = r2 (max 3.0 (outerR * sqrt rShare))
+                    let cyRef = r2 (cy + outerR - rRef)
+                    let refId = markOf [ rf; st.Name ]
+
+                    refShapes.Add(
+                        Shape.Circle(
+                            cx,
+                            cyRef,
+                            rRef,
+                            { (styleStroke style.Ink 1.5
+                               |> withTip (
+                                   rf
+                                   + tipSeparator
+                                   + st.Name
+                                   + tipSeparator
+                                   + words rv
+                                   + " ("
+                                   + shareWords rShare
+                                   + " reach)"
+                               )
+                               |> withFact fact) with
+                                Fill = Some(Binding.Static(Some "none"))
+                                StrokeDash = Some [ 4.0; 3.0 ]
+                                MarkId = Some refId }
+                        )
+                    )
+                | _ -> ()
+    | FunnelBase.Conversion ->
+        let band = max 4.0 ((outerR - 12.0) / float (max 1 m))
+        let ringGap = min 2.0 (band * 0.18)
+        let topAngle = -System.Math.PI / 2.0
+        let mutable prevPrimary: float option = None
+        let mutable prevRef: float option = None
+
+        for i in 0 .. m - 1 do
+            let st = stages.[i]
+            let id = markOf [ primaryField; st.Name ]
+            let fact = factOf spec.FactField rowArray.[st.Row]
+            let rOut = r2 (max 8.0 (outerR - float i * band))
+            let rIn = r2 (max 4.0 (rOut - band + ringGap))
+
+            stageShapes.Add(
+                Shape.Curve(
+                    polarRing cx cy rIn rOut topAngle,
+                    { withheldStyle style with
+                        Opacity = Some(Binding.Static(Some 0.16)) }
+                )
+            )
+
+            if st.Withheld then
+                prevPrimary <- None
+                prevRef <- None
+
+                stageShapes.Add(
+                    Shape.Curve(
+                        polarRing cx cy rIn rOut topAngle,
+                        { (withheldStyle style |> withTip (st.Name + tipSeparator + withheldWord)) with
+                            MarkId = Some id }
+                    )
+                )
+
+                readoutMarks.Add
+                    { MarkId = id
+                      Title = st.Name
+                      Lines = [| primaryField, withheldWord |]
+                      State = ChartReadoutState.Withheld
+                      X0 = r2 (cx - rOut)
+                      Y0 = r2 (cy - rOut)
+                      X1 = r2 (cx + rOut)
+                      Y1 = r2 (cy + rOut)
+                      Ribbon = None
+                      Rings = [||] }
+            else
+                match st.Primary with
+                | Some v ->
+                    let conv =
+                        if i = 0 then
+                            if v > 0.0 then 1.0 else 0.0
+                        else
+                            match prevPrimary with
+                            | Some pv when pv > 0.0 -> min 1.0 (max 0.0 (v / pv))
+                            | _ -> 0.0
+
+                    prevPrimary <- Some v
+                    let pct = shareWords conv
+                    let tip = st.Name + tipSeparator + words v + " (" + pct + " conversion)"
+
+                    if conv >= 1.0 - 1e-9 then
+                        stageShapes.Add(
+                            Shape.Curve(
+                                polarRing cx cy rIn rOut topAngle,
+                                { (styleFill (colourFor style i) |> withTip tip |> withFact fact) with
+                                    MarkId = Some id }
+                            )
+                        )
+                    elif conv > 0.0 then
+                        stageShapes.Add(
+                            Shape.Curve(
+                                polarWedge cx cy rIn rOut topAngle (topAngle + 2.0 * System.Math.PI * conv),
+                                { (styleFill (colourFor style i) |> withTip tip |> withFact fact) with
+                                    MarkId = Some id }
+                            )
+                        )
+
+                    readoutMarks.Add
+                        { MarkId = id
+                          Title = st.Name
+                          Lines = [| primaryField, words v; "conversion", pct |]
+                          State = ChartReadoutState.Released
+                          X0 = r2 (cx - rOut)
+                          Y0 = r2 (cy - rOut)
+                          X1 = r2 (cx + rOut)
+                          Y1 = r2 (cy + rOut)
+                          Ribbon = None
+                          Rings = [||] }
+                | None ->
+                    prevPrimary <- None
+
+                    readoutMarks.Add
+                        { MarkId = id
+                          Title = st.Name
+                          Lines = [| primaryField, missingWords |]
+                          State = ChartReadoutState.Missing
+                          X0 = r2 (cx - rOut)
+                          Y0 = r2 (cy - rOut)
+                          X1 = r2 (cx + rOut)
+                          Y1 = r2 (cy + rOut)
+                          Ribbon = None
+                          Rings = [||] }
+
+                match refField, st.Reference with
+                | Some rf, Some rv ->
+                    let rConv =
+                        if i = 0 then
+                            if rv > 0.0 then 1.0 else 0.0
+                        else
+                            match prevRef with
+                            | Some prv when prv > 0.0 -> min 1.0 (max 0.0 (rv / prv))
+                            | _ -> 0.0
+
+                    prevRef <- Some rv
+                    let refId = markOf [ rf; st.Name ]
+
+                    let outline =
+                        if rConv >= 1.0 - 1e-9 then
+                            Some(polarRing cx cy rIn rOut topAngle)
+                        elif rConv > 0.0 then
+                            Some(polarWedge cx cy rIn rOut topAngle (topAngle + 2.0 * System.Math.PI * rConv))
+                        else
+                            None
+
+                    outline
+                    |> Option.iter (fun cmds ->
+                        refShapes.Add(
+                            Shape.Curve(
+                                cmds,
+                                { (styleStroke style.Ink 1.5
+                                   |> withTip (
+                                       rf
+                                       + tipSeparator
+                                       + st.Name
+                                       + tipSeparator
+                                       + words rv
+                                       + " ("
+                                       + shareWords rConv
+                                       + " conversion)"
+                                   )
+                                   |> withFact fact) with
+                                    Fill = Some(Binding.Static(Some "none"))
+                                    StrokeDash = Some [ 4.0; 3.0 ]
+                                    MarkId = Some refId }
+                            )
+                        ))
+                | _ -> prevRef <- None
+
+    // Right-hand stage readout ladder
+    if labelAvail >= 32.0 && m > 0 then
+        let startY = cy - min outerR (float (m - 1) * (lh + 4.0) * 0.5)
+        let mutable prevVal: float option = None
+
+        for i in 0 .. m - 1 do
+            let st = stages.[i]
+            let ly = r2 (startY + float i * (lh + 4.0))
+
+            let lineText =
+                if st.Withheld then
+                    prevVal <- None
+                    st.Name + ": " + withheldWord
+                else
+                    match st.Primary with
+                    | Some v ->
+                        let ratioText =
+                            match mode with
+                            | FunnelBase.Reach ->
+                                if topPrimary > 0.0 then
+                                    shareWords (min 1.0 (v / topPrimary))
+                                else
+                                    shareWords 0.0
+                            | FunnelBase.Conversion ->
+                                if i = 0 then
+                                    shareWords (if v > 0.0 then 1.0 else 0.0)
+                                else
+                                    match prevVal with
+                                    | Some pv when pv > 0.0 -> shareWords (min 1.0 (v / pv))
+                                    | _ -> shareWords 0.0
+
+                        prevVal <- Some v
+
+                        if wantsValue then
+                            st.Name + ": " + words v + " (" + ratioText + ")"
+                        else
+                            st.Name + " (" + ratioText + ")"
+                    | None ->
+                        prevVal <- None
+                        st.Name + ": " + missingWords
+
+            if ly - lastLabelY >= lh && ly <= box.Y1 then
+                calloutShapes.Add(
+                    Shape.Label(
+                        labelX,
+                        r2 (ly + style.TickLabelBaselineDy),
+                        TextSource.Literal(TextMetrics.truncateToWidth fs labelAvail lineText),
+                        textStyle style None TextAnchor.Start fs Emphasis.Normal
+                    )
+                )
+
+                lastLabelY <- ly
+            else
+                suppressedLabels <- suppressedLabels + 1
+
+    let modeWord =
+        match mode with
+        | FunnelBase.Reach -> "cumulative reach"
+        | FunnelBase.Conversion -> "step conversion"
+
+    let clauses =
+        [ yield
+              sprintf
+                  "%s of %s (%s) by %s"
+                  (summaryKindWords spec.Kind false [||])
+                  (said primaryField)
+                  modeWord
+                  (said spec.XField)
+          yield counted m "stage" "stages"
+          if not hasValues then
+              yield "No values"
+          else
+              let released =
+                  stages
+                  |> Array.choose (fun s ->
+                      if s.Withheld then
+                          None
+                      else
+                          s.Primary |> Option.map (fun v -> s.Name, v))
+
+              if released.Length >= 2 then
+                  let firstName, firstV = released.[0]
+                  let lastName, lastV = released.[released.Length - 1]
+
+                  let overall =
+                      if firstV > 0.0 then
+                          shareWords (lastV / firstV)
+                      else
+                          shareWords 0.0
+
+                  yield
+                      sprintf
+                          "From %s (%s) to %s (%s, %s overall)"
+                          (said firstName)
+                          (words firstV)
+                          (said lastName)
+                          (words lastV)
+                          overall
+          if read.Unmatched > 0 then
+              yield counted read.Unmatched "row outside stages" "rows outside stages"
+          yield! withheldClause withheldCount ]
+
+    laid
+        style
+        spec
+        clauses
+        (List.ofSeq stageShapes
+         @ List.ofSeq refShapes
+         @ List.ofSeq calloutShapes
+         @ legendShapes
+         @ frame.Note
+         @ frame.Titles)
+        (fun () ->
+            { unmeasured with
+                TruncatedLegendLabels = truncLegend
+                SuppressedDataLabels = suppressedLabels
+                UnmatchedRows = read.Unmatched
+                LegendPlacement = legendPos
+                PlotUnits = max 0.0 box.Width * max 0.0 box.Height })
+        (fun () -> readoutMarks.ToArray())
+
+let private laneFrameWithPromotedLegend<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (names: string array)
+    (values: float list)
+    (items: (PromotedSwatch * string) list)
+    : LaneFrame * Shape list * int * ChartLegendPosition =
+    let pos = promotedLegendPos spec.LegendPosition
+    let fs = style.TickFontSize
+    let lh = TextMetrics.lineHeight fs style.TextLineHeightFactor
+    let stripH = r2 (lh + 6.0)
+
+    if pos = ChartLegendPosition.None || items.IsEmpty then
+        let lf = laneFrame style spec names values
+        lf, [], 0, ChartLegendPosition.None
+    elif pos = ChartLegendPosition.Right then
+        let fullBox: ChartGeometry.Box =
+            { X0 = style.MarginRight
+              Y0 = style.MarginTop
+              X1 = style.Width - style.MarginRight
+              Y1 = style.Height - style.MarginBottom }
+
+        let shrunk, legendShapes, trunc, _ =
+            promotedLegend style (Some ChartLegendPosition.Right) fullBox items
+
+        let extraRight = (style.Width - style.MarginRight) - shrunk.X1
+
+        let lf =
+            laneFrame
+                { style with
+                    MarginRight = style.MarginRight + extraRight }
+                spec
+                names
+                values
+
+        lf, legendShapes, trunc, ChartLegendPosition.Right
+    elif pos = ChartLegendPosition.Bottom then
+        let lf =
+            laneFrame
+                { style with
+                    MarginBottom = style.MarginBottom + stripH }
+                spec
+                names
+                values
+
+        let stripBox: ChartGeometry.Box =
+            { X0 = style.MarginRight
+              Y0 = style.Height - stripH - 2.0
+              X1 = style.Width - style.MarginRight
+              Y1 = style.Height - 2.0 }
+
+        let _, legendShapes, trunc, _ =
+            promotedLegend style (Some ChartLegendPosition.Top) stripBox items
+
+        lf, legendShapes, trunc, ChartLegendPosition.Bottom
+    else
+        let baseTop =
+            style.MarginTop
+            + (match spec.Subtitle with
+               | Some _ -> TextMetrics.lineHeight style.SubtitleFontSize style.TextLineHeightFactor
+               | None -> 0.0)
+
+        let lf =
+            laneFrame
+                { style with
+                    MarginTop = style.MarginTop + stripH }
+                spec
+                names
+                values
+
+        let stripBox: ChartGeometry.Box =
+            { X0 = style.MarginRight
+              Y0 = r2 baseTop
+              X1 = style.Width - style.MarginRight
+              Y1 = r2 (baseTop + stripH) }
+
+        let _, legendShapes, trunc, _ =
+            promotedLegend style (Some ChartLegendPosition.Top) stripBox items
+
+        lf, legendShapes, trunc, ChartLegendPosition.Top
+
+let private lowerDumbbell<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.PairedRows)
+    : Lowered =
+    let firstField = List.head spec.YFields
+    let secondField = Option.defaultValue "" spec.Series2
+    let pairs = List.toArray read.Rows
+    let rowArray = List.toArray rows
+    let wantsValue = spec.DataLabels = Some ChartDataLabels.Ends
+    let withheldRows = pairs |> Array.filter _.Withheld |> Array.length
+
+    let values =
+        [ for p in pairs do
+              if not p.Withheld then
+                  match p.First with
+                  | Some v -> yield v
+                  | None -> ()
+
+                  match p.Second with
+                  | Some v -> yield v
+                  | None -> ()
+
+                  match p.Interval with
+                  | Some(lo, hi) ->
+                      yield lo
+                      yield hi
+                  | None -> () ]
+
+    let frame, legendShapes, truncLegend, legendPos =
+        laneFrameWithPromotedLegend
+            style
+            spec
+            (pairs |> Array.map _.Name)
+            values
+            [ PromotedSwatch.Dot(colourFor style 0), firstField
+              PromotedSwatch.Dot(colourFor style 1), secondField ]
+
+    let words = frame.ValueAxis.TipValueText
+    let along = frame.Plot.YScale
+    let cFirst = colourFor style 0
+    let cSecond = colourFor style 1
+    let dotR = 4.5
+    let marks = ResizeArray<Shape>()
+    let directLabels = ResizeArray<Shape>()
+    let readoutMarks = ResizeArray<ChartReadoutMark>()
+    let mutable suppressedLabels = 0
+    let fs = style.DataLabelFontSize
+
+    for i in 0 .. pairs.Length - 1 do
+        let p = pairs.[i]
+        let centre = frame.Plot.CentreX i
+        let fact = factOf spec.FactField rowArray.[p.Row]
+        let id1 = markOf [ firstField; p.Name ]
+        let id2 = markOf [ secondField; p.Name ]
+
+        if p.Withheld then
+            let shape, rMark = withheldLane style frame id1 p.Name centre
+            marks.Add shape
+            readoutMarks.Add rMark
+        else
+            match p.Interval with
+            | Some(lo, hi) ->
+                let yLo, yHi = along lo, along hi
+                let cap = 3.5
+                let whiskerPaint = styleStrokeInk style 0.45 1.25
+                marks.Add(Shape.Line(r2 centre, yLo, r2 centre, yHi, whiskerPaint))
+                marks.Add(Shape.Line(r2 (centre - cap), yLo, r2 (centre + cap), yLo, whiskerPaint))
+                marks.Add(Shape.Line(r2 (centre - cap), yHi, r2 (centre + cap), yHi, whiskerPaint))
+            | None -> ()
+
+            match p.First, p.Second with
+            | Some v1, Some v2 ->
+                let y1, y2 = along v1, along v2
+                let delta = signedWords words (v2 - v1)
+                marks.Add(Shape.Line(r2 centre, y1, r2 centre, y2, styleStrokeInk style 0.55 2.5))
+
+                marks.Add(
+                    Shape.Circle(
+                        r2 centre,
+                        y1,
+                        dotR,
+                        { (styleFill cFirst
+                           |> withTip (
+                               firstField
+                               + tipSeparator
+                               + p.Name
+                               + tipSeparator
+                               + words v1
+                               + " (gap "
+                               + delta
+                               + ")"
+                           )
+                           |> withFact fact) with
+                            MarkId = Some id1 }
+                    )
+                )
+
+                marks.Add(
+                    Shape.Circle(
+                        r2 centre,
+                        y2,
+                        dotR,
+                        { (styleFill cSecond
+                           |> withTip (
+                               secondField
+                               + tipSeparator
+                               + p.Name
+                               + tipSeparator
+                               + words v2
+                               + " (gap "
+                               + delta
+                               + ")"
+                           )
+                           |> withFact fact) with
+                            MarkId = Some id2 }
+                    )
+                )
+
+                readoutMarks.Add(
+                    laneMark
+                        frame
+                        id1
+                        p.Name
+                        [ firstField, words v1; secondField, words v2; "gap", delta ]
+                        ChartReadoutState.Released
+                        centre
+                        (2.0 * dotR)
+                        (y1 - dotR)
+                        (y1 + dotR)
+                )
+
+                readoutMarks.Add(
+                    laneMark
+                        frame
+                        id2
+                        p.Name
+                        [ secondField, words v2; firstField, words v1; "gap", delta ]
+                        ChartReadoutState.Released
+                        centre
+                        (2.0 * dotR)
+                        (y2 - dotR)
+                        (y2 + dotR)
+                )
+
+                if wantsValue then
+                    if abs (y2 - y1) >= 18.0 && frame.Plot.BandW >= 18.0 then
+                        if frame.Horizontal then
+                            let leftX, rightX = min y1 y2, max y1 y2
+                            let leftV, rightV = (if y1 <= y2 then v1, v2 else v2, v1)
+
+                            directLabels.Add(
+                                Shape.Label(
+                                    r2 (leftX - dotR - 4.0),
+                                    r2 (centre + style.TickLabelBaselineDy),
+                                    TextSource.Literal(words leftV),
+                                    textStyle style None TextAnchor.End fs Emphasis.Normal
+                                )
+                            )
+
+                            directLabels.Add(
+                                Shape.Label(
+                                    r2 (rightX + dotR + 4.0),
+                                    r2 (centre + style.TickLabelBaselineDy),
+                                    TextSource.Literal(words rightV),
+                                    textStyle style None TextAnchor.Start fs Emphasis.Normal
+                                )
+                            )
+                        else
+                            let topY, botY = min y1 y2, max y1 y2
+                            let topV, botV = (if y1 <= y2 then v1, v2 else v2, v1)
+
+                            directLabels.Add(
+                                Shape.Label(
+                                    r2 centre,
+                                    r2 (topY - dotR - 4.0),
+                                    TextSource.Literal(words topV),
+                                    textStyle style None TextAnchor.Middle fs Emphasis.Normal
+                                )
+                            )
+
+                            directLabels.Add(
+                                Shape.Label(
+                                    r2 centre,
+                                    r2 (botY + dotR + fs),
+                                    TextSource.Literal(words botV),
+                                    textStyle style None TextAnchor.Middle fs Emphasis.Normal
+                                )
+                            )
+                    else
+                        suppressedLabels <- suppressedLabels + 2
+            | _ -> ()
+
+    let completePairs =
+        [ for p in pairs do
+              if not p.Withheld then
+                  match p.First, p.Second with
+                  | Some v1, Some v2 -> yield p.Name, v1, v2
+                  | _ -> () ]
+
+    let clauses =
+        [ yield
+              sprintf
+                  "%s comparing %s and %s by %s"
+                  (summaryKindWords spec.Kind false [||])
+                  (said firstField)
+                  (said secondField)
+                  (said spec.XField)
+          yield counted pairs.Length "category" "categories"
+          yield! scaleClauses "Value axis" spec.YScale
+          match completePairs with
+          | [] -> yield "No paired values"
+          | _ ->
+              let widestName, w1, w2 =
+                  completePairs |> List.maxBy (fun (_, v1, v2) -> abs (v2 - v1))
+
+              yield
+                  sprintf
+                      "Widest gap %s, %s (%s to %s)"
+                      (said widestName)
+                      (signedWords words (w2 - w1))
+                      (words w1)
+                      (words w2)
+          if read.Incomplete > 0 then
+              yield counted read.Incomplete "incomplete row" "incomplete rows"
+          yield! withheldClause (withheldRows * 2) ]
+
+    laid
+        style
+        spec
+        clauses
+        (paintedOver frame (List.ofSeq marks) @ List.ofSeq directLabels @ legendShapes)
+        (fun () ->
+            let baseM = frame.Measure()
+
+            { baseM with
+                TruncatedLegendLabels = truncLegend
+                SuppressedDataLabels = suppressedLabels
+                LegendPlacement = legendPos })
+        (fun () -> readoutMarks.ToArray())
+
+let private lowerWaterfall<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.WaterfallBars)
+    : Lowered =
+    let valueField = List.head spec.YFields
+    let bars = List.toArray read.Bars
+    let rowArray = List.toArray rows
+    let wantsValue = spec.DataLabels = Some ChartDataLabels.Ends
+    let withheldCount = bars |> Array.filter _.Withheld |> Array.length
+
+    let values =
+        0.0
+        :: [ for b in bars do
+                 if not b.Withheld && b.Value.IsSome then
+                     yield b.From
+                     yield b.To ]
+
+    let frame, legendShapes, truncLegend, legendPos =
+        laneFrameWithPromotedLegend
+            style
+            spec
+            (bars |> Array.map _.Name)
+            values
+            [ PromotedSwatch.Fill(colourFor style 0), "Total"
+              PromotedSwatch.Fill(colourFor style 3), "Increase"
+              PromotedSwatch.Fill(colourFor style 5), "Decrease" ]
+
+    let words = frame.ValueAxis.TipValueText
+    let along = frame.Plot.YScale
+    let half = frame.Thickness / 2.0
+    let cTotal = colourFor style 0
+    let cPos = colourFor style 3
+    let cNeg = colourFor style 5
+    let connectors = ResizeArray<Shape>()
+    let barShapes = ResizeArray<Shape>()
+    let labelShapes = ResizeArray<Shape>()
+    let readoutMarks = ResizeArray<ChartReadoutMark>()
+    let mutable suppressedLabels = 0
+    let fs = style.DataLabelFontSize
+
+    let roleWord (k: WaterfallStepKind) =
+        match k with
+        | WaterfallStepKind.Start -> "Start"
+        | WaterfallStepKind.Delta -> "Delta"
+        | WaterfallStepKind.Subtotal -> "Subtotal"
+        | WaterfallStepKind.Total -> "Total"
+
+    for i in 0 .. bars.Length - 1 do
+        let b = bars.[i]
+        let centre = frame.Plot.CentreX i
+        let id = markOf [ valueField; b.Name ]
+        let fact = factOf spec.FactField rowArray.[b.Row]
+
+        if i + 1 < bars.Length then
+            let next = bars.[i + 1]
+
+            if not b.Withheld && b.Value.IsSome && not next.Withheld && next.Value.IsSome then
+                let yBridge = along b.To
+                let nextCentre = frame.Plot.CentreX(i + 1)
+
+                connectors.Add(
+                    Shape.Line(
+                        r2 (centre + half),
+                        yBridge,
+                        r2 (nextCentre - half),
+                        yBridge,
+                        { styleStrokeInk style style.AxisOpacity 1.0 with
+                            StrokeDash = Some [ 3.0; 2.0 ] }
+                    )
+                )
+
+        if b.Withheld then
+            let shape, rMark = withheldLane style frame id b.Name centre
+            barShapes.Add shape
+            readoutMarks.Add rMark
+        else
+            match b.Value with
+            | Some v ->
+                let yA, yB = along b.From, along b.To
+                let top = min yA yB
+                let tall = max LeastDrawn (r2 (abs (yB - yA)))
+
+                let colour, valWords =
+                    match b.Kind with
+                    | WaterfallStepKind.Start
+                    | WaterfallStepKind.Subtotal
+                    | WaterfallStepKind.Total -> cTotal, words v
+                    | WaterfallStepKind.Delta -> (if v >= 0.0 then cPos else cNeg), signedWords words v
+
+                let tip = roleWord b.Kind + tipSeparator + b.Name + tipSeparator + valWords
+
+                barShapes.Add(
+                    Shape.Rectangle(
+                        r2 (centre - half),
+                        top,
+                        frame.Thickness,
+                        tall,
+                        None,
+                        { (styleFill colour |> withTip tip |> withFact fact) with
+                            MarkId = Some id }
+                    )
+                )
+
+                readoutMarks.Add(
+                    laneMark
+                        frame
+                        id
+                        b.Name
+                        [ valueField, valWords; "role", roleWord b.Kind ]
+                        ChartReadoutState.Released
+                        centre
+                        frame.Thickness
+                        yA
+                        yB
+                )
+
+                if wantsValue then
+                    if TextMetrics.width fs valWords <= frame.Plot.BandW - 2.0 then
+                        let ly =
+                            if b.Kind = WaterfallStepKind.Delta && v < 0.0 then
+                                r2 (top + tall + fs)
+                            else
+                                r2 (top - 4.0)
+
+                        labelShapes.Add(
+                            Shape.Label(
+                                r2 centre,
+                                ly,
+                                TextSource.Literal valWords,
+                                textStyle style None TextAnchor.Middle fs Emphasis.Normal
+                            )
+                        )
+                    else
+                        suppressedLabels <- suppressedLabels + 1
+            | None -> ()
+
+    let releasedBars = bars |> Array.filter (fun b -> not b.Withheld && b.Value.IsSome)
+
+    let clauses =
+        [ yield sprintf "%s of %s by %s" (summaryKindWords spec.Kind false [||]) (said valueField) (said spec.XField)
+          yield counted bars.Length "step" "steps"
+          if releasedBars.Length = 0 then
+              yield "No values"
+          else
+              let firstB = releasedBars.[0]
+              let lastB = releasedBars.[releasedBars.Length - 1]
+
+              yield
+                  sprintf
+                      "From %s (%s) to %s (%s)"
+                      (said firstB.Name)
+                      (words firstB.To)
+                      (said lastB.Name)
+                      (words lastB.To)
+          if read.Incomplete > 0 then
+              yield counted read.Incomplete "incomplete step" "incomplete steps"
+          yield! withheldClause withheldCount ]
+
+    laid
+        style
+        spec
+        clauses
+        (paintedOver frame (List.ofSeq connectors @ List.ofSeq barShapes)
+         @ List.ofSeq labelShapes
+         @ legendShapes)
+        (fun () ->
+            let baseM = frame.Measure()
+
+            { baseM with
+                TruncatedLegendLabels = truncLegend
+                SuppressedDataLabels = suppressedLabels
+                LegendPlacement = legendPos })
+        (fun () -> readoutMarks.ToArray())
+
+let private lowerSlope<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.PairedRows)
+    : Lowered =
+    let p1Field = List.head spec.YFields
+    let p2Field = Option.defaultValue "" spec.Series2
+    let pairs = List.toArray read.Rows
+    let rowArray = List.toArray rows
+    let withheldRows = pairs |> Array.filter _.Withheld |> Array.length
+
+    let values =
+        [ for p in pairs do
+              if not p.Withheld then
+                  match p.First with
+                  | Some v -> yield v
+                  | None -> ()
+
+                  match p.Second with
+                  | Some v -> yield v
+                  | None -> ()
+
+                  match p.Interval with
+                  | Some(lo, hi) ->
+                      yield lo
+                      yield hi
+                  | None -> () ]
+
+    let frame =
+        plainFrame
+            style
+            spec.Title
+            spec.Subtitle
+            [ if values.IsEmpty then
+                  yield "no values"
+              yield! withheldClause (withheldRows * 2) ]
+
+    let box, legendShapes, truncLegend, legendPos =
+        promotedLegend
+            style
+            spec.LegendPosition
+            frame.Box
+            [ PromotedSwatch.Fill(colourFor style 0), "Increase (mover)"
+              PromotedSwatch.Fill(colourFor style 1), "Decrease (mover)"
+              PromotedSwatch.Fill style.Ink, "Within threshold" ]
+
+    let dLo, dHi =
+        if values.IsEmpty then
+            0.0, 1.0
+        else
+            List.min values, List.max values
+
+    let vAxis =
+        axisOver style spec.ValueFormat false spec.YScale (ValueScale.domain style.TargetTickCount spec.YScale dLo dHi)
+
+    let words = vAxis.TipValueText
+    let tickFs = style.TickFontSize
+    let tickLh = TextMetrics.lineHeight tickFs style.TextLineHeightFactor
+    let headerH = r2 (tickLh + 6.0)
+    let footH = if spec.XTitle.IsSome then r2 (tickLh + 6.0) else 4.0
+
+    let tickLabels = vAxis.Ticks |> List.map (fun t -> t, vAxis.YTickText t)
+
+    let tickW =
+        match tickLabels with
+        | [] -> 24.0
+        | _ -> tickLabels |> List.map (snd >> TextMetrics.width tickFs) |> List.max
+
+    let yTitleW = if spec.YTitle.IsSome then r2 (tickLh + 6.0) else 0.0
+    let axisLeft = r2 (box.X0 + yTitleW + tickW + 8.0)
+    let wingW = r2 (min 124.0 (max 44.0 ((box.X1 - axisLeft) * 0.24)))
+    let spineX1 = r2 (axisLeft + wingW)
+    let spineX2 = r2 (max (spineX1 + 40.0) (box.X1 - wingW))
+    let plotY0 = r2 (box.Y0 + headerH)
+    let plotY1 = r2 (max (plotY0 + 24.0) (box.Y1 - footH))
+    let plotH = plotY1 - plotY0
+
+    let pLo = vAxis.Place vAxis.NiceLo
+    let pHi = vAxis.Place vAxis.NiceHi
+    let pSpan = if abs (pHi - pLo) < 1e-12 then 1.0 else pHi - pLo
+
+    let yAt (v: float) : float =
+        r2 (plotY1 - (vAxis.Place v - pLo) / pSpan * plotH)
+
+    let chromeShapes =
+        [ for (t, lbl) in tickLabels do
+              let y = yAt t
+
+              yield Shape.Line(spineX1, y, spineX2, y, styleStrokeInk style style.GridOpacity style.GridStrokeWidth)
+
+              yield
+                  Shape.Label(
+                      r2 (axisLeft - 4.0),
+                      r2 (y + style.TickLabelBaselineDy),
+                      TextSource.Literal lbl,
+                      textStyle style (Some style.LabelOpacity) TextAnchor.End tickFs Emphasis.Normal
+                  )
+          yield
+              Shape.Line(spineX1, plotY0, spineX1, plotY1, styleStrokeInk style style.AxisOpacity style.AxisStrokeWidth)
+          yield
+              Shape.Line(spineX2, plotY0, spineX2, plotY1, styleStrokeInk style style.AxisOpacity style.AxisStrokeWidth)
+          yield
+              Shape.Label(
+                  spineX1,
+                  r2 (plotY0 - 6.0),
+                  TextSource.Literal(TextMetrics.truncateToWidth tickFs (wingW * 1.4) p1Field),
+                  textStyle style None TextAnchor.Middle tickFs Emphasis.Loud
+              )
+          yield
+              Shape.Label(
+                  spineX2,
+                  r2 (plotY0 - 6.0),
+                  TextSource.Literal(TextMetrics.truncateToWidth tickFs (wingW * 1.4) p2Field),
+                  textStyle style None TextAnchor.Middle tickFs Emphasis.Loud
+              )
+          match spec.YTitle with
+          | Some yt ->
+              yield
+                  Shape.Label(
+                      r2 box.X0,
+                      r2 (plotY0 - 6.0),
+                      boundText tickFs (spineX1 - box.X0 - 12.0) yt,
+                      textStyle style (Some style.LabelOpacity) TextAnchor.Start tickFs Emphasis.Normal
+                  )
+          | None -> ()
+          match spec.XTitle with
+          | Some xt ->
+              yield
+                  Shape.Label(
+                      r2 ((spineX1 + spineX2) / 2.0),
+                      r2 (box.Y1 - 2.0),
+                      boundText tickFs (spineX2 - spineX1 + 2.0 * wingW) xt,
+                      textStyle style (Some style.LabelOpacity) TextAnchor.Middle tickFs Emphasis.Normal
+                  )
+          | None -> () ]
+
+    let complete =
+        [ for p in pairs do
+              if not p.Withheld then
+                  match p.First, p.Second with
+                  | Some v1, Some v2 -> yield p, v1, v2, abs (v2 - v1)
+                  | _ -> () ]
+
+    let maxAbs =
+        match complete with
+        | [] -> 0.0
+        | xs -> xs |> List.map (fun (_, _, _, d) -> d) |> List.max
+
+    let isMover (d: float) : bool =
+        match spec.MoverThreshold with
+        | Some t -> d >= t && (t > 0.0 || d > 0.0)
+        | None -> maxAbs > 0.0 && 2.0 * d >= maxAbs
+
+    let nonMoverShapes = ResizeArray<Shape>()
+    let moverShapes = ResizeArray<Shape>()
+    let labelShapes = ResizeArray<Shape>()
+    let readoutMarks = ResizeArray<ChartReadoutMark>()
+    let mutable suppressedLabels = 0
+    let mutable moverCount = 0
+    let cUp = colourFor style 0
+    let cDown = colourFor style 1
+    let fs = style.DataLabelFontSize
+    let lh = TextMetrics.lineHeight fs style.TextLineHeightFactor
+    let placedLeft = ResizeArray<float>()
+    let placedRight = ResizeArray<float>()
+
+    for p in pairs do
+        if p.Withheld then
+            readoutMarks.Add
+                { MarkId = markOf [ p1Field; p.Name ]
+                  Title = p.Name
+                  Lines = [| p1Field, withheldWord; p2Field, withheldWord |]
+                  State = ChartReadoutState.Withheld
+                  X0 = spineX1
+                  Y0 = plotY0
+                  X1 = spineX2
+                  Y1 = plotY1
+                  Ribbon = None
+                  Rings = [||] }
+        else
+            match p.First, p.Second with
+            | Some v1, Some v2 ->
+                let d = abs (v2 - v1)
+                let mover = isMover d
+                let y1, y2 = yAt v1, yAt v2
+                let delta = signedWords words (v2 - v1)
+                let id1 = markOf [ p1Field; p.Name ]
+                let id2 = markOf [ p2Field; p.Name ]
+                let fact = factOf spec.FactField rowArray.[p.Row]
+
+                let tip1 =
+                    p1Field + tipSeparator + p.Name + tipSeparator + words v1 + " (" + delta + ")"
+
+                let tip2 =
+                    p2Field + tipSeparator + p.Name + tipSeparator + words v2 + " (" + delta + ")"
+
+                if mover then
+                    moverCount <- moverCount + 1
+                    let col = if v2 >= v1 then cUp else cDown
+                    let r = 3.5
+
+                    match p.Interval with
+                    | Some(lo, hi) ->
+                        let yLo, yHi = yAt lo, yAt hi
+                        let wPaint = styleStrokeInk style 0.45 1.25
+                        moverShapes.Add(Shape.Line(spineX2, yLo, spineX2, yHi, wPaint))
+                        moverShapes.Add(Shape.Line(r2 (spineX2 - 3.0), yLo, r2 (spineX2 + 3.0), yLo, wPaint))
+                        moverShapes.Add(Shape.Line(r2 (spineX2 - 3.0), yHi, r2 (spineX2 + 3.0), yHi, wPaint))
+                    | None -> ()
+
+                    moverShapes.Add(Shape.Line(spineX1, y1, spineX2, y2, styleStroke col 2.25))
+
+                    moverShapes.Add(
+                        Shape.Circle(
+                            spineX1,
+                            y1,
+                            r,
+                            { (styleFill col |> withTip tip1 |> withFact fact) with
+                                MarkId = Some id1 }
+                        )
+                    )
+
+                    moverShapes.Add(
+                        Shape.Circle(
+                            spineX2,
+                            y2,
+                            r,
+                            { (styleFill col |> withTip tip2 |> withFact fact) with
+                                MarkId = Some id2 }
+                        )
+                    )
+
+                    readoutMarks.Add
+                        { MarkId = id1
+                          Title = p.Name
+                          Lines = [| p1Field, words v1; p2Field, words v2; "change", delta |]
+                          State = ChartReadoutState.Released
+                          X0 = r2 (spineX1 - r)
+                          Y0 = r2 (y1 - r)
+                          X1 = r2 (spineX1 + r)
+                          Y1 = r2 (y1 + r)
+                          Ribbon = None
+                          Rings = [||] }
+
+                    readoutMarks.Add
+                        { MarkId = id2
+                          Title = p.Name
+                          Lines = [| p2Field, words v2; p1Field, words v1; "change", delta |]
+                          State = ChartReadoutState.Released
+                          X0 = r2 (spineX2 - r)
+                          Y0 = r2 (y2 - r)
+                          X1 = r2 (spineX2 + r)
+                          Y1 = r2 (y2 + r)
+                          Ribbon = None
+                          Rings = [||] }
+                else
+                    let r = 2.5
+                    let mutedDot = styleFillOpacity style.Ink 0.45
+                    nonMoverShapes.Add(Shape.Line(spineX1, y1, spineX2, y2, styleStrokeInk style 0.32 1.25))
+
+                    nonMoverShapes.Add(
+                        Shape.Circle(
+                            spineX1,
+                            y1,
+                            r,
+                            { (mutedDot |> withTip tip1 |> withFact fact) with
+                                MarkId = Some id1 }
+                        )
+                    )
+
+                    nonMoverShapes.Add(
+                        Shape.Circle(
+                            spineX2,
+                            y2,
+                            r,
+                            { (mutedDot |> withTip tip2 |> withFact fact) with
+                                MarkId = Some id2 }
+                        )
+                    )
+
+                    readoutMarks.Add
+                        { MarkId = id1
+                          Title = p.Name
+                          Lines = [| p1Field, words v1; p2Field, words v2; "change", delta |]
+                          State = ChartReadoutState.Released
+                          X0 = r2 (spineX1 - r)
+                          Y0 = r2 (y1 - r)
+                          X1 = r2 (spineX1 + r)
+                          Y1 = r2 (y1 + r)
+                          Ribbon = None
+                          Rings = [||] }
+
+                    readoutMarks.Add
+                        { MarkId = id2
+                          Title = p.Name
+                          Lines = [| p2Field, words v2; p1Field, words v1; "change", delta |]
+                          State = ChartReadoutState.Released
+                          X0 = r2 (spineX2 - r)
+                          Y0 = r2 (y2 - r)
+                          X1 = r2 (spineX2 + r)
+                          Y1 = r2 (y2 + r)
+                          Ribbon = None
+                          Rings = [||] }
+            | _ -> ()
+
+    // Collision-gated endpoint labels for movers (and all entities when DataLabels = Ends),
+    // ordered by largest absolute movement first so top movers always claim their labels.
+    let wantsAllLabels = spec.DataLabels = Some ChartDataLabels.Ends
+
+    let labelCandidates =
+        complete
+        |> List.filter (fun (_, _, _, d) -> wantsAllLabels || isMover d)
+        |> List.sortWith (fun (_, _, _, dA) (_, _, _, dB) -> compare dB dA)
+
+    let leftBudget = max 20.0 (wingW - 10.0)
+    let rightBudget = max 20.0 (wingW - 10.0)
+
+    for (p, v1, v2, _) in labelCandidates do
+        let y1, y2 = yAt v1, yAt v2
+
+        if placedLeft |> Seq.forall (fun py -> abs (py - y1) >= lh) then
+            placedLeft.Add y1
+            let txt1 = TextMetrics.truncateToWidth fs leftBudget (p.Name + " " + words v1)
+
+            labelShapes.Add(
+                Shape.Label(
+                    r2 (spineX1 - 8.0),
+                    r2 (y1 + style.TickLabelBaselineDy),
+                    TextSource.Literal txt1,
+                    textStyle style None TextAnchor.End fs Emphasis.Normal
+                )
+            )
+        else
+            suppressedLabels <- suppressedLabels + 1
+
+        if placedRight |> Seq.forall (fun py -> abs (py - y2) >= lh) then
+            placedRight.Add y2
+            let txt2 = TextMetrics.truncateToWidth fs rightBudget (words v2 + " " + p.Name)
+
+            labelShapes.Add(
+                Shape.Label(
+                    r2 (spineX2 + 8.0),
+                    r2 (y2 + style.TickLabelBaselineDy),
+                    TextSource.Literal txt2,
+                    textStyle style None TextAnchor.Start fs Emphasis.Normal
+                )
+            )
+        else
+            suppressedLabels <- suppressedLabels + 1
+
+    let clauses =
+        [ yield
+              sprintf
+                  "%s from %s to %s by %s"
+                  (summaryKindWords spec.Kind false [||])
+                  (said p1Field)
+                  (said p2Field)
+                  (said spec.XField)
+          yield sprintf "%s, %s" (counted pairs.Length "entity" "entities") (counted moverCount "mover" "movers")
+          yield! scaleClauses "Value axis" spec.YScale
+          match complete with
+          | [] -> yield "No paired values"
+          | _ ->
+              let topP, t1, t2, _ = complete |> List.maxBy (fun (_, _, _, d) -> d)
+
+              yield
+                  sprintf
+                      "Largest move %s, %s (%s to %s)"
+                      (said topP.Name)
+                      (signedWords words (t2 - t1))
+                      (words t1)
+                      (words t2)
+          if read.Incomplete > 0 then
+              yield counted read.Incomplete "incomplete row" "incomplete rows"
+          yield! withheldClause (withheldRows * 2) ]
+
+    laid
+        style
+        spec
+        clauses
+        (chromeShapes
+         @ List.ofSeq nonMoverShapes
+         @ List.ofSeq moverShapes
+         @ List.ofSeq labelShapes
+         @ legendShapes
+         @ frame.Note
+         @ frame.Titles)
+        (fun () ->
+            { unmeasured with
+                TruncatedLegendLabels = truncLegend
+                SuppressedDataLabels = suppressedLabels
+                LegendPlacement = legendPos
+                PlotUnits = max 0.0 (spineX2 - spineX1) * max 0.0 plotH })
+        (fun () -> readoutMarks.ToArray())
+
+let private lowerCorrespondenceMap<'Msg>
+    (style: ChartStyle)
+    (spec: ChartSpec<'Msg>)
+    (rows: Row list)
+    (read: ChartMarks.BiplotPoints)
+    : Lowered =
+    let dim1Field = spec.XField
+    let dim2Field = List.head spec.YFields
+    let rowField = Option.defaultValue "" spec.RowField
+    let colField = Option.defaultValue "" spec.ColumnField
+    let points = List.toArray read.Points
+    let rowArray = List.toArray rows
+    let words = exactValueText spec.ValueFormat
+    let withheldCount = points |> Array.filter _.Withheld |> Array.length
+
+    let placedPoints =
+        [ for p in points do
+              if not p.Withheld then
+                  match p.X, p.Y with
+                  | Some x, Some y -> yield p, x, y
+                  | _ -> () ]
+
+    let frame =
+        plainFrame
+            style
+            spec.Title
+            spec.Subtitle
+            [ if placedPoints.IsEmpty then
+                  yield "no coordinates"
+              yield! withheldClause withheldCount ]
+
+    let box, legendShapes, truncLegend, legendPos =
+        promotedLegend
+            style
+            spec.LegendPosition
+            frame.Box
+            [ PromotedSwatch.Dot(colourFor style 0), rowField
+              PromotedSwatch.HollowSquare(colourFor style 1), colField ]
+
+    let xs = 0.0 :: (placedPoints |> List.map (fun (_, x, _) -> x))
+    let ys = 0.0 :: (placedPoints |> List.map (fun (_, _, y) -> y))
+
+    let xLo, xHi, _, xTicks =
+        niceDomain style.TargetTickCount (List.min xs) (List.max xs)
+
+    let yLo, yHi, _, yTicks =
+        niceDomain style.TargetTickCount (List.min ys) (List.max ys)
+
+    let tickFs = style.TickFontSize
+    let tickLh = TextMetrics.lineHeight tickFs style.TextLineHeightFactor
+    let yTickTexts = yTicks |> List.map (fun t -> t, exactValueText None t)
+    let xTickTexts = xTicks |> List.map (fun t -> t, exactValueText None t)
+
+    let yTickW =
+        match yTickTexts with
+        | [] -> 24.0
+        | _ -> yTickTexts |> List.map (snd >> TextMetrics.width tickFs) |> List.max
+
+    let availX0 = r2 (box.X0 + yTickW + 10.0)
+    let availX1 = r2 (box.X1 - 6.0)
+    let availY0 = r2 (box.Y0 + tickLh + 4.0)
+    let availY1 = r2 (box.Y1 - 2.0 * tickLh - 8.0)
+    let availW = max 24.0 (availX1 - availX0)
+    let availH = max 24.0 (availY1 - availY0)
+
+    // Symmetric equal-unit scaling: 1 unit on Dimension 1 == 1 unit on Dimension 2 in screen space.
+    let spanX = max 1e-9 (xHi - xLo)
+    let spanY = max 1e-9 (yHi - yLo)
+    let unitScale = min (availW / spanX) (availH / spanY)
+    let plotW = r2 (spanX * unitScale)
+    let plotH = r2 (spanY * unitScale)
+    let px0 = r2 (availX0 + (availW - plotW) / 2.0)
+    let px1 = r2 (px0 + plotW)
+    let py0 = r2 (availY0 + (availH - plotH) / 2.0)
+    let py1 = r2 (py0 + plotH)
+
+    let mapX (x: float) : float = r2 (px0 + (x - xLo) * unitScale)
+    let mapY (y: float) : float = r2 (py1 - (y - yLo) * unitScale)
+
+    let xSuffix, ySuffix =
+        match spec.Inertia with
+        | Some [ s1; s2 ] -> sprintf " (%s)" (shareWords s1), sprintf " (%s)" (shareWords s2)
+        | _ -> "", ""
+
+    let xTitleSource = axisTitleOf spec.XTitle dim1Field
+    let yTitleSource = axisTitleOf spec.YTitle dim2Field
+
+    let chromeShapes =
+        [ for (t, lbl) in xTickTexts do
+              let sx = mapX t
+
+              yield Shape.Line(sx, py0, sx, py1, styleStrokeInk style style.GridOpacity style.GridStrokeWidth)
+
+              yield
+                  Shape.Label(
+                      sx,
+                      r2 (py1 + tickLh),
+                      TextSource.Literal lbl,
+                      textStyle style (Some style.LabelOpacity) TextAnchor.Middle tickFs Emphasis.Normal
+                  )
+          for (t, lbl) in yTickTexts do
+              let sy = mapY t
+
+              yield Shape.Line(px0, sy, px1, sy, styleStrokeInk style style.GridOpacity style.GridStrokeWidth)
+
+              yield
+                  Shape.Label(
+                      r2 (px0 - 6.0),
+                      r2 (sy + style.TickLabelBaselineDy),
+                      TextSource.Literal lbl,
+                      textStyle style (Some style.LabelOpacity) TextAnchor.End tickFs Emphasis.Normal
+                  )
+          yield
+              Shape.Rectangle(
+                  px0,
+                  py0,
+                  plotW,
+                  plotH,
+                  None,
+                  { styleStrokeInk style style.AxisOpacity style.AxisStrokeWidth with
+                      Fill = Some(Binding.Static(Some "none")) }
+              )
+          if xLo <= 0.0 && 0.0 <= xHi then
+              let ox = mapX 0.0
+
+              yield
+                  Shape.Line(
+                      ox,
+                      py0,
+                      ox,
+                      py1,
+                      { styleStrokeInk style style.AxisOpacity 1.0 with
+                          StrokeDash = Some [ 4.0; 3.0 ] }
+                  )
+          if yLo <= 0.0 && 0.0 <= yHi then
+              let oy = mapY 0.0
+
+              yield
+                  Shape.Line(
+                      px0,
+                      oy,
+                      px1,
+                      oy,
+                      { styleStrokeInk style style.AxisOpacity 1.0 with
+                          StrokeDash = Some [ 4.0; 3.0 ] }
+                  )
+          match xTitleSource with
+          | Some xt ->
+              yield
+                  Shape.Label(
+                      r2 ((px0 + px1) / 2.0),
+                      r2 (py1 + 2.0 * tickLh + 2.0),
+                      boundTextWith tickFs plotW xSuffix xt,
+                      textStyle style (Some style.LabelOpacity) TextAnchor.Middle tickFs Emphasis.Normal
+                  )
+          | None -> ()
+          match yTitleSource with
+          | Some yt ->
+              yield
+                  Shape.Label(
+                      px0,
+                      r2 (py0 - 6.0),
+                      boundTextWith tickFs plotW ySuffix yt,
+                      textStyle style (Some style.LabelOpacity) TextAnchor.Start tickFs Emphasis.Normal
+                  )
+          | None -> () ]
+
+    let ringShapes =
+        if spec.PathField.IsNone then
+            []
+        else
+            let ringVertices =
+                placedPoints
+                |> List.choose (fun (p, x, y) -> p.PathOrder |> Option.map (fun ord -> ord, x, y))
+                |> List.sortWith (fun (a, _, _) (b, _, _) -> compare a b)
+
+            if ringVertices.Length >= 3 then
+                let poly =
+                    (ringVertices @ [ List.head ringVertices ])
+                    |> List.map (fun (_, x, y) -> dp (mapX x) (mapY y))
+
+                [ Shape.Polyline(
+                      poly,
+                      { styleStrokeInk style 0.45 1.25 with
+                          Fill = Some(Binding.Static(Some "none"))
+                          StrokeDash = Some [ 4.0; 3.0 ] }
+                  ) ]
+            else
+                []
+
+    let entities = placedPoints |> List.filter (fun (p, _, _) -> p.Label <> "")
+
+    let cRow = colourFor style 0
+    let cCol = colourFor style 1
+    let markerShapes = ResizeArray<Shape>()
+    let labelShapes = ResizeArray<Shape>()
+    let readoutMarks = ResizeArray<ChartReadoutMark>()
+    let occupied = ResizeArray<ChartGeometry.Box>()
+    let mutable suppressedLabels = 0
+    let fs = style.DataLabelFontSize
+    let lh = TextMetrics.lineHeight fs style.TextLineHeightFactor
+
+    let overlaps (a: ChartGeometry.Box) (b: ChartGeometry.Box) : bool =
+        a.X0 < b.X1 && a.X1 > b.X0 && a.Y0 < b.Y1 && a.Y1 > b.Y0
+
+    // Reserve marker boxes first so labels never sit on top of neighbouring points.
+    for (p, x, y) in entities do
+        let sx, sy = mapX x, mapY y
+
+        occupied.Add(
+            { X0 = sx - 5.0
+              Y0 = sy - 5.0
+              X1 = sx + 5.0
+              Y1 = sy + 5.0 }
+            : ChartGeometry.Box
+        )
+
+        let roleField = if p.IsColumn then colField else rowField
+        let id = markOf [ roleField; p.Label ]
+        let fact = factOf spec.FactField rowArray.[p.Row]
+        let coordsText = "(" + words x + ", " + words y + ")"
+        let tip = roleField + tipSeparator + p.Label + tipSeparator + coordsText
+
+        if p.IsColumn then
+            markerShapes.Add(
+                Shape.Rectangle(
+                    r2 (sx - 3.5),
+                    r2 (sy - 3.5),
+                    7.0,
+                    7.0,
+                    None,
+                    { (styleStroke cCol 1.75 |> withTip tip |> withFact fact) with
+                        Fill = Some(Binding.Static(Some "none"))
+                        MarkId = Some id }
+                )
+            )
+        else
+            markerShapes.Add(
+                Shape.Circle(
+                    sx,
+                    sy,
+                    4.0,
+                    { (styleFill cRow |> withTip tip |> withFact fact) with
+                        MarkId = Some id }
+                )
+            )
+
+        readoutMarks.Add
+            { MarkId = id
+              Title = p.Label
+              Lines = [| "role", roleField; dim1Field, words x; dim2Field, words y |]
+              State = ChartReadoutState.Released
+              X0 = r2 (sx - 4.0)
+              Y0 = r2 (sy - 4.0)
+              X1 = r2 (sx + 4.0)
+              Y1 = r2 (sy + 4.0)
+              Ribbon = None
+              Rings = [||] }
+
+    for p in points do
+        if p.Withheld && p.Label <> "" then
+            let roleField = if p.IsColumn then colField else rowField
+
+            readoutMarks.Add
+                { MarkId = markOf [ roleField; p.Label ]
+                  Title = p.Label
+                  Lines = [| "role", roleField; "", withheldWord |]
+                  State = ChartReadoutState.Withheld
+                  X0 = px0
+                  Y0 = py0
+                  X1 = px1
+                  Y1 = py1
+                  Ribbon = None
+                  Rings = [||] }
+
+    for (p, x, y) in entities do
+        let sx, sy = mapX x, mapY y
+        let shown = TextMetrics.truncateToWidth fs (max 24.0 (plotW * 0.42)) p.Label
+        let tw = TextMetrics.width fs shown
+
+        let candidates =
+            [ r2 (sx + 6.5),
+              r2 (sy + style.TickLabelBaselineDy),
+              TextAnchor.Start,
+              ({ X0 = sx + 6.5
+                 Y0 = sy - lh * 0.5
+                 X1 = sx + 6.5 + tw
+                 Y1 = sy + lh * 0.5 }
+              : ChartGeometry.Box)
+              r2 (sx - 6.5),
+              r2 (sy + style.TickLabelBaselineDy),
+              TextAnchor.End,
+              ({ X0 = sx - 6.5 - tw
+                 Y0 = sy - lh * 0.5
+                 X1 = sx - 6.5
+                 Y1 = sy + lh * 0.5 }
+              : ChartGeometry.Box)
+              sx,
+              r2 (sy - 6.5),
+              TextAnchor.Middle,
+              ({ X0 = sx - tw * 0.5
+                 Y0 = sy - 6.5 - lh * 0.8
+                 X1 = sx + tw * 0.5
+                 Y1 = sy - 6.5 + lh * 0.2 }
+              : ChartGeometry.Box)
+              sx,
+              r2 (sy + lh + 2.0),
+              TextAnchor.Middle,
+              ({ X0 = sx - tw * 0.5
+                 Y0 = sy + 4.0
+                 X1 = sx + tw * 0.5
+                 Y1 = sy + 4.0 + lh }
+              : ChartGeometry.Box) ]
+
+        let chosen =
+            candidates
+            |> List.tryFind (fun (_, _, _, b) ->
+                b.X0 >= px0 - 2.0
+                && b.X1 <= px1 + 2.0
+                && b.Y0 >= py0 - 2.0
+                && b.Y1 <= py1 + 2.0
+                && occupied |> Seq.forall (fun o -> not (overlaps b o)))
+
+        match chosen with
+        | Some(lx, ly, anchor, b) ->
+            occupied.Add b
+
+            labelShapes.Add(
+                Shape.Label(lx, ly, TextSource.Literal shown, textStyle style None anchor fs Emphasis.Normal)
+            )
+        | None -> suppressedLabels <- suppressedLabels + 1
+
+    let rowCount =
+        entities |> List.filter (fun (p, _, _) -> not p.IsColumn) |> List.length
+
+    let colCount = entities |> List.filter (fun (p, _, _) -> p.IsColumn) |> List.length
+
+    let clauses =
+        [ yield sprintf "%s of %s and %s" (summaryKindWords spec.Kind false [||]) (said rowField) (said colField)
+          yield
+              sprintf
+                  "%s and %s"
+                  (counted rowCount "row entity" "row entities")
+                  (counted colCount "column entity" "column entities")
+          match spec.Inertia with
+          | Some [ s1; s2 ] ->
+              yield sprintf "Inertia %s and %s (%s total)" (shareWords s1) (shareWords s2) (shareWords (s1 + s2))
+          | _ -> ()
+          if entities.IsEmpty then
+              yield "No placed entities"
+          yield! withheldClause withheldCount ]
+
+    laid
+        style
+        spec
+        clauses
+        (chromeShapes
+         @ ringShapes
+         @ List.ofSeq markerShapes
+         @ List.ofSeq labelShapes
+         @ legendShapes
+         @ frame.Note
+         @ frame.Titles)
+        (fun () ->
+            { unmeasured with
+                TruncatedLegendLabels = truncLegend
+                SuppressedDataLabels = suppressedLabels
+                LegendPlacement = legendPos
+                PlotUnits = max 0.0 plotW * max 0.0 plotH })
+        (fun () -> readoutMarks.ToArray())
+
 /// What the rows of one of the kinds `ChartMarks` reads hold, read once.
 [<RequireQualifiedAccess>]
 type private MarkRows =
@@ -11815,6 +14128,12 @@ type private MarkRows =
     | Tiles of ChartMarks.Tiles
     | Flows of ChartMarks.Flows
     | Regions of ChartMarks.Places
+    | Fan of ChartMarks.FanSlices
+    | Funnel of ChartMarks.FunnelStages
+    | Dumbbells of ChartMarks.PairedRows
+    | Waterfall of ChartMarks.WaterfallBars
+    | Slopes of ChartMarks.PairedRows
+    | Biplot of ChartMarks.BiplotPoints
 
 /// The rows of one of those kinds, in drawing order, as what the kind draws, or what is
 /// wrong with them.
@@ -11822,6 +14141,7 @@ let private markRows<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Result<Mar
     let problem =
         ChartMarks.fieldProblem spec
         |> Option.orElseWith (fun () -> ChartMarks.regionProblem spec)
+        |> Option.orElseWith (fun () -> ChartMarks.promotedSpecProblem spec |> Option.map snd)
 
     match problem, spec.Kind with
     | Some problem, _ -> Error problem
@@ -11829,6 +14149,12 @@ let private markRows<'Msg> (spec: ChartSpec<'Msg>) (rows: Row list) : Result<Mar
     | None, ChartKind.BoxPlot -> ChartMarks.groups spec rows |> Result.map MarkRows.Boxes
     | None, ChartKind.RangeBar -> ChartMarks.lanes spec rows |> Result.map MarkRows.Spans
     | None, ChartKind.Treemap -> ChartMarks.tiles spec rows |> Result.map MarkRows.Tiles
+    | None, ChartKind.Fan -> ChartMarks.fanSlices spec rows |> Result.map MarkRows.Fan
+    | None, ChartKind.NestedFunnel -> ChartMarks.funnelStages spec rows |> Result.map MarkRows.Funnel
+    | None, ChartKind.Dumbbell -> ChartMarks.dumbbells spec rows |> Result.map MarkRows.Dumbbells
+    | None, ChartKind.Waterfall -> ChartMarks.waterfallSteps spec rows |> Result.map MarkRows.Waterfall
+    | None, ChartKind.Slope -> ChartMarks.slopes spec rows |> Result.map MarkRows.Slopes
+    | None, ChartKind.CorrespondenceMap -> ChartMarks.correspondencePoints spec rows |> Result.map MarkRows.Biplot
     | None, _ -> ChartMarks.flows spec rows |> Result.map MarkRows.Flows
 
 let private lowerMarks<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (rows: Row list) (read: MarkRows) : Lowered =
@@ -11838,6 +14164,12 @@ let private lowerMarks<'Msg> (style: ChartStyle) (spec: ChartSpec<'Msg>) (rows: 
     | MarkRows.Tiles tiles -> lowerTiles style spec rows tiles
     | MarkRows.Flows flows -> lowerFlows style spec rows flows
     | MarkRows.Regions places -> lowerRegions style spec rows places
+    | MarkRows.Fan slices -> lowerFan style spec rows slices
+    | MarkRows.Funnel stages -> lowerNestedFunnel style spec rows stages
+    | MarkRows.Dumbbells pairs -> lowerDumbbell style spec rows pairs
+    | MarkRows.Waterfall bars -> lowerWaterfall style spec rows bars
+    | MarkRows.Slopes pairs -> lowerSlope style spec rows pairs
+    | MarkRows.Biplot points -> lowerCorrespondenceMap style spec rows points
 
 /// The drawing a refused lowering produces (Phase 790) under an explicit style:
 /// the style's canvas, no shapes, and the refusal as the a11y `<desc>` — bounded
@@ -12105,6 +14437,14 @@ let private refusalOf<'Msg> (limits: ChartLimits) (admitted: Admitted<'Msg>) : C
         else
             None
     | Admitted.Marks(spec, rows, read) ->
+        let logCheck () =
+            if spec.YScale = Some ChartYScale.Log10 then
+                ChartMarks.axisNumbers spec rows
+                |> List.map (fun (field, row, v) -> field, row, spec.ValueFormat, v)
+                |> onLogarithm spec
+            else
+                None
+
         match read.Force() with
         | Error problem -> Some(MarkShape problem)
         | Ok(MarkRows.Flows flows) ->
@@ -12117,11 +14457,17 @@ let private refusalOf<'Msg> (limits: ChartLimits) (admitted: Admitted<'Msg>) : C
                 Some(TooManyFlowNodes(nodes, limits.MaxFlowNodes))
             else
                 None
-        | Ok _ when spec.YScale = Some ChartYScale.Log10 ->
-            ChartMarks.axisNumbers spec rows
-            |> List.map (fun (field, row, v) -> field, row, spec.ValueFormat, v)
-            |> onLogarithm spec
-        | Ok _ -> None
+        | Ok(MarkRows.Fan fan) when fan.Slices.Length * 2 > limits.MaxFanWedges ->
+            Some(TooManyFanWedges(fan.Slices.Length * 2, limits.MaxFanWedges))
+        | Ok(MarkRows.Funnel funnel) when funnel.Stages.Length > limits.MaxFunnelStages ->
+            Some(TooManyFunnelStages(funnel.Stages.Length, limits.MaxFunnelStages))
+        | Ok(MarkRows.Waterfall wf) when wf.Bars.Length > limits.MaxWaterfallSteps ->
+            Some(TooManyWaterfallSteps(wf.Bars.Length, limits.MaxWaterfallSteps))
+        | Ok(MarkRows.Dumbbells pairs | MarkRows.Slopes pairs) when pairs.Rows.Length > limits.MaxPairedEntities ->
+            Some(TooManyPairedEntities(pairs.Rows.Length, limits.MaxPairedEntities))
+        | Ok(MarkRows.Biplot bp) when bp.Points.Length > limits.MaxCorrespondencePoints ->
+            Some(TooManyCorrespondencePoints(bp.Points.Length, limits.MaxCorrespondencePoints))
+        | Ok _ -> logCheck ()
 
 /// Phase 3059 — an admitted chart READ ONCE: a series chart's spec as admitted and
 /// with its layout neutralised, its rows in drawing order and the series read off
