@@ -162,23 +162,59 @@ module TransformLive =
     let normaliseData (j: JVal) : JVal =
         match j with
         | JArr(JObj first :: _ as rows) ->
-            let keys = first |> List.map fst
+            match first with
+            | [] -> JObj [ "columns", JObj [] ]
+            | _ ->
+                let keyToSlot = System.Collections.Generic.Dictionary<string, int>()
+                let keySlots = ResizeArray<string * int>()
 
-            let cols =
-                keys
-                |> List.map (fun k ->
-                    let cells =
-                        rows
-                        |> List.collect (function
-                            | JObj rf ->
-                                (match rf |> List.tryFind (fun (rk, _) -> rk = k) with
-                                 | Some(_, v) -> [ v ]
-                                 | None -> [])
-                            | _ -> [])
+                for k, _ in first do
+                    let slot =
+                        match keyToSlot.TryGetValue k with
+                        | true, existing -> existing
+                        | false, _ ->
+                            let next = keyToSlot.Count
+                            keyToSlot.[k] <- next
+                            next
 
-                    k, JArr cells)
+                    keySlots.Add(k, slot)
 
-            JObj [ "columns", JObj cols ]
+                let slotCount = keyToSlot.Count
+                let rowCount = List.length rows
+                let acc = Array.init slotCount (fun _ -> ResizeArray<JVal>(rowCount))
+                let seenRow = Array.create slotCount -1
+                let mutable rIdx = 0
+
+                for row in rows do
+                    match row with
+                    | JObj rf ->
+                        for rk, rv in rf do
+                            match keyToSlot.TryGetValue rk with
+                            | true, slot when seenRow.[slot] <> rIdx ->
+                                seenRow.[slot] <- rIdx
+                                acc.[slot].Add rv
+                            | _ -> ()
+                    | _ -> ()
+
+                    rIdx <- rIdx + 1
+
+                let colArrays =
+                    Array.init slotCount (fun s ->
+                        let buf = acc.[s]
+                        let mutable xs = []
+
+                        for i = buf.Count - 1 downto 0 do
+                            xs <- buf.[i] :: xs
+
+                        JArr xs)
+
+                let mutable cols = []
+
+                for i = keySlots.Count - 1 downto 0 do
+                    let k, slot = keySlots.[i]
+                    cols <- (k, colArrays.[slot]) :: cols
+
+                JObj [ "columns", JObj cols ]
         | _ -> j
 
     /// The empty embedded table — the initial snapshot of a live source that

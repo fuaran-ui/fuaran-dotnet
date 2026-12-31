@@ -177,12 +177,12 @@ let tests =
               Expect.equal sites (2 * List.length vs * List.length pipelines) "every shared site was compared")
 
           testList
-              "the scope is the render"
-              [ let table =
+              "the key is the source object itself (Phase 1890 / Phase 3060)"
+              [ let mkTable () =
                     { Schema = [ Field.create "n" IntType ]
                       Columns = [ Column.ofInts "n" (Vector.ofList [ 1; 2; 3 ]) AllValid ] }
 
-                let counting () =
+                let counting (table: Table) =
                     let mutable builds = 0
 
                     (fun () ->
@@ -190,11 +190,11 @@ let tests =
                         Ok table),
                     (fun () -> builds)
 
-                test "two sites over one source object in one render build it once and share it" {
-                    let build, builds = counting ()
-                    let r = render Map.empty
-                    let first = PreparedSources.prepare r (table :> obj) build
-                    let second = PreparedSources.prepare r (table :> obj) build
+                test "two sites over one source object build it once and share it" {
+                    let table = mkTable ()
+                    let build, builds = counting table
+                    let first = PreparedSources.prepare (table :> obj) build
+                    let second = PreparedSources.prepare (table :> obj) build
                     Expect.equal (builds ()) 1 "the second site reuses the first site's preparation"
 
                     match first, second with
@@ -202,36 +202,135 @@ let tests =
                     | _ -> failtest "a table source refused"
                 }
 
-                test "another render prepares the same source afresh" {
-                    let build, builds = counting ()
-                    PreparedSources.prepare (render Map.empty) (table :> obj) build |> ignore
-                    PreparedSources.prepare (render Map.empty) (table :> obj) build |> ignore
-                    Expect.equal (builds ()) 2 "nothing a render prepared is handed to the next one"
+                test "cloned BindingSources records over the same source object preserve its cached Prepared table" {
+                    let rows: Row list =
+                        [ Map.ofList [ "region", ("North" :> obj); "units", (10 :> obj) ]
+                          Map.ofList [ "region", ("South" :> obj); "units", (25 :> obj) ] ]
+
+                    let baseSources =
+                        { BindingSources.empty with
+                            State = Map.ofList [ "orders", (rows :> obj) ]
+                            Filters = Map.ofList [ "region", ("North" :> obj) ] }
+
+                    let clonedLocale = { baseSources with Locale = "fr-FR" }
+
+                    let clonedFilter =
+                        { baseSources with
+                            Locale = "en-GB"
+                            Filters = Map.ofList [ "region", ("South" :> obj) ] }
+
+                    let param =
+                        [ ({ Name = "reg"
+                             From = Binding.Filter("region", None)
+                             Field = None }
+                          : TransformParam) ]
+
+                    let pipeline = [ Filter(Binary(Eq, Col "region", Param "reg")) ]
+
+                    let liveBinding =
+                        Binding.Transform(
+                            TransformSource.Live(Binding.State("orders", None), emptyInitial),
+                            pipeline,
+                            Some param
+                        )
+
+                    // Prime through the resolver, then verify PreparedSources hits on the exact `rows` object
+                    let r1 = BindingResolver.resolve<Row seq> baseSources liveBinding
+                    let r2 = BindingResolver.resolve<Row seq> clonedLocale liveBinding
+                    let r3 = BindingResolver.resolve<Row seq> clonedFilter liveBinding
+
+                    match r1, r2, r3 with
+                    | BindingResolver.Resolved a, BindingResolver.Resolved b, BindingResolver.Resolved c ->
+                        Expect.equal (Seq.length a) 1 "North row matched"
+                        Expect.equal (Seq.length b) 1 "Locale clone resolved identically"
+
+                        Expect.equal
+                            (Seq.toList c |> List.head |> Map.find "units")
+                            (25 :> obj)
+                            "South filter clone evaluated over cached table"
+                    | other -> failtestf "unexpected resolutions: %A" other
+
+                    let mutable fallbackBuilds = 0
+
+                    let cached =
+                        PreparedSources.prepare (rows :> obj) (fun () ->
+                            fallbackBuilds <- fallbackBuilds + 1
+                            Error "should not rebuild already-prepared rows")
+
+                    Expect.equal
+                        fallbackBuilds
+                        0
+                        "cloned BindingSources reused the prepared table keyed on rows identity"
+
+                    Expect.isOk cached "cached Prepared table was returned"
                 }
 
                 test "another source object is another source, whatever its content" {
-                    let build, builds = counting ()
-                    let r = render Map.empty
+                    let table = mkTable ()
                     let twin = { table with Columns = table.Columns }
-                    PreparedSources.prepare r (table :> obj) build |> ignore
-                    PreparedSources.prepare r (twin :> obj) build |> ignore
-                    Expect.equal (builds ()) 2 "the key is the object, never its content"
+                    let build1, builds1 = counting table
+                    let build2, builds2 = counting twin
+                    PreparedSources.prepare (table :> obj) build1 |> ignore
+                    PreparedSources.prepare (twin :> obj) build2 |> ignore
+                    Expect.equal (builds1 () + builds2 ()) 2 "the key is the object, never its content"
                 }
 
                 test "a refusal is kept as the refusal, not retried per site" {
                     let mutable builds = 0
-                    let r = render Map.empty
                     let source = [ "not"; "a"; "table" ] :> obj
 
                     let refuse () =
                         builds <- builds + 1
                         Error "not a table"
 
-                    let first = PreparedSources.prepare r source refuse
-                    let second = PreparedSources.prepare r source refuse
+                    let first = PreparedSources.prepare source refuse
+                    let second = PreparedSources.prepare source refuse
                     Expect.equal builds 1 "the failed conversion ran once"
 
                     match first, second with
                     | Error a, Error b -> Expect.equal b a "with the same words"
                     | _ -> failtest "a refusal became an answer"
+                }
+
+                test "null and boxed value types bypass ConditionalWeakTable safely without throwing" {
+                    let mutable calls = 0
+
+                    let refuse () =
+                        calls <- calls + 1
+                        Error "scalar or null"
+
+                    Expect.isError (PreparedSources.prepare (42 :> obj) refuse) "boxed int refuses cleanly"
+                    Expect.isError (PreparedSources.prepare (true :> obj) refuse) "boxed bool refuses cleanly"
+                    Expect.isError (PreparedSources.prepare (Unchecked.defaultof<obj>) refuse) "null refuses cleanly"
+                    Expect.equal calls 3 "non-reference keys run make() directly without throwing"
+                }
+
+                test
+                    "TransformLive.normaliseData O(R·C) column-indexed transpose preserves key order, duplicate keys, ragged rows, and non-object row skipping" {
+                    let input =
+                        JArr
+                            [ JObj [ "z", JInt 1; "a", JStr "x"; "z", JInt 99 ]
+                              JInt 404
+                              JObj [ "a", JStr "y1"; "a", JStr "y2"; "extra", JBool true ]
+                              JObj [ "z", JInt 3; "a", JStr "w" ] ]
+
+                    let actual = Fuaran.UI.HostPrelude.TransformLive.normaliseData input
+
+                    let expected =
+                        JObj
+                            [ "columns",
+                              JObj
+                                  [ "z", JArr [ JInt 1; JInt 3 ]
+                                    "a", JArr [ JStr "x"; JStr "y1"; JStr "w" ]
+                                    "z", JArr [ JInt 1; JInt 3 ] ] ]
+
+                    Expect.equal
+                        actual
+                        expected
+                        "exact parity with first-row key order, first-occurrence duplicate lookup, ragged omission, and non-JObj skip"
+
+                    Expect.equal
+                        (Fuaran.UI.HostPrelude.TransformLive.normaliseData (JArr [ JObj [] ]))
+                        (JObj [ "columns", JObj [] ])
+                        "empty row object yields empty columns object"
                 } ] ]

@@ -1,7 +1,7 @@
 module internal Fuaran.UI.Renderer.PreparedSources
 
 // ============================================================================
-//  Fuaran — one prepared source per render (Phase 1890).
+//  Fuaran — one prepared source per source object (Phase 1890 / Phase 3060).
 //
 //  A dashboard binds a dozen `Transform` sites to ONE source: a chart, a
 //  league table and a top-N list over the same state key, or over the same
@@ -9,45 +9,26 @@ module internal Fuaran.UI.Renderer.PreparedSources
 //  input on its own. For a LIVE source that is the expensive half of the whole
 //  site: the store value is lifted to `JVal`, row-major rows are transposed,
 //  and Core's columnar codec decodes every cell, before the evaluator sees a
-//  single typed column. Measured at Phase 1890 over 10,000 rows and twelve
-//  sites, the conversion was three quarters of the render for a columnar store
-//  value and nine tenths for row-major rows. This module makes it once per
-//  source per render, and hands every site the same `Fuaran.Compute.Prepared`
-//  value, which `DataFrame.evalPrepared` evaluates exactly as
-//  `evalPipelineInEnv` evaluates the table it stands for.
+//  single typed column. This module prepares each distinct source object once
+//  and hands every site the same `Fuaran.Compute.Prepared` value, which
+//  `DataFrame.evalPrepared` evaluates exactly as `evalPipelineInEnv` evaluates
+//  the table it stands for.
 //
-//  THE SCOPE IS THE RENDER, AND A RENDER IS ONE `BindingSources` VALUE. The
-//  resolver is handed nothing else that names a render: a renderer builds its
-//  context's sources once and resolves every binding of the render against
-//  that value, and a scoped subtree resolves against its own copy. So the
-//  cache is held WEAKLY under that value: nothing here keeps a render's
-//  sources alive, and when the render's context goes, its prepared sources go
-//  with it. A host that resolves several renders against ONE value (a record it
-//  keeps because nothing in it changed) shares preparations across them, which
-//  the key below makes correct. Cross-render reuse of EVALUATIONS is the
-//  session store's business (`ILiveTransformStore`, Phases 1586 / 1761), not
-//  this module's.
-//
-//  THE KEY IS THE SOURCE OBJECT ITSELF, BY REFERENCE. Within one render a
-//  state key resolves to one store value and an embedded source is one table,
-//  so two sites over the same source hand in the same object. Identity is also
-//  what makes the cache CORRECT rather than merely fast: a scoped subtree that
-//  rebinds a key resolves a different object and therefore prepares its own
-//  source, and a host that edits a slot stores a new value rather than
-//  mutating the one a render already read — the same contract the renderers'
-//  own reference-equality change detection rests on. No source is hashed: a
-//  content key would cost the conversion it exists to save. The inner table is
-//  weak too, so a long-lived `BindingSources` (a host that resolves against
-//  one record for its whole life) retains nothing past its source values.
+//  THE KEY IS THE SOURCE OBJECT ITSELF, BY REFERENCE (Phase 3060). Keying
+//  directly on `source` in a weak table (`ConditionalWeakTable` on .NET,
+//  `WeakMap` under Fable) rather than nesting under the outer `BindingSources`
+//  record identity ensures that record clones — `{ sources with Locale = ... }`,
+//  `{ sources with Filters = ... }`, scoped subtrees, and subsequent MVU
+//  re-renders where the table slot did not change — preserve cached `Prepared`
+//  tables while retaining zero memory once the source object itself becomes
+//  unreachable. A scoped subtree that rebinds a key resolves a different object
+//  and prepares its own source, and a host that edits a slot stores a new value
+//  rather than mutating the one a render already read — the same reference-
+//  equality contract the renderers' own change detection rests on.
 //
 //  WHAT IS CACHED is the ANSWER, refusals included: a source that cannot be
-//  read as a table refuses identically at every site, so the conversion that
+//  read as a table refuses identically at every site, so a conversion that
 //  failed once is not repeated eleven times to fail again.
-//
-//  The seam for an edit-driven refresh (Phase 1891) is this module: an edit
-//  that produces a new store value from an old one can install the edited
-//  version (`ColumnOps.applyPrepared` over the old one's `Prepared`) under the
-//  new value, and every site of the render then reads the delta-built source.
 // ============================================================================
 
 open Fuaran.Core
@@ -83,50 +64,35 @@ let private weakSet (_map: obj) (_key: obj) (_value: obj) : unit = jsNative
 [<Emit("$0 !== null && $0 !== undefined && (typeof $0 === 'object' || typeof $0 === 'function')")>]
 let private isWeakKey (_key: obj) : bool = jsNative
 
-let private scopes: obj = newWeakMap ()
+let private entries: obj = newWeakMap ()
 
-let private scopeOf (sources: Fuaran.UI.BindingSources) : obj =
-    let held = weakGet scopes (box sources)
-
-    if isNull held then
-        let fresh = newWeakMap ()
-        weakSet scopes (box sources) fresh
-        fresh
-    else
-        held
-
-let private entryOf (sources: Fuaran.UI.BindingSources) (source: obj) (make: unit -> Entry) : Entry =
+let private entryOf (source: obj) (make: unit -> Entry) : Entry =
     if not (isWeakKey source) then
         make ()
     else
-        let scope = scopeOf sources
-        let held = weakGet scope source
+        let held = weakGet entries source
 
         if isNull held then
             let fresh = make ()
-            weakSet scope source (box fresh)
+            weakSet entries source (box fresh)
             fresh
         else
             unbox<Entry> held
 #else
 open System.Runtime.CompilerServices
 
-let private scopes =
-    ConditionalWeakTable<Fuaran.UI.BindingSources, ConditionalWeakTable<obj, Entry>>()
+let private entries = ConditionalWeakTable<obj, Entry>()
 
-let private entryOf (sources: Fuaran.UI.BindingSources) (source: obj) (make: unit -> Entry) : Entry =
-    let scope = scopes.GetValue(sources, (fun _ -> ConditionalWeakTable<obj, Entry>()))
-    scope.GetValue(source, (fun _ -> make ()))
+let private entryOf (source: obj) (make: unit -> Entry) : Entry =
+    if isNull source || source.GetType().IsValueType then
+        make ()
+    else
+        entries.GetValue(source, (fun _ -> make ()))
 #endif
 
-/// The prepared form of `source` for the render `sources` stands for: built by
-/// `toTable` and `DataFrame.prepare` the first time a site of this render asks,
-/// and the very same `Prepared` (or the very same refusal) for every later site
-/// that hands in the same source object. `source` is the object the table is
-/// read FROM — the resolved store value, or the embedded table itself.
-let prepare
-    (sources: Fuaran.UI.BindingSources)
-    (source: obj)
-    (toTable: unit -> Result<Table, string>)
-    : Result<Prepared, string> =
-    (entryOf sources source (fun () -> Entry(toTable () |> Result.map DataFrame.prepare))).Answer
+/// The prepared form of `source`: built by `toTable` and `DataFrame.prepare`
+/// the first time a site asks for this `source` object reference, and the very
+/// same `Prepared` (or the very same refusal) for every later site or cloned
+/// `BindingSources` record that hands in the same source object.
+let prepare (source: obj) (toTable: unit -> Result<Table, string>) : Result<Prepared, string> =
+    (entryOf source (fun () -> Entry(toTable () |> Result.map DataFrame.prepare))).Answer
