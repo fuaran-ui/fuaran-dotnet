@@ -61,8 +61,8 @@ is a wrapper over `fetch`. The mapping above does not change between them.
 
 | Reader | Answers |
 |---|---|
-| `asInt`, `asInt64` | the integer, exactly, past 2^53 included; `7.0` and `1e3` read as integers, `7.5` does not |
-| `asDecimal` | the decimal, to its 28 significant digits |
+| `asInt`, `asInt64` | the integer, exactly, past 2^53 included; `7.0` and `1e3` read as integers, `7.5` does not, nor does any number that is not whole |
+| `asDecimal` | the decimal, to its 28 significant digits; a nonzero number below 1e-28 is `None`, never zero |
 | `asFloat` | the nearest double, which for a token past a double's range is an infinity |
 | `asNumberText` | the token itself |
 

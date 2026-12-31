@@ -7853,7 +7853,11 @@ and the writer are the same code on both hosts.
 **What changes without a compile error:**
 
 - A parsed number serializes as it was written: `1.0` stays `1.0` where it became `1`, and `1e400` stays `1e400`.
-- `asInt` reads by value from the digits, so its answers for ordinary counts are unchanged.
+- `asInt` reads by value from the digits, so its answers for ordinary counts are unchanged. A number that is not whole
+  is never read as one, however close: `7.00000000000000000000000000001` answers `None`.
+- An exact reader (`asInt`, `asInt64`, `asDecimal`) never answers zero for a nonzero number. One below a decimal's
+  smallest step, 1e-28, answers `None` on both hosts; a zero is zero however it is written, `0e-400` included. `asFloat`
+  still underflows to `0.0`, as a double does.
 - A container past 1,000,000 entries is refused on both hosts. Under Fable, so is nesting past 64 levels, which .NET
   already refused, and a lone surrogate escape. A lone surrogate written raw in a .NET string now passes through as
   written; it was refused, and text decoded from UTF-8 cannot carry one.

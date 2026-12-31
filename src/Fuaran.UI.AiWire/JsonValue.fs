@@ -273,15 +273,73 @@ module JsonValue =
         else
             None
 
-    /// The token as a `decimal`, exactly — the 28 significant digits
-    /// `decimal` carries, read from the digits as written. `None` when
-    /// the token is not a number or exceeds `decimal`'s range. The range is
-    /// checked here because Fable's `decimal` has none: it would hold
-    /// `1e999999999`, whose digits no reader could write out.
+    /// A number token's significant digits, first nonzero to last, and the
+    /// power of ten the last one stands at; no digits for a zero. What a
+    /// number IS, whatever its layout, so the exact readers can decide from
+    /// the token what a host's parse would round away.
+    let private significant (text: string) : string * int64 =
+        let mutable mantissaEnd = 0
+
+        while mantissaEnd < text.Length
+              && text[mantissaEnd] <> 'e'
+              && text[mantissaEnd] <> 'E' do
+            mantissaEnd <- mantissaEnd + 1
+
+        let mantissa = text.Substring(0, mantissaEnd).Replace("-", "")
+        let point = mantissa.IndexOf '.'
+        let places = if point < 0 then 0 else mantissa.Length - point - 1
+
+        let exponent =
+            if mantissaEnd = text.Length then
+                0L
+            else
+                let written = text.Substring(mantissaEnd + 1)
+                let digits = written.Replace("-", "").Replace("+", "").TrimStart '0'
+
+                // Eighteen digits already outrun any text's length, so a
+                // longer exponent decides nothing a clamp does not.
+                let size =
+                    if digits = "" then
+                        0L
+                    elif digits.Length > 18 then
+                        1000000000000000000L
+                    else
+                        tryParse NumberStyles.None digits |> Option.defaultValue 0L
+
+                if written[0] = '-' then -size else size
+
+        let digits = mantissa.Replace(".", "")
+        let trimmed = digits.TrimEnd '0'
+        trimmed.TrimStart '0', exponent - int64 places + int64 (digits.Length - trimmed.Length)
+
+    /// The token as a `decimal`, to the 28 significant digits `decimal`
+    /// carries, read from the digits as written. `None` when the token is not
+    /// a number, exceeds `decimal`'s range, or is nonzero and smaller than
+    /// `decimal`'s smallest step, 1e-28: a nonzero number never reads as zero.
+    ///
+    /// Both limits are checked here because Fable's `decimal` has neither: it
+    /// would hold `1e999999999`, whose digits no reader could write out. Nor
+    /// does its parser return from a token with 29 leading zeros and more
+    /// digits after them, so a token past 28 characters reaches it as its
+    /// significant digits alone.
     let tryDecimal (text: string) : decimal option =
         if isNumberToken text then
-            tryParse NumberStyles.Float text
-            |> Option.filter (fun d -> abs d <= Decimal.MaxValue)
+            let digits, power = significant text
+            let highest = power + int64 digits.Length - 1L
+
+            if digits <> "" && (highest < -28L || highest > 28L) then
+                None
+            else
+                let token =
+                    if text.Length <= 28 then
+                        text
+                    elif digits = "" then
+                        "0"
+                    else
+                        (if text[0] = '-' then "-" else "") + digits + "e" + string power
+
+                tryParse NumberStyles.Float token
+                |> Option.filter (fun d -> abs d <= Decimal.MaxValue)
         else
             None
 
@@ -331,7 +389,7 @@ module JsonValue =
 
     /// The number as a `decimal`, exactly as written (to `decimal`'s 28
     /// significant digits), or `None` when the value is not a number or
-    /// does not fit.
+    /// does not fit, a nonzero number below 1e-28 included.
     let asDecimal (value: JsonValue) : decimal option =
         match value with
         | JsonValue.Number text -> tryDecimal text
@@ -340,18 +398,23 @@ module JsonValue =
     /// The number as an `int64`, or `None` when the value is not a number,
     /// is not integral in value, or does not fit. Exact past 2^53: an
     /// integer token is parsed as one, and any other token (`7.0`, `1e3`)
-    /// through `decimal`, never a `float`.
+    /// is integral when its last significant digit stands at the units or
+    /// above, and is then written out as one. Nothing is rounded on the way.
     let asInt64 (value: JsonValue) : int64 option =
         match value with
         | JsonValue.Number text ->
             match tryInt64 text with
             | Some n -> Some n
-            | None when isIntegralToken text -> None
+            | None when isIntegralToken text || not (isNumberToken text) -> None
             | None ->
-                match tryDecimal text with
-                | Some d when d = truncate d && d >= decimal Int64.MinValue && d <= decimal Int64.MaxValue ->
-                    Some(int64 d)
-                | _ -> None
+                let digits, power = significant text
+
+                if digits = "" then
+                    Some 0L
+                elif power < 0L || power + int64 digits.Length > 19L then
+                    None
+                else
+                    tryInt64 ((if text[0] = '-' then "-" else "") + digits + String.replicate (int power) "0")
         | _ -> None
 
     /// The number as an `int`, or `None` when the value is not a number, is

@@ -205,11 +205,75 @@ let private readerCases: Case list =
       "an exponent no reader can expand", "1e999999999", "none none none" ]
     |> List.map (fun (name, text, expected) -> case ("exact readers: " + name) expected (fun () -> exactReads text))
 
+/// The same readers with a decimal zero shown as `0`: the zeros it was written with are layout, and the
+/// hosts keep different numbers of them.
+let private exactValues (text: string) : string =
+    match JsonHost.parse text with
+    | None -> refused
+    | Some value ->
+        [ shown (fun (n: int) -> string n) (JsonValue.asInt value)
+          shown (fun (n: int64) -> string n) (JsonValue.asInt64 value)
+          shown (fun (d: decimal) -> if d = 0m then "0" else string d) (JsonValue.asDecimal value) ]
+        |> String.concat " "
+
+let private zeros (count: int) = String.replicate count "0"
+
+/// A decimal has a smallest step, 1e-28. No exact reader answers zero for a number below it, and a zero is
+/// zero however it was written.
+let private scaleCases: Case list =
+    [ "a tiny exponent", "1e-400", "none none none"
+      "a tiny negative exponent", "-1e-400", "none none none"
+      "an exponent past Int32", "1e-99999999999", "none none none"
+      "an exponent past Int64", "1e-" + String.replicate 30 "9", "none none none"
+      "a large exponent past Int64", "1e" + String.replicate 30 "9", "none none none"
+      "a long fraction", "0." + zeros 31 + "1", "none none none"
+      "a long negative fraction", "-0." + zeros 31 + "1", "none none none"
+      "a thousand-place fraction", "0." + zeros 1000 + "1", "none none none"
+      "half the smallest step", "5e-29", "none none none"
+      "just under the smallest step", "9.9e-29", "none none none"
+      "the smallest step", "1e-28", "none none 0.0000000000000000000000000001"
+      "the smallest negative step", "-1e-28", "none none -0.0000000000000000000000000001"
+      "the smallest step written out", "0." + zeros 27 + "1", "none none 0.0000000000000000000000000001"
+      "a zero with a tiny exponent", "0e-400", "0 0 0"
+      "a negative zero with a tiny exponent", "-0e-400", "0 0 0"
+      "a zero with a large exponent", "0e400", "0 0 0"
+      "a zero with an exponent past Int64", "0e" + String.replicate 30 "9", "0 0 0"
+      "a zero with a fraction", "0.000", "0 0 0"
+      "a negative zero with a fraction", "-0.0", "0 0 0"
+      "a zero to forty places", "0." + zeros 40, "0 0 0"
+      "a zero to a thousand places", "0." + zeros 1000, "0 0 0" ]
+    |> List.map (fun (name, text, expected) -> case ("exact readers: " + name) expected (fun () -> exactValues text))
+
+/// The integer readers decide whether a number is whole from its digits, not from a decimal that has
+/// rounded them away. As `int int64`.
+let private wholeCases: Case list =
+    [ "just over one", "1." + zeros 31 + "1", "none none"
+      "just over nine, at a decimal's last place", "9." + zeros 27 + "1", "none none"
+      "just under one", "0." + String.replicate 31 "9", "none none"
+      "just past int64 max", "9223372036854775807.00000000000001", "none none"
+      "seven to forty places", "7." + zeros 40, "7 7"
+      "a negative exponent", "1200e-2", "12 12"
+      "leading zeros in the exponent", "12e0000000000000000000002", "1200 1200"
+      "int64 max with a fraction", "9223372036854775807.0", "none 9223372036854775807"
+      "int64 min with a fraction", "-9223372036854775808.0", "none -9223372036854775808"
+      "one past int64 min", "-9223372036854775809.0", "none none"
+      "the largest power of ten", "1e18", "none 1000000000000000000"
+      "the next power of ten", "1e19", "none none" ]
+    |> List.map (fun (name, text, expected) ->
+        case ("whole numbers: " + name) expected (fun () ->
+            match JsonHost.parse text with
+            | None -> refused
+            | Some value ->
+                shown (fun (n: int) -> string n) (JsonValue.asInt value)
+                + " "
+                + shown (fun (n: int64) -> string n) (JsonValue.asInt64 value)))
+
 /// `asFloat` rounds to the nearest double, which past a double's range is an infinity.
 let private floatCases: Case list =
     [ "a fraction", "0.1", "0.1"
       "2^53 + 1 rounds", "9007199254740993", "9007199254740992"
       "a tiny value", "1e-7", "1E-07"
+      "a value below a double underflows to zero", "1e-400", "0"
       "past a double", "1e400", "Infinity"
       "past a negative double", "-1e400", "-Infinity" ]
     |> List.map (fun (name, text, expected) ->
@@ -303,6 +367,8 @@ let cases: Case list =
     @ [ truncations ]
     @ refusals
     @ readerCases
+    @ scaleCases
+    @ wholeCases
     @ floatCases
     @ navigation
     @ built
