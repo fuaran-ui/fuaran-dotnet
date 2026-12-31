@@ -433,6 +433,17 @@ let fieldRuleTests =
                   "the author's source is wrapped, so the alternation stays inside the anchors"
           }
 
+          test "a pattern that TIMES OUT on the value is unmet" {
+              // `(a+)+` backtracks exponentially once the trailing `!` rules out
+              // a match, so the match ends at its timeout and not with an answer.
+              Expect.equal
+                  (unmetMessages
+                      { noRule with Pattern = Some "(a+)+" }
+                      [ "value", LiveValue.Str(String.replicate 40 "a" + "!") ])
+                  [ "This value is not in the required format." ]
+                  "a check that did not finish has not shown the value meets the rule"
+          }
+
           test "a MALFORMED pattern is met, not unmet (deliberate)" {
               // A rule that is not a regex constrains nothing. Turning an
               // author's typo into a form nobody can submit is worse than the

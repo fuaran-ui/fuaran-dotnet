@@ -7824,6 +7824,26 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — a form pattern that times out refuses the value
+
+**Class: BREAKING (behaviour hardening; rides the standing `0.127.0` slot).** No public type or member moves, and no wire
+byte or golden changes. A submitted value that was accepted can now be refused.
+
+- **`Fuaran.UI.ServerDriven.FormValidation` (`enforceDeclared`, and `stepWithValidation` over it):** a value on which a
+  declared `pattern` does not finish within the 100 ms match timeout is now unmet and answers with the field's error.
+  Before, it was accepted. A malformed pattern still constrains nothing.
+- **What a consumer does:** nothing, unless a declared pattern backtracks heavily on values it should accept; rewrite
+  that pattern so it does not.
+
+### What rides this slot — the WebSocket token response is not cacheable
+
+**Class: PATCH (behaviour fix; rides the standing untagged `0.127.0` draft without raising its class).** No wire member,
+node kind, or public signature changes.
+
+- **`Fuaran.UI.ServerDriven.WebSocket` (`mapFuaranLiveWebSocket` and its variants):** the `TokenPath` response that sets
+  the signed connection token now carries `Cache-Control: no-store`. A refused token request carries no token and is
+  unchanged.
+
 ### What rides this slot — Phase 2656 (Six statistical and comparison chart kinds — `Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`, `Slope`, and `CorrespondenceMap`, `D106`)
 
 **Class: ADDITIVE (six new `ChartKind` cases — `Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`, `Slope`, `CorrespondenceMap` — plus identity enums `FunnelBase = Reach | Conversion` and `WaterfallStepKind = Start | Delta | Subtotal | Total`, non-discriminated record `WaterfallStep = { Key: string; Kind: WaterfallStepKind }`, and eight optional `ChartSpec<'Msg>` members `Series2`, `Stages`, `FunnelBase`, `Steps`, `MoverThreshold`, `RowField`, `ColumnField`, `Inertia`; rides the standing untagged `0.127.0` draft without raising its class).** Existing chart trees and every prior `chart-lowering/*` golden remain byte-identical.

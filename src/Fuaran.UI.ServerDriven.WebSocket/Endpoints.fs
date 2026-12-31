@@ -10,6 +10,7 @@ open System.Threading.Tasks
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Routing
 open Microsoft.AspNetCore.Builder
+open Microsoft.Extensions.Primitives
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.ServerDriven.Driver
 open Fuaran.UI.ServerDriven.Validation
@@ -328,6 +329,9 @@ let private tokenHandler (config: LiveWsConfig<'Model, 'Msg>) (ctx: HttpContext)
                     match tab, boundId config principal ctx with
                     | Some _, Some id -> id
                     | _ -> Guid.NewGuid().ToString("N")
+
+                // The mint is a GET: no cache may keep a response that carries a token.
+                ctx.Response.Headers.CacheControl <- StringValues "no-store"
 
                 ctx.Response.Cookies.Append(
                     config.CookieName,
