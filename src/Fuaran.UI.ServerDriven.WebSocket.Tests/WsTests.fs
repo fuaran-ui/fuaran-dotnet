@@ -9,10 +9,14 @@ module Fuaran.UI.ServerDriven.WebSocket.Tests.WsTests
 // accept + send/receive loops are thin ASP.NET glue, browser-verified.
 
 open Expecto
+open Microsoft.AspNetCore.Builder
+open Microsoft.AspNetCore.Http
 open Fuaran.UI.Types
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.UI.ServerDriven.WebSocket
+open Fuaran.UI.ServerDriven.WebSocket.Tests.AsyncFactoryTests
+open Fuaran.UI.ServerDriven.WebSocket.Tests.ReconnectTests
 
 [<Tests>]
 let inboundTests =
@@ -167,3 +171,43 @@ let boundedQueueTests =
                   256
                   "documented default (mirrors SseDefaults.FrameQueueCapacity)"
           } ]
+
+// ─── the token response is not cacheable ────────────────────────────────────
+//
+// The mint is a `GET` whose response carries a signed connection token in
+// `Set-Cookie`, so a cache that kept it could hand one principal's token to
+// another. Driven through the mapped endpoint, not a copy of its headers.
+
+/// The response of `GET TokenPath` carrying `query`, under default config.
+let private tokenResponse (query: string) =
+    task {
+        let config =
+            Endpoints.defaultWsConfig (fun () ->
+                Driver.init
+                    (Driver.DriverServices.create (fun _ -> ""))
+                    (fun (_: int) (m: int) -> m)
+                    (fun (_: int) -> Fuaran.UI.Fuaran.markdown "n" "")
+                    0)
+
+        let app = WebApplication.CreateBuilder().Build()
+        Endpoints.mapFuaranLiveWebSocket app config |> ignore
+
+        let ctx = DefaultHttpContext()
+        ctx.RequestServices <- app.Services
+        ctx.Request.QueryString <- QueryString query
+        let! answered = within ((delegateAt app config.TokenPath).Invoke ctx)
+        Expect.isTrue answered "the token request answers"
+        return ctx.Response
+    }
+
+[<Tests>]
+let tokenCacheTests =
+    testList
+        "WS token response caching"
+        [ for label, query in [ "tabless", ""; "tab-scoped", $"?{Endpoints.TabQueryParameter}=t1" ] do
+              testTask $"a {label} token response is Cache-Control: no-store" {
+                  let! (response: HttpResponse) = tokenResponse query
+                  Expect.equal response.StatusCode 204 "the token is minted"
+                  Expect.isTrue (response.Headers.ContainsKey "Set-Cookie") "the response carries the token"
+                  Expect.equal (string response.Headers["Cache-Control"]) "no-store" "no cache may keep the token"
+              } ]

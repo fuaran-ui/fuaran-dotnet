@@ -7824,6 +7824,15 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — the WebSocket token response is not cacheable
+
+**Class: PATCH (behaviour fix; rides the standing untagged `0.127.0` draft without raising its class).** No wire member,
+node kind, or public signature changes.
+
+- **`Fuaran.UI.ServerDriven.WebSocket` (`mapFuaranLiveWebSocket` and its variants):** the `TokenPath` response that sets
+  the signed connection token now carries `Cache-Control: no-store`. A refused token request carries no token and is
+  unchanged.
+
 ### What rides this slot — Phase 2656 (Six statistical and comparison chart kinds — `Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`, `Slope`, and `CorrespondenceMap`, `D106`)
 
 **Class: ADDITIVE (six new `ChartKind` cases — `Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`, `Slope`, `CorrespondenceMap` — plus identity enums `FunnelBase = Reach | Conversion` and `WaterfallStepKind = Start | Delta | Subtotal | Total`, non-discriminated record `WaterfallStep = { Key: string; Kind: WaterfallStepKind }`, and eight optional `ChartSpec<'Msg>` members `Series2`, `Stages`, `FunnelBase`, `Steps`, `MoverThreshold`, `RowField`, `ColumnField`, `Inertia`; rides the standing untagged `0.127.0` draft without raising its class).** Existing chart trees and every prior `chart-lowering/*` golden remain byte-identical.
