@@ -226,9 +226,10 @@ let private pageView (m: PageModel) : Node<PageMsg> =
                           OnClick = Action.SetState("unrelated", Some(Fuaran.Core.JStr "x"), None) }
                   Fuaran.filters
                       "chips"
-                      [ { Name = "day"
-                          Label = TextSource.Literal "Day"
-                          Kind = FormFieldKind.Text(Some(FieldValue.ofText (Binding.Static(Some ""))), None) } ]
+                      [ { Defaults.filter with
+                            Name = "day"
+                            Label = TextSource.Literal "Day"
+                            Kind = FormFieldKind.Text(Some(FieldValue.ofText (Binding.Static(Some ""))), None) } ]
                   metricOf m.Sources "a"
                   metricOf m.Sources "b"
                   metricOf m.Sources "c" ] }

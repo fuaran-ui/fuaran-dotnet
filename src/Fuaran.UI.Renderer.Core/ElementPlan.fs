@@ -2379,7 +2379,7 @@ module InputPlan =
     /// buttons, roving tab stop, `Attach.SegmentSelect` per option (key = its
     /// value) and `Attach.SegmentKeyDown` on the group. Vertical: a fieldset
     /// of native radios (`Attach.SegmentRadio`, key = the value).
-    let segmentedChoice
+    let private segmentedChoiceWithDisabled
         (sources: BindingResolver.BindingSources)
         (idNamespace: string)
         (containerAttr: string)
@@ -2387,6 +2387,7 @@ module InputPlan =
         (options: Binding<SelectOption list>)
         (value: Binding<string>)
         (orientation: Orientation)
+        (isDisabled: bool)
         : Plan<'E> =
         let opts = BindingResolver.resolveOptions sources options
         let current = chosen sources value
@@ -2421,6 +2422,8 @@ module InputPlan =
                           match optionAttr with
                           | Some attr -> Prop.Attr(attr, option.Value)
                           | None -> ()
+                          if isDisabled then
+                              Prop.Flag "disabled"
                           Prop.Behaviour(Attach.SegmentSelect, option.Value) ]
                       Content = Content.Text(BindingResolver.resolveTextSource sources option.Label) }
 
@@ -2431,6 +2434,8 @@ module InputPlan =
                   Prop.Attr("role", "radiogroup")
                   Prop.Attr("aria-orientation", "horizontal")
                   Prop.Attr(containerAttr, idNamespace)
+                  if isDisabled then
+                      Prop.Attr("aria-disabled", "true")
                   Prop.Behaviour(Attach.SegmentKeyDown, "") ]
                 (Content.Children(opts |> List.mapi optionButton))
         | Orientation.Vertical ->
@@ -2450,6 +2455,8 @@ module InputPlan =
                                     Prop.Attr("name", idNamespace)
                                     Prop.Attr("value", option.Value)
                                     Prop.Checked((current = Some option.Value), "")
+                                    if isDisabled then
+                                        Prop.Flag "disabled"
                                     Prop.Behaviour(Attach.SegmentRadio, option.Value) ]
                                   Content.Empty
                               Plan.element
@@ -2461,11 +2468,24 @@ module InputPlan =
                 "fieldset"
                 [ Prop.Attr("class", Css.Class.SegmentedVertical)
                   Prop.Attr("aria-orientation", "vertical")
-                  Prop.Attr(containerAttr, idNamespace) ]
+                  Prop.Attr(containerAttr, idNamespace)
+                  if isDisabled then
+                      Prop.Attr("aria-disabled", "true") ]
                 (Content.Children(
                     Plan.classText "legend" Css.Class.SegmentedLegend idNamespace
                     :: (opts |> List.mapi optionRow)
                 ))
+
+    let segmentedChoice
+        (sources: BindingResolver.BindingSources)
+        (idNamespace: string)
+        (containerAttr: string)
+        (optionAttr: string option)
+        (options: Binding<SelectOption list>)
+        (value: Binding<string>)
+        (orientation: Orientation)
+        : Plan<'E> =
+        segmentedChoiceWithDisabled sources idNamespace containerAttr optionAttr options value orientation false
 
     /// Phase 1130 — the rating floor. A rating nothing can write is the
     /// `role="img"` star row; a writable one floors on native radios (keyboard
@@ -2480,6 +2500,7 @@ module InputPlan =
         (xs: RangePair)
         (ys: RangePair)
         (knots: (float * float) list)
+        (isDisabled: bool)
         : Plan<'E> =
         let n = List.length knots
 
@@ -2499,7 +2520,9 @@ module InputPlan =
                             Prop.Attr("aria-label", CurveModel.knotLabel label k n + ", " + axis)
                             Prop.Attr("data-fuaran-curve-knot", string k)
                             Prop.Attr("data-fuaran-curve-axis", axis)
-                            Prop.Value(CurveModel.figure v) ]
+                            Prop.Value(CurveModel.figure v)
+                            if isDisabled then
+                                Prop.Flag "disabled" ]
                           Content.Empty ])
 
         Plan.classChildren
@@ -2542,18 +2565,24 @@ module InputPlan =
         (xs: RangePair)
         (ys: RangePair)
         (knots: (float * float) list)
+        (isDisabled: bool)
         : Plan<'E> =
         let knots = CurveModel.shown xs ys knots
 
         Plan.element
             "span"
-            ([ Prop.Attr("class", "fuaran-curve") ] @ lead)
+            ([ Prop.Attr("class", "fuaran-curve") ]
+             @ lead
+             @ (if isDisabled then
+                    [ Prop.Attr("aria-disabled", "true") ]
+                else
+                    []))
             (Content.Children
                 [ Plan.element
                       "span"
                       [ Prop.Attr("class", "fuaran-curve-drawing") ]
                       (Content.InnerHtml(CurveModel.staticSvg method xs ys knots))
-                  curveTable name label xs ys knots ])
+                  curveTable name label xs ys knots isDisabled ])
 
     let private ratingFloor
         (className: string)
@@ -2563,6 +2592,7 @@ module InputPlan =
         (max: int)
         (shown: float)
         (writable: bool)
+        (isDisabled: bool)
         : Plan<'E> =
         let starRow =
             RatingModel.fills max shown
@@ -2581,7 +2611,11 @@ module InputPlan =
                 ([ Prop.Attr("class", className + " fuaran-rating-static")
                    Prop.Attr("role", "img")
                    Prop.Attr("aria-label", RatingModel.valueText max shown) ]
-                 @ lead)
+                 @ lead
+                 @ (if isDisabled then
+                        [ Prop.Attr("aria-disabled", "true") ]
+                    else
+                        []))
                 (Content.Children starRow)
         else
             let positions = int (System.Math.Round(float max / RatingModel.step allowHalf))
@@ -2598,7 +2632,9 @@ module InputPlan =
                                 [ Prop.Attr("type", "radio")
                                   Prop.Attr("name", name)
                                   Prop.Attr("value", string target)
-                                  Prop.Checked(abs (target - shown) < 1e-9, "true") ]
+                                  Prop.Checked(abs (target - shown) < 1e-9, "true")
+                                  if isDisabled then
+                                      Prop.Flag "disabled" ]
                                 Content.Empty
                             Plan.classText "span" "fuaran-rating-choice-label" (RatingModel.valueText max target) ] ]
 
@@ -2606,7 +2642,11 @@ module InputPlan =
                 "span"
                 ([ Prop.Attr("class", className + " fuaran-rating-choices") ]
                  @ lead
-                 @ [ Prop.Attr("data-fuaran-rating-value", RatingModel.valueText max shown) ])
+                 @ [ Prop.Attr("data-fuaran-rating-value", RatingModel.valueText max shown) ]
+                 @ (if isDisabled then
+                        [ Prop.Attr("aria-disabled", "true") ]
+                    else
+                        []))
                 (Content.Children(starRow @ choices))
 
     /// The control of one `Form` field (Phase 2290 rulings R4/R5/R15/R16).
@@ -2628,6 +2668,15 @@ module InputPlan =
                |> List.map (fun (k, v) -> Prop.Attr(k, v)))
 
         let required = if field.Required then [ Prop.Flag "required" ] else []
+        let isDisabled = resolvesTrue sources field.Disabled
+        let disabledAttr = if isDisabled then [ Prop.Flag "disabled" ] else []
+
+        let ariaDisabledAttr =
+            if isDisabled then
+                [ Prop.Attr("aria-disabled", "true") ]
+            else
+                []
+
         let change key = Prop.Behaviour(Attach.FieldChange, key)
 
         let input (className: string) (inputType: string) (rest: Prop list) : Plan<'E> =
@@ -2664,6 +2713,7 @@ module InputPlan =
                  @ [ Prop.Value(fieldText sources v |> Option.defaultValue "") ]
                  @ passwordAttrs
                  @ ruleAttrs true field.Rule
+                 @ disabledAttr
                  @ [ change "" ])
         | FormFieldKind.Number(FieldView.Number v, _) ->
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.number)
@@ -2674,6 +2724,7 @@ module InputPlan =
                 (required
                  @ [ Prop.Value(fieldNumber sources v |> Option.defaultValue 0.0 |> string) ]
                  @ ruleAttrs true field.Rule
+                 @ disabledAttr
                  @ [ change "" ])
         | FormFieldKind.RangedNumber(FieldView.Number v, _, mn, mx, st) ->
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.number)
@@ -2685,6 +2736,7 @@ module InputPlan =
                  @ [ Prop.Value(fieldNumber sources v |> Option.defaultValue 0.0 |> string) ]
                  @ bounds (mn |> Option.map string) (mx |> Option.map string) st
                  @ ruleAttrs true field.Rule
+                 @ disabledAttr
                  @ [ change "" ])
         | FormFieldKind.Slider(mx, mn, _, st, un, FieldView.Number v) ->
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.number)
@@ -2699,6 +2751,7 @@ module InputPlan =
                 (required
                  @ sliderProps mn mx st un rawVal
                  @ ruleAttrs true field.Rule
+                 @ disabledAttr
                  @ [ change "" ])
         | FormFieldKind.Checkbox(FieldView.Bool v, _) ->
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.checkbox)
@@ -2707,7 +2760,10 @@ module InputPlan =
             input
                 "fuaran-form-checkbox"
                 "checkbox"
-                ([ Prop.Checked(current, "checked") ] @ ruleAttrs true field.Rule @ [ change "" ])
+                ([ Prop.Checked(current, "checked") ]
+                 @ ruleAttrs true field.Rule
+                 @ disabledAttr
+                 @ [ change "" ])
         // Phase 766 / 1605 — the switch: a native checkbox with `role="switch"`
         // and a RESOLVED `aria-checked`, so first paint announces it rightly.
         | FormFieldKind.Toggle(FieldView.Bool v, _) ->
@@ -2717,10 +2773,11 @@ module InputPlan =
             input
                 (Css.formControl "toggle")
                 "checkbox"
-                [ Prop.Attr("role", "switch")
-                  Prop.Attr("aria-checked", (if current then "true" else "false"))
-                  Prop.Checked(current, "checked")
-                  change "" ]
+                ([ Prop.Attr("role", "switch")
+                   Prop.Attr("aria-checked", (if current then "true" else "false"))
+                   Prop.Checked(current, "checked") ]
+                 @ disabledAttr
+                 @ [ change "" ])
         // Phase 1648 — a `<select>` with the leading `—` option that makes "no
         // selection" selectable rather than merely initial.
         | FormFieldKind.Choice(options, FieldView.Text v, _) ->
@@ -2735,7 +2792,9 @@ module InputPlan =
                 ([ Prop.Attr("class", Css.formControl "select") ]
                  @ ident
                  @ required
-                 @ [ Prop.Value(current |> Option.defaultValue ""); change "" ])
+                 @ [ Prop.Value(current |> Option.defaultValue "") ]
+                 @ disabledAttr
+                 @ [ change "" ])
                 (Content.Children(
                     Plan.element
                         "option"
@@ -2764,14 +2823,16 @@ module InputPlan =
                       "number"
                       ([ Prop.Value(endText current.Min) ]
                        @ ruleAttrs true field.Rule
+                       @ disabledAttr
                        @ [ change "min" ])
                   Plan.classText "span" Css.Class.FieldRangeSep "–"
                   Plan.element
                       "input"
-                      [ Prop.Attr("class", "fuaran-field-range-max")
-                        Prop.Attr("type", "number")
-                        Prop.Value(endText current.Max)
-                        change "max" ]
+                      ([ Prop.Attr("class", "fuaran-field-range-max")
+                         Prop.Attr("type", "number")
+                         Prop.Value(endText current.Max) ]
+                       @ disabledAttr
+                       @ [ change "max" ])
                       Content.Empty ]
         | FormFieldKind.TextArea(FieldView.Text v, _, rows) ->
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.text)
@@ -2784,6 +2845,7 @@ module InputPlan =
                  @ [ Prop.Attr("rows", string rows)
                      Prop.Value(fieldText sources v |> Option.defaultValue "") ]
                  @ ruleAttrs false field.Rule
+                 @ disabledAttr
                  @ [ change "" ])
                 Content.Empty
         // Phase 1113 — the combobox FLOOR: a native `<input list>` over a
@@ -2799,24 +2861,26 @@ module InputPlan =
 
             let listId = field.Id + "-options"
 
-            Plan.classChildren
+            Plan.element
                 "span"
-                "fuaran-combobox"
-                [ input
-                      Css.Class.FormFieldControlComboboxInput
-                      "text"
-                      ([ Prop.Attr("list", listId)
-                         Prop.Attr("autocomplete", "off")
-                         Prop.Attr("data-fuaran-combobox-constrained", (if allowFreeText then "false" else "true")) ]
-                       @ required
-                       // Phase 1648 — the null collapse: a default-less State
-                       // resolves `null`.
-                       @ [ Prop.Value(
-                               fieldText sources v
-                               |> Option.filter (fun s -> not (System.String.IsNullOrEmpty s))
-                               |> Option.defaultValue ""
-                           ) ])
-                  datalist sources listId (BindingResolver.resolveOptions sources options) ]
+                ([ Prop.Attr("class", "fuaran-combobox") ] @ ariaDisabledAttr)
+                (Content.Children
+                    [ input
+                          Css.Class.FormFieldControlComboboxInput
+                          "text"
+                          ([ Prop.Attr("list", listId)
+                             Prop.Attr("autocomplete", "off")
+                             Prop.Attr("data-fuaran-combobox-constrained", (if allowFreeText then "false" else "true")) ]
+                           @ required
+                           // Phase 1648 — the null collapse: a default-less State
+                           // resolves `null`.
+                           @ [ Prop.Value(
+                                   fieldText sources v
+                                   |> Option.filter (fun s -> not (System.String.IsNullOrEmpty s))
+                                   |> Option.defaultValue ""
+                               ) ]
+                           @ disabledAttr)
+                      datalist sources listId (BindingResolver.resolveOptions sources options) ])
         | FormFieldKind.Rating(allowHalf, max, FieldView.OnNumber onChange, FieldView.Number v) ->
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.rating)
 
@@ -2833,6 +2897,7 @@ module InputPlan =
                 max
                 shown
                 (onChange.IsSome || Fuaran.UI.BindingWalk.isWriteBackTarget v)
+                isDisabled
         // Phase 1130 — the platform's colour picker; a value it could not hold
         // falls back to the unset black rather than a colour the tree did not
         // choose.
@@ -2849,6 +2914,7 @@ module InputPlan =
                          |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.color
                      ) ]
                  @ ruleAttrs true field.Rule
+                 @ disabledAttr
                  @ [ change "" ])
         // Phase 1121 — the token FLOOR: one text input carrying the tokens
         // comma-separated (a reader can edit it, and it submits), with a
@@ -2860,23 +2926,25 @@ module InputPlan =
             let listId = field.Id + "-suggestions"
             let opts = suggestions |> Option.map (BindingResolver.resolveOptions sources)
 
-            Plan.classChildren
+            Plan.element
                 "span"
-                "fuaran-tokens"
-                [ input
-                      Css.Class.FormFieldControlTokensInput
-                      "text"
-                      ([ if Option.isSome opts then
-                             Prop.Attr("list", listId)
-                         Prop.Attr("autocomplete", "off")
-                         Prop.Attr("data-fuaran-tokens-constrained", (if allowFreeText then "false" else "true")) ]
-                       @ required
-                       @ [ Prop.Value(
-                               fieldTokens sources v
-                               |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
-                               |> TokensModel.toCommaSeparated
-                           ) ])
-                  opts |> Plan.ofOption (datalist sources listId) ]
+                ([ Prop.Attr("class", "fuaran-tokens") ] @ ariaDisabledAttr)
+                (Content.Children
+                    [ input
+                          Css.Class.FormFieldControlTokensInput
+                          "text"
+                          ([ if Option.isSome opts then
+                                 Prop.Attr("list", listId)
+                             Prop.Attr("autocomplete", "off")
+                             Prop.Attr("data-fuaran-tokens-constrained", (if allowFreeText then "false" else "true")) ]
+                           @ required
+                           @ [ Prop.Value(
+                                   fieldTokens sources v
+                                   |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
+                                   |> TokensModel.toCommaSeparated
+                               ) ]
+                           @ disabledAttr)
+                      opts |> Plan.ofOption (datalist sources listId) ])
         // Phase 2755 — the curve floor: the drawing and the table of knots.
         | FormFieldKind.Curve(method, _, value, xs, ys) ->
             let v =
@@ -2897,12 +2965,13 @@ module InputPlan =
                 ys
                 (BindingResolver.tryResolveKnots sources v
                  |> Option.defaultValue (Fuaran.UI.Defaults.ControlValueDefaults.curve xs ys))
+                isDisabled
         | FormFieldKind.SegmentedChoice(options, FieldView.Text v, _, orientation) ->
             let v =
                 v
                 |> state (Binding.State(field.Id, Fuaran.UI.Defaults.ControlValueDefaults.choice))
 
-            segmentedChoice sources field.Id "data-fuaran-field" None options v orientation
+            segmentedChoiceWithDisabled sources field.Id "data-fuaran-field" None options v orientation isDisabled
         // Phase 288 — the native date / time / datetime control.
         | FormFieldKind.DateTime(FieldView.Text v, _, variant, mn, mx, st) ->
             let v = v |> state (auto Fuaran.UI.Defaults.ControlValueDefaults.dateTime)
@@ -2915,6 +2984,7 @@ module InputPlan =
                  @ [ Prop.Value(fieldText sources v |> Option.defaultValue "") ]
                  @ bounds mn mx st
                  @ ruleAttrs true field.Rule
+                 @ disabledAttr
                  @ [ change "" ])
         // Phase 725 — the date range: two native controls over one pair,
         // sharing the bounds; the FROM end carries the field's identity.
@@ -2930,7 +3000,11 @@ module InputPlan =
                 [ input
                       "fuaran-form-input fuaran-form-date fuaran-field-range-min"
                       t
-                      (required @ [ Prop.Value current.From ] @ bounds mn mx st @ [ change "min" ])
+                      (required
+                       @ [ Prop.Value current.From ]
+                       @ bounds mn mx st
+                       @ disabledAttr
+                       @ [ change "min" ])
                   Plan.classText "span" Css.Class.FieldRangeSep "–"
                   Plan.element
                       "input"
@@ -2939,6 +3013,7 @@ module InputPlan =
                        @ required
                        @ [ Prop.Value current.To ]
                        @ bounds mn mx st
+                       @ disabledAttr
                        @ [ change "max" ])
                       Content.Empty ]
 
@@ -2947,11 +3022,18 @@ module InputPlan =
     /// moves each field's uncommitted buffer with it.
     let formField (sources: BindingResolver.BindingSources) (field: FormField<'Msg>) (control: Plan<'E>) : Plan<'E> =
         let label = BindingResolver.resolveTextSource sources field.Label
+        let isDisabled = resolvesTrue sources field.Disabled
+
+        let fieldClass =
+            if isDisabled then
+                Css.Class.FormField + " " + Css.Class.FieldDisabled
+            else
+                Css.Class.FormField
 
         Plan.Element
             { Tag = "div"
               Key = Some field.Id
-              Props = [ Prop.Attr("class", Css.Class.FormField) ]
+              Props = [ Prop.Attr("class", fieldClass) ]
               Content =
                 Content.Children
                     [ Plan.element
@@ -2971,6 +3053,15 @@ module InputPlan =
     /// (`$filters.<name>`), so a filter rating floors as the writable shape.
     let filterControl (sources: BindingResolver.BindingSources) (spec: FilterSpec<'Msg>) : Plan<'E> =
         let marker = Prop.Attr("data-filter-name", spec.Name)
+        let isDisabled = resolvesTrue sources spec.Disabled
+        let disabledAttr = if isDisabled then [ Prop.Flag "disabled" ] else []
+
+        let ariaDisabledAttr =
+            if isDisabled then
+                [ Prop.Attr("aria-disabled", "true") ]
+            else
+                []
+
         let change key = Prop.Behaviour(Attach.FieldChange, key)
         let labelText = BindingResolver.resolveTextSource sources spec.Label
 
@@ -2982,30 +3073,35 @@ module InputPlan =
 
         match spec.Kind with
         | FormFieldKind.Text(FieldView.Text v, _) ->
-            input
+            input (
                 [ Prop.Attr("class", Css.Class.FilterInput)
                   Prop.Attr("type", "text")
                   Prop.Attr("placeholder", labelText)
                   Prop.Value(fieldText sources (auto v) |> Option.defaultValue "")
-                  marker
-                  change "" ]
+                  marker ]
+                @ disabledAttr
+                @ [ change "" ]
+            )
         | FormFieldKind.TextArea(FieldView.Text v, _, rows) ->
             Plan.element
                 "textarea"
-                [ Prop.Attr("class", Css.Class.FilterInput)
-                  Prop.Attr("rows", string rows)
-                  Prop.Value(fieldText sources (auto v) |> Option.defaultValue "")
-                  marker
-                  change "" ]
+                ([ Prop.Attr("class", Css.Class.FilterInput)
+                   Prop.Attr("rows", string rows)
+                   Prop.Value(fieldText sources (auto v) |> Option.defaultValue "")
+                   marker ]
+                 @ disabledAttr
+                 @ [ change "" ])
                 Content.Empty
         | FormFieldKind.Number(FieldView.Number v, _)
         | FormFieldKind.RangedNumber(FieldView.Number v, _, _, _, _) ->
-            input
+            input (
                 [ Prop.Attr("class", Css.Class.FilterInput)
                   Prop.Attr("type", "number")
                   Prop.Value(fieldNumber sources (auto v) |> Option.defaultValue 0.0 |> string)
-                  marker
-                  change "" ]
+                  marker ]
+                @ disabledAttr
+                @ [ change "" ]
+            )
         | FormFieldKind.Slider(mx, mn, _, st, un, FieldView.Number v) ->
             let rawVal =
                 fieldNumber sources (auto v)
@@ -3015,43 +3111,52 @@ module InputPlan =
                 [ Prop.Attr("class", Css.Class.FilterInputFieldSlider)
                   Prop.Attr("type", "range") ]
                 @ sliderProps mn mx st un rawVal
-                @ [ marker; change "" ]
+                @ [ marker ]
+                @ disabledAttr
+                @ [ change "" ]
             )
         | FormFieldKind.Checkbox(FieldView.Bool v, _) ->
-            input
+            input (
                 [ Prop.Attr("class", Css.Class.FilterCheckbox)
                   Prop.Attr("type", "checkbox")
                   marker
-                  Prop.Checked(fieldBool sources (auto v) |> Option.defaultValue false, "checked")
-                  change "" ]
+                  Prop.Checked(fieldBool sources (auto v) |> Option.defaultValue false, "checked") ]
+                @ disabledAttr
+                @ [ change "" ]
+            )
         // Phase 766 — the switch semantics must be in the served HTML too.
         | FormFieldKind.Toggle(FieldView.Bool v, _) ->
             let current = fieldBool sources (auto v) |> Option.defaultValue false
 
-            input
+            input (
                 [ Prop.Attr("class", Css.Class.FilterToggle)
                   Prop.Attr("type", "checkbox")
                   Prop.Attr("role", "switch")
                   Prop.Attr("aria-checked", (if current then "true" else "false"))
                   marker
-                  Prop.Checked(current, "checked")
-                  change "" ]
+                  Prop.Checked(current, "checked") ]
+                @ disabledAttr
+                @ [ change "" ]
+            )
         | FormFieldKind.DateTime(FieldView.Text v, _, _, _, _, _) ->
-            input
+            input (
                 [ Prop.Attr("class", Css.Class.FilterInput)
                   Prop.Attr("type", "date")
                   Prop.Value(fieldText sources (auto v) |> Option.defaultValue "")
-                  marker
-                  change "" ]
+                  marker ]
+                @ disabledAttr
+                @ [ change "" ]
+            )
         | FormFieldKind.Choice(options, FieldView.Text v, _) ->
             let current = chosen sources (auto v)
 
             Plan.element
                 "select"
-                [ Prop.Attr("class", Css.Class.FilterSelect)
-                  Prop.Value(current |> Option.defaultValue "")
-                  marker
-                  change "" ]
+                ([ Prop.Attr("class", Css.Class.FilterSelect)
+                   Prop.Value(current |> Option.defaultValue "")
+                   marker ]
+                 @ disabledAttr
+                 @ [ change "" ])
                 (Content.Children(
                     Plan.element "option" [ Prop.Attr("value", "") ] (Content.Text "—")
                     :: [ for o in BindingResolver.resolveOptions sources options ->
@@ -3067,17 +3172,21 @@ module InputPlan =
                 "span"
                 [ Prop.Attr("class", Css.Class.FilterRange); marker ]
                 (Content.Children
-                    [ input
+                    [ input (
                           [ Prop.Attr("class", Css.Class.FilterRangeMin)
                             Prop.Attr("type", "number")
-                            Prop.Value(endText current.Min)
-                            change "min" ]
+                            Prop.Value(endText current.Min) ]
+                          @ disabledAttr
+                          @ [ change "min" ]
+                      )
                       Plan.classText "span" Css.Class.FilterRangeSep "–"
-                      input
+                      input (
                           [ Prop.Attr("class", Css.Class.FilterRangeMax)
                             Prop.Attr("type", "number")
-                            Prop.Value(endText current.Max)
-                            change "max" ] ])
+                            Prop.Value(endText current.Max) ]
+                          @ disabledAttr
+                          @ [ change "max" ]
+                      ) ])
         | FormFieldKind.DateTimeRange(FieldView.DateRange v, _, variant, mn, mx, st) ->
             let t = dateInputType variant
 
@@ -3092,6 +3201,7 @@ module InputPlan =
                             Prop.Attr("type", t)
                             Prop.Value current.From ]
                           @ bounds mn mx st
+                          @ disabledAttr
                           @ [ change "min" ]
                       )
                       Plan.classText "span" Css.Class.FilterRangeSep "–"
@@ -3100,36 +3210,48 @@ module InputPlan =
                             Prop.Attr("type", t)
                             Prop.Value current.To ]
                           @ bounds mn mx st
+                          @ disabledAttr
                           @ [ change "max" ]
                       ) ])
         | FormFieldKind.SegmentedChoice(options, FieldView.Text v, _, orientation) ->
-            segmentedChoice sources spec.Name "data-filter-name" (Some "data-filter-value") options (auto v) orientation
+            segmentedChoiceWithDisabled
+                sources
+                spec.Name
+                "data-filter-name"
+                (Some "data-filter-value")
+                options
+                (auto v)
+                orientation
+                isDisabled
         // Phase 1113 — the form field's floor, chip-addressed.
         | FormFieldKind.Combobox(allowFreeText, _, options, FieldView.Text v) ->
             let listId = spec.Name + "-filter-options"
 
-            Plan.classChildren
+            Plan.element
                 "span"
-                "fuaran-combobox"
-                [ input
-                      [ Prop.Attr("class", Css.Class.FilterInputComboboxInput)
-                        Prop.Attr("type", "text")
-                        Prop.Attr("list", listId)
-                        Prop.Attr("autocomplete", "off")
-                        Prop.Attr("data-fuaran-combobox-constrained", (if allowFreeText then "false" else "true"))
-                        Prop.Attr("placeholder", labelText)
-                        Prop.Value(fieldText sources (auto v) |> Option.defaultValue "")
-                        marker ]
-                  datalist sources listId (BindingResolver.resolveOptions sources options) ]
+                ([ Prop.Attr("class", "fuaran-combobox") ] @ ariaDisabledAttr)
+                (Content.Children
+                    [ input (
+                          [ Prop.Attr("class", Css.Class.FilterInputComboboxInput)
+                            Prop.Attr("type", "text")
+                            Prop.Attr("list", listId)
+                            Prop.Attr("autocomplete", "off")
+                            Prop.Attr("data-fuaran-combobox-constrained", (if allowFreeText then "false" else "true"))
+                            Prop.Attr("placeholder", labelText)
+                            Prop.Value(fieldText sources (auto v) |> Option.defaultValue "")
+                            marker ]
+                          @ disabledAttr
+                      )
+                      datalist sources listId (BindingResolver.resolveOptions sources options) ])
         | FormFieldKind.Rating(allowHalf, max, _, FieldView.Number v) ->
             let shown =
                 fieldNumber sources (auto v)
                 |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.rating
                 |> RatingModel.clamp max
 
-            ratingFloor "fuaran-rating" [ marker ] spec.Name allowHalf max shown true
+            ratingFloor "fuaran-rating" [ marker ] spec.Name allowHalf max shown true isDisabled
         | FormFieldKind.Color(_, FieldView.Text v) ->
-            input
+            input (
                 [ Prop.Attr("class", Css.Class.FilterInputColorInput)
                   Prop.Attr("type", "color")
                   Prop.Value(
@@ -3137,30 +3259,35 @@ module InputPlan =
                       |> Option.filter Fuaran.UI.HostPrelude.HexColor.isValid
                       |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.color
                   )
-                  marker
-                  change "" ]
+                  marker ]
+                @ disabledAttr
+                @ [ change "" ]
+            )
         // Phase 1121 — the token chip's floor is the field floor's.
         | FormFieldKind.Tokens(allowFreeText, _, suggestions, FieldView.Tokens v) ->
             let listId = spec.Name + "-suggestions"
             let opts = suggestions |> Option.map (BindingResolver.resolveOptions sources)
 
-            Plan.classChildren
+            Plan.element
                 "span"
-                "fuaran-tokens"
-                [ input
-                      [ Prop.Attr("class", "fuaran-filter-input fuaran-tokens-input")
-                        Prop.Attr("type", "text")
-                        if Option.isSome opts then
-                            Prop.Attr("list", listId)
-                        Prop.Attr("autocomplete", "off")
-                        Prop.Attr("data-fuaran-tokens-constrained", (if allowFreeText then "false" else "true"))
-                        Prop.Value(
-                            fieldTokens sources (auto v)
-                            |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
-                            |> TokensModel.toCommaSeparated
-                        )
-                        marker ]
-                  opts |> Plan.ofOption (datalist sources listId) ]
+                ([ Prop.Attr("class", "fuaran-tokens") ] @ ariaDisabledAttr)
+                (Content.Children
+                    [ input (
+                          [ Prop.Attr("class", "fuaran-filter-input fuaran-tokens-input")
+                            Prop.Attr("type", "text")
+                            if Option.isSome opts then
+                                Prop.Attr("list", listId)
+                            Prop.Attr("autocomplete", "off")
+                            Prop.Attr("data-fuaran-tokens-constrained", (if allowFreeText then "false" else "true"))
+                            Prop.Value(
+                                fieldTokens sources (auto v)
+                                |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
+                                |> TokensModel.toCommaSeparated
+                            )
+                            marker ]
+                          @ disabledAttr
+                      )
+                      opts |> Plan.ofOption (datalist sources listId) ])
         // Phase 2755 — the curve chip's floor is the field floor's.
         | FormFieldKind.Curve(method, _, value, xs, ys) ->
             let v = value |> Option.defaultValue (Binding.Filter(spec.Name, None))
@@ -3174,14 +3301,25 @@ module InputPlan =
                 ys
                 (BindingResolver.tryResolveKnots sources v
                  |> Option.defaultValue (Fuaran.UI.Defaults.ControlValueDefaults.curve xs ys))
+                isDisabled
 
     /// One `Filters` chip: the kind-suffixed class (`Theme.filterKindClass`),
     /// the label, the control; keyed by the filter's name.
     let filter (sources: BindingResolver.BindingSources) (spec: FilterSpec<'Msg>) (control: Plan<'E>) : Plan<'E> =
+        let isDisabled = resolvesTrue sources spec.Disabled
+
+        let chipClass =
+            let baseClass = Css.filter (Theme.filterKindClass spec.Kind)
+
+            if isDisabled then
+                baseClass + " " + Css.Class.FilterDisabled
+            else
+                baseClass
+
         Plan.Element
             { Tag = "label"
               Key = Some spec.Name
-              Props = [ Prop.Attr("class", Css.filter (Theme.filterKindClass spec.Kind)) ]
+              Props = [ Prop.Attr("class", chipClass) ]
               Content =
                 Content.Children
                     [ Plan.classText "span" Css.Class.FilterLabel (BindingResolver.resolveTextSource sources spec.Label)

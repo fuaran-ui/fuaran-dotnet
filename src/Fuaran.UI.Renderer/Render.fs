@@ -4677,58 +4677,76 @@ and private renderSelect (ctx: RenderContext<'Msg>) (spec: SelectSpec<'Msg>) : R
         (ElementPlan.InputPlan.select ctx.Sources spec)
 
 and private renderForm (ctx: RenderContext<'Msg>) (nodeId: string) (spec: FormSpec<'Msg>) : RenderedElement =
+    let formDisabled =
+        spec.Disabled
+        |> Option.bind (BindingResolver.tryResolve ctx.Sources)
+        |> Option.defaultValue false
+
+    let isFieldDisabled (f: FormField<'Msg>) =
+        formDisabled
+        || (f.Disabled
+            |> Option.bind (BindingResolver.tryResolve ctx.Sources)
+            |> Option.defaultValue false)
+
     // Phase 2290 — the markup (fields, submit, the Phase 130 disabled fieldset)
     // is `ElementPlan.InputPlan.form`, shared with the server; this binds the
     // submit handler.
     let onSubmit (e: Browser.Types.Event) : unit =
         e.preventDefault ()
-        // Notify every Local-bound input whose FlushOn =
-        // OnSubmit so each buffer drains through its OnCommit
-        // BEFORE the form's typed OnSubmit fires. Order matters
-        // because the typed OnSubmit may dispatch a network call
-        // that reads the just-committed values.
-        //
-        // Dispatched on THIS form (the event's currentTarget) rather
-        // than on the window, so the broadcast reaches this form's own
-        // inputs and no longer drains every `OnSubmit` Local input on
-        // the page — a search box in a header included.
-        LocalBindings.dispatchFormCommit (unbox<Browser.Types.Element> e.currentTarget)
-        // Phase 820 — submit-payload semantics: the form's current
-        // field values (read exactly as this renderer's own controls
-        // read them — see `SubmitPayload.harvestFields`) ride the
-        // OnSubmit's `Notify` payloads under a "fields" key. A `Call`
-        // has no payload slot on `IFuaranRuntime.Call(endpoint,
-        // onResult)` — the client Call substrate is host-owned — so on
-        // this tier the submit body reaches only the arms with a
-        // payload slot; the server-driven tier delivers the Call body
-        // through its `InterpretSubmitCall` seam (SERVER_DRIVEN.md).
-        let fields = SubmitPayload.harvestFields ctx.Sources spec.Fields
 
-        // Phase 864 — the declared-rule submit GATE. A rendering host
-        // MUST NOT run the form's action while a declared rule is unmet,
-        // and MUST make visible which field is unmet. The gate runs over
-        // exactly the values the submit would have carried, so what is
-        // checked and what would have been sent cannot diverge.
-        //
-        // The submit button is deliberately NOT disabled: disabling it
-        // removes the gesture that reveals WHICH field is unmet, which is
-        // the second half of the obligation. Native HTML makes the same
-        // choice for its own constraint attributes — and note those run
-        // even earlier, before this event is dispatched at all, so an
-        // unmet `pattern` / `type` is already blocked by the browser.
-        let values = Map.ofList fields
+        if formDisabled then
+            ()
+        else
+            // Notify every Local-bound input whose FlushOn =
+            // OnSubmit so each buffer drains through its OnCommit
+            // BEFORE the form's typed OnSubmit fires. Order matters
+            // because the typed OnSubmit may dispatch a network call
+            // that reads the just-committed values.
+            //
+            // Dispatched on THIS form (the event's currentTarget) rather
+            // than on the window, so the broadcast reaches this form's own
+            // inputs and no longer drains every `OnSubmit` Local input on
+            // the page — a search box in a header included.
+            LocalBindings.dispatchFormCommit (unbox<Browser.Types.Element> e.currentTarget)
+            // Phase 820 — submit-payload semantics: the form's current
+            // field values (read exactly as this renderer's own controls
+            // read them — see `SubmitPayload.harvestFields`) ride the
+            // OnSubmit's `Notify` payloads under a "fields" key. A `Call`
+            // has no payload slot on `IFuaranRuntime.Call(endpoint,
+            // onResult)` — the client Call substrate is host-owned — so on
+            // this tier the submit body reaches only the arms with a
+            // payload slot; the server-driven tier delivers the Call body
+            // through its `InterpretSubmitCall` seam (SERVER_DRIVEN.md).
+            let fields = SubmitPayload.harvestFields ctx.Sources spec.Fields
 
-        let unmet =
-            spec.Fields
-            |> List.choose (fun f ->
-                FieldRules.unmet (BindingResolver.resolveTextSource ctx.Sources) values f
-                |> Option.map (fun m -> f.Id, m))
+            // Phase 864 — the declared-rule submit GATE. A rendering host
+            // MUST NOT run the form's action while a declared rule is unmet,
+            // and MUST make visible which field is unmet. The gate runs over
+            // exactly the values the submit would have carried, so what is
+            // checked and what would have been sent cannot diverge.
+            //
+            // The submit button is deliberately NOT disabled: disabling it
+            // removes the gesture that reveals WHICH field is unmet, which is
+            // the second half of the obligation. Native HTML makes the same
+            // choice for its own constraint attributes — and note those run
+            // even earlier, before this event is dispatched at all, so an
+            // unmet `pattern` / `type` is already blocked by the browser.
+            let values = Map.ofList fields
 
-        FieldRules.markUnmet unmet [ for f in spec.Fields -> f.Id ]
+            let unmet =
+                spec.Fields
+                |> List.choose (fun f ->
+                    if isFieldDisabled f then
+                        None
+                    else
+                        FieldRules.unmet (BindingResolver.resolveTextSource ctx.Sources) values f
+                        |> Option.map (fun m -> f.Id, m))
 
-        match unmet with
-        | [] -> runAction ctx (SubmitPayload.attachToAction fields spec.OnSubmit)
-        | _ -> ()
+            FieldRules.markUnmet unmet [ for f in spec.Fields -> f.Id ]
+
+            match unmet with
+            | [] -> runAction ctx (SubmitPayload.attachToAction fields spec.OnSubmit)
+            | _ -> ()
 
     Emit.planWith
         (fun point _ ->
@@ -4738,7 +4756,7 @@ and private renderForm (ctx: RenderContext<'Msg>) (nodeId: string) (spec: FormSp
         (ElementPlan.InputPlan.form
             (planContext ctx nodeId)
             spec
-            [ for field in spec.Fields -> ElementPlan.Plan.Host(renderFormField ctx field) ])
+            [ for field in spec.Fields -> ElementPlan.Plan.Host(renderFormField ctx formDisabled field) ])
 
 /// Phase 2290 — the handlers a segmented control binds (`InputPlan.segmentedChoice`):
 /// a click per option, the WAI-ARIA radiogroup keyboard walk (arrows cycle
@@ -4906,9 +4924,15 @@ and private fieldAttach (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) : Em
 /// with the server. The WIDGET controls are this renderer's by nature: a
 /// stateful component in place of the plan's no-script floor — the
 /// `Binding.Local` buffers, the combobox, the rating and the token field.
-and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) : RenderedElement =
+and private renderFormField (ctx: RenderContext<'Msg>) (formDisabled: bool) (field: FormField<'Msg>) : RenderedElement =
     let labelText = BindingResolver.resolveTextSource ctx.Sources field.Label
     let (NodeId fieldNodeId) = NodeId field.Id
+
+    let effectiveDisabled =
+        formDisabled
+        || (field.Disabled
+            |> Option.bind (BindingResolver.tryResolve ctx.Sources)
+            |> Option.defaultValue false)
 
     let control =
         match field.Kind with
@@ -4933,6 +4957,7 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    className = "fuaran-form-input"
                    inputType = Fuaran.UI.Renderer.FieldRules.textInputType field.Rule
                    required = field.Required
+                   disabled = effectiveDisabled
                    externalValue =
                     BindingResolver.tryResolveScalarText ctx.Sources initialFrom
                     |> Option.defaultValue ""
@@ -4941,13 +4966,14 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    parser = parse
                    commit =
                     fun (parsed: string) ->
-                        // An absent onCommit commits nothing THROUGH THE
-                        // CLOSURE — `commitTo` is the wire-carried alternative
-                        // (Fuaran-UI Phase 1538).
-                        onCommit
-                        |> Option.iter (fun oc -> runAction ctx (unbox<Action<'Msg>> (oc parsed)))
+                        if not effectiveDisabled then
+                            // An absent onCommit commits nothing THROUGH THE
+                            // CLOSURE — `commitTo` is the wire-carried alternative
+                            // (Fuaran-UI Phase 1538).
+                            onCommit
+                            |> Option.iter (fun oc -> runAction ctx (unbox<Action<'Msg>> (oc parsed)))
 
-                        commitLocalTo ctx commitTo (box parsed) |}
+                            commitLocalTo ctx commitTo (box parsed) |}
         | FormFieldKind.Number(FieldView.Number(Some(Binding.Local(flushOn,
                                                                    format,
                                                                    initialFrom,
@@ -4979,6 +5005,7 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    fieldId = field.Id
                    className = "fuaran-form-input"
                    required = field.Required
+                   disabled = effectiveDisabled
                    externalValue =
                     BindingResolver.tryResolveFieldValue FieldValue.decodeNumber ctx.Sources initialFrom
                     |> Option.defaultValue 0.0
@@ -4987,10 +5014,11 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    parser = parse
                    commit =
                     fun (parsed: float) ->
-                        onCommit
-                        |> Option.iter (fun oc -> runAction ctx (unbox<Action<'Msg>> (oc parsed)))
+                        if not effectiveDisabled then
+                            onCommit
+                            |> Option.iter (fun oc -> runAction ctx (unbox<Action<'Msg>> (oc parsed)))
 
-                        commitLocalTo ctx commitTo (box parsed)
+                            commitLocalTo ctx commitTo (box parsed)
                    constraints = constraints |}
         // Phase 1113 — the full WAI-ARIA combobox, in `ComboboxControl`.
         | FormFieldKind.Combobox(allowFreeText, FieldView.OnChoice onChange, options, FieldView.Text value) ->
@@ -5003,6 +5031,7 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    className = Css.Class.FormFieldControlComboboxInput
                    listClassName = "fuaran-combobox-list"
                    required = field.Required
+                   disabled = effectiveDisabled
                    allowFreeText = allowFreeText
                    placeholder = ""
                    options = BindingResolver.resolveOptions ctx.Sources options
@@ -5010,7 +5039,10 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    committed =
                     BindingResolver.tryResolveScalarText ctx.Sources value
                     |> Option.bind (fun s -> if System.String.IsNullOrEmpty s then None else Some s)
-                   commit = fun chosen -> fieldChange ctx onChange value (chosen |> Option.map box) chosen |}
+                   commit =
+                    fun chosen ->
+                        if not effectiveDisabled then
+                            fieldChange ctx onChange value (chosen |> Option.map box) chosen |}
         // Phase 1130 — the star scale, in `RatingControl` (slider when it can
         // be written, img when it cannot).
         | FormFieldKind.Rating(allowHalf, max, FieldView.OnNumber onChange, FieldView.Number value) ->
@@ -5024,11 +5056,15 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    max = max
                    allowHalf = allowHalf
                    interactive = onChange.IsSome || Fuaran.UI.BindingWalk.isWriteBackTarget value
+                   disabled = effectiveDisabled
                    label = labelText
                    value =
                     BindingResolver.tryResolveFieldValue FieldValue.decodeNumber ctx.Sources value
                     |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.rating
-                   commit = fun (v: float) -> fieldChange ctx onChange value (Some(box v)) v |}
+                   commit =
+                    fun (v: float) ->
+                        if not effectiveDisabled then
+                            fieldChange ctx onChange value (Some(box v)) v |}
         // Phase 1121 — the multi-token input, in `TokensControl`. `None` and
         // `Some []` suggestions stay apart: combobox ARIA only where a source
         // was DECLARED.
@@ -5042,6 +5078,7 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    className = Css.Class.FormFieldControlTokensInput
                    listClassName = "fuaran-tokens-suggestions"
                    required = field.Required
+                   disabled = effectiveDisabled
                    allowFreeText = allowFreeText
                    placeholder = ""
                    suggestions = suggestions |> Option.map (BindingResolver.resolveOptions ctx.Sources)
@@ -5049,7 +5086,10 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                    tokens =
                     BindingResolver.tryResolveFieldValue FieldValue.decodeTokens ctx.Sources value
                     |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
-                   commit = fun next -> fieldChange ctx onChange value (Some(box next)) next |}
+                   commit =
+                    fun next ->
+                        if not effectiveDisabled then
+                            fieldChange ctx onChange value (Some(box next)) next |}
         // Phase 2755 — the curve input, in `CurveControl`. The value is written
         // back as an `obj list` of two-element `obj list`s (the store's own
         // array lowering, on both pipelines), which
@@ -5074,11 +5114,20 @@ and private renderFormField (ctx: RenderContext<'Msg>) (field: FormField<'Msg>) 
                     |> Option.defaultValue seeded
                     |> Fuaran.UI.Renderer.CurveModel.shown xs ys
                    interactive = onChange.IsSome || Fuaran.UI.BindingWalk.isWriteBackTarget value
+                   disabled = effectiveDisabled
                    commit =
                     fun next ->
-                        let stored = next |> List.map (fun (x, y) -> box [ box x; box y ])
-                        fieldChange ctx onChange value (Some(box stored)) next |}
-        | _ -> Emit.planWith (fieldAttach ctx field) (ElementPlan.InputPlan.fieldControl ctx.Sources field)
+                        if not effectiveDisabled then
+                            let stored = next |> List.map (fun (x, y) -> box [ box x; box y ])
+                            fieldChange ctx onChange value (Some(box stored)) next |}
+        | _ ->
+            let attach =
+                if effectiveDisabled then
+                    (fun _ _ -> [])
+                else
+                    fieldAttach ctx field
+
+            Emit.planWith attach (ElementPlan.InputPlan.fieldControl ctx.Sources field)
 
     Emit.plan (ElementPlan.InputPlan.formField ctx.Sources field (ElementPlan.Plan.Host control))
 
@@ -5155,6 +5204,11 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
     let labelText = BindingResolver.resolveTextSource ctx.Sources spec.Label
     let dest: Binding<obj> = Binding.Filter(spec.Name, None)
 
+    let isDisabled =
+        spec.Disabled
+        |> Option.bind (BindingResolver.tryResolve ctx.Sources)
+        |> Option.defaultValue false
+
     let auto (binding: Binding<'T> option) : Binding<'T> =
         binding |> Option.defaultValue (Binding.Filter(spec.Name, None))
 
@@ -5166,6 +5220,7 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
                    className = Css.Class.FilterInputComboboxInput
                    listClassName = "fuaran-combobox-list"
                    required = false
+                   disabled = isDisabled
                    allowFreeText = allowFreeText
                    placeholder = labelText
                    options = BindingResolver.resolveOptions ctx.Sources options
@@ -5173,7 +5228,10 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
                    committed =
                     BindingResolver.tryResolveScalarText ctx.Sources (auto value)
                     |> Option.bind (fun s -> if System.String.IsNullOrEmpty s then None else Some s)
-                   commit = fun chosen -> fieldChange ctx onChange dest (chosen |> Option.map box) chosen |}
+                   commit =
+                    fun chosen ->
+                        if not isDisabled then
+                            fieldChange ctx onChange dest (chosen |> Option.map box) chosen |}
         | FormFieldKind.Rating(allowHalf, max, FieldView.OnNumber onChange, FieldView.Number value) ->
             RatingControl.rating
                 {| fieldId = spec.Name
@@ -5182,17 +5240,22 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
                    allowHalf = allowHalf
                    // A chip's declarative write always has somewhere to go.
                    interactive = true
+                   disabled = isDisabled
                    label = labelText
                    value =
                     BindingResolver.tryResolveFieldValue FieldValue.decodeNumber ctx.Sources (auto value)
                     |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.rating
-                   commit = fun (v: float) -> fieldChange ctx onChange dest (Some(box v)) v |}
+                   commit =
+                    fun (v: float) ->
+                        if not isDisabled then
+                            fieldChange ctx onChange dest (Some(box v)) v |}
         | FormFieldKind.Tokens(allowFreeText, FieldView.OnTokens onChange, suggestions, FieldView.Tokens value) ->
             TokensControl.tokens
                 {| fieldId = spec.Name
                    className = "fuaran-filter-control fuaran-tokens-input"
                    listClassName = "fuaran-tokens-suggestions"
                    required = false
+                   disabled = isDisabled
                    allowFreeText = allowFreeText
                    placeholder = ""
                    suggestions = suggestions |> Option.map (BindingResolver.resolveOptions ctx.Sources)
@@ -5200,7 +5263,10 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
                    tokens =
                     BindingResolver.tryResolveFieldValue FieldValue.decodeTokens ctx.Sources (auto value)
                     |> Option.defaultValue Fuaran.UI.Defaults.ControlValueDefaults.tokens
-                   commit = fun next -> fieldChange ctx onChange dest (Some(box next)) next |}
+                   commit =
+                    fun next ->
+                        if not isDisabled then
+                            fieldChange ctx onChange dest (Some(box next)) next |}
         | FormFieldKind.Curve(method, FieldView.OnKnots onChange, value, xs, ys) ->
             CurveControl.curve
                 {| fieldId = spec.Name
@@ -5215,11 +5281,20 @@ and private renderFilterSpec (ctx: RenderContext<'Msg>) (spec: FilterSpec<'Msg>)
                     |> Fuaran.UI.Renderer.CurveModel.shown xs ys
                    // A chip's declarative write always has somewhere to go.
                    interactive = true
+                   disabled = isDisabled
                    commit =
                     fun next ->
-                        let stored = next |> List.map (fun (x, y) -> box [ box x; box y ])
-                        fieldChange ctx onChange dest (Some(box stored)) next |}
-        | _ -> Emit.planWith (filterAttach ctx spec) (ElementPlan.InputPlan.filterControl ctx.Sources spec)
+                        if not isDisabled then
+                            let stored = next |> List.map (fun (x, y) -> box [ box x; box y ])
+                            fieldChange ctx onChange dest (Some(box stored)) next |}
+        | _ ->
+            let attach =
+                if isDisabled then
+                    (fun _ _ -> [])
+                else
+                    filterAttach ctx spec
+
+            Emit.planWith attach (ElementPlan.InputPlan.filterControl ctx.Sources spec)
 
     Emit.plan (ElementPlan.InputPlan.filter ctx.Sources spec (ElementPlan.Plan.Host control))
 

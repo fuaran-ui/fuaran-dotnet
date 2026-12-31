@@ -83,6 +83,7 @@ type TokensProps =
        className: string
        listClassName: string
        required: bool
+       disabled: bool
        allowFreeText: bool
        placeholder: string
        suggestions: SelectOption list option
@@ -254,9 +255,17 @@ let private renderTokens (props: TokensProps) : RenderedElement =
                                               "Remove " + TokensModel.chipLabel props.textOf props.suggestions token
                                           )
                                           prop.tabIndex (if focusedChip = i then 0 else -1)
-                                          prop.onKeyDown (onChipKeyDown i)
-                                          prop.onFocus (fun _ -> setFocusedChip i)
-                                          prop.onClick (fun _ -> removeAt i)
+                                          if props.disabled then
+                                              prop.disabled true
+                                          prop.onKeyDown (fun e ->
+                                              if not props.disabled then
+                                                  onChipKeyDown i e)
+                                          prop.onFocus (fun _ ->
+                                              if not props.disabled then
+                                                  setFocusedChip i)
+                                          prop.onClick (fun _ ->
+                                              if not props.disabled then
+                                                  removeAt i)
                                           prop.text "×" ] ] ] ] ]
 
     let entryElement =
@@ -281,16 +290,23 @@ let private renderTokens (props: TokensProps) : RenderedElement =
                   | Some id -> prop.custom ("aria-activedescendant", id)
                   | None -> ()
               prop.value query
+              if props.disabled then
+                  prop.disabled true
               prop.tabIndex (if focusedChip < 0 then 0 else -1)
               prop.onChange (fun (v: string) ->
-                  setQuery v
-                  setRefusal ""
+                  if not props.disabled then
+                      setQuery v
+                      setRefusal ""
 
-                  if hasSuggestions then
-                      setOpen true
-                      setActiveIndex -1)
-              prop.onKeyDown onEntryKeyDown
-              prop.onFocus (fun _ -> setFocusedChip -1)
+                      if hasSuggestions then
+                          setOpen true
+                          setActiveIndex -1)
+              prop.onKeyDown (fun e ->
+                  if not props.disabled then
+                      onEntryKeyDown e)
+              prop.onFocus (fun _ ->
+                  if not props.disabled then
+                      setFocusedChip -1)
               prop.onBlur (fun _ -> close ()) ]
 
     let suggestionList =
@@ -335,6 +351,8 @@ let private renderTokens (props: TokensProps) : RenderedElement =
 
     Html.span
         [ prop.className "fuaran-tokens"
+          if props.disabled then
+              prop.custom ("aria-disabled", "true")
           prop.children ([ chipRow; entryElement ] @ suggestionList @ [ status ]) ]
 
 /// The public surface — `Render.fs` invokes this.

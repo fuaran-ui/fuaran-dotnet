@@ -351,7 +351,8 @@ internal static class ActionOracle
             false,
             FSharpOption<FsGen.TextSource>.None,
             FSharpOption<FsGen.FieldRule>.None,
-            FSharpOption<FsGen.Affordance>.None);
+            FSharpOption<FsGen.Affordance>.None,
+            FSharpOption<FsGen.Binding<bool>>.None);
 
         var chain = FsAction.NewChain(
             Microsoft.FSharp.Collections.ListModule.OfSeq(new[]

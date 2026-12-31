@@ -48,9 +48,10 @@ let private inForm: Node<obj> =
 let private asChip: Node<obj> =
     Fuaran.filters
         "hits-filters"
-        [ { Kind = rating
-            Label = TextSource.Literal "Stars"
-            Name = "hits-chip" } ]
+        [ { Defaults.filter with
+              Kind = rating
+              Label = TextSource.Literal "Stars"
+              Name = "hits-chip" } ]
 
 let private holds (node: Node<obj>) (controlClass: string) () =
     let container = newContainer ()

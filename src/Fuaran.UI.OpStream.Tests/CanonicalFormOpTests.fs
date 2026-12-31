@@ -37,9 +37,10 @@ open Fuaran.UI.OpStream.TestSupport
 let private filtersWithExplicitAutoBinding (id: string) : Node<TestMsg> =
     Fuaran.filters
         id
-        [ { Name = "status"
-            Label = TextSource.Literal "Status"
-            Kind = FormFieldKind.Text(Some(Binding.Filter("status", None)), None) } ]
+        [ { Defaults.filter with
+              Name = "status"
+              Label = TextSource.Literal "Status"
+              Kind = FormFieldKind.Text(Some(Binding.Filter("status", None)), None) } ]
 
 /// The canonical rendering of that same strip — the chip with NO `value`
 /// key. Anything that emits the strip must produce exactly these bytes.
@@ -114,9 +115,10 @@ let tests =
               let strip =
                   Fuaran.filters
                       "chips"
-                      [ { Name = "status"
-                          Label = TextSource.Literal "Status"
-                          Kind = FormFieldKind.Text(Some(Binding.Filter("someOtherFilter", None)), None) } ]
+                      [ { Defaults.filter with
+                            Name = "status"
+                            Label = TextSource.Literal "Status"
+                            Kind = FormFieldKind.Text(Some(Binding.Filter("someOtherFilter", None)), None) } ]
 
               let encoded =
                   CanonicalJson.encodeOp (TreeOp.UpdateState(NodeId "target", stateWith (Some strip) None))

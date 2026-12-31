@@ -2444,6 +2444,7 @@ let private walkTree<'Msg>
 
             for field in f.Fields do
                 recordTextOpt inUses readerId field.Help
+                recordBindingOpt inUses readerId field.Disabled
                 recordFormFieldWrites readerId false (Some field.Id) field.Kind
                 record inUses readerId (usesOfFormFieldKind referencedOnly (Some(BindingUse.State field.Id)) field.Kind)
                 recordText inUses readerId field.Label
@@ -2461,6 +2462,7 @@ let private walkTree<'Msg>
             for fs in spec.Items do
                 // No implicit key: an absent value slot on a chip
                 // auto-binds to the FILTER store, not the State store.
+                recordBindingOpt inUses readerId fs.Disabled
                 recordFormFieldWrites readerId true None fs.Kind
                 record inUses readerId (usesOfFormFieldKind referencedOnly (Some(BindingUse.Filter fs.Name)) fs.Kind)
                 recordText inUses readerId fs.Label

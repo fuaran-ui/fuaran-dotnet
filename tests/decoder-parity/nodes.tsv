@@ -121,6 +121,7 @@ filters-date-range	ok 29da522e5e4f0f72 145	steps=11 units=145 nesting=5 parses=1
 filters-declarative	ok 4170a1b1983227a1 327	steps=29 units=327 nesting=8 parses=1	ok 4170a1b1983227a1 327	recovered=	refused=	ok 4170a1b1983227a1 327
 filters-dependson-declared	ok e3489549c2de491a 787	steps=60 units=787 nesting=11 parses=1	ok e3489549c2de491a 787	recovered=	refused=	ok e3489549c2de491a 787
 filters-dependson-undeclared	ok c5e588f33d084a18 618	steps=46 units=618 nesting=11 parses=1	ok c5e588f33d084a18 618	recovered=	refused=	ok c5e588f33d084a18 618
+filters-disabled-chip	ok 62038cb5771a8de9 699	steps=53 units=699 nesting=8 parses=1	ok 62038cb5771a8de9 699	recovered=	refused=	ok 62038cb5771a8de9 699
 filters-param-source-declared	ok ed02e0afaa8cf81a 1484	steps=127 units=1484 nesting=11 parses=1	ok ed02e0afaa8cf81a 1484	recovered=	refused=	ok ed02e0afaa8cf81a 1484
 filters-param-source-undeclared	ok f2a1d9d3559c1efc 1315	steps=113 units=1315 nesting=11 parses=1	ok f2a1d9d3559c1efc 1315	recovered=	refused=	ok f2a1d9d3559c1efc 1315
 filters-rating-colour	ok 48f58f1cb4557cc2 197	steps=16 units=197 nesting=5 parses=1	ok 48f58f1cb4557cc2 197	recovered=	refused=	ok 48f58f1cb4557cc2 197
@@ -139,6 +140,7 @@ form-date	ok 728557631e77bf1a 631	steps=43 units=631 nesting=6 parses=1	ok 72855
 form-date-range	ok 5cb884b634d4626a 669	steps=45 units=669 nesting=7 parses=1	ok 5cb884b634d4626a 669	recovered=	refused=	ok 5cb884b634d4626a 669
 form-declarative	ok 146c0d1397f90874 748	steps=55 units=748 nesting=8 parses=1	ok 146c0d1397f90874 748	recovered=	refused=	ok 146c0d1397f90874 748
 form-declarative-minimal	ok 12251d8482a73b16 539	steps=41 units=539 nesting=8 parses=1	ok 12251d8482a73b16 539	recovered=	refused=	ok 12251d8482a73b16 539
+form-disabled-field	ok 5f7696078cee46a8 875	steps=67 units=875 nesting=8 parses=1	ok 5f7696078cee46a8 875	recovered=	refused=	ok 5f7696078cee46a8 875
 form-field-rules	ok 82706150cf379344 875	steps=56 units=875 nesting=7 parses=1	ok 82706150cf379344 875	recovered=	refused=	ok 82706150cf379344 875
 form-local-1	ok 89d438b48c2c807e 385	steps=26 units=385 nesting=7 parses=1	ok 89d438b48c2c807e 385	recovered=	refused=	ok 89d438b48c2c807e 385
 form-local-debounce	ok 208e7929057851b7 425	steps=27 units=425 nesting=7 parses=1	ok 208e7929057851b7 425	recovered=	refused=	ok 208e7929057851b7 425

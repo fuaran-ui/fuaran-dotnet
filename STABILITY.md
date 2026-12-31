@@ -7867,6 +7867,19 @@ and the writer are the same code on both hosts.
 `JsonHost.escape`, `jint64`, `jdecimal`, `asInt64`, `asDecimal`, `asNumberText`, `isNumberToken`, `isIntegralToken`,
 `tryInt64`, `tryUInt64`, `tryDecimal`, `tryFloat`, `size` and `describe` on the `JsonValue` module.
 
+### What rides this slot — Phase 3364 (`FilterSpec` chips and `FormField` controls carry an optional `disabled: Binding<bool>`, `D108`)
+
+**Class: ADDITIVE (one optional `Binding<bool>` field `disabled` appended to `FilterSpec` and `FormField`, plus `Field.withDisabled` / `Filter.withDisabled` builders, `BindingWalk` traversal, `.fuaran-filter-disabled` / `.fuaran-field-disabled` stylesheet classes, and client/server-driven write-gate enforcement; rides the standing untagged `0.127.0` draft without raising its class and takes no wire-profile step under §15.4).** Existing `Filters` and `Form` documents with `disabled` omitted encode and render 100% byte-identically.
+
+- **IDL, charter admission, and wire contract (`WIRE_FORMAT.md`, `docs/DECISIONS.md` `D108`, `docs/VOCABULARY.md`):**
+  - Appends `opt "disabled" (bindingOf TBool)` to `FilterSpec` and `FormField` (omitted when `None`), implementing Option 3A ruled in `docs/design/link-button-text-emphasis-disabled-chip.md` (Phase 2876).
+  - `BindingWalk` traverses `FilterSpec.Disabled` and `FormField.Disabled` so reactive subscriptions, dead-binding checks, state seeding (`.NET` and TypeScript), and parameter pruning see reactive disabled bindings.
+  - Corpus pins `nodes/filters-disabled-chip.json`, `nodes/form-disabled-field.json`, two `reject/reject-*-disabled-wrong-type.json` vectors, and `render-fidelity.json` parity cases.
+- **Five-host rendering, accessibility, and write-gate (`.NET`, TypeScript, Python, Go, Rust):**
+  - Disabled filter chips append `.fuaran-filter-disabled` on `<label>` and disabled form fields append `.fuaran-field-disabled` on `.fuaran-form-field`, emitting native HTML boolean `disabled` on underlying controls and `aria-disabled="true"` on composite wrappers byte-identically across all five conformant hosts.
+  - Client renderers (`.NET` and TypeScript) and `Fuaran.UI.ServerDriven` enforce `effectiveDisabled = form.Disabled || field.Disabled` (and `chip.Disabled`), blocking mutations, omitting disabled form fields from submit payloads, and skipping validation on disabled fields.
+  - Typed authoring helpers added across F# (`Field.withDisabled`, `Filter.withDisabled`), C# (`WithDisabled`), and Visual Basic (`WithDisabled`).
+
 ### What rides this slot — Phase 3363 (`DataGrid` row-varying action cells via `whenField`, `whenEquals`, `disabledField`, `labelField`, `D107`)
 
 **Class: ADDITIVE (four optional `TStr` fields — `whenField`, `whenEquals`, `disabledField`, `labelField` — on `CellKindErased.Button` and `ButtonGroupItem`, plus `RowButton` / `Column.rowButton` / `Column.rowButtons` builders, `GridModel.evalRowButton`, and pre-emit defect `FUARAN219`; rides the standing untagged `0.127.0` draft without raising its class and takes no wire-profile step under §15.4).** Existing `CellKind.Button` and `CellKind.ButtonGroup` documents encode and render 100% byte-identically.

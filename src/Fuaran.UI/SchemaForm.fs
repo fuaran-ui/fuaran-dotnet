@@ -1025,7 +1025,8 @@ let rec private deriveFields
                                           nonEmptyString (member' "description" propSchema)
                                           |> Option.map TextSource.Literal
                                         Rule = rule
-                                        Affordance = None } ])
+                                        Affordance = None
+                                        Disabled = None } ])
 
 /// Derive a `Form` node from a JSON Schema. `Ok` carries the node; `Error`
 /// carries EVERY refusal in the schema (not only the first), each naming its

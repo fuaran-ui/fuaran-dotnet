@@ -97,9 +97,10 @@ let private ungroundedFilterEdges (g: WiringGraph.WiringGraph) =
 let private crossChip (nodeId: string) (declares: string) (reads: string) : Node<Msg> =
     Fuaran.filters
         nodeId
-        [ { Name = declares
-            Label = TextSource.Literal declares
-            Kind = FormFieldKind.Text(Some(Binding.Filter(reads, None)), None) } ]
+        [ { Defaults.filter with
+              Name = declares
+              Label = TextSource.Literal declares
+              Kind = FormFieldKind.Text(Some(Binding.Filter(reads, None)), None) } ]
 
 /// The 423 declarative chip: it declares a name and reads ITS OWN slot, and
 /// nothing else in the tree reads it. FUARAN074's shape, and the projection's
@@ -107,9 +108,10 @@ let private crossChip (nodeId: string) (declares: string) (reads: string) : Node
 let private selfChip (nodeId: string) (name: string) : Node<Msg> =
     Fuaran.filters
         nodeId
-        [ { Name = name
-            Label = TextSource.Literal name
-            Kind = FormFieldKind.Text(Some(Binding.Filter(name, None)), None) } ]
+        [ { Defaults.filter with
+              Name = name
+              Label = TextSource.Literal name
+              Kind = FormFieldKind.Text(Some(Binding.Filter(name, None)), None) } ]
 
 let private dashboard (id: string) (children: Node<Msg> list) : Node<Msg> =
     Fuaran.dashboard
@@ -296,6 +298,7 @@ let tests =
                         // for exactly the reason the 1784 note below gives.
                         "filters-dependson-declared.json"
                         "filters-dependson-undeclared.json"
+                        "filters-disabled-chip.json"
                         // Phase 1784's pair — both carry a `Filters` node, and
                         // they are the corpus's second and third documents to
                         // carry one BESIDE a declared filter edge. Note this list

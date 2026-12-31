@@ -293,35 +293,46 @@ let private boundsCheck (node: Node<'Msg>) (ev: LiveEvent) : Result<unit, Reject
                 // author-declared one, so it is withheld like any other value.
                 Error(RejectReason.PayloadOutOfBounds(ev.NodeId, "named filter is not declared on this node"))
             | Some f ->
-                let checkOptions (options: Binding<SelectOption list>) =
-                    match options, selectValue ev.Payload with
-                    | Binding.Static(Some opts), Some chosen when chosen <> "" ->
-                        if opts |> List.exists (fun o -> o.Value = chosen) then
-                            Ok()
-                        else
-                            // Phase 787 — `name` matched a declared filter, so it is
-                            // author-declared (grade B) and stays; `chosen` is the
-                            // user's and goes.
-                            Error(
-                                RejectReason.PayloadOutOfBounds(
-                                    ev.NodeId,
-                                    sprintf "submitted value is not among filter '%s' options" name
-                                )
-                            )
-                    // Dynamic option source, or a clear-to-none change: accept.
-                    | _ -> Ok()
+                // Phase 3364 (D108) — refuse inbound mutations targeting a disabled filter chip.
+                let isChipDisabled =
+                    f.Disabled
+                    |> Option.bind (
+                        Fuaran.UI.Renderer.BindingResolver.tryResolve Fuaran.UI.Renderer.BindingResolver.empty
+                    )
+                    |> Option.defaultValue false
 
-                match f.Kind with
-                | FormFieldKind.Choice(options, _, _) -> checkOptions options
-                | FormFieldKind.SegmentedChoice(options, _, _, _) -> checkOptions options
-                // Phase 1113 — a combobox is bounds-checked exactly when it
-                // DECLARED itself bounded. `allowFreeText = true` is the author
-                // saying an off-list value is legitimate, so refusing one would
-                // refuse the shape the document asked for; `false` is the
-                // searchable select, and gets the select's check.
-                | FormFieldKind.Combobox(false, _, options, _) -> checkOptions options
-                | FormFieldKind.Combobox(true, _, _, _) -> Ok()
-                | _ -> Ok()
+                if isChipDisabled then
+                    Error(RejectReason.PayloadOutOfBounds(ev.NodeId, sprintf "filter '%s' is disabled" name))
+                else
+                    let checkOptions (options: Binding<SelectOption list>) =
+                        match options, selectValue ev.Payload with
+                        | Binding.Static(Some opts), Some chosen when chosen <> "" ->
+                            if opts |> List.exists (fun o -> o.Value = chosen) then
+                                Ok()
+                            else
+                                // Phase 787 — `name` matched a declared filter, so it is
+                                // author-declared (grade B) and stays; `chosen` is the
+                                // user's and goes.
+                                Error(
+                                    RejectReason.PayloadOutOfBounds(
+                                        ev.NodeId,
+                                        sprintf "submitted value is not among filter '%s' options" name
+                                    )
+                                )
+                        // Dynamic option source, or a clear-to-none change: accept.
+                        | _ -> Ok()
+
+                    match f.Kind with
+                    | FormFieldKind.Choice(options, _, _) -> checkOptions options
+                    | FormFieldKind.SegmentedChoice(options, _, _, _) -> checkOptions options
+                    // Phase 1113 — a combobox is bounds-checked exactly when it
+                    // DECLARED itself bounded. `allowFreeText = true` is the author
+                    // saying an off-list value is legitimate, so refusing one would
+                    // refuse the shape the document asked for; `false` is the
+                    // searchable select, and gets the select's check.
+                    | FormFieldKind.Combobox(false, _, options, _) -> checkOptions options
+                    | FormFieldKind.Combobox(true, _, _, _) -> Ok()
+                    | _ -> Ok()
     // Phase 1117 — the op-stream discipline, held at the trust boundary rather
     // than left to convention.
     //
@@ -501,57 +512,67 @@ let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
             spec.Items
             |> List.tryFind (fun f -> f.Name = name)
             |> Option.bind (fun f ->
-                let chosen =
-                    match selectValue ev.Payload with
-                    | Some "" -> None
-                    | v -> v
+                let isChipDisabled =
+                    f.Disabled
+                    |> Option.bind (
+                        Fuaran.UI.Renderer.BindingResolver.tryResolve Fuaran.UI.Renderer.BindingResolver.empty
+                    )
+                    |> Option.defaultValue false
 
-                // `onChange` is optional (Phase 423) — a `None` (declarative) chip has no server-side
-                // action to dispatch (its write is the client-side FilterStore path), so the driver
-                // no-ops it just as it does the range filter.
-                match f.Kind with
-                | FormFieldKind.Text(_, FieldView.OnText onChange)
-                | FormFieldKind.TextArea(_, FieldView.OnText onChange, _) ->
-                    onChange |> Option.map (fun oc -> oc (chosen |> Option.defaultValue ""))
-                | FormFieldKind.Choice(_, _, FieldView.OnChoice onChange) ->
-                    onChange |> Option.map (fun oc -> oc chosen)
-                | FormFieldKind.SegmentedChoice(_, _, FieldView.OnChoice onChange, _) ->
-                    onChange |> Option.map (fun oc -> oc chosen)
-                // Phase 1113 — the combobox's handler is the choice handler
-                // (`string option`), so the clear-to-none contract is the same.
-                | FormFieldKind.Combobox(_, FieldView.OnChoice onChange, _, _) ->
-                    onChange |> Option.map (fun oc -> oc chosen)
-                // Numeric / bool / range / date chip payloads are not yet
-                // server-resolvable — the driver no-ops them (client store path).
-                | FormFieldKind.Number _
-                | FormFieldKind.RangedNumber _
-                | FormFieldKind.Range _
-                | FormFieldKind.Checkbox _
-                | FormFieldKind.Toggle _
-                | FormFieldKind.DateTime _
-                // Phase 725 — a DateTimeRange handler takes the (from, to) pair,
-                // not the single chosen string this resolution carries.
-                | FormFieldKind.DateTimeRange _
-                // Phase 1130 — a rating chip's handler takes a `float` and a
-                // colour chip's a `string`, neither of which is the `string
-                // option` this name-addressed resolution carries. The driver
-                // no-ops them, exactly as it does the numeric chips above: the
-                // declarative client-store path is what these chips use, and
-                // inventing a coercion here would resolve the WRONG action
-                // rather than none.
-                | FormFieldKind.Rating _
-                | FormFieldKind.Color _
-                // Phase 1121 — a token chip's handler takes a `string list`,
-                // which this name-addressed resolution cannot carry: it has one
-                // chosen string, and inventing a one-element list from it would
-                // resolve an action asserting the reader had removed every other
-                // token. The declarative client-store path is what these chips
-                // use, exactly as the numeric chips above.
-                | FormFieldKind.Tokens _
-                // Phase 2755 — a curve chip's handler takes a knot list, which
-                // one chosen string cannot carry, for the reason `Tokens` records.
-                | FormFieldKind.Curve _ -> None
-                | FormFieldKind.Slider _ -> None)
+                if isChipDisabled then
+                    None
+                else
+                    let chosen =
+                        match selectValue ev.Payload with
+                        | Some "" -> None
+                        | v -> v
+
+                    // `onChange` is optional (Phase 423) — a `None` (declarative) chip has no server-side
+                    // action to dispatch (its write is the client-side FilterStore path), so the driver
+                    // no-ops it just as it does the range filter.
+                    match f.Kind with
+                    | FormFieldKind.Text(_, FieldView.OnText onChange)
+                    | FormFieldKind.TextArea(_, FieldView.OnText onChange, _) ->
+                        onChange |> Option.map (fun oc -> oc (chosen |> Option.defaultValue ""))
+                    | FormFieldKind.Choice(_, _, FieldView.OnChoice onChange) ->
+                        onChange |> Option.map (fun oc -> oc chosen)
+                    | FormFieldKind.SegmentedChoice(_, _, FieldView.OnChoice onChange, _) ->
+                        onChange |> Option.map (fun oc -> oc chosen)
+                    // Phase 1113 — the combobox's handler is the choice handler
+                    // (`string option`), so the clear-to-none contract is the same.
+                    | FormFieldKind.Combobox(_, FieldView.OnChoice onChange, _, _) ->
+                        onChange |> Option.map (fun oc -> oc chosen)
+                    // Numeric / bool / range / date chip payloads are not yet
+                    // server-resolvable — the driver no-ops them (client store path).
+                    | FormFieldKind.Number _
+                    | FormFieldKind.RangedNumber _
+                    | FormFieldKind.Range _
+                    | FormFieldKind.Checkbox _
+                    | FormFieldKind.Toggle _
+                    | FormFieldKind.DateTime _
+                    // Phase 725 — a DateTimeRange handler takes the (from, to) pair,
+                    // not the single chosen string this resolution carries.
+                    | FormFieldKind.DateTimeRange _
+                    // Phase 1130 — a rating chip's handler takes a `float` and a
+                    // colour chip's a `string`, neither of which is the `string
+                    // option` this name-addressed resolution carries. The driver
+                    // no-ops them, exactly as it does the numeric chips above: the
+                    // declarative client-store path is what these chips use, and
+                    // inventing a coercion here would resolve the WRONG action
+                    // rather than none.
+                    | FormFieldKind.Rating _
+                    | FormFieldKind.Color _
+                    // Phase 1121 — a token chip's handler takes a `string list`,
+                    // which this name-addressed resolution cannot carry: it has one
+                    // chosen string, and inventing a one-element list from it would
+                    // resolve an action asserting the reader had removed every other
+                    // token. The declarative client-store path is what these chips
+                    // use, exactly as the numeric chips above.
+                    | FormFieldKind.Tokens _
+                    // Phase 2755 — a curve chip's handler takes a knot list, which
+                    // one chosen string cannot carry, for the reason `Tokens` records.
+                    | FormFieldKind.Curve _ -> None
+                    | FormFieldKind.Slider _ -> None)
     | NodeKind.Disclosure(spec) ->
         // An explicit `open` (the shim sends the state the reader is switching
         // to) wins; with none, the event TOGGLES the tree's own open state

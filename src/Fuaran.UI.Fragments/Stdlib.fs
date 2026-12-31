@@ -566,7 +566,8 @@ module Stdlib =
     let private searchChip<'Msg> (label: TextSource) : FilterSpec<'Msg> =
         { Name = "search"
           Label = label
-          Kind = FilterField.text "search" }
+          Kind = FilterField.text "search"
+          Disabled = Option.None }
 
     let private choiceChip<'Msg>
         (key: string)
@@ -575,7 +576,8 @@ module Stdlib =
         : FilterSpec<'Msg> =
         { Name = key
           Label = label
-          Kind = FilterField.choice key options }
+          Kind = FilterField.choice key options
+          Disabled = Option.None }
 
     let private filterBarTree<'Msg> (chips: FilterSpec<'Msg> list) : Node<'Msg> = Fuaran.filters "filter-bar" chips
 
@@ -969,7 +971,8 @@ module Stdlib =
                 Some lo,
                 Some hi,
                 Some step
-            ) }
+            )
+          Disabled = Option.None }
 
     let private panelTree<'Msg> (heading: TextSource) (controls: FilterSpec<'Msg> list) : Node<'Msg> =
         Fuaran.stack
@@ -1481,7 +1484,8 @@ module Stdlib =
                                Option.None
                            else
                                Some(Binding.Static(Some options)))
-                          (List.isEmpty options) } ]
+                          (List.isEmpty options)
+                    Disabled = Option.None } ]
 
         let parameters: TransformParam list =
             [ for c, _ in filterable ->

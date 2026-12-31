@@ -40,6 +40,7 @@ type CurveProps =
        ys: RangePair
        knots: (float * float) list
        interactive: bool
+       disabled: bool
        commit: (float * float) list -> unit |}
 
 /// The pointer's position in the plot's drawing units, read from the handle's
@@ -119,7 +120,9 @@ let private figureCell (props: CurveProps) (n: int) (k: int) (axis: string) (v: 
                 prop.custom ("data-fuaran-curve-knot", k)
                 prop.custom ("data-fuaran-curve-axis", axis)
                 prop.value (CurveModel.figure v)
-                if props.interactive then
+                if props.disabled then
+                    prop.disabled true
+                elif props.interactive then
                     prop.onChange (fun (text: string) ->
                         // The prelude's invariant reader: Fable honours no
                         // NumberStyles or provider on `Double.TryParse`.
@@ -141,6 +144,8 @@ let private renderCurve (props: CurveProps) : RenderedElement =
     Html.span
         [ prop.className (props.className + " fuaran-curve")
           prop.custom ("data-fuaran-field", props.fieldId)
+          if props.disabled then
+              prop.custom ("aria-disabled", "true")
           prop.children
               [ Html.span
                     [ prop.key "drawing"

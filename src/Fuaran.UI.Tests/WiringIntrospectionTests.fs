@@ -151,9 +151,10 @@ let private checkVector (dir: string) (file: string) (expected: string) : string
 let private crossChip (nodeId: string) (declares: string) (reads: string) : Node<Msg> =
     Fuaran.filters
         nodeId
-        [ { Name = declares
-            Label = TextSource.Literal declares
-            Kind = FormFieldKind.Text(Some(Binding.Filter(reads, None)), None) } ]
+        [ { Defaults.filter with
+              Name = declares
+              Label = TextSource.Literal declares
+              Kind = FormFieldKind.Text(Some(Binding.Filter(reads, None)), None) } ]
 
 let private dashboard (id: string) (children: Node<Msg> list) : Node<Msg> =
     Fuaran.dashboard

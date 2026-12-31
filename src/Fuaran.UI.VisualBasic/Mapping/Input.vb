@@ -93,27 +93,29 @@ Friend Module InputMapping
         Dim required = AttrBool(f, "required")
         Dim help = OptText(f, "help")
         Dim rule = ReadFieldRule(f)
+        Dim disabled = OptBoolBinding(f, "disabled")
+        Dim field As Csharp.FormField
         Select Case Attr(f, "kind", "text").ToLowerInvariant()
             Case "number"
-                Return Csharp.FormField.Number(id, label, AttrDouble(f, "initial", 0.0), required, help, rule)
+                field = Csharp.FormField.Number(id, label, AttrDouble(f, "initial", 0.0), required, help, rule)
             Case "checkbox"
-                Return Csharp.FormField.Checkbox(id, label, AttrBool(f, "initial"), required, help, rule)
+                field = Csharp.FormField.Checkbox(id, label, AttrBool(f, "initial"), required, help, rule)
             Case "textarea"
-                Return Csharp.FormField.TextArea(id, label, AttrInt(f, "rows", 4), OptStr(f, "initial"), required, help, rule)
+                field = Csharp.FormField.TextArea(id, label, AttrInt(f, "rows", 4), OptStr(f, "initial"), required, help, rule)
             Case "choice"
-                Return Csharp.FormField.Choice(id, label, OptStr(f, "selected"), ReadOptions(f), required, help, rule)
+                field = Csharp.FormField.Choice(id, label, OptStr(f, "selected"), ReadOptions(f), required, help, rule)
             ' Phase 1113 — the typeahead field. `allowFreeText` defaults to False, so
             ' the shortest spelling is the constrained one, exactly as on the wire.
             Case "combobox"
-                Return Csharp.FormField.Combobox(id, label, OptStr(f, "selected"), ReadOptions(f), AttrBool(f, "allowFreeText"), required, help, rule)
+                field = Csharp.FormField.Combobox(id, label, OptStr(f, "selected"), ReadOptions(f), AttrBool(f, "allowFreeText"), required, help, rule)
             ' Phase 1130 — the star scale. `max` defaults to 5 and `allowHalf` to
             ' False, so the shortest spelling is the conventional whole-star control.
             Case "rating"
-                Return Csharp.FormField.Rating(id, label, AttrDouble(f, "initial", 0.0), AttrInt(f, "max", 5), AttrBool(f, "allowHalf"), required, help, rule)
+                field = Csharp.FormField.Rating(id, label, AttrDouble(f, "initial", 0.0), AttrInt(f, "max", 5), AttrBool(f, "allowHalf"), required, help, rule)
             ' Phase 1130 — the colour picker. The initial value is `#rrggbb`; the
             ' unset default is black, which is what a native colour input reports.
             Case "color"
-                Return Csharp.FormField.Color(id, label, If(HasAttr(f, "initial"), Attr(f, "initial"), "#000000"), required, help, rule)
+                field = Csharp.FormField.Color(id, label, If(HasAttr(f, "initial"), Attr(f, "initial"), "#000000"), required, help, rule)
             ' Phase 1121 — the multi-token input. `initial` carries the tokens
             ' COMMA-SEPARATED, which is the same projection the SSR floor uses;
             ' the dialect has no list literal, and a repeated child element would
@@ -128,12 +130,16 @@ Friend Module InputMapping
                 ' different fact from an empty one: the renderer emits combobox
                 ' ARIA only where a source was declared.
                 Dim opts = ReadOptions(f)
-                Return Csharp.FormField.Tokens(id, label, tokens, If(opts.Any(), opts, Nothing), AttrBool(f, "allowFreeText", True), required, help, rule)
+                field = Csharp.FormField.Tokens(id, label, tokens, If(opts.Any(), opts, Nothing), AttrBool(f, "allowFreeText", True), required, help, rule)
             Case "slider"
-                Return Csharp.FormField.Slider(id, label, AttrDouble(f, "min", 0.0), AttrDouble(f, "max", 100.0), AttrDouble(f, "initial", 0.0), OptDoubleAttr(f, "step"), OptStr(f, "unit"), required, help, rule)
+                field = Csharp.FormField.Slider(id, label, AttrDouble(f, "min", 0.0), AttrDouble(f, "max", 100.0), AttrDouble(f, "initial", 0.0), OptDoubleAttr(f, "step"), OptStr(f, "unit"), required, help, rule)
             Case Else
-                Return Csharp.FormField.Text(id, label, If(HasAttr(f, "initial"), Attr(f, "initial"), ""), required, help, rule)
+                field = Csharp.FormField.Text(id, label, If(HasAttr(f, "initial"), Attr(f, "initial"), ""), required, help, rule)
         End Select
+        If disabled IsNot Nothing Then
+            field = field.WithDisabled(disabled)
+        End If
+        Return field
     End Function
 
     Private Function ReadFilters(el As XElement) As IEnumerable(Of Csharp.Filter)
@@ -143,23 +149,29 @@ Friend Module InputMapping
     Private Function ReadFilter(f As XElement) As Csharp.Filter
         Dim name = Attr(f, "name")
         Dim label = AsText(Attr(f, "label"))
+        Dim disabled = OptBoolBinding(f, "disabled")
+        Dim chip As Csharp.Filter
         Select Case Attr(f, "kind", "text").ToLowerInvariant()
             Case "choice"
-                Return Csharp.Filter.Choice(name, label, ReadOptions(f))
+                chip = Csharp.Filter.Choice(name, label, ReadOptions(f))
             Case "combobox"
-                Return Csharp.Filter.Combobox(name, label, ReadOptions(f), AttrBool(f, "allowFreeText"))
+                chip = Csharp.Filter.Combobox(name, label, ReadOptions(f), AttrBool(f, "allowFreeText"))
             Case "rating"
-                Return Csharp.Filter.Rating(name, label, AttrInt(f, "max", 5), AttrBool(f, "allowHalf"))
+                chip = Csharp.Filter.Rating(name, label, AttrInt(f, "max", 5), AttrBool(f, "allowHalf"))
             Case "color"
-                Return Csharp.Filter.Color(name, label)
+                chip = Csharp.Filter.Color(name, label)
             Case "tokens"
                 Dim opts = ReadOptions(f)
-                Return Csharp.Filter.Tokens(name, label, If(opts.Any(), opts, Nothing), AttrBool(f, "allowFreeText", True))
+                chip = Csharp.Filter.Tokens(name, label, If(opts.Any(), opts, Nothing), AttrBool(f, "allowFreeText", True))
             Case "slider"
-                Return Csharp.Filter.Slider(name, label, AttrDouble(f, "min", 0.0), AttrDouble(f, "max", 100.0), OptDoubleAttr(f, "step"), OptStr(f, "unit"))
+                chip = Csharp.Filter.Slider(name, label, AttrDouble(f, "min", 0.0), AttrDouble(f, "max", 100.0), OptDoubleAttr(f, "step"), OptStr(f, "unit"))
             Case Else
-                Return Csharp.Filter.Text(name, label)
+                chip = Csharp.Filter.Text(name, label)
         End Select
+        If disabled IsNot Nothing Then
+            chip = chip.WithDisabled(disabled)
+        End If
+        Return chip
     End Function
 
 End Module

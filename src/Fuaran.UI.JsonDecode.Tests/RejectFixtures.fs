@@ -4077,7 +4077,24 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.columns[0].kind.buttons[0].labelField"
         IsOp = false
         Description =
-          "Phase 3363 — ButtonGroupItem declaring empty labelField is refused with WRONG_TYPE at $.kind.columns[0].kind.buttons[0].labelField" } ]
+          "Phase 3363 — ButtonGroupItem declaring empty labelField is refused with WRONG_TYPE at $.kind.columns[0].kind.buttons[0].labelField" }
+      // Phase 3364 (D108) — malformed disabled binding on FilterSpec and FormField.
+      { Id = "reject-filter-disabled-wrong-type"
+        Json =
+          """{"id":"r-3364-f0","kind":{"$type":"Filters","items":[{"disabled":"yes","kind":{"$type":"Text"},"label":"Region","name":"region"}]}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.items[0].disabled"
+        IsOp = false
+        Description =
+          "Phase 3364 — FilterSpec declaring a non-binding string for disabled is refused with WRONG_TYPE at $.kind.items[0].disabled" }
+      { Id = "reject-form-field-disabled-wrong-type"
+        Json =
+          """{"id":"r-3364-ff0","kind":{"$type":"Form","fields":[{"disabled":"yes","id":"email","kind":{"$type":"Text"},"label":"Email"}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Save"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.fields[0].disabled"
+        IsOp = false
+        Description =
+          "Phase 3364 — FormField declaring a non-binding string for disabled is refused with WRONG_TYPE at $.kind.fields[0].disabled" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

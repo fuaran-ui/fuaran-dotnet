@@ -494,7 +494,8 @@ let formField<'Msg> : FormField<'Msg> =
       // degenerate rule and stays above; everything else a field may demand of
       // its value lives in `Rule`, and the default is to demand nothing.
       Rule = Option.None
-      Affordance = Option.None }
+      Affordance = Option.None
+      Disabled = Option.None }
 
 /// Phase 2517 — the affordance that declares nothing beyond what the node
 /// already says: `{}` on the wire. Copy-update it (`{ Defaults.affordance with
@@ -527,7 +528,8 @@ let dateFieldConstraints: DateFieldConstraints =
 let filter<'Msg> : FilterSpec<'Msg> =
     { Name = ""
       Label = emptyLiteral
-      Kind = FormFieldKind.Text(Some(FieldValue.ofText (Binding.Static(Some ""))), Option.None) }
+      Kind = FormFieldKind.Text(Some(FieldValue.ofText (Binding.Static(Some ""))), Option.None)
+      Disabled = Option.None }
 
 let fileUpload<'Msg> : FileUploadSpec<'Msg> =
     { Label = emptyLiteral
