@@ -352,6 +352,14 @@ module JsonValue =
         // Always true on .NET. Fable's `decimal` has no range of its own.
         tryParse NumberStyles.Float token
         |> Option.filter (fun d -> abs d <= Decimal.MaxValue)
+        // Fable's parser keeps the zero in front of a small fraction as a digit,
+        // so the number prints without its sign and does not round. Its `abs`
+        // drops that zero and keeps the scale. The same number on .NET. A zero
+        // is left as read: its zeros are its scale.
+        |> Option.map (fun d ->
+            if number.Digits = "" then d
+            elif number.Negative then -(abs d)
+            else abs d)
 
     /// The token as a `decimal`, to the 28 significant digits `decimal`
     /// carries, read from the digits as written. `None` when the token is
