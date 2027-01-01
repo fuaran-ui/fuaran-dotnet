@@ -7825,6 +7825,19 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 3351 (loop-scoped constant `NodeId` and unnamed-control Roslyn diagnostics, plus Fable-portable `pseudoI18nResolver` and plural/select i18n formatting)
+
+**Class: ADDITIVE (two new Roslyn analyzer rules `FUARAN223` / `FUARAN224` in `Fuaran.UI.Analyzers` and pure Fable-portable i18n formatting and pseudo-localisation helpers in `Fuaran.UI.Renderer.Core.BindingResolver`; rides the standing untagged `0.127.0` draft without bumping `<Version>` or raising its class).**
+
+- **`Fuaran.UI.Analyzers` (`DiagnosticDescriptors.cs`, `AnalyzerReleases.Unshipped.md`, `FuaranVeneerAnalyzer.cs`, `VisualBasic/FuaranVbXmlAnalyzer.cs`):**
+  - `FUARAN223` (`Warning`, `LoopConstantNodeId`): diagnoses constant-string `NodeId` literals inside C#/VB loops (`for`, `foreach`, `while`, `do`) and LINQ projections (`Enumerable.Select`, `SelectMany`, query expressions, and VB XML embedded loop/query expressions) that collide on iteration >= 2; interpolated/concatenated per-item IDs compile cleanly.
+  - `FUARAN224` (`Warning`, `UnnamedInteractiveControl`): diagnoses interactive `Button` (including `PrimaryButton`/`SecondaryButton`/`TertiaryButton`/`DestructiveButton`) and `Link` controls with an empty or whitespace-only label and no explicit `Accessibility.Label`, even when `Tooltip` is set (`Tooltip` maps to `aria-describedby` and never substitutes for an accessible name).
+- **`Fuaran.UI.Renderer.Core` (`BindingResolver.fs`):**
+  - Added pure, zero-dependency, Fable-portable `formatI18nTemplate`, `pseudoLocalize`, `pseudoLocalizeRtl`, `pseudoI18nResolver`, and `pseudoRtlI18nResolver` with zero `Fuaran.Compute` evaluator imports.
+  - Upgraded `makeI18nResolver` and `resolveTextSource` (`TextSource.I18n`) to evaluate lightweight ICU-subset `{arg, plural, =0 {...} zero {...} one {...} two {...} few {...} many {...} other {...}}` (with `#` number substitution) and `{arg, select, case {...} other {...}}` templates while keeping flat `{argName}` templates 100% backward-compatible.
+- **`Fuaran.UI.Renderer.Web` (`content/fuaran-renderer.js`, `content/fuaran-renderer.json`):**
+  - Re-synced embedded `@fuaran-ui/renderer` standalone browser bundle after adding the matching TypeScript i18n helpers.
+
 ### What rides this slot — Phase 3361 (both live transports take one record of limits, with a heartbeat)
 
 **Class: BREAKING (WebSocket limit fields move onto the shared `LiveLimits` record, `LiveWsDefaults` is removed, `LiveAppConfig` and `LiveWsConfig` both carry `Limits: LiveLimits`, and SSE now enforces connection caps, idle timeout, and keepalive heartbeats by default; rides the standing untagged `0.127.0` breaking draft slot without bumping `<Version>`).**

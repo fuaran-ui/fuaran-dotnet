@@ -15,6 +15,8 @@ namespace Fuaran.UI.Analyzers;
 ///
 ///   * FUARAN001 — NodeId uniqueness across a code block (op-target stability).
 ///   * FUARAN010 — Binding.Query names resolve against the manifest queries list.
+///   * FUARAN223 — constant-string NodeId literal inside a loop or LINQ Select/SelectMany body.
+///   * FUARAN224 — unnamed interactive Button / Link control lacking visible Label and Accessibility.Label.
 ///
 /// Rules whose author-facing slot the veneer does not surface (FUARAN020
 /// Action.Dispatch, FUARAN042 LocalBinding, FUARAN047/048 Tab headers/tags) have
@@ -33,10 +35,15 @@ public sealed class FuaranVeneerAnalyzer : DiagnosticAnalyzer
     private const string FactoryContainer = "Fuaran.UI.CSharp.Fuaran";
     private const string NodeReturnType = "Fuaran.UI.CSharp.FuaranNode";
     private const string BindingContainer = "Fuaran.UI.CSharp.Binding";
+    private const string TextContainer = "Fuaran.UI.CSharp.Text";
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
-        ImmutableArray.Create(DiagnosticDescriptors.NodeIdUniqueness, DiagnosticDescriptors.QueryResolution);
+        ImmutableArray.Create(
+            DiagnosticDescriptors.NodeIdUniqueness,
+            DiagnosticDescriptors.QueryResolution,
+            DiagnosticDescriptors.LoopConstantNodeId,
+            DiagnosticDescriptors.UnnamedInteractiveControl);
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
@@ -49,7 +56,17 @@ public sealed class FuaranVeneerAnalyzer : DiagnosticAnalyzer
             var manifest = Manifest.Load(compStart.Options);
 
             // FUARAN010 — Binding.Query name resolution (compilation-wide).
-            compStart.RegisterOperationAction(ctx => AnalyzeQuery(ctx, manifest), OperationKind.Invocation);
+            // FUARAN223 — constant-string NodeId inside loop or LINQ Select/SelectMany projection.
+            // FUARAN224 — unnamed interactive Button / Link controls (empty Label and unset Accessibility.Label).
+            compStart.RegisterOperationAction(
+                ctx =>
+                {
+                    var inv = (IInvocationOperation)ctx.Operation;
+                    AnalyzeQuery(ctx, inv, manifest);
+                    AnalyzeLoopConstantNodeId(ctx, inv);
+                    AnalyzeUnnamedInteractiveControl(ctx, inv);
+                },
+                OperationKind.Invocation);
 
             // FUARAN001 — NodeId uniqueness, scoped to each code block (a tree proxy).
             compStart.RegisterOperationBlockStartAction(blockStart =>
@@ -81,14 +98,13 @@ public sealed class FuaranVeneerAnalyzer : DiagnosticAnalyzer
         });
     }
 
-    private static void AnalyzeQuery(OperationAnalysisContext ctx, Manifest manifest)
+    private static void AnalyzeQuery(OperationAnalysisContext ctx, IInvocationOperation inv, Manifest manifest)
     {
         if (!manifest.Present)
         {
             return; // silent when no manifest is wired (matches the F# validator)
         }
 
-        var inv = (IInvocationOperation)ctx.Operation;
         var m = inv.TargetMethod;
         if (m.Name != "Query" || m.ContainingType?.ToDisplayString() != BindingContainer)
         {
@@ -101,6 +117,243 @@ public sealed class FuaranVeneerAnalyzer : DiagnosticAnalyzer
         {
             ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.QueryResolution, nameArg.Value.Syntax.GetLocation(), qname));
         }
+    }
+
+    private static void AnalyzeLoopConstantNodeId(OperationAnalysisContext ctx, IInvocationOperation inv)
+    {
+        if (!TryGetFactoryNodeId(inv, out var id, out var loc))
+        {
+            return;
+        }
+
+        if (IsInsideLoopOrProjection(inv))
+        {
+            ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.LoopConstantNodeId, loc, id));
+        }
+    }
+
+    private static void AnalyzeUnnamedInteractiveControl(OperationAnalysisContext ctx, IInvocationOperation inv)
+    {
+        var m = inv.TargetMethod;
+        if (m.ContainingType?.ToDisplayString() != FactoryContainer
+            || m.ReturnType?.ToDisplayString() != NodeReturnType)
+        {
+            return;
+        }
+
+        string? controlKind = m.Name switch
+        {
+            "Button" or "PrimaryButton" or "SecondaryButton" or "TertiaryButton" or "DestructiveButton" => "Button",
+            "Link" => "Link",
+            _ => null,
+        };
+
+        if (controlKind is null)
+        {
+            return;
+        }
+
+        var creation = inv.Arguments
+            .Select(a => Unwrap(a.Value))
+            .OfType<IObjectCreationOperation>()
+            .FirstOrDefault();
+
+        if (creation is null)
+        {
+            return;
+        }
+
+        var initializers = creation.Initializer?.Initializers
+            .OfType<ISimpleAssignmentOperation>()
+            .ToArray()
+            ?? System.Array.Empty<ISimpleAssignmentOperation>();
+
+        var labelAssignment = initializers
+            .FirstOrDefault(a => a.Target is IPropertyReferenceOperation { Property.Name: "Label" });
+
+        // Missing Label (possible in VB object initializers) or statically empty/whitespace Label.
+        if (labelAssignment is not null && !IsStaticallyEmptyText(labelAssignment.Value))
+        {
+            return;
+        }
+
+        // Honour explicit Accessibility.Label if present on the options object or fluent chain.
+        // Tooltip (`WithTooltip`) maps to aria-describedby and NEVER satisfies an accessible name.
+        if (HasExplicitAccessibilityLabel(initializers, inv))
+        {
+            return;
+        }
+
+        var idAssignment = initializers
+            .FirstOrDefault(a => a.Target is IPropertyReferenceOperation { Property.Name: "Id" });
+
+        var displayId = idAssignment?.Value.ConstantValue is { HasValue: true, Value: string idVal } && idVal.Length > 0
+            ? idVal
+            : m.Name;
+
+        var reportLoc = labelAssignment?.Value.Syntax.GetLocation() ?? inv.Syntax.GetLocation();
+        ctx.ReportDiagnostic(
+            Diagnostic.Create(DiagnosticDescriptors.UnnamedInteractiveControl, reportLoc, controlKind, displayId));
+    }
+
+    /// <summary>
+    /// True when <paramref name="op"/> is lexically enclosed in an <see cref="ILoopOperation"/>
+    /// (<c>for</c>/<c>foreach</c>/<c>while</c>/<c>do</c>) or in a delegate passed to
+    /// <c>Enumerable.Select</c> / <c>SelectMany</c> (including C#/VB query syntax).
+    /// </summary>
+    private static bool IsInsideLoopOrProjection(IOperation op)
+    {
+        for (var current = op.Parent; current is not null; current = current.Parent)
+        {
+            if (current is ILoopOperation)
+            {
+                return true;
+            }
+
+            if (current is IAnonymousFunctionOperation anon && IsProjectionDelegate(anon))
+            {
+                return true;
+            }
+
+            if (current is ILocalFunctionOperation)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsProjectionDelegate(IAnonymousFunctionOperation anon)
+    {
+        var current = anon.Parent;
+        while (current is IConversionOperation or IDelegateCreationOperation or IParenthesizedOperation)
+        {
+            current = current.Parent;
+        }
+
+        if (current is IArgumentOperation { Parent: IInvocationOperation call })
+        {
+            var name = call.TargetMethod.Name;
+            return name == "Select" || name == "SelectMany";
+        }
+
+        return false;
+    }
+
+    private static bool IsStaticallyEmptyText(IOperation value)
+    {
+        var unwrapped = Unwrap(value);
+
+        if (unwrapped is IDefaultValueOperation)
+        {
+            return true;
+        }
+
+        if (unwrapped.ConstantValue is { HasValue: true, Value: null })
+        {
+            return true;
+        }
+
+        if (unwrapped.ConstantValue is { HasValue: true, Value: string s })
+        {
+            return string.IsNullOrWhiteSpace(s);
+        }
+
+        if (unwrapped is IFieldReferenceOperation { Field: { Name: "Empty", ContainingType.SpecialType: SpecialType.System_String } })
+        {
+            return true;
+        }
+
+        if (unwrapped is IInvocationOperation inv
+            && inv.TargetMethod.Name == "Literal"
+            && inv.TargetMethod.ContainingType?.ToDisplayString() == TextContainer
+            && inv.Arguments.Length == 1)
+        {
+            return IsStaticallyEmptyText(inv.Arguments[0].Value);
+        }
+
+        return false;
+    }
+
+    private static bool HasExplicitAccessibilityLabel(ISimpleAssignmentOperation[] initializers, IInvocationOperation factoryInv)
+    {
+        // Check options-level Accessibility.Label or AriaLabel if a surface exposes it.
+        foreach (var assign in initializers)
+        {
+            if (assign.Target is not IPropertyReferenceOperation prop)
+            {
+                continue;
+            }
+
+            if (prop.Property.Name == "AriaLabel" && !IsStaticallyEmptyText(assign.Value))
+            {
+                return true;
+            }
+
+            if (prop.Property.Name == "Accessibility"
+                && Unwrap(assign.Value) is IObjectCreationOperation a11yCreate
+                && a11yCreate.Initializer is not null)
+            {
+                var a11yLabel = a11yCreate.Initializer.Initializers
+                    .OfType<ISimpleAssignmentOperation>()
+                    .FirstOrDefault(a => a.Target is IPropertyReferenceOperation { Property.Name: "Label" });
+
+                if (a11yLabel is not null && !IsStaticallyEmptyText(a11yLabel.Value))
+                {
+                    return true;
+                }
+            }
+        }
+
+        // Walk fluent decorator calls on the returned FuaranNode (e.g. .WithTooltip(...) does NOT qualify).
+        IOperation current = factoryInv;
+        while (current.Parent is not null)
+        {
+            var parent = current.Parent;
+            while (parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = parent;
+                parent = parent.Parent;
+            }
+
+            if (parent is IInvocationOperation fluent
+                && fluent.Instance is not null
+                && ReferenceEquals(Unwrap(fluent.Instance), Unwrap(current))
+                && fluent.TargetMethod.ReturnType?.ToDisplayString() == NodeReturnType)
+            {
+                var fluentName = fluent.TargetMethod.Name;
+                if ((fluentName == "WithAccessibilityLabel" || fluentName == "WithAriaLabel")
+                    && fluent.Arguments.Length >= 1
+                    && !IsStaticallyEmptyText(fluent.Arguments[0].Value))
+                {
+                    return true;
+                }
+
+                if (fluentName == "WithAccessibility" && fluent.Arguments.Length >= 1)
+                {
+                    var arg = Unwrap(fluent.Arguments[0].Value);
+                    if (arg is IObjectCreationOperation a11yCreate && a11yCreate.Initializer is not null)
+                    {
+                        var a11yLabel = a11yCreate.Initializer.Initializers
+                            .OfType<ISimpleAssignmentOperation>()
+                            .FirstOrDefault(a => a.Target is IPropertyReferenceOperation { Property.Name: "Label" });
+
+                        if (a11yLabel is not null && !IsStaticallyEmptyText(a11yLabel.Value))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                current = fluent;
+                continue;
+            }
+
+            break;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -141,9 +394,9 @@ public sealed class FuaranVeneerAnalyzer : DiagnosticAnalyzer
 
     private static IOperation Unwrap(IOperation op)
     {
-        while (op is IConversionOperation c)
+        while (op is IConversionOperation or IParenthesizedOperation)
         {
-            op = c.Operand;
+            op = op is IConversionOperation c ? c.Operand : ((IParenthesizedOperation)op).Operand;
         }
 
         return op;

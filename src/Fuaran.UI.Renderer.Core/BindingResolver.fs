@@ -49,26 +49,512 @@ open Fuaran.Compute
 let passthroughI18nResolver: II18nResolver =
     Fuaran.UI.BindingSources.passthroughI18nResolver
 
+// ─── Pure Fable-portable i18n template formatting & pseudo-localisation (Phase 3351) ───
+
+let private isAsciiWs (c: char) : bool =
+    c = ' ' || c = '\t' || c = '\r' || c = '\n'
+
+let private findMatchingBrace (s: string) (openIdx: int) : int =
+    let len = s.Length
+    let mutable depth = 0
+    let mutable i = openIdx
+    let mutable found = -1
+
+    while i < len && found < 0 do
+        let c = s.[i]
+
+        if c = '{' then
+            depth <- depth + 1
+        elif c = '}' then
+            depth <- depth - 1
+
+            if depth = 0 then
+                found <- i
+
+        i <- i + 1
+
+    found
+
+let private tryParseAsciiNumber (raw: string) : float option =
+    let len = raw.Length
+    let mutable startIdx = 0
+    let mutable endIdx = len
+
+    while startIdx < endIdx && isAsciiWs raw.[startIdx] do
+        startIdx <- startIdx + 1
+
+    while endIdx > startIdx && isAsciiWs raw.[endIdx - 1] do
+        endIdx <- endIdx - 1
+
+    if startIdx >= endIdx then
+        None
+    else
+        let mutable i = startIdx
+
+        if raw.[i] = '+' || raw.[i] = '-' then
+            i <- i + 1
+
+        let intStart = i
+
+        while i < endIdx && raw.[i] >= '0' && raw.[i] <= '9' do
+            i <- i + 1
+
+        if i = intStart then
+            None
+        else
+            let mutable ok = true
+
+            if i < endIdx then
+                if raw.[i] = '.' then
+                    i <- i + 1
+                    let fracStart = i
+
+                    while i < endIdx && raw.[i] >= '0' && raw.[i] <= '9' do
+                        i <- i + 1
+
+                    if i = fracStart || i <> endIdx then
+                        ok <- false
+                else
+                    ok <- false
+
+            if not ok then
+                None
+            else
+                let slice = raw.Substring(startIdx, endIdx - startIdx)
+#if FABLE_COMPILER
+                let v = float slice
+#else
+                let v =
+                    System.Double.Parse(slice, System.Globalization.CultureInfo.InvariantCulture)
+#endif
+                if System.Double.IsNaN v || System.Double.IsInfinity v then
+                    None
+                else
+                    Some(if v = 0.0 then 0.0 else v)
+
+let private formatNumberInvariant (n: float) : string =
+    let v = if n = 0.0 then 0.0 else n
+#if FABLE_COMPILER
+    if System.Double.IsNaN v || System.Double.IsInfinity v then
+        ""
+    else
+        string v
+#else
+    if System.Double.IsNaN v || System.Double.IsInfinity v then
+        ""
+    else
+        v.ToString("G15", System.Globalization.CultureInfo.InvariantCulture)
+#endif
+
+let private i18nArgObjToString (v: obj) : string =
+    if isNull v then
+        ""
+    else
+        match v with
+        | :? string as s -> s
+        | :? bool as b -> if b then "true" else "false"
+        | :? int as i -> string i
+        | :? int64 as i -> string i
+        | :? float as f -> formatNumberInvariant f
+        | :? float32 as f -> formatNumberInvariant (float f)
+#if !FABLE_COMPILER
+        | :? decimal as d -> d.ToString(System.Globalization.CultureInfo.InvariantCulture)
+#endif
+        | other -> string other
+
+let private tryExtractPluralNumber (v: obj) : float option =
+    if isNull v then
+        None
+    else
+        match v with
+        | :? int as i -> Some(float i)
+        | :? int64 as i -> Some(float i)
+        | :? float as f ->
+            if System.Double.IsNaN f || System.Double.IsInfinity f then
+                None
+            else
+                Some(if f = 0.0 then 0.0 else f)
+        | :? float32 as f ->
+            let d = float f
+
+            if System.Double.IsNaN d || System.Double.IsInfinity d then
+                None
+            else
+                Some(if d = 0.0 then 0.0 else d)
+#if !FABLE_COMPILER
+        | :? decimal as d -> Some(float d)
+#endif
+        | :? string as s -> tryParseAsciiNumber s
+        | _ -> None
+
+let private tryParseStructuredBlock (inner: string) : (string * string * (string * string) list) option =
+    let len = inner.Length
+    let mutable comma1 = -1
+    let mutable comma2 = -1
+    let mutable depth = 0
+    let mutable i = 0
+
+    while i < len && comma2 < 0 do
+        let c = inner.[i]
+
+        if c = '{' then
+            depth <- depth + 1
+        elif c = '}' then
+            depth <- depth - 1
+        elif c = ',' && depth = 0 then
+            if comma1 < 0 then comma1 <- i else comma2 <- i
+
+        i <- i + 1
+
+    if comma1 < 0 || comma2 < 0 then
+        None
+    else
+        let argName = inner.Substring(0, comma1).Trim()
+        let kind = inner.Substring(comma1 + 1, comma2 - comma1 - 1).Trim()
+
+        if argName.Length = 0 || (kind <> "plural" && kind <> "select") then
+            None
+        else
+            let rest = inner.Substring(comma2 + 1)
+            let rlen = rest.Length
+            let mutable p = 0
+            let mutable malformed = false
+            let branches = ResizeArray<string * string>()
+
+            while p < rlen && not malformed do
+                while p < rlen && isAsciiWs rest.[p] do
+                    p <- p + 1
+
+                if p < rlen then
+                    let selStart = p
+
+                    while p < rlen && not (isAsciiWs rest.[p]) && rest.[p] <> '{' && rest.[p] <> '}' do
+                        p <- p + 1
+
+                    let selector = rest.Substring(selStart, p - selStart)
+
+                    while p < rlen && isAsciiWs rest.[p] do
+                        p <- p + 1
+
+                    if selector.Length = 0 || p >= rlen || rest.[p] <> '{' then
+                        malformed <- true
+                    else
+                        let closeIdx = findMatchingBrace rest p
+
+                        if closeIdx < 0 then
+                            malformed <- true
+                        else
+                            let body = rest.Substring(p + 1, closeIdx - p - 1)
+                            branches.Add(selector, body)
+                            p <- closeIdx + 1
+
+            if malformed || branches.Count = 0 then
+                None
+            else
+                Some(argName, kind, branches |> Seq.toList)
+
+let private selectPluralBranch (nOpt: float option) (branches: (string * string) list) : string =
+    let tryFindSelector (target: string) =
+        branches |> List.tryFind (fun (sel, _) -> sel = target) |> Option.map snd
+
+    let exactMatch =
+        match nOpt with
+        | Some n ->
+            branches
+            |> List.tryFind (fun (sel, _) ->
+                if sel.Length > 1 && sel.[0] = '=' then
+                    match tryParseAsciiNumber (sel.Substring(1)) with
+                    | Some k -> k = n
+                    | None -> false
+                else
+                    false)
+            |> Option.map snd
+        | None -> None
+
+    match exactMatch with
+    | Some body -> body
+    | None ->
+        let candidates =
+            match nOpt with
+            | Some n ->
+                let absN = abs n
+
+                if System.Math.Floor absN = absN then
+                    if absN = 0.0 then [ "zero"; "other" ]
+                    elif absN = 1.0 then [ "one"; "other" ]
+                    elif absN = 2.0 then [ "two"; "few"; "other" ]
+                    elif absN >= 3.0 && absN <= 4.0 then [ "few"; "other" ]
+                    else [ "many"; "other" ]
+                else
+                    [ "other" ]
+            | None -> [ "other" ]
+
+        match candidates |> List.tryPick tryFindSelector with
+        | Some body -> body
+        | None ->
+            match List.tryLast branches with
+            | Some(_, body) -> body
+            | None -> ""
+
+let private selectChoiceBranch (sel: string) (branches: (string * string) list) : string =
+    match branches |> List.tryFind (fun (k, _) -> k = sel) with
+    | Some(_, body) -> body
+    | None ->
+        match branches |> List.tryFind (fun (k, _) -> k = "other") with
+        | Some(_, body) -> body
+        | None ->
+            match List.tryLast branches with
+            | Some(_, body) -> body
+            | None -> ""
+
+let rec private formatI18nTemplateInner
+    (template: string)
+    (argsOpt: Map<string, obj> option)
+    (pluralNumberOpt: string option)
+    : string =
+    let sb = System.Text.StringBuilder(template.Length)
+    let len = template.Length
+    let mutable i = 0
+
+    while i < len do
+        let c = template.[i]
+
+        if c = '#' then
+            match pluralNumberOpt with
+            | Some numStr -> sb.Append(numStr) |> ignore
+            | None -> sb.Append('#') |> ignore
+
+            i <- i + 1
+        elif c = '{' then
+            let closeIdx = findMatchingBrace template i
+
+            if closeIdx < 0 then
+                sb.Append('{') |> ignore
+                i <- i + 1
+            else
+                let inner = template.Substring(i + 1, closeIdx - i - 1)
+
+                match tryParseStructuredBlock inner with
+                | Some(argName, "plural", branches) ->
+                    let rawOpt = argsOpt |> Option.bind (Map.tryFind argName)
+                    let nOpt = rawOpt |> Option.bind tryExtractPluralNumber
+
+                    let numStr =
+                        match nOpt with
+                        | Some n -> formatNumberInvariant n
+                        | None -> rawOpt |> Option.map i18nArgObjToString |> Option.defaultValue ""
+
+                    let chosen = selectPluralBranch nOpt branches
+                    sb.Append(formatI18nTemplateInner chosen argsOpt (Some numStr)) |> ignore
+                | Some(argName, "select", branches) ->
+                    let rawOpt = argsOpt |> Option.bind (Map.tryFind argName)
+                    let sel = rawOpt |> Option.map i18nArgObjToString |> Option.defaultValue ""
+                    let chosen = selectChoiceBranch sel branches
+                    sb.Append(formatI18nTemplateInner chosen argsOpt pluralNumberOpt) |> ignore
+                | Some _
+                | None ->
+                    let rawOpt =
+                        if inner.IndexOf(',') < 0 then
+                            argsOpt |> Option.bind (Map.tryFind inner)
+                        else
+                            None
+
+                    match rawOpt with
+                    | Some v -> sb.Append(i18nArgObjToString v) |> ignore
+                    | None ->
+                        sb.Append('{') |> ignore
+                        sb.Append(inner) |> ignore
+                        sb.Append('}') |> ignore
+
+                i <- closeIdx + 1
+        else
+            sb.Append(c) |> ignore
+            i <- i + 1
+
+    sb.ToString()
+
+/// Format an i18n template string with flat `{argName}` placeholders,
+/// lightweight ICU-subset `{arg, plural, =0 {...} zero {...} one {...} two {...} few {...} many {...} other {...}}`
+/// (with `#` number substitution), and `{arg, select, case {...} other {...}}`
+/// blocks. Pure and Fable-portable; 100% backward-compatible with flat `{argName}` templates.
+let formatI18nTemplate (template: string) (argsOpt: Map<string, obj> option) : string =
+    formatI18nTemplateInner template argsOpt None
+
+let private accentChar (c: char) : char =
+    match c with
+    | 'A' -> '\u00C5'
+    | 'B' -> '\u00DF'
+    | 'C' -> '\u00C7'
+    | 'D' -> '\u00D0'
+    | 'E' -> '\u00C9'
+    | 'F' -> '\u0191'
+    | 'G' -> '\u011C'
+    | 'H' -> '\u0124'
+    | 'I' -> '\u00CE'
+    | 'J' -> '\u0134'
+    | 'K' -> '\u0136'
+    | 'L' -> '\u013B'
+    | 'M' -> '\u1E40'
+    | 'N' -> '\u00D1'
+    | 'O' -> '\u00D6'
+    | 'P' -> '\u00DE'
+    | 'Q' -> '\u01EA'
+    | 'R' -> '\u0154'
+    | 'S' -> '\u0160'
+    | 'T' -> '\u0162'
+    | 'U' -> '\u00DB'
+    | 'V' -> '\u1E7C'
+    | 'W' -> '\u0174'
+    | 'X' -> '\u1E8C'
+    | 'Y' -> '\u00DD'
+    | 'Z' -> '\u017D'
+    | 'a' -> '\u00E5'
+    | 'b' -> '\u0180'
+    | 'c' -> '\u00E7'
+    | 'd' -> '\u00F0'
+    | 'e' -> '\u00E9'
+    | 'f' -> '\u0192'
+    | 'g' -> '\u011D'
+    | 'h' -> '\u0125'
+    | 'i' -> '\u00EE'
+    | 'j' -> '\u0135'
+    | 'k' -> '\u0137'
+    | 'l' -> '\u013C'
+    | 'm' -> '\u1E41'
+    | 'n' -> '\u00F1'
+    | 'o' -> '\u00F6'
+    | 'p' -> '\u00FE'
+    | 'q' -> '\u01EB'
+    | 'r' -> '\u0155'
+    | 's' -> '\u0161'
+    | 't' -> '\u0163'
+    | 'u' -> '\u00FB'
+    | 'v' -> '\u1E7D'
+    | 'w' -> '\u0175'
+    | 'x' -> '\u1E8D'
+    | 'y' -> '\u00FD'
+    | 'z' -> '\u017E'
+    | other -> other
+
+let private makeExpansionFiller (padLen: int) : string =
+    let sb = System.Text.StringBuilder(padLen)
+
+    for k = 0 to padLen - 1 do
+        if k > 0 && k < padLen - 1 && k % 5 = 0 then
+            sb.Append(' ') |> ignore
+        else
+            sb.Append('~') |> ignore
+
+    sb.ToString()
+
+let rec private pseudoLocalizeInner (inPlural: bool) (s: string) : string * int =
+    let sb = System.Text.StringBuilder(s.Length)
+    let len = s.Length
+    let mutable litLen = 0
+    let mutable i = 0
+
+    while i < len do
+        let c = s.[i]
+
+        if c = '{' then
+            let closeIdx = findMatchingBrace s i
+
+            if closeIdx < 0 then
+                sb.Append('{') |> ignore
+                litLen <- litLen + 1
+                i <- i + 1
+            else
+                let inner = s.Substring(i + 1, closeIdx - i - 1)
+
+                match tryParseStructuredBlock inner with
+                | Some(argName, kind, branches) ->
+                    sb.Append('{') |> ignore
+                    sb.Append(argName) |> ignore
+                    sb.Append(", ") |> ignore
+                    sb.Append(kind) |> ignore
+                    sb.Append(',') |> ignore
+                    let mutable maxBranchLen = 0
+                    let childInPlural = kind = "plural"
+
+                    for (sel, body) in branches do
+                        let bText, bLen = pseudoLocalizeInner childInPlural body
+
+                        if bLen > maxBranchLen then
+                            maxBranchLen <- bLen
+
+                        sb.Append(' ') |> ignore
+                        sb.Append(sel) |> ignore
+                        sb.Append(" {") |> ignore
+                        sb.Append(bText) |> ignore
+                        sb.Append('}') |> ignore
+
+                    sb.Append('}') |> ignore
+                    litLen <- litLen + maxBranchLen
+                | None ->
+                    sb.Append('{') |> ignore
+                    sb.Append(inner) |> ignore
+                    sb.Append('}') |> ignore
+
+                i <- closeIdx + 1
+        elif inPlural && c = '#' then
+            sb.Append('#') |> ignore
+            litLen <- litLen + 1
+            i <- i + 1
+        else
+            sb.Append(accentChar c) |> ignore
+            litLen <- litLen + 1
+            i <- i + 1
+
+    sb.ToString(), litLen
+
+/// Pseudo-localise a template string with accented Latin characters, ~35% length
+/// expansion, and `[... !]` truncation/clipping markers while preserving `{arg}`,
+/// `#`, and `{arg, plural/select, ...}` placeholder syntax intact.
+let pseudoLocalize (text: string) : string =
+    let accented, litLen = pseudoLocalizeInner false text
+
+    if litLen = 0 then
+        "[" + accented + " !]"
+    else
+        let padLen = max 1 ((litLen * 35 + 99) / 100)
+        "[" + accented + " " + makeExpansionFiller padLen + " !]"
+
+/// Pseudo-RTL localise a template string by wrapping the expanded pseudo-localised
+/// segment in Unicode bidirectional RTL isolate markers (`U+2067` RLI ... `U+2069` PDI).
+let pseudoLocalizeRtl (text: string) : string =
+    "\u2067" + pseudoLocalize text + "\u2069"
+
 /// Build an `II18nResolver` that consults a `Map<string, string>` catalog
-/// and substitutes `{argName}` placeholders with values from the args map.
-/// Convenience constructor for tests + the simple single-language case;
-/// real apps typically plug in a richer resolver. Missing keys fall through
+/// and formats `{argName}`, `{arg, plural, ...}`, and `{arg, select, ...}`
+/// templates with values from the args map. Missing keys fall through
 /// to the `[i18n:<key>]` debug shape.
 let makeI18nResolver (catalog: Map<string, string>) : II18nResolver =
     { new II18nResolver with
         member _.Resolve(key, argsOpt) =
             match Map.tryFind key catalog with
-            | Some template ->
-                match argsOpt with
-                | Some args ->
-                    args
-                    |> Map.fold
-                        (fun (acc: string) (k: string) (v: obj) ->
-                            let needle = "{" + k + "}"
-                            let replacement = if isNull v then "" else string v
-                            acc.Replace(needle, replacement))
-                        template
-                | None -> template
+            | Some template -> formatI18nTemplate template argsOpt
+            | None -> sprintf "[i18n:%s]" key }
+
+/// Build a pure Fable-portable pseudo-localisation `II18nResolver` over a catalog.
+/// Accents literal text, applies ~35% length expansion, and wraps each segment in
+/// `[... !]` markers while preserving `{arg}` and plural/select placeholders intact
+/// before argument substitution. Missing keys fall through to `[i18n:<key>]`.
+let pseudoI18nResolver (catalog: Map<string, string>) : II18nResolver =
+    { new II18nResolver with
+        member _.Resolve(key, argsOpt) =
+            match Map.tryFind key catalog with
+            | Some template -> formatI18nTemplate (pseudoLocalize template) argsOpt
+            | None -> sprintf "[i18n:%s]" key }
+
+/// Build a pure Fable-portable pseudo-RTL `II18nResolver` over a catalog.
+/// Wraps each pseudo-localised expanded segment in Unicode RTL directional isolates
+/// (`U+2067` RLI ... `U+2069` PDI) while preserving placeholders intact. Missing
+/// keys fall through to `[i18n:<key>]`.
+let pseudoRtlI18nResolver (catalog: Map<string, string>) : II18nResolver =
+    { new II18nResolver with
+        member _.Resolve(key, argsOpt) =
+            match Map.tryFind key catalog with
+            | Some template -> formatI18nTemplate (pseudoLocalizeRtl template) argsOpt
             | None -> sprintf "[i18n:%s]" key }
 
 /// Data sources the renderer consults when it encounters a binding.
@@ -2817,12 +3303,11 @@ let resolveTextSource (sources: BindingSources) (text: TextSource) : string =
     | TextSource.I18n(key, args) ->
         match Map.tryFind key sources.I18n with
         | Some template ->
-            args
-            |> Map.fold
-                (fun (acc: string) (k: string) (arg: Binding<JVal>) ->
-                    let needle = "{" + k + "}"
-                    acc.Replace(needle, i18nArgText sources arg))
-                template
+            if Map.isEmpty args then
+                formatI18nTemplate template None
+            else
+                let resolvedArgs = args |> Map.map (fun _ arg -> box (i18nArgText sources arg))
+                formatI18nTemplate template (Some resolvedArgs)
         | None -> sprintf "[i18n:%s]" key
 
 /// Phase 1536 — resolve a `TextSource` for a slot where an UNRESOLVED source
