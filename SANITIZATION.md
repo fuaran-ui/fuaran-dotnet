@@ -203,16 +203,30 @@ markup, not CSS, and no `style-src` directive governs them.
 The table above covers strings the renderer pours into the **DOM**. Two seams carry a string out of a
 decoded tree without touching the DOM at all, and both were unguarded until Phase 782.
 
-**`Action.Navigate` → `IFuaranRuntime.Navigate` / `ClientEffect.Navigate`.** A route is a URL a host
-performs, not a URL the renderer emits, so `sanitizeUrlOrBlank` at the `href`/`src` render sites did
-not cover it. The shipped `BrowserRuntime` assigns `window.location.hash`, which cannot execute
-script — but `IFuaranRuntime.Navigate` is documented as the seam a host wires to its SPA router, and
-`location.href` / `router.push` turn a `javascript:` route into script execution and any absolute URL
-into an open redirect. Since Phase 782 the route passes `Sanitize.sanitizeUrl` on the action path in
-all three interpreters (`Render.treeNavigate`, `Driver.interpret`, and
-`BoundedActions.runBoundedAction` — which ships in `Fuaran.Program.Bounded` from 0.25.0)
-**before** the dispatch gate sees it and before any host code is reached. A refusal performs nothing
-and emits no effect — `about:blank` would be a navigation the author did not ask for.
+**`Action.Navigate` and `popstate` → `IFuaranRuntime.Navigate` / `ClientEffect.Navigate` / `RouteResolver`.**
+A route is a URL a host performs, not a URL the renderer emits, so `sanitizeUrlOrBlank` at the `href`/`src`
+render sites did not cover it. The shipped `BrowserRuntime` assigns `window.location.hash`, which cannot
+execute script — but `IFuaranRuntime.Navigate` is documented as the seam a host wires to its SPA router,
+`RouteResolver` selects in-place vs full-reload routes on the server-driven tier, and `location.href` /
+`router.push` turn a `javascript:` route into script execution and any absolute URL into an open redirect.
+Since Phase 782 (widened to destination egress in Phase 1026 and unified over `popstate` and in-place
+routing in Phase 3355) every route path checks the resolved route against `Sanitize.checkDestination`
+(`Sanitize.sanitizeUrl` scheme floor plus `EgressClass.Route` destination policy) before any host code or
+navigation effect is reached:
+
+- `Render.treeNavigate` / `Render.treeNavigateOutcome` (client renderer) and `Navigation.stepWithRouting`
+  (both dispatched `Action.Navigate(_, Self)` and `popstate` history events, through one shared `stepRoute`)
+  run `Sanitize.checkDestination` **before** `CanDispatch` and **before** `IFuaranRuntime.Navigate` /
+  `RouteResolver`.
+- `Driver.interpret` (non-routing and `Blank` effect lowering, after G1 `Validation.validate`) and
+  `BoundedActions.runBoundedAction` (which ships in `Fuaran.Program.Bounded` from 0.25.0) run the same
+  URL/destination check **before** emitting `ClientEffect.Navigate` or reaching any host code.
+
+A destination refusal performs nothing and emits no effect — `about:blank` would be a navigation the author
+did not ask for. On `Navigation.stepWithRouting`, a route that passes the destination check is then put to
+`DriverServices.CanDispatch` as `Action.Navigate(TextSource.Literal safeRoute, NavigateTarget.Self)` on
+both `popstate` and dispatched `Action.Navigate(_, Self)`; a policy refusal records
+`RejectReason.DispatchDenied` (forwarded to `OnReject` by `LiveConnection`) and never calls `RouteResolver`.
 
 The check sits on the **canonical decoded field**. The wire accepts `route` / `href` / `url` / `to`
 as spellings of the same thing, so guarding the decoded field covers all four by construction; a

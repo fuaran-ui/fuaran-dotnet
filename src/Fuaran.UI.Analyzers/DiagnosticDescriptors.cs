@@ -87,4 +87,24 @@ internal static class DiagnosticDescriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "A \"$state\" attribute value must carry a key: \"$state.<key>\". A bare \"$name\" is a host-fed query binding.");
+
+    /// <summary>FUARAN223 — constant-string NodeId inside a loop or projection body (Phase 3351).</summary>
+    public static readonly DiagnosticDescriptor LoopConstantNodeId = new(
+        id: "FUARAN223",
+        title: "Constant NodeId inside loop or projection",
+        messageFormat: "Constant NodeId \"{0}\" inside a loop or projection collides on iteration >= 2 — derive a per-item NodeId (§4g op-target stability)",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "A Fuaran node constructed inside a loop (for/foreach/while/do) or LINQ projection (Select/SelectMany) must not use a constant-string NodeId literal because iteration >= 2 produces duplicate NodeIds (§4g).");
+
+    /// <summary>FUARAN224 — unnamed interactive control lacking both visible label and Accessibility.Label (Phase 3351).</summary>
+    public static readonly DiagnosticDescriptor UnnamedInteractiveControl = new(
+        id: "FUARAN224",
+        title: "Unnamed interactive control",
+        messageFormat: "Interactive {0} \"{1}\" has no accessible name — provide a non-empty Label or Accessibility.Label (Tooltip maps to aria-describedby and is not a substitute for an accessible name)",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Interactive Button and Link controls must provide a non-empty visible Label or an explicit Accessibility.Label so assistive technology can announce the control. Tooltip maps to aria-describedby and does not satisfy the accessible name requirement.");
 }

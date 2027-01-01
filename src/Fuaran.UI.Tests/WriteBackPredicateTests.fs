@@ -195,14 +195,35 @@ let tests =
                   [ "client", "Render.fs", true
                     "server", "Render.fs", false
                     "core", "ElementPlan.fs", true ] do
-                  let path = Path.Combine(AppContext.BaseDirectory, "renderer-sources", tier, file)
+                  let tierDir = Path.Combine(AppContext.BaseDirectory, "renderer-sources", tier)
 
-                  if not (File.Exists path) then
-                      failwithf
-                          "renderer source not found at %s — Fuaran.UI.Tests copies the renderer sources into its output; check the Content items. A shape scan with no source to scan reports every tier as clean."
-                          path
+                  let source =
+                      if file = "Render.fs" then
+                          let files =
+                              if Directory.Exists tierDir then
+                                  Directory.GetFiles(tierDir, "Render*.fs")
+                                  |> Array.filter (fun p ->
+                                      let name = FileInfo(p).Name
+                                      name = "Render.fs" || name.StartsWith("Render.", StringComparison.Ordinal))
+                                  |> Array.sort
+                              else
+                                  [||]
 
-                  let source = File.ReadAllText path
+                          if Array.isEmpty files then
+                              failwithf
+                                  "renderer sources not found under %s — Fuaran.UI.Tests copies the renderer sources into its output; check the Content items. A shape scan with no source to scan reports every tier as clean."
+                                  tierDir
+
+                          files |> Array.map File.ReadAllText |> String.concat "\n"
+                      else
+                          let path = Path.Combine(tierDir, file)
+
+                          if not (File.Exists path) then
+                              failwithf
+                                  "renderer source not found at %s — Fuaran.UI.Tests copies the renderer sources into its output; check the Content items. A shape scan with no source to scan reports every tier as clean."
+                                  path
+
+                          File.ReadAllText path
 
                   // Phase 2108 — neither renderer declares the predicate at all
                   // any more: each call site asks `BindingWalk.isWriteBackTarget`

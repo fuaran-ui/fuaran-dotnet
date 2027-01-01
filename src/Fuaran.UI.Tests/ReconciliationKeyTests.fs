@@ -153,8 +153,17 @@ let resortTests =
 /// The renderer sources this build compiled, copied into the bin by the test
 /// project rather than resolved by climbing — so the scan cannot read a
 /// different checkout's sources than the ones under test.
-let private clientRenderSource: string =
-    Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client", "Render.fs")
+let private clientRenderSources () : string array =
+    let dir = Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client")
+
+    if Directory.Exists dir then
+        Directory.GetFiles(dir, "Render*.fs")
+        |> Array.filter (fun p ->
+            let name = FileInfo(p).Name
+            name = "Render.fs" || name.StartsWith("Render.", StringComparison.Ordinal))
+        |> Array.sort
+    else
+        [||]
 
 /// Every repeated-children arm the client renderer emits, named for the reader
 /// and anchored on a token that appears in THAT element's own props list.
@@ -226,13 +235,15 @@ let emissionSiteTests =
               // Guard against the scan passing vacuously on a bin that never
               // received the copy — the failure mode a source-reading test has
               // that an ordinary one does not.
-              Expect.isTrue
-                  (File.Exists clientRenderSource)
-                  (sprintf "renderer source copied to the bin: %s" clientRenderSource)
+              let files = clientRenderSources ()
+
+              Expect.isNonEmpty
+                  (List.ofArray files)
+                  "renderer sources copied to the bin under renderer-sources/client/Render*.fs"
           }
 
           test "each repeated child carries `prop.key` at its emission site" {
-              let lines = File.ReadAllLines clientRenderSource
+              let lines = clientRenderSources () |> Array.collect File.ReadAllLines
 
               let missing =
                   [ for (name, anchor) in repeatedChildArms do

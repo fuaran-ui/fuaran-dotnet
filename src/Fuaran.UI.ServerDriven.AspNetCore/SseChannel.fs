@@ -30,14 +30,15 @@ open Fuaran.UI.ServerDriven.Validation
 //  `LiveConnection.Handle` via the connection registry, not through the channel.
 // ============================================================================
 
-/// Documented caps for the SSE backend (Phase 212).
+/// Documented caps for the SSE backend (Phase 212 / Phase 3361).
 [<RequireQualifiedAccess>]
 module SseDefaults =
-    /// Default bound of the per-connection SSE frame queue, in frames. A queue
-    /// this deep means the reader is stalled, not slow — on overflow the
-    /// channel closes and the client reconnect-replays via `Last-Event-ID`.
+    /// Default bound of the per-connection SSE frame queue, in frames (reads
+    /// the shared `LiveLimits.defaultOutboundQueueCapacity`). A queue this deep
+    /// means the reader is stalled, not slow — on overflow the channel closes
+    /// and the client reconnect-replays via `Last-Event-ID`.
     [<Literal>]
-    let FrameQueueCapacity = 256
+    let FrameQueueCapacity = LiveLimits.defaultOutboundQueueCapacity
 
 /// An `IFuaranLiveChannel` backed by a bounded in-process frame queue, drained
 /// by the SSE stream handler. `capacity` bounds the queue (default

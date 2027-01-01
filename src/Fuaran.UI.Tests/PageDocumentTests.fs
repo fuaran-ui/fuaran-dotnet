@@ -2699,6 +2699,7 @@ let wholeCardPipelineProjectionTests =
               finally
                   Fuaran.UI.Renderer.BindingResolver.resetComputeEvaluator ()
           } ]
+    |> testSequenced
 
 [<Tests>]
 let corpusTests =

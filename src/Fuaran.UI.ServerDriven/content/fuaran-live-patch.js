@@ -668,20 +668,69 @@
     return url + (url.indexOf("?") < 0 ? "?" : "&") + "tab=" + encodeURIComponent(tabId());
   }
 
+  // ── Heartbeat / liveness (Phase 3361) ───────────────────────────────────
+  // Stated multiple of the heartbeat interval after which silence is treated as
+  // a lost connection (matches `LiveLimits.heartbeatMissMultiplier` = 3, i.e.,
+  // 90 s at the 30 s server default).
+  //
+  // Browser `EventSource` silently discards SSE comment lines (`: heartbeat\n\n`)
+  // without firing any JS event, and browser `WebSocket` replies to RFC 6455
+  // Ping (`0x9`) with Pong (`0xA`) beneath `onmessage`. Therefore the watchdog
+  // only arms when `config.heartbeatIntervalMs > 0` is explicitly configured
+  // for a transport/adapter that surfaces heartbeats to JS — preventing false
+  // disconnects on healthy quiet streams receiving comment/control heartbeats.
+  var HEARTBEAT_MISS_MULTIPLIER = 3;
+  var DEFAULT_HEARTBEAT_INTERVAL_MS = 30000;
+
+  function isHeartbeatFrame(frame) {
+    if (frame == null) return true;
+    if (typeof frame === "string") {
+      var trimmed = frame.trim();
+      return trimmed === "" || trimmed.charAt(0) === ":";
+    }
+    if (typeof frame !== "object") return false;
+    return (
+      frame.kind === "heartbeat" ||
+      frame.kind === "ping" ||
+      frame.type === "heartbeat" ||
+      frame.type === "ping" ||
+      frame.heartbeat === true
+    );
+  }
+
   function sseAdapter(config) {
     var lastSeq = 0;
     return {
-      connect: function (onFrame, onState) {
-        var es = new EventSource(withTab(config.streamUrl));
-        es.onopen = function () { if (onState) onState(true); }; // QW2
-        es.addEventListener("patch", function (e) {
-          var frame = JSON.parse(e.data);
-          if (frame.seq != null) lastSeq = frame.seq; // EventSource also tracks Last-Event-ID
-          onFrame(frame);
-        });
-        // EventSource auto-reconnects + replays Last-Event-ID; surface the gap.
-        es.onerror = function () { if (onState) onState(false); }; // QW2
-        return es;
+      connect: function (onFrame, onState, onHeartbeat) {
+        var closed = false;
+        var es = null;
+        function openStream() {
+          es = new EventSource(withTab(config.streamUrl));
+          es.onopen = function () { if (onState) onState(true); }; // QW2
+          es.addEventListener("patch", function (e) {
+            var frame = JSON.parse(e.data);
+            if (frame.seq != null) lastSeq = frame.seq; // EventSource also tracks Last-Event-ID
+            onFrame(frame);
+          });
+          es.addEventListener("heartbeat", function () {
+            if (onHeartbeat) onHeartbeat();
+          });
+          // EventSource auto-reconnects + replays Last-Event-ID; surface the gap.
+          es.onerror = function () { if (onState) onState(false); }; // QW2
+          var origClose = es.close ? es.close.bind(es) : function () {};
+          es.close = function () {
+            closed = true;
+            return origClose();
+          };
+          es.reconnect = function () {
+            if (closed) return null;
+            try { origClose(); } catch (_) {}
+            if (onState) onState(false);
+            return openStream();
+          };
+          return es;
+        }
+        return openStream();
       },
       send: function (event) {
         // Returns the POST's promise so `dispatch` can clear the pending mark
@@ -705,22 +754,75 @@
   // it repeatedly, so close the previous stream, point at the new transport,
   // and wire the document-level delegation exactly once — forwarding events
   // to the CURRENT adapter (re-wiring would send each event N times).
-  var current = null; // { adapter, stream }
+  var current = null; // { adapter, stream, stopWatchdog }
   var delegationWired = false;
 
   function start(config, adapterFactory) {
     rebuildIndex();
     var adapter = (adapterFactory || sseAdapter)(config);
     var send = function (event) { if (current) return current.adapter.send(event); };
+    if (current && current.stopWatchdog) {
+      current.stopWatchdog();
+    }
     if (current && current.stream && current.stream.close) {
       try { current.stream.close(); } catch (_) {}
     }
-    var stream = adapter.connect(function (frame) {
+
+    var hbInterval = config && config.heartbeatIntervalMs > 0 ? config.heartbeatIntervalMs : 0;
+    var hbMult = config && config.heartbeatMissMultiplier > 0 ? config.heartbeatMissMultiplier : HEARTBEAT_MISS_MULTIPLIER;
+    var hbTimeout = hbInterval > 0 ? hbInterval * hbMult : 0;
+    var watchdog = null;
+    var stopped = false;
+
+    function clearWatchdog() {
+      if (watchdog !== null) {
+        clearTimeout(watchdog);
+        watchdog = null;
+      }
+    }
+    function stopWatchdog() {
+      stopped = true;
+      clearWatchdog();
+    }
+    function onMissedHeartbeat() {
+      watchdog = null;
+      if (stopped) return;
+      setConnectionState(false);
+      if (current && current.stream) {
+        if (typeof current.stream.reconnect === "function") {
+          current.stream = current.stream.reconnect() || current.stream;
+        } else if (typeof current.stream.close === "function") {
+          try { current.stream.close(); } catch (_) {}
+        }
+      }
+    }
+    function armWatchdog() {
+      clearWatchdog();
+      if (!stopped && hbTimeout > 0) {
+        watchdog = setTimeout(onMissedHeartbeat, hbTimeout);
+      }
+    }
+    function handleState(isConnected) {
+      setConnectionState(isConnected);
+      if (isConnected) armWatchdog();
+      else clearWatchdog();
+    }
+    function handleHeartbeat() {
+      if (connected) armWatchdog();
+    }
+    function handleFrame(frame) {
+      if (isHeartbeatFrame(frame)) {
+        handleHeartbeat();
+        return;
+      }
+      if (connected) armWatchdog();
       applyPatches(frame.patches);
       performEffects(frame.effects, send);
       clearTransient(); // QW1/QW4 — the frame resolved the in-flight interaction
-    }, setConnectionState);
-    current = { adapter: adapter, stream: stream };
+    }
+
+    var stream = adapter.connect(handleFrame, handleState, handleHeartbeat);
+    current = { adapter: adapter, stream: stream, stopWatchdog: stopWatchdog };
     if (!delegationWired) {
       wireDelegation(send, function () { return current ? current.adapter.getSeq() : 0; });
       delegationWired = true;
@@ -736,6 +838,9 @@
     applyPatches: applyPatches,
     applyPatch: applyPatch,
     performEffects: performEffects,
+    isHeartbeatFrame: isHeartbeatFrame,
+    HEARTBEAT_MISS_MULTIPLIER: HEARTBEAT_MISS_MULTIPLIER,
+    DEFAULT_HEARTBEAT_INTERVAL_MS: DEFAULT_HEARTBEAT_INTERVAL_MS,
 
     // ── What an inspecting relay peer may read (DEVTOOLS_RELAY relay@1.4) ──
     //
@@ -780,7 +885,10 @@
     var stream = s.getAttribute("data-fuaran-live-stream");
     var sendUrl = s.getAttribute("data-fuaran-live-send");
     if (stream && sendUrl) {
-      var go = function () { start({ streamUrl: stream, sendUrl: sendUrl }); };
+      var hbAttr = parseInt(s.getAttribute("data-fuaran-live-heartbeat-ms"), 10);
+      var bootConfig = { streamUrl: stream, sendUrl: sendUrl };
+      if (hbAttr > 0) bootConfig.heartbeatIntervalMs = hbAttr;
+      var go = function () { start(bootConfig); };
       if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go);
       else go();
     }

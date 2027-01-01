@@ -38,6 +38,28 @@ This maps:
   body), and routes it to the registered connection (→ G1 trust boundary →
   driver → frames pushed back down the GET stream).
 
+## Connection limits and heartbeat (`LiveLimits`, Phase 3361)
+
+`LiveAppConfig.Limits` takes the shared `Fuaran.UI.ServerDriven.LiveLimits`
+record (`LiveLimits.defaults`), enforced identically to the WebSocket backend:
+
+- **Connection caps (per instance):** `MaxConnections` (**4,096**),
+  `MaxConnectionsPerAddress` (**64**), and `MaxConnectionsPerPrincipal` (**16**).
+  Exceeding any cap refuses `GET /live/stream` with **`429 Too Many Requests`**.
+  When `ResolvePrincipal` returns `""`, `MaxConnectionsPerPrincipal` is not
+  enforced. Cluster-wide limits across multiple instances belong at the load
+  balancer.
+- **Idle timeout:** `IdleTimeout` (**2 minutes**; `TimeSpan.Zero` disables)
+  closes a stream with no inbound `POST` events and no outbound application
+  frames. Heartbeats do not reset `IdleTimeout`.
+- **Heartbeat:** `HeartbeatInterval` (**30 seconds**; `TimeSpan.Zero` disables)
+  emits an SSE comment frame (`: heartbeat\n\n`, no `id:` line so
+  `Last-Event-ID` is untouched) to keep intermediate proxies open while the
+  stream is quiet.
+- **Outbound queue cap:** `OutboundQueueCapacity` (**256** frames, matching
+  `SseDefaults.FrameQueueCapacity`) closes a stalled stream on overflow so
+  `EventSource` reconnect-replays cleanly.
+
 > **Auth floor (Phase 211).** The host **must layer authentication in front of
 > `/live/*`**. The `connId` is bound, not bearer: the cookie carries a signed,
 > principal-bound token (`ConnToken`), so a forged / cross-principal cookie is

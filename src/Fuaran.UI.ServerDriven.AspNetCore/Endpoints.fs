@@ -2,9 +2,12 @@ module Fuaran.UI.ServerDriven.AspNetCore.Endpoints
 
 open System
 open System.Buffers
+open System.Collections.Concurrent
+open System.Collections.Generic
 open System.IO
 open System.Text
 open System.Threading
+open System.Threading.Channels
 open System.Threading.Tasks
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Routing
@@ -12,6 +15,7 @@ open Microsoft.AspNetCore.Builder
 open Microsoft.Extensions.Logging
 open Microsoft.Extensions.Primitives
 open Fuaran.UI.ServerDriven
+open Fuaran.UI.ServerDriven.OriginCheck
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.UI.ServerDriven.Driver
 
@@ -78,6 +82,20 @@ open Fuaran.UI.ServerDriven.Driver
 /// cannot be compared with the other transport's, so parity between them was
 /// unassertable. Defaults to `LiveLimits.defaultMaxInboundBytes` (1 MB), the
 /// single place both transports read it from.
+///
+/// `AllowedOrigins`, `AllowNonBrowserCallers` and `OnOriginRejected` (Phase
+/// 3356) configure the shared origin check (`OriginCheck.check`) on inbound
+/// event POSTs, matching `LiveWsConfig`. When `AllowedOrigins` is empty
+/// (default), only same-origin requests are allowed and requests proving no
+/// origin are refused 403 unless `AllowNonBrowserCallers` is `true`. Every
+/// origin refusal is logged and reported to `OnOriginRejected`.
+///
+/// `Limits` (Phase 3361) configures the shared per-instance connection caps
+/// (`MaxConnections`, `MaxConnectionsPerAddress`, `MaxConnectionsPerPrincipal`),
+/// server-side `IdleTimeout`, keepalive `HeartbeatInterval` (SSE comment frame
+/// `: heartbeat\n\n` with no `id:` line), and `OutboundQueueCapacity`, matching
+/// `LiveWsConfig.Limits` identically. Any connection-limit refusal answers
+/// `429 Too Many Requests`.
 type LiveAppConfig<'Model, 'Msg> =
     { StreamPath: string
       EventPath: string
@@ -85,6 +103,10 @@ type LiveAppConfig<'Model, 'Msg> =
       Secret: byte[]
       ResolvePrincipal: HttpContext -> string
       MaxBodyBytes: int64
+      AllowedOrigins: string list
+      AllowNonBrowserCallers: bool
+      OnOriginRejected: OriginRefusal -> unit
+      Limits: LiveLimits
       MakeSession: unit -> LiveSession<'Model, 'Msg>
       ConfigureConnection: string -> LiveConnection<'Model, 'Msg> -> unit }
 
@@ -98,8 +120,8 @@ let defaultResolvePrincipal (ctx: HttpContext) : string =
     | identity -> identity.Name |> Option.ofObj |> Option.defaultValue ""
 
 /// Default paths (`/live/stream`, `/live/event`) + cookie (`fuaran-conn`) + a
-/// fresh per-process HMAC secret + the default principal resolver + a no-op
-/// connection configurator.
+/// fresh per-process HMAC secret + the default principal resolver + same-origin
+/// enforcement + a no-op connection configurator.
 let defaultConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveAppConfig<'Model, 'Msg> =
     { StreamPath = "/live/stream"
       EventPath = "/live/event"
@@ -107,6 +129,10 @@ let defaultConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveAppConf
       Secret = ConnToken.freshSecret ()
       ResolvePrincipal = defaultResolvePrincipal
       MaxBodyBytes = LiveLimits.defaultMaxInboundBytes
+      AllowedOrigins = OriginPolicy.defaultPolicy.AllowedOrigins
+      AllowNonBrowserCallers = OriginPolicy.defaultPolicy.AllowNonBrowserCallers
+      OnOriginRejected = ignore
+      Limits = LiveLimits.defaults
       MakeSession = makeSession
       ConfigureConnection = fun _ _ -> () }
 
@@ -171,51 +197,123 @@ let private streamHeaders (ctx: HttpContext) =
     // Disable proxy buffering so frames flush promptly (nginx + friends).
     ctx.Response.Headers["X-Accel-Buffering"] <- StringValues "no"
 
-/// Drain `channel` to the response until the client disconnects or the queue
-/// completes (a host `Close`, a re-attach that took the connection over, or the
-/// Phase 212 bounded-overflow close — the stream must END then, so the client
-/// reconnect-replays, rather than spin on a completed queue). Whatever ends it
-/// — a write that fails included — the queue is closed and `stream` detaches
-/// from the connection in `finally` (Phase 1928), so nothing outlives the
-/// stream but the connection's reconnect grace.
+let private clientAddress (ctx: HttpContext) : string =
+    match ctx.Connection.RemoteIpAddress with
+    | null -> "<in-process>"
+    | ip when ip.IsIPv4MappedToIPv6 -> ip.MapToIPv4().ToString()
+    | ip -> ip.ToString()
+
+/// Reference-equated handle allowing `eventHandler` to reset the currently
+/// attached SSE stream's idle timeout on inbound client activity without
+/// racing against a takeover stream.
+[<Sealed>]
+type private ActivityEntry(touch: unit -> unit) =
+    member _.Touch() = touch ()
+
+/// Wait until `reader` has a frame or completes (`ValueSome more`), or until
+/// `heartbeatInterval` elapses with no outbound frame (`ValueNone`). Kept as
+/// its own `Task`-returning helper so `drain`'s state machine stays flat and
+/// statically compilable.
+let private waitForReadOrHeartbeat
+    (reader: ChannelReader<Frame>)
+    (heartbeatInterval: TimeSpan)
+    (streamToken: CancellationToken)
+    : Task<ValueOption<bool>> =
+    task {
+        if heartbeatInterval > TimeSpan.Zero then
+            use hbCts = CancellationTokenSource.CreateLinkedTokenSource streamToken
+            hbCts.CancelAfter heartbeatInterval
+
+            try
+                let! more = reader.WaitToReadAsync(hbCts.Token).AsTask()
+                return ValueSome more
+            with :? OperationCanceledException when not streamToken.IsCancellationRequested ->
+                return ValueNone
+        else
+            let! more = reader.WaitToReadAsync(streamToken).AsTask()
+            return ValueSome more
+    }
+
+/// Drain `channel` to the response until the client disconnects, `IdleTimeout`
+/// elapses without application activity, or the queue completes (a host
+/// `Close`, a re-attach that took the connection over, or the Phase 212
+/// bounded-overflow close — the stream must END then, so the client
+/// reconnect-replays, rather than spin on a completed queue). While quiet,
+/// emits SSE comment heartbeats (`: heartbeat\n\n`, no `id:` line so
+/// `Last-Event-ID` is untouched) every `HeartbeatInterval` without resetting
+/// `IdleTimeout`. Whatever ends it — a write that fails included — the queue is
+/// closed, `stream` detaches from the connection, and its limiter slot is
+/// released in `finally`.
 let private drain
+    (config: LiveAppConfig<'Model, 'Msg>)
     (ctx: HttpContext)
     (registry: ConnectionRegistry)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
     (connId: string)
     (stream: obj)
     (channel: SseChannel)
+    (releaseSlot: unit -> unit)
     : Task =
     task {
         let reader = channel.Reader
         let token = ctx.RequestAborted
+        let limits = config.Limits
+        let enforceIdle = limits.IdleTimeout > TimeSpan.Zero
+        use idleCts = new CancellationTokenSource()
+
+        use streamLinked =
+            CancellationTokenSource.CreateLinkedTokenSource(token, idleCts.Token)
+
+        let streamToken = if enforceIdle then streamLinked.Token else token
+
+        let touchIdle () =
+            if enforceIdle then
+                try
+                    idleCts.CancelAfter limits.IdleTimeout
+                with :? ObjectDisposedException ->
+                    ()
+
+        let entry = ActivityEntry touchIdle
+        activity[connId] <- entry
+        touchIdle ()
 
         try
             try
-                do! ctx.Response.Body.FlushAsync token
+                do! ctx.Response.Body.FlushAsync streamToken
 
                 // The `Frame` binding is scoped inside the `TryRead` success arm
                 // — no `Unchecked.defaultof` sentinel (Phase 212).
                 let mutable streaming = true
 
-                while streaming && not token.IsCancellationRequested do
-                    let! more = reader.WaitToReadAsync(token).AsTask()
+                while streaming && not streamToken.IsCancellationRequested do
+                    let! ready = waitForReadOrHeartbeat reader limits.HeartbeatInterval streamToken
 
-                    if more then
+                    match ready with
+                    | ValueNone ->
+                        // Emit SSE comment heartbeat (no `id:` line -> Last-Event-ID
+                        // untouched). Deliberately does NOT reset `idleCts` so
+                        // heartbeats keep intermediate proxies alive without
+                        // defeating server-side `IdleTimeout`.
+                        do! ctx.Response.WriteAsync(LiveLimits.sseHeartbeatFrame, streamToken)
+                        do! ctx.Response.Body.FlushAsync streamToken
+                    | ValueSome true ->
                         let mutable pending = true
 
                         while pending do
                             match reader.TryRead() with
                             | true, frame ->
-                                do! ctx.Response.WriteAsync(FrameWire.encodeSse frame, token)
-                                do! ctx.Response.Body.FlushAsync token
+                                do! ctx.Response.WriteAsync(FrameWire.encodeSse frame, streamToken)
+                                do! ctx.Response.Body.FlushAsync streamToken
+                                touchIdle ()
                             | false, _ -> pending <- false
-                    else
-                        streaming <- false // queue completed — end the stream
+                    | ValueSome false -> streaming <- false // queue completed — end the stream
             with :? OperationCanceledException ->
-                () // client disconnected — normal teardown
+                () // client disconnected or idle timeout elapsed — normal teardown
         finally
+            activity.TryRemove(KeyValuePair(connId, entry)) |> ignore
             (channel :> IFuaranLiveChannel).Close()
             registry.Detach(connId, stream)
+            releaseSlot ()
     }
     :> Task
 
@@ -330,11 +428,13 @@ let private hostOpener (connect: LiveHostConnectionFactory) : Opener =
 let private serveStream
     (config: LiveAppConfig<'Model, 'Msg>)
     (registry: ConnectionRegistry)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
     (ctx: HttpContext)
     (request: LiveConnectionRequest)
     (boundTo: string)
     (relay: RelayChannel<SseChannel>)
     (evict: unit -> unit)
+    (releaseSlot: unit -> unit)
     (conn: LiveHostConnection, resync: int -> unit)
     : Task =
     streamHeaders ctx
@@ -355,7 +455,7 @@ let private serveStream
     let channel = relay.Current
     let stream = obj ()
     registry.AddAttached(request.Key, toReattachableHandle conn resync relay, stream, evict)
-    drain ctx registry request.Key stream channel
+    drain config ctx registry activity request.Key stream channel releaseSlot
 
 /// Re-attach `stream` to `conn` and hand back the queue it drains; if
 /// catching the client up throws, the stream detaches again before the failure
@@ -374,17 +474,40 @@ let private reattachOrDetach
         registry.Detach(connId, stream)
         reraise ()
 
+let private serveReattached
+    (config: LiveAppConfig<'Model, 'Msg>)
+    (registry: ConnectionRegistry)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
+    (ctx: HttpContext)
+    (connId: string)
+    (stream: obj)
+    (conn: IReattachable)
+    (lastSeq: int)
+    (releaseSlot: unit -> unit)
+    : Task =
+    task {
+        try
+            streamHeaders ctx
+            let channel = reattachOrDetach registry connId stream conn lastSeq
+            do! drain config ctx registry activity connId stream channel releaseSlot
+        finally
+            releaseSlot ()
+    }
+    :> Task
+
 /// A stream that opens a connection: the first visit, or a reconnect that could
 /// not re-attach.
 let private openFresh
     (config: LiveAppConfig<'Model, 'Msg>)
     (opener: Opener)
     (registry: ConnectionRegistry)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
     (ctx: HttpContext)
     (principal: string)
     (cookieId: string option)
     (tab: string option)
     (lastSeq: int option)
+    (releaseSlot: unit -> unit)
     : Task =
     // Bind the id to the request principal (Phase 211): the cookie value is the
     // HMAC-signed token, not a bare GUID, so the POST handler can reject a
@@ -398,7 +521,8 @@ let private openFresh
         | Some _, Some id -> id
         | _ -> Guid.NewGuid().ToString("N")
 
-    let relay = RelayChannel(fun () -> SseChannel())
+    let queueCapacity = max 1 config.Limits.OutboundQueueCapacity
+    let relay = RelayChannel(fun () -> SseChannel(capacity = queueCapacity))
     let lifetime = new CancellationTokenSource()
 
     let evict () =
@@ -413,12 +537,15 @@ let private openFresh
           Lifetime = lifetime.Token }
 
     task {
-        // Phase 2170 — the connection is opened FIRST, before anything is
-        // written to the response, so a factory that never answers leaves a
-        // request that ends with its client rather than a half-open stream.
-        match! opener ctx request with
-        | None -> evict () // the client went away before its connection existed
-        | Some opened -> do! serveStream config registry ctx request boundTo relay evict opened
+        try
+            // Phase 2170 — the connection is opened FIRST, before anything is
+            // written to the response, so a factory that never answers leaves a
+            // request that ends with its client rather than a half-open stream.
+            match! opener ctx request with
+            | None -> evict () // the client went away before its connection existed
+            | Some opened -> do! serveStream config registry activity ctx request boundTo relay evict releaseSlot opened
+        finally
+            releaseSlot ()
     }
     :> Task
 
@@ -426,6 +553,8 @@ let private streamHandler
     (config: LiveAppConfig<'Model, 'Msg>)
     (opener: Opener)
     (registry: ConnectionRegistry)
+    (limiter: LiveConnectionLimiter)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
     (ctx: HttpContext)
     : Task =
     match tryTab ctx with
@@ -434,28 +563,33 @@ let private streamHandler
         Task.CompletedTask
     | Ok tab ->
         let principal = config.ResolvePrincipal ctx
-        let cookieId = boundId config principal ctx
-        let lastSeq = lastEventId ctx
-        let stream = obj ()
 
-        // Phase 1928 — a reconnect re-attaches to the session the client had:
-        // `Last-Event-ID` present, the cookie re-verified against THIS request's
-        // principal, and that id (scoped by the tab) registered. No session is
-        // opened for it: the client's own is still here.
-        let reattach =
-            match cookieId, lastSeq with
-            | Some id, Some last ->
-                let connId = LiveReconnect.connectionKey id tab
+        match limiter.TryAcquire(clientAddress ctx, principal) with
+        | None ->
+            ctx.Response.StatusCode <- 429 // Too Many Requests — global, per-address or per-principal cap reached
+            Task.CompletedTask
+        | Some releaseSlot ->
+            let cookieId = boundId config principal ctx
+            let lastSeq = lastEventId ctx
+            let stream = obj ()
 
-                registry.TryReattach(connId, stream, tab.IsSome)
-                |> Option.map (fun conn -> connId, conn, last)
-            | _ -> None
+            // Phase 1928 — a reconnect re-attaches to the session the client had:
+            // `Last-Event-ID` present, the cookie re-verified against THIS request's
+            // principal, and that id (scoped by the tab) registered. No session is
+            // opened for it: the client's own is still here.
+            let reattach =
+                match cookieId, lastSeq with
+                | Some id, Some last ->
+                    let connId = LiveReconnect.connectionKey id tab
 
-        match reattach with
-        | Some(connId, conn, last) ->
-            streamHeaders ctx
-            drain ctx registry connId stream (reattachOrDetach registry connId stream conn last)
-        | None -> openFresh config opener registry ctx principal cookieId tab lastSeq
+                    registry.TryReattach(connId, stream, tab.IsSome)
+                    |> Option.map (fun conn -> connId, conn, last)
+                | _ -> None
+
+            match reattach with
+            | Some(connId, conn, last) ->
+                serveReattached config registry activity ctx connId stream conn last releaseSlot
+            | None -> openFresh config opener registry activity ctx principal cookieId tab lastSeq releaseSlot
 
 /// Hand `ev` to a registered connection; whether it took it. A connection a
 /// host registered by hand (`ConnectionRegistry.Add`) has no say, and takes it.
@@ -532,63 +666,125 @@ let private readBoundedBodyAsync
                 | None -> ()
         }
 
+let private headerValues (ctx: HttpContext) (name: string) : string list =
+    match ctx.Request.Headers.TryGetValue name with
+    | true, values when values.Count > 0 ->
+        [ for i in 0 .. values.Count - 1 ->
+              match values.[i] with
+              | null -> ""
+              | s -> s ]
+    | _ -> []
+
+let private originRequestOf (ctx: HttpContext) : OriginRequest =
+    let requestOrigin =
+        if ctx.Request.Host.HasValue && not (String.IsNullOrWhiteSpace ctx.Request.Scheme) then
+            Some(sprintf "%s://%s" ctx.Request.Scheme ctx.Request.Host.Value)
+        else
+            None
+
+    { RequestOrigin = requestOrigin
+      OriginHeaders = headerValues ctx "Origin"
+      SecFetchSiteHeaders = headerValues ctx "Sec-Fetch-Site" }
+
+let private reportOriginRefusal (config: LiveAppConfig<'Model, 'Msg>) (ctx: HttpContext) (reason: OriginRefusal) =
+    let loggerFactory =
+        match box ctx.RequestServices with
+        | :? IServiceProvider as sp ->
+            match sp.GetService typeof<ILoggerFactory> with
+            | :? ILoggerFactory as lf -> Some lf
+            | _ -> None
+        | _ -> None
+
+    match loggerFactory with
+    | Some lf ->
+        let logger = lf.CreateLogger "Fuaran.UI.ServerDriven"
+        logger.LogWarning("Fuaran live SSE event rejected: {Reason}", OriginRefusal.describe reason)
+    | None -> eprintfn "[Fuaran] live SSE event rejected: %s" (OriginRefusal.describe reason)
+
+    config.OnOriginRejected reason
+
+let private checkOrigin (config: LiveAppConfig<'Model, 'Msg>) (ctx: HttpContext) : bool =
+    let policy: OriginPolicy =
+        { AllowedOrigins = config.AllowedOrigins
+          AllowNonBrowserCallers = config.AllowNonBrowserCallers }
+
+    match OriginCheck.check policy (originRequestOf ctx) with
+    | Ok() -> true
+    | Error reason ->
+        reportOriginRefusal config ctx reason
+        false
+
 let private eventHandler
     (config: LiveAppConfig<'Model, 'Msg>)
     (registry: ConnectionRegistry)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
     (ctx: HttpContext)
     : Task =
-    task {
-        // Verify the signed connId token against the request principal (Phase 211,
-        // C1): a missing / forged / cross-principal cookie yields no connId and is
-        // rejected 401, never routed. The registry lookup is no longer the entire
-        // gate — the cryptographic binding is. The event routes to the stream of
-        // the tab that sent it (Phase 1928): the cookie binds the principal, the
-        // tab id selects the connection.
-        let principal = config.ResolvePrincipal ctx
+    // Phase 3356 — enforce the shared origin check before authenticating
+    // the cookie, reading the body or touching any live connection.
+    if not (checkOrigin config ctx) then
+        ctx.Response.StatusCode <- 403 // Forbidden — cross-origin or unproven-origin event POST refused
+        Task.CompletedTask
+    else
+        task {
+            // Verify the signed connId token against the request principal (Phase 211,
+            // C1): a missing / forged / cross-principal cookie yields no connId and is
+            // rejected 401, never routed. The registry lookup is no longer the entire
+            // gate — the cryptographic binding is. The event routes to the stream of
+            // the tab that sent it (Phase 1928): the cookie binds the principal, the
+            // tab id selects the connection.
+            let principal = config.ResolvePrincipal ctx
 
-        match boundId config principal ctx, tryTab ctx with
-        | None, _ -> ctx.Response.StatusCode <- 401 // Unauthorized — unbound / forged connId
-        | Some _, Error() -> ctx.Response.StatusCode <- 400 // Bad Request — malformed tab id
-        | Some id, Ok tab ->
-            let connId = LiveReconnect.connectionKey id tab
-            // Phase 3036 — enforce `MaxBodyBytes` both pre-read (when `Content-Length`
-            // is advertised) AND during streaming (closing chunked / HTTP/2 bodies
-            // that omit or under-declare `Content-Length`).
-            let maxBodyBytes = config.MaxBodyBytes
+            match boundId config principal ctx, tryTab ctx with
+            | None, _ -> ctx.Response.StatusCode <- 401 // Unauthorized — unbound / forged connId
+            | Some _, Error() -> ctx.Response.StatusCode <- 400 // Bad Request — malformed tab id
+            | Some id, Ok tab ->
+                let connId = LiveReconnect.connectionKey id tab
+                // Phase 3036 — enforce `MaxBodyBytes` both pre-read (when `Content-Length`
+                // is advertised) AND during streaming (closing chunked / HTTP/2 bodies
+                // that omit or under-declare `Content-Length`).
+                let maxBodyBytes = config.MaxBodyBytes
 
-            match ctx.Request.ContentLength |> Option.ofNullable with
-            | Some len when len > maxBodyBytes || len < 0L -> ctx.Response.StatusCode <- 413 // Payload Too Large
-            | _ ->
-                match! readBoundedBodyAsync ctx.Request.Body maxBodyBytes ctx.RequestAborted with
-                | Error() -> ctx.Response.StatusCode <- 413 // Payload Too Large
-                | Ok body ->
-                    // Guarded parse (Phase 211, C2/M1): a malformed body is a clean 400,
-                    // never an unhandled exception; both transports share this seam.
-                    match Inbound.tryParseLiveEvent connId body with
-                    | None -> ctx.Response.StatusCode <- 400 // Bad Request — malformed body
-                    | Some ev ->
-                        let admitted =
-                            match registry.TryGet connId with
-                            | Some conn -> admit conn ev
-                            | None -> LiveAdmission.Accepted // no live connection for this id — drop (default-deny)
+                match ctx.Request.ContentLength |> Option.ofNullable with
+                | Some len when len > maxBodyBytes || len < 0L -> ctx.Response.StatusCode <- 413 // Payload Too Large
+                | _ ->
+                    match! readBoundedBodyAsync ctx.Request.Body maxBodyBytes ctx.RequestAborted with
+                    | Error() -> ctx.Response.StatusCode <- 413 // Payload Too Large
+                    | Ok body ->
+                        // Guarded parse (Phase 211, C2/M1): a malformed body is a clean 400,
+                        // never an unhandled exception; both transports share this seam.
+                        match Inbound.tryParseLiveEvent connId body with
+                        | None -> ctx.Response.StatusCode <- 400 // Bad Request — malformed body
+                        | Some ev ->
+                            let admitted =
+                                match registry.TryGet connId with
+                                | Some conn ->
+                                    match activity.TryGetValue connId with
+                                    | true, entry -> entry.Touch()
+                                    | false, _ -> ()
 
-                        // Phase 3119 — a connection that refuses the event (its queue
-                        // is full) is told to the client as 429, so it can back off.
-                        ctx.Response.StatusCode <-
-                            match admitted with
-                            | LiveAdmission.Accepted -> 204
-                            | LiveAdmission.Refused -> 429 // Too Many Requests
-    }
-    :> Task
+                                    admit conn ev
+                                | None -> LiveAdmission.Accepted // no live connection for this id — drop (default-deny)
+
+                            // Phase 3119 — a connection that refuses the event (its queue
+                            // is full) is told to the client as 429, so it can back off.
+                            ctx.Response.StatusCode <-
+                                match admitted with
+                                | LiveAdmission.Accepted -> 204
+                                | LiveAdmission.Refused -> 429 // Too Many Requests
+        }
+        :> Task
 
 /// The two endpoints every map shares, over `opener`.
 let private mapWith (app: IEndpointRouteBuilder) (config: LiveAppConfig<'Model, 'Msg>) (opener: Opener) =
     let registry = ConnectionRegistry()
+    let limiter = LiveConnectionLimiter config.Limits
+    let activity = ConcurrentDictionary<string, ActivityEntry>(StringComparer.Ordinal)
 
-    app.MapGet(config.StreamPath, RequestDelegate(streamHandler config opener registry))
+    app.MapGet(config.StreamPath, RequestDelegate(streamHandler config opener registry limiter activity))
     |> ignore
 
-    app.MapPost(config.EventPath, RequestDelegate(eventHandler config registry))
+    app.MapPost(config.EventPath, RequestDelegate(eventHandler config registry activity))
     |> ignore
 
     registry

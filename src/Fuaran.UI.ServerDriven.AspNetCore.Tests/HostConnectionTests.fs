@@ -139,6 +139,9 @@ let private post (l: Live) (user: string) (cookie: string option) (tab: string o
     task {
         let ctx = requestAs l user cookie
         ctx.Request.Method <- "POST"
+        ctx.Request.Scheme <- "https"
+        ctx.Request.Host <- HostString "app.example.com"
+        ctx.Request.Headers["Origin"] <- "https://app.example.com"
         tab |> Option.iter (fun t -> ctx.Request.Headers[TabHeader] <- t)
         ctx.Request.Body <- new MemoryStream(Encoding.UTF8.GetBytes(body: string))
         declared |> Option.iter (fun n -> ctx.Request.ContentLength <- n)

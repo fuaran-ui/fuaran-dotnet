@@ -101,49 +101,107 @@ let resolveNav
 /// from it. `None` when the route is unknown (the host serves its 404).
 let firstPaintTree (resolver: RouteResolver<'Msg>) (route: string) : Node<'Msg> option = resolver route
 
+/// Validate a non-blank route against the destination policy
+/// (`Sanitize.checkDestination` under `EgressClass.Route`) and the host's
+/// dispatch policy (`CanDispatch`), then resolve it against `resolver`.
+///
+/// The ONE route-to-resolver function shared by both the `popstate` history
+/// path and the dispatched `Action.Navigate(_, Self)` path (Phase 3355):
+///   1. Destination check (`Sanitize.checkDestination`) runs BEFORE `CanDispatch`
+///      and BEFORE `resolver`. An unsafe scheme or undeclared egress origin
+///      performs nothing, emits no effect, and never calls `CanDispatch` or
+///      `resolver` (matching `Driver.interpret` and `Render.treeNavigate`).
+///   2. Dispatch policy gate (`session.Services.CanDispatch`) is consulted with
+///      `Action.Navigate(TextSource.Literal safeRoute, NavigateTarget.Self)`. A
+///      refusal records the rejection (`Driver.recordRejection`) and returns
+///      `Rejected = Some (RejectReason.DispatchDenied(ev.NodeId, describeAction navAction))`
+///      with no patches, no effects, unchanged session, and no `resolver` call —
+///      the same refusal shape a refused `Action.Navigate` produces in
+///      `Driver.step` (`LiveConnection` forwards `Rejected` to `OnReject`).
+///   3. Host route resolution (`resolveNav`): swaps the tree in place (with
+///      `PushState` when `pushState` is true) or emits a full-reload
+///      `ClientEffect.Navigate`.
+let private stepRoute
+    (resolver: RouteResolver<'Msg>)
+    (session: LiveSession<'Model, 'Msg>)
+    (ev: LiveEvent)
+    (pushState: bool)
+    (route: string)
+    : LiveSession<'Model, 'Msg> * StepOutput =
+    match
+        Fuaran.UI.Renderer.Sanitize.checkDestination
+            session.Services.EgressPolicy
+            Fuaran.UI.Renderer.Sanitize.EgressClass.Route
+            route
+    with
+    | Fuaran.UI.Renderer.Sanitize.EgressVerdict.Allowed safeRoute ->
+        let navAction: Action<'Msg> =
+            Action.Navigate(TextSource.Literal safeRoute, Fuaran.UI.Types.NavigateTarget.Self)
+
+        if session.Services.CanDispatch navAction then
+            match resolveNav session.Services.RenderFragment resolver session.Tree pushState safeRoute with
+            | InPlace(newTree, ops, patches, effects) ->
+                session.Services.OnApply ops
+
+                { session with Tree = newTree },
+                { Patches = patches
+                  Effects = effects
+                  Rejected = None }
+            | FullReload r ->
+                session,
+                { Patches = []
+                  Effects = [ ClientEffect.Navigate(r, Fuaran.ClientEffects.NavigateTarget.Self) ]
+                  Rejected = None }
+        else
+            let reason = RejectReason.DispatchDenied(ev.NodeId, describeAction navAction)
+            recordRejection session.Services ev reason
+
+            session,
+            { Patches = []
+              Effects = []
+              Rejected = Some reason }
+    | _ ->
+        session,
+        { Patches = []
+          Effects = []
+          Rejected = None }
+
 /// Step a session with navigation routing layered over `fallback` (the plain or
-/// form-validating step). Handles two routing events:
-///   • a `popstate` event → swap the tree to the popped route in place, no
-///     push-state (the browser already moved);
-///   • a legitimate `Action.Navigate` with a `Self` target → in-place swap + `PushState` when
+/// form-validating step). Handles two routing events, both through `stepRoute`
+/// (destination check, then `CanDispatch`, then `resolver`):
+///   • a `popstate` event → validate route + consult `CanDispatch`, then swap
+///     the tree to the popped route in place with no push-state (the browser
+///     already moved);
+///   • a legitimate `Action.Navigate` with a `Self` target → resolve route +
+///     validate + consult `CanDispatch`, then in-place swap + `PushState` when
 ///     the resolver knows the route, else a full reload (`ClientEffect.Navigate`).
 /// Every other event delegates to `fallback`.
 ///
-/// (A non-routing event is validated twice — once here to classify it, once in
-/// `fallback` — which is cheap + pure; the alternative is threading the
-/// validated event through, which leaks the gate across the seam.)
+/// (A non-routing event runs structural G1 validation once here to classify it
+/// without consulting `CanDispatch`, then runs full G1 + `CanDispatch` once in
+/// `fallback`.)
 let stepWithRouting
     (resolver: RouteResolver<'Msg>)
     (fallback: LiveSession<'Model, 'Msg> -> LiveEvent -> LiveSession<'Model, 'Msg> * StepOutput)
     (session: LiveSession<'Model, 'Msg>)
     (ev: LiveEvent)
     : LiveSession<'Model, 'Msg> * StepOutput =
-    let applyOutcome (pushState: bool) (route: string) =
-        match resolveNav session.Services.RenderFragment resolver session.Tree pushState route with
-        | InPlace(newTree, ops, patches, effects) ->
-            session.Services.OnApply ops
-
-            { session with Tree = newTree },
-            { Patches = patches
-              Effects = effects
-              Rejected = None }
-        | FullReload r ->
-            session,
-            { Patches = []
-              Effects = [ ClientEffect.Navigate(r, Fuaran.ClientEffects.NavigateTarget.Self) ]
-              Rejected = None }
-
     if ev.Event = "popstate" then
-        // A back/forward — not node-addressed; handled outside G1 (it carries a
-        // route, not a node action). No push-state on the way back. A popstate
-        // with no usable route is declined exactly as a blank `Navigate` is
-        // below: it goes to `fallback`, whose gate refuses an event addressed to
-        // no node.
+        // A back/forward — not node-addressed, so it has no node/event/bounds
+        // check, but its route still passes the shared destination check and
+        // `CanDispatch` gate in `stepRoute` before reaching `resolver`
+        // (Phase 3355). No push-state on the way back. A popstate with no
+        // usable route is declined exactly as a blank `Navigate` is below: it
+        // goes to `fallback`, whose gate refuses an event addressed to no node.
         match routeOf ev with
-        | Some route -> applyOutcome false route
+        | Some route -> stepRoute resolver session ev false route
         | None -> fallback session ev
     else
-        match validate session.Services.CanDispatch session.Tree ev with
+        // Check structural G1 (node exists, event legitimate, payload in bounds)
+        // and resolve the node's action without consulting `CanDispatch` yet, so
+        // an `Action.Navigate(_, Self)` passes through the ONE shared `stepRoute`
+        // (destination check → `CanDispatch` → `resolver`).
+        match validate (fun _ -> true) session.Tree ev with
         // Phase 1536 — in-place navigation is the `Self` case only, and only for
         // a route that RESOLVES. A `Blank` target is a different browsing
         // context, so swapping this session's tree for it would be wrong twice
@@ -153,6 +211,6 @@ let stepWithRouting
         // neither is dropped here, only declined for the in-place shortcut.
         | Ok { Action = Some(Action.Navigate(route, Fuaran.UI.Types.NavigateTarget.Self)) } ->
             match normaliseRoute (session.Services.ResolveText route) with
-            | Some resolved -> applyOutcome true resolved
+            | Some resolved -> stepRoute resolver session ev true resolved
             | None -> fallback session ev
         | _ -> fallback session ev

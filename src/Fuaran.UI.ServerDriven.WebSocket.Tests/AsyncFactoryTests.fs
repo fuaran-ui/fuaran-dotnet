@@ -91,6 +91,9 @@ let private socketDelegate (config: LiveWsConfig<int, int>) (factory: AsyncSessi
 
 let private request (config: LiveWsConfig<int, int>) (aborted: CancellationToken) =
     let ctx = DefaultHttpContext()
+    ctx.Request.Scheme <- "https"
+    ctx.Request.Host <- HostString "app.example.com"
+    ctx.Request.Headers["Origin"] <- "https://app.example.com"
     let upgrade = RecordingUpgrade()
     ctx.Features.Set<IHttpWebSocketFeature> upgrade
     ctx.RequestAborted <- aborted
@@ -174,7 +177,9 @@ let private manyStuckHoldNoThread () : Task =
         // limit is a fixed number: from 16 cores up it would refuse the free one.
         let config =
             { defaultWsAsyncConfig<int, int> () with
-                MaxConnectionsPerIp = stuckCount + 1 }
+                Limits =
+                    { LiveLimits.defaults with
+                        MaxConnectionsPerAddress = stuckCount + 1 } }
 
         let calls = ref 0
         let entered = ref 0

@@ -41,26 +41,26 @@ let private admittedSites: AdmittedSite list =
         RequiresGuard = false
         Reason =
           "IFuaranRuntime.SetState host seam implementation (tree-originated Action.SetState crosses treeStateWriteOutcome before calling runtime.SetState)" }
-      { File = "Render.fs"
+      { File = "Render.Primitives.fs"
         Enclosing = "let switchAdvanceWriter"
         ExpectedCount = 2
         RequiresGuard = true
         Reason =
           "Switch timed-advance and directed-step writer (Phase 2702); routed through treeStateWriteOutcome for root and scoped stores" }
-      { File = "Render.fs"
+      { File = "Render.Primitives.fs"
         Enclosing = "| CallResultTarget.State key ->"
         ExpectedCount = 2
         RequiresGuard = true
         Reason =
           "Action.Call ... into State target (Phase 782); routed through stateWrite (treeStateWriteOutcome) for root and scoped stores" }
-      { File = "Render.fs"
+      { File = "Render.Primitives.fs"
         Enclosing = "| Action.SetState("
         ExpectedCount = 1
         RequiresGuard = true
         Reason =
           "Action.SetState guest-scope write (Phase 266 / 782); routed through stateWrite (treeStateWriteOutcome)" }
-      { File = "Render.fs"
-        Enclosing = "let private writeBackTo"
+      { File = "Render.Controls.fs"
+        Enclosing = "let writeBackTo"
         ExpectedCount = 4
         RequiresGuard = true
         Reason =

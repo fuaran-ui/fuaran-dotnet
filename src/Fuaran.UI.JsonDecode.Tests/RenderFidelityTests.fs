@@ -535,8 +535,24 @@ let private rendererArm (tier: string) : string =
         File.ReadAllText path
 
     let sources = Path.Combine(AppContext.BaseDirectory, "renderer-sources")
+    let tierDir = Path.Combine(sources, tier)
 
-    read (Path.Combine(sources, tier, "Render.fs"))
+    let renderFiles =
+        if Directory.Exists tierDir then
+            Directory.GetFiles(tierDir, "Render*.fs")
+            |> Array.filter (fun p ->
+                let name = FileInfo(p).Name
+                name = "Render.fs" || name.StartsWith("Render.", StringComparison.Ordinal))
+            |> Array.sort
+        else
+            [||]
+
+    if Array.isEmpty renderFiles then
+        failwithf
+            "no Render*.fs sources beside the test binary under %s — the `renderer-sources` Content copy in Fuaran.UI.JsonDecode.Tests.fsproj did not run"
+            tierDir
+
+    (renderFiles |> Array.map read |> String.concat "\n")
     + "\n"
     + read (Path.Combine(sources, "core", "ElementPlan.fs"))
 

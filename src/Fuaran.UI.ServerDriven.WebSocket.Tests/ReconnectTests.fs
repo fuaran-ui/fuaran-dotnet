@@ -141,17 +141,22 @@ let socketPair () : WebSocket * WebSocket =
     server, client
 
 /// A WebSocket request whose upgrade hands the handler `server`; `Accepted`
-/// completes at the accept.
+/// completes at the accept, and `LastAcceptContext` records the
+/// `WebSocketAcceptContext` passed by the endpoint (e.g. `KeepAliveInterval` /
+/// `KeepAliveTimeout` for Phase 3361 pings).
 type SocketUpgrade(server: WebSocket) =
     let accepted = signal ()
+    let mutable lastAcceptContext: WebSocketAcceptContext option = None
 
     member _.Accepted: Task = accepted.Task
     member _.WasAccepted = accepted.Task.IsCompleted
+    member _.LastAcceptContext = lastAcceptContext
 
     interface IHttpWebSocketFeature with
         member _.IsWebSocketRequest = true
 
-        member _.AcceptAsync(_: WebSocketAcceptContext) : Task<WebSocket> =
+        member _.AcceptAsync(context: WebSocketAcceptContext) : Task<WebSocket> =
+            lastAcceptContext <- Some context
             accepted.TrySetResult() |> ignore
             Task.FromResult server
 
@@ -230,6 +235,9 @@ let query (tab: string option) (lastSeq: int option) =
 let requestAs (l: Live) (user: string) (cookie: string option) (tab: string option) (lastSeq: int option) =
     let ctx = DefaultHttpContext()
     ctx.RequestServices <- l.App.Services
+    ctx.Request.Scheme <- "https"
+    ctx.Request.Host <- HostString "app.example.com"
+    ctx.Request.Headers["Origin"] <- "https://app.example.com"
     ctx.Request.Headers[userHeader] <- user
     ctx.Request.QueryString <- query tab lastSeq
 

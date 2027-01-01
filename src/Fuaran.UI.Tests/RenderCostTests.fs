@@ -295,8 +295,19 @@ let tests =
           testList
               "one walk"
               [ test "`kindKeys` is gone" {
+                    let dir = Path.Combine(repoRoot, "src", "Fuaran.UI.Renderer")
+
+                    let allRenderSources =
+                        Directory.GetFiles(dir, "Render*.fs")
+                        |> Array.filter (fun p ->
+                            let name = FileInfo(p).Name
+                            name = "Render.fs" || name.StartsWith("Render.", StringComparison.Ordinal))
+                        |> Array.sort
+                        |> Array.map File.ReadAllText
+                        |> String.concat "\n"
+
                     Expect.isFalse
-                        ((rendererSource "Render.fs").Contains "kindKeys")
+                        (allRenderSources.Contains "kindKeys")
                         "the reactive keys are a projection of `BindingWalk`'s uses"
                 }
 

@@ -18,7 +18,9 @@ namespace Fuaran.UI.Analyzers.VisualBasic;
 ///   * FUARAN151 — unknown attribute for the element's kind;
 ///   * FUARAN001 — duplicate NodeId across an XML-literal tree;
 ///   * FUARAN010 — a "$name" binding resolves against the manifest queries list;
-///   * FUARAN117 — a "$state" value carries no state key.
+///   * FUARAN117 — a "$state" value carries no state key;
+///   * FUARAN223 — constant-string NodeId literal inside a VB loop or LINQ projection;
+///   * FUARAN224 — unnamed interactive Button / Link control lacking visible label and Accessibility.Label.
 ///
 /// Only literals whose OUTERMOST element is a Fuaran kind are analysed, so a non-Fuaran
 /// VB XML literal is never touched.
@@ -33,7 +35,9 @@ public sealed class FuaranVbXmlAnalyzer : DiagnosticAnalyzer
             DiagnosticDescriptors.UnknownAttribute,
             DiagnosticDescriptors.NodeIdUniqueness,
             DiagnosticDescriptors.QueryResolution,
-            DiagnosticDescriptors.MalformedStateBinding);
+            DiagnosticDescriptors.MalformedStateBinding,
+            DiagnosticDescriptors.LoopConstantNodeId,
+            DiagnosticDescriptors.UnnamedInteractiveControl);
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
@@ -77,13 +81,32 @@ public sealed class FuaranVbXmlAnalyzer : DiagnosticAnalyzer
         }
 
         var allowed = Vocabulary.Attributes.TryGetValue(name, out var set) ? set : null;
+        var attrs = Attributes(ctx.Node).ToArray();
+        string? constantId = null;
+        XmlAttributeSyntax? idAttr = null;
+        XmlAttributeSyntax? labelAttr = null;
+        XmlAttributeSyntax? a11yLabelAttr = null;
 
-        foreach (var attr in Attributes(ctx.Node))
+        foreach (var attr in attrs)
         {
             var attrName = AttributeName(attr);
             if (attrName is null)
             {
                 continue;
+            }
+
+            if (attrName == "id")
+            {
+                idAttr = attr;
+                constantId = ConstantAttributeValue(attr);
+            }
+            else if (attrName == "label")
+            {
+                labelAttr = attr;
+            }
+            else if (attrName == "aria-label" || attrName == "accessibility-label")
+            {
+                a11yLabelAttr = attr;
             }
 
             // FUARAN151 — unknown attribute (only for enumerated elements, to avoid false positives).
@@ -116,6 +139,28 @@ public sealed class FuaranVbXmlAnalyzer : DiagnosticAnalyzer
                 {
                     ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.QueryResolution, attr.GetLocation(), query));
                 }
+            }
+        }
+
+        // FUARAN223 — constant-string NodeId literal inside a VB loop or LINQ projection.
+        if (Vocabulary.Kinds.Contains(name)
+            && idAttr is not null
+            && constantId is { Length: > 0 }
+            && IsInsideVbLoopOrProjection(ctx.Node))
+        {
+            ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.LoopConstantNodeId, idAttr.GetLocation(), constantId));
+        }
+
+        // FUARAN224 — unnamed interactive Button / Link control (Tooltip maps to aria-describedby, never aria-label).
+        if (name == "Button" || name == "Link")
+        {
+            var labelMissingOrEmpty = labelAttr is null || IsStaticallyEmptyXmlAttribute(labelAttr);
+            var hasA11yLabel = a11yLabelAttr is not null && !IsStaticallyEmptyXmlAttribute(a11yLabelAttr);
+            if (labelMissingOrEmpty && !hasA11yLabel)
+            {
+                var displayId = constantId is { Length: > 0 } ? constantId : name;
+                var loc = labelAttr is not null ? labelAttr.GetLocation() : nameNode!.GetLocation();
+                ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnnamedInteractiveControl, loc, name, displayId));
             }
         }
     }
@@ -214,4 +259,127 @@ public sealed class FuaranVbXmlAnalyzer : DiagnosticAnalyzer
 
     private static string? AttributeValue(XmlAttributeSyntax attr) =>
         attr.Value is XmlStringSyntax s ? string.Concat(s.TextTokens.Select(t => t.ValueText)) : null;
+
+    /// <summary>
+    /// Constant string value of an XML attribute — either a literal <c>attr="…"</c> or
+    /// an embedded expression containing a single string literal (<c>attr=&lt;%= "…" %&gt;</c>).
+    /// Dynamic expressions (concatenation, interpolation, variables) return <c>null</c>.
+    /// </summary>
+    private static string? ConstantAttributeValue(XmlAttributeSyntax attr)
+    {
+        if (attr.Value is XmlStringSyntax s)
+        {
+            return string.Concat(s.TextTokens.Select(t => t.ValueText));
+        }
+
+        if (attr.Value is XmlEmbeddedExpressionSyntax embedded)
+        {
+            var expr = UnwrapParentheses(embedded.Expression);
+            if (expr is LiteralExpressionSyntax lit && lit.IsKind(SyntaxKind.StringLiteralExpression))
+            {
+                return lit.Token.ValueText;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsStaticallyEmptyXmlAttribute(XmlAttributeSyntax attr)
+    {
+        if (attr.Value is XmlStringSyntax s)
+        {
+            var text = string.Concat(s.TextTokens.Select(t => t.ValueText));
+            return string.IsNullOrWhiteSpace(text);
+        }
+
+        if (attr.Value is XmlEmbeddedExpressionSyntax embedded)
+        {
+            var expr = UnwrapParentheses(embedded.Expression);
+            if (expr is LiteralExpressionSyntax lit)
+            {
+                if (lit.IsKind(SyntaxKind.NothingLiteralExpression))
+                {
+                    return true;
+                }
+
+                if (lit.IsKind(SyntaxKind.StringLiteralExpression))
+                {
+                    return string.IsNullOrWhiteSpace(lit.Token.ValueText);
+                }
+            }
+
+            if (expr is MemberAccessExpressionSyntax member
+                && string.Equals(member.Name.Identifier.ValueText, "Empty", System.StringComparison.OrdinalIgnoreCase)
+                && member.Expression is IdentifierNameSyntax idName
+                && string.Equals(idName.Identifier.ValueText, "String", System.StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static ExpressionSyntax UnwrapParentheses(ExpressionSyntax expr)
+    {
+        while (expr is ParenthesizedExpressionSyntax p)
+        {
+            expr = p.Expression;
+        }
+
+        return expr;
+    }
+
+    private static bool IsInsideVbLoopOrProjection(SyntaxNode node)
+    {
+        for (var current = node.Parent; current is not null; current = current.Parent)
+        {
+            if (current is ForBlockSyntax
+                or ForEachBlockSyntax
+                or WhileBlockSyntax
+                or DoLoopBlockSyntax
+                or QueryExpressionSyntax)
+            {
+                return true;
+            }
+
+            if (current is LambdaExpressionSyntax lambda && IsVbProjectionLambda(lambda))
+            {
+                return true;
+            }
+
+            if (current is MethodBlockBaseSyntax or TypeBlockSyntax)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsVbProjectionLambda(LambdaExpressionSyntax lambda)
+    {
+        SyntaxNode? current = lambda.Parent;
+        while (current is ParenthesizedExpressionSyntax)
+        {
+            current = current.Parent;
+        }
+
+        if (current is ArgumentSyntax arg
+            && arg.Parent is ArgumentListSyntax argList
+            && argList.Parent is InvocationExpressionSyntax inv)
+        {
+            var targetName = inv.Expression switch
+            {
+                MemberAccessExpressionSyntax ma => ma.Name.Identifier.ValueText,
+                IdentifierNameSyntax id => id.Identifier.ValueText,
+                _ => null,
+            };
+
+            return string.Equals(targetName, "Select", System.StringComparison.OrdinalIgnoreCase)
+                || string.Equals(targetName, "SelectMany", System.StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
+    }
 }

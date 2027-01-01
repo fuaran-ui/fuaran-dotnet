@@ -552,7 +552,7 @@ let tests =
           // compiled).
           test "census: the two render functions hold no write-back implementation of their own" {
               let path =
-                  Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client", "Render.fs")
+                  Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client", "Render.Controls.fs")
 
               if not (File.Exists path) then
                   failwithf
@@ -562,7 +562,7 @@ let tests =
               let source = File.ReadAllText path
 
               // The region is the two render functions this phase unified,
-              // bounded by the `and private` declarations either side of them.
+              // bounded by the `and` declarations either side of them.
               // Locating by declaration keeps the scan correct across the line
               // drift the phase body has already had to re-cite twice.
               let indexOf (marker: string) =
@@ -570,7 +570,7 @@ let tests =
 
                   if i < 0 then
                       failwithf
-                          "census marker %s not found in Render.fs — the scan cannot report on a region it did not locate."
+                          "census marker %s not found in Render.Controls.fs — the scan cannot report on a region it did not locate."
                           marker
 
                   i
@@ -578,9 +578,10 @@ let tests =
               // Phase 2290 — the field and chip handlers moved into the attach
               // functions that precede the two render functions
               // (`segmentAttach`, `fieldAttach`, `filterAttach`); the region
-              // spans them all, up to `renderFilters`.
+              // spans them all, up to `renderFilters` (Phase 3043 extracted
+              // this cohesive region into `Render.Controls.fs`).
               let regionStart = indexOf "and private segmentAttach"
-              let regionEnd = indexOf "and private renderFilters"
+              let regionEnd = indexOf "and renderFilters"
 
               Expect.isLessThan
                   regionStart

@@ -317,10 +317,16 @@ let private rendererTests =
               // The React legs run only under Fable, so the decision they make is
               // pinned on the source: the sortable header matches on
               // `GridColumn.dataField`, and each export cuts action columns.
-              let path =
-                  Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client", "Render.fs")
+              let dir = Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client")
 
-              let src = File.ReadAllText path
+              let src =
+                  Directory.GetFiles(dir, "Render*.fs")
+                  |> Array.filter (fun p ->
+                      let name = FileInfo(p).Name
+                      name = "Render.fs" || name.StartsWith("Render.", StringComparison.Ordinal))
+                  |> Array.sort
+                  |> Array.map File.ReadAllText
+                  |> String.concat "\n"
 
               Expect.stringContains
                   src

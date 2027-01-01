@@ -179,6 +179,140 @@ internal static class Program
             """,
             Array.Empty<string>());
 
+        // ── FUARAN223 — constant-string NodeId inside VB loops / XML projections. ─
+        await Expect("FUARAN223 positive: constant id inside For Each loop",
+            """
+            Module M
+                Sub S(rows As String())
+                    For Each r In rows
+                        Dim b = <Button id="row-btn" label="Open"/>
+                    Next
+                End Sub
+            End Module
+            """,
+            new[] { "FUARAN223" });
+
+        await Expect("FUARAN223 positive: constant id inside For loop",
+            """
+            Module M
+                Sub S()
+                    For i = 1 To 5
+                        Dim h = <Heading id="row-heading" text="Item"/>
+                    Next
+                End Sub
+            End Module
+            """,
+            new[] { "FUARAN223" });
+
+        await Expect("FUARAN223 positive: constant id inside While loop",
+            """
+            Module M
+                Sub S(n As Integer)
+                    Dim i = 0
+                    While i < n
+                        Dim t = <Text id="row-text" text="Line"/>
+                        i += 1
+                    End While
+                End Sub
+            End Module
+            """,
+            new[] { "FUARAN223" });
+
+        await Expect("FUARAN223 positive: constant id inside VB XML embedded From...Select query",
+            """
+            Imports System.Linq
+            Module M
+                Sub S(rows As String())
+                    Dim tree = <Stack id="list">
+                                   <%= From r In rows Select <Button id="row-btn" label="Open"/> %>
+                               </Stack>
+                End Sub
+            End Module
+            """,
+            new[] { "FUARAN223" });
+
+        await Expect("FUARAN223 positive: constant id inside Enumerable.Select lambda",
+            """
+            Imports System.Linq
+            Module M
+                Sub S(rows As String())
+                    Dim nodes = rows.Select(Function(r) <Button id="row-btn" label="Open"/>).ToList()
+                End Sub
+            End Module
+            """,
+            new[] { "FUARAN223" });
+
+        await Expect("FUARAN223 negative: dynamic interpolated/concatenated id inside VB loops compiles cleanly",
+            """
+            Imports System.Linq
+            Module M
+                Sub S(rows As String())
+                    For Each r In rows
+                        Dim b = <Button id=<%= $"row-btn-{r}" %> label="Open"/>
+                    Next
+                    Dim tree = <Stack id="list">
+                                   <%= From r In rows Select <Button id=<%= "row-" & r %> label="Open"/> %>
+                               </Stack>
+                    Dim nodes = rows.Select(Function(r) <Button id=<%= $"sel-{r}" %> label="Open"/>).ToList()
+                End Sub
+            End Module
+            """,
+            Array.Empty<string>());
+
+        // ── FUARAN224 — unnamed interactive controls (Button / Link). ──────────
+        await Expect("FUARAN224 positive: Button with empty label",
+            """
+            Module M
+                Sub S()
+                    Dim b = <Button id="del-btn" label=""/>
+                End Sub
+            End Module
+            """,
+            new[] { "FUARAN224" });
+
+        await Expect("FUARAN224 positive: Button with empty label and tooltip still raises FUARAN224",
+            """
+            Module M
+                Sub S()
+                    Dim b = <Button id="del-btn" label="" tooltip="Delete item"/>
+                End Sub
+            End Module
+            """,
+            new[] { "FUARAN224" });
+
+        await Expect("FUARAN224 positive: Button with missing label attribute",
+            """
+            Module M
+                Sub S()
+                    Dim b = <Button id="icon-btn" tooltip="Close"/>
+                End Sub
+            End Module
+            """,
+            new[] { "FUARAN224" });
+
+        await Expect("FUARAN224 positive: Link with whitespace label and tooltip",
+            """
+            Module M
+                Sub S()
+                    Dim l = <Link id="docs-link" href="https://example.com" label="   " tooltip="Open docs"/>
+                End Sub
+            End Module
+            """,
+            new[] { "FUARAN224" });
+
+        await Expect("FUARAN224 negative: named Button, bound label, dynamic label, and named Link compile cleanly",
+            """
+            Module M
+                Sub S(dynLabel As String)
+                    Dim a = <Button id="b1" label="Save"/>
+                    Dim b = <Button id="b2" label="$saveLabel"/>
+                    Dim c = <Button id="b3" label=<%= dynLabel %>/>
+                    Dim d = <Link id="l1" href="https://example.com" label="Documentation"/>
+                End Sub
+            End Module
+            """,
+            Array.Empty<string>());
+
         // The second copy of the spelling, pinned to the translator's — the
         // `Kinds == KnownElements` discipline applied to the binding prefixes,
         // because a netstandard2.0 analyzer cannot load the net10 veneer and the

@@ -7841,6 +7841,86 @@ document that declares no ceiling is exactly the control it was.
 |---|---|
 | `match reason with UnknownNode _ \| IllegitimateEvent _ \| PayloadOutOfBounds _ \| DispatchDenied _ \| BodyReadRefused _ \| UploadCeilingExceeded _` | add `\| RejectReason.NodeUnavailable(nodeId, detail) -> …` |
 
+### What rides this slot — Phase 3351 (loop-scoped constant `NodeId` and unnamed-control Roslyn diagnostics, plus Fable-portable `pseudoI18nResolver` and plural/select i18n formatting)
+
+**Class: ADDITIVE (two new Roslyn analyzer rules `FUARAN223` / `FUARAN224` in `Fuaran.UI.Analyzers` and pure Fable-portable i18n formatting and pseudo-localisation helpers in `Fuaran.UI.Renderer.Core.BindingResolver`; rides the standing untagged `0.127.0` draft without bumping `<Version>` or raising its class).**
+
+- **`Fuaran.UI.Analyzers` (`DiagnosticDescriptors.cs`, `AnalyzerReleases.Unshipped.md`, `FuaranVeneerAnalyzer.cs`, `VisualBasic/FuaranVbXmlAnalyzer.cs`):**
+  - `FUARAN223` (`Warning`, `LoopConstantNodeId`): diagnoses constant-string `NodeId` literals inside C#/VB loops (`for`, `foreach`, `while`, `do`) and LINQ projections (`Enumerable.Select`, `SelectMany`, query expressions, and VB XML embedded loop/query expressions) that collide on iteration >= 2; interpolated/concatenated per-item IDs compile cleanly.
+  - `FUARAN224` (`Warning`, `UnnamedInteractiveControl`): diagnoses interactive `Button` (including `PrimaryButton`/`SecondaryButton`/`TertiaryButton`/`DestructiveButton`) and `Link` controls with an empty or whitespace-only label and no explicit `Accessibility.Label`, even when `Tooltip` is set (`Tooltip` maps to `aria-describedby` and never substitutes for an accessible name).
+- **`Fuaran.UI.Renderer.Core` (`BindingResolver.fs`):**
+  - Added pure, zero-dependency, Fable-portable `formatI18nTemplate`, `pseudoLocalize`, `pseudoLocalizeRtl`, `pseudoI18nResolver`, and `pseudoRtlI18nResolver` with zero `Fuaran.Compute` evaluator imports.
+  - Upgraded `makeI18nResolver` and `resolveTextSource` (`TextSource.I18n`) to evaluate lightweight ICU-subset `{arg, plural, =0 {...} zero {...} one {...} two {...} few {...} many {...} other {...}}` (with `#` number substitution) and `{arg, select, case {...} other {...}}` templates while keeping flat `{argName}` templates 100% backward-compatible.
+- **`Fuaran.UI.Renderer.Web` (`content/fuaran-renderer.js`, `content/fuaran-renderer.json`):**
+  - Re-synced embedded `@fuaran-ui/renderer` standalone browser bundle after adding the matching TypeScript i18n helpers.
+
+### What rides this slot — Phase 3361 (both live transports take one record of limits, with a heartbeat)
+
+**Class: BREAKING (WebSocket limit fields move onto the shared `LiveLimits` record, `LiveWsDefaults` is removed, `LiveAppConfig` and `LiveWsConfig` both carry `Limits: LiveLimits`, and SSE now enforces connection caps, idle timeout, and keepalive heartbeats by default; rides the standing untagged `0.127.0` breaking draft slot without bumping `<Version>`).**
+
+- **Shared `LiveLimits` record and limiter (`src/Fuaran.UI.ServerDriven/LiveLimits.fs`):**
+  - Added Fable-clean `Fuaran.UI.ServerDriven.LiveLimits` record (`MaxConnections = 4096`, `MaxConnectionsPerAddress = 64`, `MaxConnectionsPerPrincipal = 16`, `IdleTimeout = 2m`, `HeartbeatInterval = 30s`, `OutboundQueueCapacity = 256`), `LiveLimits.defaults`, `LiveLimits.heartbeatMissMultiplier = 3`, and `LiveLimits.sseHeartbeatFrame = ": heartbeat\n\n"`, keeping `LiveLimits.defaultMaxInboundBytes` unchanged.
+  - Added server-only (`#if !FABLE_COMPILER`) `LiveConnectionLimiter` enforcing global, per-address, and (for non-empty principals) per-principal caps per process instance with atomic slot release.
+  - `SseDefaults.FrameQueueCapacity` and `WsDefaults.FrameQueueCapacity` now alias `LiveLimits.defaultOutboundQueueCapacity` (`256`).
+- **SSE+POST (`src/Fuaran.UI.ServerDriven.AspNetCore/Endpoints.fs`):**
+  - `LiveAppConfig<'Model, 'Msg>` gains `Limits: LiveLimits` (defaulting to `LiveLimits.defaults` in `defaultConfig` / `defaultAsyncConfig`).
+  - `GET StreamPath` now enforces `MaxConnections`, `MaxConnectionsPerAddress`, and `MaxConnectionsPerPrincipal` (skipped when `ResolvePrincipal` returns `""`) via `LiveConnectionLimiter`, answering `429 Too Many Requests` on refusal.
+  - `drain` enforces `IdleTimeout` (reset by outbound application frames and inbound `POST` events routed to the connection, never reset by heartbeats), emits SSE comment heartbeats (`: heartbeat\n\n`, no `id:` line so `Last-Event-ID` is untouched) every `HeartbeatInterval`, and sizes `SseChannel` from `Limits.OutboundQueueCapacity`.
+- **WebSocket (`src/Fuaran.UI.ServerDriven.WebSocket/Endpoints.fs`):**
+  - Removed `LiveWsDefaults` and moved `MaxConnections`, `MaxConnectionsPerIp`, and `IdleTimeout` off `LiveWsConfig` onto `LiveWsConfig.Limits: LiveLimits` (defaulting to `LiveLimits.defaults` in `defaultWsConfig` / `defaultWsAsyncConfig`).
+  - Replaced the private `WsConnectionLimiter` with the shared `LiveConnectionLimiter` (gaining `MaxConnectionsPerPrincipal`, skipped when principal is `""`), answering `429 Too Many Requests` pre-accept.
+  - Passes `WebSocketAcceptContext` with `KeepAliveInterval = Limits.HeartbeatInterval` and `KeepAliveTimeout = 3 * Limits.HeartbeatInterval` (or `Timeout.InfiniteTimeSpan` when disabled) so .NET `ManagedWebSocket` emits RFC 6455 Ping frames without resetting application-level `IdleTimeout`, and sizes `WsChannel` from `Limits.OutboundQueueCapacity`.
+- **Browser shim (`src/Fuaran.UI.ServerDriven/content/fuaran-live-patch.js`):**
+  - Exposes `FuaranLive.HEARTBEAT_MISS_MULTIPLIER` (`3`), `FuaranLive.DEFAULT_HEARTBEAT_INTERVAL_MS` (`30000`), and `FuaranLive.isHeartbeatFrame`.
+  - Ignores heartbeat/ping frames (`event: heartbeat`, `{ kind: "heartbeat" | "ping" }`, `{ type: "heartbeat" | "ping" }`, SSE comment strings) with zero patch, effect, pending, or `lastSeq` side-effects.
+  - When `heartbeatIntervalMs` (or `<script data-fuaran-live-heartbeat-ms="...">`) is configured for an adapter/transport that surfaces heartbeats to JS, treats silence past `3 × heartbeatIntervalMs` as a lost connection (`setConnectionState(false)` + close/reconnect); leaves the watchdog disarmed by default on plain browser `EventSource` so silent SSE comment heartbeats never cause false-positive disconnects.
+
+**What a host changes.**
+
+| Before | After |
+|---|---|
+| `{ defaultWsConfig make with MaxConnections = N; MaxConnectionsPerIp = M; IdleTimeout = t }` | `{ defaultWsConfig make with Limits = { LiveLimits.defaults with MaxConnections = N; MaxConnectionsPerAddress = M; IdleTimeout = t } }` |
+| `LiveWsDefaults.MaxConnections` / `MaxConnectionsPerIp` / `IdleTimeout` | `LiveLimits.defaultMaxConnections` / `defaultMaxConnectionsPerAddress` / `defaultIdleTimeout` (or `LiveLimits.defaults`) |
+| `LiveAppConfig` record literal constructed without `defaultConfig` / `defaultAsyncConfig` | supply `Limits = LiveLimits.defaults` (or start from `defaultConfig` / `defaultAsyncConfig` with `with`) |
+| `LiveWsConfig` record literal constructed without `defaultWsConfig` / `defaultWsAsyncConfig` | replace `MaxConnections`, `MaxConnectionsPerIp`, `IdleTimeout` with `Limits = LiveLimits.defaults` (or start from `defaultWsConfig` / `defaultWsAsyncConfig` with `with`) |
+| SSE host that previously ran with unbounded connections, no idle timeout, or no heartbeat | review `LiveLimits.defaults` (4,096 total / 64 per address / 16 per principal, 2 min idle, 30 s `: heartbeat\n\n`, 256 queue); override `Limits` on `LiveAppConfig` if your workload needs different thresholds (`IdleTimeout = TimeSpan.Zero` or `HeartbeatInterval = TimeSpan.Zero` disables each) |
+| Host needing cluster-wide limits across multiple instances | enforce global limits at the load balancer / ingress; `LiveLimits` counts per process instance |
+
+### What rides this slot — Phase 3356 (both live transports share one origin check)
+
+**Class: BREAKING (behavioural tightening on both live transports, plus new fields on `LiveAppConfig` and `LiveWsConfig`; rides the standing untagged `0.127.0` breaking draft slot without bumping `<Version>`).**
+
+- **Shared pure origin check (`src/Fuaran.UI.ServerDriven/OriginCheck.fs`):**
+  - Added ASP.NET-free, Fable-clean `Fuaran.UI.ServerDriven.OriginCheck` (`OriginRefusal`, `OriginRefusal.describe`, `OriginPolicy`, `OriginPolicy.defaultPolicy`, `OriginRequest`, `tryNormalizeOrigin`, `check`).
+  - Default policy (`AllowedOrigins = []`, `AllowNonBrowserCallers = false`): allows only the request's own canonicalised `scheme://host[:port]` (or `Sec-Fetch-Site: same-origin` when `Origin` is absent), and refuses cross-origin requests, sibling subdomains, `"Origin: null"`, duplicate/malformed headers, non-`same-origin` `Sec-Fetch-Site`, and requests proving no origin (`MissingOrigin`).
+  - Explicit `AllowedOrigins` admits listed canonical HTTP(S) origins (ignoring `"*"` and `"null"` so misconfiguration fails closed). `AllowNonBrowserCallers = true` admits requests carrying neither `Origin` nor `Sec-Fetch-Site` while continuing to check any request that does present them.
+- **SSE+POST (`src/Fuaran.UI.ServerDriven.AspNetCore/Endpoints.fs`):**
+  - `LiveAppConfig<'Model, 'Msg>` gains `AllowedOrigins: string list`, `AllowNonBrowserCallers: bool`, and `OnOriginRejected: OriginRefusal -> unit` (defaulting to `[]`, `false`, `ignore` in `defaultConfig` / `defaultAsyncConfig`).
+  - `POST EventPath` now runs `OriginCheck.check` before verifying the correlation cookie, reading the body, or routing to a connection, answering `403` on refusal, logging via `ILoggerFactory` (or stderr fallback), and calling `config.OnOriginRejected`.
+- **WebSocket (`src/Fuaran.UI.ServerDriven.WebSocket/Endpoints.fs`):**
+  - `LiveWsConfig<'Model, 'Msg>` gains `AllowNonBrowserCallers: bool` and `OnOriginRejected: OriginRefusal -> unit` alongside its existing `AllowedOrigins: string list` (defaulting to `false` and `ignore` in `defaultWsConfig` / `defaultWsAsyncConfig`).
+  - Removed the WebSocket-private `tryNormalizeOrigin` / `requestOrigin` / `isOriginAllowed` copy; both `GET TokenPath` and `GET Path` (pre-accept) now call `OriginCheck.check`, log refusals, and invoke `config.OnOriginRejected`. Requests carrying neither `Origin` nor `Sec-Fetch-Site: same-origin` are now refused `403` by default even when `AllowedOrigins` is empty.
+
+**What a host changes.**
+
+| Before | After |
+|---|---|
+| `LiveAppConfig` record literal constructed without `defaultConfig` / `defaultAsyncConfig` | supply `AllowedOrigins`, `AllowNonBrowserCallers`, and `OnOriginRejected` (or start from `defaultConfig` / `defaultAsyncConfig` with `with`) |
+| `LiveWsConfig` record literal constructed without `defaultWsConfig` / `defaultWsAsyncConfig` | supply `AllowNonBrowserCallers` and `OnOriginRejected` (or start from `defaultWsConfig` / `defaultWsAsyncConfig` with `with`) |
+| Cross-origin SSE event POST (e.g. separate frontend origin) | add the frontend origin to `LiveAppConfig.AllowedOrigins` (matching `LiveWsConfig.AllowedOrigins`) |
+| Non-browser client (CLI, service, native app, or synthetic HTTP test) posting events or opening WebSockets without `Origin` or `Sec-Fetch-Site: same-origin` | send `Origin` (or `Sec-Fetch-Site: same-origin`), or opt in explicitly via `AllowNonBrowserCallers = true` on `LiveAppConfig` / `LiveWsConfig` |
+| Observing origin refusals | wire `OnOriginRejected` on `LiveAppConfig` / `LiveWsConfig` (every refusal also logs a warning via `ILoggerFactory`, falling back to stderr) |
+
+### What rides this slot — Phase 3355 (`popstate` routes pass destination validation and host `CanDispatch` policy like any navigation)
+
+**Class: PATCH (behaviour hardening in `Fuaran.UI.ServerDriven.Navigation`; rides the standing untagged `0.127.0` draft without raising its class).** Zero public type, member, or wire-format changes (`RouteResolver<'Msg>`, `NavOutcome<'Msg>`, `resolveNav`, `firstPaintTree`, and `stepWithRouting` keep identical signatures).
+
+- **Unified route-to-resolver gate (`src/Fuaran.UI.ServerDriven/Navigation.fs`, `docs/SERVER_DRIVEN.md`, `SANITIZATION.md`):**
+  - Extracted one shared `stepRoute` function used by both `popstate` history events and dispatched `Action.Navigate(_, Self)` events in `Navigation.stepWithRouting`.
+  - Every non-blank route now passes `Sanitize.checkDestination` (`EgressClass.Route`) **before** `CanDispatch` and **before** `RouteResolver`, closing both the `popstate` policy/sanitization bypass and the in-place `Action.Navigate(_, Self)` destination-check gap.
+  - A route refused by `CanDispatch` (including under default-deny `DriverServices.create`) is answered identically on `popstate` and dispatched `Action.Navigate`: `Rejected = Some (RejectReason.DispatchDenied(ev.NodeId, describeAction navAction))`, `Driver.recordRejection` (and `OnReject` via `LiveConnection`), unchanged session tree, empty patches/effects, and no `RouteResolver` call.
+  - **Behaviour change for callers:** hosts wiring `LiveConnection.EnableRouting` with a restrictive `CanDispatch` policy (or default-deny `DriverServices.create`) now refuse `popstate` events to denied routes instead of resolving them; hosts that intend to allow `popstate` routes must allow the corresponding `Action.Navigate(TextSource.Literal route, NavigateTarget.Self)` in `CanDispatch`.
+
 ### What rides this slot — Phase 3270 (`Fuaran.UI.ServerDriven` and `Fuaran.UI.Program` take `ClientEffect` from `Fuaran.ClientEffects` 0.2.0, `D112`)
 
 **Class: BREAKING (`surface-guard.ps1`: `Fuaran.UI.ServerDriven` — 36 removed/renamed/retyped, 4 added-but-breaking, 5 additive; `Fuaran.UI.Program` — 23 removed/renamed/retyped, 3 added-but-breaking, 20 additive; `Fuaran.UI.Program.Server` — 18 removed/renamed/retyped, 18 additive; rides the standing untagged `0.127.0` breaking draft slot).** Wire bytes across all eight client-effect arms and all `FrameWire` JSON/SSE payloads are byte-for-byte unchanged.

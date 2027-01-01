@@ -328,6 +328,48 @@ The inbound JSON parse now lives **once** in `Fuaran.UI.ServerDriven.Inbound`
   (missing / mistyped fields) is **not** a parse failure – it parses to a
   safe-empty `LiveEvent` the G1 boundary then rejects, exactly as before.
 
+### Shared origin check – one rule across SSE POST and WebSocket (Phase 3356)
+
+Both live transports enforce the **same** pure, ASP.NET-free origin check in
+`Fuaran.UI.ServerDriven.OriginCheck` (`OriginCheck.check : OriginPolicy ->
+OriginRequest -> Result<unit, OriginRefusal>`), over `Origin`,
+`Sec-Fetch-Site`, the request's own `Scheme` + `Host`, and the host's
+`OriginPolicy`:
+
+- **Endpoints checked:** the SSE event POST (`POST EventPath`) and both
+  WebSocket endpoints (`GET TokenPath` and `GET Path`, pre-accept).
+- **Default (`AllowedOrigins = []`, `AllowNonBrowserCallers = false`):**
+  only the request's own origin is allowed. A request carrying an `Origin`
+  header must match the request's canonicalised `scheme://host[:port]` (and
+  must not be contradicted by a non-`same-origin` `Sec-Fetch-Site`). A request
+  with no `Origin` passes only when `Sec-Fetch-Site: same-origin` is present
+  (for example a browser's same-origin `fetch("/live/ws-token")`). A request
+  that proves no origin at all (neither `Origin` nor `Sec-Fetch-Site:
+  same-origin`), `"Origin: null"`, duplicate headers, or a cross-origin /
+  sibling-subdomain origin is refused **403 Forbidden** before cookies are
+  checked, bodies are read, or sockets are accepted.
+- **Explicit allowlist (`AllowedOrigins` non-empty):** only canonicalised
+  HTTP(S) origins listed here are admitted (cross-site or same-site
+  `Sec-Fetch-Site` is allowed for listed origins). Wildcards (`"*"`) and
+  `"null"` fail canonicalisation and are ignored, so the allowlist fails
+  closed.
+- **Non-browser callers (`AllowNonBrowserCallers = true`):** a host that
+  deliberately serves non-browser clients (CLIs, services, native apps)
+  sending neither `Origin` nor `Sec-Fetch-Site` opts in explicitly on
+  `LiveAppConfig` / `LiveWsConfig`. Even when enabled, any request that
+  *does* carry an `Origin` or `Sec-Fetch-Site` header is still enforced.
+- **Rejection hook (`OnOriginRejected : OriginRefusal -> unit`):** both
+  `LiveAppConfig` and `LiveWsConfig` expose `OnOriginRejected` (default
+  `ignore`), and both transports also log every refusal at warning level via
+  `ILoggerFactory` (category `Fuaran.UI.ServerDriven`, falling back to stderr)
+  using the log-safe `OriginRefusal.describe` (never interpolating raw client
+  header values). The four typed reasons are `MissingOrigin`,
+  `MalformedOrigin`, `OriginNotAllowed`, and `CrossSiteFetchMetadata`.
+
+The transport-parity suite (`TransportParityTests.fs`) drives both transports
+through the same matrix of origin cases and asserts identical admission, `403`
+status, and `OnOriginRejected` reasons on every case.
+
 ### Attributed durability – the journal names the real user
 
 `LiveConnection.EnableDurability(store, ?userId, …)` already stamps every
@@ -401,6 +443,73 @@ note:** a queue this deep means the reader is stalled, not slow – a stalled SS
 connection is now *closed* (forcing a clean reconnect) where it previously grew
 server memory unbounded. The G2 budget bounds compute per interaction; these
 caps bound memory across queued frames – the two halves of "no arbitrary cost".
+
+### Shared connection limits and heartbeat – `LiveLimits` (Phase 3361)
+
+Both transports (`LiveAppConfig.Limits` on `Fuaran.UI.ServerDriven.AspNetCore`
+and `LiveWsConfig.Limits` on `Fuaran.UI.ServerDriven.WebSocket`) take one shared
+`Fuaran.UI.ServerDriven.LiveLimits` record (`LiveLimits.defaults`), and enforce
+every member identically so switching transport never changes a host's
+protection posture.
+
+| Member | Default (`LiveLimits.defaults`) | Reason |
+|---|---|---|
+| `MaxConnections` | **4,096** | Prior WebSocket default; bounds total concurrent live streams/sockets on one instance |
+| `MaxConnectionsPerAddress` | **64** | Prior WebSocket default (`MaxConnectionsPerIp`); accommodates shared NAT/office egress while capping per-address connection exhaustion |
+| `MaxConnectionsPerPrincipal` | **16** | Covers multi-tab and multi-device sessions for one authenticated user while bounding session amplification from one credential |
+| `IdleTimeout` | **2 minutes** | Prior WebSocket default; reclaims quiet connections with no inbound client event and no outbound application frame (`TimeSpan.Zero` or negative disables) |
+| `HeartbeatInterval` | **30 seconds** | Strictly below common 60-second proxy / load-balancer idle timeouts and below the 2-minute `IdleTimeout` (`TimeSpan.Zero` or negative disables) |
+| `OutboundQueueCapacity` | **256** | Matches `SseDefaults.FrameQueueCapacity` and `WsDefaults.FrameQueueCapacity`; closes a stalled reader's stream/socket on overflow so the client reconnect-replays |
+
+**Per-instance scope.** Every counter in `LiveLimits` counts active connections
+inside **one process instance**. Cross-instance (cluster-wide) limits across
+multiple replicas belong at the load balancer or ingress tier.
+
+**Empty principal.** `MaxConnectionsPerPrincipal` requires an authenticated
+principal. When the host's `ResolvePrincipal` returns `""` (no auth layered, or
+an unauthenticated visitor), `MaxConnectionsPerPrincipal` is **not enforced** —
+otherwise every anonymous visitor would share one principal bucket.
+`MaxConnections` and `MaxConnectionsPerAddress` still apply.
+
+**Uniform refusal status.** Any connection refused for breaching
+`MaxConnections`, `MaxConnectionsPerAddress`, or `MaxConnectionsPerPrincipal` is
+answered with HTTP **`429 Too Many Requests`** on both `GET /live/stream` (SSE)
+and `GET /live/ws` (WebSocket, before `AcceptWebSocketAsync`), so clients can
+distinguish a limit refusal from a server fault (`5xx`) or an authorisation
+refusal (`401`/`403`).
+
+**Heartbeat and idle timeout.** While a stream or socket is quiet, the server
+emits a heartbeat every `HeartbeatInterval` without resetting `IdleTimeout` (so
+heartbeats keep intermediate proxies alive without defeating server-side idle
+reclamation):
+
+- **SSE (`AspNetCore`):** writes the SSE comment frame `: heartbeat\n\n`
+  (`LiveLimits.sseHeartbeatFrame`) with **no `id:` line**, so `Last-Event-ID`
+  is untouched, proxies observe wire traffic and stay open, and no patch or
+  effect is emitted. Both inbound `POST /live/event` traffic and outbound
+  `Frame` writes reset `IdleTimeout`.
+- **WebSocket (`WebSocket`):** passes `WebSocketAcceptContext.KeepAliveInterval
+  = HeartbeatInterval` and `KeepAliveTimeout = 3 × HeartbeatInterval`
+  (`LiveLimits.heartbeatMissMultiplier`) to `AcceptWebSocketAsync`. On .NET,
+  setting both causes `ManagedWebSocket` to emit RFC 6455 **Ping** (`0x9`)
+  control frames (rather than unsolicited Pongs) and abort peers that stop
+  answering Pong; because Ping/Pong runs beneath `ReceiveAsync`, heartbeats
+  never reset application-level `IdleTimeout`.
+- **Browser shim (`content/fuaran-live-patch.js`):** ignores heartbeat and ping
+  frames (`isHeartbeatFrame`, `event: heartbeat`) with zero DOM-patch,
+  client-effect, pending-state, or `lastSeq` side-effects. Its stated
+  missed-heartbeat multiple is **`3`** (`FuaranLive.HEARTBEAT_MISS_MULTIPLIER`,
+  matching `LiveLimits.heartbeatMissMultiplier` — 90 s at the 30 s default):
+  when `heartbeatIntervalMs` (or `<script data-fuaran-live-heartbeat-ms="...">`)
+  is configured for a transport/adapter that surfaces heartbeats to JS, silence
+  past `3 × heartbeatIntervalMs` marks the connection lost
+  (`setConnectionState(false)` / `<html data-fuaran-disconnected>`), closes the
+  stale stream, and triggers reconnect on `sseAdapter`. Because browser
+  `EventSource` silently discards SSE comment lines (`: heartbeat\n\n`) without
+  firing any JS event and browser `WebSocket` handles RFC 6455 Ping/Pong below
+  `onmessage`, the client-side silence timer is not armed when
+  `heartbeatIntervalMs` is omitted — preventing false-positive disconnects on
+  healthy quiet streams receiving comment/control heartbeats.
 
 ### Bounded-action no-op diagnostics
 
@@ -879,11 +988,27 @@ An in-place nav emits `ClientEffect.PushState route`; the shim calls
 `history.pushState`. The shim also listens for `popstate` and round-trips a
 `popstate` `LiveEvent` carrying the popped route – the routing layer swaps the
 tree to match and does **not** push state again (the browser already moved).
-`popstate` is not node-addressed, so it is handled *outside* the per-node G1 gate.
-Both paths read one route normaliser (Phase 2071): a blank route – empty or
-whitespace – or a `popstate` carrying no route at all is declined for routing and
-handed to the ordinary step, exactly as a `Navigate` whose route resolves blank is,
-so it never reaches the route table or a full reload.
+`popstate` is not node-addressed, so it has no per-node/event/bounds check,
+but since Phase 3355 both `popstate` and a dispatched `Action.Navigate(_, Self)`
+pass through one shared route-to-resolver function (`Navigation.stepRoute`):
+
+1. **Normalisation (Phase 2071):** a blank route – empty or whitespace – or a
+   `popstate` carrying no route at all is declined for routing and handed to
+   the ordinary step, so it never reaches the route table or a full reload.
+2. **Destination check (`Sanitize.checkDestination` under `EgressClass.Route`):**
+   runs **before** `CanDispatch` and **before** the host's `RouteResolver`. An
+   unsafe scheme (`javascript:`, protocol-relative, etc.) or an undeclared
+   egress origin performs nothing, emits no effect, and calls neither
+   `CanDispatch` nor the resolver.
+3. **Dispatch policy gate (`DriverServices.CanDispatch`):** the validated route
+   is put to `CanDispatch` as `Action.Navigate(TextSource.Literal safeRoute,
+   NavigateTarget.Self)`. A policy refusal records `RejectReason.DispatchDenied`
+   (with the query-scrubbed route description), invokes `Driver.recordRejection`
+   (and `OnReject` via `LiveConnection`), leaves the session tree unchanged,
+   emits no patches or effects, and never calls the resolver – identical to a
+   refused `Action.Navigate`.
+4. **Host route resolution (`resolveNav`):** only a route that passed both
+   checks reaches `RouteResolver`.
 
 ### Deep-link + reload correctness
 

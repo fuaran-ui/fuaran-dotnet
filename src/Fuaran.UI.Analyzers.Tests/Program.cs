@@ -80,6 +80,191 @@ internal static class Program
             """,
             expected: Array.Empty<string>());
 
+        // ── FUARAN223 — constant-string NodeId inside loops / projections. ─────
+        await ExpectDiagnostics(
+            "FUARAN223 positive: constant Id inside foreach loop",
+            """
+            using System.Collections.Generic;
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M(IEnumerable<string> rows) {
+                var items = new List<FuaranNode>();
+                foreach (var row in rows) {
+                    items.Add(Button(new() { Id = "row-btn", Label = row }));
+                }
+            } }
+            """,
+            expected: new[] { "FUARAN223" });
+
+        await ExpectDiagnostics(
+            "FUARAN223 positive: constant Id inside for loop",
+            """
+            using System.Collections.Generic;
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M(int n) {
+                var items = new List<FuaranNode>();
+                for (int i = 0; i < n; i++) {
+                    items.Add(Heading(new() { Id = "row-heading", Text = $"Item {i}" }));
+                }
+            } }
+            """,
+            expected: new[] { "FUARAN223" });
+
+        await ExpectDiagnostics(
+            "FUARAN223 positive: constant Id inside while loop",
+            """
+            using System.Collections.Generic;
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M(int n) {
+                var items = new List<FuaranNode>();
+                int i = 0;
+                while (i < n) {
+                    items.Add(Text(new() { Id = "row-text", Text = $"Line {i}" }));
+                    i++;
+                }
+            } }
+            """,
+            expected: new[] { "FUARAN223" });
+
+        await ExpectDiagnostics(
+            "FUARAN223 positive: constant Id inside do-while loop",
+            """
+            using System.Collections.Generic;
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M(int n) {
+                var items = new List<FuaranNode>();
+                int i = 0;
+                do {
+                    items.Add(Text(new() { Id = "row-do", Text = $"Line {i}" }));
+                    i++;
+                } while (i < n);
+            } }
+            """,
+            expected: new[] { "FUARAN223" });
+
+        await ExpectDiagnostics(
+            "FUARAN223 positive: constant Id inside Enumerable.Select lambda",
+            """
+            using System.Collections.Generic;
+            using System.Linq;
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M(IEnumerable<string> rows) {
+                var nodes = rows.Select(r => Button(new() { Id = "row-btn", Label = r })).ToList();
+            } }
+            """,
+            expected: new[] { "FUARAN223" });
+
+        await ExpectDiagnostics(
+            "FUARAN223 positive: constant Id inside Enumerable.SelectMany lambda",
+            """
+            using System.Collections.Generic;
+            using System.Linq;
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M(IEnumerable<string> rows) {
+                var nodes = rows.SelectMany(r => new[] { Button(new() { Id = "row-btn", Label = r }) }).ToList();
+            } }
+            """,
+            expected: new[] { "FUARAN223" });
+
+        await ExpectDiagnostics(
+            "FUARAN223 positive: constant Id inside LINQ query expression",
+            """
+            using System.Collections.Generic;
+            using System.Linq;
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M(IEnumerable<string> rows) {
+                var nodes = (from r in rows select Button(new() { Id = "row-btn", Label = r })).ToList();
+            } }
+            """,
+            expected: new[] { "FUARAN223" });
+
+        await ExpectDiagnostics(
+            "FUARAN223 negative: interpolated Id inside foreach / for / Select compiles cleanly",
+            """
+            using System.Collections.Generic;
+            using System.Linq;
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M(IReadOnlyList<string> rows) {
+                var a = new List<FuaranNode>();
+                foreach (var row in rows) {
+                    a.Add(Button(new() { Id = $"row-btn-{row}", Label = row }));
+                }
+                for (int i = 0; i < rows.Count; i++) {
+                    a.Add(Heading(new() { Id = "row-heading-" + i, Text = rows[i] }));
+                }
+                var b = rows.Select((r, idx) => Button(new() { Id = $"sel-btn-{idx}", Label = r })).ToList();
+            } }
+            """,
+            expected: Array.Empty<string>());
+
+        // ── FUARAN224 — unnamed interactive controls (Button / Link). ──────────
+        await ExpectDiagnostics(
+            "FUARAN224 positive: icon-only button with empty Label",
+            """
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M() {
+                var b = Button(new() { Id = "del-btn", Icon = "trash", Label = "" });
+            } }
+            """,
+            expected: new[] { "FUARAN224" });
+
+        await ExpectDiagnostics(
+            "FUARAN224 positive: icon-only button with empty Label and Tooltip still raises FUARAN224",
+            """
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M() {
+                var b = Button(new() { Id = "del-btn", Icon = "trash", Label = "" }).WithTooltip("Delete item");
+            } }
+            """,
+            expected: new[] { "FUARAN224" });
+
+        await ExpectDiagnostics(
+            "FUARAN224 positive: whitespace Label on PrimaryButton and Text.Literal(\"\") on Button",
+            """
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M() {
+                var a = PrimaryButton(new() { Id = "p-btn", Label = "   " });
+                var b = Button(new() { Id = "lit-btn", Label = Fuaran.UI.CSharp.Text.Literal("") });
+            } }
+            """,
+            expected: new[] { "FUARAN224", "FUARAN224" });
+
+        await ExpectDiagnostics(
+            "FUARAN224 positive: Link with empty Label even with Tooltip",
+            """
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M() {
+                var l = Link(new() { Id = "docs-link", Href = "https://example.com", Label = "" }).WithTooltip("Open docs");
+            } }
+            """,
+            expected: new[] { "FUARAN224" });
+
+        await ExpectDiagnostics(
+            "FUARAN224 negative: named Button, bound Label, I18n Label, and named Link compile cleanly",
+            """
+            using Fuaran.UI.CSharp;
+            using static Fuaran.UI.CSharp.Fuaran;
+            class C { void M(string dynamicLabel) {
+                var a = Button(new() { Id = "b1", Label = "Save" });
+                var b = Button(new() { Id = "b2", Label = Fuaran.UI.CSharp.Text.I18n("action.save") });
+                var c = Button(new() { Id = "b3", Label = Binding.Query<string>("saveLabel") });
+                var d = Button(new() { Id = "b4", Label = dynamicLabel });
+                var e = Link(new() { Id = "l1", Href = "https://example.com", Label = "Documentation" });
+            } }
+            """,
+            expected: Array.Empty<string>());
+
         Console.WriteLine($"[analyzer-tests] {_passed} passed, {Failures.Count} failed.");
         foreach (var f in Failures)
         {

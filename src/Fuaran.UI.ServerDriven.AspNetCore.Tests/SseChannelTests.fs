@@ -72,4 +72,9 @@ let tests =
 
           test "the default capacity is the documented cap" {
               Expect.equal SseDefaults.FrameQueueCapacity 256 "documented default (SERVER_DRIVEN.md)"
+
+              Expect.equal
+                  SseDefaults.FrameQueueCapacity
+                  LiveLimits.defaults.OutboundQueueCapacity
+                  "SseDefaults.FrameQueueCapacity matches LiveLimits.defaults.OutboundQueueCapacity"
           } ]

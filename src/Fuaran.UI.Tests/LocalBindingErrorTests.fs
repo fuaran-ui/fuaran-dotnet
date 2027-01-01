@@ -79,11 +79,20 @@ let attributeTests =
               //
               // Read off the renderer source rather than asserted from memory,
               // so the claim breaks if either side is renamed.
-              let source =
-                  Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client", "Render.fs")
+              let dir = Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client")
 
-              Expect.isTrue (File.Exists source) "the renderer source is in the bin"
-              let text = File.ReadAllText source
+              let files =
+                  if Directory.Exists dir then
+                      Directory.GetFiles(dir, "Render*.fs")
+                      |> Array.filter (fun p ->
+                          let name = FileInfo(p).Name
+                          name = "Render.fs" || name.StartsWith("Render.", StringComparison.Ordinal))
+                      |> Array.sort
+                  else
+                      [||]
+
+              Expect.isNonEmpty (List.ofArray files) "the renderer sources are in the bin"
+              let text = files |> Array.map File.ReadAllText |> String.concat "\n"
 
               let names = LocalBindings.invalidFieldAttributes "f" (Some "m") |> List.map fst
 
