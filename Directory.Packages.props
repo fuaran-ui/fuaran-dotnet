@@ -143,6 +143,13 @@
          Fuaran.MVU and the browser's address to Fuaran.MVU.Browser (StandardResource.Location,
          StandardAnswer.LocationChanged), which neither sample matches over. -->
     <FuaranMVUVersion>0.4.0</FuaranMVUVersion>
+    <!-- The FIFTH producer: the shared client-effect vocabulary (Fuaran.ClientEffects),
+         released packages only (nuget.org). Consumed by Fuaran.UI.ServerDriven and
+         Fuaran.UI.Program (Phase 3270, carrying fuaran-core#718.t6) so the estate holds one
+         declaration of ClientEffect, its discriminator and its wire codec. 0.2.0 fixes the
+         Linux fable/ pack path (0.1.1) and adds the browser-aligned URL classifiers, on
+         Fuaran.Core.Wire 0.44.1+, which FuaranCorePackagesVersion meets. -->
+    <FuaranClientEffectsVersion>0.2.0</FuaranClientEffectsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="FSharp.Core" Version="10.1.300" />
@@ -326,5 +333,7 @@
     <PackageVersion Include="Fuaran.Program.Bounded" Version="$(FuaranProgramVersion)" />
     <PackageVersion Include="Fuaran.Program.Runtime" Version="$(FuaranProgramVersion)" />
     <PackageVersion Include="Fuaran.Program.Server" Version="$(FuaranProgramVersion)" />
+    <!-- The shared client-effect vocabulary (Phase 3270), on FuaranClientEffectsVersion. -->
+    <PackageVersion Include="Fuaran.ClientEffects" Version="$(FuaranClientEffectsVersion)" />
   </ItemGroup>
 </Project>

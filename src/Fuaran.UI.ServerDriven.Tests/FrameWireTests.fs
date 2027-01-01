@@ -7,7 +7,7 @@ module Fuaran.UI.ServerDriven.Tests.FrameWireTests
 // generic shim's sseAdapter consumes.
 
 open Expecto
-open Fuaran.UI.Types
+open Fuaran.ClientEffects
 open Fuaran.UI.ServerDriven
 
 let private frame =
@@ -43,4 +43,28 @@ let tests =
               let empty = { Seq = 0; Patches = []; Effects = [] }
 
               Expect.equal (FrameWire.encodeJson empty) "{\"seq\":0,\"patches\":[],\"effects\":[]}" "empty arrays"
+          }
+
+          test "frame bytes across all eight client-effect arms stay byte-identical after Fuaran.ClientEffects move" {
+              let fullFrame =
+                  { Seq = 42
+                    Patches = [ DomPatch.SetText("status", "ok") ]
+                    Effects =
+                      [ ClientEffect.WriteToClipboard "a\tb\nc"
+                        ClientEffect.Navigate("/orders/1", NavigateTarget.Self)
+                        ClientEffect.Navigate("https://example.com/doc", NavigateTarget.Blank)
+                        ClientEffect.PushState "/orders/1"
+                        ClientEffect.Focus "search-box"
+                        ClientEffect.Download("/export.csv", "orders.csv")
+                        ClientEffect.ReadFileBody("upload-1", "Base64")
+                        ClientEffect.Print
+                        ClientEffect.Confirm("Proceed?", "btn#0") ] }
+
+              let expectedJson =
+                  """{"seq":42,"patches":[{"kind":"SetText","nodeId":"status","text":"ok"}],"effects":[{"kind":"WriteToClipboard","text":"a\tb\nc"},{"kind":"Navigate","route":"/orders/1"},{"kind":"Navigate","route":"https://example.com/doc","target":"Blank"},{"kind":"PushState","route":"/orders/1"},{"kind":"Focus","nodeId":"search-box"},{"kind":"Download","url":"/export.csv","name":"orders.csv"},{"kind":"ReadFileBody","nodeId":"upload-1","encoding":"Base64"},{"kind":"Print"},{"kind":"Confirm","prompt":"Proceed?","token":"btn#0"}]}"""
+
+              let expectedSse = $"id: 42\nevent: patch\ndata: {expectedJson}\n\n"
+
+              Expect.equal (FrameWire.encodeJson fullFrame) expectedJson "JSON frame bytes match pre-move bytes exactly"
+              Expect.equal (FrameWire.encodeSse fullFrame) expectedSse "SSE frame bytes match pre-move bytes exactly"
           } ]

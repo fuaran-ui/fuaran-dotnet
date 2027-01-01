@@ -1,5 +1,7 @@
 module Fuaran.UI.ServerDriven.FrameWire
 
+open Fuaran.ClientEffects
+
 // ============================================================================
 //  Frame wire encoding (Phase 152, Track D).
 //

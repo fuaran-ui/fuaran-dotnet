@@ -13,6 +13,7 @@ module Fuaran.UI.Program.Runtime.Tests.ProgramTests
 // a second implementation.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
@@ -213,11 +214,14 @@ let tests =
 
               let program2, out = Program.handleEvent program (clickEv "set")
 
-              Expect.equal out.Effects [ ClientEffect.Navigate("/next", NavigateTarget.Self) ] "effect reported"
+              Expect.equal
+                  out.Effects
+                  [ ClientEffect.Navigate("/next", Fuaran.ClientEffects.NavigateTarget.Self) ]
+                  "effect reported"
 
               Expect.equal
                   r.Effects
-                  [ ClientEffect.Navigate("/next", NavigateTarget.Self) ]
+                  [ ClientEffect.Navigate("/next", Fuaran.ClientEffects.NavigateTarget.Self) ]
                   "effect performed through the seam"
 
               Expect.equal program2.Store.State empty.State "store unchanged"
@@ -246,7 +250,7 @@ let tests =
 
               Expect.equal
                   out.Effects
-                  [ ClientEffect.Navigate("/next", NavigateTarget.Self) ]
+                  [ ClientEffect.Navigate("/next", Fuaran.ClientEffects.NavigateTarget.Self) ]
                   "the loop still EMITTED the effect"
 
               Expect.isEmpty r.Effects "but nothing was performed"

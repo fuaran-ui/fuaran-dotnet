@@ -42,6 +42,7 @@ module ProvedBudget = Budget
 
 open Expecto
 open Fuaran.Core
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops
@@ -86,10 +87,15 @@ let private modelTarget (t: NavigateTarget) : BoundedFold.nav_target =
     | NavigateTarget.Self -> BoundedFold.NSelf
     | NavigateTarget.Blank -> BoundedFold.NBlank
 
-let private prodTarget (t: BoundedFold.nav_target) : NavigateTarget =
+let private modelEffectTarget (t: Fuaran.ClientEffects.NavigateTarget) : BoundedFold.nav_target =
     match t with
-    | BoundedFold.NSelf -> NavigateTarget.Self
-    | BoundedFold.NBlank -> NavigateTarget.Blank
+    | Fuaran.ClientEffects.NavigateTarget.Self -> BoundedFold.NSelf
+    | Fuaran.ClientEffects.NavigateTarget.Blank -> BoundedFold.NBlank
+
+let private prodTarget (t: BoundedFold.nav_target) : Fuaran.ClientEffects.NavigateTarget =
+    match t with
+    | BoundedFold.NSelf -> Fuaran.ClientEffects.NavigateTarget.Self
+    | BoundedFold.NBlank -> Fuaran.ClientEffects.NavigateTarget.Blank
 
 let private modelEncoding (e: FileReadEncoding) : BoundedFold.file_encoding =
     match e with
@@ -163,7 +169,7 @@ let rec private modelAction (a: Action<obj>) : BoundedFold.action<obj, obj, obj>
 
 let private modelEffect (e: ClientEffect) : BoundedFold.client_effect =
     match e with
-    | ClientEffect.Navigate(route, target) -> BoundedFold.ENavigate(route, modelTarget target)
+    | ClientEffect.Navigate(route, target) -> BoundedFold.ENavigate(route, modelEffectTarget target)
     | ClientEffect.WriteToClipboard text -> BoundedFold.EClipboard text
     | ClientEffect.Print -> BoundedFold.EPrint
     | ClientEffect.Focus nodeId -> BoundedFold.EFocus nodeId

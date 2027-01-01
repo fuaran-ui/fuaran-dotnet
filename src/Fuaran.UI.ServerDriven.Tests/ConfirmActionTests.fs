@@ -25,6 +25,7 @@ module Fuaran.UI.ServerDriven.Tests.ConfirmAction
 // ============================================================================
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.ServerDriven
@@ -156,7 +157,7 @@ let tests =
 
               Expect.equal
                   out.Effects
-                  [ ClientEffect.Navigate("/orders/42", NavigateTarget.Self) ]
+                  [ ClientEffect.Navigate("/orders/42", Fuaran.ClientEffects.NavigateTarget.Self) ]
                   "the confirmed navigation is what crosses, and the question is not re-asked"
           }
 

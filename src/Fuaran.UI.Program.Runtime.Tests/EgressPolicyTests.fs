@@ -20,8 +20,7 @@ open Expecto
 // destinations under test are unchanged by it, which is the point: every case
 // here names `Self`, and the one that would not is a target question rather
 // than a destination one.
-open Fuaran.UI.Types
-open Fuaran.UI.ServerDriven
+open Fuaran.ClientEffects
 open Fuaran.Program.Runtime
 open Fuaran.UI.Program
 

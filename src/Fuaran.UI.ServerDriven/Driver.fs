@@ -1,6 +1,7 @@
 module Fuaran.UI.ServerDriven.Driver
 
 open Fuaran.Core
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.Ops.ActionInvocation
@@ -443,7 +444,8 @@ let rec private interpret
                     Fuaran.UI.Renderer.Sanitize.EgressClass.Route
                     resolved
             with
-            | Fuaran.UI.Renderer.Sanitize.EgressVerdict.Allowed safe -> [], [ ClientEffect.Navigate(safe, target) ]
+            | Fuaran.UI.Renderer.Sanitize.EgressVerdict.Allowed safe ->
+                [], [ ClientEffect.Navigate(safe, ClientEffectLowering.navigateTarget target) ]
             | _ -> [], []
     // Phase 1126 — the payload is a `TextSource`, and it is RESOLVED HERE,
     // before it is lowered. `ClientEffect.WriteToClipboard` still carries a

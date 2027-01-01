@@ -59,6 +59,7 @@ open System.IO
 open FSharp.Reflection
 open Expecto
 open Fuaran.Core
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.Program.Bounded

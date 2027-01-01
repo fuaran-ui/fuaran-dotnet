@@ -11,6 +11,7 @@ module Fuaran.UI.Program.Bounded.Tests.BoundedDriverTests
 // op-stream sink, and dual-host determinism.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
@@ -146,7 +147,12 @@ let tests =
                       (mkTree (Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self)))
 
               let session2, out = BoundedDriver.step session (clickEv "set")
-              Expect.equal out.Effects [ ClientEffect.Navigate("/next", NavigateTarget.Self) ] "navigate effect shipped"
+
+              Expect.equal
+                  out.Effects
+                  [ ClientEffect.Navigate("/next", Fuaran.ClientEffects.NavigateTarget.Self) ]
+                  "navigate effect shipped"
+
               Expect.isEmpty out.Patches "no DOM patch for a pure client effect"
               Expect.equal session2.Store.State empty.State "store unchanged"
           }

@@ -33,6 +33,7 @@ open Expecto
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.ClientEffects
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.ServerDriven.Validation

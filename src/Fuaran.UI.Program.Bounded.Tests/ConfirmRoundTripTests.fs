@@ -15,6 +15,7 @@ module Fuaran.UI.Program.Bounded.Tests.ConfirmRoundTripTests
 // and the demanded document.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Introspect
@@ -148,7 +149,7 @@ let tests =
 
               Expect.equal
                   yesOuts.[1].Effects
-                  [ ClientEffect.Navigate("/orders", NavigateTarget.Self) ]
+                  [ ClientEffect.Navigate("/orders", Fuaran.ClientEffects.NavigateTarget.Self) ]
                   "and its effect"
 
               Expect.equal (readout no) (Some "kept") "no ran onCancel"
@@ -301,7 +302,12 @@ let tests =
               let _, dup = Program.handleEvent p2 (answer "delete" "delete#" true)
 
               Expect.equal ask.Effects [ ClientEffect.Confirm("Delete?", "delete#") ] "asked"
-              Expect.equal yes.Effects [ ClientEffect.Navigate("/orders", NavigateTarget.Self) ] "answered"
+
+              Expect.equal
+                  yes.Effects
+                  [ ClientEffect.Navigate("/orders", Fuaran.ClientEffects.NavigateTarget.Self) ]
+                  "answered"
+
               Expect.isSome dup.Rejected "and once only"
           }
 

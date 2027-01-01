@@ -14,6 +14,7 @@ module Fuaran.UI.ServerDriven.Tests.EventResolverTests
 // that, folded by hand, give the model `step` gives.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.ActionInvocation
@@ -191,7 +192,7 @@ let tests =
 
                   Expect.equal
                       resolution.Effects
-                      [ ClientEffect.Navigate("/next", NavigateTarget.Self) ]
+                      [ ClientEffect.Navigate("/next", Fuaran.ClientEffects.NavigateTarget.Self) ]
                       "the navigation is the client's"
               | Error reason -> failtestf "expected the event to resolve, got %A" reason
           }

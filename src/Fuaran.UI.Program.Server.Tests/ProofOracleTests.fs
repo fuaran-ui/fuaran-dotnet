@@ -46,6 +46,7 @@ module Fuaran.UI.Program.Server.Tests.ProofOracleTests
 
 open System
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops

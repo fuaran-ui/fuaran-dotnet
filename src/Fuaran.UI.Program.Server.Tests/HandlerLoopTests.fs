@@ -17,6 +17,7 @@ module Fuaran.UI.Program.Server.Tests.HandlerLoopTests
 //   succeeded leaves nothing behind but the diagnostics.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types

@@ -30,7 +30,7 @@
        package carries is what a browser placement runs, so the source
        distribution matters as much as the assembly. -->
   <ItemGroup>
-    <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable\" />
+    <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable/" />
   </ItemGroup>
 
   <ItemGroup>
@@ -55,6 +55,9 @@
 
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
+    <!-- Phase 3270: the shared client-effect vocabulary, discriminator and wire codec
+         (fuaran-core#718.t6). Pinned centrally on FuaranClientEffectsVersion. -->
+    <PackageReference Include="Fuaran.ClientEffects" />
     <PackageReference Include="Fuaran.Program.Runtime" />
   </ItemGroup>
 

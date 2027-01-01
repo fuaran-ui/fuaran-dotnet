@@ -34,6 +34,7 @@ module Fuaran.UI.Program.Server.Tests.DurableInterpreterTests
 // provide. A future edit that removes the refusal fails here, on purpose.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops

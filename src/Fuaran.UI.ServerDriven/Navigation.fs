@@ -1,5 +1,6 @@
 module Fuaran.UI.ServerDriven.Navigation
 
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Replay
@@ -129,7 +130,7 @@ let stepWithRouting
         | FullReload r ->
             session,
             { Patches = []
-              Effects = [ ClientEffect.Navigate(r, NavigateTarget.Self) ]
+              Effects = [ ClientEffect.Navigate(r, Fuaran.ClientEffects.NavigateTarget.Self) ]
               Rejected = None }
 
     if ev.Event = "popstate" then
@@ -150,7 +151,7 @@ let stepWithRouting
         // Both non-cases fall through to the ordinary dispatch path, which
         // lowers a `ClientEffect` (or, for an unresolved route, nothing) — so
         // neither is dropped here, only declined for the in-place shortcut.
-        | Ok { Action = Some(Action.Navigate(route, NavigateTarget.Self)) } ->
+        | Ok { Action = Some(Action.Navigate(route, Fuaran.UI.Types.NavigateTarget.Self)) } ->
             match normaliseRoute (session.Services.ResolveText route) with
             | Some resolved -> applyOutcome true resolved
             | None -> fallback session ev

@@ -1,5 +1,6 @@
 namespace Fuaran.UI.Program
 
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Replay

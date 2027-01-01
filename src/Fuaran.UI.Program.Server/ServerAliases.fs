@@ -10,6 +10,7 @@ namespace Fuaran.UI.Program.Server
 // ============================================================================
 
 open Fuaran.Core
+open Fuaran.ClientEffects
 open Fuaran.Compute
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types

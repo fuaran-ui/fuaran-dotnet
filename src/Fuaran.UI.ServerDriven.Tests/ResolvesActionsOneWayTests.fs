@@ -20,6 +20,7 @@ module Fuaran.UI.ServerDriven.Tests.ResolvesActionsOneWayTests
 //   * `keyIntent` snaps.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types

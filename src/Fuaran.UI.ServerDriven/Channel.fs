@@ -1,5 +1,6 @@
 namespace Fuaran.UI.ServerDriven
 
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.UI.ServerDriven.Driver

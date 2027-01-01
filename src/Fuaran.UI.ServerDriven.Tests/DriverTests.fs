@@ -18,6 +18,7 @@ module Fuaran.UI.ServerDriven.Tests.DriverTests
 // tests assert the op→patch mapping without a real HTML renderer.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
@@ -98,7 +99,7 @@ let tests =
 
               Expect.equal
                   out.Effects
-                  [ ClientEffect.Navigate("/next", NavigateTarget.Self) ]
+                  [ ClientEffect.Navigate("/next", Fuaran.ClientEffects.NavigateTarget.Self) ]
                   "navigate lowered to a ClientEffect"
 
               Expect.isEmpty out.Patches "no tree change → no patches"

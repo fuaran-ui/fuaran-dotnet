@@ -35,6 +35,7 @@ module Fuaran.UI.Program.Server.Tests.OperatorControlTests
 // here, on purpose.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops

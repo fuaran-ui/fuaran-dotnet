@@ -7841,6 +7841,23 @@ document that declares no ceiling is exactly the control it was.
 |---|---|
 | `match reason with UnknownNode _ \| IllegitimateEvent _ \| PayloadOutOfBounds _ \| DispatchDenied _ \| BodyReadRefused _ \| UploadCeilingExceeded _` | add `\| RejectReason.NodeUnavailable(nodeId, detail) -> …` |
 
+### What rides this slot — Phase 3270 (`Fuaran.UI.ServerDriven` and `Fuaran.UI.Program` take `ClientEffect` from `Fuaran.ClientEffects` 0.2.0, `D112`)
+
+**Class: BREAKING (`surface-guard.ps1`: `Fuaran.UI.ServerDriven` — 36 removed/renamed/retyped, 4 added-but-breaking, 5 additive; `Fuaran.UI.Program` — 23 removed/renamed/retyped, 3 added-but-breaking, 20 additive; `Fuaran.UI.Program.Server` — 18 removed/renamed/retyped, 18 additive; rides the standing untagged `0.127.0` breaking draft slot).** Wire bytes across all eight client-effect arms and all `FrameWire` JSON/SSE payloads are byte-for-byte unchanged.
+
+- **Single shared vocabulary (`Directory.Packages.props`, `src/Fuaran.UI.ServerDriven/ClientEffect.fs`, `src/Fuaran.UI.Program/UiWitness.fs`, `docs/DECISIONS.md` `D112`):**
+  - Pinned `Fuaran.ClientEffects` at `0.2.0` from `nuget.org` via `<FuaranClientEffectsVersion>0.2.0</FuaranClientEffectsVersion>` in `Directory.Packages.props`, referenced directly by `Fuaran.UI.ServerDriven` and `Fuaran.UI.Program` (both packing Fable sources under `PackagePath="fable/"`).
+  - Deleted the duplicate `Fuaran.UI.ServerDriven.ClientEffect` union, discriminator (`ClientEffect.kind`), and encoder (`ClientEffect.encode`, `ClientEffect.encodeList`) outright with no alias (`Fuaran.ClientEffects` D2). `src/Fuaran.UI.ServerDriven/ClientEffect.fs` retains only `ClientEffectLowering.navigateTarget : Fuaran.UI.Types.NavigateTarget -> Fuaran.ClientEffects.NavigateTarget`, the single total match bridging `Action.Navigate`'s IDL-generated target to the effect vocabulary (`Fuaran.ClientEffects` D3).
+  - Replaced `Fuaran.UI.Program.UiWitness.decodeClientEffect`'s duplicate decoder with a thin refusal-class adapter delegating to `Fuaran.ClientEffects.ClientEffect.decode` (`Fuaran.ClientEffects` D1).
+  - Updated `FrameWire`, `Driver`, `Navigation`, `Channel`, `Fuaran.UI.Program`, `Fuaran.UI.Program.Server`, `Fuaran.UI.Program.Parity`, and `samples/client-program` to compile against `Fuaran.ClientEffects`. `Fuaran.Program.*` packages gain no reference to `Fuaran.ClientEffects` or `Fuaran.UI.*`.
+
+**What a consumer changes.** Each site is a compile error:
+
+| Before | After |
+|---|---|
+| `open Fuaran.UI.ServerDriven` for `ClientEffect` | add `open Fuaran.ClientEffects` |
+| `ClientEffect.Navigate(route, NavigateTarget.Self)` with `Fuaran.UI.Types` open | use `Fuaran.ClientEffects.NavigateTarget.Self` / `Blank` (or `ClientEffectLowering.navigateTarget` when lowering `Action.Navigate`) |
+
 ### What rides this slot — Phase 3368 (bounded `pipeline` page projection over fixed `(x, series, position, value)` columns, read through no chart, `D111`)
 
 **Class: BREAKING (`ProjectionKind` gains `Pipeline of steps: Fuaran.Compute.Transform list * output: ProjectionOutput`, `PageProjection.Node` widens from `string` to `string option` because `pipeline` is read through no chart, and `PageDocument.project` / `PageDocument.reResolve` take `Fuaran.UI.Derivation.PipelineEvaluator` alongside `rowsOf` so `Fuaran.UI` core keeps zero static evaluator calls; rides the standing `0.127.0` breaking draft slot).** Existing pages and all Phase 2522 / 3014 `sum`, `distinct` and `difference` wire payloads and corpus vectors stand byte-for-byte unchanged.

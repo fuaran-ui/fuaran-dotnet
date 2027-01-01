@@ -19,7 +19,7 @@
   <!-- Pack source for Fable consumers under fable/ — the DomPatch / ClientEffect
        wire types are Fable-clean (the client shim adapter consumes them). -->
   <ItemGroup>
-    <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable\" />
+    <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable/" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="DomPatch.fs" />
@@ -87,6 +87,9 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
+    <!-- Phase 3270: the shared client-effect vocabulary, discriminator and wire codec
+         (fuaran-core#718.t6). Pinned centrally on FuaranClientEffectsVersion. -->
+    <PackageReference Include="Fuaran.ClientEffects" />
     <!-- Phase 1891: grid edits as columnar ops (LiveTransform.fs) - apply, invert and the
          op-derived delta over a prepared version. Pinned centrally on FuaranCoreComputeVersion. -->
     <PackageReference Include="Fuaran.Compute.ColumnOps" />

@@ -13,6 +13,7 @@ namespace Fuaran.UI.Program
 // ============================================================================
 
 open Fuaran.Core
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.Renderer.BindingResolver
