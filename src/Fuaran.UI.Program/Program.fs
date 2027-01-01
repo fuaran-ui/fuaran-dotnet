@@ -218,7 +218,7 @@ module Program =
     /// shared interpreter's, so it holds here by construction rather than by a
     /// second implementation remembering to.
     let handleEvent (program: Program) (ev: LiveEvent) : Program * StepOutput =
-        match Validation.validate program.Services.CanDispatch program.Resolved ev with
+        match Validation.validateWith program.Store program.Services.CanDispatch program.Resolved ev with
         | Error reason -> rejected program (Gate reason)
         | Ok { Action = None } ->
             // Legitimate event, no resolvable action — nothing to do, and

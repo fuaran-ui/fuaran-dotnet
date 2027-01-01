@@ -593,4 +593,454 @@ let tests =
                       (ev "fl-gate" "change" [ "name", LiveValue.Str "active"; "value", LiveValue.Str "x" ]))
                   Clicked
                   "enabled sibling chip still dispatches"
+          }
+
+          // ── Phase 3354: disabled controls and unshown/hidden subtrees ──────
+
+          test "Phase 3354: disabled Button click is refused with NodeUnavailable and accepted once enabled" {
+              let mkBtn disabledBinding =
+                  Fuaran.button
+                      "btn-d"
+                      { Defaults.button<Msg> with
+                          OnClick = Action.Dispatch Clicked
+                          Disabled = Some disabledBinding }
+
+              match validate allow (mkBtn (Binding.Static(Some true))) (ev "btn-d" "click" []) with
+              | Error(RejectReason.NodeUnavailable("btn-d", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for static disabled button, got %A" other
+
+              expectDispatch
+                  (validate allow (mkBtn (Binding.Static(Some false))) (ev "btn-d" "click" []))
+                  Clicked
+                  "static enabled button dispatches"
+
+              // State-bound disabled resolved via validateWith.
+              let stateBtn = mkBtn (Binding.State("btn.locked", Some false))
+
+              let nn (x: 'a) : obj = Unchecked.nonNull (box x)
+
+              let lockedSources =
+                  { BindingSources.empty with
+                      State = Map.ofList [ "btn.locked", nn true ] }
+
+              let unlockedSources =
+                  { BindingSources.empty with
+                      State = Map.ofList [ "btn.locked", nn false ] }
+
+              match validateWith lockedSources allow stateBtn (ev "btn-d" "click" []) with
+              | Error(RejectReason.NodeUnavailable("btn-d", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for state-disabled button, got %A" other
+
+              expectDispatch
+                  (validateWith unlockedSources allow stateBtn (ev "btn-d" "click" []))
+                  Clicked
+                  "state-enabled button dispatches"
+          }
+
+          test "Phase 3354: disabled Select change is refused with NodeUnavailable and accepted once enabled" {
+              let mkSel disabledBinding =
+                  Fuaran.select
+                      "sel-d"
+                      { Defaults.select<Msg> with
+                          Source = Binding.Static(Some [ opt "a"; opt "b" ])
+                          OnChange = Some(fun v -> Action.Dispatch(Picked v))
+                          Disabled = Some disabledBinding }
+
+              match
+                  validate
+                      allow
+                      (mkSel (Binding.Static(Some true)))
+                      (ev "sel-d" "change" [ "value", LiveValue.Str "a" ])
+              with
+              | Error(RejectReason.NodeUnavailable("sel-d", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for disabled select, got %A" other
+
+              expectDispatch
+                  (validate
+                      allow
+                      (mkSel (Binding.Static(Some false)))
+                      (ev "sel-d" "change" [ "value", LiveValue.Str "a" ]))
+                  (Picked(Some "a"))
+                  "enabled select dispatches"
+          }
+
+          test "Phase 3354: disabled Form submit is refused with NodeUnavailable and accepted once enabled" {
+              let mkForm disabledBinding =
+                  Fuaran.form
+                      "frm-d"
+                      { Defaults.form<Msg> with
+                          OnSubmit = Action.Dispatch Submitted
+                          Disabled = Some disabledBinding }
+
+              match validate allow (mkForm (Binding.Static(Some true))) (ev "frm-d" "submit" []) with
+              | Error(RejectReason.NodeUnavailable("frm-d", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for disabled form submit, got %A" other
+
+              expectDispatch
+                  (validate allow (mkForm (Binding.Static(Some false))) (ev "frm-d" "submit" []))
+                  Submitted
+                  "enabled form submit dispatches"
+          }
+
+          test "Phase 3354: disabled FileUpload and Toggle are refused with NodeUnavailable" {
+              let disabledUpload =
+                  Fuaran.fileUpload
+                      "up-d"
+                      { Defaults.fileUpload<Msg> with
+                          Disabled = Some(Binding.Static(Some true)) }
+
+              match validate allow disabledUpload (ev "up-d" "change" []) with
+              | Error(RejectReason.NodeUnavailable("up-d", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for disabled FileUpload, got %A" other
+
+              let enabledUpload =
+                  Fuaran.fileUpload
+                      "up-d"
+                      { Defaults.fileUpload<Msg> with
+                          Disabled = Some(Binding.Static(Some false)) }
+
+              match validate allow enabledUpload (ev "up-d" "change" []) with
+              | Ok { Action = None } -> ()
+              | other -> failtestf "expected Ok for enabled FileUpload, got %A" other
+
+              let disabledToggle =
+                  Fuaran.toggle
+                      "tog-d"
+                      { Defaults.toggle<Msg> with
+                          Disabled = Some(Binding.Static(Some true)) }
+
+              match validate allow disabledToggle (ev "tog-d" "click" []) with
+              | Error(RejectReason.NodeUnavailable("tog-d", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for disabled Toggle, got %A" other
+          }
+
+          test "Phase 3354: node inside closed Disclosure is refused; Disclosure itself and open Disclosure accept" {
+              let innerBtn =
+                  Fuaran.button
+                      "inner-disc"
+                      { Defaults.button<Msg> with
+                          OnClick = Action.Dispatch Clicked }
+
+              let closedDisc =
+                  Fuaran.disclosure
+                      "disc-gate"
+                      { Defaults.disclosure<Msg> with
+                          Open = Binding.Static(Some false)
+                          DefaultOpen = false
+                          OnToggle = Some(fun b -> Action.Dispatch(Toggled b))
+                          Children = [ innerBtn ] }
+
+              match validate allow closedDisc (ev "inner-disc" "click" []) with
+              | Error(RejectReason.NodeUnavailable("inner-disc", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable inside closed disclosure, got %A" other
+
+              // The closed Disclosure node itself must remain toggleable so a user can open it.
+              expectDispatch
+                  (validate allow closedDisc (ev "disc-gate" "toggle" [ "open", LiveValue.Bool true ]))
+                  (Toggled true)
+                  "closed disclosure summary itself still accepts toggle"
+
+              let openDisc =
+                  Fuaran.disclosure
+                      "disc-gate"
+                      { Defaults.disclosure<Msg> with
+                          Open = Binding.Static(Some true)
+                          DefaultOpen = false
+                          Children = [ innerBtn ] }
+
+              expectDispatch
+                  (validate allow openDisc (ev "inner-disc" "click" []))
+                  Clicked
+                  "button inside open disclosure dispatches"
+
+              // State-bound disclosure open resolved via validateWith.
+              let stateDisc =
+                  Fuaran.disclosure
+                      "disc-state"
+                      { Defaults.disclosure<Msg> with
+                          Open = Binding.State("disc.open", None)
+                          DefaultOpen = false
+                          Children = [ innerBtn ] }
+
+              match validateWith BindingSources.empty allow stateDisc (ev "inner-disc" "click" []) with
+              | Error(RejectReason.NodeUnavailable("inner-disc", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for unresolved-closed disclosure, got %A" other
+
+              let openSources =
+                  { BindingSources.empty with
+                      State = Map.ofList [ "disc.open", Unchecked.nonNull (box true) ] }
+
+              expectDispatch
+                  (validateWith openSources allow stateDisc (ev "inner-disc" "click" []))
+                  Clicked
+                  "button inside state-opened disclosure dispatches"
+          }
+
+          test "Phase 3354: node inside untaken Switch branch is refused and accepted when branch is active" {
+              let btnA =
+                  Fuaran.button
+                      "sw-a"
+                      { Defaults.button<Msg> with
+                          OnClick = Action.Dispatch Clicked }
+
+              let btnB =
+                  Fuaran.button
+                      "sw-b"
+                      { Defaults.button<Msg> with
+                          OnClick = Action.Dispatch Submitted }
+
+              let btnDef =
+                  Fuaran.button
+                      "sw-def"
+                      { Defaults.button<Msg> with
+                          OnClick = Action.Dispatch(TabChosen 0) }
+
+              let swNode =
+                  Fuaran.``switch``
+                      "sw-gate"
+                      { Defaults.``switch``<Msg> with
+                          On = Binding.State("sw.mode", Some "a")
+                          Cases =
+                              [ { Match = Some "a"
+                                  When = None
+                                  Child = btnA }
+                                { Match = Some "b"
+                                  When = None
+                                  Child = btnB } ]
+                          Default = btnDef }
+
+              // Default selector is "a": sw-a is shown; sw-b and sw-def are untaken.
+              expectDispatch (validate allow swNode (ev "sw-a" "click" [])) Clicked "taken branch 'a' dispatches"
+
+              match validate allow swNode (ev "sw-b" "click" []) with
+              | Error(RejectReason.NodeUnavailable("sw-b", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for untaken branch 'b', got %A" other
+
+              match validate allow swNode (ev "sw-def" "click" []) with
+              | Error(RejectReason.NodeUnavailable("sw-def", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for untaken default branch, got %A" other
+
+              // Switching state to "b" admits sw-b and refuses sw-a.
+              let modeB =
+                  { BindingSources.empty with
+                      State = Map.ofList [ "sw.mode", Unchecked.nonNull (box "b") ] }
+
+              expectDispatch
+                  (validateWith modeB allow swNode (ev "sw-b" "click" []))
+                  Submitted
+                  "newly taken branch 'b' dispatches"
+
+              match validateWith modeB allow swNode (ev "sw-a" "click" []) with
+              | Error(RejectReason.NodeUnavailable("sw-a", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for now-untaken branch 'a', got %A" other
+
+              // Switching state to unmatched value activates default.
+              let modeOther =
+                  { BindingSources.empty with
+                      State = Map.ofList [ "sw.mode", Unchecked.nonNull (box "other") ] }
+
+              expectDispatch
+                  (validateWith modeOther allow swNode (ev "sw-def" "click" []))
+                  (TabChosen 0)
+                  "default branch dispatches when no case matches"
+
+              // Predicate `when` branch.
+              let predSwitch =
+                  Fuaran.``switch``
+                      "sw-pred"
+                      { Defaults.``switch``<Msg> with
+                          On = Binding.Static None
+                          Cases =
+                              [ { Match = None
+                                  When = Some(Binding.State("sw.flag", Some false))
+                                  Child = btnA } ]
+                          Default = btnDef }
+
+              match validate allow predSwitch (ev "sw-a" "click" []) with
+              | Error(RejectReason.NodeUnavailable("sw-a", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for false predicate branch, got %A" other
+
+              let flagTrue =
+                  { BindingSources.empty with
+                      State = Map.ofList [ "sw.flag", Unchecked.nonNull (box true) ] }
+
+              expectDispatch
+                  (validateWith flagTrue allow predSwitch (ev "sw-a" "click" []))
+                  Clicked
+                  "true predicate branch dispatches"
+          }
+
+          test "Phase 3354: inactive Tabs panel, disabled TabHeader, inactive Stepper, closed Modal, visible=false" {
+              let btn0 =
+                  Fuaran.button
+                      "tab-btn-0"
+                      { Defaults.button<Msg> with
+                          OnClick = Action.Dispatch Clicked }
+
+              let btn1 =
+                  Fuaran.button
+                      "tab-btn-1"
+                      { Defaults.button<Msg> with
+                          OnClick = Action.Dispatch Submitted }
+
+              let tabsNode =
+                  Fuaran.tabs
+                      "tabs-gate"
+                      { Defaults.tabs<Msg> with
+                          ActiveIndex = Binding.State("tab.idx", Some 0)
+                          OnSelect = Some(fun i -> Action.Dispatch(TabChosen i))
+                          TabHeaders =
+                              Some
+                                  [ { Label = TextSource.Literal "First"
+                                      Icon = None
+                                      Disabled = None }
+                                    { Label = TextSource.Literal "Second"
+                                      Icon = None
+                                      Disabled = Some(Binding.Static(Some true)) } ]
+                          Children = [ btn0; btn1 ] }
+
+              expectDispatch
+                  (validate allow tabsNode (ev "tab-btn-0" "click" []))
+                  Clicked
+                  "active tab 0 child dispatches"
+
+              match validate allow tabsNode (ev "tab-btn-1" "click" []) with
+              | Error(RejectReason.NodeUnavailable("tab-btn-1", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable inside inactive tab 1, got %A" other
+
+              // Clicking disabled tab header 1 is refused; enabled tab header 0 is accepted.
+              match validate allow tabsNode (ev "tabs-gate" "click" [ "index", LiveValue.Num 1.0 ]) with
+              | Error(RejectReason.NodeUnavailable("tabs-gate", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for disabled tab header, got %A" other
+
+              expectDispatch
+                  (validate allow tabsNode (ev "tabs-gate" "click" [ "index", LiveValue.Num 0.0 ]))
+                  (TabChosen 0)
+                  "enabled tab header 0 dispatches"
+
+              // Moving active tab to 1 shows tab-btn-1 and hides tab-btn-0.
+              let tab1Sources =
+                  { BindingSources.empty with
+                      State = Map.ofList [ "tab.idx", Unchecked.nonNull (box 1) ] }
+
+              expectDispatch
+                  (validateWith tab1Sources allow tabsNode (ev "tab-btn-1" "click" []))
+                  Submitted
+                  "newly active tab 1 child dispatches"
+
+              // Inactive Stepper step.
+              let stpNode =
+                  Fuaran.stepper
+                      "stp-gate"
+                      { Defaults.stepper<Msg> with
+                          ActiveStep = Binding.Static(Some 0)
+                          Children = [ btn0; btn1 ] }
+
+              expectDispatch
+                  (validate allow stpNode (ev "tab-btn-0" "click" []))
+                  Clicked
+                  "active step 0 child dispatches"
+
+              match validate allow stpNode (ev "tab-btn-1" "click" []) with
+              | Error(RejectReason.NodeUnavailable("tab-btn-1", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable inside inactive step 1, got %A" other
+
+              // Closed Modal vs open Modal.
+              let closedModal =
+                  Fuaran.modal
+                      "modal-gate"
+                      { Defaults.modal<Msg> with
+                          Open = Binding.Static(Some false)
+                          Children = [ btn0 ] }
+
+              match validate allow closedModal (ev "tab-btn-0" "click" []) with
+              | Error(RejectReason.NodeUnavailable("tab-btn-0", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable inside closed modal, got %A" other
+
+              let openModal =
+                  Fuaran.modal
+                      "modal-gate"
+                      { Defaults.modal<Msg> with
+                          Open = Binding.Static(Some true)
+                          Children = [ btn0 ] }
+
+              expectDispatch
+                  (validate allow openModal (ev "tab-btn-0" "click" []))
+                  Clicked
+                  "button inside open modal dispatches"
+
+              // Node with visible=false and ancestor with visible=false.
+              let hiddenBtn =
+                  { btn0 with
+                      Visible = Some(Binding.Static(Some false)) }
+
+              match validate allow hiddenBtn (ev "tab-btn-0" "click" []) with
+              | Error(RejectReason.NodeUnavailable("tab-btn-0", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for visible=false button, got %A" other
+
+              let hiddenParent =
+                  { Fuaran.box
+                        "hidden-box"
+                        { Defaults.box<Msg> with
+                            Children = [ btn0 ] } with
+                      Visible = Some(Binding.Static(Some false)) }
+
+              match validate allow hiddenParent (ev "tab-btn-0" "click" []) with
+              | Error(RejectReason.NodeUnavailable("tab-btn-0", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable under visible=false ancestor, got %A" other
+
+              let shownBtn =
+                  { btn0 with
+                      Visible = Some(Binding.Static(Some true)) }
+
+              expectDispatch (validate allow shownBtn (ev "tab-btn-0" "click" [])) Clicked "visible=true dispatches"
+
+              // FragmentDecl body is a zero-paint template, never directly shown.
+              let fragDecl =
+                  Fuaran.fragmentDecl
+                      "frag-tpl"
+                      { Defaults.fragmentDecl<Msg> with
+                          Name = "card"
+                          Body = btn0 }
+
+              match validate allow fragDecl (ev "tab-btn-0" "click" []) with
+              | Error(RejectReason.NodeUnavailable("tab-btn-0", detail)) ->
+                  Expect.stringContains detail "fragment" "fragment declaration refusal names fragment"
+              | other -> failtestf "expected NodeUnavailable inside FragmentDecl, got %A" other
+          }
+
+          test "Phase 3354: check order (existence -> shown -> enabled -> event -> payload -> policy)" {
+              let hiddenDisabledBtn =
+                  { Fuaran.button
+                        "hd-btn"
+                        { Defaults.button<Msg> with
+                            OnClick = Action.Dispatch Clicked
+                            Disabled = Some(Binding.Static(Some true)) } with
+                      Visible = Some(Binding.Static(Some false)) }
+
+              // Shown check runs before enabled and before illegitimate event.
+              match validate deny hiddenDisabledBtn (ev "hd-btn" "change" []) with
+              | Error(RejectReason.NodeUnavailable("hd-btn", detail)) ->
+                  Expect.stringContains detail "hidden" "shown check wins over enabled and event checks"
+              | other -> failtestf "expected NodeUnavailable (hidden) first, got %A" other
+
+              // Enabled check runs before illegitimate event and before host policy.
+              let disabledBtn =
+                  Fuaran.button
+                      "d-btn"
+                      { Defaults.button<Msg> with
+                          OnClick = Action.Dispatch Clicked
+                          Disabled = Some(Binding.Static(Some true)) }
+
+              match validate deny disabledBtn (ev "d-btn" "change" []) with
+              | Error(RejectReason.NodeUnavailable("d-btn", detail)) ->
+                  Expect.stringContains detail "disabled" "enabled check wins over illegitimate event and policy"
+              | other -> failtestf "expected NodeUnavailable (disabled) before IllegitimateEvent, got %A" other
+
+              // Describe carries node id and detail cleanly.
+              let text =
+                  RejectReason.describe (RejectReason.NodeUnavailable("d-btn", "control is disabled"))
+
+              Expect.stringContains text "d-btn" "describe carries node id"
+              Expect.stringContains text "disabled" "describe carries reason detail"
           } ]

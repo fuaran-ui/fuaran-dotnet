@@ -373,7 +373,7 @@ let private rejected (r: BoundedReject) : BoundedStepOutput =
 /// `Action` handlers are untouched by resolution, so action resolution is
 /// identical to validating against the base tree.
 let step (session: BoundedSession) (ev: LiveEvent) : BoundedSession * BoundedStepOutput =
-    match Validation.validate session.Services.CanDispatch session.Resolved ev with
+    match Validation.validateWith session.Store session.Services.CanDispatch session.Resolved ev with
     | Error reason -> session, rejected (Gate reason)
     | Ok { Action = None } ->
         // Legitimate but no resolvable action — no state change, and per §10.5

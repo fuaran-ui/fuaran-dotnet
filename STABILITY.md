@@ -7825,6 +7825,22 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 3354 (the dispatch gate refuses events for disabled or unshown nodes)
+
+**Class: BREAKING (`Fuaran.UI.ServerDriven.Validation.RejectReason` closed union gains `NodeUnavailable of nodeId: string * detail: string`; rides the standing untagged `0.127.0` breaking draft slot).** Existing `Validation.validate` signature and return type are unchanged; `Validation.validateWith` is added beside it for callers holding live `BindingSources`.
+
+- **Shown and enabled checks in G1 (`src/Fuaran.UI.ServerDriven/{Validation.fs,Driver.fs}`, `src/Fuaran.UI.Program/{BoundedDriver.fs,Program.fs}`, `src/Fuaran.UI.Program.Server/ServerSteps.fs`, `src/Fuaran.UI.Program.Parity/Parity.fs`, `docs/SERVER_DRIVEN.md`):**
+  - Enforces the six-step check order: existence (`UnknownNode`) -> shown (`NodeUnavailable`) -> enabled (`NodeUnavailable`) -> event (`IllegitimateEvent`) -> payload (`PayloadOutOfBounds` / `BodyReadRefused` / `UploadCeilingExceeded`) -> host policy (`DispatchDenied`).
+  - Refuses events targeting nodes whose own or ancestor `Visible` resolves to `false`, or nodes inside a closed `Disclosure`, closed `Modal`, inactive `Tabs` panel, inactive `Stepper` step, untaken `Switch` branch (`match` or `when`), or zero-paint `FragmentDecl` body, while keeping the `Disclosure` / `Tabs` / `Stepper` host controls themselves interactive and preserving reachability of envelope `Fallback` / `State` alternatives on visible nodes.
+  - Refuses events targeting disabled controls (`Button`, `Select`, `Form`, `FileUpload`, `Toggle`) or disabled `TabHeader` tabs, resolved against the session's `BindingSources` (`Driver.fs` threads `ReResolution` / `ReResolutionAsync` sources; bounded/program drivers thread `Store`).
+  - `RejectReason.describe` renders `NodeUnavailable` with the node id and log-safe author vocabulary (`"node '<id>' is unavailable: <detail>"`), carrying no client-supplied payload values.
+
+**What a consumer changes.** Exhaustive matches over `RejectReason` gain one case:
+
+| Before | After |
+|---|---|
+| `match reason with UnknownNode _ \| IllegitimateEvent _ \| PayloadOutOfBounds _ \| DispatchDenied _ \| BodyReadRefused _ \| UploadCeilingExceeded _` | add `\| RejectReason.NodeUnavailable(nodeId, detail) -> …` |
+
 ### What rides this slot — Phase 3368 (bounded `pipeline` page projection over fixed `(x, series, position, value)` columns, read through no chart, `D111`)
 
 **Class: BREAKING (`ProjectionKind` gains `Pipeline of steps: Fuaran.Compute.Transform list * output: ProjectionOutput`, `PageProjection.Node` widens from `string` to `string option` because `pipeline` is read through no chart, and `PageDocument.project` / `PageDocument.reResolve` take `Fuaran.UI.Derivation.PipelineEvaluator` alongside `rowsOf` so `Fuaran.UI` core keeps zero static evaluator calls; rides the standing `0.127.0` breaking draft slot).** Existing pages and all Phase 2522 / 3014 `sum`, `distinct` and `difference` wire payloads and corpus vectors stand byte-for-byte unchanged.

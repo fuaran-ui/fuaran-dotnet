@@ -19,13 +19,20 @@ open Fuaran.UI.Ops.Introspect
 //  **pure, Fable-clean** function of `(tree, event)` → `Result`, so it is fully
 //  unit-testable headlessly and carries no transport / renderer dependency.
 //
-//  Four checks, in order (first failure wins, default-deny):
+//  Six checks, in order (first failure wins, default-deny):
 //    (a) the `nodeId` exists in the CURRENT server-side tree (`findNode`);
-//    (b) the `event` is legitimate for the node's `NodeKind`
+//    (b) the node is CURRENTLY SHOWN in the tree under the session's state
+//        (`visible` not `false`, not inside a closed disclosure or modal,
+//        inactive tab or stepper step, untaken switch branch, or unexpanded
+//        fragment declaration);
+//    (c) the control is ENABLED under the session's state (`disabled` not
+//        `true` on any kind carrying a `disabled` slot, and not targeting a
+//        disabled tab header);
+//    (d) the `event` is legitimate for the node's `NodeKind`
 //        (`legitimateEvents`) — a Button accepts a click, a Select a change;
-//    (c) the `payload` is in-bounds for the node (`boundsCheck`) — a Select's
+//    (e) the `payload` is in-bounds for the node (`boundsCheck`) — a Select's
 //        value must be one of its statically-resolved options;
-//    (d) the resolved `Action<'Msg>` passes the host **dispatch policy gate**
+//    (f) the resolved `Action<'Msg>` passes the host **dispatch policy gate**
 //        (`canDispatch`, injected — the host maps `Action` → its renderer
 //        `ActionDescriptor` → `IFuaranRuntime.CanDispatch`, so this core stays
 //        renderer-free).
@@ -64,7 +71,15 @@ type LiveEvent =
 type RejectReason =
     /// (a) No node with this id in the current server-side tree (stale or forged).
     | UnknownNode of nodeId: string
-    /// (b) The event is not one the node's kind accepts.
+    /// (b)/(c) The node exists in the server tree, but is not currently shown
+    /// (for example `visible` resolves to `false`, or it sits inside a closed
+    /// disclosure or modal, an inactive tab or stepper step, an untaken switch
+    /// branch, or an unexpanded fragment declaration) or is disabled against
+    /// the session's current state (Phase 3354). `detail` names the condition
+    /// and, where relevant, the author-declared enclosing node id — never
+    /// client-supplied payload values.
+    | NodeUnavailable of nodeId: string * detail: string
+    /// (d) The event is not one the node's kind accepts.
     | IllegitimateEvent of nodeId: string * event: string * kind: string
     /// (c) The payload is out of the node's value space. `detail` says WHICH
     /// bound was missed, never the submitted value — see the redaction note on
@@ -115,6 +130,7 @@ module RejectReason =
     let describe (r: RejectReason) : string =
         match r with
         | RejectReason.UnknownNode id -> sprintf "unknown node '%s' (stale or forged id)" id
+        | RejectReason.NodeUnavailable(id, detail) -> sprintf "node '%s' is unavailable: %s" id detail
         | RejectReason.IllegitimateEvent(id, ev, kind) ->
             sprintf "event '%s' illegitimate for node '%s' (%s)" ev id kind
         | RejectReason.PayloadOutOfBounds(id, detail) -> sprintf "payload out of bounds for node '%s': %s" id detail
@@ -138,7 +154,162 @@ type ValidatedEvent<'Msg> =
     { Node: Node<'Msg>
       Action: Action<'Msg> option }
 
-// ─── (b) event legitimacy ───────────────────────────────────────────────────
+// ─── (b)/(c) shown and enabled checks (Phase 3354) ──────────────────────────
+
+let private resolveBool (sources: Fuaran.UI.BindingSources) (binding: Binding<bool>) : bool option =
+    match Fuaran.UI.Renderer.BindingResolver.resolveScalarBool sources binding with
+    | Fuaran.UI.Renderer.BindingResolver.Resolved v -> Some v
+    | _ -> None
+
+let private isDisabledBinding (sources: Fuaran.UI.BindingSources) (disabled: Binding<bool> option) : bool =
+    disabled |> Option.bind (resolveBool sources) |> Option.defaultValue false
+
+let private isDisclosureOpen (sources: Fuaran.UI.BindingSources) (spec: DisclosureSpec<'Msg>) : bool =
+    resolveBool sources spec.Open |> Option.defaultValue spec.DefaultOpen
+
+let private isModalOpen (sources: Fuaran.UI.BindingSources) (spec: ModalSpec<'Msg>) : bool =
+    resolveBool sources spec.Open |> Option.defaultValue false
+
+let private activeTabIndex (sources: Fuaran.UI.BindingSources) (spec: TabsSpec<'Msg>) : int =
+    let resolvedFromTag =
+        match spec.TabTags, spec.ActiveTag with
+        | Some tags, Some tagBinding ->
+            Fuaran.UI.Renderer.BindingResolver.tryResolveScalarText sources tagBinding
+            |> Option.bind (fun tag -> tags |> List.tryFindIndex ((=) tag))
+        | _ -> None
+
+    resolvedFromTag
+    |> Option.orElseWith (fun () -> Fuaran.UI.Renderer.BindingResolver.tryResolve sources spec.ActiveIndex)
+    |> Option.defaultValue 0
+    |> max 0
+    |> min (max 0 (spec.Children.Length - 1))
+
+let private activeStepIndex (sources: Fuaran.UI.BindingSources) (spec: StepperSpec<'Msg>) : int =
+    Fuaran.UI.Renderer.BindingResolver.tryResolve sources spec.ActiveStep
+    |> Option.defaultValue 0
+
+let private activeSwitchBranch (sources: Fuaran.UI.BindingSources) (spec: SwitchSpec<'Msg>) : Node<'Msg> =
+    let selector: string option =
+        match spec.On with
+        | Binding.State(key, dv) ->
+            match Map.tryFind key sources.State with
+            | Some v -> Some(string v)
+            | None -> dv
+        | Binding.Selection(nodeId, _, dv, fld) ->
+            let projector: obj -> obj =
+                match fld with
+                | Some f -> Binding.projectSelectionField<obj> f
+                | None -> id
+
+            Fuaran.UI.Renderer.BindingResolver.tryResolve
+                sources
+                (Binding.Selection(nodeId, projector, dv |> Option.map (fun s -> Unchecked.nonNull (box s)), fld))
+            |> Option.map string
+        | on -> Fuaran.UI.Renderer.BindingResolver.tryResolveScalarText sources on
+
+    Fuaran.UI.Renderer.BindingResolver.selectSwitchCase sources selector spec.Cases
+    |> Option.defaultValue spec.Default
+
+let private envelopeAlternatives (node: Node<'Msg>) : Node<'Msg> list =
+    [ match node.State with
+      | Some s ->
+          match s.OnLoading with
+          | Some n -> yield n
+          | None -> ()
+
+          match s.OnEmpty with
+          | Some n -> yield n
+          | None -> ()
+      | None -> ()
+      match node.Fallback with
+      | Some fb -> yield fb
+      | None -> () ]
+
+let private shownChildrenOf (sources: Fuaran.UI.BindingSources) (node: Node<'Msg>) : Node<'Msg> list =
+    match node.Kind with
+    | NodeKind.Disclosure spec ->
+        (if isDisclosureOpen sources spec then spec.Children else [])
+        @ envelopeAlternatives node
+    | NodeKind.Modal spec ->
+        (if isModalOpen sources spec then spec.Children else [])
+        @ envelopeAlternatives node
+    | NodeKind.Tabs spec ->
+        let idx = activeTabIndex sources spec
+        (spec.Children |> List.tryItem idx |> Option.toList) @ envelopeAlternatives node
+    | NodeKind.Stepper spec ->
+        let idx = activeStepIndex sources spec
+        (spec.Children |> List.tryItem idx |> Option.toList) @ envelopeAlternatives node
+    | NodeKind.Switch spec -> activeSwitchBranch sources spec :: envelopeAlternatives node
+    | NodeKind.FragmentDecl _ -> envelopeAlternatives node
+    | _ -> Fuaran.UI.NodeChildren.children Fuaran.UI.NodeChildren.Reach.keyed node
+
+let rec private tryFindShown
+    (sources: Fuaran.UI.BindingSources)
+    (targetId: string)
+    (node: Node<'Msg>)
+    : Node<'Msg> option =
+    if not (Fuaran.UI.Renderer.BindingResolver.isNodeVisible sources node) then
+        None
+    elif node.Id = targetId then
+        Some node
+    else
+        shownChildrenOf sources node |> List.tryPick (tryFindShown sources targetId)
+
+let rec private hiddenDetail (sources: Fuaran.UI.BindingSources) (targetId: string) (node: Node<'Msg>) : string option =
+    let containsTarget (n: Node<'Msg>) =
+        findNode (NodeId targetId) n |> Option.isSome
+
+    if not (containsTarget node) then
+        None
+    elif not (Fuaran.UI.Renderer.BindingResolver.isNodeVisible sources node) then
+        if node.Id = targetId then
+            Some "node is hidden (visible is false)"
+        else
+            Some(sprintf "ancestor '%s' is hidden (visible is false)" node.Id)
+    elif node.Id = targetId then
+        None
+    else
+        match node.Kind with
+        | NodeKind.Disclosure spec when not (isDisclosureOpen sources spec) && List.exists containsTarget spec.Children ->
+            Some(sprintf "node is inside closed disclosure '%s'" node.Id)
+        | NodeKind.Modal spec when not (isModalOpen sources spec) && List.exists containsTarget spec.Children ->
+            Some(sprintf "node is inside closed modal '%s'" node.Id)
+        | NodeKind.Tabs spec ->
+            let idx = activeTabIndex sources spec
+            let inActive = spec.Children |> List.tryItem idx |> Option.exists containsTarget
+
+            if not inActive && List.exists containsTarget spec.Children then
+                Some(sprintf "node is inside inactive tab of '%s'" node.Id)
+            else
+                shownChildrenOf sources node |> List.tryPick (hiddenDetail sources targetId)
+        | NodeKind.Stepper spec ->
+            let idx = activeStepIndex sources spec
+            let inActive = spec.Children |> List.tryItem idx |> Option.exists containsTarget
+
+            if not inActive && List.exists containsTarget spec.Children then
+                Some(sprintf "node is inside inactive step of '%s'" node.Id)
+            else
+                shownChildrenOf sources node |> List.tryPick (hiddenDetail sources targetId)
+        | NodeKind.Switch spec ->
+            let active = activeSwitchBranch sources spec
+
+            if containsTarget active then
+                hiddenDetail sources targetId active
+            elif
+                List.exists (fun (c: SwitchCase<'Msg>) -> containsTarget c.Child) spec.Cases
+                || containsTarget spec.Default
+            then
+                Some(sprintf "node is inside untaken switch branch of '%s'" node.Id)
+            else
+                envelopeAlternatives node |> List.tryPick (hiddenDetail sources targetId)
+        | NodeKind.FragmentDecl spec when containsTarget spec.Body ->
+            Some(sprintf "node is inside unexpanded fragment declaration '%s'" node.Id)
+        | _ ->
+            match shownChildrenOf sources node |> List.tryPick (hiddenDetail sources targetId) with
+            | Some reason -> Some reason
+            | None -> Some "node is not shown"
+
+// ─── (d) event legitimacy ───────────────────────────────────────────────────
 
 /// The DOM event names the shim may legitimately deliver for a node's kind.
 /// Everything not interactive returns the empty set (default-deny: a `Heading`
@@ -259,13 +430,43 @@ let private tryNum key (p: Map<string, LiveValue>) =
 /// explicit `Null` (or absent) → `None`.
 let private selectValue (p: Map<string, LiveValue>) : string option = tryStr "value" p
 
-// ─── (c) payload bounds ─────────────────────────────────────────────────────
+/// The target tab index carried by a Tabs event (`payload.index`, or
+/// `payload.value` resolved through `spec.TabTags`).
+let private tabTargetIndex (spec: TabsSpec<'Msg>) (ev: LiveEvent) : int option =
+    match tryNum "index" ev.Payload with
+    | Some i -> Some(int i)
+    | None ->
+        match tryStr "value" ev.Payload, spec.TabTags with
+        | Some tag, Some tags -> List.tryFindIndex ((=) tag) tags
+        | _ -> None
+
+let private disabledDetail (sources: Fuaran.UI.BindingSources) (node: Node<'Msg>) (ev: LiveEvent) : string option =
+    match node.Kind with
+    | NodeKind.Button spec when isDisabledBinding sources spec.Disabled -> Some "control is disabled"
+    | NodeKind.Select spec when isDisabledBinding sources spec.Disabled -> Some "control is disabled"
+    | NodeKind.Form spec when isDisabledBinding sources spec.Disabled -> Some "control is disabled"
+    | NodeKind.FileUpload spec when isDisabledBinding sources spec.Disabled -> Some "control is disabled"
+    | NodeKind.Toggle spec when isDisabledBinding sources spec.Disabled -> Some "control is disabled"
+    | NodeKind.Tabs spec ->
+        match spec.TabHeaders with
+        | None -> None
+        | Some headers ->
+            match tabTargetIndex spec ev |> Option.bind (fun i -> List.tryItem i headers) with
+            | Some header when isDisabledBinding sources header.Disabled -> Some "tab is disabled"
+            | _ -> None
+    | _ -> None
+
+// ─── (e) payload bounds ─────────────────────────────────────────────────────
 
 /// Check the payload is within the node's value space. Only the bounds we can
 /// resolve *server-side without binding context* are enforced here (a Select
 /// whose options are `Binding.Static`); dynamic bindings + per-field form bounds
 /// are enforced downstream at interpret time. Returns `Ok ()` when in-bounds.
-let private boundsCheck (node: Node<'Msg>) (ev: LiveEvent) : Result<unit, RejectReason> =
+let private boundsCheck
+    (sources: Fuaran.UI.BindingSources)
+    (node: Node<'Msg>)
+    (ev: LiveEvent)
+    : Result<unit, RejectReason> =
     match node.Kind with
     | NodeKind.Select(spec) when ev.Event = "change" ->
         match spec.Source, selectValue ev.Payload with
@@ -294,14 +495,7 @@ let private boundsCheck (node: Node<'Msg>) (ev: LiveEvent) : Result<unit, Reject
                 Error(RejectReason.PayloadOutOfBounds(ev.NodeId, "named filter is not declared on this node"))
             | Some f ->
                 // Phase 3364 (D108) — refuse inbound mutations targeting a disabled filter chip.
-                let isChipDisabled =
-                    f.Disabled
-                    |> Option.bind (
-                        Fuaran.UI.Renderer.BindingResolver.tryResolve Fuaran.UI.Renderer.BindingResolver.empty
-                    )
-                    |> Option.defaultValue false
-
-                if isChipDisabled then
+                if isDisabledBinding sources f.Disabled then
                     Error(RejectReason.PayloadOutOfBounds(ev.NodeId, sprintf "filter '%s' is disabled" name))
                 else
                     let checkOptions (options: Binding<SelectOption list>) =
@@ -445,21 +639,11 @@ let private actionEvents (node: Node<'Msg>) : Set<string> =
     | NodeKind.Form _ -> set [ "submit" ]
     | _ -> legitimateEvents node
 
-/// The disclosure's open state as the tree states it — the binding, else
-/// `DefaultOpen` — resolved the way the client renderer resolves it, against
-/// the empty sources this tier holds (the `DriverServices.ResolveText` posture):
-/// a literal resolves to itself and a state slot to its declared default.
-let private disclosureOpen (spec: DisclosureSpec<'Msg>) : bool =
-    Fuaran.UI.Renderer.BindingResolver.tryResolve Fuaran.UI.Renderer.BindingResolver.empty spec.Open
-    |> Option.defaultValue spec.DefaultOpen
-
-/// Resolve the typed `Action<'Msg>` for a legitimate `(node, event, payload)`
-/// by applying the author's handler to the validated payload. `None` when the
-/// event is not one of the kind's action events (`actionEvents`), or when the
-/// kind/event pair has no server-resolvable action yet (FileUpload's
-/// browser-held file select; bubbled form-field change without per-field
-/// addressing) — the driver no-ops those.
-let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
+let private resolveActionWith
+    (sources: Fuaran.UI.BindingSources)
+    (node: Node<'Msg>)
+    (ev: LiveEvent)
+    : Action<'Msg> option =
     match node.Kind with
     // The one event policy, ahead of every kind's arm; no arm guards its own.
     | _ when not ((actionEvents node).Contains ev.Event) -> None
@@ -512,14 +696,7 @@ let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
             spec.Items
             |> List.tryFind (fun f -> f.Name = name)
             |> Option.bind (fun f ->
-                let isChipDisabled =
-                    f.Disabled
-                    |> Option.bind (
-                        Fuaran.UI.Renderer.BindingResolver.tryResolve Fuaran.UI.Renderer.BindingResolver.empty
-                    )
-                    |> Option.defaultValue false
-
-                if isChipDisabled then
+                if isDisabledBinding sources f.Disabled then
                     None
                 else
                     let chosen =
@@ -583,7 +760,7 @@ let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
         // a client-side store path).
         let isOpen =
             tryBool "open" ev.Payload
-            |> Option.defaultWith (fun () -> not (disclosureOpen spec))
+            |> Option.defaultWith (fun () -> not (isDisclosureOpen sources spec))
 
         spec.OnToggle |> Option.map (fun ot -> ot isOpen)
     | NodeKind.Tabs(spec) ->
@@ -596,15 +773,7 @@ let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
         // produce one. `OnSelect` / `OnSelectTag` are optional (Phase 426) —
         // an absent handler contributes nothing, and with neither the driver
         // no-ops.
-        let index =
-            match tryNum "index" ev.Payload with
-            | Some i -> Some(int i)
-            | None ->
-                match tryStr "value" ev.Payload, spec.TabTags with
-                | Some tag, Some tags -> List.tryFindIndex ((=) tag) tags
-                | _ -> None
-
-        match index with
+        match tabTargetIndex spec ev with
         | None -> None
         | Some i ->
             let byIndex = spec.OnSelect |> Option.map (fun onSelect -> onSelect i)
@@ -628,6 +797,9 @@ let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
         | _ -> None
     | _ -> None
 
+let resolveAction (node: Node<'Msg>) (ev: LiveEvent) : Action<'Msg> option =
+    resolveActionWith Fuaran.UI.Renderer.BindingResolver.empty node ev
+
 // ─── the gate ───────────────────────────────────────────────────────────────
 
 /// A short, log-safe description of an `Action` for the dispatch-denied reason
@@ -649,7 +821,8 @@ let describeAction (a: Action<'Msg>) : string =
 /// `IFuaranRuntime.CanDispatch` (so this core takes no renderer dependency).
 /// Default-deny: the first failed check wins; success yields the resolved node
 /// + gated action.
-let validate
+let validateWith
+    (sources: Fuaran.UI.BindingSources)
     (canDispatch: Action<'Msg> -> bool)
     (tree: Node<'Msg>)
     (ev: LiveEvent)
@@ -657,20 +830,39 @@ let validate
     // (a) node exists.
     match findNode (NodeId ev.NodeId) tree with
     | None -> Error(RejectReason.UnknownNode ev.NodeId)
-    | Some node ->
-        // (b) event legitimate for the kind.
-        if not ((legitimateEvents node).Contains ev.Event) then
-            Error(RejectReason.IllegitimateEvent(ev.NodeId, ev.Event, kindName node.Kind))
-        else
-            // (c) payload in bounds.
-            match boundsCheck node ev with
-            | Error r -> Error r
-            | Ok() ->
-                // (d) resolved action passes the host policy gate.
-                match resolveAction node ev with
-                | None -> Ok { Node = node; Action = None }
-                | Some action ->
-                    if canDispatch action then
-                        Ok { Node = node; Action = Some action }
-                    else
-                        Error(RejectReason.DispatchDenied(ev.NodeId, describeAction action))
+    | Some _ ->
+        // (b) node is shown under the session's current state.
+        match tryFindShown sources ev.NodeId tree with
+        | None ->
+            let detail =
+                hiddenDetail sources ev.NodeId tree |> Option.defaultValue "node is not shown"
+
+            Error(RejectReason.NodeUnavailable(ev.NodeId, detail))
+        | Some node ->
+            // (c) control is enabled under the session's current state.
+            match disabledDetail sources node ev with
+            | Some detail -> Error(RejectReason.NodeUnavailable(ev.NodeId, detail))
+            | None ->
+                // (d) event legitimate for the kind.
+                if not ((legitimateEvents node).Contains ev.Event) then
+                    Error(RejectReason.IllegitimateEvent(ev.NodeId, ev.Event, kindName node.Kind))
+                else
+                    // (e) payload in bounds.
+                    match boundsCheck sources node ev with
+                    | Error r -> Error r
+                    | Ok() ->
+                        // (f) resolved action passes the host policy gate.
+                        match resolveActionWith sources node ev with
+                        | None -> Ok { Node = node; Action = None }
+                        | Some action ->
+                            if canDispatch action then
+                                Ok { Node = node; Action = Some action }
+                            else
+                                Error(RejectReason.DispatchDenied(ev.NodeId, describeAction action))
+
+let validate
+    (canDispatch: Action<'Msg> -> bool)
+    (tree: Node<'Msg>)
+    (ev: LiveEvent)
+    : Result<ValidatedEvent<'Msg>, RejectReason> =
+    validateWith Fuaran.UI.Renderer.BindingResolver.empty canDispatch tree ev

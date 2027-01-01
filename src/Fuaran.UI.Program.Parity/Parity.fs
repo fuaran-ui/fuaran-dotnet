@@ -99,6 +99,7 @@ module StepDetail =
         let code =
             match reason with
             | RejectReason.UnknownNode _ -> "UnknownNode"
+            | RejectReason.NodeUnavailable _ -> "NodeUnavailable"
             | RejectReason.IllegitimateEvent _ -> "IllegitimateEvent"
             | RejectReason.PayloadOutOfBounds _ -> "PayloadOutOfBounds"
             | RejectReason.DispatchDenied _ -> "DispatchDenied"

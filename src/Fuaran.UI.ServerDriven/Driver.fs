@@ -842,12 +842,18 @@ type private GatedEvent<'Msg> =
     | NoAction of Fuaran.UI.ParameterChange list
     | AdmittedAction of Action<'Msg>
 
+let private currentSources (services: DriverServices<'Msg>) : Fuaran.UI.BindingSources =
+    match services.ReResolution, services.ReResolutionAsync with
+    | Some rr, _ -> rr.Sources()
+    | None, Some rra -> rra.Sources()
+    | None, None -> Fuaran.UI.Renderer.BindingResolver.empty
+
 let private gateEvent
     (services: DriverServices<'Msg>)
     (tree: Node<'Msg>)
     (ev: LiveEvent)
     : Result<GatedEvent<'Msg>, RejectReason> =
-    match validate services.CanDispatch tree ev with
+    match validateWith (currentSources services) services.CanDispatch tree ev with
     | Error reason -> Error reason
     | Ok { Action = None } -> Ok(NoAction(filterChangeOf tree ev))
     | Ok { Action = Some action } ->

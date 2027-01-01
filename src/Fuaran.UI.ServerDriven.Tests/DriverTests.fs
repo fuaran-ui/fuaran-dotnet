@@ -682,4 +682,60 @@ let reResolutionAsyncTests =
 
               Expect.isSome deniedOut.Rejected "denied SetState rejected"
               Expect.isEmpty asked "denied SetState asks resolver nothing"
+          }
+
+          test "Phase 3354: Driver.step refuses disabled and hidden controls and admits them once enabled/shown" {
+              let viewGated (isAvailable: bool) : Node<Msg> =
+                  Fuaran.dashboard
+                      "root"
+                      { Defaults.dashboard<Msg> with
+                          Children =
+                              [ Fuaran.button
+                                    "gated-btn"
+                                    { Defaults.button<Msg> with
+                                        OnClick = Action.Dispatch Inc
+                                        Disabled = Some(Binding.Static(Some(not isAvailable))) }
+                                Fuaran.disclosure
+                                    "gated-disc"
+                                    { Defaults.disclosure<Msg> with
+                                        Open = Binding.Static(Some isAvailable)
+                                        DefaultOpen = false
+                                        Children =
+                                            [ Fuaran.button
+                                                  "disc-btn"
+                                                  { Defaults.button<Msg> with
+                                                      OnClick = Action.Dispatch Inc } ] } ] }
+
+              let updateGated (msg: Msg) (avail: bool) =
+                  match msg with
+                  | Inc -> not avail
+                  | Noop -> avail
+
+              let sBlocked =
+                  init (DriverServices.createPermissive stubRender) updateGated viewGated false
+
+              let sAfterDisabled, outDisabled = step sBlocked (ev "gated-btn" "click")
+              Expect.equal sAfterDisabled.Model false "disabled click does not mutate model"
+
+              match outDisabled.Rejected with
+              | Some(RejectReason.NodeUnavailable("gated-btn", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for disabled button in Driver.step, got %A" other
+
+              let sAfterHidden, outHidden = step sBlocked (ev "disc-btn" "click")
+              Expect.equal sAfterHidden.Model false "hidden click does not mutate model"
+
+              match outHidden.Rejected with
+              | Some(RejectReason.NodeUnavailable("disc-btn", _)) -> ()
+              | other -> failtestf "expected NodeUnavailable for closed-disclosure button in Driver.step, got %A" other
+
+              let sAvailable =
+                  init (DriverServices.createPermissive stubRender) updateGated viewGated true
+
+              let sAfterEnabled, outEnabled = step sAvailable (ev "gated-btn" "click")
+              Expect.isNone outEnabled.Rejected "enabled button accepted"
+              Expect.equal sAfterEnabled.Model false "enabled button ran update"
+
+              let sAfterShown, outShown = step sAvailable (ev "disc-btn" "click")
+              Expect.isNone outShown.Rejected "shown button inside open disclosure accepted"
+              Expect.equal sAfterShown.Model false "shown button ran update"
           } ]

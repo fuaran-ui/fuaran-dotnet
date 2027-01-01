@@ -209,14 +209,33 @@ browser-only effect server-side.
 ## G1 – the inbound trust boundary (non-negotiable)
 
 The browser sends *raw* `(nodeId, event, payload)`. The runtime trusts none of
-it. `Validation.validate` is the default-deny gate – the server-side mirror of
-the client `runAction` dispatch gate. Four checks, first-failure-wins:
+it. `Validation.validate` (resolving against `BindingResolver.empty`) and
+`Validation.validateWith` (resolving against a session's current
+`BindingSources`) form the default-deny gate – the server-side mirror of the
+client `runAction` dispatch gate. Six checks, in order, first-failure-wins
+(Phase 3354):
 
-1. **Node exists** – `findNode` against the *current* server tree (rejects stale
-   / forged ids).
-2. **Event legitimate for the kind** – a `Button` accepts `click`, a `Select`
-   `change`; non-interactive kinds accept nothing. The per-kind vocabulary
-   (`Validation.legitimateEvents`):
+1. **Existence** – `findNode` against the *current* server tree (rejects stale
+   / forged ids with `RejectReason.UnknownNode`).
+2. **Shown** – walks from the root along shown paths under the session's
+   `BindingSources` (rejects with `RejectReason.NodeUnavailable` carrying the
+   node id and log-safe reason detail). A node is unshown when its own or an
+   ancestor's `Visible` resolves to `false`, or when it sits inside a closed
+   `Disclosure`, a closed `Modal`, an inactive `Tabs` panel (resolved via
+   `ActiveTag`/`TabTags` then `ActiveIndex`), an inactive `Stepper` step, an
+   untaken `Switch` branch (`match` or `when` predicate, else `Default`), or a
+   zero-paint `FragmentDecl` body. A closed `Disclosure`, `Tabs`, or `Stepper`
+   node *itself* remains shown so a user can open or switch it; envelope
+   alternatives (`Fallback`, `State.OnLoading`, `State.OnEmpty`) on a visible
+   node remain reachable.
+3. **Enabled** – resolves the node's `Disabled` binding against the session's
+   `BindingSources` for every kind carrying one (`Button`, `Select`, `Form`,
+   `FileUpload`, `Toggle`) and checks the targeted `TabHeader.Disabled` on
+   `Tabs` (`payload.index` or `payload.value` via `TabTags`); rejects with
+   `RejectReason.NodeUnavailable` when `true`.
+4. **Event legitimate for the kind** – a `Button` accepts `click`, a `Select`
+   `change`; non-interactive kinds accept nothing (`RejectReason.IllegitimateEvent`).
+   The per-kind vocabulary (`Validation.legitimateEvents`):
 
    | Kind | Legitimate events | Resolution |
    |---|---|---|
@@ -228,18 +247,26 @@ the client `runAction` dispatch gate. Four checks, first-failure-wins:
    | `Tabs` | `click`, `change` | what the client dispatches for tab `i` (`payload.index`, or `payload.value` looked up in `TabTags`): `OnSelect i`, then `OnSelectTag tags[i]` when both are declared – both as one `Chain` |
    | `Stepper` | `click`, `change` | `OnSelect (payload.index)` – the shim bridges `data-step-index` |
    | `Disclosure` | `click`, `change`, `toggle` | `OnToggle (payload.open)`; with no `open`, the tree's own open state toggled |
+   | `Box` (with `KeyBindings`) | `keydown` | bound key action for `payload.key` |
    | everything else | – (default-deny) | – |
-3. **Payload in bounds** – a `Select` value must be one of its statically-
-   resolved options (dynamic bindings + per-field form bounds are enforced
-   downstream at interpret time).
-4. **Dispatch policy gate** – the resolved `Action` passes the injected
+5. **Payload in bounds** – a `Select` value must be one of its statically-
+   resolved options, a `Filters` chip must name a declared and enabled filter
+   (Phase 3364), a `Box` `keydown` must name a declared key binding, and a
+   `FileUpload` `file-read` must respect streaming `Destination` (`BodyReadRefused`)
+   and declared `MaxFiles`/`MaxBytes` ceilings (`UploadCeilingExceeded`);
+   dynamic bindings + per-field form bounds are enforced downstream at interpret
+   time.
+6. **Host dispatch policy gate** – the resolved `Action` passes the injected
    `canDispatch` (the host maps `Action` → its renderer `ActionDescriptor` →
-   `IFuaranRuntime.CanDispatch`).
+   `IFuaranRuntime.CanDispatch`; rejects with `RejectReason.DispatchDenied`).
 
 A rejected event mutates **no** state and pushes **no** frame; the reject is
 emitted through the **always-on `DriverServices.OnReject` sink** (Phase 212 – 
 see *Observability + resource bounds* below), independent of the telemetry
-opt-in, so a denial leaves an audit trail by default. Without G1 a
+opt-in, so a denial leaves an audit trail by default. `RejectReason.NodeUnavailable`
+gives hosts a distinct reason carrying the node id so rejection hooks can tell
+a stale click on a disabled or hidden control from a forged `UnknownNode` or
+`IllegitimateEvent`. Without G1 a
 server-driven app is an authorization-bypass + injection surface – and the app
 classes that most want this tier (business / regulated / multi-tenant) are
 exactly the ones that breaks.

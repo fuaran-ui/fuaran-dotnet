@@ -76,7 +76,7 @@ module ServerSession =
         (session: ServerSession)
         (ev: LiveEvent)
         : ServerSession * ServerStepOutput =
-        match Validation.validate session.Services.CanDispatch session.Resolved ev with
+        match Validation.validateWith session.Store session.Services.CanDispatch session.Resolved ev with
         | Error reason ->
             session,
             Fuaran.Program.Server.ServerSession.rejected session (Fuaran.Program.Server.ServerReject.Gate reason)
