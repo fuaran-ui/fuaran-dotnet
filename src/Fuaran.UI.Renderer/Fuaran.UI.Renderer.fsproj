@@ -150,6 +150,15 @@
          Before Render.fs, which wraps nodes that encounter Binding.Transform /
          Binding.Expr before an evaluator is installed. -->
     <Compile Include="ComputeHost.fs" />
+    <!-- Phase 3043 — cohesive decomposition of Render.fs into six internal
+         modules compiled in topological order before the public Render entry
+         module, preserving all Fuaran.UI.Renderer.Render types and signatures. -->
+    <Compile Include="Render.Primitives.fs" />
+    <Compile Include="Render.Memo.fs" />
+    <Compile Include="Render.Controls.fs" />
+    <Compile Include="Render.Layout.fs" />
+    <Compile Include="Render.Document.fs" />
+    <Compile Include="Render.DataViz.fs" />
     <Compile Include="Render.fs" />
     <Compile Include="Hydration.fs" />
     <Compile Include="MathEnhance.fs" />

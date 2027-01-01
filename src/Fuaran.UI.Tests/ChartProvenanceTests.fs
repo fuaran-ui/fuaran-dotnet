@@ -118,14 +118,24 @@ let private rendererSourceDir =
     Path.Combine(AppContext.BaseDirectory, "renderer-sources")
 
 let private rendererSource (tier: string) : string =
-    let path = Path.Combine(rendererSourceDir, tier, "Render.fs")
+    let dir = Path.Combine(rendererSourceDir, tier)
 
-    if not (File.Exists path) then
+    let files =
+        if Directory.Exists dir then
+            Directory.GetFiles(dir, "Render*.fs")
+            |> Array.filter (fun p ->
+                let name = FileInfo(p).Name
+                name = "Render.fs" || name.StartsWith("Render.", StringComparison.Ordinal))
+            |> Array.sort
+        else
+            [||]
+
+    if Array.isEmpty files then
         failwithf
-            "renderer source not found at %s — the Fuaran.UI.Tests project copies the renderer sources into its output; check the Content items."
-            path
+            "renderer sources not found under %s — the Fuaran.UI.Tests project copies the renderer sources into its output; check the Content items."
+            dir
 
-    File.ReadAllText path
+    files |> Array.map File.ReadAllText |> String.concat "\n"
 
 let private occurrences (needle: string) (haystack: string) : int =
     Regex.Matches(haystack, Regex.Escape needle).Count

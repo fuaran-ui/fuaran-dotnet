@@ -37,14 +37,34 @@ let private rendererSourceDir: string =
     Path.Combine(AppContext.BaseDirectory, "renderer-sources")
 
 let private sourceText (tier: string) (file: string) : string =
-    let path = Path.Combine(rendererSourceDir, tier, file)
+    let dir = Path.Combine(rendererSourceDir, tier)
 
-    if not (File.Exists path) then
-        failwithf
-            "renderer source not found at %s — the Fuaran.UI.Tests project copies the renderer sources into its output. A shape scan with no source to scan reports every call site as clean."
-            path
+    if file = "Render.fs" then
+        let files =
+            if Directory.Exists dir then
+                Directory.GetFiles(dir, "Render*.fs")
+                |> Array.filter (fun p ->
+                    let name = FileInfo(p).Name
+                    name = "Render.fs" || name.StartsWith("Render.", StringComparison.Ordinal))
+                |> Array.sort
+            else
+                [||]
 
-    File.ReadAllText path
+        if Array.isEmpty files then
+            failwithf
+                "renderer sources not found under %s — the Fuaran.UI.Tests project copies the renderer sources into its output. A shape scan with no source to scan reports every call site as clean."
+                dir
+
+        files |> Array.map File.ReadAllText |> String.concat "\n"
+    else
+        let path = Path.Combine(dir, file)
+
+        if not (File.Exists path) then
+            failwithf
+                "renderer source not found at %s — the Fuaran.UI.Tests project copies the renderer sources into its output. A shape scan with no source to scan reports every call site as clean."
+                path
+
+        File.ReadAllText path
 
 /// Every `Csp.Declarations.<builder>` call in a source, as the builder name.
 let private declarationBuilders (source: string) : string list =

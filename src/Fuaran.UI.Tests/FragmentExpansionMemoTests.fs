@@ -305,15 +305,24 @@ let tests =
               // the bare walk it replaces, so a cleanup pass that inlines it
               // back breaks no behavioural test in this suite — exactly the
               // class Phase 207's vocabulary guard exists for.
-              let path =
-                  Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client", "Render.fs")
+              let dir = Path.Combine(AppContext.BaseDirectory, "renderer-sources", "client")
 
-              if not (File.Exists path) then
+              let files =
+                  if Directory.Exists dir then
+                      Directory.GetFiles(dir, "Render*.fs")
+                      |> Array.filter (fun p ->
+                          let name = FileInfo(p).Name
+                          name = "Render.fs" || name.StartsWith("Render.", StringComparison.Ordinal))
+                      |> Array.sort
+                  else
+                      [||]
+
+              if Array.isEmpty files then
                   failwithf
-                      "renderer source not found at %s — the Fuaran.UI.Tests project copies the renderer sources into its output; a shape scan with no source to scan reports every call site as clean."
-                      path
+                      "renderer sources not found under %s — the Fuaran.UI.Tests project copies the renderer sources into its output; a shape scan with no source to scan reports every call site as clean."
+                      dir
 
-              let source = File.ReadAllText path
+              let source = files |> Array.map File.ReadAllText |> String.concat "\n"
               let code = Regex.Replace(source, @"(?m)//.*$", "")
 
               Expect.isTrue

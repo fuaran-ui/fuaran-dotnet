@@ -464,13 +464,28 @@ let tests =
 // reads it directly.
 
 let private rendererSource (tier: string) : string =
-    let path =
-        System.IO.Path.Combine(System.AppContext.BaseDirectory, "renderer-sources", tier, "Render.fs")
+    let dir =
+        System.IO.Path.Combine(System.AppContext.BaseDirectory, "renderer-sources", tier)
 
-    if not (System.IO.File.Exists path) then
-        failwithf "renderer source not found at %s — a scan with no source to read reports every renderer clean." path
+    let files =
+        if System.IO.Directory.Exists dir then
+            System.IO.Directory.GetFiles(dir, "Render*.fs")
+            |> Array.filter (fun p ->
+                let name = System.IO.FileInfo(p).Name
 
-    System.Text.RegularExpressions.Regex.Replace(System.IO.File.ReadAllText path, @"(?m)//.*$", "")
+                name = "Render.fs"
+                || name.StartsWith("Render.", System.StringComparison.Ordinal))
+            |> Array.sort
+        else
+            [||]
+
+    if Array.isEmpty files then
+        failwithf
+            "renderer sources not found under %s — a scan with no source to read reports every renderer clean."
+            dir
+
+    let combined = files |> Array.map System.IO.File.ReadAllText |> String.concat "\n"
+    System.Text.RegularExpressions.Regex.Replace(combined, @"(?m)//.*$", "")
 
 /// The finding the census below makes: a renderer carrying its own registry
 /// walk (a `collectFragments` that is not a one-line call of the shared one).
