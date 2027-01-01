@@ -24,8 +24,10 @@ open Fuaran.Core
 open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.ServerDriven.Driver
+open Fuaran.UI.ServerDriven.Navigation
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.UI.Renderer
 
@@ -188,4 +190,132 @@ let tests =
                   effects
                   [ ClientEffect.Navigate("/elsewhere", Fuaran.ClientEffects.NavigateTarget.Blank) ]
                   "a Blank navigation lowers as an effect"
+          } ]
+
+[<Tests>]
+let routingPolicyTests =
+    let ordersTree: Node<Msg> =
+        Fuaran.dashboard
+            "root"
+            { Defaults.dashboard<Msg> with
+                Children = [ Fuaran.markdown "title" "Order 42" ] }
+
+    let adminTree: Node<Msg> =
+        Fuaran.dashboard
+            "root"
+            { Defaults.dashboard<Msg> with
+                Children = [ Fuaran.markdown "title" "Admin" ] }
+
+    let popstate route : LiveEvent =
+        { ConnId = "c1"
+          NodeId = ""
+          Event = "popstate"
+          Payload = Map.ofList [ "route", LiveValue.Str route ]
+          LastSeq = 0 }
+
+    let denyAdmin (action: Action<Msg>) : bool =
+        match action with
+        | Action.Navigate(TextSource.Literal route, _) -> not (route.StartsWith "/admin")
+        | _ -> true
+
+    testList
+        "Phase 3355 — bound route and popstate share validation and CanDispatch in stepWithRouting"
+        [ test "a bound route resolving to javascript: under stepWithRouting never reaches CanDispatch or resolver" {
+              let mutable gateCalls = 0
+              let mutable resolverCalls = 0
+
+              let resolver: RouteResolver<Msg> =
+                  fun _ ->
+                      resolverCalls <- resolverCalls + 1
+                      None
+
+              let services =
+                  { servicesWithState [ "route", box "javascript:alert(1)" |> nonNull ] with
+                      CanDispatch =
+                          fun _ ->
+                              gateCalls <- gateCalls + 1
+                              true }
+
+              let session = init services (fun (_: Msg) (m: int) -> m) (viewOf boundRoute) 0
+
+              let _, out = stepWithRouting resolver Driver.step session click
+              Expect.isEmpty out.Effects "no navigation effect emitted for hostile bound route"
+              Expect.equal gateCalls 0 "CanDispatch is not asked for an unsafe resolved route"
+              Expect.equal resolverCalls 0 "resolver is never called for an unsafe resolved route"
+          }
+
+          test "a bound route resolving to a policy-refused route is refused identically to popstate" {
+              let resolved = ResizeArray<string>()
+
+              let resolver: RouteResolver<Msg> =
+                  fun r ->
+                      resolved.Add r
+
+                      match r with
+                      | "/orders/42" -> Some ordersTree
+                      | "/admin" -> Some adminTree
+                      | _ -> None
+
+              let services =
+                  { servicesWithState [ "route", box "/admin" |> nonNull ] with
+                      CanDispatch = denyAdmin }
+
+              let session = init services (fun (_: Msg) (m: int) -> m) (viewOf boundRoute) 0
+
+              let sAct, actOut = stepWithRouting resolver Driver.step session click
+              let sPop, popOut = stepWithRouting resolver Driver.step session (popstate "/admin")
+
+              Expect.isEmpty resolved "neither bound Action.Navigate nor popstate calls resolver on a refused route"
+
+              Expect.equal
+                  (CanonicalJson.encodeNode sAct.Tree)
+                  (CanonicalJson.encodeNode session.Tree)
+                  "bound action leaves tree unchanged"
+
+              Expect.equal
+                  (CanonicalJson.encodeNode sPop.Tree)
+                  (CanonicalJson.encodeNode session.Tree)
+                  "popstate leaves tree unchanged"
+
+              Expect.isEmpty actOut.Effects "bound action emits no effects"
+              Expect.isEmpty popOut.Effects "popstate emits no effects"
+
+              match actOut.Rejected, popOut.Rejected with
+              | Some(RejectReason.DispatchDenied("nav", "Navigate(/admin)")),
+                Some(RejectReason.DispatchDenied("", "Navigate(/admin)")) -> ()
+              | other -> failtestf "expected matching DispatchDenied on both paths, got %A" other
+          }
+
+          test "a bound route resolving to an allowed route swaps in place on both Action.Navigate and popstate" {
+              let resolver: RouteResolver<Msg> =
+                  function
+                  | "/orders/42" -> Some ordersTree
+                  | _ -> None
+
+              let services =
+                  { servicesWithState [ "route", box "/orders/42" |> nonNull ] with
+                      CanDispatch = denyAdmin }
+
+              let session = init services (fun (_: Msg) (m: int) -> m) (viewOf boundRoute) 0
+
+              let sAct, actOut = stepWithRouting resolver Driver.step session click
+
+              let sPop, popOut =
+                  stepWithRouting resolver Driver.step session (popstate "/orders/42")
+
+              Expect.equal
+                  (CanonicalJson.encodeNode sAct.Tree)
+                  (CanonicalJson.encodeNode ordersTree)
+                  "bound Navigate swaps to /orders/42"
+
+              Expect.equal actOut.Effects [ ClientEffect.PushState "/orders/42" ] "bound Navigate emits PushState"
+              Expect.isNone actOut.Rejected "bound Navigate is admitted"
+
+              Expect.equal
+                  (CanonicalJson.encodeNode sPop.Tree)
+                  (CanonicalJson.encodeNode ordersTree)
+                  "popstate swaps to /orders/42"
+
+              Expect.isEmpty popOut.Effects "popstate does not emit PushState"
+              Expect.isNone popOut.Rejected "popstate is admitted"
           } ]

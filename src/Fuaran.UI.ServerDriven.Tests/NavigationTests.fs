@@ -197,3 +197,239 @@ let tests =
                   """{"kind":"PushState","route":"/reports/2026"}"""
                   "PushState wire shape"
           } ]
+
+// ─── Phase 3355: popstate passes destination check and CanDispatch like any navigation ─
+
+let private adminTree: Node<Msg> =
+    Fuaran.dashboard
+        "root"
+        { Defaults.dashboard<Msg> with
+            Children = [ Fuaran.markdown "title" "Admin" ] }
+
+let private policyTree: Node<Msg> =
+    Fuaran.dashboard
+        "root"
+        { Defaults.dashboard<Msg> with
+            Children =
+                [ Fuaran.markdown "title" "Home"
+                  navButton "go-about" "/about"
+                  navButton "go-admin" "/admin"
+                  navButton "go-unsafe" "javascript:alert(1)"
+                  navButton "go-remote" "https://evil.example/steal" ] }
+
+let private denyAdminPolicy (action: Action<Msg>) : bool =
+    match action with
+    | Action.Navigate(TextSource.Literal route, _) -> not (route.StartsWith "/admin")
+    | _ -> true
+
+let private sessionWith (services: DriverServices<Msg>) (tree: Node<Msg>) = init services update (fun _ -> tree) 0
+
+[<Tests>]
+let popstatePolicyTests =
+    testList
+        "Phase 3355 — popstate passes route validation and host CanDispatch policy"
+        [ test
+              "a policy-refused route is refused on both popstate and dispatched Action.Navigate without calling resolver" {
+              let resolvedRoutes = ResizeArray<string>()
+
+              let trackingResolver: RouteResolver<Msg> =
+                  fun r ->
+                      resolvedRoutes.Add r
+
+                      match r with
+                      | "/about" -> Some aboutTree
+                      | "/admin" -> Some adminTree
+                      | _ -> None
+
+              let services =
+                  { DriverServices.createPermissive stubRender with
+                      CanDispatch = denyAdminPolicy }
+
+              let s0 = sessionWith services policyTree
+
+              let noFallback _ _ =
+                  failtest "fallback should not run for a policy-refused navigation"
+
+              let sPop, popOut =
+                  stepWithRouting trackingResolver noFallback s0 (popstateEv "/admin")
+
+              Expect.isEmpty resolvedRoutes "popstate must not call resolver for a policy-refused route"
+              Expect.equal (canon sPop.Tree) (canon policyTree) "popstate leaves tree unchanged on refusal"
+              Expect.isEmpty popOut.Patches "popstate emits no patches on refusal"
+              Expect.isEmpty popOut.Effects "popstate emits no effects on refusal"
+
+              match popOut.Rejected with
+              | Some(RejectReason.DispatchDenied(_, desc)) ->
+                  Expect.equal desc "Navigate(/admin)" "popstate refusal names the scrubbed Navigate action"
+              | other -> failtestf "expected DispatchDenied for refused popstate, got %A" other
+
+              let sAct, actOut =
+                  stepWithRouting trackingResolver noFallback s0 (clickEv "go-admin")
+
+              Expect.isEmpty resolvedRoutes "dispatched Navigate must not call resolver for a policy-refused route"
+              Expect.equal (canon sAct.Tree) (canon policyTree) "dispatched Navigate leaves tree unchanged on refusal"
+              Expect.isEmpty actOut.Patches "dispatched Navigate emits no patches on refusal"
+              Expect.isEmpty actOut.Effects "dispatched Navigate emits no effects on refusal"
+
+              match actOut.Rejected with
+              | Some(RejectReason.DispatchDenied("go-admin", desc)) ->
+                  Expect.equal desc "Navigate(/admin)" "dispatched Navigate refusal names the scrubbed Navigate action"
+              | other -> failtestf "expected DispatchDenied for refused Action.Navigate, got %A" other
+          }
+
+          test
+              "a policy-refused popstate and dispatched Action.Navigate both fire OnReject and push no frame on LiveConnection" {
+              let resolverCalls = ResizeArray<string>()
+              let rejects = ResizeArray<RejectReason>()
+
+              let trackingResolver: RouteResolver<Msg> =
+                  fun r ->
+                      resolverCalls.Add r
+
+                      match r with
+                      | "/admin" -> Some adminTree
+                      | _ -> None
+
+              let services =
+                  { DriverServices.createPermissive stubRender with
+                      CanDispatch = denyAdminPolicy
+                      OnReject = rejects.Add }
+
+              let channel = InMemoryChannel()
+              let conn = LiveConnection("c", sessionWith services policyTree, channel)
+              conn.EnableRouting trackingResolver
+
+              channel.Send(popstateEv "/admin")
+              channel.Send(clickEv "go-admin")
+
+              Expect.isEmpty resolverCalls "resolver is never called on either refused path"
+              Expect.isEmpty channel.Pushed "no frame is pushed on either refused path"
+              Expect.equal (canon conn.Session.Tree) (canon policyTree) "session tree is unchanged"
+              Expect.equal rejects.Count 2 "OnReject fired for both popstate and dispatched Action.Navigate"
+
+              for r in rejects do
+                  match r with
+                  | RejectReason.DispatchDenied(_, desc) ->
+                      Expect.equal desc "Navigate(/admin)" "both OnReject reasons carry the same Navigate description"
+                  | other -> failtestf "expected DispatchDenied on OnReject, got %A" other
+          }
+
+          test "a policy-allowed route resolves on both popstate and dispatched Action.Navigate" {
+              let resolvedRoutes = ResizeArray<string>()
+
+              let trackingResolver: RouteResolver<Msg> =
+                  fun r ->
+                      resolvedRoutes.Add r
+
+                      match r with
+                      | "/about" -> Some aboutTree
+                      | "/admin" -> Some adminTree
+                      | _ -> None
+
+              let services =
+                  { DriverServices.createPermissive stubRender with
+                      CanDispatch = denyAdminPolicy }
+
+              let s0 = sessionWith services policyTree
+
+              let noFallback _ _ =
+                  failtest "fallback should not run for an allowed navigation"
+
+              let sPop, popOut =
+                  stepWithRouting trackingResolver noFallback s0 (popstateEv "/about")
+
+              Expect.equal (canon sPop.Tree) (canon aboutTree) "popstate swaps to allowed route"
+              Expect.isEmpty popOut.Effects "popstate does not pushState"
+              Expect.isNone popOut.Rejected "popstate is not rejected"
+
+              let sAct, actOut =
+                  stepWithRouting trackingResolver noFallback s0 (clickEv "go-about")
+
+              Expect.equal (canon sAct.Tree) (canon aboutTree) "dispatched Navigate swaps to allowed route"
+              Expect.equal actOut.Effects [ ClientEffect.PushState "/about" ] "dispatched Navigate emits PushState"
+              Expect.isNone actOut.Rejected "dispatched Navigate is not rejected"
+
+              Expect.equal (List.ofSeq resolvedRoutes) [ "/about"; "/about" ] "resolver called once per allowed path"
+          }
+
+          test "default-deny DriverServices.create refuses popstate without calling resolver" {
+              let mutable resolverCalled = false
+
+              let trackingResolver: RouteResolver<Msg> =
+                  fun _ ->
+                      resolverCalled <- true
+                      Some aboutTree
+
+              let s0 = sessionWith (DriverServices.create stubRender) policyTree
+
+              let noFallback _ _ =
+                  failtest "fallback should not run for a refused popstate"
+
+              let s2, out = stepWithRouting trackingResolver noFallback s0 (popstateEv "/about")
+
+              Expect.isFalse resolverCalled "default-deny gate stops popstate before resolver"
+              Expect.equal (canon s2.Tree) (canon policyTree) "tree unchanged"
+              Expect.isEmpty out.Effects "no effects"
+
+              match out.Rejected with
+              | Some(RejectReason.DispatchDenied(_, "Navigate(/about)")) -> ()
+              | other -> failtestf "expected DispatchDenied for default-deny popstate, got %A" other
+          }
+
+          test
+              "an unsafe route and an undeclared egress origin are refused before CanDispatch and resolver on both paths" {
+              let mutable gateCalls = 0
+              let mutable resolverCalls = 0
+
+              let trackingResolver: RouteResolver<Msg> =
+                  fun _ ->
+                      resolverCalls <- resolverCalls + 1
+                      None
+
+              let services =
+                  { DriverServices.createPermissive stubRender with
+                      EgressPolicy = Fuaran.UI.Renderer.Sanitize.denyNonLocalEgress
+                      CanDispatch =
+                          fun _ ->
+                              gateCalls <- gateCalls + 1
+                              true }
+
+              let s0 = sessionWith services policyTree
+
+              let noFallback _ _ =
+                  failtest "fallback should not run for an unsafe or egress-denied route"
+
+              for ev in
+                  [ popstateEv "javascript:alert(1)"
+                    clickEv "go-unsafe"
+                    popstateEv "https://evil.example/steal"
+                    clickEv "go-remote" ] do
+                  let s2, out = stepWithRouting trackingResolver noFallback s0 ev
+
+                  Expect.equal
+                      (canon s2.Tree)
+                      (canon policyTree)
+                      (sprintf "tree unchanged for %s/%s" ev.Event ev.NodeId)
+
+                  Expect.isEmpty out.Patches (sprintf "no patches for %s/%s" ev.Event ev.NodeId)
+                  Expect.isEmpty out.Effects (sprintf "no effects for %s/%s" ev.Event ev.NodeId)
+
+              Expect.equal gateCalls 0 "CanDispatch must not be called for unsafe or egress-denied routes"
+              Expect.equal resolverCalls 0 "resolver must not be called for unsafe or egress-denied routes"
+          }
+
+          test "a refused popstate scrubs its query string in DispatchDenied" {
+              let services =
+                  { DriverServices.createPermissive stubRender with
+                      CanDispatch = denyAdminPolicy }
+
+              let s0 = sessionWith services policyTree
+
+              let _, out =
+                  stepWithRouting resolver Driver.step s0 (popstateEv "/admin?token=secret#frag")
+
+              match out.Rejected with
+              | Some(RejectReason.DispatchDenied(_, desc)) ->
+                  Expect.equal desc "Navigate(/admin)" "query string and fragment are scrubbed from DispatchDenied"
+              | other -> failtestf "expected DispatchDenied with scrubbed route, got %A" other
+          } ]
