@@ -159,33 +159,34 @@ module PageRequest =
 
     let internal nonEmptyString = nonEmpty
 
-    /// The verb of a pipeline step: the reference codec's `$type` for it.
-    let private verbOf (step: Fuaran.Compute.Transform) : string =
-        match Fuaran.Compute.DataFrameCodec.encodeTransform step with
-        | JObj members ->
-            members
-            |> List.tryPick (fun (k, v) ->
-                match k, v with
-                | "$type", JStr tag -> Some tag
-                | _ -> None)
-            |> Option.defaultValue ""
-        | _ -> ""
-
-    let private pipelineVerbs: Decoder<string list> =
+    let private pipelineSteps (siteName: string) (requireNonEmpty: bool) : Decoder<Fuaran.Compute.Transform list> =
         Decoder.json
         |> Decoder.andThen (fun j ->
-            match HostPrelude.WireInt64.site "pipeline" j with
-            | Some site ->
-                Error(RootDecodeCode.OutOfRange, HostPrelude.WireInt64.expected, HostPrelude.WireInt64.refusal site)
-            | None ->
-                match Fuaran.Compute.DataFrameCodec.decodePipelineJson j with
-                | Ok steps -> Ok(steps |> List.map verbOf)
-                | Error e ->
+            match j with
+            | JArr _ ->
+                match HostPrelude.WireInt64.site siteName j with
+                | Some site ->
                     Error(
                         RootDecodeCode.OutOfRange,
-                        "a pipeline the reference evaluator reads",
-                        ColumnCodec.errorString (HostPrelude.WireInt64.ofCoreError e)
-                    ))
+                        HostPrelude.WireInt64.expected,
+                        HostPrelude.WireInt64.refusal site
+                    )
+                | None ->
+                    match Fuaran.Compute.DataFrameCodec.decodePipelineJson j with
+                    | Ok [] when requireNonEmpty ->
+                        Error(RootDecodeCode.OutOfRange, "at least one Transform step", "an empty array")
+                    | Ok steps -> Ok steps
+                    | Error e ->
+                        Error(
+                            RootDecodeCode.OutOfRange,
+                            "a pipeline the reference evaluator reads",
+                            ColumnCodec.errorString (HostPrelude.WireInt64.ofCoreError e)
+                        )
+            | _ -> Error(RootDecodeCode.WrongKind, "an array", "a non-array"))
+
+    let private pipelineVerbs: Decoder<string list> =
+        pipelineSteps "pipeline" false
+        |> Decoder.map (List.map ProjectionPipeline.verbOf)
 
     let private presentation: Decoder<RequestReach> =
         fun el ->
@@ -243,6 +244,15 @@ module PageRequest =
             else
                 Error(RootDecodeCode.OutOfRange, "true, or the member omitted", "false"))
 
+    let private projectionOutput: Decoder<ProjectionOutput> =
+        Decoder.str
+        |> Decoder.andThen (fun s ->
+            match s with
+            | "table" -> Ok ProjectionOutput.Table
+            | "number" -> Ok ProjectionOutput.Number
+            | "text" -> Ok ProjectionOutput.Text
+            | other -> Error(RootDecodeCode.UnknownTag, "one of 'table', 'number', 'text'", "'" + other + "'"))
+
     let private grounded (kind: Decoder<ProjectionKind>) : Decoder<PageProjection> =
         fun el ->
             Decoder.field "source" nonEmpty el
@@ -252,7 +262,7 @@ module PageRequest =
                     kind el
                     |> Result.map (fun k ->
                         { Source = source
-                          Node = node
+                          Node = Some node
                           Kind = k })))
 
     let private projectionPayload: Decoder<PageProjection> =
@@ -274,7 +284,18 @@ module PageRequest =
                           Decoder.field "to" operand el
                           |> Result.bind (fun toward ->
                               Decoder.fieldOr "relative" false relative el
-                              |> Result.map (fun r -> ProjectionKind.Difference(from, toward, r)))))) ]
+                              |> Result.map (fun r -> ProjectionKind.Difference(from, toward, r))))))
+              "pipeline",
+              Decoder.closed [ "kind"; "output"; "source"; "steps" ] (fun el ->
+                  Decoder.field "source" nonEmpty el
+                  |> Result.bind (fun source ->
+                      Decoder.field "steps" (pipelineSteps "steps" true) el
+                      |> Result.bind (fun steps ->
+                          Decoder.field "output" projectionOutput el
+                          |> Result.map (fun output ->
+                              { Source = source
+                                Node = None
+                                Kind = ProjectionKind.Pipeline(steps, output) })))) ]
 
     /// The projection a request of kind `projection` states (Phase 3014):
     /// `Ok None` for a request of any other kind; a refusal, its path from the
@@ -367,17 +388,30 @@ module ChartSeries =
 
         listed @ rest
 
-/// What the language tier computes for a page projection (Phase 3014, WIRE_FORMAT
-/// §32.10), from the rows its source resolved to and the chart that draws them.
+/// What the language tier computes for a page projection (Phase 3014, Phase
+/// 3368, WIRE_FORMAT §32.10), from the rows its source resolved to.
 [<RequireQualifiedAccess; CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
 module PageProjection =
+
+    /// The `Transform` step `$type` verbs a projection runs (`[]` for `sum`,
+    /// `distinct` and `difference`; the steps' verbs for `pipeline`), included
+    /// in `DemandedPage.Verbs` (WIRE_FORMAT §32.4).
+    let verbs (projection: PageProjection) : string list =
+        match projection.Kind with
+        | ProjectionKind.Pipeline(steps, _) -> steps |> List.map ProjectionPipeline.verbOf
+        | ProjectionKind.Sum _
+        | ProjectionKind.Distinct _
+        | ProjectionKind.Difference _ -> []
 
     /// A cell read as a number: `None` when it is empty, a refusal naming the
     /// column and the row when it holds anything but a number.
     let private number (row: Row) (index: int) (column: string) : Result<float option, string> =
         match HostPrelude.RowProjection.value row column with
         | CellValue.Numeric f -> Ok(Some f)
-        | CellValue.Decimal text -> Ok(Some(float text))
+        | CellValue.Decimal text ->
+            match DecimalText.tryToFloat text with
+            | Some f -> Ok(Some f)
+            | None -> Error(sprintf "column '%s' holds a decimal outside the float range at row %d" column index)
         | CellValue.Empty -> Ok None
         | _ -> Error(sprintf "column '%s' holds a value that is not a number at row %d" column index)
 
@@ -391,9 +425,328 @@ module PageProjection =
             results
             (Ok [])
 
-    /// The value of projection `key` over `rows`, which chart `chart` draws;
-    /// `columns` is the column order the rows' source states (`[]` when it
-    /// states none), which orders the series a chart reads from its rows.
+    let private pipelineInputSchema: Field list =
+        [ Field.create "x" StringType
+          Field.create "series" StringType
+          Field.create "position" IntType
+          Field.create "value" FloatType ]
+
+    let private axisCell (row: Row) (column: string) : Cell =
+        match HostPrelude.RowProjection.value row column with
+        | CellValue.Empty -> Cell.Null
+        | CellValue.Text s
+        | CellValue.Decimal s -> Cell.Str s
+        | CellValue.Numeric f ->
+            let whole = System.Math.Truncate f
+
+            if f = whole && abs f <= 9007199254740991.0 then
+                Cell.Str(string (int64 whole))
+            else
+                Cell.Str(string f)
+        | CellValue.Bool b -> Cell.Str(if b then "true" else "false")
+        | CellValue.Date d -> Cell.Str(d.ToString("O", System.Globalization.CultureInfo.InvariantCulture))
+
+    let private classifyPipelineColumns
+        (columns: string list)
+        (rows: Row list)
+        : Result<string option * string list, string> =
+        let hasNumeric (col: string) =
+            rows
+            |> List.exists (fun r ->
+                match HostPrelude.RowProjection.value r col with
+                | CellValue.Numeric _
+                | CellValue.Decimal _ -> true
+                | _ -> false)
+
+        let hasNonNumeric (col: string) =
+            rows
+            |> List.exists (fun r ->
+                match HostPrelude.RowProjection.value r col with
+                | CellValue.Empty
+                | CellValue.Numeric _
+                | CellValue.Decimal _ -> false
+                | _ -> true)
+
+        match columns |> List.distinct with
+        | first :: (_ :: _ as rest) ->
+            if hasNumeric first && not (hasNonNumeric first) then
+                Ok(None, first :: rest)
+            else
+                Ok(Some first, rest)
+        | [ only ] ->
+            if hasNonNumeric only && not (hasNumeric only) then
+                Ok(Some only, [])
+            else
+                Ok(None, [ only ])
+        | [] ->
+            let allCols =
+                rows
+                |> List.collect (Map.toList >> List.map fst)
+                |> List.distinct
+                |> List.sortWith (fun a b -> System.String.CompareOrdinal(a, b))
+
+            let pureNonNumeric =
+                allCols |> List.filter (fun c -> hasNonNumeric c && not (hasNumeric c))
+
+            match pureNonNumeric with
+            | [] -> Ok(None, allCols)
+            | [ xCol ] -> Ok(Some xCol, allCols |> List.filter ((<>) xCol))
+            | many ->
+                Error(
+                    sprintf
+                        "source holds %d non-numeric columns (%s); state column order or project a single category or time column"
+                        many.Length
+                        (String.concat ", " many)
+                )
+
+    let private checkPipelineBudget (inputRows: int64) (steps: int) : Result<unit, string> =
+        let marker = "Transform evaluation budget exceeded"
+
+        if steps > ProjectionPipeline.MaxSteps then
+            Error(sprintf "%s: pipeline steps %d exceeds the limit of %d" marker steps ProjectionPipeline.MaxSteps)
+        elif inputRows > int64 ProjectionPipeline.MaxRows then
+            Error(sprintf "%s: input rows %d exceeds the limit of %d" marker inputRows ProjectionPipeline.MaxRows)
+        elif inputRows * int64 steps > int64 ProjectionPipeline.MaxRowSteps then
+            Error(
+                sprintf
+                    "%s: %d input rows through %d pipeline steps is %d row-steps, over the limit of %d"
+                    marker
+                    inputRows
+                    steps
+                    (inputRows * int64 steps)
+                    ProjectionPipeline.MaxRowSteps
+            )
+        else
+            Ok()
+
+    let private buildColumn (name: string) (ty: ColumnType) (cells: Cell list) : Result<Column, string> =
+        Column.ofCells name ty cells |> Result.mapError ColumnCodec.errorString
+
+    let private inputTable (stepsCount: int) (columns: string list) (rows: Row list) : Result<Table, string> =
+        classifyPipelineColumns columns rows
+        |> Result.bind (fun (xCol, seriesCols) ->
+            let perRow =
+                if List.isEmpty seriesCols then
+                    (if xCol.IsSome then 1 else 0)
+                else
+                    seriesCols.Length
+
+            let unpivotedCount = int64 rows.Length * int64 perRow
+
+            checkPipelineBudget unpivotedCount stepsCount
+            |> Result.bind (fun () ->
+                let xs = ResizeArray<Cell>()
+                let ss = ResizeArray<Cell>()
+                let ps = ResizeArray<Cell>()
+                let vs = ResizeArray<Cell>()
+                let mutable firstErr: string option = None
+
+                let mutable rowIdx = 0
+
+                for row in rows do
+                    if firstErr.IsNone then
+                        let xVal =
+                            match xCol with
+                            | Some col -> axisCell row col
+                            | None -> Cell.Null
+
+                        if List.isEmpty seriesCols then
+                            if xCol.IsSome then
+                                xs.Add xVal
+                                ss.Add Cell.Null
+                                ps.Add Cell.Null
+                                vs.Add Cell.Null
+                        else
+                            let mutable pos = 0
+
+                            for seriesName in seriesCols do
+                                if firstErr.IsNone then
+                                    match number row rowIdx seriesName with
+                                    | Ok numOpt ->
+                                        xs.Add xVal
+                                        ss.Add(Cell.Str seriesName)
+                                        ps.Add(Cell.Int pos)
+
+                                        vs.Add(
+                                            match numOpt with
+                                            | Some f -> Cell.Float f
+                                            | None -> Cell.Null
+                                        )
+                                    | Error e -> firstErr <- Some e
+
+                                pos <- pos + 1
+
+                    rowIdx <- rowIdx + 1
+
+                match firstErr with
+                | Some e -> Error e
+                | None ->
+                    buildColumn "x" StringType (List.ofSeq xs)
+                    |> Result.bind (fun cx ->
+                        buildColumn "series" StringType (List.ofSeq ss)
+                        |> Result.bind (fun cs ->
+                            buildColumn "position" IntType (List.ofSeq ps)
+                            |> Result.bind (fun cp ->
+                                buildColumn "value" FloatType (List.ofSeq vs)
+                                |> Result.map (fun cv ->
+                                    { Schema = pipelineInputSchema
+                                      Columns = [ cx; cs; cp; cv ] }))))))
+
+    let private cellToRowEntry (c: Cell) : obj option =
+        match c with
+        | Cell.Null -> None
+        | Cell.Int i -> Some(Unchecked.nonNull (box i))
+        | Cell.Float f -> Some(Unchecked.nonNull (box f))
+        | Cell.Bool b -> Some(Unchecked.nonNull (box b))
+        | Cell.Str s
+        | Cell.Date s
+        | Cell.Timestamp s -> Some(Unchecked.nonNull (box s))
+        | Cell.Decimal s -> Some(Unchecked.nonNull (box ({ Text = s }: HostPrelude.DecimalCell)))
+        | Cell.Int64 i -> Some(Unchecked.nonNull (box ({ Text = string i }: HostPrelude.DecimalCell)))
+
+    let private tableToRows (table: Table) : Row list =
+        let names = Table.columnNames table
+        let rowCount = Table.rowCount table
+        let cols = names |> List.map (fun n -> n, Table.tryColumn n table)
+
+        [ for i in 0 .. rowCount - 1 ->
+              cols
+              |> List.choose (fun (n, colOpt) ->
+                  let cell =
+                      match colOpt with
+                      | Some c -> Column.cell i c
+                      | None -> Cell.Null
+
+                  cellToRowEntry cell |> Option.map (fun v -> n, v))
+              |> Map.ofList ]
+
+    let private cellKindName (c: Cell) : string =
+        match c with
+        | Cell.Null -> "null"
+        | Cell.Int _ -> "int"
+        | Cell.Float _ -> "float"
+        | Cell.Bool _ -> "bool"
+        | Cell.Str _ -> "string"
+        | Cell.Date _ -> "date"
+        | Cell.Timestamp _ -> "timestamp"
+        | Cell.Decimal _ -> "decimal"
+        | Cell.Int64 _ -> "int64"
+
+    /// Evaluate a `pipeline` page projection (Phase 3368, WIRE_FORMAT §32.10)
+    /// over `source`'s resolved `(rows, columns)` using the caller-supplied
+    /// `evaluate` (`Derivation.PipelineEvaluator`), read through no chart.
+    let evaluatePipeline
+        (evaluate: Derivation.PipelineEvaluator)
+        (key: string)
+        (columns: string list)
+        (rows: Row list)
+        (steps: Fuaran.Compute.Transform list)
+        (output: ProjectionOutput)
+        : Result<obj, string> =
+        let disallowed =
+            steps
+            |> List.tryPick (fun s ->
+                let v = ProjectionPipeline.verbOf s
+
+                if Set.contains v ProjectionPipeline.admittedVerbs then
+                    None
+                else
+                    Some v)
+
+        match disallowed with
+        | Some verb ->
+            Error(
+                sprintf
+                    "pipeline projection '%s' runs disallowed step '%s' (admitted: define, derive, distinct, filter, groupBy, limit, pivot, project, sort, unpivot, window)"
+                    key
+                    verb
+            )
+        | None ->
+            inputTable steps.Length columns rows
+            |> Result.bind (fun input -> evaluate Derivation.noResolve Map.empty steps input)
+            |> Result.bind (fun result ->
+                match output with
+                | ProjectionOutput.Table -> Ok(Unchecked.nonNull (box (tableToRows result)))
+                | ProjectionOutput.Number ->
+                    let rowCount = Table.rowCount result
+                    let names = Table.columnNames result
+
+                    if rowCount = 0 then
+                        Ok(Unchecked.nonNull (box Cell.Null))
+                    elif rowCount = 1 && names.Length = 1 then
+                        let cell =
+                            Table.tryColumn names.[0] result
+                            |> Option.map (Column.cell 0)
+                            |> Option.defaultValue Cell.Null
+
+                        match cell with
+                        | Cell.Null -> Ok(Unchecked.nonNull (box Cell.Null))
+                        | Cell.Float f when System.Double.IsNaN f || System.Double.IsInfinity f ->
+                            Error(sprintf "pipeline projection '%s' (number) produced a non-finite float" key)
+                        | Cell.Float f -> Ok(Unchecked.nonNull (box f))
+                        | Cell.Int i -> Ok(Unchecked.nonNull (box (float i)))
+                        | Cell.Decimal s ->
+                            match DecimalText.tryToFloat s with
+                            | Some f -> Ok(Unchecked.nonNull (box f))
+                            | None ->
+                                Error(
+                                    sprintf
+                                        "pipeline projection '%s' (number) produced decimal '%s' outside the float range"
+                                        key
+                                        s
+                                )
+                        | other ->
+                            Error(
+                                sprintf
+                                    "pipeline projection '%s' (number) produced a %s cell; expected a number"
+                                    key
+                                    (cellKindName other)
+                            )
+                    else
+                        Error(
+                            sprintf
+                                "pipeline projection '%s' (number) yielded %d rows x %d columns; expected 1 row x 1 column (or 0 rows)"
+                                key
+                                rowCount
+                                names.Length
+                        )
+                | ProjectionOutput.Text ->
+                    let rowCount = Table.rowCount result
+                    let names = Table.columnNames result
+
+                    if rowCount = 0 then
+                        Ok(Unchecked.nonNull (box Cell.Null))
+                    elif rowCount = 1 && names.Length = 1 then
+                        let cell =
+                            Table.tryColumn names.[0] result
+                            |> Option.map (Column.cell 0)
+                            |> Option.defaultValue Cell.Null
+
+                        match cell with
+                        | Cell.Null -> Ok(Unchecked.nonNull (box Cell.Null))
+                        | Cell.Str s
+                        | Cell.Date s
+                        | Cell.Timestamp s -> Ok(Unchecked.nonNull (box s))
+                        | other ->
+                            Error(
+                                sprintf
+                                    "pipeline projection '%s' (text) produced a %s cell; cast it to string in the pipeline"
+                                    key
+                                    (cellKindName other)
+                            )
+                    else
+                        Error(
+                            sprintf
+                                "pipeline projection '%s' (text) yielded %d rows x %d columns; expected 1 row x 1 column (or 0 rows)"
+                                key
+                                rowCount
+                                names.Length
+                        ))
+
+    /// The value of a chart-grounded projection `key` (`sum`, `distinct` or
+    /// `difference`) over `rows`, which chart `chart` draws; `columns` is the
+    /// column order the rows' source states (`[]` when it states none), which
+    /// orders the series a chart reads from its rows.
     ///
     /// - `sum` — a float: the total of the column's numbers, empty cells
     ///   skipped (an empty column totals `0`).
@@ -478,6 +831,7 @@ module PageProjection =
                                     )
                                 | _ -> None)
                             :> obj))))
+        | ProjectionKind.Pipeline _ -> Error "pipeline projections run through PageProjection.evaluatePipeline"
 
 [<RequireQualifiedAccess>]
 module PageDocument =
@@ -503,11 +857,26 @@ module PageDocument =
         |> List.distinct
 
     /// Every disagreement between the tree's sources and the sidecar: each
-    /// query naming no request, in tree order, then each request no query
-    /// names, in key order. Empty for a bound document.
+    /// query naming no request, in tree order, then each request neither a
+    /// query in the tree nor the `source` of a projection named by a query in
+    /// the tree names, in key order. Empty for a bound document.
     let defects (doc: PageDocument) : PageDocumentDefect list =
         let reads = queryReads doc.Tree
-        let named = reads |> List.map snd |> Set.ofList
+        let treeNamed = reads |> List.map snd |> Set.ofList
+
+        let projectionSources =
+            doc.Requests
+            |> Map.fold
+                (fun acc key r ->
+                    if Set.contains key treeNamed then
+                        match PageRequest.projection r with
+                        | Ok(Some p) -> Set.add p.Source acc
+                        | _ -> acc
+                    else
+                        acc)
+                Set.empty
+
+        let named = Set.union treeNamed projectionSources
 
         let dangling =
             reads
@@ -568,19 +937,21 @@ module PageDocument =
         PreEmitValidate.pageRuleDefects keys doc.Tree
         @ PreEmitValidate.projectionDefects sources (projections doc) doc.Tree
 
-    /// Compute every projection whose source `results` holds (Phase 3014): each
-    /// one's value, or its refusal naming why, as the outcomes a host folds into
-    /// its sources (`BindingSources.applyOutcomes`) beside its requests' own. A
-    /// projection whose source `results` does not hold is not computed.
+    /// Compute every projection whose source `results` holds (Phase 3014,
+    /// Phase 3368): each one's value, or its refusal naming why, as the
+    /// outcomes a host folds into its sources (`BindingSources.applyOutcomes`)
+    /// beside its requests' own. A projection whose source `results` does not
+    /// hold is not computed.
     ///
-    /// `rowsOf` is the reading of a result the host stored: the rows, and the
-    /// column order their source states (`[]` when it states none), or why the
-    /// result is not rows. The renderer core publishes the one a chart takes of
-    /// the same result (`BindingResolver.resultRows`, Phase 3236); a host passes
-    /// that rather than writing its own. A source the host refused
-    /// (`SourceRefusal`) refuses its projections, naming the source.
+    /// `rowsOf` is the reading of a result the host stored (`BindingResolver.resultRows`,
+    /// Phase 3236), and `evaluate` is the pipeline evaluator handed in for
+    /// `pipeline` projections (`BindingResolver.pagePipelineEvaluator` /
+    /// `BindingResolver.pagePipelineEvaluatorFor`, Phase 3368) so `Fuaran.UI`
+    /// core holds no direct evaluator reference (Phase 2539). A source the host
+    /// refused (`SourceRefusal`) refuses its projections, naming the source.
     let project
         (rowsOf: obj -> Result<Row list * string list, string>)
+        (evaluate: Derivation.PipelineEvaluator)
         (doc: PageDocument)
         (results: Map<string, obj>)
         : SourceOutcome list =
@@ -596,23 +967,38 @@ module PageDocument =
                 Some(refuse (sprintf "its source '%s' was refused: %s" p.Source refused.Reason))
             | Some raw ->
                 Some(
-                    match Map.tryFind p.Node charts, rowsOf raw with
-                    | None, _ -> refuse (sprintf "no chart '%s' draws its source '%s'" p.Node p.Source)
-                    | _, Error reason -> refuse (sprintf "its source '%s' does not read as rows: %s" p.Source reason)
-                    | Some chart, Ok(rows, columns) ->
-                        match PageProjection.evaluate key chart columns rows p with
-                        | Ok value -> Ok(key, value)
-                        | Error reason -> refuse reason
+                    match p.Kind with
+                    | ProjectionKind.Pipeline(steps, output) ->
+                        match rowsOf raw with
+                        | Error reason -> refuse (sprintf "its source '%s' does not read as rows: %s" p.Source reason)
+                        | Ok(rows, columns) ->
+                            match PageProjection.evaluatePipeline evaluate key columns rows steps output with
+                            | Ok value -> Ok(key, value)
+                            | Error reason -> refuse reason
+                    | ProjectionKind.Sum _
+                    | ProjectionKind.Distinct _
+                    | ProjectionKind.Difference _ ->
+                        let nodeId = defaultArg p.Node ""
+
+                        match Map.tryFind nodeId charts, rowsOf raw with
+                        | None, _ -> refuse (sprintf "no chart '%s' draws its source '%s'" nodeId p.Source)
+                        | _, Error reason ->
+                            refuse (sprintf "its source '%s' does not read as rows: %s" p.Source reason)
+                        | Some chart, Ok(rows, columns) ->
+                            match PageProjection.evaluate key chart columns rows p with
+                            | Ok value -> Ok(key, value)
+                            | Error reason -> refuse reason
                 ))
 
-    /// Re-resolve a page after `changes` (Phase 2523, Phase 3014): the host's
-    /// resolver is asked again for exactly the requests that depend on them
-    /// (`BindingSources.reResolve`), and every projection over a request that
-    /// was asked is computed again from its fresh rows (`project`). The
-    /// requests' outcomes come first, then the projections', in key order; a
-    /// projection is never asked of the host.
+    /// Re-resolve a page after `changes` (Phase 2523, Phase 3014, Phase 3368):
+    /// the host's resolver is asked again for exactly the requests that depend
+    /// on them (`BindingSources.reResolve`), and every projection over a
+    /// request that was asked is computed again from its fresh rows (`project`).
+    /// The requests' outcomes come first, then the projections', in key order;
+    /// a projection is never asked of the host.
     let reResolve
         (rowsOf: obj -> Result<Row list * string list, string>)
+        (evaluate: Derivation.PipelineEvaluator)
         (resolve: SourceResolver)
         (check: string -> Fuaran.Core.Schema -> string list)
         (doc: PageDocument)
@@ -621,7 +1007,7 @@ module PageDocument =
         : SourceOutcome list =
         let asked = BindingSources.reResolve resolve check sources changes
         let fresh = (BindingSources.applyOutcomes BindingSources.empty asked).QueryResults
-        asked @ project rowsOf doc fresh
+        asked @ project rowsOf evaluate doc fresh
 
     // ─── the wire form ───────────────────────────────────────────────────────
 

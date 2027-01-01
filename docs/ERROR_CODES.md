@@ -1528,6 +1528,30 @@ chart '{nodeId}' {problem} (Phase 3130)
 grid '{nodeId}' column '{columnLabel}' {problem} (Phase 3363)
 ```
 
+#### `FUARAN220` — Error
+
+`ProjectionPipelineSourceInvalid` (Phase 3368)
+
+```text
+pipeline projection '{projection}' reads '{source}', which is not a non-projection request in the page's sidecar — a pipeline projection derives from the rows of one request in the sidecar and cannot read another projection; name a declared or host request key in requests (Phase 3368)
+```
+
+#### `FUARAN221` — Error
+
+`ProjectionPipelineVerbDisallowed` (Phase 3368)
+
+```text
+pipeline projection '{projection}' runs step '{verb}', which is outside the admitted single-source relational set (define, derive, distinct, filter, groupBy, limit, pivot, project, sort, unpivot, window) — a projection reads only its single source and carries no inline tables or statistical kernels; rewrite the step with the admitted verbs or move the query to a pipeline request (Phase 3368)
+```
+
+#### `FUARAN222` — Error
+
+`ProjectionPipelineBoundExceeded` (Phase 3368)
+
+```text
+pipeline projection '{projection}' declares {steps} steps, over the limit of {maxSteps} (WIRE_FORMAT §32.10) — shorten the pipeline to at most {maxSteps} steps (Phase 3368)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

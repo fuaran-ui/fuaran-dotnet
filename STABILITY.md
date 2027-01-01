@@ -7825,6 +7825,29 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 3368 (bounded `pipeline` page projection over fixed `(x, series, position, value)` columns, read through no chart, `D111`)
+
+**Class: BREAKING (`ProjectionKind` gains `Pipeline of steps: Fuaran.Compute.Transform list * output: ProjectionOutput`, `PageProjection.Node` widens from `string` to `string option` because `pipeline` is read through no chart, and `PageDocument.project` / `PageDocument.reResolve` take `Fuaran.UI.Derivation.PipelineEvaluator` alongside `rowsOf` so `Fuaran.UI` core keeps zero static evaluator calls; rides the standing `0.127.0` breaking draft slot).** Existing pages and all Phase 2522 / 3014 `sum`, `distinct` and `difference` wire payloads and corpus vectors stand byte-for-byte unchanged.
+
+- **New projection kind (`src/Fuaran.UI/{BindingSources.fs,PageDocument.fs,DemandedPage.fs}`, `WIRE_FORMAT.md` §32.2, §32.3, §32.4, §32.7, §32.8, §32.10):**
+  - Added `ProjectionOutput` (`Table` | `Number` | `Text`), `ProjectionPipeline` (`MaxSteps = 64`, `MaxRows = 50_000`, `MaxRowSteps = 500_000`, `admittedVerbs`, `verbOf`), and `ProjectionKind.Pipeline(steps, output)`.
+  - `PageRequest.projection` strictly decodes closed `{kind: "pipeline", output, source, steps}` payloads (refusing undeclared members including `node`, empty `steps`, and `WireInt64` sites). `PageDocument.defects` counts a tree-referenced projection's `source` as named, and `DemandedPage.ofDocument` includes every `pipeline` projection's step `$type`s in `DemandedPage.Verbs` while adding nothing to `Reads`.
+  - `PageProjection.evaluatePipeline` builds the fixed four-column input table `(x: string, series: string, position: int, value: float)` from stated or unstated source columns, enforces the deterministic budget before running `steps`, and extracts `"table"` (`Row list`), `"number"` (`float`, or `Cell.Null` when empty), or `"text"` (`string`, or `Cell.Null` when empty).
+- **Validator rules (`src/Fuaran.UI/PreEmitValidate.fs`, `docs/ERROR_CODES.md`, `validator-coverage.json`):**
+  - Added **`FUARAN220`** (`ProjectionPipelineSourceInvalid`: `source` is not a non-projection request in `requests`), **`FUARAN221`** (`ProjectionPipelineVerbDisallowed`: step `$type` outside the eleven admitted single-source relational verbs), and **`FUARAN222`** (`ProjectionPipelineBoundExceeded`: `steps` exceeds `64`).
+- **Renderer evaluator seam & empty-scalar `Query` absence (`src/Fuaran.UI.Renderer.Core/BindingResolver.fs`):**
+  - Published `BindingResolver.pagePipelineEvaluator` and `BindingResolver.pagePipelineEvaluatorFor` routing through `IComputeEvaluator` (`D110`) with zero static evaluator imports in `Fuaran.UI` or `Fuaran.UI.Renderer.Core`.
+  - `Binding.Query` resolution treats a stored `Cell.Null` as `NotResolved` so an empty scalar `pipeline` answer overwrites any prior figure in `BindingSources.QueryResults` via `applyOutcomes` while rendering clean scalar absence (`"—"` on `Metric.Value`, omitted trend line on `Metric.Trend`, `""` on `TextSource.Bound`).
+
+**What a consumer changes.** Each site is a compile error:
+
+| Before | After |
+|---|---|
+| `PageDocument.project rowsOf doc results` | `PageDocument.project rowsOf BindingResolver.pagePipelineEvaluator doc results` (or `BindingResolver.pagePipelineEvaluatorFor sources`) |
+| `PageDocument.reResolve rowsOf resolve check doc sources changes` | `PageDocument.reResolve rowsOf BindingResolver.pagePipelineEvaluator resolve check doc sources changes` |
+| `p.Node : string` on `PageProjection` | `p.Node : string option` (`Some node` for `Sum`, `Distinct`, `Difference`; `None` for `Pipeline`) |
+| `match p.Kind with Sum _ \| Distinct _ \| Difference _` | add `\| ProjectionKind.Pipeline(steps, output) -> …` |
+
 ### What rides this slot — Phase 3359 (renderer compute-evaluator seam across `Fuaran.UI.Renderer.Core` and browser dynamic-import loader in `Fuaran.UI.Renderer`, `D110`)
 
 **Class: ADDITIVE (introduces `BindingResolver.IComputeEvaluator`, process-default + weak-table `BindingSources`-overridable registry, and `Fuaran.UI.Renderer.ComputeHost` browser dynamic `import()` loader; removes `Fuaran.UI.Query` reference from `Fuaran.UI.Renderer.Core` and adds it to `Fuaran.UI.Renderer.Server` and `Fuaran.UI.Renderer`; rides the standing untagged `0.127.0` draft without raising its class).** `Fuaran.UI.BindingSources` keeps its record field set unchanged, and `.NET` and SSR evaluation remain 100% synchronous with zero caller changes.

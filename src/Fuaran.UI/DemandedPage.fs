@@ -49,7 +49,7 @@ type DemandedPage =
     {
         /// The tables the requests of declared kinds read.
         Reads: DemandedRead list
-        /// The verbs the pipeline requests run.
+        /// The verbs the pipeline requests and `pipeline` projections run.
         Verbs: string list
         /// The wire kind of every node the tree holds, at any position.
         Kinds: string list
@@ -169,6 +169,10 @@ module DemandedPage =
                     | Ok reach -> reach
                     | Error _ -> None)
 
+            let projectionVerbs =
+                PageDocument.projections doc
+                |> List.collect (fun (_, p) -> PageProjection.verbs p)
+
             let kinds = ResizeArray<string>()
             kindsOf kinds doc.Tree
             let capabilities, endpoints = reachOf (Generated.encodeNodeJson doc.Tree)
@@ -180,7 +184,7 @@ module DemandedPage =
                         { Table = r.Table
                           Metrics = r.Metrics
                           Levels = r.Levels })
-                  Verbs = reaches |> List.collect _.Verbs
+                  Verbs = (reaches |> List.collect _.Verbs) @ projectionVerbs
                   Kinds = List.ofSeq kinds
                   Capabilities = capabilities
                   Endpoints = endpoints

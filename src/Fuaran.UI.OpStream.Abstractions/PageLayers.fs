@@ -575,7 +575,7 @@ module PageDocument =
     /// The rules over one prefix of the fold — the rules a page is signed under
     /// (`SignedPage.sign`): the codec's binding rule, then the page-document
     /// rules (`PageDocument.ruleDefects`: FUARAN166 / FUARAN167, and the
-    /// projection rules FUARAN181–183).
+    /// projection rules FUARAN181–183, FUARAN220–222).
     let private check (layer: string option) (doc: PageDocument) : Result<unit, FoldRefusal> =
         match Fuaran.UI.PageDocument.validate doc with
         | Error r -> Error(FoldRefusal.Invalid(layer, r))

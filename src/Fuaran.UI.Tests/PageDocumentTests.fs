@@ -205,8 +205,623 @@ let private stored ((rows, columns): Row list * string list) : obj =
             )
         )
 
-/// The reading of a stored result every host passes: the published one.
+/// The reading of a stored result and the pipeline evaluator every host passes:
+/// the published ones (`Fuaran.UI.Renderer.Core`).
 let private rowsOf = Fuaran.UI.Renderer.BindingResolver.resultRows
+let private evalPipeline = Fuaran.UI.Renderer.BindingResolver.pagePipelineEvaluator
+
+// ─── Phase 3368 — two whole cards as signed stored pages (Task 3) ────────────
+
+module WholeCardPipelineFixture =
+
+    open Fuaran.Compute
+
+    let private gbp0 = CellFormat.Currency("GBP", Some 0, None)
+    let private pct1 = CellFormat.Percent(Some 1, None)
+
+    let boundText (queryName: string) : TextSource =
+        TextSource.Bound(Binding.Query(queryName, unbox, None))
+
+    let queryFloat (queryName: string) : Binding<float> = Binding.Query(queryName, unbox, None)
+
+    let queryRows (queryName: string) : Binding<Row seq> = Binding.Query(queryName, unbox, None)
+
+    let pipelineRequestJson (source: string) (output: string) (steps: Transform list) : JVal =
+        JObj
+            [ "kind", JStr "projection"
+              "payload",
+              JObj
+                  [ "kind", JStr "pipeline"
+                    "output", JStr output
+                    "source", JStr source
+                    "steps", JArr(steps |> List.map DataFrameCodec.encodeTransform) ] ]
+
+    let presentationJson (kind: string) (subjectLevel: string) (dependsOn: string list) : JVal =
+        JObj
+            [ "dependsOn", JArr(dependsOn |> List.map JStr)
+              "kind", JStr "presentation"
+              "payload",
+              JObj
+                  [ "kind", JStr kind
+                    "metrics", JArr [ JStr "revenue" ]
+                    "subjectLevel", JStr subjectLevel
+                    "tableId", JStr "sales.site" ] ]
+
+    let gridColumn (field: string) (label: string) (fmt: CellFormat) : ColumnErased<obj> =
+        { Defaults.columnErased with
+            Field = Some field
+            Format = fmt
+            Label = label }
+
+    let dataGridNode
+        (id: string)
+        (rowKeyField: string)
+        (source: Binding<Row seq>)
+        (columns: ColumnErased<obj> list)
+        : Node<obj> =
+        { (Fuaran.text id "") with
+            Kind =
+                NodeKind.DataGrid
+                    { Defaults.dataGrid with
+                        Columns = columns
+                        RowKeyField = Some rowKeyField
+                        Source = source } }
+
+    /// Stored compared-breakdown card (1 chart, 1 presentation request, 6 pipeline projections).
+    let comparedBreakdownStoredPageJson: string =
+        let tree: Node<obj> =
+            Fuaran.box
+                "compared-breakdown-card"
+                { Defaults.box with
+                    Role = BoxRole.Section
+                    Children =
+                        [ Fuaran.heading
+                              "compared-breakdown-title"
+                              { Defaults.heading with
+                                  Level = 2
+                                  Text = TextSource.Literal "Revenue by store" }
+                          Fuaran.metric
+                              "compared-breakdown-headline"
+                              { Defaults.metric with
+                                  Label = boundText "headline-label"
+                                  Value = queryFloat "headline-total"
+                                  Format = gbp0
+                                  Trend = Some(queryFloat "headline-change")
+                                  TrendFormat = Some pct1
+                                  Subtext = Some(boundText "headline-against") }
+                          Fuaran.chart
+                              "compared-breakdown-chart"
+                              { Defaults.chart with
+                                  Kind = ChartKind.Bar
+                                  Source = Binding.Query("comparison", unbox, Some [ "day" ])
+                                  XField = "subject"
+                                  YFields = []
+                                  Title = Some(TextSource.Literal "Store comparison") }
+                          Fuaran.heading
+                              "compared-breakdown-table-heading"
+                              { Defaults.heading with
+                                  Level = 4
+                                  Text = boundText "changes-heading" }
+                          dataGridNode
+                              "compared-breakdown-changes"
+                              "subject"
+                              (queryRows "change-rows")
+                              [ gridColumn "subject" "Store" CellFormat.None
+                                gridColumn "before" "Previous" gbp0
+                                gridColumn "day" "Selected" gbp0
+                                gridColumn "change" "Change" pct1 ] ] }
+
+        let posEq (p: int) = Binary(Eq, Col "position", Lit(Int p))
+
+        let headlineTotalSteps =
+            [ Filter(posEq 1)
+              GroupBy(
+                  [],
+                  [ { Fn = Sum
+                      Of = "value"
+                      Name = "total"
+                      Weight = None } ]
+              ) ]
+
+        let headlineChangeSteps =
+            [ Derive("before", Case([ posEq 0, Col "value" ], Lit Null))
+              Derive("day", Case([ posEq 1, Col "value" ], Lit Null))
+              GroupBy(
+                  [],
+                  [ { Fn = Sum
+                      Of = "before"
+                      Name = "before"
+                      Weight = None }
+                    { Fn = Sum
+                      Of = "day"
+                      Name = "day"
+                      Weight = None } ]
+              )
+              Filter(Binary(Ne, Col "before", Lit(Float 0.0)))
+              Derive("change", Binary(Div, Binary(Sub, Col "day", Col "before"), Col "before"))
+              Project [ "change", "change" ] ]
+
+        let datedSeriesLabelSteps (pos: int) (prefix: string) =
+            [ Filter(posEq pos)
+              Limit(Slot.Lit 1, Slot.Lit 0)
+              Derive("label", ApplyFn(Concat, [ Lit(Str prefix); Col "series" ]))
+              Project [ "label", "label" ] ]
+
+        let changesHeadingSteps =
+            [ Derive("beforeDate", Case([ posEq 0, Col "series" ], Lit Null))
+              Derive("dayDate", Case([ posEq 1, Col "series" ], Lit Null))
+              GroupBy(
+                  [],
+                  [ { Fn = Max
+                      Of = "beforeDate"
+                      Name = "beforeDate"
+                      Weight = None }
+                    { Fn = Max
+                      Of = "dayDate"
+                      Name = "dayDate"
+                      Weight = None } ]
+              )
+              Derive("heading", ApplyFn(Concat, [ Col "dayDate"; Lit(Str " against "); Col "beforeDate" ]))
+              Project [ "heading", "heading" ] ]
+
+        let changeRowsSteps =
+            [ Derive("before", Case([ posEq 0, Col "value" ], Lit Null))
+              Derive("day", Case([ posEq 1, Col "value" ], Lit Null))
+              GroupBy(
+                  [ "x" ],
+                  [ { Fn = Max
+                      Of = "before"
+                      Name = "before"
+                      Weight = None }
+                    { Fn = Max
+                      Of = "day"
+                      Name = "day"
+                      Weight = None } ]
+              )
+              Filter(Binary(And, Not(IsNull(Col "before")), Not(IsNull(Col "day"))))
+              Derive(
+                  "change",
+                  Case(
+                      [ Binary(Ne, Col "before", Lit(Float 0.0)),
+                        Binary(Div, Binary(Sub, Col "day", Col "before"), Col "before") ],
+                      Lit Null
+                  )
+              )
+              Project [ "x", "subject"; "before", "before"; "day", "day"; "change", "change" ] ]
+
+        let requests =
+            JObj
+                [ "change-rows", pipelineRequestJson "comparison" "table" changeRowsSteps
+                  "changes-heading", pipelineRequestJson "comparison" "text" changesHeadingSteps
+                  "comparison", presentationJson "comparison" "store" [ "day" ]
+                  "headline-against", pipelineRequestJson "comparison" "text" (datedSeriesLabelSteps 0 "against ")
+                  "headline-change", pipelineRequestJson "comparison" "number" headlineChangeSteps
+                  "headline-label", pipelineRequestJson "comparison" "text" (datedSeriesLabelSteps 1 "Total, ")
+                  "headline-total", pipelineRequestJson "comparison" "number" headlineTotalSteps ]
+
+        let docJson =
+            JObj
+                [ "kind", JStr "pageDocument"
+                  "provenance",
+                  (match Canonical.read provenance with
+                   | Ok p -> p
+                   | Error e -> failwithf "%A" e)
+                  "requests", requests
+                  "tree", Generated.encodeNodeJson tree
+                  "version", JInt 1 ]
+
+        Canonical.write Rendering.CrossHost docJson
+
+    /// Compiled twin of the compared-breakdown card, built directly from the day's resolved facts.
+    let compiledComparedBreakdownCard ((rows, columns): Row list * string list) : Node<obj> * BindingSources =
+        let series =
+            match columns with
+            | _ :: rest -> rest
+            | [] -> failwith "expected stated columns on compiled comparison facts"
+
+        let beforeDate, dayDate =
+            match series with
+            | [ b; d ] -> b, d
+            | other -> failwithf "expected 2 comparison dates, got %A" other
+
+        let num (row: Row) (col: string) =
+            match Map.tryFind col row with
+            | Some(:? float as f) -> Some f
+            | _ -> None
+
+        let beforeTotal =
+            rows |> List.sumBy (fun r -> num r beforeDate |> Option.defaultValue 0.0)
+
+        let dayTotal =
+            rows |> List.sumBy (fun r -> num r dayDate |> Option.defaultValue 0.0)
+
+        let totalChange =
+            if beforeTotal = 0.0 then
+                None
+            else
+                Some((dayTotal - beforeTotal) / beforeTotal)
+
+        let changeRows: Row list =
+            rows
+            |> List.choose (fun r ->
+                match Map.tryFind "subject" r, num r beforeDate, num r dayDate with
+                | Some subj, Some b, Some d ->
+                    let baseRow = Map.ofList [ "subject", subj; "before", cell b; "day", cell d ]
+
+                    Some(
+                        if b = 0.0 then
+                            baseRow
+                        else
+                            Map.add "change" (cell ((d - b) / b)) baseRow
+                    )
+                | _ -> None)
+
+        let tree: Node<obj> =
+            Fuaran.box
+                "compared-breakdown-card"
+                { Defaults.box with
+                    Role = BoxRole.Section
+                    Children =
+                        [ Fuaran.heading
+                              "compared-breakdown-title"
+                              { Defaults.heading with
+                                  Level = 2
+                                  Text = TextSource.Literal "Revenue by store" }
+                          Fuaran.metric
+                              "compared-breakdown-headline"
+                              { Defaults.metric with
+                                  Label = TextSource.Literal("Total, " + dayDate)
+                                  Value = Binding.Static(Some dayTotal)
+                                  Format = gbp0
+                                  Trend = Some(Binding.Static totalChange)
+                                  TrendFormat = Some pct1
+                                  Subtext = Some(TextSource.Literal("against " + beforeDate)) }
+                          Fuaran.chart
+                              "compared-breakdown-chart"
+                              { Defaults.chart with
+                                  Kind = ChartKind.Bar
+                                  Source = Binding.Query("comparison", unbox, Some [ "day" ])
+                                  XField = "subject"
+                                  YFields = [ beforeDate; dayDate ]
+                                  Title = Some(TextSource.Literal "Store comparison") }
+                          Fuaran.heading
+                              "compared-breakdown-table-heading"
+                              { Defaults.heading with
+                                  Level = 4
+                                  Text = TextSource.Literal(dayDate + " against " + beforeDate) }
+                          dataGridNode
+                              "compared-breakdown-changes"
+                              "subject"
+                              (Binding.Static(Some(Seq.ofList changeRows)))
+                              [ gridColumn "subject" "Store" CellFormat.None
+                                gridColumn "before" "Previous" gbp0
+                                gridColumn "day" "Selected" gbp0
+                                gridColumn "change" "Change" pct1 ] ] }
+
+        let sources =
+            { BindingSources.empty with
+                QueryResults = Map.ofList [ "comparison", stored (rows, columns) ] }
+
+        tree, sources
+
+    /// Stored trend card (1 chart, 1 presentation request, 6 pipeline projections).
+    let trendStoredPageJson: string =
+        let tree: Node<obj> =
+            Fuaran.box
+                "trend-card"
+                { Defaults.box with
+                    Role = BoxRole.Section
+                    Children =
+                        [ Fuaran.heading
+                              "trend-title"
+                              { Defaults.heading with
+                                  Level = 2
+                                  Text = TextSource.Literal "Daily revenue by site" }
+                          Fuaran.metric
+                              "trend-headline"
+                              { Defaults.metric with
+                                  Label = boundText "headline-label"
+                                  Value = queryFloat "headline-total"
+                                  Format = gbp0
+                                  Trend = Some(queryFloat "headline-change")
+                                  TrendFormat = Some pct1
+                                  Subtext = Some(boundText "headline-against") }
+                          Fuaran.heading
+                              "trend-legend-heading"
+                              { Defaults.heading with
+                                  Level = 4
+                                  Text = boundText "legend-heading" }
+                          dataGridNode
+                              "trend-legend"
+                              "site"
+                              (queryRows "legend-rows")
+                              [ gridColumn "site" "Site" CellFormat.None; gridColumn "value" "Revenue" gbp0 ]
+                          Fuaran.chart
+                              "trend-chart"
+                              { Defaults.chart with
+                                  Kind = ChartKind.Line
+                                  Source = Binding.Query("trend", unbox, Some [ "day"; "range" ])
+                                  XField = "day"
+                                  XScale = Some ChartXScale.Temporal
+                                  YFields = []
+                                  Title = Some(TextSource.Literal "Site trend") } ] }
+
+        let lastDayWindow: WindowSpec =
+            { PartitionBy = []
+              OrderBy = [ "x", Desc ]
+              Fn = CumulMax
+              Of = "x"
+              As = "lastDay" }
+
+        let headlineTotalSteps =
+            [ GroupBy(
+                  [ "x" ],
+                  [ { Fn = Sum
+                      Of = "value"
+                      Name = "total"
+                      Weight = None } ]
+              )
+              Sort [ Slot.Lit "x", Desc ]
+              Limit(Slot.Lit 1, Slot.Lit 0)
+              Project [ "total", "total" ] ]
+
+        let headlineLabelSteps (prefix: string) =
+            [ Filter(Not(IsNull(Col "x")))
+              GroupBy(
+                  [],
+                  [ { Fn = Max
+                      Of = "x"
+                      Name = "day"
+                      Weight = None } ]
+              )
+              Filter(Not(IsNull(Col "day")))
+              Derive("label", ApplyFn(Concat, [ Lit(Str prefix); Col "day" ]))
+              Project [ "label", "label" ] ]
+
+        let headlineChangeSteps =
+            [ GroupBy(
+                  [ "x" ],
+                  [ { Fn = Sum
+                      Of = "value"
+                      Name = "total"
+                      Weight = None } ]
+              )
+              Window lastDayWindow
+              Derive("daysBack", ApplyFn(DateDiffDays, [ Col "x"; Col "lastDay" ]))
+              Derive("now", Case([ Binary(Eq, Col "daysBack", Lit(Int 0)), Col "total" ], Lit Null))
+              Derive("before", Case([ Binary(Eq, Col "daysBack", Lit(Int 7)), Col "total" ], Lit Null))
+              GroupBy(
+                  [],
+                  [ { Fn = Sum
+                      Of = "now"
+                      Name = "now"
+                      Weight = None }
+                    { Fn = Count
+                      Of = "before"
+                      Name = "hasBefore"
+                      Weight = None }
+                    { Fn = Sum
+                      Of = "before"
+                      Name = "before"
+                      Weight = None } ]
+              )
+              Filter(Binary(And, Binary(Gt, Col "hasBefore", Lit(Int 0)), Binary(Ne, Col "before", Lit(Float 0.0))))
+              Derive("change", Binary(Div, Binary(Sub, Col "now", Col "before"), Col "before"))
+              Project [ "change", "change" ] ]
+
+        let headlineAgainstSteps =
+            [ GroupBy(
+                  [ "x" ],
+                  [ { Fn = Count
+                      Of = "value"
+                      Name = "n"
+                      Weight = None } ]
+              )
+              Window lastDayWindow
+              Filter(Binary(Eq, ApplyFn(DateDiffDays, [ Col "x"; Col "lastDay" ]), Lit(Int 7)))
+              Derive("label", ApplyFn(Concat, [ Lit(Str "against "); Col "x" ]))
+              Project [ "label", "label" ]
+              Limit(Slot.Lit 1, Slot.Lit 0) ]
+
+        let legendRowsSteps =
+            [ Window lastDayWindow
+              Filter(Binary(And, Binary(Eq, Col "x", Col "lastDay"), Not(IsNull(Col "value"))))
+              Sort [ Slot.Lit "position", Asc ]
+              Project [ "series", "site"; "value", "value" ] ]
+
+        let requests =
+            JObj
+                [ "headline-against", pipelineRequestJson "trend" "text" headlineAgainstSteps
+                  "headline-change", pipelineRequestJson "trend" "number" headlineChangeSteps
+                  "headline-label", pipelineRequestJson "trend" "text" (headlineLabelSteps "All sites, ")
+                  "headline-total", pipelineRequestJson "trend" "number" headlineTotalSteps
+                  "legend-heading", pipelineRequestJson "trend" "text" (headlineLabelSteps "On ")
+                  "legend-rows", pipelineRequestJson "trend" "table" legendRowsSteps
+                  "trend", presentationJson "trend" "site" [ "day"; "range" ] ]
+
+        let docJson =
+            JObj
+                [ "kind", JStr "pageDocument"
+                  "provenance",
+                  (match Canonical.read provenance with
+                   | Ok p -> p
+                   | Error e -> failwithf "%A" e)
+                  "requests", requests
+                  "tree", Generated.encodeNodeJson tree
+                  "version", JInt 1 ]
+
+        Canonical.write Rendering.CrossHost docJson
+
+    /// Compiled twin of the trend card, built directly from the day's resolved facts.
+    let compiledTrendCard ((rows, columns): Row list * string list) : Node<obj> * BindingSources =
+        let sites =
+            match columns with
+            | _ :: rest -> rest
+            | [] -> failwith "expected stated columns on compiled trend facts"
+
+        let num (row: Row) (col: string) =
+            match Map.tryFind col row with
+            | Some(:? float as f) -> Some f
+            | _ -> None
+
+        let lastRow = List.last rows
+        let lastDay = string lastRow.["day"]
+
+        let lastTotal =
+            sites |> List.sumBy (fun s -> num lastRow s |> Option.defaultValue 0.0)
+
+        let weekBeforeIso =
+            DateTime
+                .ParseExact(lastDay, "yyyy-MM-dd", Globalization.CultureInfo.InvariantCulture)
+                .AddDays(-7.0)
+                .ToString("yyyy-MM-dd", Globalization.CultureInfo.InvariantCulture)
+
+        let beforeRow = rows |> List.tryFind (fun r -> string r.["day"] = weekBeforeIso)
+
+        let change =
+            beforeRow
+            |> Option.bind (fun r ->
+                let b = sites |> List.sumBy (fun s -> num r s |> Option.defaultValue 0.0)
+                if b = 0.0 then None else Some((lastTotal - b) / b))
+
+        let againstText =
+            beforeRow
+            |> Option.map (fun _ -> "against " + weekBeforeIso)
+            |> Option.defaultValue ""
+
+        let legendRows: Row list =
+            sites
+            |> List.choose (fun s ->
+                num lastRow s
+                |> Option.map (fun v -> Map.ofList [ "site", cell s; "value", cell v ]))
+
+        let tree: Node<obj> =
+            Fuaran.box
+                "trend-card"
+                { Defaults.box with
+                    Role = BoxRole.Section
+                    Children =
+                        [ Fuaran.heading
+                              "trend-title"
+                              { Defaults.heading with
+                                  Level = 2
+                                  Text = TextSource.Literal "Daily revenue by site" }
+                          Fuaran.metric
+                              "trend-headline"
+                              { Defaults.metric with
+                                  Label = TextSource.Literal("All sites, " + lastDay)
+                                  Value = Binding.Static(Some lastTotal)
+                                  Format = gbp0
+                                  Trend = Some(Binding.Static change)
+                                  TrendFormat = Some pct1
+                                  Subtext = Some(TextSource.Literal againstText) }
+                          Fuaran.heading
+                              "trend-legend-heading"
+                              { Defaults.heading with
+                                  Level = 4
+                                  Text = TextSource.Literal("On " + lastDay) }
+                          dataGridNode
+                              "trend-legend"
+                              "site"
+                              (Binding.Static(Some(Seq.ofList legendRows)))
+                              [ gridColumn "site" "Site" CellFormat.None; gridColumn "value" "Revenue" gbp0 ]
+                          Fuaran.chart
+                              "trend-chart"
+                              { Defaults.chart with
+                                  Kind = ChartKind.Line
+                                  Source = Binding.Query("trend", unbox, Some [ "day"; "range" ])
+                                  XField = "day"
+                                  XScale = Some ChartXScale.Temporal
+                                  YFields = sites
+                                  Title = Some(TextSource.Literal "Site trend") } ] }
+
+        let sources =
+            { BindingSources.empty with
+                QueryResults = Map.ofList [ "trend", stored (rows, columns) ] }
+
+        tree, sources
+
+    /// Minimal chartless KPI stored page reading a single `pipeline` projection
+    /// (`figure`) over a `presentation` request (`facts`), used by corpus
+    /// shape/rule vectors and chartless KPI tests.
+    let chartlessPipelinePage (output: string) (steps: Transform list) : string =
+        let tree: Node<obj> =
+            if output = "text" then
+                Fuaran.heading
+                    "kpi-heading"
+                    { Defaults.heading with
+                        Level = 3
+                        Text = boundText "figure" }
+            else
+                Fuaran.metric
+                    "kpi-metric"
+                    { Defaults.metric with
+                        Label = TextSource.Literal "Revenue"
+                        Value = queryFloat "figure"
+                        Format = gbp0 }
+
+        let requests =
+            JObj
+                [ "facts", presentationJson "breakdown" "store" [ "day" ]
+                  "figure", pipelineRequestJson "facts" output steps ]
+
+        let docJson =
+            JObj
+                [ "kind", JStr "pageDocument"
+                  "provenance",
+                  (match Canonical.read provenance with
+                   | Ok p -> p
+                   | Error e -> failwithf "%A" e)
+                  "requests", requests
+                  "tree", Generated.encodeNodeJson tree
+                  "version", JInt 1 ]
+
+        Canonical.write Rendering.CrossHost docJson
+
+    let comparedDay1Facts: Row list * string list =
+        [ Map.ofList [ "subject", cell "north"; "2024-09-08", cell 100.0; "2024-09-09", cell 120.0 ]
+          Map.ofList [ "subject", cell "south"; "2024-09-08", cell 0.0; "2024-09-09", cell 30.0 ]
+          Map.ofList [ "subject", cell "east"; "2024-09-09", cell 15.0 ] ],
+        [ "subject"; "2024-09-08"; "2024-09-09" ]
+
+    let comparedDay2Facts: Row list * string list =
+        [ Map.ofList [ "subject", cell "north"; "2024-09-09", cell 120.0; "2024-09-10", cell 150.0 ]
+          Map.ofList [ "subject", cell "south"; "2024-09-09", cell 30.0; "2024-09-10", cell 45.0 ]
+          Map.ofList [ "subject", cell "east"; "2024-09-09", cell 15.0; "2024-09-10", cell 25.0 ]
+          Map.ofList [ "subject", cell "west"; "2024-09-09", cell 35.0; "2024-09-10", cell 40.0 ] ],
+        [ "subject"; "2024-09-09"; "2024-09-10" ]
+
+    let trendDay1Facts: Row list * string list =
+        [ Map.ofList
+              [ "day", cell "2024-09-02"
+                "north", cell 100.0
+                "south", cell 50.0
+                "east", cell 30.0 ]
+          Map.ofList
+              [ "day", cell "2024-09-05"
+                "north", cell 110.0
+                "south", cell 55.0
+                "east", cell 35.0 ]
+          Map.ofList
+              [ "day", cell "2024-09-09"
+                "north", cell 120.0
+                "south", cell 60.0
+                "east", cell 36.0 ] ],
+        [ "day"; "north"; "south"; "east" ]
+
+    let sumValueSteps: Transform list =
+        [ GroupBy(
+              [],
+              [ { Fn = Sum
+                  Of = "value"
+                  Name = "total"
+                  Weight = None } ]
+          ) ]
+
+    let disallowedJoinStep: JVal =
+        DataFrameCodec.encodeTransform (Join(Ref "other", [ "x", "x" ], Inner))
+
+    let disallowedUnionStep: JVal = DataFrameCodec.encodeTransform (Union(Ref "other"))
 
 // ─── the corpus family ───────────────────────────────────────────────────────
 
@@ -225,7 +840,9 @@ module Vectors =
         [ "presentation-page", presentationPage
           "pipeline-page", pipelinePage
           "derived-series-page", derivedSeriesPage
-          "projection-page", projectionPage ]
+          "projection-page", projectionPage
+          "pipeline-projection-page", WholeCardPipelineFixture.comparedBreakdownStoredPageJson
+          "trend-pipeline-projection-page", WholeCardPipelineFixture.trendStoredPageJson ]
 
     /// Documents decode refuses: (id, input).
     let rejects =
@@ -269,10 +886,24 @@ module Vectors =
           "projection-relative-false",
           headlineAs
               """{"from":{"series":0},"kind":"difference","node":"store-breakdown","relative":false,"source":"breakdown","to":{"series":0}}"""
-          "projection-without-source", headlineAs """{"kind":"sum","node":"store-breakdown","of":{"field":"revenue"}}""" ]
+          "projection-without-source", headlineAs """{"kind":"sum","node":"store-breakdown","of":{"field":"revenue"}}"""
+          "pipeline-projection-with-node",
+          headlineAs
+              """{"kind":"pipeline","node":"store-breakdown","output":"number","source":"breakdown","steps":[{"$type":"distinct"}]}"""
+          "pipeline-projection-empty-steps",
+          headlineAs """{"kind":"pipeline","output":"number","source":"breakdown","steps":[]}"""
+          "pipeline-projection-unknown-output",
+          headlineAs """{"kind":"pipeline","output":"scalar","source":"breakdown","steps":[{"$type":"distinct"}]}"""
+          "pipeline-projection-without-steps",
+          headlineAs """{"kind":"pipeline","output":"number","source":"breakdown"}"""
+          "pipeline-projection-int64-step",
+          headlineAs
+              """{"kind":"pipeline","output":"table","source":"breakdown","steps":[{"$type":"derive","expr":{"$type":"cast","expr":{"$type":"col","name":"value"},"type":"int64"},"name":"big"}]}""" ]
 
     /// Documents decode accepts and the page rules refuse: (id, input).
     let rules =
+        let steps65 = String.concat "," (List.replicate 65 """{"$type":"distinct"}""")
+
         [ "chart-inline-rows", pageWith chartInlineRows []
           "metric-on-state", pageWith metricOnState []
           "grid-static-rows", pageWith gridStaticRows []
@@ -291,14 +922,45 @@ module Vectors =
           headlineAs """{"kind":"sum","node":"store-breakdown","of":{"field":"subject"},"source":"breakdown"}"""
           "projection-difference-from-the-axis",
           headlineAs
-              """{"from":{"field":"subject"},"kind":"difference","node":"store-breakdown","source":"breakdown","to":{"field":"region"}}""" ]
+              """{"from":{"field":"subject"},"kind":"difference","node":"store-breakdown","source":"breakdown","to":{"field":"region"}}"""
+          "pipeline-projection-over-a-projection",
+          headlineAs """{"kind":"pipeline","output":"table","source":"change","steps":[{"$type":"distinct"}]}"""
+          "pipeline-projection-source-absent",
+          documentOf
+              """{"id":"m","kind":{"$type":"Metric","label":"Revenue","value":{"$type":"Query","name":"figure"}}}"""
+              """{"figure":{"kind":"projection","payload":{"kind":"pipeline","output":"number","source":"missing","steps":[{"$type":"distinct"}]}}}"""
+              provenance
+          "pipeline-projection-disallowed-join",
+          headlineAs (
+              Canonical.write
+                  Rendering.CrossHost
+                  (JObj
+                      [ "kind", JStr "pipeline"
+                        "output", JStr "table"
+                        "source", JStr "breakdown"
+                        "steps", JArr [ WholeCardPipelineFixture.disallowedJoinStep ] ])
+          )
+          "pipeline-projection-disallowed-union",
+          headlineAs (
+              Canonical.write
+                  Rendering.CrossHost
+                  (JObj
+                      [ "kind", JStr "pipeline"
+                        "output", JStr "table"
+                        "source", JStr "breakdown"
+                        "steps", JArr [ WholeCardPipelineFixture.disallowedUnionStep ] ])
+          )
+          "pipeline-projection-exceeds-step-bound",
+          headlineAs (sprintf """{"kind":"pipeline","output":"table","source":"breakdown","steps":[%s]}""" steps65) ]
 
-    /// Phase 3014 - documents the page-document validator mode (`validatePage`)
-    /// passes whole: (id, input). The card's charts re-resolve on `range`, a
-    /// state key no Filters chip declares (WIRE_FORMAT 32.1).
+    /// Phase 3014 / Phase 3368 - documents the page-document validator mode
+    /// (`validatePage`) passes whole: (id, input). The card's charts re-resolve
+    /// on `range` / `day`, state keys no Filters chip declares (WIRE_FORMAT 32.1).
     let validates =
         [ "depends-on-names-a-state-key", presentationPage
-          "projection-page", projectionPage ]
+          "projection-page", projectionPage
+          "pipeline-projection-page", WholeCardPipelineFixture.comparedBreakdownStoredPageJson
+          "trend-pipeline-projection-page", WholeCardPipelineFixture.trendStoredPageJson ]
 
     let private rowsJson ((rows, columns): Row list * string list) : JVal =
         let cellJson (v: obj) =
@@ -315,46 +977,100 @@ module Vectors =
                   |> List.map (fun r -> JObj(r |> Map.toList |> List.map (fun (k, v) -> k, cellJson v)))
               ) ]
 
-    let private valueJson (v: obj) : JVal =
+    let private valueJson (v: obj) : JVal option =
         let cellJson (c: obj) =
             match c with
             | :? string as t -> JStr t
             | :? float as f -> JFloat f
+            | :? int as i -> JInt i
+            | :? bool as b -> JBool b
+            | :? HostPrelude.DecimalCell as d -> JStr d.Text
             | other -> failwithf "a projected cell the vector cannot carry: %A" other
 
         match v with
-        | :? float as f -> JFloat f
+        | :? Cell as c when c = Cell.Null -> None
+        | :? float as f -> Some(JFloat f)
+        | :? string as t -> Some(JStr t)
         | :? (Row list) as rows ->
-            JArr(
-                rows
-                |> List.map (fun r -> JObj(r |> Map.toList |> List.map (fun (k, c) -> k, cellJson c)))
+            Some(
+                JArr(
+                    rows
+                    |> List.map (fun r -> JObj(r |> Map.toList |> List.map (fun (k, c) -> k, cellJson c)))
+                )
             )
         | other -> failwithf "a projected value the vector cannot carry: %A" other
 
     let private outcomeJson (o: SourceOutcome) : JVal =
         match o with
-        | Ok(key, v) -> JObj [ "key", JStr key; "value", valueJson v ]
+        | Ok(key, v) ->
+            match valueJson v with
+            | Some jv -> JObj [ "key", JStr key; "value", jv ]
+            | None -> JObj [ "key", JStr key ]
         | Error r -> JObj [ "key", JStr r.Source; "refused", JStr r.Reason ]
 
-    /// Phase 3014 - the projection page computed over resolved rows: (id, the
-    /// sources the host resolved, by key).
-    let projects =
-        [ "the-card", [ "breakdown", breakdownRows; "comparison", comparisonRows ]
+    /// Phase 3014 / Phase 3368 - a stored page's projections computed over
+    /// resolved rows: (id, pageJson, the sources the host resolved, by key).
+    let projects: (string * string * (string * (Row list * string list)) list) list =
+        [ "the-card", projectionPage, [ "breakdown", breakdownRows; "comparison", comparisonRows ]
           "a-subject-twice",
+          projectionPage,
           [ "comparison",
             (fst comparisonRows
              @ [ Map.ofList [ "subject", cell "north"; "2026-10-29", cell 80.0; "2026-10-30", cell 60.0 ] ],
              snd comparisonRows) ]
           "series-in-the-stated-column-order",
+          projectionPage,
           [ "comparison", (fst comparisonRows, [ "subject"; "2026-10-30"; "2026-10-29" ]) ]
-          "series-in-ordinal-order-when-no-columns-are-stated", [ "comparison", (fst comparisonRows, []) ]
+          "series-in-ordinal-order-when-no-columns-are-stated",
+          projectionPage,
+          [ "comparison", (fst comparisonRows, []) ]
           "a-non-number-in-a-summed-column",
+          projectionPage,
           [ "breakdown",
             (fst breakdownRows
              @ [ Map.ofList [ "subject", cell "west"; "revenue", cell "n/a" ] ],
              []) ]
           "a-comparison-with-one-series",
-          [ "comparison", ([ Map.ofList [ "subject", cell "north"; "2026-10-30", cell 1.0 ] ], []) ] ]
+          projectionPage,
+          [ "comparison", ([ Map.ofList [ "subject", cell "north"; "2026-10-30", cell 1.0 ] ], []) ]
+          "pipeline-compared-breakdown-day-1",
+          WholeCardPipelineFixture.comparedBreakdownStoredPageJson,
+          [ "comparison", WholeCardPipelineFixture.comparedDay1Facts ]
+          "pipeline-compared-breakdown-day-2",
+          WholeCardPipelineFixture.comparedBreakdownStoredPageJson,
+          [ "comparison", WholeCardPipelineFixture.comparedDay2Facts ]
+          "pipeline-compared-breakdown-zero-prior-total",
+          WholeCardPipelineFixture.comparedBreakdownStoredPageJson,
+          [ "comparison",
+            ([ Map.ofList [ "subject", cell "north"; "2024-09-08", cell 0.0; "2024-09-09", cell 120.0 ]
+               Map.ofList [ "subject", cell "south"; "2024-09-08", cell 0.0; "2024-09-09", cell 30.0 ] ],
+             [ "subject"; "2024-09-08"; "2024-09-09" ]) ]
+          "pipeline-trend-card-day-1",
+          WholeCardPipelineFixture.trendStoredPageJson,
+          [ "trend", WholeCardPipelineFixture.trendDay1Facts ]
+          "pipeline-trend-card-short-window",
+          WholeCardPipelineFixture.trendStoredPageJson,
+          [ "trend",
+            ([ Map.ofList [ "day", cell "2024-09-08"; "north", cell 110.0; "south", cell 55.0 ]
+               Map.ofList [ "day", cell "2024-09-09"; "north", cell 120.0; "south", cell 60.0 ] ],
+             [ "day"; "north"; "south" ]) ]
+          "pipeline-number-wrong-shape",
+          WholeCardPipelineFixture.chartlessPipelinePage
+              "number"
+              [ Fuaran.Compute.Transform.Project [ "x", "x"; "value", "value" ] ],
+          [ "facts", breakdownRows ]
+          "pipeline-number-non-numeric-cell",
+          WholeCardPipelineFixture.chartlessPipelinePage
+              "number"
+              [ Fuaran.Compute.Transform.Limit(Fuaran.Compute.Slot.Lit 1, Fuaran.Compute.Slot.Lit 0)
+                Fuaran.Compute.Transform.Project [ "x", "x" ] ],
+          [ "facts", breakdownRows ]
+          "pipeline-text-non-text-cell",
+          WholeCardPipelineFixture.chartlessPipelinePage
+              "text"
+              [ Fuaran.Compute.Transform.Limit(Fuaran.Compute.Slot.Lit 1, Fuaran.Compute.Slot.Lit 0)
+                Fuaran.Compute.Transform.Project [ "value", "value" ] ],
+          [ "facts", breakdownRows ] ]
 
     /// Phase 2552 - op lists applied to the presentation page through the
     /// page-aware apply (`Apply.PageDocument.applyOps`) that it admits: (id, ops).
@@ -447,6 +1163,16 @@ module Vectors =
                   "key", JStr key
                   "nodeId", JStr nodeId
                   "field", JStr field ]
+        | PreEmitValidate.PreEmitDefect.ProjectionPipelineSourceInvalid(key, source) ->
+            JObj [ "code", JStr code; "key", JStr key; "source", JStr source ]
+        | PreEmitValidate.PreEmitDefect.ProjectionPipelineVerbDisallowed(key, verb) ->
+            JObj [ "code", JStr code; "key", JStr key; "verb", JStr verb ]
+        | PreEmitValidate.PreEmitDefect.ProjectionPipelineBoundExceeded(key, steps, maxSteps) ->
+            JObj
+                [ "code", JStr code
+                  "key", JStr key
+                  "maxSteps", JInt maxSteps
+                  "steps", JInt steps ]
         | other -> failwithf "a page rule vector raised a defect outside the page rules: %A" other
 
     /// The drift vector: the presentation page signed, then a request and a
@@ -463,7 +1189,7 @@ module Vectors =
             )
 
     let private description =
-        "The page document (WIRE_FORMAT.md 32, Phase 2522). SELF-ENUMERATED (27.7): page-document/manifest.json names this file, so the directory is one corpus family, page-document. Emitted by the reference host (fuaran-dotnet: FUARAN_REGEN=1 over Fuaran.UI.Tests); the inputs are authored there and every answer is the reference's. accept: decode canonical with the host's page-document codec and re-encode it; the bytes must be equal (32.2). demanded is the canonical demanded document the host derives from it (32.4), treeHash and requestsHash its two content addresses and preimage the bytes a signature covers (32.5), each compared byte for byte. reject: decode input; the host must refuse it with expected (32.3: Malformed with the decode code and path, or Unbound with every defect in order). rules: decode input (it is accepted), run the page rules (32.6) and then the projection rules (32.10) and compare their findings with expectedDefects - a page rule as {code, nodeId, slot} in walk order, then a projection rule as {code, key, nodeId, source} or {code, key, nodeId, field} by projection key and, within one, in the order its columns are written. validate (Phase 3014): decode input and run the whole page-document validator mode, the ordinary walk included (32.6); it must find nothing - a source's dependsOn naming a state key is a page parameter there, not a dangling filter. project (Phase 3014): decode document, store each of sources (its rows, and the column order the source states) as that request's resolved result, and compute the page's projections over them (32.10); expected lists, by projection key, the value or the refusal of every projection whose source resolved - a sum a number, a distinct or a difference an array of rows. A host compares each key, value and the fact of a refusal; the refusal's text is the reference's wording. drift: verify document against a read-set signed over signedDemanded; the host must refuse it as drift, its excess and shortfall the canonical demanded documents given (32.5). applyAccept: apply ops in order to document through the host's page-aware apply; the result must be expected, byte for byte (32.9). applyReject: the same apply must refuse with expected - PageInvalid with every breach, OpRefused with the op's index and the apply engine's code, or RulesBroken with the op's index and every breach, each breach {code, key?, nodeId?, slot?} with the page rules in walk order and then the binding rule - and leave the document unchanged (32.9)."
+        "The page document (WIRE_FORMAT.md 32, Phase 2522). SELF-ENUMERATED (27.7): page-document/manifest.json names this file, so the directory is one corpus family, page-document. Emitted by the reference host (fuaran-dotnet: FUARAN_REGEN=1 over Fuaran.UI.Tests); the inputs are authored there and every answer is the reference's. accept: decode canonical with the host's page-document codec and re-encode it; the bytes must be equal (32.2). demanded is the canonical demanded document the host derives from it (32.4), treeHash and requestsHash its two content addresses and preimage the bytes a signature covers (32.5), each compared byte for byte. reject: decode input; the host must refuse it with expected (32.3: Malformed with the decode code and path, or Unbound with every defect in order). rules: decode input (it is accepted), run the page rules (32.6) and then the projection rules (32.10) and compare their findings with expectedDefects - a page rule as {code, nodeId, slot} in walk order, then a projection rule as {code, key, nodeId, source}, {code, key, nodeId, field}, {code, key, source}, {code, key, verb} or {code, key, maxSteps, steps} by projection key and, within one, in the order its columns or steps are written. validate (Phase 3014): decode input and run the whole page-document validator mode, the ordinary walk included (32.6); it must find nothing - a source's dependsOn naming a state key is a page parameter there, not a dangling filter. project (Phase 3014, Phase 3368): decode document, store each of sources (its rows, and the column order the source states) as that request's resolved result, and compute the page's projections over them (32.10); expected lists, by projection key, the value or the refusal of every projection whose source resolved - a sum or a pipeline number a number, a pipeline text a string, a distinct, a difference or a pipeline table an array of rows, and an empty scalar pipeline answer {key} with value omitted. A host compares each key, value and the fact of a refusal; the refusal's text is the reference's wording. drift: verify document against a read-set signed over signedDemanded; the host must refuse it as drift, its excess and shortfall the canonical demanded documents given (32.5). applyAccept: apply ops in order to document through the host's page-aware apply; the result must be expected, byte for byte (32.9). applyReject: the same apply must refuse with expected - PageInvalid with every breach, OpRefused with the op's index and the apply engine's code, or RulesBroken with the op's index and every breach, each breach {code, key?, nodeId?, slot?} with the page rules in walk order and then the binding rule - and leave the document unchanged (32.9)."
 
     /// The whole family file, as the reference computes it.
     let emit () : string =
@@ -529,15 +1255,15 @@ module Vectors =
 
         let project =
             projects
-            |> List.map (fun (id, sources) ->
-                let doc = decodeOk projectionPage
+            |> List.map (fun (id, pageJson, sources) ->
+                let doc = decodeOk pageJson
                 let results = sources |> List.map (fun (k, rows) -> k, stored rows) |> Map.ofList
 
                 JObj
                     [ "id", JStr id
                       "document", JStr(PageDocument.encode doc)
                       "sources", JObj(sources |> List.map (fun (k, rows) -> k, rowsJson rows))
-                      "expected", JArr(PageDocument.project rowsOf doc results |> List.map outcomeJson) ])
+                      "expected", JArr(PageDocument.project rowsOf evalPipeline doc results |> List.map outcomeJson) ])
 
         let opsJson (ops: string list) = JArr(ops |> List.map parse)
 
@@ -1285,7 +2011,7 @@ let projectionTests =
               let results =
                   Map.ofList [ "breakdown", stored breakdownRows; "comparison", stored comparisonRows ]
 
-              let outcomes = PageDocument.project rowsOf doc results
+              let outcomes = PageDocument.project rowsOf evalPipeline doc results
               let total, legend, changes = compiledCard ()
 
               let value key =
@@ -1359,7 +2085,7 @@ let projectionTests =
                   | Error r -> r.Source
 
               let outcomes =
-                  PageDocument.reResolve rowsOf (resolve None) (fun _ _ -> []) doc sources range
+                  PageDocument.reResolve rowsOf evalPipeline (resolve None) (fun _ _ -> []) doc sources range
 
               Expect.equal
                   (outcomes |> List.map keyOf)
@@ -1369,7 +2095,14 @@ let projectionTests =
               Expect.all outcomes Result.isOk "all resolved"
 
               let refused =
-                  PageDocument.reResolve rowsOf (resolve (Some "comparison")) (fun _ _ -> []) doc sources range
+                  PageDocument.reResolve
+                      rowsOf
+                      evalPipeline
+                      (resolve (Some "comparison"))
+                      (fun _ _ -> [])
+                      doc
+                      sources
+                      range
 
               let byKey = refused |> List.map (fun o -> keyOf o, o) |> Map.ofList
 
@@ -1393,7 +2126,7 @@ let projectionTests =
                   [ Map.ofList [ "subject", cell "north"; "2026-10-30", cell 1.0 ] ], []
 
               match
-                  PageDocument.project rowsOf doc (Map.ofList [ "comparison", stored oneSeries ])
+                  PageDocument.project rowsOf evalPipeline doc (Map.ofList [ "comparison", stored oneSeries ])
                   |> List.find (fun o ->
                       match o with
                       | Error r -> r.Source = "change"
@@ -1408,7 +2141,7 @@ let resultRowsTests =
     testList
         "Phase 3236 - a stored result read as rows"
         [ test "every source the projection vectors carry reads back as its rows and the order the chart draws" {
-              for id, sources in Vectors.projects do
+              for id, _, sources in Vectors.projects do
                   for key, (rows, columns) in sources do
                       let result = stored (rows, columns)
                       let at = sprintf "%s / %s" id key
@@ -1421,10 +2154,11 @@ let resultRowsTests =
 
                           // The chart lowering's own reading of the same result.
                           let drawn = unbox<Row seq> result
+                          let axis = if key = "trend" then "day" else "subject"
 
                           Expect.equal
-                              (ChartSeries.derivedIn order "subject" read)
-                              (Charts.derivedSeriesFields "subject" drawn)
+                              (ChartSeries.derivedIn order axis read)
+                              (Charts.derivedSeriesFields axis drawn)
                               (at + ": the series a projection addresses are the chart's")
           }
 
@@ -1463,13 +2197,507 @@ let resultRowsTests =
               // Through the page: the projections over it are refused, naming
               // their source, rather than computed over no rows.
               let outcomes =
-                  PageDocument.project rowsOf (decodeOk projectionPage) (Map.ofList [ "breakdown", cell 42.0 ])
+                  PageDocument.project
+                      rowsOf
+                      evalPipeline
+                      (decodeOk projectionPage)
+                      (Map.ofList [ "breakdown", cell 42.0 ])
 
               match outcomes with
               | [ Error r ] ->
                   Expect.equal r.Source "headline-total" "the projection over it"
                   Expect.stringContains r.Reason "'breakdown' does not read as rows" "names the source"
               | other -> failtestf "computed %A" other
+          } ]
+
+[<Tests>]
+let wholeCardPipelineProjectionTests =
+    testList
+        "Phase 3368 - whole chart cards as signed stored pages"
+        [ test
+              "compared breakdown card signs, validates, and renders identical figures and dated labels on two days with the stored page unchanged" {
+              let pageBytes = WholeCardPipelineFixture.comparedBreakdownStoredPageJson
+              let doc = decodeOk pageBytes
+              Expect.equal (PageDocument.encode doc) pageBytes "canonical round-trip"
+              Expect.isEmpty (PageDocument.ruleDefects doc) "grounded page rules"
+
+              let keys = doc.Requests |> Map.toList |> List.map fst |> Set.ofList
+
+              Expect.isOk
+                  (PreEmitValidate.validatePage PreEmitValidate.ValidateOptions.defaults keys doc.Tree)
+                  "passes whole page-document validator mode"
+
+              let signed = signOk doc
+
+              // Day 1 facts: 2024-09-09 against 2024-09-08 (south had 0 before; east missing before).
+              let day1: Row list * string list =
+                  [ Map.ofList [ "subject", cell "north"; "2024-09-08", cell 100.0; "2024-09-09", cell 120.0 ]
+                    Map.ofList [ "subject", cell "south"; "2024-09-08", cell 0.0; "2024-09-09", cell 30.0 ]
+                    Map.ofList [ "subject", cell "east"; "2024-09-09", cell 15.0 ] ],
+                  [ "subject"; "2024-09-08"; "2024-09-09" ]
+
+              // Day 2 facts: 2024-09-10 against 2024-09-09 (brand-new store 'west' appears; stored page unchanged!).
+              let day2: Row list * string list =
+                  [ Map.ofList [ "subject", cell "north"; "2024-09-09", cell 120.0; "2024-09-10", cell 150.0 ]
+                    Map.ofList [ "subject", cell "south"; "2024-09-09", cell 30.0; "2024-09-10", cell 45.0 ]
+                    Map.ofList [ "subject", cell "east"; "2024-09-09", cell 15.0; "2024-09-10", cell 25.0 ]
+                    Map.ofList [ "subject", cell "west"; "2024-09-09", cell 35.0; "2024-09-10", cell 40.0 ] ],
+                  [ "subject"; "2024-09-09"; "2024-09-10" ]
+
+              for label, facts, expectedLabel, expectedAgainst, expectedHeading in
+                  [ "day 1", day1, "Total, 2024-09-09", "against 2024-09-08", "2024-09-09 against 2024-09-08"
+                    "day 2", day2, "Total, 2024-09-10", "against 2024-09-09", "2024-09-10 against 2024-09-09" ] do
+                  let reloaded = decodeOk pageBytes
+
+                  Expect.isOk
+                      (verify (Some "page-key") reloaded signed)
+                      (label + ": verified against unchanged signature")
+
+                  let initial = Map.ofList [ "comparison", stored facts ]
+                  let outcomes = PageDocument.project rowsOf evalPipeline reloaded initial
+                  Expect.all outcomes Result.isOk (label + ": all projections resolved")
+
+                  let storedSources =
+                      BindingSources.applyOutcomes
+                          { BindingSources.empty with
+                              QueryResults = initial }
+                          outcomes
+
+                  let storedHtml = Fuaran.UI.Renderer.Server.Render.render storedSources reloaded.Tree
+
+                  let compiledNode, compiledSources =
+                      WholeCardPipelineFixture.compiledComparedBreakdownCard facts
+
+                  let compiledHtml =
+                      Fuaran.UI.Renderer.Server.Render.render compiledSources compiledNode
+
+                  Expect.stringContains storedHtml expectedLabel (label + ": dated headline label")
+                  Expect.stringContains storedHtml expectedAgainst (label + ": dated subtext")
+                  Expect.stringContains storedHtml expectedHeading (label + ": dated table heading")
+
+                  Expect.equal
+                      (storedHtml.Replace(" dir=\"auto\"", ""))
+                      compiledHtml
+                      (label + ": stored card equals compiled card HTML byte for byte")
+          }
+
+          test
+              "trend card signs, validates, and renders identical headline, 7-day change, legend, and dated labels on two days with 1 chart and the stored page unchanged" {
+              let pageBytes = WholeCardPipelineFixture.trendStoredPageJson
+              let doc = decodeOk pageBytes
+              Expect.equal (PageDocument.encode doc) pageBytes "canonical round-trip"
+              Expect.isEmpty (PageDocument.ruleDefects doc) "grounded page rules"
+
+              let keys = doc.Requests |> Map.toList |> List.map fst |> Set.ofList
+
+              Expect.isOk
+                  (PreEmitValidate.validatePage PreEmitValidate.ValidateOptions.defaults keys doc.Tree)
+                  "passes whole page-document validator mode"
+
+              let signed = signOk doc
+
+              // Day 1 facts: 2024-09-02..2024-09-09 over 3 sites (north, south, east).
+              let day1: Row list * string list =
+                  [ Map.ofList
+                        [ "day", cell "2024-09-02"
+                          "north", cell 100.0
+                          "south", cell 50.0
+                          "east", cell 30.0 ]
+                    Map.ofList
+                        [ "day", cell "2024-09-05"
+                          "north", cell 110.0
+                          "south", cell 55.0
+                          "east", cell 35.0 ]
+                    Map.ofList
+                        [ "day", cell "2024-09-09"
+                          "north", cell 120.0
+                          "south", cell 60.0
+                          "east", cell 36.0 ] ],
+                  [ "day"; "north"; "south"; "east" ]
+
+              // Day 2 facts: 2024-09-03..2024-09-10 with a 4th site 'west' added; stored page unchanged!
+              let day2: Row list * string list =
+                  [ Map.ofList
+                        [ "day", cell "2024-09-03"
+                          "north", cell 90.0
+                          "south", cell 40.0
+                          "east", cell 30.0
+                          "west", cell 40.0 ]
+                    Map.ofList
+                        [ "day", cell "2024-09-09"
+                          "north", cell 120.0
+                          "south", cell 60.0
+                          "east", cell 36.0
+                          "west", cell 44.0 ]
+                    Map.ofList
+                        [ "day", cell "2024-09-10"
+                          "north", cell 130.0
+                          "south", cell 65.0
+                          "east", cell 40.0
+                          "west", cell 25.0 ] ],
+                  [ "day"; "north"; "south"; "east"; "west" ]
+
+              for label, facts, expectedLabel, expectedAgainst, expectedLegendHeading in
+                  [ "day 1", day1, "All sites, 2024-09-09", "against 2024-09-02", "On 2024-09-09"
+                    "day 2", day2, "All sites, 2024-09-10", "against 2024-09-03", "On 2024-09-10" ] do
+                  let reloaded = decodeOk pageBytes
+
+                  Expect.isOk
+                      (verify (Some "page-key") reloaded signed)
+                      (label + ": verified against unchanged signature")
+
+                  let initial = Map.ofList [ "trend", stored facts ]
+                  let outcomes = PageDocument.project rowsOf evalPipeline reloaded initial
+                  Expect.all outcomes Result.isOk (label + ": all projections resolved")
+
+                  let storedSources =
+                      BindingSources.applyOutcomes
+                          { BindingSources.empty with
+                              QueryResults = initial }
+                          outcomes
+
+                  let storedHtml = Fuaran.UI.Renderer.Server.Render.render storedSources reloaded.Tree
+                  let compiledNode, compiledSources = WholeCardPipelineFixture.compiledTrendCard facts
+
+                  let compiledHtml =
+                      Fuaran.UI.Renderer.Server.Render.render compiledSources compiledNode
+
+                  Expect.stringContains storedHtml expectedLabel (label + ": dated headline label")
+                  Expect.stringContains storedHtml expectedAgainst (label + ": dated subtext")
+                  Expect.stringContains storedHtml expectedLegendHeading (label + ": dated legend heading")
+
+                  Expect.equal
+                      (storedHtml.Replace(" dir=\"auto\"", ""))
+                      compiledHtml
+                      (label + ": stored trend card equals compiled trend card HTML byte for byte")
+          }
+
+          test
+              "DemandedPage.ofDocument includes pipeline projection step verbs, adds no Reads, and check reports excess verbs" {
+              let compared = decodeOk WholeCardPipelineFixture.comparedBreakdownStoredPageJson
+              let trend = decodeOk WholeCardPipelineFixture.trendStoredPageJson
+              let dCompared = demandedOf compared
+              let dTrend = demandedOf trend
+
+              Expect.equal
+                  dCompared.Reads
+                  [ { Table = "sales.site"
+                      Metrics = [ "revenue" ]
+                      Levels = [ "store" ] } ]
+                  "pipeline projections add no table reads of their own"
+
+              Expect.equal
+                  dCompared.Verbs
+                  [ "derive"; "filter"; "groupBy"; "limit"; "project" ]
+                  "compared breakdown verbs sorted and distinct"
+
+              Expect.equal
+                  dTrend.Verbs
+                  [ "derive"; "filter"; "groupBy"; "limit"; "project"; "sort"; "window" ]
+                  "trend card verbs include sort and window"
+
+              let hostWithoutWindow =
+                  { dTrend with
+                      Verbs = dTrend.Verbs |> List.filter ((<>) "window") }
+
+              Expect.equal
+                  (DemandedPage.check hostWithoutWindow dTrend)
+                  (Error
+                      { DemandedPage.empty with
+                          Verbs = [ "window" ] })
+                  "coverage check sees excess pipeline projection verbs"
+          }
+
+          test
+              "FUARAN220, FUARAN221 and FUARAN222 refuse invalid pipeline projections at validation, signing and layer fold" {
+              let codes json =
+                  PageDocument.ruleDefects (decodeOk json) |> codesOf
+
+              for id, expectedCode in
+                  [ "pipeline-projection-over-a-projection", "FUARAN220"
+                    "pipeline-projection-source-absent", "FUARAN220"
+                    "pipeline-projection-disallowed-join", "FUARAN221"
+                    "pipeline-projection-disallowed-union", "FUARAN221"
+                    "pipeline-projection-exceeds-step-bound", "FUARAN222" ] do
+                  let json =
+                      Vectors.rules |> List.pick (fun (k, v) -> if k = id then Some v else None)
+
+                  Expect.equal (codes json) [ expectedCode ] id
+
+                  match SignedPage.sign (sinkFor "page-key") (decodeOk json) with
+                  | Error(PageSignRefusal.PageRulesBroken ds) ->
+                      Expect.equal (codesOf ds) [ expectedCode ] (id + ": sign refused")
+                  | other -> failtestf "%s: expected sign refusal %s, got %A" id expectedCode other
+
+              // PageDocument.foldLayers refuses a layer that introduces a disallowed pipeline projection.
+              let baseDoc = decodeOk projectionPage
+
+              let joinStepJson =
+                  Canonical.write Rendering.CrossHost WholeCardPipelineFixture.disallowedJoinStep
+
+              let badLayerJson =
+                  sprintf
+                      """{"kind":"pageLayers","layers":[{"name":"team","ops":[{"$type":"SetRequest","key":"headline-total","request":{"kind":"projection","payload":{"kind":"pipeline","output":"table","source":"breakdown","steps":[%s]}}}] ,"principal":"team"}],"version":1}"""
+                      joinStepJson
+
+              match Fuaran.UI.OpStream.Abstractions.PageLayers.decode badLayerJson with
+              | Error e -> failtestf "layer decode failed: %A" e
+              | Ok layers ->
+                  match Fuaran.UI.OpStream.Abstractions.PageDocument.foldLayers layers baseDoc with
+                  | Error(Fuaran.UI.OpStream.Abstractions.FoldRefusal.PageRulesBroken(Some "team", ds)) ->
+                      Expect.equal (codesOf ds) [ "FUARAN221" ] "layer fold refuses FUARAN221"
+                  | other -> failtestf "expected FoldRefusal.PageRulesBroken FUARAN221, got %A" other
+          }
+
+          test
+              "chartless KPI card renders number and text pipeline projections in Text and Metric Comparisons slots, and reResolve clears stale scalars on empty or refused runs" {
+              let gbp0 = CellFormat.Currency("GBP", Some 0, None)
+              let pct1 = CellFormat.Percent(Some 1, None)
+
+              let textNode: Node<obj> =
+                  { (Fuaran.text "kpi-banner" "") with
+                      Kind = NodeKind.Text { Text = WholeCardPipelineFixture.boundText "banner-text" } }
+
+              let metricNode: Node<obj> =
+                  Fuaran.metric
+                      "kpi-tile"
+                      { Defaults.metric with
+                          Label = TextSource.Literal "Net revenue"
+                          Value = WholeCardPipelineFixture.queryFloat "net-total"
+                          Format = gbp0
+                          Comparisons =
+                              [ { Label = WholeCardPipelineFixture.boundText "comp-label"
+                                  Value = WholeCardPipelineFixture.queryFloat "comp-change"
+                                  Format = pct1
+                                  Polarity = TrendPolarity.HigherIsBetter } ] }
+
+              let tree =
+                  Fuaran.box
+                      "kpi-card"
+                      { Defaults.box with
+                          Children = [ textNode; metricNode ] }
+
+              let posEq p =
+                  Fuaran.Compute.Binary(
+                      Fuaran.Compute.Eq,
+                      Fuaran.Compute.Col "position",
+                      Fuaran.Compute.ColExpr.Lit(Fuaran.Core.Cell.Int p)
+                  )
+
+              let requests =
+                  JObj
+                      [ "banner-text",
+                        WholeCardPipelineFixture.pipelineRequestJson
+                            "kpi"
+                            "text"
+                            [ Fuaran.Compute.Filter(posEq 0)
+                              Fuaran.Compute.Limit(Fuaran.Compute.Slot.Lit 1, Fuaran.Compute.Slot.Lit 0)
+                              Fuaran.Compute.Derive(
+                                  "msg",
+                                  Fuaran.Compute.ApplyFn(
+                                      Fuaran.Compute.Concat,
+                                      [ Fuaran.Compute.ColExpr.Lit(Fuaran.Core.Cell.Str "Selected ")
+                                        Fuaran.Compute.Col "series" ]
+                                  )
+                              )
+                              Fuaran.Compute.Project [ "msg", "msg" ] ]
+                        "comp-change",
+                        WholeCardPipelineFixture.pipelineRequestJson
+                            "kpi"
+                            "number"
+                            [ Fuaran.Compute.Filter(
+                                  Fuaran.Compute.Binary(
+                                      Fuaran.Compute.And,
+                                      posEq 1,
+                                      Fuaran.Compute.Binary(
+                                          Fuaran.Compute.Ne,
+                                          Fuaran.Compute.Col "value",
+                                          Fuaran.Compute.ColExpr.Lit(Fuaran.Core.Cell.Float 0.0)
+                                      )
+                                  )
+                              )
+                              Fuaran.Compute.Project [ "value", "value" ] ]
+                        "comp-label",
+                        WholeCardPipelineFixture.pipelineRequestJson
+                            "kpi"
+                            "text"
+                            [ Fuaran.Compute.Filter(
+                                  Fuaran.Compute.Binary(
+                                      Fuaran.Compute.And,
+                                      posEq 1,
+                                      Fuaran.Compute.Binary(
+                                          Fuaran.Compute.Ne,
+                                          Fuaran.Compute.Col "value",
+                                          Fuaran.Compute.ColExpr.Lit(Fuaran.Core.Cell.Float 0.0)
+                                      )
+                                  )
+                              )
+                              Fuaran.Compute.Derive(
+                                  "lbl",
+                                  Fuaran.Compute.ApplyFn(
+                                      Fuaran.Compute.Concat,
+                                      [ Fuaran.Compute.ColExpr.Lit(Fuaran.Core.Cell.Str "vs ")
+                                        Fuaran.Compute.Col "series" ]
+                                  )
+                              )
+                              Fuaran.Compute.Project [ "lbl", "lbl" ] ]
+                        "kpi", WholeCardPipelineFixture.presentationJson "comparison" "store" [ "day" ]
+                        "net-total",
+                        WholeCardPipelineFixture.pipelineRequestJson
+                            "kpi"
+                            "number"
+                            [ Fuaran.Compute.Filter(posEq 0); Fuaran.Compute.Project [ "value", "value" ] ] ]
+
+              let pageJson =
+                  Canonical.write
+                      Rendering.CrossHost
+                      (JObj
+                          [ "kind", JStr "pageDocument"
+                            "provenance",
+                            (match Canonical.read provenance with
+                             | Ok p -> p
+                             | Error e -> failwithf "%A" e)
+                            "requests", requests
+                            "tree", Generated.encodeNodeJson tree
+                            "version", JInt 1 ])
+
+              let doc = decodeOk pageJson
+              Expect.isEmpty (PageDocument.ruleDefects doc) "chartless KPI card passes page rules"
+              Expect.isOk (SignedPage.sign (sinkFor "page-key") doc) "chartless KPI card signs without any chart"
+
+              // Multi-metric KPI row with no category/time column: both columns are numeric series!
+              let fullFacts: Row list * string list =
+                  [ Map.ofList [ "2024-09-09", cell 250.0; "delta", cell 0.25 ] ], [ "2024-09-09"; "delta" ]
+
+              let initial = Map.ofList [ "kpi", stored fullFacts ]
+              let outcomes1 = PageDocument.project rowsOf evalPipeline doc initial
+              Expect.all outcomes1 Result.isOk "first run resolves all 4 projections"
+
+              let sources1 =
+                  BindingSources.applyOutcomes
+                      { BindingSources.empty with
+                          ParameterDependents = PageDocument.parameterDependents doc
+                          QueryResults = initial }
+                      outcomes1
+
+              let html1 = Fuaran.UI.Renderer.Server.Render.render sources1 doc.Tree
+              Expect.stringContains html1 "Selected 2024-09-09" "Text slot reads text projection"
+              Expect.stringContains html1 "vs delta" "Metric comparison label reads text projection"
+              Expect.stringContains html1 "25.0%" "Metric comparison value reads number projection"
+
+              // Re-resolve where `delta` is 0.0 -> `comp-change` and `comp-label` filter to 0 rows (Cell.Null),
+              // overwriting the old "25.0%" and "vs delta" so no stale figure stands!
+              let zeroDeltaFacts: Row list * string list =
+                  [ Map.ofList [ "2024-09-10", cell 300.0; "delta", cell 0.0 ] ], [ "2024-09-10"; "delta" ]
+
+              let outcomes2 =
+                  PageDocument.reResolve
+                      rowsOf
+                      evalPipeline
+                      (fun _ _ ->
+                          Ok
+                              { Value = stored zeroDeltaFacts
+                                Schema = None })
+                      (fun _ _ -> [])
+                      doc
+                      sources1
+                      [ { Name = "day"
+                          Value = Some(JStr "2024-09-10") } ]
+
+              let sources2 = BindingSources.applyOutcomes sources1 outcomes2
+
+              Expect.equal
+                  sources2.QueryResults.["comp-change"]
+                  (box Fuaran.Core.Cell.Null)
+                  "empty number stored as Cell.Null"
+
+              Expect.equal
+                  sources2.QueryResults.["comp-label"]
+                  (box Fuaran.Core.Cell.Null)
+                  "empty text stored as Cell.Null"
+
+              let html2 = Fuaran.UI.Renderer.Server.Render.render sources2 doc.Tree
+              Expect.stringContains html2 "Selected 2024-09-10" "updated date rendered"
+              Expect.isFalse (html2.Contains "25.0%") "stale comparison percentage cleared"
+              Expect.isFalse (html2.Contains "vs delta") "stale comparison label cleared"
+
+              // Re-resolve when `kpi` is refused -> every projection over `kpi` becomes a SourceRefusal.
+              let outcomes3 =
+                  PageDocument.reResolve
+                      rowsOf
+                      evalPipeline
+                      (fun _ _ -> Error "backend unavailable")
+                      (fun _ _ -> [])
+                      doc
+                      sources2
+                      [ { Name = "day"
+                          Value = Some(JStr "2024-09-11") } ]
+
+              let sources3 = BindingSources.applyOutcomes sources2 outcomes3
+
+              Expect.isTrue
+                  (sources3.QueryResults.["net-total"] :? SourceRefusal)
+                  "refused source overwrites net-total with SourceRefusal"
+
+              Expect.isTrue
+                  (sources3.QueryResults.["banner-text"] :? SourceRefusal)
+                  "refused source overwrites banner-text with SourceRefusal"
+          }
+
+          test "runtime row and row-step budget breaches and absent IComputeEvaluator refuse deterministically" {
+              let steps20 = List.replicate 20 Fuaran.Compute.Transform.Distinct
+              let doc = decodeOk (WholeCardPipelineFixture.chartlessPipelinePage "table" steps20)
+
+              // 25,001 rows x 1 series = 25,001 rows (under 50,000), times 20 steps = 500,020 row-steps (> 500,000)!
+              let rows25001: Row list * string list =
+                  List.init 25001 (fun i -> Map.ofList [ "subject", cell (string i); "revenue", cell 1.0 ]),
+                  [ "subject"; "revenue" ]
+
+              match PageDocument.project rowsOf evalPipeline doc (Map.ofList [ "facts", stored rows25001 ]) with
+              | [ Error r ] ->
+                  Expect.equal r.Source "figure" "names the projection key"
+                  Expect.stringContains r.Reason "Transform evaluation budget exceeded" "names the deterministic budget"
+                  Expect.stringContains r.Reason "500020 row-steps" "names observed row-steps"
+              | other -> failtestf "expected row-steps budget refusal, got %A" other
+
+              // `BindingResolver.pagePipelineEvaluatorFor` honours per-BindingSources override and refuses cleanly when cleared.
+              let simpleDoc =
+                  decodeOk (
+                      WholeCardPipelineFixture.chartlessPipelinePage "number" WholeCardPipelineFixture.sumValueSteps
+                  )
+
+              let overriddenSources =
+                  Fuaran.UI.Renderer.BindingResolver.withComputeEvaluator
+                      Fuaran.UI.Renderer.BindingResolver.defaultComputeEvaluator
+                      BindingSources.empty
+
+              try
+                  Fuaran.UI.Renderer.BindingResolver.clearComputeEvaluator ()
+
+                  // Without an installed process evaluator, `pagePipelineEvaluator` refuses deterministically.
+                  match
+                      PageDocument.project
+                          rowsOf
+                          Fuaran.UI.Renderer.BindingResolver.pagePipelineEvaluator
+                          simpleDoc
+                          (Map.ofList [ "facts", stored breakdownRows ])
+                  with
+                  | [ Error r ] ->
+                      Expect.stringContains r.Reason "No compute evaluator is registered" "clean refusal when absent"
+                  | other -> failtestf "expected missing-evaluator refusal, got %A" other
+
+                  // Per-BindingSources override still evaluates while process default is cleared!
+                  match
+                      PageDocument.project
+                          rowsOf
+                          (Fuaran.UI.Renderer.BindingResolver.pagePipelineEvaluatorFor overriddenSources)
+                          simpleDoc
+                          (Map.ofList [ "facts", stored breakdownRows ])
+                  with
+                  | [ Ok("figure", v) ] -> Expect.equal (unbox<float> v) 167.5 "per-BindingSources override evaluated"
+                  | other -> failtestf "expected per-sources override to evaluate, got %A" other
+              finally
+                  Fuaran.UI.Renderer.BindingResolver.resetComputeEvaluator ()
           } ]
 
 [<Tests>]

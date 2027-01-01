@@ -270,6 +270,32 @@ let internal endComputeDemandScope (saved: bool) : bool =
 
 let private markComputeEvaluatorNeeded () : unit = computeDemandHit <- true
 
+/// Phase 3368 — the `Fuaran.UI.Derivation.PipelineEvaluator` a host hands to
+/// `PageDocument.project` and `PageDocument.reResolve` alongside [[resultRows]]
+/// when evaluating over `sources`. Routes through the active [[IComputeEvaluator]]
+/// (`tryComputeEvaluatorOf`: per-`BindingSources` override first, then process
+/// default — pre-wired synchronously on `.NET` and SSR, and installed via
+/// `ComputeHost.preload` or `ComputeHost.register` under Fable), keeping zero
+/// static evaluator imports in `Fuaran.UI` and `Fuaran.UI.Renderer.Core`.
+let pagePipelineEvaluatorFor (sources: BindingSources) : Fuaran.UI.Derivation.PipelineEvaluator =
+    fun resolve env pipeline input ->
+        match tryComputeEvaluatorOf sources with
+        | Some evaluator -> pipelineEvaluatorOf evaluator resolve env pipeline input
+        | None ->
+            markComputeEvaluatorNeeded ()
+            Error noComputeEvaluatorMessage
+
+/// Phase 3368 — process-default `Fuaran.UI.Derivation.PipelineEvaluator` for
+/// `PageDocument.project` and `PageDocument.reResolve` callers not holding a
+/// per-`BindingSources` evaluator override.
+let pagePipelineEvaluator: Fuaran.UI.Derivation.PipelineEvaluator =
+    fun resolve env pipeline input ->
+        match currentComputeEvaluator () with
+        | Some evaluator -> pipelineEvaluatorOf evaluator resolve env pipeline input
+        | None ->
+            markComputeEvaluatorNeeded ()
+            Error noComputeEvaluatorMessage
+
 type private ComputeEvalOutcome<'T> =
     | ComputeOk of 'T
     | ComputePending
@@ -1296,6 +1322,10 @@ let rec private resolveAt<'T> (depth: int) (sources: BindingSources) (binding: B
             // a value, so the stale result cannot be read; the error names the source.
             | Some(:? Fuaran.UI.SourceRefusal as refusal) ->
                 Errored(sprintf "Query '%s' refused: %s" name refusal.Reason)
+            // Phase 3368 — an empty scalar `pipeline` projection stores `Cell.Null` so
+            // `applyOutcomes` overwrites any prior value while scalar slots read absence.
+            | Some(:? Fuaran.Core.Cell as cell) when cell = Fuaran.Core.Cell.Null -> NotResolved
+            | Some raw when isNull raw -> NotResolved
             | Some raw ->
                 try
                     Resolved(accessor raw)

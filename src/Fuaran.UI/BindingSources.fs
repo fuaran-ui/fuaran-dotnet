@@ -278,8 +278,72 @@ type ProjectionOperand =
     /// series it reads from its rows when `yFields` is empty (Phase 2568).
     | Series of index: int
 
-/// What a page projection states of its source's rows (Phase 3014). Closed:
-/// the three a chart card computes from the rows it draws.
+/// What shape a `pipeline` page projection answers (Phase 3368, WIRE_FORMAT
+/// §32.10, D111).
+[<RequireQualifiedAccess>]
+type ProjectionOutput =
+    /// Rows (`Row list`), for a `DataGrid` or other row-sequence reader; empty
+    /// is `[]`.
+    | Table
+    /// One `float`, for a `Metric`'s `value`, `trend` or comparison `value`, a
+    /// `LabelValueRow`'s `value`, or a `Format` binding; 0 rows or 1×1 `Null`
+    /// answers `Cell.Null` (empty scalar, read as `NotResolved`).
+    | Number
+    /// One `string`, for a `TextSource.Bound` slot; 0 rows or 1×1 `Null`
+    /// answers `Cell.Null` (empty scalar, read as `NotResolved` → `""`).
+    | Text
+
+/// Normative step vocabulary and deterministic execution budget of a `pipeline`
+/// page projection (Phase 3368, WIRE_FORMAT §32.10, D111). Shared by the
+/// pre-emit validator (`PreEmitValidate.projectionDefects`) and the evaluator
+/// (`PageProjection.evaluatePipeline`) so the static rule and the runtime guard
+/// read one definition.
+[<RequireQualifiedAccess>]
+module ProjectionPipeline =
+
+    /// Maximum steps in a `pipeline` projection (`TransformBudget.defaults.MaxSteps`).
+    [<Literal>]
+    let MaxSteps = 64
+
+    /// Maximum unpivoted input rows offered to a `pipeline` projection (`TransformBudget.defaults.MaxRows`).
+    [<Literal>]
+    let MaxRows = 50_000
+
+    /// Maximum `rows * steps` product (`TransformBudget.defaults.MaxRowSteps`).
+    [<Literal>]
+    let MaxRowSteps = 500_000
+
+    /// The eleven admitted single-source relational `Transform` step `$type`s.
+    let admittedVerbs: Set<string> =
+        Set.ofList
+            [ "define"
+              "derive"
+              "distinct"
+              "filter"
+              "groupBy"
+              "limit"
+              "pivot"
+              "project"
+              "sort"
+              "unpivot"
+              "window" ]
+
+    /// The canonical wire `$type` of a `Transform` step, as the reference codec writes it.
+    let verbOf (step: Fuaran.Compute.Transform) : string =
+        match Fuaran.Compute.DataFrameCodec.encodeTransform step with
+        | JObj members ->
+            members
+            |> List.tryPick (fun (k, v) ->
+                match k, v with
+                | "$type", JStr tag -> Some tag
+                | _ -> None)
+            |> Option.defaultValue ""
+        | _ -> ""
+
+/// What a page projection states of its source's rows (Phase 3014, Phase 3368).
+/// Closed: `sum`, `distinct` and `difference` read through a chart (`Node = Some _`),
+/// and `pipeline` runs bounded `Transform` steps over the fixed `(x, series,
+/// position, value)` input schema read through no chart (`Node = None`).
 [<RequireQualifiedAccess>]
 type ProjectionKind =
     /// The total of a numeric column over every row.
@@ -289,18 +353,25 @@ type ProjectionKind =
     /// Per row, `toward` minus `from`; with `relative`, that change divided by
     /// `from`.
     | Difference of from: ProjectionOperand * toward: ProjectionOperand * relative: bool
+    /// A bounded `Transform` pipeline over the source's rows offered under
+    /// `(x, series, position, value)`, answering a table, one number or one
+    /// text, read through no chart (Phase 3368).
+    | Pipeline of steps: Fuaran.Compute.Transform list * output: ProjectionOutput
 
-/// A value a page states as derived from one of its sources' rows (Phase
-/// 3014): the request whose rows it reads, the chart that draws those rows and
-/// grounds the columns it names, and what it computes. Carried in the page's
-/// sidecar as a request of the declared kind `projection`; the language tier
-/// computes it wherever the rows are resolved, and no host is asked for it.
+/// A value a page states as derived from one of its sources' rows (Phase 3014,
+/// Phase 3368): the request whose rows it reads, the optional chart that
+/// grounds its columns (`Some` for `sum`, `distinct` and `difference`; `None`
+/// for `pipeline`, which is read through no chart), and what it computes.
+/// Carried in the page's sidecar as a request of the declared kind
+/// `projection`; the language tier computes it wherever the rows are resolved,
+/// and no host is asked for it.
 type PageProjection =
     {
         /// The key of the request whose rows the projection reads.
         Source: string
-        /// The id of the `Chart` that draws `Source`'s rows.
-        Node: string
+        /// The id of the `Chart` that draws `Source`'s rows, or `None` for a
+        /// `pipeline` projection, which is read through no chart.
+        Node: string option
         Kind: ProjectionKind
     }
 

@@ -105,51 +105,82 @@ Inside a page, a `Query`'s `dependsOn` names page parameters — state keys and 
 page-document mode does not raise the ordinary walk's FUARAN075 for a name there (Phase 3014). The ordinary
 walk keeps the rule.
 
-## Projections (Phase 3014)
+## Projections (Phase 3014, Phase 3368)
 
-A chart card states values of the rows it draws: a headline total, a legend, a change table. A stored page
-states them as **projections** — requests of the declared kind `projection`, read by a node with a `Query` on
-the key like any other source:
+A chart card states values of the rows it draws: a headline total and its change, a legend, a change table, a
+dated label. A stored page states them as **projections** — requests of the declared kind `projection`, read by
+a node with a `Query` on the key like any other source:
 
 ```json
 "change": { "kind": "projection",
   "payload": { "kind": "difference", "source": "comparison", "node": "store-comparison",
                "from": { "series": 0 }, "to": { "series": 1 }, "relative": true } }
+"headline-label": { "kind": "projection",
+  "payload": { "kind": "pipeline", "output": "text", "source": "trend",
+               "steps": [ { "$type": "filter", "pred": { "$type": "not", "expr": { "$type": "isNull", "expr": { "$type": "col", "name": "x" } } } },
+                          { "$type": "groupBy", "aggs": [ { "fn": "max", "name": "day", "of": "x" } ], "keys": [] },
+                          { "$type": "derive", "expr": { "$type": "apply", "args": [ { "$type": "lit", "cell": { "$type": "Str", "value": "All sites, " } }, { "$type": "col", "name": "day" } ], "fn": "concat" }, "name": "label" },
+                          { "$type": "project", "columns": [ [ "label", "label" ] ] } ] } }
 ```
 
-`kind` is `sum`, `distinct` or `difference`; `source` the request whose rows it reads; `node` the `Chart` that
-draws them. A column is a `field` the chart names or a `series` by its position in the order the chart draws
-them (`ChartSeries.derivedIn` when its `yFields` is empty), which is how a comparison's two dated columns are
-named. The rules — FUARAN181 (the node is not a chart bound to the source), FUARAN182 (a column the chart does
-not declare) and FUARAN183 (a number read off the chart's `xField`) — are `PreEmitValidate.projectionDefects`.
+`kind` is `sum`, `distinct`, `difference` (Phase 3014) or `pipeline` (Phase 3368), and `source` is the request
+whose rows it reads:
+
+- **`sum`, `distinct`, `difference`** name `node` — the `Chart` that draws `source`'s rows — and address columns
+  as a `field` the chart names or a `series` by 0-based position in the order the chart draws them
+  (`ChartSeries.derivedIn` when its `yFields` is empty). Their rules are **FUARAN181** (the node is not a chart
+  bound to the source), **FUARAN182** (a column the chart does not declare) and **FUARAN183** (a number read off
+  the chart's `xField`).
+- **`pipeline`** is read through no chart (`PageProjection.Node = None`): it offers `source`'s rows under the
+  fixed four-column input schema `(x: string, series: string, position: int, value: float)` regardless of what
+  the data calls its series, runs one to `MaxSteps = 64` single-source relational `Transform` steps (`define`,
+  `derive`, `distinct`, `filter`, `groupBy`, `limit`, `pivot`, `project`, `sort`, `unpivot`, `window`) under the
+  tier's deterministic budget (`MaxRows = 50_000` unpivoted rows, `MaxRowSteps = 500_000`), and reads the result
+  as `"table"` (`Row list`, empty `[]`), `"number"` (1×1 `float`, or `Cell.Null` when empty) or `"text"` (1×1
+  `string`, or `Cell.Null` when empty). Its step `$type`s join `DemandedPage.Verbs`, and its rules are
+  **FUARAN220** (`source` is not a non-projection request in `requests`), **FUARAN221** (a step outside the
+  admitted set) and **FUARAN222** (`steps` over 64).
+
+All six rules live in `PreEmitValidate.projectionDefects`.
 
 ```fsharp
-PageDocument.project   : (obj -> Result<Row list * string list, string>) -> PageDocument -> Map<string, obj> -> SourceOutcome list
-PageDocument.reResolve : (obj -> Result<Row list * string list, string>) -> SourceResolver -> (string -> Schema -> string list)
+PageDocument.project   : (obj -> Result<Row list * string list, string>) -> Derivation.PipelineEvaluator
+                         -> PageDocument -> Map<string, obj> -> SourceOutcome list
+PageDocument.reResolve : (obj -> Result<Row list * string list, string>) -> Derivation.PipelineEvaluator
+                         -> SourceResolver -> (string -> Schema -> string list)
                          -> PageDocument -> BindingSources -> ParameterChange list -> SourceOutcome list
 ```
 
-The host hands `project` the reading of a stored result — the rows, and the column order the source states —
-and folds the outcomes into its sources with `BindingSources.applyOutcomes`, as it does a request's. `reResolve`
-asks the host again for the requests a parameter change reaches and then recomputes their projections; a
-refused source refuses each of its projections by key. No host is asked for a projection. The normative text is
-`WIRE_FORMAT.md` §32.10, and the decision `docs/DECISIONS.md` D68.
+The host hands `project` the reading of a stored result and the pipeline evaluator (so `Fuaran.UI` core holds no
+evaluator dependency, Phase 2539), and folds the outcomes into its sources with `BindingSources.applyOutcomes`,
+as it does a request's. `reResolve` asks the host again for the requests a parameter change reaches and then
+recomputes their projections; a refused source refuses each of its projections by key, and an empty scalar
+`pipeline` answer stores `Cell.Null` so any prior value is replaced and scalar slots read `NotResolved` absence.
+No host is asked for a projection. The normative text is `WIRE_FORMAT.md` §32.10, and the decisions
+`docs/DECISIONS.md` D68 and D111.
 
-**The reading is published (Phase 3236)**, in `Fuaran.UI.Renderer.Core`, so a host writes none of its own:
+**The reading and evaluator adapters are published (Phase 3236, Phase 3368)**, in `Fuaran.UI.Renderer.Core`, so
+a host writes none of its own:
 
 ```fsharp
-BindingResolver.resultRows : obj -> Result<Row list * string list, string>
+BindingResolver.resultRows              : obj -> Result<Row list * string list, string>
+BindingResolver.pagePipelineEvaluator   : Derivation.PipelineEvaluator
+BindingResolver.pagePipelineEvaluatorFor : BindingSources -> Derivation.PipelineEvaluator
 
-PageDocument.project BindingResolver.resultRows doc results
+PageDocument.project BindingResolver.resultRows BindingResolver.pagePipelineEvaluator doc results
 ```
 
-It is the reading a chart takes of the same result, so a projection's `series` position names the series the
-chart draws. A table's rows (`BindingResolver.TableRows`, Phase 2976 — `TableRows.OfTable` over a table) state
-the schema's column order; any other sequence of rows states none, and its series are Ordinal. A result that is
-not rows — no value, a table not read as rows, a scalar or text, a sequence with a member that is not a row — is
-refused with the reason, and its projections are refused naming the source; it is never read as empty. An empty
-sequence is rows: none. It lives in the renderer core rather than beside `PageDocument` because the carrier that
-states a column order does.
+`resultRows` is the reading a chart takes of the same result, so a projection's `series` position names the
+series the chart draws. A table's rows (`BindingResolver.TableRows`, Phase 2976 — `TableRows.OfTable` over a
+table) state the schema's column order; any other sequence of rows states none, and its series are Ordinal. A
+result that is not rows — no value, a table not read as rows, a scalar or text, a sequence with a member that is
+not a row — is refused with the reason, and its projections are refused naming the source; it is never read as
+empty. An empty sequence is rows: none. `pagePipelineEvaluator` and `pagePipelineEvaluatorFor` route through
+`BindingResolver.IComputeEvaluator` (Phase 3359, D110): pre-wired synchronously on `.NET` and SSR, and supplied
+in Fable browsers by awaiting `Fuaran.UI.Renderer.ComputeHost.preload ()` when `DemandedPage.Verbs` is non-empty
+(or pre-registering synchronously via `ComputeHost.register` / `BindingResolver.withComputeEvaluator`), so pages
+with no `pipeline` projection never load the evaluator chunk and `Fuaran.UI` and `Fuaran.UI.Renderer.Core` emit
+zero static evaluator imports.
 
 ### The rules at apply (Phase 2552)
 

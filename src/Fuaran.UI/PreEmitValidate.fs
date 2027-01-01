@@ -2048,6 +2048,21 @@ type PreEmitDefect =
     /// (`whenField`, `disabledField`, `labelField`) or declares `whenEquals` without
     /// `whenField`.
     | RowButtonPredicate of nodeId: string * columnLabel: string * problem: string
+    /// **FUARAN220 (Error, Phase 3368)**. Inside a page document (WIRE_FORMAT
+    /// §32.10), a `pipeline` projection whose `source` is not a non-projection
+    /// request in the page's sidecar (either absent from `requests`, or itself a
+    /// `projection` request). Carries the projection's key and the source key.
+    | ProjectionPipelineSourceInvalid of projection: string * source: string
+    /// **FUARAN221 (Error, Phase 3368)**. A `pipeline` page projection runs a
+    /// `Transform` step whose `$type` verb is outside the admitted single-source
+    /// relational set (`define`, `derive`, `distinct`, `filter`, `groupBy`,
+    /// `limit`, `pivot`, `project`, `sort`, `unpivot`, `window`). Carries the
+    /// projection's key and the disallowed verb.
+    | ProjectionPipelineVerbDisallowed of projection: string * verb: string
+    /// **FUARAN222 (Error, Phase 3368)**. A `pipeline` page projection declares
+    /// more than `MaxSteps = 64` steps (WIRE_FORMAT §32.10). Carries the
+    /// projection's key, the declared step count and `MaxSteps`.
+    | ProjectionPipelineBoundExceeded of projection: string * steps: int * maxSteps: int
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3636,6 +3651,27 @@ module DefectCodes =
               Severity.Error,
               "grid '{nodeId}' column '{columnLabel}' {problem} (Phase 3363)",
               "Phase 3363"
+          )
+          row (
+              "ProjectionPipelineSourceInvalid",
+              "FUARAN220",
+              Severity.Error,
+              "pipeline projection '{projection}' reads '{source}', which is not a non-projection request in the page's sidecar — a pipeline projection derives from the rows of one request in the sidecar and cannot read another projection; name a declared or host request key in requests (Phase 3368)",
+              "Phase 3368"
+          )
+          row (
+              "ProjectionPipelineVerbDisallowed",
+              "FUARAN221",
+              Severity.Error,
+              "pipeline projection '{projection}' runs step '{verb}', which is outside the admitted single-source relational set (define, derive, distinct, filter, groupBy, limit, pivot, project, sort, unpivot, window) — a projection reads only its single source and carries no inline tables or statistical kernels; rewrite the step with the admitted verbs or move the query to a pipeline request (Phase 3368)",
+              "Phase 3368"
+          )
+          row (
+              "ProjectionPipelineBoundExceeded",
+              "FUARAN222",
+              Severity.Error,
+              "pipeline projection '{projection}' declares {steps} steps, over the limit of {maxSteps} (WIRE_FORMAT §32.10) — shorten the pipeline to at most {maxSteps} steps (Phase 3368)",
+              "Phase 3368"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4319,6 +4355,13 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
         "ProjectionFieldUndeclared", [ "projection", projection; "nodeId", nodeId; "field", field ]
     | PreEmitDefect.ProjectionFieldNotNumeric(projection, nodeId, field, kind) ->
         "ProjectionFieldNotNumeric", [ "projection", projection; "nodeId", nodeId; "field", field; "kind", kind ]
+    | PreEmitDefect.ProjectionPipelineSourceInvalid(projection, source) ->
+        "ProjectionPipelineSourceInvalid", [ "projection", projection; "source", source ]
+    | PreEmitDefect.ProjectionPipelineVerbDisallowed(projection, verb) ->
+        "ProjectionPipelineVerbDisallowed", [ "projection", projection; "verb", verb ]
+    | PreEmitDefect.ProjectionPipelineBoundExceeded(projection, steps, maxSteps) ->
+        "ProjectionPipelineBoundExceeded",
+        [ "projection", projection; "steps", string steps; "maxSteps", string maxSteps ]
     | PreEmitDefect.DrawingManipulationEmpty nodeId -> "DrawingManipulationEmpty", [ "nodeId", nodeId ]
     | PreEmitDefect.DrawingManipulationStateKeyInvalid(nodeId, channel, stateKey, reason) ->
         "DrawingManipulationStateKeyInvalid",
@@ -9300,13 +9343,16 @@ let chartsById (node: Node<'Msg>) : Map<string, ChartSpec<'Msg>> =
 
     walk Map.empty node
 
-/// The projection rules (Phase 3014, WIRE_FORMAT §32.10): each of a page's
-/// projections, in key order, held to the chart it names. `requestKeys` is the
-/// page's sidecar keys of every kind but `projection`; `projections` the
-/// projection requests by key. FUARAN181 when the chart does not draw the
-/// projection's source (and nothing further is asked of that projection), then
-/// for each column it names, in the order written, FUARAN182 when the chart
-/// does not declare it and FUARAN183 when a number is read off its `xField`.
+/// The projection rules (Phase 3014, Phase 3368, WIRE_FORMAT §32.10): each of a
+/// page's projections, in key order. `requestKeys` is the page's sidecar keys of
+/// every kind but `projection`; `projections` the projection requests by key.
+/// For `sum`, `distinct` and `difference`: FUARAN181 when `node` is not a chart
+/// bound to `source` (and nothing further is asked of that projection), then for
+/// each column it names, in the order written, FUARAN182 when the chart does not
+/// declare it and FUARAN183 when a number is read off its `xField`. For
+/// `pipeline` (read through no chart): FUARAN220 when `source` is not in
+/// `requestKeys`, FUARAN221 for each step outside `ProjectionPipeline.admittedVerbs`
+/// in step order, and FUARAN222 when `steps` exceeds `ProjectionPipeline.MaxSteps`.
 let projectionDefects
     (requestKeys: Set<string>)
     (projections: (string * PageProjection) list)
@@ -9319,40 +9365,72 @@ let projectionDefects
         | ProjectionKind.Sum _ -> "sum"
         | ProjectionKind.Distinct _ -> "distinct"
         | ProjectionKind.Difference _ -> "difference"
+        | ProjectionKind.Pipeline _ -> "pipeline"
 
     projections
     |> List.sortWith (fun (a, _) (b, _) -> System.String.CompareOrdinal(a, b))
     |> List.collect (fun (key, p) ->
-        let bound =
-            match Map.tryFind p.Node charts with
-            | Some spec ->
-                match spec.Source with
-                | Binding.Query(name, _, _) when name = p.Source && Set.contains p.Source requestKeys -> Some spec
-                | _ -> None
-            | _ -> None
+        match p.Kind with
+        | ProjectionKind.Pipeline(steps, _) ->
+            let sourceDefects =
+                if Set.contains p.Source requestKeys then
+                    []
+                else
+                    [ PreEmitDefect.ProjectionPipelineSourceInvalid(key, p.Source) ]
 
-        match bound with
-        | None -> [ PreEmitDefect.ProjectionSourceUnbound(key, p.Node, p.Source) ]
-        | Some spec ->
-            let series = ChartColumns.series spec
+            let verbDefects =
+                steps
+                |> List.choose (fun step ->
+                    let verb = ProjectionPipeline.verbOf step
 
-            let judge (numeric: bool) (operand: ProjectionOperand) =
-                match operand with
-                | ProjectionOperand.Field name when name = spec.XField && not (List.contains name series) ->
-                    if numeric then
-                        [ PreEmitDefect.ProjectionFieldNotNumeric(key, p.Node, name, kindName p.Kind) ]
+                    if Set.contains verb ProjectionPipeline.admittedVerbs then
+                        None
                     else
-                        []
-                | ProjectionOperand.Field name when not (List.contains name series) ->
-                    [ PreEmitDefect.ProjectionFieldUndeclared(key, p.Node, name) ]
-                | ProjectionOperand.Series index when not (List.isEmpty series) && index >= series.Length ->
-                    [ PreEmitDefect.ProjectionFieldUndeclared(key, p.Node, sprintf "series[%d]" index) ]
-                | _ -> []
+                        Some(PreEmitDefect.ProjectionPipelineVerbDisallowed(key, verb)))
 
-            match p.Kind with
-            | ProjectionKind.Sum operand -> judge true operand
-            | ProjectionKind.Distinct operand -> judge false operand
-            | ProjectionKind.Difference(from, toward, _) -> judge true from @ judge true toward)
+            let boundDefects =
+                if steps.Length > ProjectionPipeline.MaxSteps then
+                    [ PreEmitDefect.ProjectionPipelineBoundExceeded(key, steps.Length, ProjectionPipeline.MaxSteps) ]
+                else
+                    []
+
+            sourceDefects @ verbDefects @ boundDefects
+        | ProjectionKind.Sum _
+        | ProjectionKind.Distinct _
+        | ProjectionKind.Difference _ ->
+            let nodeId = defaultArg p.Node ""
+
+            let bound =
+                match p.Node |> Option.bind (fun id -> Map.tryFind id charts) with
+                | Some spec ->
+                    match spec.Source with
+                    | Binding.Query(name, _, _) when name = p.Source && Set.contains p.Source requestKeys -> Some spec
+                    | _ -> None
+                | _ -> None
+
+            match bound with
+            | None -> [ PreEmitDefect.ProjectionSourceUnbound(key, nodeId, p.Source) ]
+            | Some spec ->
+                let series = ChartColumns.series spec
+
+                let judge (numeric: bool) (operand: ProjectionOperand) =
+                    match operand with
+                    | ProjectionOperand.Field name when name = spec.XField && not (List.contains name series) ->
+                        if numeric then
+                            [ PreEmitDefect.ProjectionFieldNotNumeric(key, nodeId, name, kindName p.Kind) ]
+                        else
+                            []
+                    | ProjectionOperand.Field name when not (List.contains name series) ->
+                        [ PreEmitDefect.ProjectionFieldUndeclared(key, nodeId, name) ]
+                    | ProjectionOperand.Series index when not (List.isEmpty series) && index >= series.Length ->
+                        [ PreEmitDefect.ProjectionFieldUndeclared(key, nodeId, sprintf "series[%d]" index) ]
+                    | _ -> []
+
+                match p.Kind with
+                | ProjectionKind.Sum operand -> judge true operand
+                | ProjectionKind.Distinct operand -> judge false operand
+                | ProjectionKind.Difference(from, toward, _) -> judge true from @ judge true toward
+                | ProjectionKind.Pipeline _ -> [])
 
 /// The page-document mode: `validateWith options` over the tree, then the two
 /// page rules (`pageRuleDefects`) under the page's sidecar key set, every
