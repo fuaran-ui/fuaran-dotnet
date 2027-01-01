@@ -894,11 +894,27 @@ An in-place nav emits `ClientEffect.PushState route`; the shim calls
 `history.pushState`. The shim also listens for `popstate` and round-trips a
 `popstate` `LiveEvent` carrying the popped route – the routing layer swaps the
 tree to match and does **not** push state again (the browser already moved).
-`popstate` is not node-addressed, so it is handled *outside* the per-node G1 gate.
-Both paths read one route normaliser (Phase 2071): a blank route – empty or
-whitespace – or a `popstate` carrying no route at all is declined for routing and
-handed to the ordinary step, exactly as a `Navigate` whose route resolves blank is,
-so it never reaches the route table or a full reload.
+`popstate` is not node-addressed, so it has no per-node/event/bounds check,
+but since Phase 3355 both `popstate` and a dispatched `Action.Navigate(_, Self)`
+pass through one shared route-to-resolver function (`Navigation.stepRoute`):
+
+1. **Normalisation (Phase 2071):** a blank route – empty or whitespace – or a
+   `popstate` carrying no route at all is declined for routing and handed to
+   the ordinary step, so it never reaches the route table or a full reload.
+2. **Destination check (`Sanitize.checkDestination` under `EgressClass.Route`):**
+   runs **before** `CanDispatch` and **before** the host's `RouteResolver`. An
+   unsafe scheme (`javascript:`, protocol-relative, etc.) or an undeclared
+   egress origin performs nothing, emits no effect, and calls neither
+   `CanDispatch` nor the resolver.
+3. **Dispatch policy gate (`DriverServices.CanDispatch`):** the validated route
+   is put to `CanDispatch` as `Action.Navigate(TextSource.Literal safeRoute,
+   NavigateTarget.Self)`. A policy refusal records `RejectReason.DispatchDenied`
+   (with the query-scrubbed route description), invokes `Driver.recordRejection`
+   (and `OnReject` via `LiveConnection`), leaves the session tree unchanged,
+   emits no patches or effects, and never calls the resolver – identical to a
+   refused `Action.Navigate`.
+4. **Host route resolution (`resolveNav`):** only a route that passed both
+   checks reaches `RouteResolver`.
 
 ### Deep-link + reload correctness
 

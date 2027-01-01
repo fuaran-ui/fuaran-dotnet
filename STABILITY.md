@@ -7850,6 +7850,16 @@ document that declares no ceiling is exactly the control it was.
 | Non-browser client (CLI, service, native app, or synthetic HTTP test) posting events or opening WebSockets without `Origin` or `Sec-Fetch-Site: same-origin` | send `Origin` (or `Sec-Fetch-Site: same-origin`), or opt in explicitly via `AllowNonBrowserCallers = true` on `LiveAppConfig` / `LiveWsConfig` |
 | Observing origin refusals | wire `OnOriginRejected` on `LiveAppConfig` / `LiveWsConfig` (every refusal also logs a warning via `ILoggerFactory`, falling back to stderr) |
 
+### What rides this slot — Phase 3355 (`popstate` routes pass destination validation and host `CanDispatch` policy like any navigation)
+
+**Class: PATCH (behaviour hardening in `Fuaran.UI.ServerDriven.Navigation`; rides the standing untagged `0.127.0` draft without raising its class).** Zero public type, member, or wire-format changes (`RouteResolver<'Msg>`, `NavOutcome<'Msg>`, `resolveNav`, `firstPaintTree`, and `stepWithRouting` keep identical signatures).
+
+- **Unified route-to-resolver gate (`src/Fuaran.UI.ServerDriven/Navigation.fs`, `docs/SERVER_DRIVEN.md`, `SANITIZATION.md`):**
+  - Extracted one shared `stepRoute` function used by both `popstate` history events and dispatched `Action.Navigate(_, Self)` events in `Navigation.stepWithRouting`.
+  - Every non-blank route now passes `Sanitize.checkDestination` (`EgressClass.Route`) **before** `CanDispatch` and **before** `RouteResolver`, closing both the `popstate` policy/sanitization bypass and the in-place `Action.Navigate(_, Self)` destination-check gap.
+  - A route refused by `CanDispatch` (including under default-deny `DriverServices.create`) is answered identically on `popstate` and dispatched `Action.Navigate`: `Rejected = Some (RejectReason.DispatchDenied(ev.NodeId, describeAction navAction))`, `Driver.recordRejection` (and `OnReject` via `LiveConnection`), unchanged session tree, empty patches/effects, and no `RouteResolver` call.
+  - **Behaviour change for callers:** hosts wiring `LiveConnection.EnableRouting` with a restrictive `CanDispatch` policy (or default-deny `DriverServices.create`) now refuse `popstate` events to denied routes instead of resolving them; hosts that intend to allow `popstate` routes must allow the corresponding `Action.Navigate(TextSource.Literal route, NavigateTarget.Self)` in `CanDispatch`.
+
 ### What rides this slot — Phase 3270 (`Fuaran.UI.ServerDriven` and `Fuaran.UI.Program` take `ClientEffect` from `Fuaran.ClientEffects` 0.2.0, `D112`)
 
 **Class: BREAKING (`surface-guard.ps1`: `Fuaran.UI.ServerDriven` — 36 removed/renamed/retyped, 4 added-but-breaking, 5 additive; `Fuaran.UI.Program` — 23 removed/renamed/retyped, 3 added-but-breaking, 20 additive; `Fuaran.UI.Program.Server` — 18 removed/renamed/retyped, 18 additive; rides the standing untagged `0.127.0` breaking draft slot).** Wire bytes across all eight client-effect arms and all `FrameWire` JSON/SSE payloads are byte-for-byte unchanged.
