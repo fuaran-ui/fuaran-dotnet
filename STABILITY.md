@@ -7825,6 +7825,29 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 3369 (a stored page shows what its data left out)
+
+**Class: BREAKING (`Fuaran.UI.ResolvedSource` gains `Complete`, `Marks`, and `Notes`; `Fuaran.UI.BindingSources` gains `SourceAccounts: Map<string, SourceAccount>`; `Fuaran.UI.SourceOutcome` widens to `Result<string * obj * SourceAccount, SourceRefusal>`; `Fuaran.UI.ProjectionKind` closed union gains `Notes` and `Complete`; `Fuaran.UI.PageDocument.project` takes `BindingSources`; `Fuaran.UI.PreEmitValidate.PreEmitDefect` gains `ProjectionAccountSourceInvalid` `FUARAN225`; rides the standing untagged `0.127.0` breaking draft slot without bumping `<Version>`).** Zero change to any `NodeKind`, `ChartSpec`, or `ListSpec` wire form; existing stored pages and answers carrying `(Complete = true, Marks = [], Notes = [])` encode and render byte-for-byte identically.
+
+- **Answer disclosure account (`src/Fuaran.UI/BindingSources.fs`, `src/Fuaran.UI/PageDocument.fs`, `src/Fuaran.UI.Renderer/QueryStore.fs`, `src/Fuaran.UI.Renderer/LocalBindings.fs`, `src/Fuaran.UI.Renderer/Render.Memo.fs`, `docs/DECISIONS.md` D113):**
+  - Added `SourceAccount = { Complete: bool; Marks: ChartAnnotation list; Notes: string list }` (`SourceAccount.complete`, `SourceAccount.isDefault`) and `BindingSources.SourceAccounts: Map<string, SourceAccount>` (`BindingSources.accountOf`, `BindingSources.withAccount`, default `Map.empty` in `BindingSources.empty`).
+  - Widened `ResolvedSource` with `Complete: bool`, `Marks: ChartAnnotation list`, and `Notes: string list` (plus `ResolvedSource.ofValue`, `ResolvedSource.ofTypedValue`, `ResolvedSource.account`), and widened `SourceOutcome` to `Result<string * obj * SourceAccount, SourceRefusal>`.
+  - `BindingSources.reResolve`, `reResolveAsync`, `applyOutcomes`, `applySequencedOutcomes`, `PageDocument.project` (accepting `BindingSources`), `PageDocument.reResolve`, `PageDocument.reResolveAsync` (new async twin), and live client `QueryStore` (`setWithAccount`, `overlayAccountsOnto`) / `LocalBindings.attachParameterReResolution` atomically replace `(Value, Complete, Marks, Notes)` and clear prior `SourceAccounts` entries on complete answers or `SourceRefusal`. `SubtreeMemoCore.sameBindingSources` checks `SourceAccounts` reference identity.
+- **Withheld totals, chartless `notes` and `complete` projections, `FUARAN225`, and dynamic chart marks (`src/Fuaran.UI/PageDocument.fs`, `src/Fuaran.UI/PreEmitValidate.fs`, `src/Fuaran.UI.Renderer.Core/BindingResolver.fs`, `src/Fuaran.UI.Renderer/Render.DataViz.fs`, `src/Fuaran.UI.Renderer.Server/Render.fs`):**
+  - When `source` has `Complete = false`, `sum` and `pipeline` (`output: "number"`) validate their operands, steps, budget, and present numeric cells and then answer empty (`Cell.Null` → `NotResolved` on `Binding.Query`, `{key}` without `value` in corpus vectors), never stating a partial figure as complete.
+  - Added `NotesOutput` (`Table`, `Text`, `Boolean`), `ProjectionKind.Notes`, `ProjectionKind.Complete`, and validator refusal **`FUARAN225`** (`ProjectionAccountSourceInvalid`) so stored pages project host disclosure notes verbatim into `DataGrid` rows or `TextSource.Bound` slots and gate `Node.Visible` synchronously on completeness or note presence.
+  - Added `BindingResolver.withSourceMarks` and wired it into both client `RenderDataViz.renderChart` and server `NodeKind.Chart`, appending dynamic `Marks` after authored `ChartSpec.Annotations` with zero wire-form change.
+
+**What a consumer changes.**
+
+| Before | After |
+|---|---|
+| `{ Value = v; Schema = s } : ResolvedSource` | `ResolvedSource.ofTypedValue s v` (or `{ Value = v; Schema = s; Complete = true; Marks = []; Notes = [] }`) |
+| `{ QueryResults = …; …; ParameterDependents = d } : BindingSources` | start from `{ BindingSources.empty with … }`, or supply `SourceAccounts = Map.empty` |
+| `match outcome with Ok(name, value) -> …` | `match outcome with Ok(name, value, account) -> …` |
+| `PageDocument.project rowsOf eval doc results` (`results: Map<string, obj>`) | `PageDocument.project rowsOf eval doc sources` (`sources: BindingSources`) |
+| Exhaustive match over `ProjectionKind` or `PreEmitDefect` | add `ProjectionKind.Notes` / `ProjectionKind.Complete` and `PreEmitDefect.ProjectionAccountSourceInvalid` (`FUARAN225`) |
+
 ### What rides this slot — Phase 3354 (the dispatch gate refuses events for disabled or unshown nodes)
 
 **Class: BREAKING (`Fuaran.UI.ServerDriven.Validation.RejectReason` closed union gains `NodeUnavailable of nodeId: string * detail: string`; rides the standing untagged `0.127.0` breaking draft slot).** Existing `Validation.validate` signature and return type are unchanged; `Validation.validateWith` is added beside it for callers holding live `BindingSources`.

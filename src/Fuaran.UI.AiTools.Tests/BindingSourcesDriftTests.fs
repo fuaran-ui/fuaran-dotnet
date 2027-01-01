@@ -54,7 +54,8 @@ let private canonicalFields =
       // or an interface, and an introspection surface that reported one as
       // present would be reporting the wiring rather than the values.
       "LiveTransforms"
-      "ParameterDependents" ]
+      "ParameterDependents"
+      "SourceAccounts" ]
 
 let private introspectionSourcesType =
     FSharpType.GetRecordFields(typeof<IntrospectionContext>)

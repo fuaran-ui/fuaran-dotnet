@@ -105,11 +105,18 @@ Inside a page, a `Query`'s `dependsOn` names page parameters — state keys and 
 page-document mode does not raise the ordinary walk's FUARAN075 for a name there (Phase 3014). The ordinary
 walk keeps the rule.
 
-## Projections (Phase 3014, Phase 3368)
+## Projections and answer disclosure (Phase 3014, Phase 3368, Phase 3369)
 
-A chart card states values of the rows it draws: a headline total and its change, a legend, a change table, a
-dated label. A stored page states them as **projections** — requests of the declared kind `projection`, read by
-a node with a `Query` on the key like any other source:
+A chart card states values of the rows it draws — a headline total and its change, a legend, a change table, a
+dated label — together with what its data left out (dynamic chart marks, disclosure notes, and whether anything
+was withheld or missing). A host's answer (`ResolvedSource`) carries `Complete: bool`, `Marks: ChartAnnotation list`
+and `Notes: string list` beside `Value` and `Schema`, held per source in `BindingSources.SourceAccounts`
+(`SourceAccount.complete` when absent). Any `Chart` whose `source` is a `Binding.Query` on a request draws that
+request's `Marks` appended in order after any authored `ChartSpec.Annotations` on both client and server
+(`BindingResolver.withSourceMarks`), with no change to `ChartSpec`'s wire form.
+
+A stored page states derived figures, notes and completeness predicates as **projections** — requests of the
+declared kind `projection`, read by a node with a `Binding.Query` on the key like any other source:
 
 ```json
 "change": { "kind": "projection",
@@ -121,53 +128,73 @@ a node with a `Query` on the key like any other source:
                           { "$type": "groupBy", "aggs": [ { "fn": "max", "name": "day", "of": "x" } ], "keys": [] },
                           { "$type": "derive", "expr": { "$type": "apply", "args": [ { "$type": "lit", "cell": { "$type": "Str", "value": "All sites, " } }, { "$type": "col", "name": "day" } ], "fn": "concat" }, "name": "label" },
                           { "$type": "project", "columns": [ [ "label", "label" ] ] } ] } }
+"is-complete": { "kind": "projection",
+  "payload": { "kind": "complete", "source": "comparison" } }
+"has-notes": { "kind": "projection",
+  "payload": { "kind": "notes", "output": "boolean", "source": "comparison" } }
+"disclosure-notes": { "kind": "projection",
+  "payload": { "kind": "notes", "output": "text", "source": "comparison" } }
 ```
 
-`kind` is `sum`, `distinct`, `difference` (Phase 3014) or `pipeline` (Phase 3368), and `source` is the request
-whose rows it reads:
+`kind` is `sum`, `distinct`, `difference` (Phase 3014), `pipeline` (Phase 3368), `notes` or `complete`
+(Phase 3369), and `source` is the non-projection request whose resolved answer it reads:
 
 - **`sum`, `distinct`, `difference`** name `node` — the `Chart` that draws `source`'s rows — and address columns
   as a `field` the chart names or a `series` by 0-based position in the order the chart draws them
-  (`ChartSeries.derivedIn` when its `yFields` is empty). Their rules are **FUARAN181** (the node is not a chart
-  bound to the source), **FUARAN182** (a column the chart does not declare) and **FUARAN183** (a number read off
-  the chart's `xField`).
+  (`ChartSeries.derivedIn` when its `yFields` is empty). When `source` has `Complete = false`, `sum` still checks
+  its column and present numeric cells and then answers `Cell.Null` (`NotResolved` in `Metric`) rather than a
+  partial total. Their rules are **FUARAN181** (the node is not a chart bound to the source), **FUARAN182** (a
+  column the chart does not declare) and **FUARAN183** (a number read off the chart's `xField`).
 - **`pipeline`** is read through no chart (`PageProjection.Node = None`): it offers `source`'s rows under the
   fixed four-column input schema `(x: string, series: string, position: int, value: float)` regardless of what
   the data calls its series, runs one to `MaxSteps = 64` single-source relational `Transform` steps (`define`,
   `derive`, `distinct`, `filter`, `groupBy`, `limit`, `pivot`, `project`, `sort`, `unpivot`, `window`) under the
   tier's deterministic budget (`MaxRows = 50_000` unpivoted rows, `MaxRowSteps = 500_000`), and reads the result
-  as `"table"` (`Row list`, empty `[]`), `"number"` (1×1 `float`, or `Cell.Null` when empty) or `"text"` (1×1
-  `string`, or `Cell.Null` when empty). Its step `$type`s join `DemandedPage.Verbs`, and its rules are
-  **FUARAN220** (`source` is not a non-projection request in `requests`), **FUARAN221** (a step outside the
-  admitted set) and **FUARAN222** (`steps` over 64).
+  as `"table"` (`Row list`, empty `[]`), `"number"` (1×1 `float`, or `Cell.Null` when empty or when `source` has
+  `Complete = false`, so a partial aggregate is never stated as a complete figure) or `"text"` (1×1 `string`, or
+  `Cell.Null` when empty). Its step `$type`s join `DemandedPage.Verbs`, and its rules are **FUARAN220**
+  (`source` is not a non-projection request in `requests`), **FUARAN221** (a step outside the admitted set) and
+  **FUARAN222** (`steps` over 64).
+- **`notes` and `complete`** are read through no chart (`PageProjection.Node = None`) and add nothing to
+  `DemandedPage.Verbs`: `notes` projects `source`'s `Notes` verbatim as `"table"` (`{"note": <string>}` rows for
+  `DataGrid`, `[]` when empty), `"text"` (newline-joined string for `TextSource.Bound` slots, `Cell.Null` when
+  empty) or `"boolean"` (`not (List.isEmpty Notes)` for `Node.Visible`), and `complete` projects `Complete`
+  (`not Complete` when `negate: true`) as a `bool` for `Node.Visible`. Their rule is **FUARAN225** (`source` is
+  not a non-projection request in `requests`).
 
-All six rules live in `PreEmitValidate.projectionDefects`.
+All seven rules live in `PreEmitValidate.projectionDefects`.
 
 ```fsharp
-PageDocument.project   : (obj -> Result<Row list * string list, string>) -> Derivation.PipelineEvaluator
-                         -> PageDocument -> Map<string, obj> -> SourceOutcome list
-PageDocument.reResolve : (obj -> Result<Row list * string list, string>) -> Derivation.PipelineEvaluator
-                         -> SourceResolver -> (string -> Schema -> string list)
-                         -> PageDocument -> BindingSources -> ParameterChange list -> SourceOutcome list
+PageDocument.project        : (obj -> Result<Row list * string list, string>) -> Derivation.PipelineEvaluator
+                              -> PageDocument -> BindingSources -> SourceOutcome list
+PageDocument.reResolve      : (obj -> Result<Row list * string list, string>) -> Derivation.PipelineEvaluator
+                              -> SourceResolver -> (string -> Schema -> string list)
+                              -> PageDocument -> BindingSources -> ParameterChange list -> SourceOutcome list
+PageDocument.reResolveAsync : (obj -> Result<Row list * string list, string>) -> Derivation.PipelineEvaluator
+                              -> SourceResolverAsync -> (string -> Schema -> string list)
+                              -> PageDocument -> BindingSources -> ParameterChange list -> Async<SourceOutcome list>
 ```
 
-The host hands `project` the reading of a stored result and the pipeline evaluator (so `Fuaran.UI` core holds no
-evaluator dependency, Phase 2539), and folds the outcomes into its sources with `BindingSources.applyOutcomes`,
-as it does a request's. `reResolve` asks the host again for the requests a parameter change reaches and then
-recomputes their projections; a refused source refuses each of its projections by key, and an empty scalar
-`pipeline` answer stores `Cell.Null` so any prior value is replaced and scalar slots read `NotResolved` absence.
-No host is asked for a projection. The normative text is `WIRE_FORMAT.md` §32.10, and the decisions
-`docs/DECISIONS.md` D68 and D111.
+The host folds its initial request answers into `BindingSources` (`BindingSources.applyOutcomes`), hands `project`
+the reading of a stored result and the pipeline evaluator (so `Fuaran.UI` core holds no evaluator dependency,
+Phase 2539), and folds the projection outcomes into its sources with `BindingSources.applyOutcomes`. `reResolve`
+and `reResolveAsync` ask the host again for the requests a parameter change reaches, atomically replacing rows,
+marks, notes and completeness (or clearing `SourceAccounts` on `SourceRefusal`), and then recompute their
+projections; a refused source refuses each of its projections by key, and an empty or incomplete scalar total
+stores `Cell.Null` so any prior value is replaced and scalar slots read `NotResolved` absence. No host is asked
+for a projection. The normative text is `WIRE_FORMAT.md` §32.10, and the decisions `docs/DECISIONS.md` D68, D111
+and D113.
 
-**The reading and evaluator adapters are published (Phase 3236, Phase 3368)**, in `Fuaran.UI.Renderer.Core`, so
-a host writes none of its own:
+**The reading, evaluator and chart-mark adapters are published (Phase 3236, Phase 3368, Phase 3369)**, in
+`Fuaran.UI.Renderer.Core`, so a host writes none of its own:
 
 ```fsharp
 BindingResolver.resultRows              : obj -> Result<Row list * string list, string>
 BindingResolver.pagePipelineEvaluator   : Derivation.PipelineEvaluator
 BindingResolver.pagePipelineEvaluatorFor : BindingSources -> Derivation.PipelineEvaluator
+BindingResolver.withSourceMarks         : BindingSources -> ChartSpec<'Msg> -> ChartSpec<'Msg>
 
-PageDocument.project BindingResolver.resultRows BindingResolver.pagePipelineEvaluator doc results
+PageDocument.project BindingResolver.resultRows BindingResolver.pagePipelineEvaluator doc sources
 ```
 
 `resultRows` is the reading a chart takes of the same result, so a projection's `series` position names the

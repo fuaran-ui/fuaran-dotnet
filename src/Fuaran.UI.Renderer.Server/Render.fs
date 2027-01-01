@@ -402,6 +402,8 @@ and private renderKindPlan
                     (ElementPlan.RefreshPlan.forBinding ctx.Policy ctx.Sources spec.Source)
                     withLink)
     | NodeKind.Chart spec ->
+        let spec = BindingResolver.withSourceMarks ctx.Sources spec
+
         let layouts =
             match ctx.ChartLayout with
             | Some layout -> [ layout ]

@@ -34,12 +34,56 @@ let private QueryPersistPrefix = "fuaran.queryresults."
 
 let private defaultInstance = StateStoreInstance(QueryPersistPrefix)
 
+let mutable private writtenAccounts: Map<string, Fuaran.UI.SourceAccount> =
+    Map.empty
+
+let private sameAccount (a: Fuaran.UI.SourceAccount) (b: Fuaran.UI.SourceAccount) : bool =
+    a.Complete = b.Complete
+    && a.Notes = b.Notes
+    && obj.ReferenceEquals(a.Marks, b.Marks)
+
 /// Current written result for the query name, if any.
 let get (name: string) : obj option = defaultInstance.Get name
 
-/// Write the result for `name` and notify subscribers unless `name` already
-/// holds an equal scalar value (Phase 3041).
-let set (name: string) (result: obj) : unit = defaultInstance.Set(name, result)
+/// Write the result and its disclosure account for `name`, notifying watchers
+/// even when the value itself is an unchanged scalar if the account changed (D113).
+let setWithAccount (name: string) (result: obj) (account: Fuaran.UI.SourceAccount) : unit =
+    let accountChanged =
+        match Map.tryFind name writtenAccounts with
+        | Some prev -> not (sameAccount prev account)
+        | None -> not (Fuaran.UI.SourceAccount.isDefault account)
+
+    writtenAccounts <- Map.add name account writtenAccounts
+    let genBefore = StateStore.generation ()
+    defaultInstance.Set(name, result)
+
+    if accountChanged && StateStore.generation () = genBefore then
+        defaultInstance.Notify name
+
+/// Write the result for `name` (clearing any live disclosure account back to
+/// `SourceAccount.complete`) and notify subscribers unless `name` already
+/// holds an equal scalar value and a complete account (Phase 3041, D113).
+let set (name: string) (result: obj) : unit =
+    setWithAccount name result Fuaran.UI.SourceAccount.complete
+
+/// Overlay any disclosure accounts written to the live query store onto `target`,
+/// removing `target` entries for keys re-resolved to `SourceAccount.complete` or
+/// `SourceRefusal` so no prior host-bag mark, note or incomplete flag survives (D113).
+let overlayAccountsOnto (target: Map<string, Fuaran.UI.SourceAccount>) : Map<string, Fuaran.UI.SourceAccount> =
+    if Map.isEmpty writtenAccounts then
+        target
+    else
+        writtenAccounts
+        |> Map.fold
+            (fun acc name account ->
+                if Fuaran.UI.SourceAccount.isDefault account then
+                    if Map.containsKey name acc then
+                        Map.remove name acc
+                    else
+                        acc
+                else
+                    Map.add name account acc)
+            target
 
 /// Explicitly notify subscribers of `name` and advance the write generation
 /// without changing the stored value (Phase 3041).
@@ -47,7 +91,9 @@ let notify (name: string) : unit = defaultInstance.Notify name
 
 /// Remove a query's written result, then notify its watchers so
 /// `Binding.Query` readers fall back to the host `QueryResults` bag.
-let clear (name: string) : unit = defaultInstance.Remove name
+let clear (name: string) : unit =
+    writtenAccounts <- Map.remove name writtenAccounts
+    defaultInstance.Remove name
 
 /// Subscribe to any written-result change; returns an unsubscribe thunk.
 let subscribe (callback: unit -> unit) : unit -> unit = defaultInstance.Subscribe callback
@@ -71,7 +117,9 @@ let overlayOnto (target: Map<string, obj>) : Map<string, obj> = defaultInstance.
 
 /// Clear the process-global default query store and subscriber list.
 /// Test-isolation seam mirroring `StateStore.reset`.
-let reset () : unit = defaultInstance.Reset()
+let reset () : unit =
+    writtenAccounts <- Map.empty
+    defaultInstance.Reset()
 
 #if FABLE_COMPILER
 /// React hook: `StateStore.useKeys` over this channel, so a write re-paints every

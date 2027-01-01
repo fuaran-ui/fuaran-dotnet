@@ -215,7 +215,41 @@ type BindingSources =
         /// which is today's behaviour exactly: a `Binding.Query` is resolved when
         /// the host fills the record and never re-asked.
         ParameterDependents: Map<string, Set<string>>
+        /// Per-source disclosure account (WIRE_FORMAT §32.2, §32.10, D113):
+        /// whether nothing was withheld or missing (`Complete`), dynamic chart
+        /// marks (`Marks`) for a chart bound to the source, and disclosure notes
+        /// (`Notes`) stating what was left out. An absent key means
+        /// [[SourceAccount.complete]] (`Complete = true`, `Marks = []`,
+        /// `Notes = []`), so `BindingSources.empty` and every source carrying none
+        /// of the three pay zero entries.
+        SourceAccounts: Map<string, SourceAccount>
     }
+
+/// What a host's answer to a request says it left out or marked beside its
+/// rows (WIRE_FORMAT §32.2, §32.10, D113).
+and SourceAccount =
+    {
+        /// `true` when nothing under the request was withheld or missing;
+        /// `false` when one or more figures were withheld or missing.
+        Complete: bool
+        /// Dynamic chart marks for a `Chart` bound to this source.
+        Marks: ChartAnnotation list
+        /// Host disclosure notes stating what was withheld or missing, verbatim.
+        Notes: string list
+    }
+
+[<RequireQualifiedAccess; CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
+module SourceAccount =
+
+    /// The identity disclosure account: nothing left out, no marks, no notes.
+    let complete: SourceAccount =
+        { Complete = true
+          Marks = []
+          Notes = [] }
+
+    /// `true` when `account` carries none of `(Complete = false, Marks, Notes)`.
+    let isDefault (account: SourceAccount) : bool =
+        account.Complete && List.isEmpty account.Marks && List.isEmpty account.Notes
 
 /// One request parameter whose value an admitted action changed (Phase 2523).
 /// `Value` is the literal the action carried; `None` when the new value is
@@ -223,11 +257,42 @@ type BindingSources =
 /// resolver reads it from wherever the host keeps it.
 type ParameterChange = { Name: string; Value: JVal option }
 
-/// What a host's resolver answers for one source (Phase 2523): the result it
-/// stores under the source's name, and the schema of that result when it has one.
+/// What a host's resolver answers for one source (Phase 2523, D113): the result
+/// it stores under the source's name, the schema of that result when it has one,
+/// and what the answer left out or marked (`Complete`, `Marks`, `Notes`).
 /// A `None` schema skips the typed check, exactly as a source with no schema does
 /// today.
-type ResolvedSource = { Value: obj; Schema: Schema option }
+type ResolvedSource =
+    { Value: obj
+      Schema: Schema option
+      Complete: bool
+      Marks: ChartAnnotation list
+      Notes: string list }
+
+[<RequireQualifiedAccess; CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
+module ResolvedSource =
+
+    /// A complete answer carrying no schema, no marks and no notes.
+    let ofValue (value: obj) : ResolvedSource =
+        { Value = value
+          Schema = None
+          Complete = true
+          Marks = []
+          Notes = [] }
+
+    /// A complete answer carrying `schema`, no marks and no notes.
+    let ofTypedValue (schema: Schema option) (value: obj) : ResolvedSource =
+        { Value = value
+          Schema = schema
+          Complete = true
+          Marks = []
+          Notes = [] }
+
+    /// Extract the disclosure account carried by `resolved`.
+    let account (resolved: ResolvedSource) : SourceAccount =
+        { Complete = resolved.Complete
+          Marks = resolved.Marks
+          Notes = resolved.Notes }
 
 /// A source the resolver refused, or whose result failed the typed check
 /// (Phase 2523). It is stored under the source's name in `QueryResults` in place
@@ -236,8 +301,9 @@ type ResolvedSource = { Value: obj; Schema: Schema option }
 /// reason.
 type SourceRefusal = { Source: string; Reason: string }
 
-/// One re-resolved source: its name and fresh value, or its named refusal.
-type SourceOutcome = Result<string * obj, SourceRefusal>
+/// One re-resolved source: its name, fresh value and disclosure account, or its
+/// named refusal.
+type SourceOutcome = Result<string * obj * SourceAccount, SourceRefusal>
 
 /// The host's resolver for a query-bound source: given the parameters that
 /// changed and the source's name, the fresh result or the reason it cannot be had.
@@ -292,6 +358,19 @@ type ProjectionOutput =
     /// One `string`, for a `TextSource.Bound` slot; 0 rows or 1×1 `Null`
     /// answers `Cell.Null` (empty scalar, read as `NotResolved` → `""`).
     | Text
+
+/// What shape a `notes` page projection answers (WIRE_FORMAT §32.10, D113).
+[<RequireQualifiedAccess>]
+type NotesOutput =
+    /// Rows (`Row list`), one `{"note": <string>}` row per note in order; empty
+    /// is `[]`.
+    | Table
+    /// One `string` joining non-empty notes with `"\n"`, or `Cell.Null` when
+    /// `Notes` is empty (read as `NotResolved` → `""` in `TextSource.Bound`).
+    | Text
+    /// One `bool`: `true` when `Notes` holds at least one note, `false` when
+    /// `Notes` is empty (for `Node.Visible`).
+    | Boolean
 
 /// Normative step vocabulary and deterministic execution budget of a `pipeline`
 /// page projection (Phase 3368, WIRE_FORMAT §32.10, D111). Shared by the
@@ -357,6 +436,12 @@ type ProjectionKind =
     /// `(x, series, position, value)`, answering a table, one number or one
     /// text, read through no chart (Phase 3368).
     | Pipeline of steps: Fuaran.Compute.Transform list * output: ProjectionOutput
+    /// A request's host disclosure notes projected verbatim as `"note"` rows,
+    /// newline-joined text, or a presence boolean, read through no chart (D113).
+    | Notes of output: NotesOutput
+    /// Whether a request's answer was complete (`negate = false`) or incomplete
+    /// (`negate = true`), read through no chart for `Node.Visible` (D113).
+    | Complete of negate: bool
 
 /// A value a page states as derived from one of its sources' rows (Phase 3014,
 /// Phase 3368): the request whose rows it reads, the optional chart that
@@ -404,7 +489,32 @@ module BindingSources =
           CapabilityInvoker = (fun _ _ -> Deferred.Pending)
           Now = ""
           LiveTransforms = None
-          ParameterDependents = Map.empty }
+          ParameterDependents = Map.empty
+          SourceAccounts = Map.empty }
+
+    /// The disclosure account stored for `name` in `sources`
+    /// (`SourceAccount.complete` when `name` has no entry in `SourceAccounts`).
+    let accountOf (name: string) (sources: BindingSources) : SourceAccount =
+        Map.tryFind name sources.SourceAccounts
+        |> Option.defaultValue SourceAccount.complete
+
+    /// Update `name`'s disclosure account in `sources`, omitting default
+    /// entries so `SourceAccounts` stays `Map.empty` when every answer is
+    /// complete and carries no marks or notes.
+    let withAccount (name: string) (account: SourceAccount) (sources: BindingSources) : BindingSources =
+        let next =
+            if SourceAccount.isDefault account then
+                if Map.containsKey name sources.SourceAccounts then
+                    Map.remove name sources.SourceAccounts
+                else
+                    sources.SourceAccounts
+            else
+                Map.add name account sources.SourceAccounts
+
+        if obj.ReferenceEquals(next, sources.SourceAccounts) then
+            sources
+        else
+            { sources with SourceAccounts = next }
 
     /// The sources whose requests depend on any of `changes` (Phase 2523), in
     /// name order. A parameter nobody depends on contributes nothing.
@@ -429,7 +539,7 @@ module BindingSources =
         | Error reason -> refuse reason
         | Ok r ->
             match r.Schema |> Option.map (check name) |> Option.defaultValue [] with
-            | [] -> Ok(name, r.Value)
+            | [] -> Ok(name, r.Value, ResolvedSource.account r)
             | defects -> refuse (String.concat "; " defects)
 
     /// Ask the host's resolver again for exactly the sources that depend on
@@ -503,7 +613,7 @@ module BindingSources =
     /// The source name an outcome answers (Phase 2558).
     let outcomeSource (outcome: SourceOutcome) : string =
         match outcome with
-        | Ok(name, _) -> name
+        | Ok(name, _, _) -> name
         | Error refusal -> refusal.Source
 
     /// Begin a new asking for `changes` over `targets` (Phase 2558): advances
@@ -532,19 +642,41 @@ module BindingSources =
         outcomes
         |> List.filter (fun outcome -> Map.tryFind (outcomeSource outcome) state.NewestBySource = Some sequence)
 
-    /// Fold `outcomes` into `sources` (Phase 2523): a fresh value replaces the
-    /// source's result; a refusal replaces it with the [[SourceRefusal]].
+    /// Fold `outcomes` into `sources` (Phase 2523, D113): a fresh answer
+    /// replaces both the source's result and its disclosure account atomically;
+    /// a complete answer carrying no marks or notes, or a [[SourceRefusal]],
+    /// removes any prior `SourceAccounts` entry so no mark, note or incomplete
+    /// flag ever outlives the answer it came with.
     let applyOutcomes (sources: BindingSources) (outcomes: SourceOutcome list) : BindingSources =
-        let results =
+        let results, accounts =
             outcomes
             |> List.fold
-                (fun acc o ->
+                (fun (resAcc, accMap) o ->
                     match o with
-                    | Ok(name, value) -> Map.add name value acc
-                    | Error refusal -> Map.add refusal.Source (Unchecked.nonNull (box refusal)) acc)
-                sources.QueryResults
+                    | Ok(name, value, account) ->
+                        let nextAcc =
+                            if SourceAccount.isDefault account then
+                                if Map.containsKey name accMap then
+                                    Map.remove name accMap
+                                else
+                                    accMap
+                            else
+                                Map.add name account accMap
 
-        { sources with QueryResults = results }
+                        Map.add name value resAcc, nextAcc
+                    | Error refusal ->
+                        let nextAcc =
+                            if Map.containsKey refusal.Source accMap then
+                                Map.remove refusal.Source accMap
+                            else
+                                accMap
+
+                        Map.add refusal.Source (Unchecked.nonNull (box refusal)) resAcc, nextAcc)
+                (sources.QueryResults, sources.SourceAccounts)
+
+        { sources with
+            QueryResults = results
+            SourceAccounts = accounts }
 
     /// Fold `outcomes` into `sources` under the newest-wins rule (Phase 2558):
     /// only outcomes whose `sequence` is still the newest for their source in

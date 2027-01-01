@@ -821,6 +821,7 @@ let rec renderChart
     (state: StateBehaviour<'Msg>)
     (spec: ChartSpec<'Msg>)
     : RenderedElement =
+    let spec = BindingResolver.withSourceMarks ctx.Sources spec
     // Resolved on first use: a chart an adapter draws reads nothing here.
     let resolved = lazy (BindingResolver.resolveRowsWithFields ctx.Sources spec.Source)
 

@@ -326,9 +326,7 @@ module private ReResolution =
         Expect.isTrue (predicate ()) "condition was not reached within timeout"
 
     let ok (v: string) : Result<ResolvedSource, string> =
-        Ok
-            { Value = Unchecked.nonNull (box v)
-              Schema = None }
+        Ok(ResolvedSource.ofValue (Unchecked.nonNull (box v)))
 
     let tcs () =
         TaskCompletionSource<Result<ResolvedSource, string>>(TaskCreationOptions.RunContinuationsAsynchronously)
@@ -542,6 +540,122 @@ let reResolutionTests =
               System.Threading.Thread.Sleep 30
 
               Expect.isNone (Fuaran.UI.Renderer.QueryStore.get "c") "late answer after detach is discarded"
+          }
+
+          test
+              "live parameter re-resolution overlays fresh (Complete, Marks, Notes) and clears prior SourceAccounts on complete answers or refusals" {
+              let mark1 =
+                  Fuaran.UI.Types.ChartAnnotation.EventMarker(
+                      Fuaran.UI.Types.ChartAnnotationX.Date "2024-09-06",
+                      Some(Fuaran.UI.Types.TextSource.Literal "Day not drawn")
+                  )
+
+              let initialSources =
+                  { ReResolution.sources with
+                      QueryResults =
+                          Map.ofList
+                              [ "a", Unchecked.nonNull (box "initial-a")
+                                "b", Unchecked.nonNull (box "initial-b")
+                                "c", Unchecked.nonNull (box "initial-c") ]
+                      SourceAccounts =
+                          Map.ofList
+                              [ "c",
+                                { Complete = false
+                                  Marks = [ mark1 ]
+                                  Notes = [ "Initial withheld note" ] } ] }
+
+              Fuaran.UI.Renderer.StateStore.reset ()
+              Fuaran.UI.Renderer.FilterStore.reset ()
+              Fuaran.UI.Renderer.QueryStore.reset ()
+
+              let mutable mode = "incomplete"
+
+              let stop =
+                  Fuaran.UI.Renderer.LocalBindings.attachParameterReResolution
+                      (fun () -> initialSources)
+                      (fun _ _ ->
+                          async {
+                              match mode with
+                              | "incomplete" ->
+                                  return
+                                      Ok
+                                          { Value = Unchecked.nonNull (box "partial-c")
+                                            Schema = None
+                                            Complete = false
+                                            Marks = [ mark1 ]
+                                            Notes = [ "Fresh withheld note" ] }
+                              | "complete" ->
+                                  return Ok(Fuaran.UI.ResolvedSource.ofValue (Unchecked.nonNull (box "full-c")))
+                              | _ -> return Error "offline"
+                          })
+                      (fun _ _ -> [])
+
+              try
+                  // 1. Re-resolve to a fresh incomplete/marked/noted answer.
+                  Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s1"))
+
+                  ReResolution.waitUntil (fun () ->
+                      Fuaran.UI.Renderer.QueryStore.get "c" = Some(Unchecked.nonNull (box "partial-c")))
+
+                  let live1 =
+                      { initialSources with
+                          QueryResults = Fuaran.UI.Renderer.QueryStore.overlayOnto initialSources.QueryResults
+                          SourceAccounts =
+                              Fuaran.UI.Renderer.QueryStore.overlayAccountsOnto initialSources.SourceAccounts }
+
+                  let acc1 = Fuaran.UI.BindingSources.accountOf "c" live1
+                  Expect.isFalse acc1.Complete "live overlay carries Complete = false"
+                  Expect.equal acc1.Notes [ "Fresh withheld note" ] "live overlay carries fresh Notes"
+                  Expect.hasLength acc1.Marks 1 "live overlay carries fresh Marks"
+
+                  // 2. Re-resolve to a complete answer with no marks/notes -> clears 'c' from SourceAccounts!
+                  mode <- "complete"
+                  Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s2"))
+
+                  ReResolution.waitUntil (fun () ->
+                      Fuaran.UI.Renderer.QueryStore.get "c" = Some(Unchecked.nonNull (box "full-c")))
+
+                  let live2 =
+                      { initialSources with
+                          QueryResults = Fuaran.UI.Renderer.QueryStore.overlayOnto initialSources.QueryResults
+                          SourceAccounts =
+                              Fuaran.UI.Renderer.QueryStore.overlayAccountsOnto initialSources.SourceAccounts }
+
+                  Expect.isTrue
+                      (Fuaran.UI.SourceAccount.isDefault (Fuaran.UI.BindingSources.accountOf "c" live2))
+                      "complete answer clears initial SourceAccounts entry on 'c'"
+
+                  Expect.isEmpty live2.SourceAccounts "no stale SourceAccounts remain after complete answer"
+
+                  // 3. Re-resolve back to incomplete, then to a refusal -> refusal clears 'c' from SourceAccounts!
+                  mode <- "incomplete"
+                  Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s3"))
+
+                  ReResolution.waitUntil (fun () ->
+                      Fuaran.UI.Renderer.QueryStore.get "c" = Some(Unchecked.nonNull (box "partial-c")))
+
+                  mode <- "refuse"
+                  Fuaran.UI.Renderer.StateStore.set "site" (Unchecked.nonNull (box "s4"))
+
+                  ReResolution.waitUntil (fun () ->
+                      match Fuaran.UI.Renderer.QueryStore.get "c" with
+                      | Some(:? Fuaran.UI.SourceRefusal) -> true
+                      | _ -> false)
+
+                  let live3 =
+                      { initialSources with
+                          QueryResults = Fuaran.UI.Renderer.QueryStore.overlayOnto initialSources.QueryResults
+                          SourceAccounts =
+                              Fuaran.UI.Renderer.QueryStore.overlayAccountsOnto initialSources.SourceAccounts }
+
+                  Expect.isTrue
+                      (Fuaran.UI.SourceAccount.isDefault (Fuaran.UI.BindingSources.accountOf "c" live3))
+                      "SourceRefusal clears prior SourceAccounts entry so no mark/note outlives its answer"
+              finally
+                  stop ()
+                  Fuaran.UI.Renderer.StateStore.reset ()
+                  Fuaran.UI.Renderer.FilterStore.reset ()
+                  Fuaran.UI.Renderer.QueryStore.reset ()
           } ]
 
 // ============================================================================

@@ -278,9 +278,7 @@ let private pageSession
     init services pageUpdate pageView model
 
 let private fresh (v: float) name : Result<ResolvedSource, string> =
-    Ok
-        { Value = nn v
-          Schema = Some [ Fuaran.Core.Field.create name Fuaran.Core.FloatType ] }
+    Ok(ResolvedSource.ofTypedValue (Some [ Fuaran.Core.Field.create name Fuaran.Core.FloatType ]) (nn v))
 
 [<Tests>]
 let reResolutionTests =
@@ -354,9 +352,11 @@ let reResolutionTests =
           test "a result that fails the typed check is refused, not rendered" {
               // A string column bound into a numeric Metric: FUARAN066.
               let wrong name : Result<ResolvedSource, string> =
-                  Ok
-                      { Value = nn 9.0
-                        Schema = Some [ Fuaran.Core.Field.create name Fuaran.Core.StringType ] }
+                  Ok(
+                      ResolvedSource.ofTypedValue
+                          (Some [ Fuaran.Core.Field.create name Fuaran.Core.StringType ])
+                          (nn 9.0)
+                  )
 
               let s1, _ =
                   step (pageSession wrong (ResizeArray()) (ResizeArray())) (ev "pick-day" "click")
@@ -475,7 +475,7 @@ let reResolutionAsyncTests =
               Expect.equal (List.sort (List.ofSeq asked)) [ "a"; "b" ] "only day dependents asked"
 
               match outcomes with
-              | [ Ok("a", v); Error r ] ->
+              | [ Ok("a", v, _); Error r ] ->
                   Expect.equal v (nn 42.0) "a resolved"
                   Expect.equal r { Source = "b"; Reason = "boom" } "throwing resolver becomes named refusal"
               | other -> failtestf "unexpected outcomes %A" other
@@ -508,7 +508,8 @@ let reResolutionAsyncTests =
                       s2
                       seq2.Sequence
                       pageSources
-                      [ Ok("b", nn 20.0); Ok("c", nn 30.0) ]
+                      [ Ok("b", nn 20.0, SourceAccount.complete)
+                        Ok("c", nn 30.0, SourceAccount.complete) ]
 
               Expect.equal afterNewer.QueryResults["b"] (nn 20.0) "b updated by seq 2"
               Expect.equal afterNewer.QueryResults["c"] (nn 30.0) "c updated by seq 2"
@@ -519,7 +520,7 @@ let reResolutionAsyncTests =
                       s2
                       seq1.Sequence
                       afterNewer
-                      [ Ok("a", nn 10.0)
+                      [ Ok("a", nn 10.0, SourceAccount.complete)
                         Error
                             { Source = "b"
                               Reason = "stale failure" } ]
@@ -739,4 +740,124 @@ let reResolutionAsyncTests =
               let sAfterShown, outShown = step sAvailable (ev "disc-btn" "click")
               Expect.isNone outShown.Rejected "shown button inside open disclosure accepted"
               Expect.equal sAfterShown.Model false "shown button ran update"
+          }
+
+          test
+              "reResolve, reResolveAsync, applyOutcomes and applySequencedOutcomes replace and clear (Complete, Marks, Notes) atomically" {
+              let mark1 =
+                  ChartAnnotation.EventMarker(
+                      ChartAnnotationX.Date "2024-09-06",
+                      Some(TextSource.Literal "Day not drawn")
+                  )
+
+              let mark2 =
+                  ChartAnnotation.EventMarker(
+                      ChartAnnotationX.Date "2024-09-07",
+                      Some(TextSource.Literal "Second day not drawn")
+                  )
+
+              let answer1 name : Result<ResolvedSource, string> =
+                  if name = "a" then
+                      Ok
+                          { Value = nn 15.0
+                            Schema = None
+                            Complete = false
+                            Marks = [ mark1 ]
+                            Notes = [ "South store withheld" ] }
+                  else
+                      Ok(ResolvedSource.ofValue (nn 25.0))
+
+              // 1. Sync re-resolution attaches disclosure account to 'a' and leaves 'b' default.
+              let s1, _ =
+                  step (pageSession answer1 (ResizeArray()) (ResizeArray())) (ev "pick-day" "click")
+
+              let accA1 = BindingSources.accountOf "a" s1.Model.Sources
+              Expect.isFalse accA1.Complete "sync reResolve stores Complete = false for 'a'"
+              Expect.equal accA1.Notes [ "South store withheld" ] "sync reResolve stores Notes for 'a'"
+              Expect.hasLength accA1.Marks 1 "sync reResolve stores Marks for 'a'"
+
+              Expect.isTrue
+                  (SourceAccount.isDefault (BindingSources.accountOf "b" s1.Model.Sources))
+                  "default complete source pays zero SourceAccounts entry"
+
+              Expect.isFalse
+                  (Map.containsKey "b" s1.Model.Sources.SourceAccounts)
+                  "'b' omitted from SourceAccounts when complete with no marks/notes"
+
+              // 2. Async re-resolution to a fresh complete answer clears 'a''s stale marks/notes/incomplete flag,
+              //    and a refusal on 'b' clears any prior account on 'b'.
+              let seeded =
+                  s1.Model.Sources
+                  |> BindingSources.withAccount
+                      "b"
+                      { Complete = false
+                        Marks = [ mark2 ]
+                        Notes = [ "Prior note on b" ] }
+
+              let outcomes2 =
+                  BindingSources.reResolveAsync
+                      (fun _ name ->
+                          async {
+                              if name = "a" then
+                                  return Ok(ResolvedSource.ofValue (nn 30.0))
+                              else
+                                  return Error "backend timeout"
+                          })
+                      (fun _ _ -> [])
+                      seeded
+                      [ { Name = "day"
+                          Value = Some(Fuaran.Core.JStr "d3") } ]
+                  |> Async.RunSynchronously
+
+              let after2 = BindingSources.applyOutcomes seeded outcomes2
+              Expect.equal after2.QueryResults["a"] (nn 30.0) "fresh value for 'a'"
+
+              Expect.isTrue
+                  (SourceAccount.isDefault (BindingSources.accountOf "a" after2))
+                  "fresh complete answer clears prior marks, notes and incomplete flag on 'a'"
+
+              Expect.isEmpty
+                  after2.SourceAccounts
+                  "both fresh complete answer ('a') and SourceRefusal ('b') clear SourceAccounts entries"
+
+              // 3. Out-of-order sequenced outcomes: stale incomplete/marked answer cannot overwrite newer complete answer.
+              let seqOld, st1 =
+                  BindingSources.beginAsking
+                      [ "a" ]
+                      [ { Name = "day"
+                          Value = Some(Fuaran.Core.JStr "old") } ]
+                      BindingSources.emptyReResolutionState
+
+              let seqNew, st2 =
+                  BindingSources.beginAsking
+                      [ "a" ]
+                      [ { Name = "day"
+                          Value = Some(Fuaran.Core.JStr "new") } ]
+                      st1
+
+              let afterSeqNew =
+                  BindingSources.applySequencedOutcomes
+                      st2
+                      seqNew.Sequence
+                      seeded
+                      [ Ok("a", nn 99.0, SourceAccount.complete) ]
+
+              let afterSeqStale =
+                  BindingSources.applySequencedOutcomes
+                      st2
+                      seqOld.Sequence
+                      afterSeqNew
+                      [ Ok(
+                            "a",
+                            nn 11.0,
+                            { Complete = false
+                              Marks = [ mark1 ]
+                              Notes = [ "Stale note" ] }
+                        ) ]
+
+              Expect.equal afterSeqStale.QueryResults["a"] (nn 99.0) "newer value stands"
+
+              Expect.isTrue
+                  (SourceAccount.isDefault (BindingSources.accountOf "a" afterSeqStale))
+                  "stale account discarded under newest-wins rule"
           } ]

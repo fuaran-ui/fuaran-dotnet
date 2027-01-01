@@ -546,7 +546,7 @@ let attachParameterReResolution
 
                     for outcome in admitIfAttached sequenced.Sequence outcomes do
                         match outcome with
-                        | Ok(name, value) -> QueryStore.set name value
+                        | Ok(name, value, account) -> QueryStore.setWithAccount name value account
                         | Error refusal -> QueryStore.set refusal.Source (Unchecked.nonNull (box refusal))
                 }
                 |> Async.StartImmediate

@@ -235,8 +235,9 @@ module PageRequest =
                              | _ -> "both")
                     )))
 
-    /// `relative`, when written, is `true`: a plain difference omits it.
-    let private relative: Decoder<bool> =
+    /// Optional boolean flag (`difference.relative`, `complete.negate`) that is
+    /// `true` when written and omitted when `false`.
+    let private trueOrOmitted: Decoder<bool> =
         Decoder.bool
         |> Decoder.andThen (fun b ->
             if b then
@@ -252,6 +253,15 @@ module PageRequest =
             | "number" -> Ok ProjectionOutput.Number
             | "text" -> Ok ProjectionOutput.Text
             | other -> Error(RootDecodeCode.UnknownTag, "one of 'table', 'number', 'text'", "'" + other + "'"))
+
+    let private notesOutput: Decoder<NotesOutput> =
+        Decoder.str
+        |> Decoder.andThen (fun s ->
+            match s with
+            | "table" -> Ok NotesOutput.Table
+            | "text" -> Ok NotesOutput.Text
+            | "boolean" -> Ok NotesOutput.Boolean
+            | other -> Error(RootDecodeCode.UnknownTag, "one of 'table', 'text', 'boolean'", "'" + other + "'"))
 
     let private grounded (kind: Decoder<ProjectionKind>) : Decoder<PageProjection> =
         fun el ->
@@ -283,7 +293,7 @@ module PageRequest =
                       |> Result.bind (fun from ->
                           Decoder.field "to" operand el
                           |> Result.bind (fun toward ->
-                              Decoder.fieldOr "relative" false relative el
+                              Decoder.fieldOr "relative" false trueOrOmitted el
                               |> Result.map (fun r -> ProjectionKind.Difference(from, toward, r))))))
               "pipeline",
               Decoder.closed [ "kind"; "output"; "source"; "steps" ] (fun el ->
@@ -295,7 +305,25 @@ module PageRequest =
                           |> Result.map (fun output ->
                               { Source = source
                                 Node = None
-                                Kind = ProjectionKind.Pipeline(steps, output) })))) ]
+                                Kind = ProjectionKind.Pipeline(steps, output) }))))
+              "notes",
+              Decoder.closed [ "kind"; "output"; "source" ] (fun el ->
+                  Decoder.field "source" nonEmpty el
+                  |> Result.bind (fun source ->
+                      Decoder.field "output" notesOutput el
+                      |> Result.map (fun output ->
+                          { Source = source
+                            Node = None
+                            Kind = ProjectionKind.Notes output })))
+              "complete",
+              Decoder.closed [ "kind"; "negate"; "source" ] (fun el ->
+                  Decoder.field "source" nonEmpty el
+                  |> Result.bind (fun source ->
+                      Decoder.fieldOr "negate" false trueOrOmitted el
+                      |> Result.map (fun negate ->
+                          { Source = source
+                            Node = None
+                            Kind = ProjectionKind.Complete negate }))) ]
 
     /// The projection a request of kind `projection` states (Phase 3014):
     /// `Ok None` for a request of any other kind; a refusal, its path from the
@@ -401,7 +429,9 @@ module PageProjection =
         | ProjectionKind.Pipeline(steps, _) -> steps |> List.map ProjectionPipeline.verbOf
         | ProjectionKind.Sum _
         | ProjectionKind.Distinct _
-        | ProjectionKind.Difference _ -> []
+        | ProjectionKind.Difference _
+        | ProjectionKind.Notes _
+        | ProjectionKind.Complete _ -> []
 
     /// A cell read as a number: `None` when it is empty, a refusal naming the
     /// column and the row when it holds anything but a number.
@@ -832,6 +862,28 @@ module PageProjection =
                                 | _ -> None)
                             :> obj))))
         | ProjectionKind.Pipeline _ -> Error "pipeline projections run through PageProjection.evaluatePipeline"
+        | ProjectionKind.Notes _
+        | ProjectionKind.Complete _ -> Error "answer-account projections run through PageProjection.evaluateAccount"
+
+    /// Evaluate a chartless answer-account projection (`notes` or `complete`,
+    /// WIRE_FORMAT §32.10, D113) directly from `source`'s [[SourceAccount]].
+    let evaluateAccount (account: SourceAccount) (kind: ProjectionKind) : Result<obj, string> =
+        match kind with
+        | ProjectionKind.Notes NotesOutput.Table ->
+            let rows: Row list =
+                account.Notes
+                |> List.map (fun n -> Map.ofList [ "note", Unchecked.nonNull (box n) ])
+
+            Ok(Unchecked.nonNull (box rows))
+        | ProjectionKind.Notes NotesOutput.Text ->
+            if List.isEmpty account.Notes then
+                Ok(Unchecked.nonNull (box Cell.Null))
+            else
+                Ok(Unchecked.nonNull (box (String.concat "\n" account.Notes)))
+        | ProjectionKind.Notes NotesOutput.Boolean -> Ok(Unchecked.nonNull (box (not (List.isEmpty account.Notes))))
+        | ProjectionKind.Complete negate ->
+            Ok(Unchecked.nonNull (box (if negate then not account.Complete else account.Complete)))
+        | _ -> Error "not an answer-account projection"
 
 [<RequireQualifiedAccess>]
 module PageDocument =
@@ -953,9 +1005,10 @@ module PageDocument =
         (rowsOf: obj -> Result<Row list * string list, string>)
         (evaluate: Derivation.PipelineEvaluator)
         (doc: PageDocument)
-        (results: Map<string, obj>)
+        (sources: BindingSources)
         : SourceOutcome list =
         let charts = PreEmitValidate.chartsById doc.Tree
+        let results = sources.QueryResults
 
         projections doc
         |> List.choose (fun (key, p) ->
@@ -966,6 +1019,8 @@ module PageDocument =
             | Some(:? SourceRefusal as refused) ->
                 Some(refuse (sprintf "its source '%s' was refused: %s" p.Source refused.Reason))
             | Some raw ->
+                let account = BindingSources.accountOf p.Source sources
+
                 Some(
                     match p.Kind with
                     | ProjectionKind.Pipeline(steps, output) ->
@@ -973,8 +1028,15 @@ module PageDocument =
                         | Error reason -> refuse (sprintf "its source '%s' does not read as rows: %s" p.Source reason)
                         | Ok(rows, columns) ->
                             match PageProjection.evaluatePipeline evaluate key columns rows steps output with
-                            | Ok value -> Ok(key, value)
+                            | Ok _ when output = ProjectionOutput.Number && not account.Complete ->
+                                Ok(key, Unchecked.nonNull (box Cell.Null), SourceAccount.complete)
+                            | Ok value -> Ok(key, value, SourceAccount.complete)
                             | Error reason -> refuse reason
+                    | ProjectionKind.Notes _
+                    | ProjectionKind.Complete _ ->
+                        match PageProjection.evaluateAccount account p.Kind with
+                        | Ok value -> Ok(key, value, SourceAccount.complete)
+                        | Error reason -> refuse reason
                     | ProjectionKind.Sum _
                     | ProjectionKind.Distinct _
                     | ProjectionKind.Difference _ ->
@@ -986,14 +1048,20 @@ module PageDocument =
                             refuse (sprintf "its source '%s' does not read as rows: %s" p.Source reason)
                         | Some chart, Ok(rows, columns) ->
                             match PageProjection.evaluate key chart columns rows p with
-                            | Ok value -> Ok(key, value)
+                            | Ok _ when
+                                (match p.Kind with
+                                 | ProjectionKind.Sum _ -> not account.Complete
+                                 | _ -> false)
+                                ->
+                                Ok(key, Unchecked.nonNull (box Cell.Null), SourceAccount.complete)
+                            | Ok value -> Ok(key, value, SourceAccount.complete)
                             | Error reason -> refuse reason
                 ))
 
-    /// Re-resolve a page after `changes` (Phase 2523, Phase 3014, Phase 3368):
+    /// Re-resolve a page after `changes` (Phase 2523, Phase 3014, Phase 3368, D113):
     /// the host's resolver is asked again for exactly the requests that depend
     /// on them (`BindingSources.reResolve`), and every projection over a
-    /// request that was asked is computed again from its fresh rows (`project`).
+    /// request that was asked is computed again from its fresh answer (`project`).
     /// The requests' outcomes come first, then the projections', in key order;
     /// a projection is never asked of the host.
     let reResolve
@@ -1006,8 +1074,26 @@ module PageDocument =
         (changes: ParameterChange list)
         : SourceOutcome list =
         let asked = BindingSources.reResolve resolve check sources changes
-        let fresh = (BindingSources.applyOutcomes BindingSources.empty asked).QueryResults
+        let fresh = BindingSources.applyOutcomes BindingSources.empty asked
         asked @ project rowsOf evaluate doc fresh
+
+    /// Async twin of [[reResolve]] (D113): asks the host's [[SourceResolverAsync]]
+    /// for the requests depending on `changes`, then recomputes every projection
+    /// over those freshly answered requests.
+    let reResolveAsync
+        (rowsOf: obj -> Result<Row list * string list, string>)
+        (evaluate: Derivation.PipelineEvaluator)
+        (resolve: SourceResolverAsync)
+        (check: string -> Fuaran.Core.Schema -> string list)
+        (doc: PageDocument)
+        (sources: BindingSources)
+        (changes: ParameterChange list)
+        : Async<SourceOutcome list> =
+        async {
+            let! asked = BindingSources.reResolveAsync resolve check sources changes
+            let fresh = BindingSources.applyOutcomes BindingSources.empty asked
+            return asked @ project rowsOf evaluate doc fresh
+        }
 
     // ─── the wire form ───────────────────────────────────────────────────────
 

@@ -1552,6 +1552,14 @@ pipeline projection '{projection}' runs step '{verb}', which is outside the admi
 pipeline projection '{projection}' declares {steps} steps, over the limit of {maxSteps} (WIRE_FORMAT §32.10) — shorten the pipeline to at most {maxSteps} steps (Phase 3368)
 ```
 
+#### `FUARAN225` — Error
+
+`ProjectionAccountSourceInvalid` (D113)
+
+```text
+{kind} projection '{projection}' reads '{source}', which is not a non-projection request in the page's sidecar — an answer-account projection reads the disclosure account of one request in the sidecar and cannot read another projection; name a declared or host request key in requests
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

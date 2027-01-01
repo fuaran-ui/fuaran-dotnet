@@ -3016,6 +3016,22 @@ let resolveRowsWithFields
         | Resolved rows as resolved -> resolved, carriedSchema rows
         | unresolved -> unresolved, []
 
+/// Merge any dynamic chart marks carried on `sources.SourceAccounts` for a
+/// query-bound `ChartSpec` after its authored `Annotations` (D113). When
+/// `spec.Source` is not a `Binding.Query` or the source carries `Marks = []`,
+/// `spec` is returned reference-identically.
+let withSourceMarks<'Msg> (sources: BindingSources) (spec: ChartSpec<'Msg>) : ChartSpec<'Msg> =
+    match spec.Source with
+    | Binding.Query(name, _, _) when name <> Fuaran.UI.Defaults.NotProvidedSentinel ->
+        match (Fuaran.UI.BindingSources.accountOf name sources).Marks with
+        | [] -> spec
+        | marks ->
+            let existing = spec.Annotations |> Option.defaultValue []
+
+            { spec with
+                Annotations = Some(existing @ marks) }
+    | _ -> spec
+
 // ─── A bound field's metadata at the read sites (Phase 2209) ─────────────────
 //
 // WIRE_FORMAT §3.6.27, stated once for both renderers and both tiers of each:

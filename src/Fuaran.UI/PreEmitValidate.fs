@@ -2063,6 +2063,12 @@ type PreEmitDefect =
     /// more than `MaxSteps = 64` steps (WIRE_FORMAT §32.10). Carries the
     /// projection's key, the declared step count and `MaxSteps`.
     | ProjectionPipelineBoundExceeded of projection: string * steps: int * maxSteps: int
+    /// **FUARAN225 (Error)**. Inside a page document (WIRE_FORMAT §32.10), a
+    /// `notes` or `complete` projection whose `source` is not a non-projection
+    /// request in the page's sidecar (either absent from `requests`, or itself a
+    /// `projection` request). Carries the projection's key, its kind (`notes` or
+    /// `complete`), and the source key.
+    | ProjectionAccountSourceInvalid of projection: string * kind: string * source: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3672,6 +3678,13 @@ module DefectCodes =
               Severity.Error,
               "pipeline projection '{projection}' declares {steps} steps, over the limit of {maxSteps} (WIRE_FORMAT §32.10) — shorten the pipeline to at most {maxSteps} steps (Phase 3368)",
               "Phase 3368"
+          )
+          row (
+              "ProjectionAccountSourceInvalid",
+              "FUARAN225",
+              Severity.Error,
+              "{kind} projection '{projection}' reads '{source}', which is not a non-projection request in the page's sidecar — an answer-account projection reads the disclosure account of one request in the sidecar and cannot read another projection; name a declared or host request key in requests",
+              "D113"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4362,6 +4375,8 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
     | PreEmitDefect.ProjectionPipelineBoundExceeded(projection, steps, maxSteps) ->
         "ProjectionPipelineBoundExceeded",
         [ "projection", projection; "steps", string steps; "maxSteps", string maxSteps ]
+    | PreEmitDefect.ProjectionAccountSourceInvalid(projection, kind, source) ->
+        "ProjectionAccountSourceInvalid", [ "projection", projection; "kind", kind; "source", source ]
     | PreEmitDefect.DrawingManipulationEmpty nodeId -> "DrawingManipulationEmpty", [ "nodeId", nodeId ]
     | PreEmitDefect.DrawingManipulationStateKeyInvalid(nodeId, channel, stateKey, reason) ->
         "DrawingManipulationStateKeyInvalid",
@@ -9366,6 +9381,8 @@ let projectionDefects
         | ProjectionKind.Distinct _ -> "distinct"
         | ProjectionKind.Difference _ -> "difference"
         | ProjectionKind.Pipeline _ -> "pipeline"
+        | ProjectionKind.Notes _ -> "notes"
+        | ProjectionKind.Complete _ -> "complete"
 
     projections
     |> List.sortWith (fun (a, _) (b, _) -> System.String.CompareOrdinal(a, b))
@@ -9395,6 +9412,12 @@ let projectionDefects
                     []
 
             sourceDefects @ verbDefects @ boundDefects
+        | ProjectionKind.Notes _
+        | ProjectionKind.Complete _ ->
+            if Set.contains p.Source requestKeys then
+                []
+            else
+                [ PreEmitDefect.ProjectionAccountSourceInvalid(key, kindName p.Kind, p.Source) ]
         | ProjectionKind.Sum _
         | ProjectionKind.Distinct _
         | ProjectionKind.Difference _ ->
@@ -9430,7 +9453,9 @@ let projectionDefects
                 | ProjectionKind.Sum operand -> judge true operand
                 | ProjectionKind.Distinct operand -> judge false operand
                 | ProjectionKind.Difference(from, toward, _) -> judge true from @ judge true toward
-                | ProjectionKind.Pipeline _ -> [])
+                | ProjectionKind.Pipeline _
+                | ProjectionKind.Notes _
+                | ProjectionKind.Complete _ -> [])
 
 /// The page-document mode: `validateWith options` over the tree, then the two
 /// page rules (`pageRuleDefects`) under the page's sidecar key set, every

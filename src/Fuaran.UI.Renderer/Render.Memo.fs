@@ -161,7 +161,8 @@ module SubtreeMemoCore =
             && obj.ReferenceEquals(a.CapabilityInvoker, b.CapabilityInvoker)
             && a.Now = b.Now
             && sameOptRef a.LiveTransforms b.LiveTransforms
-            && obj.ReferenceEquals(a.ParameterDependents, b.ParameterDependents))
+            && obj.ReferenceEquals(a.ParameterDependents, b.ParameterDependents)
+            && obj.ReferenceEquals(a.SourceAccounts, b.SourceAccounts))
 
     let private samePolicy (a: RenderPolicy) (b: RenderPolicy) : bool =
         obj.ReferenceEquals(a, b)
@@ -1023,7 +1024,8 @@ let withLiveState (sources: BindingResolver.BindingSources) : BindingResolver.Bi
             withSelections
         else
             { withSelections with
-                QueryResults = QueryStore.overlayOnto withSelections.QueryResults }
+                QueryResults = QueryStore.overlayOnto withSelections.QueryResults
+                SourceAccounts = QueryStore.overlayAccountsOnto withSelections.SourceAccounts }
 
     BindingResolver.propagateComputeEvaluator sources merged
 
