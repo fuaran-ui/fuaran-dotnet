@@ -12,6 +12,7 @@ module Fuaran.UI.Program.Bounded.Tests.BoundedActionsTests
 
 open Expecto
 open Fuaran.Core
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.Renderer.BindingResolver
@@ -103,7 +104,11 @@ let tests =
                       (Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self))
                       store0
 
-              Expect.equal out.Effects [ ClientEffect.Navigate("/next", NavigateTarget.Self) ] "one Navigate effect"
+              Expect.equal
+                  out.Effects
+                  [ ClientEffect.Navigate("/next", Fuaran.ClientEffects.NavigateTarget.Self) ]
+                  "one Navigate effect"
+
               Expect.equal out.Store.State store0.State "store unchanged"
           }
 
@@ -271,7 +276,7 @@ let tests =
 
               Expect.equal
                   out.Effects
-                  [ ClientEffect.Navigate("/go", NavigateTarget.Self) ]
+                  [ ClientEffect.Navigate("/go", Fuaran.ClientEffects.NavigateTarget.Self) ]
                   "Navigate effect preserved in order"
           }
 
@@ -497,7 +502,7 @@ let tests =
 
               Expect.equal
                   ok.Effects
-                  [ ClientEffect.Navigate("/next", NavigateTarget.Self) ]
+                  [ ClientEffect.Navigate("/next", Fuaran.ClientEffects.NavigateTarget.Self) ]
                   "a safe route ships trimmed"
 
               Expect.isEmpty ok.Diagnostics "no diagnostic for a safe route"
@@ -547,7 +552,7 @@ let tests =
 
               Expect.equal
                   effect
-                  (ClientEffect.Navigate("/docs/orders", NavigateTarget.Blank))
+                  (ClientEffect.Navigate("/docs/orders", Fuaran.ClientEffects.NavigateTarget.Blank))
                   "the target survives the lowering"
 
               let bytes = ProgramWire.encodeClientEffect effect
@@ -569,7 +574,8 @@ let tests =
               let decode (bytes: string) =
                   ProgramWire.parseDocument bytes |> Result.bind ProgramWire.decodeClientEffect
 
-              let self = ClientEffect.Navigate("/orders", NavigateTarget.Self)
+              let self =
+                  ClientEffect.Navigate("/orders", Fuaran.ClientEffects.NavigateTarget.Self)
 
               Expect.equal
                   (decode """{"kind":"Navigate","route":"/orders"}""")
@@ -687,9 +693,10 @@ let tests =
                   ProgramWire.parseDocument bytes |> Result.bind ProgramWire.decodeClientEffect
 
               let versionOne =
-                  [ """{"kind":"Navigate","route":"/orders"}""", ClientEffect.Navigate("/orders", NavigateTarget.Self)
+                  [ """{"kind":"Navigate","route":"/orders"}""",
+                    ClientEffect.Navigate("/orders", Fuaran.ClientEffects.NavigateTarget.Self)
                     """{"kind":"Navigate","route":"/docs/orders","target":"Blank"}""",
-                    ClientEffect.Navigate("/docs/orders", NavigateTarget.Blank)
+                    ClientEffect.Navigate("/docs/orders", Fuaran.ClientEffects.NavigateTarget.Blank)
                     """{"kind":"PushState","route":"/orders?page=2"}""", ClientEffect.PushState "/orders?page=2"
                     """{"kind":"WriteToClipboard","text":"ORD-4417"}""", ClientEffect.WriteToClipboard "ORD-4417"
                     """{"kind":"Focus","nodeId":"orders-search"}""", ClientEffect.Focus "orders-search"

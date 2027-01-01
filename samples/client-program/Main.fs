@@ -2,6 +2,7 @@ module Fuaran.Program.Sample.Main
 
 open Fable.Core
 open Fable.Core.JsInterop
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops
@@ -175,8 +176,8 @@ let private start () =
                 | _ -> ())
             |> EffectRegistry.register "Navigate" (fun fx ->
                 match fx with
-                | ClientEffect.Navigate(route, NavigateTarget.Self) -> navigateTo route
-                | ClientEffect.Navigate(route, NavigateTarget.Blank) -> openBlank route
+                | ClientEffect.Navigate(route, Fuaran.ClientEffects.NavigateTarget.Self) -> navigateTo route
+                | ClientEffect.Navigate(route, Fuaran.ClientEffects.NavigateTarget.Blank) -> openBlank route
                 | _ -> ())
             |> EffectRegistry.register "PushState" (fun fx ->
                 match fx with

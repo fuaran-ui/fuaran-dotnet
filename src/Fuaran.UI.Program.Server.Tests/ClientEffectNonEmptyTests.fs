@@ -19,6 +19,7 @@ module Fuaran.UI.Program.Server.Tests.ClientEffectNonEmptyTests
 
 open Expecto
 open Fuaran.Core
+open Fuaran.ClientEffects
 open Fuaran.Program.Bounded
 open Fuaran.UI.Program
 

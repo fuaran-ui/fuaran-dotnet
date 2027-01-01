@@ -1,5 +1,6 @@
 module Fuaran.UI.Program.Parity.Runner
 
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.Ops
 open Fuaran.UI.OpStream.Abstractions

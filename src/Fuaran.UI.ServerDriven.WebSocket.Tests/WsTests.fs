@@ -12,6 +12,7 @@ open Expecto
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Fuaran.UI.Types
+open Fuaran.ClientEffects
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.UI.ServerDriven.WebSocket

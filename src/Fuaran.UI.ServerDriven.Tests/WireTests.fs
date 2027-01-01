@@ -7,7 +7,7 @@ module Fuaran.UI.ServerDriven.Tests.WireTests
 // so a shim parser / host transport can rely on it.
 
 open Expecto
-open Fuaran.UI.Types
+open Fuaran.ClientEffects
 open Fuaran.UI.ServerDriven
 
 [<Tests>]

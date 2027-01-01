@@ -28,6 +28,7 @@ module Fuaran.UI.Program.Server.Tests.ServerParityTests
 // exactly the axis the family was built to vary.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.Ops
 open Fuaran.UI.Ops.Types

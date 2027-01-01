@@ -18,6 +18,7 @@ module Fuaran.UI.ServerDriven.Tests.NavigationTests
 // state. Routing stays host-owned; the language tier ships the mechanism only.
 
 open Expecto
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.OpStream.Abstractions
@@ -145,7 +146,7 @@ let tests =
 
               Expect.equal
                   out.Effects
-                  [ ClientEffect.Navigate("/missing", NavigateTarget.Self) ]
+                  [ ClientEffect.Navigate("/missing", Fuaran.ClientEffects.NavigateTarget.Self) ]
                   "full-reload navigate emitted"
           }
 

@@ -10,7 +10,7 @@ namespace Fuaran.UI.Program
 //  its eight effect arms points where.
 // ============================================================================
 
-open Fuaran.UI.ServerDriven
+open Fuaran.ClientEffects
 open Fuaran.Program.Runtime
 
 module EgressPolicy =

@@ -21,6 +21,7 @@ module Fuaran.UI.ServerDriven.Tests.NavigateBoundRoute
 
 open Expecto
 open Fuaran.Core
+open Fuaran.ClientEffects
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.ServerDriven
@@ -98,7 +99,7 @@ let tests =
 
               Expect.equal
                   effects
-                  [ ClientEffect.Navigate("/orders/42", NavigateTarget.Self) ]
+                  [ ClientEffect.Navigate("/orders/42", Fuaran.ClientEffects.NavigateTarget.Self) ]
                   "the resolved destination is what crosses"
           }
 
@@ -119,8 +120,15 @@ let tests =
               let blank =
                   effectsOf [] (Action.Navigate(TextSource.Literal "/docs", NavigateTarget.Blank))
 
-              Expect.equal self [ ClientEffect.Navigate("/docs", NavigateTarget.Self) ] "literal route, current context"
-              Expect.equal blank [ ClientEffect.Navigate("/docs", NavigateTarget.Blank) ] "literal route, new context"
+              Expect.equal
+                  self
+                  [ ClientEffect.Navigate("/docs", Fuaran.ClientEffects.NavigateTarget.Self) ]
+                  "literal route, current context"
+
+              Expect.equal
+                  blank
+                  [ ClientEffect.Navigate("/docs", Fuaran.ClientEffects.NavigateTarget.Blank) ]
+                  "literal route, new context"
           }
 
           test "the Blank target reaches the shim as a member, and Self does not" {
@@ -129,12 +137,12 @@ let tests =
               // phase keeps receiving byte-identical instructions for the case
               // it already handled.
               Expect.equal
-                  (ClientEffect.encode (ClientEffect.Navigate("/docs", NavigateTarget.Self)))
+                  (ClientEffect.encode (ClientEffect.Navigate("/docs", Fuaran.ClientEffects.NavigateTarget.Self)))
                   """{"kind":"Navigate","route":"/docs"}"""
                   "Self is omitted — the pre-1536 bytes"
 
               Expect.equal
-                  (ClientEffect.encode (ClientEffect.Navigate("/docs", NavigateTarget.Blank)))
+                  (ClientEffect.encode (ClientEffect.Navigate("/docs", Fuaran.ClientEffects.NavigateTarget.Blank)))
                   """{"kind":"Navigate","route":"/docs","target":"Blank"}"""
                   "Blank rides"
           }
@@ -178,6 +186,6 @@ let tests =
 
               Expect.equal
                   effects
-                  [ ClientEffect.Navigate("/elsewhere", NavigateTarget.Blank) ]
+                  [ ClientEffect.Navigate("/elsewhere", Fuaran.ClientEffects.NavigateTarget.Blank) ]
                   "a Blank navigation lowers as an effect"
           } ]

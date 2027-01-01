@@ -1,5 +1,6 @@
 module Fuaran.UI.Program.BoundedDriver
 
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.Ops.Introspect

@@ -10,6 +10,26 @@ consequence.
 
 ---
 
+## 2027-01-01 — D112: `Fuaran.UI.ServerDriven` deletes its `ClientEffect` declaration and takes the shared vocabulary from `Fuaran.ClientEffects` 0.2.0
+
+**Decided (Phase 3270).** The client-effect union, its discriminator, and both halves of its wire codec now come from the released `Fuaran.ClientEffects` package pinned at `0.2.0` (`<FuaranClientEffectsVersion>0.2.0</FuaranClientEffectsVersion>` in `Directory.Packages.props`, restored from `nuget.org`), and every duplicate declaration in `fuaran-dotnet` is deleted:
+
+1. **Deleted declarations (no alias kept).**
+   - `Fuaran.UI.ServerDriven.ClientEffect` (the `type ClientEffect` union and `module ClientEffect` with `kind`, `encode`, and `encodeList` in `src/Fuaran.UI.ServerDriven/ClientEffect.fs`) is deleted outright with no forwarding alias, following `Fuaran.ClientEffects` D2. Consumers open `Fuaran.ClientEffects` directly.
+   - The duplicate `decodeClientEffect` implementation in `src/Fuaran.UI.Program/UiWitness.fs` is replaced by a thin refusal-class adapter over `Fuaran.ClientEffects.ClientEffect.decode`, following `Fuaran.ClientEffects` D1.
+2. **Navigation target lowering (`Fuaran.ClientEffects` D3).**
+   - `Fuaran.UI` keeps its IDL-generated `Fuaran.UI.Types.NavigateTarget` on `Action.Navigate` and takes no dependency on `Fuaran.ClientEffects`.
+   - `src/Fuaran.UI.ServerDriven/ClientEffect.fs` holds only `ClientEffectLowering.navigateTarget : Fuaran.UI.Types.NavigateTarget -> Fuaran.ClientEffects.NavigateTarget`, a single total match shared by `Fuaran.UI.ServerDriven.Driver` and `Fuaran.UI.Program.UiWitness`. Adding a new case to `Fuaran.UI.Types.NavigateTarget` fails to compile at that match until the shared vocabulary decides how to carry it.
+3. **Wire bytes and package boundaries.**
+   - All eight client-effect arms (`WriteToClipboard`, `Navigate`, `PushState`, `Focus`, `Download`, `ReadFileBody`, `Print`, `Confirm`), including `Focus`/`ReadFileBody` node addresses (`Fuaran.ClientEffects` D4) and `Confirm`'s token (`Fuaran.ClientEffects` D5), encode and decode to byte-identical JSON and SSE frame payloads.
+   - `Fuaran.UI.ServerDriven` and `Fuaran.UI.Program` both reference `Fuaran.ClientEffects` directly and pack Fable sources with `PackagePath="fable/"` (`Fuaran.ClientEffects` D7). The domain-generic `Fuaran.Program.*` packages gain no reference to `Fuaran.ClientEffects` and none to `Fuaran.UI.*`.
+
+**Rejected.** Keeping a temporary type abbreviation `type ClientEffect = Fuaran.ClientEffects.ClientEffect` and forwarding module in `Fuaran.UI.ServerDriven` was rejected for the reasons recorded in `Fuaran.ClientEffects` D2: a type abbreviation does not bring union cases into scope for unqualified matches, the 0.x release is breaking regardless, and a forwarding shim becomes removal debt. Moving `NavigateTarget` out of the IDL into `Fuaran.UI` depending on `Fuaran.ClientEffects` was rejected per `Fuaran.ClientEffects` D3 because the IDL generates multi-host tree codecs without .NET package imports.
+
+**Consequence.** Breaking in the open `0.127.0` draft slot for `Fuaran.UI.ServerDriven`, `Fuaran.UI.Program`, and `Fuaran.UI.Program.Server`. Downstream consumers add `open Fuaran.ClientEffects` and disambiguate `Fuaran.ClientEffects.NavigateTarget` where both `Fuaran.UI.Types` and `Fuaran.ClientEffects` are open; wire bytes and corpus vectors are unchanged.
+
+---
+
 ## 2027-01-01 — D111: a stored page calculates any figure its card derives from a request's rows through one bounded `pipeline` projection over fixed `(x, series, position, value)` columns, read through no chart
 
 **Decided (Phase 3368).** Phase 3014 (`D68`) gave a stored page three single-purpose projections (`sum`, `distinct`, and `difference`), each grounded in a `Chart` (`node`). Translating whole compared-breakdown and multi-day trend cards into signed stored pages exposed four gaps that closed set cannot state: (1) a headline's relative change between two column totals (`difference` answers per-row maps, a projection cannot read another projection, and `Binding.Expr` on a `Metric` is refused by `FUARAN166`); (2) a change table whose two figure columns are named by the data's dates (`difference` keys cells by those dates while a stored `DataGrid`'s column `field` and `label` are static strings, going empty on the next day's delivery); (3) a trend card's headline (all sites on the last day drawn against the same weekday seven days earlier) and per-site last-day legend from a single trend request without adding a second request and dummy second chart to satisfy `FUARAN181`; and (4) data-derived dated text labels (`"All sites, 2024-09-09"`, `"against 2024-09-02"`, `"On 2024-09-09"`). The page wire (`WIRE_FORMAT.md` §32.2, §32.3, §32.4, §32.7, §32.8, §32.10) gains one general projection kind:

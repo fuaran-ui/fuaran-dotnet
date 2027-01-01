@@ -10,6 +10,7 @@
 module Fuaran.UI.Program.UiWitness
 
 open Fuaran.Core
+open Fuaran.ClientEffects
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.Ops.Introspect
@@ -390,7 +391,7 @@ let view (action: Action<obj>) : ActionView<Action<obj>, Binding<JVal>> =
     | Action.Choose(condition, whenTrue, whenFalse, exit) ->
         ActionView.Choose(condition, whenTrue, whenFalse |> Option.defaultValue (Action.Chain []), exit)
     | Action.Require condition -> ActionView.Require condition
-    | Action.Navigate _ -> ActionView.Leaf(kindOf (ClientEffect.Navigate("", NavigateTarget.Self)))
+    | Action.Navigate _ -> ActionView.Leaf(kindOf (ClientEffect.Navigate("", Fuaran.ClientEffects.NavigateTarget.Self)))
     | Action.Focus _ -> ActionView.Leaf(kindOf (ClientEffect.Focus ""))
     | Action.WriteToClipboard _ -> ActionView.Leaf(kindOf (ClientEffect.WriteToClipboard ""))
     | Action.ReadFileBody _ -> ActionView.Leaf(kindOf (ClientEffect.ReadFileBody("", "")))
@@ -531,7 +532,7 @@ let lower (nodeId: string) (action: Action<obj>) (s: BindingSources) : LeafOutco
         | Error reason -> LeafOutcome.Refuse(sprintf "%s — nothing was navigated to" reason)
         | Ok route ->
             match Sanitize.sanitizeUrl route with
-            | Some safe -> LeafOutcome.Emit(ClientEffect.Navigate(safe, target))
+            | Some safe -> LeafOutcome.Emit(ClientEffect.Navigate(safe, ClientEffectLowering.navigateTarget target))
             | None -> LeafOutcome.Refuse "route is not a safe URL"
 
     // The clipboard payload resolves at DISPATCH TIME through the same
@@ -1077,120 +1078,19 @@ let state: StateWitness<Node<obj>, TreeOp<obj>> =
 
 // ─── the effect witness ─────────────────────────────────────────────────────
 
-/// The reader the shipped emitter never had. A rendering surface decodes
-/// these in its own runtime; nothing on this side did, which is why a
-/// round-trip of this family was uncertifiable before the wire cut.
+/// Decode a `client-effect` wire document through `Fuaran.ClientEffects`,
+/// mapping the vocabulary's refusal classes onto the program wire's.
 let decodeClientEffect (value: JVal) : Result<ClientEffect, WireRefusal> =
-    let kind =
-        match ProgramWire.tryString "kind" value with
-        | Some k -> Ok k
-        | None -> ProgramWire.refuse RefusalClass.MissingMember "required member 'kind' is absent"
+    match ClientEffect.decode value with
+    | Ok effect -> Ok effect
+    | Error refusal ->
+        let cls =
+            match refusal.Class with
+            | Fuaran.ClientEffects.RefusalClass.MissingMember -> RefusalClass.MissingMember
+            | Fuaran.ClientEffects.RefusalClass.UndeclaredMember -> RefusalClass.UndeclaredMember
+            | Fuaran.ClientEffects.RefusalClass.UnknownEffectArm -> RefusalClass.UnknownEffectArm
 
-    kind
-    |> Result.bind (fun kind ->
-        // §2's non-empty rule (Phase 2620, D29): a member that NAMES something
-        // a surface acts on — a route, a node, a url, a file name, a token —
-        // and `Confirm`'s prompt are refused present and empty, on
-        // `missing-member`. `WriteToClipboard`'s `text` is content and may be
-        // empty, which is why `one` takes the reader as an argument.
-        let one read name ctor =
-            ProgramWire.declaredOnly [ "kind"; name ] value
-            |> Result.bind (fun () -> read name value)
-            |> Result.map ctor
-
-        match kind with
-        // Phase 1601 — the specification declares `target`, so this arm
-        // reads it. Until it did, the tier could emit a `Blank` document
-        // that this decoder refused: `ProgramWire.declaredOnly` correctly rejected a
-        // member the specification did not name, and the host was therefore
-        // producing bytes its own conformance codec would not take back.
-        // Closing that was a specification act performed in one change-set
-        // across both repositories — normative text (§5.2), schema, the two
-        // fixtures, the manifest, and then this arm — which is the forward
-        // coupling this family always carried.
-        //
-        // `Self` is the identity and §5.2 says it is NOT written, so
-        // absence restores it. The explicit spelling is still ACCEPTED — it
-        // is a declared member holding a declared value — but nothing emits
-        // it, which is why it is not a round-trip vector: it would not
-        // re-encode to its own bytes. A third value is refused as
-        // `undeclared-member`, on the same footing as `ReadFileBody`'s
-        // `encoding` below: the member is declared, the value it carries is
-        // not, and passing one through would hand a rendering surface a
-        // browsing context it has no rule for.
-        | "Navigate" ->
-            ProgramWire.declaredOnly [ "kind"; "route"; "target" ] value
-            |> Result.bind (fun () -> ProgramWire.requireNonEmpty "route" value)
-            |> Result.bind (fun route ->
-                // `ProgramWire.tryMember`, not `ProgramWire.tryString`: the latter reads a present
-                // non-string member as absence, which would silently
-                // decode `{"target":7}` to `Self` rather than refusing it.
-                match ProgramWire.tryMember "target" value with
-                | None
-                | Some(JStr "Self") -> Ok(ClientEffect.Navigate(route, NavigateTarget.Self))
-                | Some(JStr "Blank") -> Ok(ClientEffect.Navigate(route, NavigateTarget.Blank))
-                | Some(JStr other) ->
-                    ProgramWire.refuse
-                        RefusalClass.UndeclaredMember
-                        ("target '" + other + "' is neither 'Self' nor 'Blank'")
-                | Some _ -> ProgramWire.refuse RefusalClass.UndeclaredMember "member 'target' is not a string")
-        | "PushState" -> one ProgramWire.requireNonEmpty "route" ClientEffect.PushState
-        | "WriteToClipboard" -> one ProgramWire.requireString "text" ClientEffect.WriteToClipboard
-        | "Focus" -> one ProgramWire.requireNonEmpty "nodeId" ClientEffect.Focus
-        | "Download" ->
-            ProgramWire.declaredOnly [ "kind"; "url"; "name" ] value
-            |> Result.bind (fun () -> ProgramWire.requireNonEmpty "url" value)
-            |> Result.bind (fun url -> ProgramWire.requireNonEmpty "name" value |> Result.map (fun name -> url, name))
-            |> Result.map ClientEffect.Download
-        | "ReadFileBody" ->
-            ProgramWire.declaredOnly [ "kind"; "nodeId"; "encoding" ] value
-            |> Result.bind (fun () -> ProgramWire.requireNonEmpty "nodeId" value)
-            |> Result.bind (fun nodeId ->
-                ProgramWire.requireString "encoding" value
-                |> Result.bind (fun encoding ->
-                    if List.contains encoding [ "Text"; "Base64"; "DataUrl" ] then
-                        Ok(nodeId, encoding)
-                    else
-                        ProgramWire.refuse
-                            RefusalClass.UndeclaredMember
-                            ("encoding '" + encoding + "' is not one of the three")))
-            |> Result.map ClientEffect.ReadFileBody
-        // Phase 1689 — arms seven and eight, at specification format
-        // version 2. The vocabulary was closed at six while a conformant
-        // emitter already shipped these two, so a rendering surface was
-        // receiving documents the text declared ill-formed; §11.1's rule
-        // makes widening a closed vocabulary breaking, which is why they
-        // arrive together with a version rather than one at a time.
-        //
-        // `Print` carries NO members, and `ProgramWire.declaredOnly [ "kind" ]` is
-        // therefore the WHOLE decoder — there is nothing to read, and a
-        // member that is present is refused rather than ignored. That
-        // refusal is the arm's only real rule: every parameter of a
-        // printing belongs to the reader's own dialogue, so a document
-        // constraining one would leave its emitter believing it had
-        // constrained something it had not.
-        | "Print" ->
-            ProgramWire.declaredOnly [ "kind" ] value
-            |> Result.map (fun () -> ClientEffect.Print)
-        // `Confirm` carries both members required. What a yes will DO is
-        // deliberately absent: the continuations stay with whoever holds
-        // the tree, the gate and the egress policy, and a surface handed
-        // them is a surface that can perform them without ever asking.
-        //
-        // `token` says WHICH confirmation in the originating gesture is
-        // being answered, so a chain raising two of them is unambiguous —
-        // and it is untrusted payload like every other value here. It
-        // addresses a question; it never authorises an answer, which is
-        // the reader's own continuation meeting the gate on its own.
-        | "Confirm" ->
-            ProgramWire.declaredOnly [ "kind"; "prompt"; "token" ] value
-            |> Result.bind (fun () -> ProgramWire.requireNonEmpty "prompt" value)
-            |> Result.bind (fun prompt ->
-                ProgramWire.requireNonEmpty "token" value
-                |> Result.map (fun token -> prompt, token))
-            |> Result.map ClientEffect.Confirm
-        | other ->
-            ProgramWire.refuse RefusalClass.UnknownEffectArm ("'" + other + "' is not an arm of the closed vocabulary"))
+        ProgramWire.refuse cls refusal.Detail
 
 /// `EffectWitness`.
 let effects: EffectWitness<ClientEffect> =
