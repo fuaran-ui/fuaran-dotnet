@@ -207,26 +207,6 @@ module ChartLoweringMemoCore =
     let sameAxisTitle (held: TextSource option) (now: TextSource option) : bool = sameTitle held now
     let table = WeakTable.create ()
 
-/// Phase 3125 (D89) — the drawing as the scene a canvas paints, or `None` for one
-/// it would not paint faithfully. Reading ten thousand marks is most of what a
-/// re-render of an unchanged chart would cost, so a drawing whose every value is
-/// written in it is read once, for as long as the lowering memo holds it.
-[<RequireQualifiedAccess>]
-module ChartScene =
-    let private table = WeakTable.create ()
-
-    let ofDrawing (sources: BindingResolver.BindingSources) (drawing: DrawingSpec) : DrawingScene.Scene option =
-        let read () =
-            DrawingScene.ofDrawing sources (BindingResolver.resolveTextSource sources) drawing
-
-        match WeakTable.tryGet table (box drawing) with
-        | Some held -> unbox<DrawingScene.Scene option ref> held |> _.Value
-        | None when DrawingScene.isStatic drawing ->
-            let scene = read ()
-            WeakTable.set table (box drawing) (box (ref scene))
-            scene
-        | None -> read ()
-
 // ─── Accessibility-attribute emission ──────────────────────────────────────
 
 // Installed lazily on the first hint rendered, and idempotent — the module-level
@@ -428,6 +408,16 @@ let gridRowSelected<'Msg> (dispatch: Action<'Msg> -> unit) (nodeId: string) (spe
     | Some f -> dispatch (f row)
     | None -> SelectionStore.set nodeId (box row)
 
+// Phase 3357 (D114) — mark-id-to-row resolution routed through a mutable hook
+// wired by `ChartHost` (synchronously at `.NET` module init, and on bundle load
+// or `ChartHost.register` under Fable) so `Render.Memo.js` carries zero static
+// import of `Charts.js`.
+let mutable private markRowResolver: IChartImpl option = None
+
+let setMarkRowResolver (impl: IChartImpl) : unit = markRowResolver <- Some impl
+
+let clearMarkRowResolver () : unit = markRowResolver <- None
+
 /// Phase 933 — the chart point-click DECISION, lifted out of the DOM handler in
 /// `renderChart` so the behaviour is reachable without a browser.
 ///
@@ -444,7 +434,12 @@ let chartPointClick<'Msg>
     (rows: Row list)
     (markId: string)
     : unit =
-    match Fuaran.UI.Charts.rowOfMarkId spec rows markId with
+    let resolved =
+        match markRowResolver with
+        | Some impl -> impl.RowOfMarkId spec rows markId
+        | None -> None
+
+    match resolved with
     // A mark that resolves to no row: a SERIES-level mark (Line / Area draw one
     // polyline per series, so there is no datum under the pointer), or data that
     // has moved on since the SVG was painted. Both are no-ops, never a guess.
@@ -901,6 +896,32 @@ and private renderPresentWith
     Emit.plan (ElementPlan.NodePlan.wrapper id routing (ElementPlan.Plan.Host kindBody))
 
 
+#if FABLE_COMPILER
+let captureReplayCtx (ctx: IRenderCtx<'Msg>) (work: IRenderCtx<'Msg> -> RenderedElement) : unit -> RenderedElement =
+    let capturedFrame = activeFrame
+    let capturedDepth = RenderDepth.current ()
+
+    fun () ->
+        let savedFrame = activeFrame
+        let savedEntering = enteringNode
+        let savedDepth = RenderDepth.current ()
+        activeFrame <- capturedFrame
+        enteringNode <- None
+        RenderDepth.set capturedDepth
+
+        let replayCtx =
+            match capturedFrame with
+            | Some frame -> ctx.WithSources(frame.Sources())
+            | None -> ctx
+
+        try
+            work replayCtx
+        finally
+            activeFrame <- savedFrame
+            enteringNode <- savedEntering
+            RenderDepth.set savedDepth
+#endif
+
 let renderUnmemoisedTrackedWith
     (renderKindFn:
         IRenderCtx<'Msg>
@@ -914,40 +935,29 @@ let renderUnmemoisedTrackedWith
     (node: Node<'Msg>)
     : RenderedElement * bool =
 #if FABLE_COMPILER
-    if BindingResolver.tryComputeEvaluatorOf ctx.Sources |> Option.isSome then
-        renderUnmemoisedWith renderKindFn ctx node, false
-    else
-        let savedDemand = BindingResolver.beginComputeDemandScope ()
-        let element = renderUnmemoisedWith renderKindFn ctx node
-        let hitDemand = BindingResolver.endComputeDemandScope savedDemand
+    let savedChartDemand = beginChartDemandScope ()
 
-        if hitDemand then
-            let capturedFrame = activeFrame
-            let capturedDepth = RenderDepth.current ()
+    let computeReady =
+        BindingResolver.tryComputeEvaluatorOf ctx.Sources |> Option.isSome
 
-            let replay () =
-                let savedFrame = activeFrame
-                let savedEntering = enteringNode
-                let savedDepth = RenderDepth.current ()
-                activeFrame <- capturedFrame
-                enteringNode <- None
-                RenderDepth.set capturedDepth
-
-                let replayCtx =
-                    match capturedFrame with
-                    | Some frame -> ctx.WithSources(frame.Sources())
-                    | None -> ctx
-
-                try
-                    renderUnmemoisedWith renderKindFn replayCtx node
-                finally
-                    activeFrame <- savedFrame
-                    enteringNode <- savedEntering
-                    RenderDepth.set savedDepth
-
-            ComputeHost.renderPending replay element, true
+    let element, computePending =
+        if computeReady then
+            renderUnmemoisedWith renderKindFn ctx node, false
         else
-            element, false
+            let savedDemand = BindingResolver.beginComputeDemandScope ()
+            let el = renderUnmemoisedWith renderKindFn ctx node
+            let hitDemand = BindingResolver.endComputeDemandScope savedDemand
+
+            if hitDemand then
+                let replay =
+                    captureReplayCtx ctx (fun replayCtx -> renderUnmemoisedWith renderKindFn replayCtx node)
+
+                ComputeHost.renderPending replay el, true
+            else
+                el, false
+
+    let chartPending = endChartDemandScope savedChartDemand
+    element, (computePending || chartPending)
 #else
     renderUnmemoisedWith renderKindFn ctx node, false
 #endif

@@ -92,7 +92,9 @@ let private mountedWith
     (check: obj -> unit)
     : unit =
     let priorEvaluator = BindingResolver.currentComputeEvaluator ()
+    let wasChartReady = ChartHost.isReady ()
     ComputeHost.register (ComputeHost.ofBundle QueryEvaluator.bundle)
+    ChartHost.register (ChartHost.ofBundle ChartBundle.bundle)
     let container = newContainer ()
     let root = createRoot container
 
@@ -111,6 +113,9 @@ let private mountedWith
         match priorEvaluator with
         | Some ev -> ComputeHost.register ev
         | None -> ComputeHost.clear ()
+
+        if not wasChartReady then
+            ChartHost.clear ()
 
 let tests =
     testList

@@ -286,233 +286,250 @@ let tests =
           testCase
               "D113: client stored cards render withheld totals, host notes, dynamic chart marks equal to compiled chart markup, and invalidate SubtreeMemo on SourceAccounts change"
           <| fun () ->
+              let priorEvaluator = BindingResolver.currentComputeEvaluator ()
+              let wasChartReady = ChartHost.isReady ()
               ComputeHost.register (ComputeHost.ofBundle QueryEvaluator.bundle)
+              ChartHost.register (ChartHost.ofBundle ChartBundle.bundle)
 
-              let mountHtml (sources: BindingSources) (tree: Node<obj>) : string =
-                  let container = newContainer ()
-                  let root = createRoot container
+              try
+                  let mountHtml (sources: BindingSources) (tree: Node<obj>) : string =
+                      let container = newContainer ()
+                      let root = createRoot container
 
-                  try
-                      let ctx = Render.RenderContext.create sources ignore tree
-                      flushSync (fun () -> rootRender root (Render.render ctx tree))
-                      innerHtml container
-                  finally
-                      flushSync (fun () -> rootUnmount root)
-                      removeContainer container
+                      try
+                          let ctx = Render.RenderContext.create sources ignore tree
+                          flushSync (fun () -> rootRender root (Render.render ctx tree))
+                          innerHtml container
+                      finally
+                          flushSync (fun () -> rootUnmount root)
+                          removeContainer container
 
-              // 1. SubtreeMemo invalidation when `SourceAccounts` changes on a chart's `BindingSources`.
-              let rows: Row list =
-                  [ Map.ofList [ "day", box "2024-09-05"; "north", box 110.0; "south", box 55.0 ]
-                    Map.ofList [ "day", box "2024-09-09"; "north", box 120.0; "south", box 60.0 ] ]
+                  // 1. SubtreeMemo invalidation when `SourceAccounts` changes on a chart's `BindingSources`.
+                  let rows: Row list =
+                      [ Map.ofList [ "day", box "2024-09-05"; "north", box 110.0; "south", box 55.0 ]
+                        Map.ofList [ "day", box "2024-09-09"; "north", box 120.0; "south", box 60.0 ] ]
 
-              let mark =
-                  ChartAnnotation.EventMarker(
-                      ChartAnnotationX.Date "2024-09-06",
-                      Some(TextSource.Literal "Day not drawn")
-                  )
+                  let mark =
+                      ChartAnnotation.EventMarker(
+                          ChartAnnotationX.Date "2024-09-06",
+                          Some(TextSource.Literal "Day not drawn")
+                      )
 
-              let storedTrendChart: Node<obj> =
-                  Fuaran.chart
-                      "trend-chart"
-                      { Defaults.chart with
-                          Kind = ChartKind.Line
-                          Source = Binding.Query("trend", unbox, None)
-                          XField = "day"
-                          XScale = Some ChartXScale.Temporal
-                          YFields = [ "north"; "south" ]
-                          Title = Some(TextSource.Literal "Site trend") }
+                  let storedTrendChart: Node<obj> =
+                      Fuaran.chart
+                          "trend-chart"
+                          { Defaults.chart with
+                              Kind = ChartKind.Line
+                              Source = Binding.Query("trend", unbox, None)
+                              XField = "day"
+                              XScale = Some ChartXScale.Temporal
+                              YFields = [ "north"; "south" ]
+                              Title = Some(TextSource.Literal "Site trend") }
 
-              let compiledMarkedChart: Node<obj> =
-                  Fuaran.chart
-                      "trend-chart"
-                      { Defaults.chart with
-                          Kind = ChartKind.Line
-                          Source = Binding.Query("trend", unbox, None)
-                          XField = "day"
-                          XScale = Some ChartXScale.Temporal
-                          YFields = [ "north"; "south" ]
-                          Annotations = Some [ mark ]
-                          Title = Some(TextSource.Literal "Site trend") }
+                  let compiledMarkedChart: Node<obj> =
+                      Fuaran.chart
+                          "trend-chart"
+                          { Defaults.chart with
+                              Kind = ChartKind.Line
+                              Source = Binding.Query("trend", unbox, None)
+                              XField = "day"
+                              XScale = Some ChartXScale.Temporal
+                              YFields = [ "north"; "south" ]
+                              Annotations = Some [ mark ]
+                              Title = Some(TextSource.Literal "Site trend") }
 
-              let plainSources =
-                  { BindingSources.empty with
-                      QueryResults = Map.ofList [ "trend", box rows ] }
+                  let plainSources =
+                      { BindingSources.empty with
+                          QueryResults = Map.ofList [ "trend", box rows ] }
 
-              let markedSources =
-                  BindingSources.applyOutcomes
-                      BindingSources.empty
-                      [ Ok(
-                            "trend",
-                            box rows,
-                            { Complete = true
-                              Marks = [ mark ]
-                              Notes = [] }
-                        ) ]
+                  let markedSources =
+                      BindingSources.applyOutcomes
+                          BindingSources.empty
+                          [ Ok(
+                                "trend",
+                                box rows,
+                                { Complete = true
+                                  Marks = [ mark ]
+                                  Notes = [] }
+                            ) ]
 
-              let ctxPlain =
-                  { Render.RenderContext.create plainSources ignore storedTrendChart with
-                      SubtreeMemo = true }
+                  let ctxPlain =
+                      { Render.RenderContext.create plainSources ignore storedTrendChart with
+                          SubtreeMemo = true }
 
-              let elPlain1 = Render.render ctxPlain storedTrendChart
-              let elPlain2 = Render.render ctxPlain storedTrendChart
-              Expect.same (box elPlain1) (box elPlain2) "unchanged SourceAccounts hits SubtreeMemo"
+                  let elPlain1 = Render.render ctxPlain storedTrendChart
+                  let elPlain2 = Render.render ctxPlain storedTrendChart
+                  Expect.same (box elPlain1) (box elPlain2) "unchanged SourceAccounts hits SubtreeMemo"
 
-              let ctxMarked =
-                  { ctxPlain with
-                      Sources = markedSources }
+                  let ctxMarked =
+                      { ctxPlain with
+                          Sources = markedSources }
 
-              let elMarked = Render.render ctxMarked storedTrendChart
-              Expect.notSame (box elPlain1) (box elMarked) "changed SourceAccounts invalidates SubtreeMemo"
+                  let elMarked = Render.render ctxMarked storedTrendChart
+                  Expect.notSame (box elPlain1) (box elMarked) "changed SourceAccounts invalidates SubtreeMemo"
 
-              // 2. Client DOM markup of stored chart with dynamic `Marks` equals compiled chart with `Annotations`.
-              let clientStoredMarkedHtml = mountHtml markedSources storedTrendChart
-              let clientCompiledMarkedHtml = mountHtml plainSources compiledMarkedChart
+                  // 2. Client DOM markup of stored chart with dynamic `Marks` equals compiled chart with `Annotations`.
+                  let clientStoredMarkedHtml = mountHtml markedSources storedTrendChart
+                  let clientCompiledMarkedHtml = mountHtml plainSources compiledMarkedChart
 
-              Expect.isTrue
-                  (clientStoredMarkedHtml.Contains "Day not drawn")
-                  "client chart DOM carries dynamic mark label"
+                  Expect.isTrue
+                      (clientStoredMarkedHtml.Contains "Day not drawn")
+                      "client chart DOM carries dynamic mark label"
 
-              Expect.equal
-                  clientStoredMarkedHtml
-                  clientCompiledMarkedHtml
-                  "client chart DOM markup with dynamic Marks equals compiled chart DOM markup"
+                  Expect.equal
+                      clientStoredMarkedHtml
+                      clientCompiledMarkedHtml
+                      "client chart DOM markup with dynamic Marks equals compiled chart DOM markup"
 
-              // 3. Client stored breakdown card: withheld figure hides total and shows note; complete shows total and hides note.
-              let gbp0 = CellFormat.Currency("GBP", Some 0, None)
+                  // 3. Client stored breakdown card: withheld figure hides total and shows note; complete shows total and hides note.
+                  let gbp0 = CellFormat.Currency("GBP", Some 0, None)
 
-              let breakdownPageJson =
-                  Fuaran.Core.Canonical.write
-                      Fuaran.Core.Rendering.CrossHost
-                      (Fuaran.Core.JObj
-                          [ "kind", Fuaran.Core.JStr "pageDocument"
-                            "provenance",
-                            Fuaran.Core.JObj
-                                [ "at", Fuaran.Core.JStr "2026-10-30T09:00:00Z"
-                                  "author", Fuaran.Core.JStr "team-admin" ]
-                            "requests",
-                            Fuaran.Core.JObj
-                                [ "breakdown",
-                                  Fuaran.Core.JObj
-                                      [ "kind", Fuaran.Core.JStr "presentation"
-                                        "payload",
-                                        Fuaran.Core.JObj
-                                            [ "metrics", Fuaran.Core.JArr [ Fuaran.Core.JStr "revenue" ]
-                                              "tableId", Fuaran.Core.JStr "sales.site" ] ]
-                                  "has-notes",
-                                  Fuaran.Core.JObj
-                                      [ "kind", Fuaran.Core.JStr "projection"
-                                        "payload",
-                                        Fuaran.Core.JObj
-                                            [ "kind", Fuaran.Core.JStr "notes"
-                                              "output", Fuaran.Core.JStr "boolean"
-                                              "source", Fuaran.Core.JStr "breakdown" ] ]
-                                  "is-complete",
-                                  Fuaran.Core.JObj
-                                      [ "kind", Fuaran.Core.JStr "projection"
-                                        "payload",
-                                        Fuaran.Core.JObj
-                                            [ "kind", Fuaran.Core.JStr "complete"
-                                              "source", Fuaran.Core.JStr "breakdown" ] ]
-                                  "notes-text",
-                                  Fuaran.Core.JObj
-                                      [ "kind", Fuaran.Core.JStr "projection"
-                                        "payload",
-                                        Fuaran.Core.JObj
-                                            [ "kind", Fuaran.Core.JStr "notes"
-                                              "output", Fuaran.Core.JStr "text"
-                                              "source", Fuaran.Core.JStr "breakdown" ] ]
-                                  "sum-total",
-                                  Fuaran.Core.JObj
-                                      [ "kind", Fuaran.Core.JStr "projection"
-                                        "payload",
-                                        Fuaran.Core.JObj
-                                            [ "kind", Fuaran.Core.JStr "sum"
-                                              "node", Fuaran.Core.JStr "b-chart"
-                                              "of", Fuaran.Core.JObj [ "field", Fuaran.Core.JStr "revenue" ]
-                                              "source", Fuaran.Core.JStr "breakdown" ] ] ]
-                            "tree",
-                            Generated.encodeNodeJson (
-                                Fuaran.box
-                                    "b-card"
-                                    { Defaults.box with
-                                        Children =
-                                            [ Fuaran.metric
-                                                  "b-sum"
-                                                  { Defaults.metric with
-                                                      Label = TextSource.Literal "Total"
-                                                      Value = Binding.Query("sum-total", unbox, None)
-                                                      Format = gbp0 }
-                                              { Fuaran.text "b-complete-badge" "All stores included" with
-                                                  Visible = Some(Binding.Query("is-complete", unbox, None)) }
-                                              Fuaran.chart
-                                                  "b-chart"
-                                                  { Defaults.chart with
-                                                      Kind = ChartKind.Bar
-                                                      Source = Binding.Query("breakdown", unbox, None)
-                                                      XField = "subject"
-                                                      YFields = [ "revenue" ] }
-                                              { Fuaran.callout
-                                                    "b-notes"
-                                                    { Defaults.callout with
-                                                        Body =
-                                                            TextSource.Bound(Binding.Query("notes-text", unbox, None)) } with
-                                                  Visible = Some(Binding.Query("has-notes", unbox, None)) } ] }
-                            )
-                            "version", Fuaran.Core.JInt 1 ])
+                  let breakdownPageJson =
+                      Fuaran.Core.Canonical.write
+                          Fuaran.Core.Rendering.CrossHost
+                          (Fuaran.Core.JObj
+                              [ "kind", Fuaran.Core.JStr "pageDocument"
+                                "provenance",
+                                Fuaran.Core.JObj
+                                    [ "at", Fuaran.Core.JStr "2026-10-30T09:00:00Z"
+                                      "author", Fuaran.Core.JStr "team-admin" ]
+                                "requests",
+                                Fuaran.Core.JObj
+                                    [ "breakdown",
+                                      Fuaran.Core.JObj
+                                          [ "kind", Fuaran.Core.JStr "presentation"
+                                            "payload",
+                                            Fuaran.Core.JObj
+                                                [ "metrics", Fuaran.Core.JArr [ Fuaran.Core.JStr "revenue" ]
+                                                  "tableId", Fuaran.Core.JStr "sales.site" ] ]
+                                      "has-notes",
+                                      Fuaran.Core.JObj
+                                          [ "kind", Fuaran.Core.JStr "projection"
+                                            "payload",
+                                            Fuaran.Core.JObj
+                                                [ "kind", Fuaran.Core.JStr "notes"
+                                                  "output", Fuaran.Core.JStr "boolean"
+                                                  "source", Fuaran.Core.JStr "breakdown" ] ]
+                                      "is-complete",
+                                      Fuaran.Core.JObj
+                                          [ "kind", Fuaran.Core.JStr "projection"
+                                            "payload",
+                                            Fuaran.Core.JObj
+                                                [ "kind", Fuaran.Core.JStr "complete"
+                                                  "source", Fuaran.Core.JStr "breakdown" ] ]
+                                      "notes-text",
+                                      Fuaran.Core.JObj
+                                          [ "kind", Fuaran.Core.JStr "projection"
+                                            "payload",
+                                            Fuaran.Core.JObj
+                                                [ "kind", Fuaran.Core.JStr "notes"
+                                                  "output", Fuaran.Core.JStr "text"
+                                                  "source", Fuaran.Core.JStr "breakdown" ] ]
+                                      "sum-total",
+                                      Fuaran.Core.JObj
+                                          [ "kind", Fuaran.Core.JStr "projection"
+                                            "payload",
+                                            Fuaran.Core.JObj
+                                                [ "kind", Fuaran.Core.JStr "sum"
+                                                  "node", Fuaran.Core.JStr "b-chart"
+                                                  "of", Fuaran.Core.JObj [ "field", Fuaran.Core.JStr "revenue" ]
+                                                  "source", Fuaran.Core.JStr "breakdown" ] ] ]
+                                "tree",
+                                Generated.encodeNodeJson (
+                                    Fuaran.box
+                                        "b-card"
+                                        { Defaults.box with
+                                            Children =
+                                                [ Fuaran.metric
+                                                      "b-sum"
+                                                      { Defaults.metric with
+                                                          Label = TextSource.Literal "Total"
+                                                          Value = Binding.Query("sum-total", unbox, None)
+                                                          Format = gbp0 }
+                                                  { Fuaran.text "b-complete-badge" "All stores included" with
+                                                      Visible = Some(Binding.Query("is-complete", unbox, None)) }
+                                                  Fuaran.chart
+                                                      "b-chart"
+                                                      { Defaults.chart with
+                                                          Kind = ChartKind.Bar
+                                                          Source = Binding.Query("breakdown", unbox, None)
+                                                          XField = "subject"
+                                                          YFields = [ "revenue" ] }
+                                                  { Fuaran.callout
+                                                        "b-notes"
+                                                        { Defaults.callout with
+                                                            Body =
+                                                                TextSource.Bound(
+                                                                    Binding.Query("notes-text", unbox, None)
+                                                                ) } with
+                                                      Visible = Some(Binding.Query("has-notes", unbox, None)) } ] }
+                                )
+                                "version", Fuaran.Core.JInt 1 ])
 
-              let doc =
-                  match PageDocument.decode breakdownPageJson with
-                  | Ok d -> d
-                  | Error e -> failtest (sprintf "client stored breakdown decode failed: %A" e)
+                  let doc =
+                      match PageDocument.decode breakdownPageJson with
+                      | Ok d -> d
+                      | Error e -> failtest (sprintf "client stored breakdown decode failed: %A" e)
 
-              let partialRows: Row list =
-                  [ Map.ofList [ "subject", box "north"; "revenue", box 120.0 ]
-                    Map.ofList [ "subject", box "east"; "revenue", box 80.0 ] ]
+                  let partialRows: Row list =
+                      [ Map.ofList [ "subject", box "north"; "revenue", box 120.0 ]
+                        Map.ofList [ "subject", box "east"; "revenue", box 80.0 ] ]
 
-              let withheldInit =
-                  BindingSources.applyOutcomes
-                      BindingSources.empty
-                      [ Ok(
-                            "breakdown",
-                            box partialRows,
-                            { Complete = false
-                              Marks = []
-                              Notes = [ "South withheld" ] }
-                        ) ]
+                  let withheldInit =
+                      BindingSources.applyOutcomes
+                          BindingSources.empty
+                          [ Ok(
+                                "breakdown",
+                                box partialRows,
+                                { Complete = false
+                                  Marks = []
+                                  Notes = [ "South withheld" ] }
+                            ) ]
 
-              let withheldClientSources =
-                  PageDocument.project BindingResolver.resultRows BindingResolver.pagePipelineEvaluator doc withheldInit
-                  |> BindingSources.applyOutcomes withheldInit
+                  let withheldClientSources =
+                      PageDocument.project
+                          BindingResolver.resultRows
+                          BindingResolver.pagePipelineEvaluator
+                          doc
+                          withheldInit
+                      |> BindingSources.applyOutcomes withheldInit
 
-              let withheldClientHtml = mountHtml withheldClientSources doc.Tree
+                  let withheldClientHtml = mountHtml withheldClientSources doc.Tree
 
-              Expect.isFalse
-                  (withheldClientHtml.Contains "£200" || withheldClientHtml.Contains "GBP 200")
-                  "client withheld card states no partial total 200"
+                  Expect.isFalse
+                      (withheldClientHtml.Contains "£200" || withheldClientHtml.Contains "GBP 200")
+                      "client withheld card states no partial total 200"
 
-              Expect.isFalse (withheldClientHtml.Contains "All stores included") "client complete-only node hidden"
-              Expect.isTrue (withheldClientHtml.Contains "South withheld") "client card renders host note"
+                  Expect.isFalse (withheldClientHtml.Contains "All stores included") "client complete-only node hidden"
+                  Expect.isTrue (withheldClientHtml.Contains "South withheld") "client card renders host note"
 
-              let fullRows: Row list =
-                  partialRows @ [ Map.ofList [ "subject", box "south"; "revenue", box 45.0 ] ]
+                  let fullRows: Row list =
+                      partialRows @ [ Map.ofList [ "subject", box "south"; "revenue", box 45.0 ] ]
 
-              let fullInit =
-                  BindingSources.applyOutcomes
-                      BindingSources.empty
-                      [ Ok("breakdown", box fullRows, SourceAccount.complete) ]
+                  let fullInit =
+                      BindingSources.applyOutcomes
+                          BindingSources.empty
+                          [ Ok("breakdown", box fullRows, SourceAccount.complete) ]
 
-              let fullClientSources =
-                  PageDocument.project BindingResolver.resultRows BindingResolver.pagePipelineEvaluator doc fullInit
-                  |> BindingSources.applyOutcomes fullInit
+                  let fullClientSources =
+                      PageDocument.project BindingResolver.resultRows BindingResolver.pagePipelineEvaluator doc fullInit
+                      |> BindingSources.applyOutcomes fullInit
 
-              let fullClientHtml = mountHtml fullClientSources doc.Tree
+                  let fullClientHtml = mountHtml fullClientSources doc.Tree
 
-              Expect.isTrue
-                  (fullClientHtml.Contains "£245"
-                   || fullClientHtml.Contains "GBP 245"
-                   || fullClientHtml.Contains "245")
-                  "client complete card renders 245 total"
+                  Expect.isTrue
+                      (fullClientHtml.Contains "£245"
+                       || fullClientHtml.Contains "GBP 245"
+                       || fullClientHtml.Contains "245")
+                      "client complete card renders 245 total"
 
-              Expect.isTrue (fullClientHtml.Contains "All stores included") "client complete-only node shown"
-              Expect.isFalse (fullClientHtml.Contains "b-notes") "client notes callout omitted when Notes = []" ]
+                  Expect.isTrue (fullClientHtml.Contains "All stores included") "client complete-only node shown"
+                  Expect.isFalse (fullClientHtml.Contains "b-notes") "client notes callout omitted when Notes = []"
+              finally
+                  match priorEvaluator with
+                  | Some ev -> ComputeHost.register ev
+                  | None -> ComputeHost.clear ()
+
+                  if not wasChartReady then
+                      ChartHost.clear () ]
 #endif

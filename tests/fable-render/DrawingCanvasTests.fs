@@ -152,6 +152,8 @@ let private elementUnder (surface: MarkSurfacePolicy) (dispatch: string -> unit)
         node
 
 let private onPage (paints: bool) (body: obj -> obj -> obj -> unit) : unit =
+    let wasChartReady = ChartHost.isReady ()
+    ChartHost.register (ChartHost.ofBundle ChartBundle.bundle)
     let page = standUp paints
     let container = newContainer ()
     let root = createRoot container
@@ -162,6 +164,9 @@ let private onPage (paints: bool) (body: obj -> obj -> obj -> unit) : unit =
         flushSync (fun () -> rootUnmount root)
         removeContainer container
         page?restore ()
+
+        if not wasChartReady then
+            ChartHost.clear ()
 
 let private draw (root: obj) (element: RenderedElement) : unit =
     flushSync (fun () -> rootRender root element)

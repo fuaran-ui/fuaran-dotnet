@@ -682,42 +682,19 @@ type ChartStyle =
         SeriesEndLeaderOpacity: float
     }
 
-/// Phase 2777 (D87) — the layout a chart is lowered for: the canvas and type
-/// sizes it is drawn at, chosen for the width of the column it is read in.
-/// Like `ChartStyle` it is a LOWERING PARAMETER and never a wire field: a
-/// document says what the chart shows, and the host says how wide it is.
-[<RequireQualifiedAccess>]
-type ChartLayout =
-    /// The shipped canvas, `ChartStyle.defaults`: 640 by 400.
-    | Wide
-    /// The narrow-column canvas, `ChartStyle.compact`: 320 by 320, the legend
-    /// above the plot, fewer ticks with per-tick unit suffixes, and a title
-    /// wrapped to two lines.
-    | Compact
+/// Phase 2777 (D87) — re-exported from `Fuaran.UI.ChartContract` (Phase 3357, D114).
+type ChartLayout = Fuaran.UI.ChartContract.ChartLayout
 
-/// Phase 2777 (D87) — choosing a layout for a column.
+/// Phase 2777 (D87) — choosing a layout for a column (re-exported from `Fuaran.UI.ChartContract`).
 [<RequireQualifiedAccess>]
 module ChartLayout =
-    /// The ONE threshold, in CSS pixels: a chart whose container is narrower
-    /// than this is drawn `Compact`, and one at least this wide `Wide`. The
-    /// client renderer measures against it, and the reference stylesheet's
-    /// container query (`@container fuaran-chart (width < 480px)` in
-    /// `fuaran-mechanics.css`) states the same number, which a test pins.
-    let compactBreakpoint: float = 480.0
+    let compactBreakpoint: float = Fuaran.UI.ChartContract.ChartLayout.compactBreakpoint
 
-    /// The layout for a container `width` CSS pixels wide.
     let ofWidth (width: float) : ChartLayout =
-        if width < compactBreakpoint then
-            ChartLayout.Compact
-        else
-            ChartLayout.Wide
+        Fuaran.UI.ChartContract.ChartLayout.ofWidth width
 
-    /// The layout's name in markup (`fuaran-chart-layout-<name>`) and in the
-    /// `compact` corpus family's input (`"layout"`).
     let name (layout: ChartLayout) : string =
-        match layout with
-        | ChartLayout.Wide -> "wide"
-        | ChartLayout.Compact -> "compact"
+        Fuaran.UI.ChartContract.ChartLayout.name layout
 
 module ChartStyle =
     /// A theme colour as the literal the lowering draws: a `#rrggbb` hex is
@@ -2151,33 +2128,8 @@ let isLowered (kind: ChartKind) : bool =
 // sequence, so an over-budget (or infinite) source is never materialised: the
 // refusal costs one row more than the cap, not the whole feed.
 
-/// Per-lowering cost caps.
-type ChartLimits =
-    {
-        /// Maximum number of series (`YFields`) one chart may carry.
-        MaxSeries: int
-        /// Maximum number of data rows (points per series) one chart may carry.
-        MaxPointsPerSeries: int
-        /// Phase 2843 (D86) — maximum number of facet panels one chart may draw.
-        /// Each panel replicates the whole frame, so the count is cost the row
-        /// cap does not bound.
-        MaxFacets: int
-        /// Phase 3130 (D95) — maximum number of ribbons a `Sankey` may draw, each
-        /// being every row from one node to another.
-        MaxFlows: int
-        /// Phase 3130 (D95) — maximum number of nodes a `Sankey` may draw.
-        MaxFlowNodes: int
-        /// Phase 2656 (D106) — maximum total wedges (2 * categories) a `Fan` may draw.
-        MaxFanWedges: int
-        /// Phase 2656 (D106) — maximum stages a `NestedFunnel` may draw.
-        MaxFunnelStages: int
-        /// Phase 2656 (D106) — maximum step bars a `Waterfall` may draw.
-        MaxWaterfallSteps: int
-        /// Phase 2656 (D106) — maximum paired rows a `Dumbbell` or `Slope` may draw.
-        MaxPairedEntities: int
-        /// Phase 2656 (D106) — maximum points (entities + ring vertices) a `CorrespondenceMap` may draw.
-        MaxCorrespondencePoints: int
-    }
+/// Per-lowering cost caps (re-exported from `Fuaran.UI.ChartContract`, Phase 3357, D114).
+type ChartLimits = Fuaran.UI.ChartContract.ChartLimits
 
 /// Why a lowering refused. Carries the observed magnitude and the breached
 /// limit, so a host can report the breach rather than an empty picture.
@@ -2221,37 +2173,8 @@ type ChartRefusal =
     | TooManyCorrespondencePoints of points: int * limit: int
 
 module ChartLimits =
-    /// The shipped defaults. 32 series exceeds any legible categorical palette
-    /// (the default palette has 8 colours) and 10 000 points is well past the
-    /// 640×400 canvas's ability to distinguish marks — so a chart at these caps
-    /// is already unreadable, and anything beyond them is cost, not information.
-    /// Twelve facet panels is a 4 × 3 grid, past which a panel on that canvas is
-    /// too small to read. A thousand ribbons between two hundred nodes is past what
-    /// a flow diagram's height can tell apart.
-    let defaults: ChartLimits =
-        { MaxSeries = 32
-          MaxPointsPerSeries = 10_000
-          MaxFacets = 12
-          MaxFlows = 1_000
-          MaxFlowNodes = 200
-          MaxFanWedges = 64
-          MaxFunnelStages = 16
-          MaxWaterfallSteps = 64
-          MaxPairedEntities = 200
-          MaxCorrespondencePoints = 500 }
-
-    /// No caps — the trusted-author case (the chart is your own data).
-    let unlimited: ChartLimits =
-        { MaxSeries = System.Int32.MaxValue
-          MaxPointsPerSeries = System.Int32.MaxValue
-          MaxFacets = System.Int32.MaxValue
-          MaxFlows = System.Int32.MaxValue
-          MaxFlowNodes = System.Int32.MaxValue
-          MaxFanWedges = System.Int32.MaxValue
-          MaxFunnelStages = System.Int32.MaxValue
-          MaxWaterfallSteps = System.Int32.MaxValue
-          MaxPairedEntities = System.Int32.MaxValue
-          MaxCorrespondencePoints = System.Int32.MaxValue }
+    let defaults: ChartLimits = Fuaran.UI.ChartContract.ChartLimits.defaults
+    let unlimited: ChartLimits = Fuaran.UI.ChartContract.ChartLimits.unlimited
 
 /// A human-readable one-line description of a refusal — the text a refusal
 /// drawing carries as its `<desc>`.
@@ -15309,16 +15232,8 @@ type ChartStamp =
 /// same emission budget as the markup. `SpecAndData` is the recoverable-in-
 /// isolation case (a saved file with nowhere to re-run the query); `SpecOnly` is
 /// the auditable-and-small case.
-[<RequireQualifiedAccess>]
-type ChartProvenance =
-    /// No `<metadata>` element at all — output bytes identical to the pre-643
-    /// emission. The default for inline page renders.
-    | Off
-    /// The stamp + the canonical `ChartSpec` wire JSON.
-    | SpecOnly
-    /// The stamp, the spec, AND the resolved row feed as canonical wire JSON: every
-    /// column of every row, but for what a withheld row holds (D99).
-    | SpecAndData
+/// Re-exported from `Fuaran.UI.ChartContract` (Phase 3357, D114).
+type ChartProvenance = Fuaran.UI.ChartContract.ChartProvenance
 
 /// The canonical wire JSON of a `ChartSpec` — the exact bytes the wire carries
 /// for this node's kind, and the input `specHash` is taken over.
@@ -15567,27 +15482,25 @@ let tryRecover (svg: string) : Result<RecoveredChart, string> =
 // `renderSvgWith` directly with the scope it wants, which is both explicit and
 // free of the race a flip-around-a-call would have.
 
-let mutable private installedProvenance: ChartProvenance = ChartProvenance.Off
-
 /// Install the host's default chart-provenance scope for renderer-driven
 /// emission. Ships `ChartProvenance.Off` — inline page renders are byte-identical
 /// to the pre-643 emission unless a host opts in.
-let installChartProvenance (provenance: ChartProvenance) : unit = installedProvenance <- provenance
+let installChartProvenance (provenance: ChartProvenance) : unit =
+    Fuaran.UI.ChartContract.installChartProvenance provenance
 
 /// The installed default. Read-only introspection.
-let currentChartProvenance () : ChartProvenance = installedProvenance
+let currentChartProvenance () : ChartProvenance =
+    Fuaran.UI.ChartContract.currentChartProvenance ()
 
 /// Restore the default (`Off`) scope — host teardown and test isolation,
 /// mirroring `CustomHash.clearCustomHashFloor`.
 let clearChartProvenance () : unit =
-    installedProvenance <- ChartProvenance.Off
+    Fuaran.UI.ChartContract.clearChartProvenance ()
 
 /// The provenance scope a render draws under (Phase 2068): the scope its context
 /// declares, else the process default the host installed.
 let provenanceInForce (declared: ChartProvenance option) : ChartProvenance =
-    match declared with
-    | Some provenance -> provenance
-    | None -> installedProvenance
+    Fuaran.UI.ChartContract.provenanceInForce declared
 
 // ─── The host-installed chart style (Phase 2482) ─────────────────────────────
 //
@@ -15613,6 +15526,33 @@ let provenanceInForce (declared: ChartProvenance option) : ChartProvenance =
 
 let mutable private installedStyle: ChartStyle = ChartStyle.defaults
 
+let private styleFromValidatedTokens (tokens: ChartTokens) : ChartStyle =
+    // `ChartPalette.validate` passing means every slot below is a `#rrggbb` literal.
+    let hex (c: ColorVar) = (ChartPalette.hexOf c).Value
+
+    { ChartStyle.defaults with
+        Palette = tokens.Series |> List.map hex |> Array.ofList
+        PositiveColour = hex tokens.Positive
+        NegativeColour = hex tokens.Negative
+        NeutralColour = hex tokens.Neutral }
+
+let private applyPendingThemeTokens (tokens: ChartTokens option) : unit =
+    match tokens with
+    | Some valid ->
+        match ChartStyle.rampFindings ChartStyle.defaults with
+        | [] -> installedStyle <- styleFromValidatedTokens valid
+        | _ -> installedStyle <- ChartStyle.defaults
+    | None -> installedStyle <- ChartStyle.defaults
+
+// Phase 3357 (D114) — apply any theme chart tokens validated via `ChartContract`
+// before `Charts.fs` loaded, and stay synchronised with future theme installs.
+do
+    match Fuaran.UI.ChartContract.currentPendingThemeTokens () with
+    | Some valid -> applyPendingThemeTokens (Some valid)
+    | None -> ()
+
+    Fuaran.UI.ChartContract.registerThemeStyleListener applyPendingThemeTokens
+
 /// The chart style a theme asks for: the shipped default with the theme's
 /// series palette and status triple, once they clear every palette gate.
 /// `Error` names each failing slot or pair; nothing else in the style is themed
@@ -15623,22 +15563,15 @@ let chartStyleOfTheme (theme: Theme) : Result<ChartStyle, ChartPalette.PaletteFi
     // ramp tokens), so they pass; they are measured anyway, so the derived style
     // is one that `tryInstallChartStyle` would admit.
     match ChartPalette.validate theme.Charts @ ChartStyle.rampFindings ChartStyle.defaults with
-    | [] ->
-        // `validate` passing means every slot below is a `#rrggbb` literal.
-        let hex (c: ColorVar) = (ChartPalette.hexOf c).Value
-
-        Ok
-            { ChartStyle.defaults with
-                Palette = theme.Charts.Series |> List.map hex |> Array.ofList
-                PositiveColour = hex theme.Charts.Positive
-                NegativeColour = hex theme.Charts.Negative
-                NeutralColour = hex theme.Charts.Neutral }
+    | [] -> Ok(styleFromValidatedTokens theme.Charts)
     | findings -> Error findings
 
 /// Install the style every renderer-driven chart lowers under. Prefer
 /// `installChartStyleFromTheme` or `tryInstallChartStyle`, which validate; this
 /// entry installs as given.
-let installChartStyle (style: ChartStyle) : unit = installedStyle <- style
+let installChartStyle (style: ChartStyle) : unit =
+    Fuaran.UI.ChartContract.clearPendingThemeTokens ()
+    installedStyle <- style
 
 /// Phase 2655 — install a hand-built style through the gates: its palette
 /// (`ChartPalette.validateSeries`) and its heatmap ramps
@@ -15647,6 +15580,8 @@ let installChartStyle (style: ChartStyle) : unit = installedStyle <- style
 /// its place, never a degraded copy — and the findings returned, each naming the
 /// slot, the ramp stop or the stop pair (`ChartPalette.describe`).
 let tryInstallChartStyle (style: ChartStyle) : ChartPalette.PaletteFinding list =
+    Fuaran.UI.ChartContract.clearPendingThemeTokens ()
+
     let palette =
         style.Palette
         |> Array.toList
@@ -15667,19 +15602,15 @@ let tryInstallChartStyle (style: ChartStyle) : ChartPalette.PaletteFinding list 
 /// findings returned so the host can report them (`ChartPalette.describe`
 /// renders each as one sentence naming the slot or pair).
 let installChartStyleFromTheme (theme: Theme) : ChartPalette.PaletteFinding list =
-    match chartStyleOfTheme theme with
-    | Ok style ->
-        installedStyle <- style
-        []
-    | Error findings ->
-        installedStyle <- ChartStyle.defaults
-        findings
+    Fuaran.UI.ChartContract.installChartStyleFromTheme theme
 
 /// The installed style. Read-only introspection.
 let currentChartStyle () : ChartStyle = installedStyle
 
 /// Restore the shipped default style — host teardown and test isolation.
-let clearChartStyle () : unit = installedStyle <- ChartStyle.defaults
+let clearChartStyle () : unit =
+    Fuaran.UI.ChartContract.clearPendingThemeTokens ()
+    installedStyle <- ChartStyle.defaults
 
 /// Lower and emit a chart's SVG under an explicit provenance scope, with the
 /// LOWERING supplied by the caller (Phase 2068). `lowerUnder` has

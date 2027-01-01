@@ -579,6 +579,9 @@
     <Compile Include="HighDensityChartTests.fs" />
     <!-- Phase 2397 - non-string resolved values read as text across Combobox and renderer arms. -->
     <Compile Include="NonStringTextBindingTests.fs" />
+    <!-- Phase 3357 (D114) - ChartContract compatibility, .NET ChartHost parity,
+         theme-style forwarding, and entry-module hygiene. -->
+    <Compile Include="ChartDynamicLoadTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

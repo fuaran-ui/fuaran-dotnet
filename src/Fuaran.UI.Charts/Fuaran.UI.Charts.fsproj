@@ -12,6 +12,10 @@
     <Content Include="**\*.fsproj;**\*.fs" Exclude="**\*.fs.js;**\bin\**;**\obj\**" PackagePath="fable\" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Phase 3357 (D114): pure configuration, provenance, limits, and theme
+         style-token slot compiled before Charts.fs so Fable client entry chunks
+         reference them without statically importing Charts.js. -->
+    <Compile Include="ChartContract.fs" />
     <!-- Phase 3130 (D95): where tiles, nodes and ribbons stand, as arithmetic alone. -->
     <Compile Include="ChartGeometry.fs" />
     <Compile Include="ChartExploration.fs" />

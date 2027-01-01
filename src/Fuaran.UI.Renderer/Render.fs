@@ -217,7 +217,7 @@ module ChartLoweringMemo =
     type Entry =
         { Rows: obj
           RowKey: RowKey
-          Limits: Fuaran.UI.Charts.ChartLimits
+          Limits: Fuaran.UI.ChartContract.ChartLimits
           XTitle: TextSource option
           YTitle: TextSource option
           Staged: obj }
@@ -234,7 +234,7 @@ module ChartLoweringMemo =
         (entry: Entry option)
         (rows: obj)
         (rowKey: RowKey)
-        (limits: Fuaran.UI.Charts.ChartLimits)
+        (limits: Fuaran.UI.ChartContract.ChartLimits)
         (xTitle: TextSource option)
         (yTitle: TextSource option)
         : obj option =
@@ -256,19 +256,19 @@ module ChartLoweringMemo =
     let set (spec: obj) (entry: Entry) : unit =
         RenderMemo.WeakTable.set RenderMemo.ChartLoweringMemoCore.table spec (box entry)
 
-    let stageVia<'Msg>
-        (stageUnder: Fuaran.UI.Charts.ChartLimits -> ChartSpec<'Msg> -> Row seq -> Fuaran.UI.Charts.StagedChart<'Msg>)
+    let stageVia<'Msg, 'Staged>
+        (stageUnder: Fuaran.UI.ChartContract.ChartLimits -> ChartSpec<'Msg> -> Row seq -> 'Staged)
         (keySpec: ChartSpec<'Msg>)
         (keyRows: Row seq)
-        (limits: Fuaran.UI.Charts.ChartLimits)
+        (limits: Fuaran.UI.ChartContract.ChartLimits)
         (spec: ChartSpec<'Msg>)
         (rows: Row seq)
-        : Fuaran.UI.Charts.StagedChart<'Msg> =
+        : 'Staged =
         match rowKeyOf keyRows with
         | RowKey.Unkeyed -> stageUnder limits spec rows
         | rowKey ->
             match hit (tryGet (box keySpec)) (box keyRows) rowKey limits spec.XTitle spec.YTitle with
-            | Some staged -> unbox<Fuaran.UI.Charts.StagedChart<'Msg>> staged
+            | Some staged -> unbox<'Staged> staged
             | None ->
                 let staged = stageUnder limits spec rows
 
@@ -283,10 +283,10 @@ module ChartLoweringMemo =
 
                 staged
 
-[<RequireQualifiedAccess>]
-module internal ChartScene =
-    let ofDrawing (sources: BindingResolver.BindingSources) (drawing: DrawingSpec) : DrawingScene.Scene option =
-        RenderMemo.ChartScene.ofDrawing sources drawing
+let private chartStager: RenderPrimitives.IChartStager =
+    { new RenderPrimitives.IChartStager with
+        member _.StageVia stageUnder keySpec keyRows limits spec rows =
+            ChartLoweringMemo.stageVia stageUnder keySpec keyRows limits spec rows }
 
 #if FABLE_COMPILER
 [<Fable.Core.AttachMembers>]
@@ -899,8 +899,7 @@ let rec private renderKind
     | NodeKind.Filters spec -> RenderControls.renderFilters ctx spec.Items
     | NodeKind.FileUpload spec -> RenderControls.renderFileUpload ctx parentNodeId spec
     | NodeKind.DataGrid spec -> RenderDataViz.renderDataGrid renderChild ctx parentNodeId state spec
-    | NodeKind.Chart spec ->
-        RenderDataViz.renderChart renderChild ChartLoweringMemo.stageVia ctx parentNodeId state spec
+    | NodeKind.Chart spec -> RenderDataViz.renderChart renderChild chartStager ctx parentNodeId state spec
     | NodeKind.Map spec -> RenderDataViz.renderMap renderChild ctx parentNodeId state spec
     | NodeKind.ErrorBoundary spec -> RenderLayout.renderErrorBoundary renderChild ctx parentNodeId kind spec
     | NodeKind.Switch spec -> RenderLayout.renderSwitch renderChild ctx parentNodeId spec
@@ -940,6 +939,9 @@ do
         System.Func<RenderPrimitives.IRenderCtx<obj>, Node<obj>, RenderedElement>(fun iCtx n ->
             render (unbox<RenderContext<obj>> (box iCtx)) n)
     )
+#if !FABLE_COMPILER
+    ChartHost.ensureDefaultRegistered ()
+#endif
 
 let renderBehind (ctx: RenderContext<'Msg>) (view: BehindView<'Msg>) : RenderedElement =
     match view with
@@ -1097,7 +1099,7 @@ let private installThemeCharts (theme: Theme) : unit =
     if installedThemeCharts <> Some theme.Charts then
         installedThemeCharts <- Some theme.Charts
 
-        for finding in Fuaran.UI.Charts.installChartStyleFromTheme theme do
+        for finding in Fuaran.UI.ChartContract.installChartStyleFromTheme theme do
             Diagnostics.warn
                 "the theme's chart palette was refused and the default palette is drawn"
                 (box (Fuaran.UI.ChartPalette.describe finding))

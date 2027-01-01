@@ -622,6 +622,9 @@ let private testEnterpriseCapabilitySkipsCommunitySetup () : JS.Promise<unit> =
             AgChartAdapter.resetModuleLoaderForTest ())
 
 let private testDeclinedChartsAndGridShortCircuitsSkipImport () : JS.Promise<unit> =
+    let wasChartReady = ChartHost.isReady ()
+    ChartHost.register (ChartHost.ofBundle ChartBundle.bundle)
+
     tryFinallyAsync
         (fun () ->
             let mutable gridCalls = 0
@@ -744,7 +747,10 @@ let private testDeclinedChartsAndGridShortCircuitsSkipImport () : JS.Promise<uni
             pUnit ())
         (fun () ->
             AgGridAdapter.resetModuleLoaderForTest ()
-            AgChartAdapter.resetModuleLoaderForTest ())
+            AgChartAdapter.resetModuleLoaderForTest ()
+
+            if not wasChartReady then
+                ChartHost.clear ())
 
 let private testPreloadDeduplicationAndFailureRecovery () : JS.Promise<unit> =
     tryFinallyAsync

@@ -384,3 +384,21 @@ proves that `samples/mvu-children` `Main.js` drops by **286,032 B minified (-16.
 upstream `Fuaran.Compute.*` 0.58.0 module-level Rollup blockers are resolved in `fuaran-core-compute`:
 1. `Fuaran.Compute.ColumnOps`'s unannotated top-level `ColumnOps_streamWitness = new StreamWitness$3(ColumnOps_apply, ...)` value, which prevents Rollup from tree-shaking `ColumnOps_apply -> DataFrame.evalPipeline` whenever `ColumnOp` codec types are imported.
 2. `Fuaran.Compute.DataFrame`'s single ES module `DataFrame.fs.js` exporting both static codec/schema helpers (`aggFnTag`, `derivedColumnType`, `rowTokenString`) and `evalPipeline*`/`evalPrepared`, which prevents Rollup from moving the dynamically imported evaluator exports out of `Main.js` into `QueryEvaluator-*.js`.
+
+## Client entry-chunk first-party chart and canvas decoupling (Phase 3357, D114)
+
+Measured 2027-01-01 with **Fable 5.0.0 + Vite 6.4.3 (`esbuild` production minification, `--sourcemap`, `gzip -9`)** on
+`samples/mvu-children` (React and optional AG peer packages externalised), comparing the baseline tree before Phase 3357
+against the post-Phase-3357 tree with `Fuaran.UI.ChartContract`, `Render.ChartBundle.fs`, and `ChartHost.fs`.
+
+| Build (`samples/mvu-children`) | Entry `Main.js` (min / gzip-9) | Chart + canvas + exploration in `Main.js` (min / gz) | Entry overhead (`ChartHost.js` + `ChartContract.js`) | Async `Render.ChartBundle` chunk (min / gzip-9) | Static chart/canvas imports in `Main.js` + entry `Render*.js` + `ChartHost.js` |
+|---|---:|---:|---:|---:|---|
+| **Before** Phase 3357 | 1,812,540 B / 519,763 B | 269,468 B / 92,213 B (`Charts.js` 197,259 B, `ChartExplorationControl.js` 26,931 B, `DrawingCanvas.js` 23,550 B, `ChartExploration.js` 15,199 B, `ChartGeometry.js` 6,529 B) | _(none)_ | _(none)_ | 7 (`Render.DataViz.js` 4, `Render.Memo.js` 2, `Render.js` 1) |
+| **After** Phase 3357 | **1,466,913 B / 408,549 B** (**-345,627 B / -19.1% min**, **-111,214 B / -21.4% gzip-9**) | **0 B / 0 B** | 3,125 B / 1,411 B (`ChartHost.js` 2,259 B / 1,002 B + `ChartContract.js` 866 B / 409 B) | 352,944 B / 116,702 B (includes 76,458 B min / 23,104 B gz of chart-only `Fuaran.UI` helpers also evicted from `Main.js`) | **0** (`ChartHost.js` emits dynamic `import("./Render.ChartBundle.js")`) |
+
+Splitting `ChartContract.fs` before `Charts.fs`, routing `ChartScene` and `chartPointClick` out of `Render.Memo.fs`,
+making `ChartLoweringMemo.stageVia` generic in `'Staged`, and moving `Chart`/`Sparkline` lowering, `DrawingCanvas`, and
+`ChartExplorationControl` behind `ChartHost`'s memoised `importValueDynamic ChartBundle.bundle` evicts both the entire
+`269,468 B` chart/canvas/exploration closure and `76,458 B` of chart-only `Fuaran.UI` modules from `Main.js` — cutting
+the chart-free entry chunk by **345,627 B minified (-19.1%) / 111,214 B gzip-9 (-21.4%)** while keeping `.NET`
+rendering, `Render.chartPointClick`, and SSR parity 100% synchronous.

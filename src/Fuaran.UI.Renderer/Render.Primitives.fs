@@ -28,8 +28,8 @@ type IRenderCtx<'Msg> =
     abstract UploadSink: Fuaran.UI.Ops.UploadSink.IFuaranUploadSink option
     abstract Policy: RenderPolicy
     abstract SubtreeMemo: bool
-    abstract ChartProvenance: Fuaran.UI.Charts.ChartProvenance option
-    abstract ChartLayout: Fuaran.UI.Charts.ChartLayout option
+    abstract ChartProvenance: Fuaran.UI.ChartContract.ChartProvenance option
+    abstract ChartLayout: Fuaran.UI.ChartContract.ChartLayout option
     abstract WithInErrorBoundary: bool -> IRenderCtx<'Msg>
     abstract WithExpandingFragment: FragmentId -> IRenderCtx<'Msg>
     abstract WithSources: BindingResolver.BindingSources -> IRenderCtx<'Msg>
@@ -37,6 +37,59 @@ type IRenderCtx<'Msg> =
 
 /// Recursive child-node renderer callback passed into child-bearing kind arms.
 type ChildRenderer<'Msg> = IRenderCtx<'Msg> -> Node<'Msg> -> RenderedElement
+
+/// Internal chart-lowering memoisation bridge implemented by `Render.fs` over
+/// `ChartLoweringMemo.stageVia` (Phase 3357, D114). Kept generic in `'Staged`
+/// so `Render.Primitives.fs`, `Render.fs`, and `ChartHost.fs` never reference
+/// `Fuaran.UI.Charts.StagedChart<'Msg>` statically.
+[<Fable.Core.Mangle>]
+type IChartStager =
+    abstract StageVia<'Msg, 'Staged> :
+        (Fuaran.UI.ChartContract.ChartLimits -> ChartSpec<'Msg> -> Row seq -> 'Staged) ->
+        ChartSpec<'Msg> ->
+        Row seq ->
+        Fuaran.UI.ChartContract.ChartLimits ->
+        ChartSpec<'Msg> ->
+        Row seq ->
+            'Staged
+
+/// Internal first-party chart implementation contract implemented by
+/// `Render.ChartBundle.fs` and bridged through `ChartHost.fs` (Phase 3357,
+/// D114). Generic methods avoid `.NET` CLR generic invariance casts on
+/// `ChartSpec<'Msg>` while keeping `Render.Primitives.fs` free of static
+/// `Fuaran.UI.Charts` or `DrawingCanvas` imports.
+[<Fable.Core.Mangle>]
+type IChartImpl =
+    abstract RenderSparkline<'Msg> : IRenderCtx<'Msg> -> SparklineSpec -> RenderedElement
+
+    abstract RenderChart<'Msg> :
+        ChildRenderer<'Msg> ->
+        IChartStager ->
+        IRenderCtx<'Msg> ->
+        string ->
+        StateBehaviour<'Msg> ->
+        ChartSpec<'Msg> ->
+        RenderedElement option ->
+            RenderedElement
+
+    abstract RowOfMarkId<'Msg> : ChartSpec<'Msg> -> Row list -> string -> Row option
+
+// Phase 3357 (D114) — tracks whether the active unmemoised render encountered a
+// pending first-party chart/sparkline dynamic import so `SubtreeMemo` never
+// caches a pending shell.
+let mutable private chartDemandHit = false
+
+let beginChartDemandScope () : bool =
+    let saved = chartDemandHit
+    chartDemandHit <- false
+    saved
+
+let noteChartPendingDemand () : unit = chartDemandHit <- true
+
+let endChartDemandScope (saved: bool) : bool =
+    let hit = chartDemandHit
+    chartDemandHit <- saved || hit
+    hit
 
 [<Literal>]
 let promptIdKey = "promptId"

@@ -60,17 +60,27 @@ let private runAll () : JS.Promise<unit> =
                   FableRender.LocalBindingsSubmitTests.tests
                   FableRender.RecipeExportMountTests.tests
                   FableRender.AgDynamicImportTests.staticTests
-                  FableRender.ComputeDynamicImportTests.staticTests ]
+                  FableRender.ComputeDynamicImportTests.staticTests
+                  FableRender.ChartDynamicImportTests.staticTests ]
         )
 
     promiseBind (FableRender.AgDynamicImportTests.runAsyncTests ()) (fun agAsyncVerdict ->
-        promiseThen (FableRender.ComputeDynamicImportTests.runAsyncTests ()) (fun computeAsyncVerdict ->
-            let combined =
-                { Tests = syncVerdict.Tests + agAsyncVerdict.Tests + computeAsyncVerdict.Tests
-                  Failed = syncVerdict.Failed + agAsyncVerdict.Failed + computeAsyncVerdict.Failed }
+        promiseBind (FableRender.ComputeDynamicImportTests.runAsyncTests ()) (fun computeAsyncVerdict ->
+            promiseThen (FableRender.ChartDynamicImportTests.runAsyncTests ()) (fun chartAsyncVerdict ->
+                let combined =
+                    { Tests =
+                        syncVerdict.Tests
+                        + agAsyncVerdict.Tests
+                        + computeAsyncVerdict.Tests
+                        + chartAsyncVerdict.Tests
+                      Failed =
+                        syncVerdict.Failed
+                        + agAsyncVerdict.Failed
+                        + computeAsyncVerdict.Failed
+                        + chartAsyncVerdict.Failed }
 
-            printfn "TOTAL tests=%d failed=%d" combined.Tests combined.Failed
-            publish combined))
+                printfn "TOTAL tests=%d failed=%d" combined.Tests combined.Failed
+                publish combined)))
 
 do awaitTopLevel (runAll ())
 #else

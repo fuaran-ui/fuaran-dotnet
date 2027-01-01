@@ -158,6 +158,13 @@
     <Compile Include="Render.Controls.fs" />
     <Compile Include="Render.Layout.fs" />
     <Compile Include="Render.Document.fs" />
+    <!-- Phase 3357 (D114) — dynamically imported first-party chart bundle and
+         browser lazy-load host, compiled before Render.DataViz.fs so
+         Render*.js (other than Render.ChartBundle.js) carries zero static
+         imports of Charts.js, ChartExploration.js, DrawingCanvas.js, or
+         ChartExplorationControl.js. -->
+    <Compile Include="Render.ChartBundle.fs" />
+    <Compile Include="ChartHost.fs" />
     <Compile Include="Render.DataViz.fs" />
     <Compile Include="Render.fs" />
     <Compile Include="Hydration.fs" />
