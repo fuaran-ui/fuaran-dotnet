@@ -95,6 +95,29 @@ stream would otherwise grow server memory without bound. Exceeding the budget
 closes the socket with `MessageTooBig` (1009). The budget itself lives in
 `Fuaran.UI.ServerDriven.LiveLimits`, shared with the SSE backend.
 
+## Connection limits and heartbeat (`LiveLimits`, Phase 3361)
+
+`LiveWsConfig.Limits` takes the shared `Fuaran.UI.ServerDriven.LiveLimits`
+record (`LiveLimits.defaults`), replacing the earlier WebSocket-only limit
+fields and matching `LiveAppConfig.Limits` identically:
+
+- **Connection caps (per instance):** `MaxConnections` (**4,096**),
+  `MaxConnectionsPerAddress` (**64**), and `MaxConnectionsPerPrincipal` (**16**).
+  Exceeding any cap refuses `GET /live/ws` pre-accept with **`429 Too Many
+  Requests`**. When `ResolvePrincipal` returns `""`,
+  `MaxConnectionsPerPrincipal` is not enforced. Cluster-wide limits across
+  multiple instances belong at the load balancer.
+- **Idle timeout:** `IdleTimeout` (**2 minutes**; `TimeSpan.Zero` disables)
+  closes a socket with `NormalClosure` when no inbound or outbound application
+  frames occur within the window. Heartbeats do not reset `IdleTimeout`.
+- **Heartbeat:** `HeartbeatInterval` (**30 seconds**; `TimeSpan.Zero` disables)
+  configures `WebSocketAcceptContext.KeepAliveInterval` and
+  `KeepAliveTimeout` (`3 × HeartbeatInterval`), causing .NET `ManagedWebSocket`
+  to send RFC 6455 Ping frames and abort unresponsive peers.
+- **Outbound queue cap:** `OutboundQueueCapacity` (**256** frames, matching
+  `WsDefaults.FrameQueueCapacity`) closes a stalled socket on overflow so the
+  client reconnect-replays via `?lastSeq=`.
+
 `GET /live/ws` upgrades to a WebSocket; the same socket carries outbound frames
 (`FrameWire.encodeJson` — raw JSON, no SSE `id:`/`event:` framing, each carrying
 its `seq`) and inbound events (parsed → `LiveConnection.Handle` → G1 → driver →

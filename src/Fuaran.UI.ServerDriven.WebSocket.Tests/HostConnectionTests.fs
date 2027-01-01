@@ -335,8 +335,10 @@ let tests =
               let config =
                   { defaultWsAsyncConfig<int, Msg> () with
                       ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
-                      MaxConnections = 2
-                      MaxConnectionsPerIp = 1 }
+                      Limits =
+                          { LiveLimits.defaults with
+                              MaxConnections = 2
+                              MaxConnectionsPerAddress = 1 } }
 
               let app = WebApplication.CreateBuilder().Build()
               let registry = mapFuaranLiveWebSocketHosted app config host.Connect
@@ -413,7 +415,9 @@ let tests =
                   { defaultWsAsyncConfig<int, Msg> () with
                       ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
                       MaxMessageBytes = 65_536L
-                      IdleTimeout = TimeSpan.FromMilliseconds 120.0 }
+                      Limits =
+                          { LiveLimits.defaults with
+                              IdleTimeout = TimeSpan.FromMilliseconds 120.0 } }
 
               let app = WebApplication.CreateBuilder().Build()
               let registry = mapFuaranLiveWebSocketHosted app config host.Connect

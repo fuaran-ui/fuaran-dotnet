@@ -643,6 +643,266 @@ const cases = [
             assert.equal(header.textContent, "Sites", "container heading preserved across fast clear");
             assert.equal(hint.textContent, "hint", "wrapper tooltip preserved across fast clear");
         }
+    },
+
+    // ─── Phase 3361: heartbeat ignore + missed-heartbeat lost-connection ────
+    {
+        name: "live shim ignores heartbeat and ping frames with zero patch, effect, pending, or seq side-effects",
+        subject: "liveShim",
+        mutate: (src) =>
+            src.replace(
+                "if (isHeartbeatFrame(frame)) {\n        handleHeartbeat();\n        return;\n      }",
+                "if (false) {\n        handleHeartbeat();\n        return;\n      }"
+            ),
+        run: (source) => {
+            const document = new StubDocument();
+            const wrapper = new StubElement("div", { "data-fuaran-node-id": "n1", "data-fuaran-pending": "" });
+            const body = new StubElement("span");
+            body.textContent = "steady";
+            wrapper.appendChild(body);
+            document.body.appendChild(wrapper);
+
+            // Deterministic fake timer clock so the test runs in <1ms with zero sleeps.
+            let now = 0;
+            let nextId = 1;
+            const timers = new Map();
+            const fakeSetTimeout = (fn, ms) => {
+                const id = nextId++;
+                timers.set(id, { at: now + ms, fn });
+                return id;
+            };
+            const fakeClearTimeout = (id) => timers.delete(id);
+            const advance = (ms) => {
+                const target = now + ms;
+                while (true) {
+                    let earliestId = null;
+                    let earliest = null;
+                    for (const [id, t] of timers.entries()) {
+                        if (t.at <= target && (!earliest || t.at < earliest.at)) {
+                            earliest = t;
+                            earliestId = id;
+                        }
+                    }
+                    if (!earliest) break;
+                    timers.delete(earliestId);
+                    now = earliest.at;
+                    earliest.fn();
+                }
+                now = target;
+            };
+
+            const streams = [];
+            class StubEventSource {
+                constructor(url) {
+                    this.url = url;
+                    this.closed = false;
+                    this.listeners = new Map();
+                    streams.push(this);
+                }
+                addEventListener(type, fn) {
+                    const list = this.listeners.get(type) || [];
+                    list.push(fn);
+                    this.listeners.set(type, list);
+                }
+                fire(type, ev) {
+                    for (const fn of this.listeners.get(type) || []) fn(ev);
+                }
+                close() {
+                    this.closed = true;
+                }
+            }
+
+            const context = loadInto(source, {
+                document,
+                extras: {
+                    EventSource: StubEventSource,
+                    setTimeout: fakeSetTimeout,
+                    clearTimeout: fakeClearTimeout,
+                    addEventListener: () => {}
+                }
+            });
+
+            // 1. SSE adapter with heartbeatIntervalMs: regular heartbeat events keep stream connected past 3x interval.
+            const adapter = context.window.FuaranLive.start({
+                streamUrl: "/live/stream",
+                sendUrl: "/live/event",
+                heartbeatIntervalMs: 50
+            });
+            const es = streams[0];
+            es.onopen();
+            assert.equal(context.window.FuaranLive.isConnected(), true);
+            assert.equal(document.documentElement.hasAttribute("data-fuaran-disconnected"), false);
+
+            // Seed seq=7 via a patch frame, then re-arm pending to prove heartbeats do not clear it.
+            es.fire("patch", { data: JSON.stringify({ seq: 7, patches: [], effects: [] }) });
+            assert.equal(adapter.getSeq(), 7);
+            wrapper.setAttribute("data-fuaran-pending", "");
+
+            // Five heartbeat intervals (250ms > 3 * 50ms = 150ms): stream stays connected, state untouched.
+            for (let i = 0; i < 5; i++) {
+                advance(40);
+                es.fire("heartbeat", {});
+            }
+            assert.equal(context.window.FuaranLive.isConnected(), true, "heartbeats keep the stream connected past 3x interval");
+            assert.equal(es.closed, false, "healthy stream receiving heartbeats is not closed");
+            assert.equal(body.textContent, "steady", "heartbeat mutates no DOM");
+            assert.equal(wrapper.hasAttribute("data-fuaran-pending"), true, "heartbeat does not clear in-flight pending marker");
+            assert.equal(adapter.getSeq(), 7, "heartbeat leaves lastSeq untouched");
+
+            // 2. Frame-level heartbeat / ping frames passed through a custom adapter are ignored without side-effects.
+            let customOnFrame = null;
+            let customOnState = null;
+            context.window.FuaranLive.start({ streamUrl: "/ws", sendUrl: "/ws", heartbeatIntervalMs: 50 }, () => ({
+                connect: (onFrame, onState) => {
+                    customOnFrame = onFrame;
+                    customOnState = onState;
+                    return { close: () => {} };
+                },
+                send: () => {},
+                getSeq: () => 7
+            }));
+            customOnState(true);
+            wrapper.setAttribute("data-fuaran-pending", "");
+            for (const hb of [
+                { kind: "heartbeat" },
+                { kind: "ping" },
+                { type: "heartbeat" },
+                { type: "ping" },
+                ": heartbeat\n\n",
+                null
+            ]) {
+                advance(40);
+                customOnFrame(hb);
+            }
+            assert.equal(context.window.FuaranLive.isConnected(), true, "heartbeat/ping frames refresh liveness");
+            assert.equal(wrapper.hasAttribute("data-fuaran-pending"), true, "heartbeat/ping frames do not clear pending");
+            assert.equal(body.textContent, "steady", "heartbeat/ping frames apply no patches");
+        }
+    },
+    {
+        name: "live shim treats missed heartbeats over 3x interval as a lost connection and never false-positives on default EventSource",
+        subject: "liveShim",
+        mutate: (src) =>
+            src.replace(
+                "function onMissedHeartbeat() {\n      watchdog = null;\n      if (stopped) return;\n      setConnectionState(false);",
+                "function onMissedHeartbeat() {\n      watchdog = null;\n      return;"
+            ),
+        run: (source) => {
+            const document = new StubDocument();
+
+            let now = 0;
+            let nextId = 1;
+            const timers = new Map();
+            const fakeSetTimeout = (fn, ms) => {
+                const id = nextId++;
+                timers.set(id, { at: now + ms, fn });
+                return id;
+            };
+            const fakeClearTimeout = (id) => timers.delete(id);
+            const advance = (ms) => {
+                const target = now + ms;
+                while (true) {
+                    let earliestId = null;
+                    let earliest = null;
+                    for (const [id, t] of timers.entries()) {
+                        if (t.at <= target && (!earliest || t.at < earliest.at)) {
+                            earliest = t;
+                            earliestId = id;
+                        }
+                    }
+                    if (!earliest) break;
+                    timers.delete(earliestId);
+                    now = earliest.at;
+                    earliest.fn();
+                }
+                now = target;
+            };
+
+            const streams = [];
+            class StubEventSource {
+                constructor(url) {
+                    this.url = url;
+                    this.closed = false;
+                    this.listeners = new Map();
+                    streams.push(this);
+                }
+                addEventListener(type, fn) {
+                    const list = this.listeners.get(type) || [];
+                    list.push(fn);
+                    this.listeners.set(type, list);
+                }
+                fire(type, ev) {
+                    for (const fn of this.listeners.get(type) || []) fn(ev);
+                }
+                close() {
+                    this.closed = true;
+                }
+            }
+
+            const context = loadInto(source, {
+                document,
+                extras: {
+                    EventSource: StubEventSource,
+                    setTimeout: fakeSetTimeout,
+                    clearTimeout: fakeClearTimeout,
+                    addEventListener: () => {}
+                }
+            });
+
+            assert.equal(context.window.FuaranLive.HEARTBEAT_MISS_MULTIPLIER, 3, "documented 3x miss multiplier");
+
+            // 1. Default EventSource without heartbeatIntervalMs: browser swallows SSE comments,
+            // so a quiet stream must NEVER false-positive disconnect.
+            context.window.FuaranLive.start({ streamUrl: "/live/stream", sendUrl: "/live/event" });
+            const quietEs = streams[0];
+            quietEs.onopen();
+            assert.equal(context.window.FuaranLive.isConnected(), true);
+            advance(600000); // 10 quiet minutes
+            assert.equal(context.window.FuaranLive.isConnected(), true, "default EventSource does not false-positive on quiet comment stream");
+            assert.equal(quietEs.closed, false, "default EventSource stays open");
+
+            // 2. Heartbeat-monitored SSE stream: 3x interval (150ms) of silence marks lost, closes old, reconnects.
+            context.window.FuaranLive.start({
+                streamUrl: "/live/stream",
+                sendUrl: "/live/event",
+                heartbeatIntervalMs: 50
+            });
+            const es1 = streams[1];
+            es1.onopen();
+            assert.equal(context.window.FuaranLive.isConnected(), true);
+            advance(149);
+            assert.equal(context.window.FuaranLive.isConnected(), true, "still connected just before 3x interval");
+            assert.equal(es1.closed, false);
+
+            advance(1); // crosses 150ms = 3 * 50ms
+            assert.equal(context.window.FuaranLive.isConnected(), false, "missed heartbeat past 3x interval marks connection lost");
+            assert.equal(
+                document.documentElement.hasAttribute("data-fuaran-disconnected"),
+                true,
+                "disconnected banner attribute is set"
+            );
+            assert.equal(es1.closed, true, "stale EventSource is closed");
+            assert.equal(streams.length, 3, "sseAdapter opens a fresh EventSource to reconnect");
+            streams[2].onopen();
+            assert.equal(context.window.FuaranLive.isConnected(), true, "reconnected stream restores connected state");
+            assert.equal(document.documentElement.hasAttribute("data-fuaran-disconnected"), false);
+
+            // 3. Custom adapter (WS-shaped, close only): missed heartbeat marks lost and closes socket.
+            let wsClosed = 0;
+            let wsOnState = null;
+            context.window.FuaranLive.start({ streamUrl: "/live/ws", sendUrl: "/live/ws", heartbeatIntervalMs: 50 }, () => ({
+                connect: (_onFrame, onState) => {
+                    wsOnState = onState;
+                    return { close: () => { wsClosed += 1; } };
+                },
+                send: () => {},
+                getSeq: () => 0
+            }));
+            wsOnState(true);
+            advance(150);
+            assert.equal(context.window.FuaranLive.isConnected(), false, "WS adapter marked disconnected after 3x silence");
+            assert.equal(wsClosed, 1, "WS adapter socket closed on missed heartbeat");
+        }
     }
 ];
 

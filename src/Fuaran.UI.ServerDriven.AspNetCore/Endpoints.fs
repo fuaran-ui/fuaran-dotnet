@@ -2,9 +2,12 @@ module Fuaran.UI.ServerDriven.AspNetCore.Endpoints
 
 open System
 open System.Buffers
+open System.Collections.Concurrent
+open System.Collections.Generic
 open System.IO
 open System.Text
 open System.Threading
+open System.Threading.Channels
 open System.Threading.Tasks
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Routing
@@ -86,6 +89,13 @@ open Fuaran.UI.ServerDriven.Driver
 /// (default), only same-origin requests are allowed and requests proving no
 /// origin are refused 403 unless `AllowNonBrowserCallers` is `true`. Every
 /// origin refusal is logged and reported to `OnOriginRejected`.
+///
+/// `Limits` (Phase 3361) configures the shared per-instance connection caps
+/// (`MaxConnections`, `MaxConnectionsPerAddress`, `MaxConnectionsPerPrincipal`),
+/// server-side `IdleTimeout`, keepalive `HeartbeatInterval` (SSE comment frame
+/// `: heartbeat\n\n` with no `id:` line), and `OutboundQueueCapacity`, matching
+/// `LiveWsConfig.Limits` identically. Any connection-limit refusal answers
+/// `429 Too Many Requests`.
 type LiveAppConfig<'Model, 'Msg> =
     { StreamPath: string
       EventPath: string
@@ -96,6 +106,7 @@ type LiveAppConfig<'Model, 'Msg> =
       AllowedOrigins: string list
       AllowNonBrowserCallers: bool
       OnOriginRejected: OriginRefusal -> unit
+      Limits: LiveLimits
       MakeSession: unit -> LiveSession<'Model, 'Msg>
       ConfigureConnection: string -> LiveConnection<'Model, 'Msg> -> unit }
 
@@ -121,6 +132,7 @@ let defaultConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveAppConf
       AllowedOrigins = OriginPolicy.defaultPolicy.AllowedOrigins
       AllowNonBrowserCallers = OriginPolicy.defaultPolicy.AllowNonBrowserCallers
       OnOriginRejected = ignore
+      Limits = LiveLimits.defaults
       MakeSession = makeSession
       ConfigureConnection = fun _ _ -> () }
 
@@ -185,51 +197,123 @@ let private streamHeaders (ctx: HttpContext) =
     // Disable proxy buffering so frames flush promptly (nginx + friends).
     ctx.Response.Headers["X-Accel-Buffering"] <- StringValues "no"
 
-/// Drain `channel` to the response until the client disconnects or the queue
-/// completes (a host `Close`, a re-attach that took the connection over, or the
-/// Phase 212 bounded-overflow close — the stream must END then, so the client
-/// reconnect-replays, rather than spin on a completed queue). Whatever ends it
-/// — a write that fails included — the queue is closed and `stream` detaches
-/// from the connection in `finally` (Phase 1928), so nothing outlives the
-/// stream but the connection's reconnect grace.
+let private clientAddress (ctx: HttpContext) : string =
+    match ctx.Connection.RemoteIpAddress with
+    | null -> "<in-process>"
+    | ip when ip.IsIPv4MappedToIPv6 -> ip.MapToIPv4().ToString()
+    | ip -> ip.ToString()
+
+/// Reference-equated handle allowing `eventHandler` to reset the currently
+/// attached SSE stream's idle timeout on inbound client activity without
+/// racing against a takeover stream.
+[<Sealed>]
+type private ActivityEntry(touch: unit -> unit) =
+    member _.Touch() = touch ()
+
+/// Wait until `reader` has a frame or completes (`ValueSome more`), or until
+/// `heartbeatInterval` elapses with no outbound frame (`ValueNone`). Kept as
+/// its own `Task`-returning helper so `drain`'s state machine stays flat and
+/// statically compilable.
+let private waitForReadOrHeartbeat
+    (reader: ChannelReader<Frame>)
+    (heartbeatInterval: TimeSpan)
+    (streamToken: CancellationToken)
+    : Task<ValueOption<bool>> =
+    task {
+        if heartbeatInterval > TimeSpan.Zero then
+            use hbCts = CancellationTokenSource.CreateLinkedTokenSource streamToken
+            hbCts.CancelAfter heartbeatInterval
+
+            try
+                let! more = reader.WaitToReadAsync(hbCts.Token).AsTask()
+                return ValueSome more
+            with :? OperationCanceledException when not streamToken.IsCancellationRequested ->
+                return ValueNone
+        else
+            let! more = reader.WaitToReadAsync(streamToken).AsTask()
+            return ValueSome more
+    }
+
+/// Drain `channel` to the response until the client disconnects, `IdleTimeout`
+/// elapses without application activity, or the queue completes (a host
+/// `Close`, a re-attach that took the connection over, or the Phase 212
+/// bounded-overflow close — the stream must END then, so the client
+/// reconnect-replays, rather than spin on a completed queue). While quiet,
+/// emits SSE comment heartbeats (`: heartbeat\n\n`, no `id:` line so
+/// `Last-Event-ID` is untouched) every `HeartbeatInterval` without resetting
+/// `IdleTimeout`. Whatever ends it — a write that fails included — the queue is
+/// closed, `stream` detaches from the connection, and its limiter slot is
+/// released in `finally`.
 let private drain
+    (config: LiveAppConfig<'Model, 'Msg>)
     (ctx: HttpContext)
     (registry: ConnectionRegistry)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
     (connId: string)
     (stream: obj)
     (channel: SseChannel)
+    (releaseSlot: unit -> unit)
     : Task =
     task {
         let reader = channel.Reader
         let token = ctx.RequestAborted
+        let limits = config.Limits
+        let enforceIdle = limits.IdleTimeout > TimeSpan.Zero
+        use idleCts = new CancellationTokenSource()
+
+        use streamLinked =
+            CancellationTokenSource.CreateLinkedTokenSource(token, idleCts.Token)
+
+        let streamToken = if enforceIdle then streamLinked.Token else token
+
+        let touchIdle () =
+            if enforceIdle then
+                try
+                    idleCts.CancelAfter limits.IdleTimeout
+                with :? ObjectDisposedException ->
+                    ()
+
+        let entry = ActivityEntry touchIdle
+        activity[connId] <- entry
+        touchIdle ()
 
         try
             try
-                do! ctx.Response.Body.FlushAsync token
+                do! ctx.Response.Body.FlushAsync streamToken
 
                 // The `Frame` binding is scoped inside the `TryRead` success arm
                 // — no `Unchecked.defaultof` sentinel (Phase 212).
                 let mutable streaming = true
 
-                while streaming && not token.IsCancellationRequested do
-                    let! more = reader.WaitToReadAsync(token).AsTask()
+                while streaming && not streamToken.IsCancellationRequested do
+                    let! ready = waitForReadOrHeartbeat reader limits.HeartbeatInterval streamToken
 
-                    if more then
+                    match ready with
+                    | ValueNone ->
+                        // Emit SSE comment heartbeat (no `id:` line -> Last-Event-ID
+                        // untouched). Deliberately does NOT reset `idleCts` so
+                        // heartbeats keep intermediate proxies alive without
+                        // defeating server-side `IdleTimeout`.
+                        do! ctx.Response.WriteAsync(LiveLimits.sseHeartbeatFrame, streamToken)
+                        do! ctx.Response.Body.FlushAsync streamToken
+                    | ValueSome true ->
                         let mutable pending = true
 
                         while pending do
                             match reader.TryRead() with
                             | true, frame ->
-                                do! ctx.Response.WriteAsync(FrameWire.encodeSse frame, token)
-                                do! ctx.Response.Body.FlushAsync token
+                                do! ctx.Response.WriteAsync(FrameWire.encodeSse frame, streamToken)
+                                do! ctx.Response.Body.FlushAsync streamToken
+                                touchIdle ()
                             | false, _ -> pending <- false
-                    else
-                        streaming <- false // queue completed — end the stream
+                    | ValueSome false -> streaming <- false // queue completed — end the stream
             with :? OperationCanceledException ->
-                () // client disconnected — normal teardown
+                () // client disconnected or idle timeout elapsed — normal teardown
         finally
+            activity.TryRemove(KeyValuePair(connId, entry)) |> ignore
             (channel :> IFuaranLiveChannel).Close()
             registry.Detach(connId, stream)
+            releaseSlot ()
     }
     :> Task
 
@@ -344,11 +428,13 @@ let private hostOpener (connect: LiveHostConnectionFactory) : Opener =
 let private serveStream
     (config: LiveAppConfig<'Model, 'Msg>)
     (registry: ConnectionRegistry)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
     (ctx: HttpContext)
     (request: LiveConnectionRequest)
     (boundTo: string)
     (relay: RelayChannel<SseChannel>)
     (evict: unit -> unit)
+    (releaseSlot: unit -> unit)
     (conn: LiveHostConnection, resync: int -> unit)
     : Task =
     streamHeaders ctx
@@ -369,7 +455,7 @@ let private serveStream
     let channel = relay.Current
     let stream = obj ()
     registry.AddAttached(request.Key, toReattachableHandle conn resync relay, stream, evict)
-    drain ctx registry request.Key stream channel
+    drain config ctx registry activity request.Key stream channel releaseSlot
 
 /// Re-attach `stream` to `conn` and hand back the queue it drains; if
 /// catching the client up throws, the stream detaches again before the failure
@@ -388,17 +474,40 @@ let private reattachOrDetach
         registry.Detach(connId, stream)
         reraise ()
 
+let private serveReattached
+    (config: LiveAppConfig<'Model, 'Msg>)
+    (registry: ConnectionRegistry)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
+    (ctx: HttpContext)
+    (connId: string)
+    (stream: obj)
+    (conn: IReattachable)
+    (lastSeq: int)
+    (releaseSlot: unit -> unit)
+    : Task =
+    task {
+        try
+            streamHeaders ctx
+            let channel = reattachOrDetach registry connId stream conn lastSeq
+            do! drain config ctx registry activity connId stream channel releaseSlot
+        finally
+            releaseSlot ()
+    }
+    :> Task
+
 /// A stream that opens a connection: the first visit, or a reconnect that could
 /// not re-attach.
 let private openFresh
     (config: LiveAppConfig<'Model, 'Msg>)
     (opener: Opener)
     (registry: ConnectionRegistry)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
     (ctx: HttpContext)
     (principal: string)
     (cookieId: string option)
     (tab: string option)
     (lastSeq: int option)
+    (releaseSlot: unit -> unit)
     : Task =
     // Bind the id to the request principal (Phase 211): the cookie value is the
     // HMAC-signed token, not a bare GUID, so the POST handler can reject a
@@ -412,7 +521,8 @@ let private openFresh
         | Some _, Some id -> id
         | _ -> Guid.NewGuid().ToString("N")
 
-    let relay = RelayChannel(fun () -> SseChannel())
+    let queueCapacity = max 1 config.Limits.OutboundQueueCapacity
+    let relay = RelayChannel(fun () -> SseChannel(capacity = queueCapacity))
     let lifetime = new CancellationTokenSource()
 
     let evict () =
@@ -427,12 +537,15 @@ let private openFresh
           Lifetime = lifetime.Token }
 
     task {
-        // Phase 2170 — the connection is opened FIRST, before anything is
-        // written to the response, so a factory that never answers leaves a
-        // request that ends with its client rather than a half-open stream.
-        match! opener ctx request with
-        | None -> evict () // the client went away before its connection existed
-        | Some opened -> do! serveStream config registry ctx request boundTo relay evict opened
+        try
+            // Phase 2170 — the connection is opened FIRST, before anything is
+            // written to the response, so a factory that never answers leaves a
+            // request that ends with its client rather than a half-open stream.
+            match! opener ctx request with
+            | None -> evict () // the client went away before its connection existed
+            | Some opened -> do! serveStream config registry activity ctx request boundTo relay evict releaseSlot opened
+        finally
+            releaseSlot ()
     }
     :> Task
 
@@ -440,6 +553,8 @@ let private streamHandler
     (config: LiveAppConfig<'Model, 'Msg>)
     (opener: Opener)
     (registry: ConnectionRegistry)
+    (limiter: LiveConnectionLimiter)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
     (ctx: HttpContext)
     : Task =
     match tryTab ctx with
@@ -448,28 +563,33 @@ let private streamHandler
         Task.CompletedTask
     | Ok tab ->
         let principal = config.ResolvePrincipal ctx
-        let cookieId = boundId config principal ctx
-        let lastSeq = lastEventId ctx
-        let stream = obj ()
 
-        // Phase 1928 — a reconnect re-attaches to the session the client had:
-        // `Last-Event-ID` present, the cookie re-verified against THIS request's
-        // principal, and that id (scoped by the tab) registered. No session is
-        // opened for it: the client's own is still here.
-        let reattach =
-            match cookieId, lastSeq with
-            | Some id, Some last ->
-                let connId = LiveReconnect.connectionKey id tab
+        match limiter.TryAcquire(clientAddress ctx, principal) with
+        | None ->
+            ctx.Response.StatusCode <- 429 // Too Many Requests — global, per-address or per-principal cap reached
+            Task.CompletedTask
+        | Some releaseSlot ->
+            let cookieId = boundId config principal ctx
+            let lastSeq = lastEventId ctx
+            let stream = obj ()
 
-                registry.TryReattach(connId, stream, tab.IsSome)
-                |> Option.map (fun conn -> connId, conn, last)
-            | _ -> None
+            // Phase 1928 — a reconnect re-attaches to the session the client had:
+            // `Last-Event-ID` present, the cookie re-verified against THIS request's
+            // principal, and that id (scoped by the tab) registered. No session is
+            // opened for it: the client's own is still here.
+            let reattach =
+                match cookieId, lastSeq with
+                | Some id, Some last ->
+                    let connId = LiveReconnect.connectionKey id tab
 
-        match reattach with
-        | Some(connId, conn, last) ->
-            streamHeaders ctx
-            drain ctx registry connId stream (reattachOrDetach registry connId stream conn last)
-        | None -> openFresh config opener registry ctx principal cookieId tab lastSeq
+                    registry.TryReattach(connId, stream, tab.IsSome)
+                    |> Option.map (fun conn -> connId, conn, last)
+                | _ -> None
+
+            match reattach with
+            | Some(connId, conn, last) ->
+                serveReattached config registry activity ctx connId stream conn last releaseSlot
+            | None -> openFresh config opener registry activity ctx principal cookieId tab lastSeq releaseSlot
 
 /// Hand `ev` to a registered connection; whether it took it. A connection a
 /// host registered by hand (`ConnectionRegistry.Add`) has no say, and takes it.
@@ -597,6 +717,7 @@ let private checkOrigin (config: LiveAppConfig<'Model, 'Msg>) (ctx: HttpContext)
 let private eventHandler
     (config: LiveAppConfig<'Model, 'Msg>)
     (registry: ConnectionRegistry)
+    (activity: ConcurrentDictionary<string, ActivityEntry>)
     (ctx: HttpContext)
     : Task =
     // Phase 3356 — enforce the shared origin check before authenticating
@@ -637,7 +758,12 @@ let private eventHandler
                         | Some ev ->
                             let admitted =
                                 match registry.TryGet connId with
-                                | Some conn -> admit conn ev
+                                | Some conn ->
+                                    match activity.TryGetValue connId with
+                                    | true, entry -> entry.Touch()
+                                    | false, _ -> ()
+
+                                    admit conn ev
                                 | None -> LiveAdmission.Accepted // no live connection for this id — drop (default-deny)
 
                             // Phase 3119 — a connection that refuses the event (its queue
@@ -652,11 +778,13 @@ let private eventHandler
 /// The two endpoints every map shares, over `opener`.
 let private mapWith (app: IEndpointRouteBuilder) (config: LiveAppConfig<'Model, 'Msg>) (opener: Opener) =
     let registry = ConnectionRegistry()
+    let limiter = LiveConnectionLimiter config.Limits
+    let activity = ConcurrentDictionary<string, ActivityEntry>(StringComparer.Ordinal)
 
-    app.MapGet(config.StreamPath, RequestDelegate(streamHandler config opener registry))
+    app.MapGet(config.StreamPath, RequestDelegate(streamHandler config opener registry limiter activity))
     |> ignore
 
-    app.MapPost(config.EventPath, RequestDelegate(eventHandler config registry))
+    app.MapPost(config.EventPath, RequestDelegate(eventHandler config registry activity))
     |> ignore
 
     registry

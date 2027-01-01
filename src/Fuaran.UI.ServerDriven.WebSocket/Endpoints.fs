@@ -2,7 +2,6 @@ module Fuaran.UI.ServerDriven.WebSocket.Endpoints
 
 open System
 open System.Buffers
-open System.Collections.Generic
 open System.Net.WebSockets
 open System.Text
 open System.Threading
@@ -87,17 +86,13 @@ let defaultResolvePrincipal (ctx: HttpContext) : string =
 /// body cap (`LiveLimits.defaultMaxInboundBytes`, the one place the two
 /// transports' budgets are written down). Exceeding it closes the socket with
 /// `MessageTooBig` (1009).
-/// Phase 3036 — default WebSocket connection and idle budgets.
-[<RequireQualifiedAccess>]
-module LiveWsDefaults =
-    [<Literal>]
-    let MaxConnections = 4096
-
-    [<Literal>]
-    let MaxConnectionsPerIp = 64
-
-    let IdleTimeout = TimeSpan.FromMinutes 2.0
-
+///
+/// `Limits` (Phase 3361) configures the shared per-instance connection caps
+/// (`MaxConnections`, `MaxConnectionsPerAddress`, `MaxConnectionsPerPrincipal`),
+/// server-side `IdleTimeout`, keepalive `HeartbeatInterval` (RFC 6455 Ping with
+/// `KeepAliveTimeout` at `LiveLimits.heartbeatMissMultiplier * HeartbeatInterval`),
+/// and `OutboundQueueCapacity`, matching `LiveAppConfig.Limits` identically.
+/// Any connection-limit refusal answers `429 Too Many Requests` pre-accept.
 type LiveWsConfig<'Model, 'Msg> =
     {
         Path: string
@@ -119,19 +114,16 @@ type LiveWsConfig<'Model, 'Msg> =
         /// Phase 3356 — host hook called on every origin refusal (logged by
         /// default via `ILoggerFactory` or stderr as well).
         OnOriginRejected: OriginRefusal -> unit
-        /// Phase 3036 — maximum concurrent active WebSocket upgrades across the endpoint.
-        MaxConnections: int
-        /// Phase 3036 — maximum concurrent active WebSocket upgrades from one client IP.
-        MaxConnectionsPerIp: int
-        /// Phase 3036 — maximum idle period without inbound or outbound socket frames.
-        IdleTimeout: TimeSpan
+        /// Phase 3361 — shared per-instance connection, idle, heartbeat and
+        /// outbound-queue limits (defaults to `LiveLimits.defaults`).
+        Limits: LiveLimits
         MakeSession: unit -> LiveSession<'Model, 'Msg>
     }
 
 /// Default WS path (`/live/ws`) + token mint path (`/live/ws-token`) + cookie
 /// (`fuaran-conn-ws`) + a fresh per-process HMAC secret + the default principal
 /// resolver + the SSE path's 1 MB message cap + shared same-origin enforcement +
-/// connection/idle limits.
+/// shared `LiveLimits.defaults`.
 let defaultWsConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveWsConfig<'Model, 'Msg> =
     { Path = "/live/ws"
       TokenPath = "/live/ws-token"
@@ -142,9 +134,7 @@ let defaultWsConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveWsCon
       AllowedOrigins = OriginPolicy.defaultPolicy.AllowedOrigins
       AllowNonBrowserCallers = OriginPolicy.defaultPolicy.AllowNonBrowserCallers
       OnOriginRejected = ignore
-      MaxConnections = LiveWsDefaults.MaxConnections
-      MaxConnectionsPerIp = LiveWsDefaults.MaxConnectionsPerIp
-      IdleTimeout = LiveWsDefaults.IdleTimeout
+      Limits = LiveLimits.defaults
       MakeSession = makeSession }
 
 /// Phase 2170 — `defaultWsConfig` for a host that maps with
@@ -269,48 +259,30 @@ let private isOriginAllowed (config: LiveWsConfig<'Model, 'Msg>) (ctx: HttpConte
         reportOriginRefusal config ctx reason
         false
 
-/// Phase 3036 — active WebSocket connection gate enforcing global and per-IP caps.
-/// Per-IP entries are removed when their count returns to zero so IP churn never grows memory.
-[<Sealed>]
-type private WsConnectionLimiter(maxConnections: int, maxConnectionsPerIp: int) =
-    let gate = obj ()
-    let mutable activeGlobal = 0
-    let perIp = Dictionary<string, int>(StringComparer.Ordinal)
+let private clientAddress (ctx: HttpContext) : string =
+    match ctx.Connection.RemoteIpAddress with
+    | null -> "<in-process>"
+    | ip when ip.IsIPv4MappedToIPv6 -> ip.MapToIPv4().ToString()
+    | ip -> ip.ToString()
 
-    let clientKey (ctx: HttpContext) : string =
-        match ctx.Connection.RemoteIpAddress with
-        | null -> "<in-process>"
-        | ip when ip.IsIPv4MappedToIPv6 -> ip.MapToIPv4().ToString()
-        | ip -> ip.ToString()
+/// Accept the WebSocket with `KeepAliveInterval` / `KeepAliveTimeout` wired
+/// from `config.Limits.HeartbeatInterval` (Phase 3361). Setting BOTH interval
+/// and a positive timeout makes .NET `ManagedWebSocket` emit RFC 6455 Ping
+/// control frames (`0x89`) rather than unsolicited Pongs (`0x8A`) and abort
+/// peers that stop answering Pong past `heartbeatMissMultiplier * interval`.
+/// Because RFC 6455 Ping/Pong is handled beneath `ReceiveAsync`, heartbeats
+/// never reset application-level `IdleTimeout`.
+let private acceptWebSocket (config: LiveWsConfig<'Model, 'Msg>) (ctx: HttpContext) : Task<WebSocket> =
+    let interval = config.Limits.HeartbeatInterval
+    let acceptCtx = WebSocketAcceptContext()
 
-    member _.TryAcquire(ctx: HttpContext) : (unit -> unit) option =
-        if maxConnections <= 0 || maxConnectionsPerIp <= 0 then
-            None
-        else
-            let ip = clientKey ctx
+    if interval > TimeSpan.Zero then
+        acceptCtx.KeepAliveInterval <- Nullable interval
+        acceptCtx.KeepAliveTimeout <- Nullable(LiveConnectionLimiter.KeepAliveTimeoutFor interval)
+    else
+        acceptCtx.KeepAliveInterval <- Nullable Timeout.InfiniteTimeSpan
 
-            lock gate (fun () ->
-                let currentIp =
-                    match perIp.TryGetValue ip with
-                    | true, n -> n
-                    | false, _ -> 0
-
-                if activeGlobal >= maxConnections || currentIp >= maxConnectionsPerIp then
-                    None
-                else
-                    activeGlobal <- activeGlobal + 1
-                    perIp[ip] <- currentIp + 1
-                    let mutable released = 0
-
-                    Some(fun () ->
-                        if Interlocked.Exchange(&released, 1) = 0 then
-                            lock gate (fun () ->
-                                activeGlobal <- max 0 (activeGlobal - 1)
-
-                                match perIp.TryGetValue ip with
-                                | true, n when n > 1 -> perIp[ip] <- n - 1
-                                | true, _ -> perIp.Remove ip |> ignore
-                                | false, _ -> ())))
+    ctx.WebSockets.AcceptWebSocketAsync acceptCtx
 
 let private tokenHandler (config: LiveWsConfig<'Model, 'Msg>) (ctx: HttpContext) : Task =
     task {
@@ -381,7 +353,8 @@ let private pump
     task {
         use lifetime = CancellationTokenSource.CreateLinkedTokenSource ctx.RequestAborted
         let token = lifetime.Token
-        let enforceIdle = config.IdleTimeout > TimeSpan.Zero
+        let idleTimeout = config.Limits.IdleTimeout
+        let enforceIdle = idleTimeout > TimeSpan.Zero
         use idleCts = new CancellationTokenSource()
 
         use recvLinked =
@@ -392,7 +365,7 @@ let private pump
         let touchIdle () =
             if enforceIdle then
                 try
-                    idleCts.CancelAfter config.IdleTimeout
+                    idleCts.CancelAfter idleTimeout
                 with :? ObjectDisposedException ->
                     ()
 
@@ -600,7 +573,7 @@ let private serveReattached
     : Task =
     task {
         try
-            let! ws = ctx.WebSockets.AcceptWebSocketAsync()
+            let! ws = acceptWebSocket config ctx
             let queue = conn.Reattach lastSeq
             do! pump config ctx ws key queue conn.Handle
         finally
@@ -690,7 +663,7 @@ let private serveFresh
         let mutable registered = false
 
         try
-            let! ws = ctx.WebSockets.AcceptWebSocketAsync()
+            let! ws = acceptWebSocket config ctx
 
             registered <-
                 match tab with
@@ -725,7 +698,8 @@ let private openFresh
     (lastSeq: int option)
     (releaseSlot: unit -> unit)
     : Task =
-    let relay = RelayChannel(fun () -> WsChannel())
+    let queueCapacity = max 1 config.Limits.OutboundQueueCapacity
+    let relay = RelayChannel(fun () -> WsChannel(capacity = queueCapacity))
     let lifetime = new CancellationTokenSource()
 
     let evict () =
@@ -756,7 +730,7 @@ let private handle
     (config: LiveWsConfig<'Model, 'Msg>)
     (opener: Opener)
     (registry: LiveConnectionRegistry<WsConnection>)
-    (limiter: WsConnectionLimiter)
+    (limiter: LiveConnectionLimiter)
     (ctx: HttpContext)
     : Task =
     let refuse (status: int) =
@@ -776,8 +750,8 @@ let private handle
             match boundId config principal ctx with
             | None -> refuse 401 // Unauthorized — unbound / forged connId
             | Some id ->
-                match limiter.TryAcquire ctx with
-                | None -> refuse 429 // Too Many Requests — global or per-IP connection cap reached
+                match limiter.TryAcquire(clientAddress ctx, principal) with
+                | None -> refuse 429 // Too Many Requests — global, per-address or per-principal cap reached
                 | Some releaseSlot ->
                     let key = LiveReconnect.connectionKey id tab
                     let lastSeq = lastSeqOf ctx
@@ -796,7 +770,7 @@ let private handle
 /// The two endpoints every map shares, over `opener`.
 let private mapWith (app: IEndpointRouteBuilder) (config: LiveWsConfig<'Model, 'Msg>) (opener: Opener) =
     let registry = LiveConnectionRegistry<WsConnection>()
-    let limiter = WsConnectionLimiter(config.MaxConnections, config.MaxConnectionsPerIp)
+    let limiter = LiveConnectionLimiter config.Limits
     app.MapGet(config.TokenPath, RequestDelegate(tokenHandler config)) |> ignore
 
     app.MapGet(config.Path, RequestDelegate(handle config opener registry limiter))

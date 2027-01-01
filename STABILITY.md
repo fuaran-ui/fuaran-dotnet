@@ -7825,6 +7825,38 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 3361 (both live transports take one record of limits, with a heartbeat)
+
+**Class: BREAKING (WebSocket limit fields move onto the shared `LiveLimits` record, `LiveWsDefaults` is removed, `LiveAppConfig` and `LiveWsConfig` both carry `Limits: LiveLimits`, and SSE now enforces connection caps, idle timeout, and keepalive heartbeats by default; rides the standing untagged `0.127.0` breaking draft slot without bumping `<Version>`).**
+
+- **Shared `LiveLimits` record and limiter (`src/Fuaran.UI.ServerDriven/LiveLimits.fs`):**
+  - Added Fable-clean `Fuaran.UI.ServerDriven.LiveLimits` record (`MaxConnections = 4096`, `MaxConnectionsPerAddress = 64`, `MaxConnectionsPerPrincipal = 16`, `IdleTimeout = 2m`, `HeartbeatInterval = 30s`, `OutboundQueueCapacity = 256`), `LiveLimits.defaults`, `LiveLimits.heartbeatMissMultiplier = 3`, and `LiveLimits.sseHeartbeatFrame = ": heartbeat\n\n"`, keeping `LiveLimits.defaultMaxInboundBytes` unchanged.
+  - Added server-only (`#if !FABLE_COMPILER`) `LiveConnectionLimiter` enforcing global, per-address, and (for non-empty principals) per-principal caps per process instance with atomic slot release.
+  - `SseDefaults.FrameQueueCapacity` and `WsDefaults.FrameQueueCapacity` now alias `LiveLimits.defaultOutboundQueueCapacity` (`256`).
+- **SSE+POST (`src/Fuaran.UI.ServerDriven.AspNetCore/Endpoints.fs`):**
+  - `LiveAppConfig<'Model, 'Msg>` gains `Limits: LiveLimits` (defaulting to `LiveLimits.defaults` in `defaultConfig` / `defaultAsyncConfig`).
+  - `GET StreamPath` now enforces `MaxConnections`, `MaxConnectionsPerAddress`, and `MaxConnectionsPerPrincipal` (skipped when `ResolvePrincipal` returns `""`) via `LiveConnectionLimiter`, answering `429 Too Many Requests` on refusal.
+  - `drain` enforces `IdleTimeout` (reset by outbound application frames and inbound `POST` events routed to the connection, never reset by heartbeats), emits SSE comment heartbeats (`: heartbeat\n\n`, no `id:` line so `Last-Event-ID` is untouched) every `HeartbeatInterval`, and sizes `SseChannel` from `Limits.OutboundQueueCapacity`.
+- **WebSocket (`src/Fuaran.UI.ServerDriven.WebSocket/Endpoints.fs`):**
+  - Removed `LiveWsDefaults` and moved `MaxConnections`, `MaxConnectionsPerIp`, and `IdleTimeout` off `LiveWsConfig` onto `LiveWsConfig.Limits: LiveLimits` (defaulting to `LiveLimits.defaults` in `defaultWsConfig` / `defaultWsAsyncConfig`).
+  - Replaced the private `WsConnectionLimiter` with the shared `LiveConnectionLimiter` (gaining `MaxConnectionsPerPrincipal`, skipped when principal is `""`), answering `429 Too Many Requests` pre-accept.
+  - Passes `WebSocketAcceptContext` with `KeepAliveInterval = Limits.HeartbeatInterval` and `KeepAliveTimeout = 3 * Limits.HeartbeatInterval` (or `Timeout.InfiniteTimeSpan` when disabled) so .NET `ManagedWebSocket` emits RFC 6455 Ping frames without resetting application-level `IdleTimeout`, and sizes `WsChannel` from `Limits.OutboundQueueCapacity`.
+- **Browser shim (`src/Fuaran.UI.ServerDriven/content/fuaran-live-patch.js`):**
+  - Exposes `FuaranLive.HEARTBEAT_MISS_MULTIPLIER` (`3`), `FuaranLive.DEFAULT_HEARTBEAT_INTERVAL_MS` (`30000`), and `FuaranLive.isHeartbeatFrame`.
+  - Ignores heartbeat/ping frames (`event: heartbeat`, `{ kind: "heartbeat" | "ping" }`, `{ type: "heartbeat" | "ping" }`, SSE comment strings) with zero patch, effect, pending, or `lastSeq` side-effects.
+  - When `heartbeatIntervalMs` (or `<script data-fuaran-live-heartbeat-ms="...">`) is configured for an adapter/transport that surfaces heartbeats to JS, treats silence past `3 × heartbeatIntervalMs` as a lost connection (`setConnectionState(false)` + close/reconnect); leaves the watchdog disarmed by default on plain browser `EventSource` so silent SSE comment heartbeats never cause false-positive disconnects.
+
+**What a host changes.**
+
+| Before | After |
+|---|---|
+| `{ defaultWsConfig make with MaxConnections = N; MaxConnectionsPerIp = M; IdleTimeout = t }` | `{ defaultWsConfig make with Limits = { LiveLimits.defaults with MaxConnections = N; MaxConnectionsPerAddress = M; IdleTimeout = t } }` |
+| `LiveWsDefaults.MaxConnections` / `MaxConnectionsPerIp` / `IdleTimeout` | `LiveLimits.defaultMaxConnections` / `defaultMaxConnectionsPerAddress` / `defaultIdleTimeout` (or `LiveLimits.defaults`) |
+| `LiveAppConfig` record literal constructed without `defaultConfig` / `defaultAsyncConfig` | supply `Limits = LiveLimits.defaults` (or start from `defaultConfig` / `defaultAsyncConfig` with `with`) |
+| `LiveWsConfig` record literal constructed without `defaultWsConfig` / `defaultWsAsyncConfig` | replace `MaxConnections`, `MaxConnectionsPerIp`, `IdleTimeout` with `Limits = LiveLimits.defaults` (or start from `defaultWsConfig` / `defaultWsAsyncConfig` with `with`) |
+| SSE host that previously ran with unbounded connections, no idle timeout, or no heartbeat | review `LiveLimits.defaults` (4,096 total / 64 per address / 16 per principal, 2 min idle, 30 s `: heartbeat\n\n`, 256 queue); override `Limits` on `LiveAppConfig` if your workload needs different thresholds (`IdleTimeout = TimeSpan.Zero` or `HeartbeatInterval = TimeSpan.Zero` disables each) |
+| Host needing cluster-wide limits across multiple instances | enforce global limits at the load balancer / ingress; `LiveLimits` counts per process instance |
+
 ### What rides this slot — Phase 3356 (both live transports share one origin check)
 
 **Class: BREAKING (behavioural tightening on both live transports, plus new fields on `LiveAppConfig` and `LiveWsConfig`; rides the standing untagged `0.127.0` breaking draft slot without bumping `<Version>`).**

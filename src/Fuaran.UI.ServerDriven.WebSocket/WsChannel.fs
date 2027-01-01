@@ -39,14 +39,15 @@ open Fuaran.UI.ServerDriven.Validation
 //  a clean reconnect, not silent frame loss.
 // ============================================================================
 
-/// Documented caps for the WebSocket backend (Phase 212 tail).
+/// Documented caps for the WebSocket backend (Phase 212 tail / Phase 3361).
 [<RequireQualifiedAccess>]
 module WsDefaults =
-    /// Default bound of the per-socket WS frame queue, in frames. A queue this
-    /// deep means the peer is stalled, not slow — on overflow the channel closes
-    /// and the client reconnects with `?lastSeq=`, re-attaching to its session.
+    /// Default bound of the per-socket WS frame queue, in frames (reads the
+    /// shared `LiveLimits.defaultOutboundQueueCapacity`). A queue this deep
+    /// means the peer is stalled, not slow — on overflow the channel closes and
+    /// the client reconnects with `?lastSeq=`, re-attaching to its session.
     [<Literal>]
-    let FrameQueueCapacity = 256
+    let FrameQueueCapacity = LiveLimits.defaultOutboundQueueCapacity
 
 /// An `IFuaranLiveChannel` backed by a bounded in-process frame queue, drained
 /// by the WS send pump. `capacity` bounds the queue (default

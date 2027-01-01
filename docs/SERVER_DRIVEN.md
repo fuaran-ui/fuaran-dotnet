@@ -417,6 +417,73 @@ connection is now *closed* (forcing a clean reconnect) where it previously grew
 server memory unbounded. The G2 budget bounds compute per interaction; these
 caps bound memory across queued frames – the two halves of "no arbitrary cost".
 
+### Shared connection limits and heartbeat – `LiveLimits` (Phase 3361)
+
+Both transports (`LiveAppConfig.Limits` on `Fuaran.UI.ServerDriven.AspNetCore`
+and `LiveWsConfig.Limits` on `Fuaran.UI.ServerDriven.WebSocket`) take one shared
+`Fuaran.UI.ServerDriven.LiveLimits` record (`LiveLimits.defaults`), and enforce
+every member identically so switching transport never changes a host's
+protection posture.
+
+| Member | Default (`LiveLimits.defaults`) | Reason |
+|---|---|---|
+| `MaxConnections` | **4,096** | Prior WebSocket default; bounds total concurrent live streams/sockets on one instance |
+| `MaxConnectionsPerAddress` | **64** | Prior WebSocket default (`MaxConnectionsPerIp`); accommodates shared NAT/office egress while capping per-address connection exhaustion |
+| `MaxConnectionsPerPrincipal` | **16** | Covers multi-tab and multi-device sessions for one authenticated user while bounding session amplification from one credential |
+| `IdleTimeout` | **2 minutes** | Prior WebSocket default; reclaims quiet connections with no inbound client event and no outbound application frame (`TimeSpan.Zero` or negative disables) |
+| `HeartbeatInterval` | **30 seconds** | Strictly below common 60-second proxy / load-balancer idle timeouts and below the 2-minute `IdleTimeout` (`TimeSpan.Zero` or negative disables) |
+| `OutboundQueueCapacity` | **256** | Matches `SseDefaults.FrameQueueCapacity` and `WsDefaults.FrameQueueCapacity`; closes a stalled reader's stream/socket on overflow so the client reconnect-replays |
+
+**Per-instance scope.** Every counter in `LiveLimits` counts active connections
+inside **one process instance**. Cross-instance (cluster-wide) limits across
+multiple replicas belong at the load balancer or ingress tier.
+
+**Empty principal.** `MaxConnectionsPerPrincipal` requires an authenticated
+principal. When the host's `ResolvePrincipal` returns `""` (no auth layered, or
+an unauthenticated visitor), `MaxConnectionsPerPrincipal` is **not enforced** —
+otherwise every anonymous visitor would share one principal bucket.
+`MaxConnections` and `MaxConnectionsPerAddress` still apply.
+
+**Uniform refusal status.** Any connection refused for breaching
+`MaxConnections`, `MaxConnectionsPerAddress`, or `MaxConnectionsPerPrincipal` is
+answered with HTTP **`429 Too Many Requests`** on both `GET /live/stream` (SSE)
+and `GET /live/ws` (WebSocket, before `AcceptWebSocketAsync`), so clients can
+distinguish a limit refusal from a server fault (`5xx`) or an authorisation
+refusal (`401`/`403`).
+
+**Heartbeat and idle timeout.** While a stream or socket is quiet, the server
+emits a heartbeat every `HeartbeatInterval` without resetting `IdleTimeout` (so
+heartbeats keep intermediate proxies alive without defeating server-side idle
+reclamation):
+
+- **SSE (`AspNetCore`):** writes the SSE comment frame `: heartbeat\n\n`
+  (`LiveLimits.sseHeartbeatFrame`) with **no `id:` line**, so `Last-Event-ID`
+  is untouched, proxies observe wire traffic and stay open, and no patch or
+  effect is emitted. Both inbound `POST /live/event` traffic and outbound
+  `Frame` writes reset `IdleTimeout`.
+- **WebSocket (`WebSocket`):** passes `WebSocketAcceptContext.KeepAliveInterval
+  = HeartbeatInterval` and `KeepAliveTimeout = 3 × HeartbeatInterval`
+  (`LiveLimits.heartbeatMissMultiplier`) to `AcceptWebSocketAsync`. On .NET,
+  setting both causes `ManagedWebSocket` to emit RFC 6455 **Ping** (`0x9`)
+  control frames (rather than unsolicited Pongs) and abort peers that stop
+  answering Pong; because Ping/Pong runs beneath `ReceiveAsync`, heartbeats
+  never reset application-level `IdleTimeout`.
+- **Browser shim (`content/fuaran-live-patch.js`):** ignores heartbeat and ping
+  frames (`isHeartbeatFrame`, `event: heartbeat`) with zero DOM-patch,
+  client-effect, pending-state, or `lastSeq` side-effects. Its stated
+  missed-heartbeat multiple is **`3`** (`FuaranLive.HEARTBEAT_MISS_MULTIPLIER`,
+  matching `LiveLimits.heartbeatMissMultiplier` — 90 s at the 30 s default):
+  when `heartbeatIntervalMs` (or `<script data-fuaran-live-heartbeat-ms="...">`)
+  is configured for a transport/adapter that surfaces heartbeats to JS, silence
+  past `3 × heartbeatIntervalMs` marks the connection lost
+  (`setConnectionState(false)` / `<html data-fuaran-disconnected>`), closes the
+  stale stream, and triggers reconnect on `sseAdapter`. Because browser
+  `EventSource` silently discards SSE comment lines (`: heartbeat\n\n`) without
+  firing any JS event and browser `WebSocket` handles RFC 6455 Ping/Pong below
+  `onmessage`, the client-side silence timer is not armed when
+  `heartbeatIntervalMs` is omitted — preventing false-positive disconnects on
+  healthy quiet streams receiving comment/control heartbeats.
+
 ### Bounded-action no-op diagnostics
 
 The bounded interpreter's documented no-op arms (`Notify` / `AiTool` / `Invoke`
